@@ -1,0 +1,116 @@
+import { z } from "zod";
+import { isNoindex } from "./robots-noindex";
+
+/**
+ * Server environment, validated with Zod. Fails fast on invalid or (for staging/production)
+ * missing values. Import only from server code. Values are never logged.
+ */
+
+// Fixed, NON-SECRET values that exist only so local dev/test works without extra setup.
+// They are rejected outside development/test.
+export const LOCAL_DEV_DATABASE_URL = "postgresql://postgres:postgres@localhost:54329/tenzen_dev";
+export const DEV_ONLY_AUTH_SECRET = "dev-only-auth-secret-not-for-staging-or-production-0000";
+export const DEV_ONLY_CRON_SECRET = "dev-only-cron-secret-not-for-staging-or-production-0000";
+
+const bool = z.enum(["true", "false"]).transform((v) => v === "true");
+const optional = z.string().min(1).optional();
+
+const rawSchema = z.object({
+  APP_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
+  DATABASE_URL: optional,
+  DATABASE_URL_UNPOOLED: optional,
+  AUTH_SECRET: optional,
+  CRON_SECRET: optional,
+  ROBOTS_NOINDEX: bool.optional(),
+  MARKETING_MODE: z.enum(["off", "test", "live"]).default("off"),
+  EMAIL_PROVIDER_API_KEY: optional,
+  EMAIL_FROM: optional,
+  EMAIL_SANDBOX_REDIRECT: optional,
+  BLOB_READ_WRITE_TOKEN: optional,
+  SENTRY_DSN: optional,
+  NEXT_PUBLIC_POSTHOG_KEY: optional,
+  NEXT_PUBLIC_POSTHOG_HOST: optional,
+  APP_BASE_URL: z.url().optional(),
+});
+
+export type Env = {
+  APP_ENV: "development" | "test" | "staging" | "production";
+  DATABASE_URL: string;
+  DATABASE_URL_UNPOOLED: string;
+  AUTH_SECRET: string;
+  CRON_SECRET: string;
+  ROBOTS_NOINDEX: boolean;
+  MARKETING_MODE: "off" | "test" | "live";
+  EMAIL_PROVIDER_API_KEY?: string | undefined;
+  EMAIL_FROM?: string | undefined;
+  EMAIL_SANDBOX_REDIRECT?: string | undefined;
+  BLOB_READ_WRITE_TOKEN?: string | undefined;
+  SENTRY_DSN?: string | undefined;
+  NEXT_PUBLIC_POSTHOG_KEY?: string | undefined;
+  NEXT_PUBLIC_POSTHOG_HOST?: string | undefined;
+  APP_BASE_URL?: string | undefined;
+};
+
+/** Treats empty strings (as in an unfilled variable) as unset. */
+function clean(source: Record<string, string | undefined>): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined && v !== ""));
+}
+
+export function parseEnv(source: Record<string, string | undefined> = process.env): Env {
+  const parsed = rawSchema.safeParse(clean(source));
+  if (!parsed.success) {
+    // Names only: never echo values.
+    const names = parsed.error.issues.map((i) => i.path.join(".") || "(root)").join(", ");
+    throw new Error(`Invalid environment variables: ${names}`);
+  }
+  const e = parsed.data;
+  const local = e.APP_ENV === "development" || e.APP_ENV === "test";
+
+  if (e.MARKETING_MODE === "live" && e.APP_ENV !== "production") {
+    throw new Error("MARKETING_MODE=live is only allowed when APP_ENV=production");
+  }
+
+  const missing: string[] = [];
+  const need = (name: string, value: string | undefined, devDefault: string): string => {
+    if (value) return value;
+    if (local) return devDefault;
+    missing.push(name);
+    return "";
+  };
+
+  const DATABASE_URL = need("DATABASE_URL", e.DATABASE_URL, LOCAL_DEV_DATABASE_URL);
+  const AUTH_SECRET = need("AUTH_SECRET", e.AUTH_SECRET, DEV_ONLY_AUTH_SECRET);
+  const CRON_SECRET = need("CRON_SECRET", e.CRON_SECRET, DEV_ONLY_CRON_SECRET);
+
+  if (!local) {
+    if (e.AUTH_SECRET === DEV_ONLY_AUTH_SECRET || e.CRON_SECRET === DEV_ONLY_CRON_SECRET) {
+      throw new Error("Dev-only secrets must not be used in staging or production");
+    }
+    if (e.AUTH_SECRET && e.AUTH_SECRET.length < 32) missing.push("AUTH_SECRET (min 32 chars)");
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required environment variables for ${e.APP_ENV}: ${missing.join(", ")}`,
+    );
+  }
+
+  return {
+    ...e,
+    DATABASE_URL,
+    DATABASE_URL_UNPOOLED: e.DATABASE_URL_UNPOOLED ?? DATABASE_URL,
+    AUTH_SECRET,
+    CRON_SECRET,
+    ROBOTS_NOINDEX: e.ROBOTS_NOINDEX ?? isNoindex({ APP_ENV: e.APP_ENV }),
+  };
+}
+
+let cached: Env | undefined;
+/** Clears the cached environment (tests only). */
+export function resetEnvCache(): void {
+  cached = undefined;
+}
+/** Lazily parsed, cached environment. Called at request time so `next build` needs no secrets. */
+export function getEnv(): Env {
+  cached ??= parseEnv();
+  return cached;
+}
