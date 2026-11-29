@@ -13,7 +13,9 @@ test("home renders and the site is noindex @smoke", async ({ page }) => {
   const res = await page.goto("/");
   expect(res?.headers()["x-robots-tag"]).toContain("noindex");
   expect(res?.headers()["x-powered-by"]).toBeUndefined();
-  await expect(page.getByRole("heading", { name: "Tenzen.shop" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Source from verified Bangladeshi manufacturers" }),
+  ).toBeVisible();
 });
 
 test("robots.txt disallows everything when noindex @smoke", async ({ request }) => {
