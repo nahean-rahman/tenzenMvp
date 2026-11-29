@@ -2,13 +2,14 @@
 // - The failure counter is atomic: parallel wrong passwords still lock the account, exactly once.
 // - The lock, its audit row and the counter change are one transaction.
 // - A locked account answers exactly like a wrong password (BR-AUTH-06): no enumeration through the lock.
-// - The owner is e-mailed once per lock with the way back in (password reset clears the lock).
+// - The owner is e-mailed once per lock (at most once per account per 24 h, R2-06) with the way back in (password
+//   reset clears the lock).
 // - Unknown e-mails are tracked too, so they do the same work as existing accounts.
 import { createHash } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { MAX_FAILED_SIGN_INS } from "@tenzen/shared";
-import { LOCKED_UNTIL_RESET, signInFailureKey } from "../../apps/web/src/server/auth-handler";
-import { resetClock } from "../../apps/web/src/server/clock";
+import { LOCK_EMAIL_WINDOW_SECONDS, LOCKED_UNTIL_RESET, signInFailureKey } from "../../apps/web/src/server/auth-handler";
+import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
 import { Jar, authCall, createUser, db, signIn, uniqueEmail } from "./_helpers";
 
 afterEach(() => resetClock());
@@ -57,7 +58,7 @@ describe("a locked account looks like a wrong password (M-2, BR-AUTH-06)", () =>
     expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.sign_in_blocked_locked" } })).toBe(2);
   });
 
-  it("e-mails the owner once per lock with the password-reset way back in; the reset clears the lock", async () => {
+  it("e-mails the owner once per lock (max one per 24 h) with the password-reset way back in; the reset clears the lock", async () => {
     const u = await createUser({ email: uniqueEmail("lockmail") });
     for (let i = 0; i < MAX_FAILED_SIGN_INS + 3; i++) await wrongSignIn(u.email);
     const mails = await db.emailOutbox.findMany({ where: { toEmail: u.email, template: "account_locked" } });
@@ -75,7 +76,14 @@ describe("a locked account looks like a wrong password (M-2, BR-AUTH-06)", () =>
     expect(row.failedLoginCount).toBe(0);
     expect((await signIn(u.email, "Recovered-Pass-88")).res.status).toBe(200);
 
-    // A new lock after recovery e-mails again (once per lock).
+    // A new lock after recovery is audited, but within 24 h of the last lock e-mail it sends no second one (R2-06).
+    for (let i = 0; i < MAX_FAILED_SIGN_INS; i++) await wrongSignIn(u.email);
+    expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.account_locked" } })).toBe(2);
+    expect(await db.emailOutbox.count({ where: { toEmail: u.email, template: "account_locked" } })).toBe(1);
+
+    // More than 24 h later, a new lock e-mails again (injectable clock; lock cleared as a reset would).
+    await db.user.update({ where: { id: u.id }, data: { lockedUntil: null, failedLoginCount: 0 } });
+    advanceClock(LOCK_EMAIL_WINDOW_SECONDS * 1000 + 1000);
     for (let i = 0; i < MAX_FAILED_SIGN_INS; i++) await wrongSignIn(u.email);
     expect(await db.emailOutbox.count({ where: { toEmail: u.email, template: "account_locked" } })).toBe(2);
   });

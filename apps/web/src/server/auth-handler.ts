@@ -6,8 +6,10 @@
 // - body validation with the shared Zod schemas (400 VALIDATION_ERROR),
 // - the 5-failure sign-in lock (BR-AUTH-07; 15 min only while FF_AUTH_POLICY is on, otherwise until reset), with an
 //   atomic counter (M-3), the lock + audit in one transaction (S3), a locked account answering exactly like a wrong
-//   password (BR-AUTH-06, M-2) and one e-mail to the owner per lock (S4),
-// - the 60 s verification-code resend cooldown keyed by e-mail whether or not an account exists (BR-AUTH-09, M-1),
+//   password (BR-AUTH-06, M-2) and one e-mail to the owner per lock, at most one per account per 24 h (S4, R2-06),
+// - the 60 s verification-code resend cooldown keyed by e-mail whether or not an account exists (BR-AUTH-09, M-1);
+//   every e-mail, verified or not, then goes through Better Auth (same per-IP rate limit and work, R2-01) and the
+//   send callback in auth.ts drops the code for an already-verified account,
 // - staff rules: 30-min idle timeout, 2FA-only restricted session, 2FA can never be disabled (BR-AUTH-01/02),
 //   backup codes only after a confirmed TOTP, 5 in-session second-factor attempts (H-1),
 // - staff console sign-in (`portal: "staff"`) refuses non-staff accounts with the generic error (BR-AUTH-14/06),
@@ -88,6 +90,10 @@ export const signInFailureKey = (email: string) => `tz:signin-fail:${emailHash(e
 /** Verification-code resend cooldown, per normalized e-mail whether or not an account exists (M-1). */
 export const otpResendKey = (email: string) => `tz:otp-resend:${emailHash(email)}`;
 const twoFactorAttemptsKey = (sessionId: string) => `tz:2fa-session:${sessionId}`;
+/** Account-locked e-mail cap, per account (R2-06). */
+export const lockEmailKey = (userId: string) => `tz:lock-mail:${userId}`;
+/** At most one account-locked e-mail per account in this window (security review R2-06). */
+export const LOCK_EMAIL_WINDOW_SECONDS = 24 * 60 * 60;
 
 async function bumpCounter(key: string): Promise<number> {
   const t = nowMs();
@@ -99,13 +105,16 @@ async function bumpCounter(key: string): Promise<number> {
   return rows[0]?.count ?? 1;
 }
 
-/** Claims the resend slot for an e-mail; returns the seconds to wait when it is still cooling down. */
-async function claimResendSlot(email: string): Promise<number | null> {
+/**
+ * Claims the one slot of `key` per `windowSeconds` (atomic); returns null when claimed, otherwise the seconds left
+ * until the slot opens again.
+ */
+async function claimSlot(key: string, windowSeconds: number): Promise<number | null> {
   const t = nowMs();
-  const windowStart = t - OTP_RESEND_COOLDOWN_SECONDS * 1000;
+  const windowStart = t - windowSeconds * 1000;
   const rows = await db().$queryRaw<{ count: number; last_request: bigint }[]>`
     INSERT INTO rate_limits (id, key, count, last_request)
-    VALUES (gen_random_uuid(), ${otpResendKey(email)}, 1, ${t})
+    VALUES (gen_random_uuid(), ${key}, 1, ${t})
     ON CONFLICT (key) DO UPDATE SET
       count = CASE WHEN rate_limits.last_request <= ${windowStart} THEN 1 ELSE rate_limits.count + 1 END,
       last_request = CASE WHEN rate_limits.last_request <= ${windowStart} THEN ${t} ELSE rate_limits.last_request END
@@ -113,8 +122,11 @@ async function claimResendSlot(email: string): Promise<number | null> {
   const row = rows[0];
   if (!row || row.count <= 1) return null;
   const elapsed = (t - Number(row.last_request)) / 1000;
-  return Math.max(1, Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - elapsed));
+  return Math.max(1, Math.ceil(windowSeconds - elapsed));
 }
+
+/** Claims the resend slot for an e-mail; returns the seconds to wait when it is still cooling down. */
+const claimResendSlot = (email: string) => claimSlot(otpResendKey(email), OTP_RESEND_COOLDOWN_SECONDS);
 
 // ---- Responses ---------------------------------------------------------------------------------------------
 
@@ -284,7 +296,7 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
   // 3. Pre-checks that need the target account.
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : null;
   const target =
-    email && (path === "/sign-in/email" || path === "/request-password-reset" || path === "/email-otp/send-verification-otp")
+    email && (path === "/sign-in/email" || path === "/request-password-reset")
       ? await db().user.findUnique({
           where: { email },
           select: { id: true, name: true, email: true, emailVerified: true, lockedUntil: true, twoFactorEnabled: true },
@@ -314,13 +326,8 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
         requestId,
       );
     }
-    if (target?.emailVerified) {
-      // Nothing to verify: no code is created or sent, and the answer is the one every other e-mail gets (M-1).
-      return withHeaders(
-        new Response(JSON.stringify({ success: true }), { status: 200, headers: { "Content-Type": "application/json" } }),
-        requestId,
-      );
-    }
+    // No shortcut for already-verified accounts (R2-01): they go through Better Auth like every other e-mail, so
+    // the per-IP rate limit and the work done are the same; sendVerificationOTP in auth.ts drops their code.
   }
 
   let signUp: { accountType: "buyer" | "supplier"; country: string | null } | null = null;
@@ -398,8 +405,9 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
           break;
         }
         const lockedNow = await recordFailedSignIn(target.id, policy.lockSeconds, meta);
-        if (lockedNow) {
-          // Once per lock: the owner learns why sign-in stopped working and how to get back in (S4).
+        // Once per lock, at most once per account per 24 h (S4, R2-06): the owner learns why sign-in stopped working
+        // and how to get back in. The audit row is written for every lock regardless.
+        if (lockedNow && (await claimSlot(lockEmailKey(target.id), LOCK_EMAIL_WINDOW_SECONDS)) === null) {
           try {
             await sendEmail({
               to: target.email,

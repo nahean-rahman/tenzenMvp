@@ -255,8 +255,19 @@ export function createAuth(policy: AuthPolicy, env: Env = getEnv()) {
         storeOTP: "hashed",
         // No account creation through email OTP: accounts are made only by AUTH-01 (terms, account type).
         disableSignUp: true,
-        async sendVerificationOTP({ email, otp, type }) {
+        async sendVerificationOTP({ email, otp, type }, ctx) {
           if (type !== "email-verification") return; // only verification codes are used in V1
+          const normalized = email.trim().toLowerCase();
+          const user = await db().user.findUnique({ where: { email: normalized }, select: { emailVerified: true } });
+          if (user?.emailVerified) {
+            // Already verified (security R2-01): the request went through the same rate limit and the same work as any
+            // other e-mail, and gets the same 200, but nothing is sent and the code Better Auth just stored is removed,
+            // so no usable code exists for this account.
+            const identifier = `email-verification-otp-${normalized}`;
+            if (ctx) await ctx.context.internalAdapter.deleteVerificationByIdentifier(identifier);
+            else await db().verification.deleteMany({ where: { identifier } });
+            return;
+          }
           await sendEmail({
             to: email,
             ...verificationOtpEmail({ otp, minutes: Math.round(policy.otpExpiresInSeconds / 60) }),
