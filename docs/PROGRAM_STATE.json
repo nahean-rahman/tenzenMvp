@@ -1,13 +1,16 @@
 {
   "program": "tenzen-v1",
   "config": {
-    "kickoffComplete": false,
-    "autoMerge": false
+    "kickoffComplete": true,
+    "autoMerge": true
   },
   "milestones": {
     "M0": {
-      "status": "pending",
-      "attempts": 0
+      "status": "in_progress",
+      "attempts": 1,
+      "branch": "m0-foundations",
+      "updated": "2026-11-29T18:06:44.485Z",
+      "note": "scaffolding"
     },
     "M1": {
       "status": "pending",

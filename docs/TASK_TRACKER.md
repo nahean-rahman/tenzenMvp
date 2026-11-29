@@ -1,6 +1,19 @@
 # Task tracker
-<!-- TEMPLATE -->
-Owner: project-manager. Remove the TEMPLATE marker only when this file holds real content (see the docs-sync skill).
+Owner: project-manager (CTO maintains during M0).
 
 | Task ID | Milestone | Title | Owner agent | IDs (WF/API/entity) | Depends on | Status | Evidence |
 |---|---|---|---|---|---|---|---|
+| T0-01 | M0 | Monorepo scaffold, toolchain, local PG, CI, verify.config | devops-engineer | /api/health | — | in_progress | |
+| T0-02 | M0 | Feature inventory, business rules, roles, workflows | product-analyst | all | — | in_progress | |
+| T0-03 | M0 | API inventory + OpenAPI 3.1 (M0/M1 detailed) | api-architect | all API IDs | — | in_progress | |
+| T0-04 | M0 | Schema: identity, companies, memberships, staff roles, audit log, notifications, uploads, email outbox, id counters; spec-11 seed | database-engineer | User, BuyerCompany, SupplierCompany, Membership, StaffRole, AuditLog, Notification | T0-01 | todo | |
+| T0-05 | M0 | Tokens → Tailwind theme (ADR-DS-001), shared components, styleguide | design-system-engineer | WF-117–121, WF-125–128 | T0-01 | todo | |
+| T0-06 | M0 | Shells: header, mobile nav, mega menu, search overlay, notifications panel, account/workspace switcher, footer, portal/console sidebars | frontend-engineer | WF-110–116 | T0-05, T0-08 | todo | |
+| T0-07 | M0 | 404 / 500 / maintenance pages | frontend-engineer | WF-122–124 | T0-05 | todo | |
+| T0-08 | M0 | Auth: Better Auth, email verification, staff TOTP mandatory, 30-min staff idle timeout, role model, server guards, audit | backend-engineer | AUTH-*, ME-*, WF-131/132/056/057/076 | T0-03, T0-04 | todo | |
+| T0-09 | M0 | Auth screens: sign in/up, buyer onboarding, admin login + 2FA, support login | frontend-engineer | WF-131, WF-132, WF-056, WF-057, WF-076 | T0-08 | todo | |
+| T0-10 | M0 | Playwright tests tagged @WF for all 24 M0 screens + permission boundaries | qa | M0 WF-IDs | T0-06..09 | todo | |
+| T0-11 | M0 | Review panel (reviewer, qa, ux-reviewer, accessibility) | reviewers | — | T0-10 | todo | |
+| T0-12 | M0 | Docs sync | tech-writer | — | T0-11 | todo | |
+| T0-13 | M0 | verify.sh M0, PR to develop, merge-milestone | CTO | — | T0-12 | todo | |
+| T0-14 | M0 | Vercel preview deploy + `/api/health` db ok | devops-engineer | — | B-01 | blocked | issue #2 |

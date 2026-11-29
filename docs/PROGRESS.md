@@ -4,9 +4,9 @@
 
 ## Current state (29 Nov 2026)
 
-- **Phase:** 1 (kickoff). **Waiting for the founder to write "approved"** in the Claude session. No application code exists.
-- **Branch:** `m0-kickoff`.
-- **PR:** #1, draft, base `main`. It is retargeted to `develop` after approval.
+- **Phase:** 2 (M0 Foundations). Kickoff **approved** by the founder (all ★ answers; `docs/DECISIONS.md`).
+- **Branch:** `m0-foundations` (from `m0-kickoff`). `develop` created from `main`; PR #1 retargeted to `develop`.
+- **Staging:** blocked on founder steps (B-01, issue #2). Work continues locally and in CI.
 
 ## Done
 - [x] Located sources in `~/Downloads` and verified them:
@@ -26,7 +26,7 @@
   - Neon, Blob, Resend, Sentry ❌
   - runner prerequisites ❌
 
-## Next executable task (after "approved")
+## Kickoff follow-up (done 29 Nov 2026 unless noted)
 1. Record the approved answers in `docs/DECISIONS.md` (D-IDs, ADR-001, ADR-002, authority and limits) and commit.
 2. Apply the governance edits:
    - `CODEOWNERS` handle
@@ -44,7 +44,10 @@
 5. Fill `scripts/verify.config.sh` for the stack; run `./scripts/verify.sh kickoff`.
 6. Start M0 from a session inside `~/tenzenMvp` (autonomy runner).
 
-## Blockers / external dependencies (all on the founder)
+## Blockers / external dependencies (all on the founder; see docs/BLOCKERS.md B-01..B-03, issue #2)
+
+X1 (approval) is **done**. Still open as of 29 Nov 2026: X2 (Vercel CLI logged out; connector 403 on team scope), X3 (still Hobby), X4–X7.
+
 | # | Item | Questionnaire |
 |---|---|---|
 | X1 | Approval of the questionnaire | all |
