@@ -82,6 +82,8 @@ Layouts call the guards in `apps/web/src/server/guards.ts`, using `requireUser()
 
 Unknown paths under `/buyer`, `/supplier`, `/admin` and `/support` pass through the same guard before the in-shell 404 renders.
 
+**Engineering rule: every page guards itself** (review M0 S2). The App Router renders a layout and its page in parallel, so a layout guard does not stop the page's server code from running or fetching data. Every `page.tsx` under `/buyer`, `/supplier`, `/admin` and `/support` therefore calls its own guard first: `requireWorkspace(kind)` at minimum, and `requirePermission(kind, key)` (or `can()` on the guard's context) when the page needs a specific key. When the workspace guard denies, the page returns nothing (the layout renders the denied state); when only the page key is missing, the page renders its own `PermissionDenied` (`data-testid="page-permission-denied"`) with a safe exit. Examples: `/admin` needs `admin.dashboard.view`; `/support` needs `support.dashboard.view` and points other ticket-working staff to the ticket queue. Reviewers treat a page without its own guard as blocking.
+
 ### Auth and session model
 - **Better Auth 1.7.25** with the Prisma adapter. It uses email + password, a 6-digit email OTP for verification, password reset, and TOTP 2FA with backup codes. Social sign-in is off. Its built-in rate limiting is stored in the database.
 - **Sessions** are cookies (HttpOnly, SameSite=Lax, `__Secure-` over HTTPS). Tenzen adds three session fields: `activeWorkspace`, `twoFactorVerified` and `lastActiveAt`.
@@ -112,13 +114,14 @@ Unknown paths under `/buyer`, `/supplier`, `/admin` and `/support` pass through 
 ## Storage and files (ADR-004)
 - **Drivers.** `apps/web/src/server/storage/index.ts` has two:
   - `blob`: `@vercel/blob`, used when `BLOB_READ_WRITE_TOKEN` is set.
-  - `local`: files under `.local/uploads` with HMAC-signed PUT/GET URLs. Development and test only; returns 404 in production.
+  - `local`: files under `.local/uploads` with HMAC-signed PUT/GET URLs. `APP_ENV` development and test only. Staging and production never fall back to it (Vercel's disk is ephemeral): without a Blob token UPL-01 answers 503 `storage_unavailable` and the local-content endpoints are 404 (review M0 N4).
 - **Upload flow.**
   1. UPL-01 creates an intent and validates purpose, MIME type and size (D-25 J5: images ≤ 10 MB jpg/png/webp, documents ≤ 20 MB pdf).
   2. The browser PUTs the bytes with a client token bound to that upload.
   3. UPL-02 completes the upload. The server re-checks the stored size, sniffs the content type and hashes the file.
 - **Private files.** Every Blob object is `access: "private"`, and raw blob URLs are never returned. Downloads go through UPL-05 after the permission and ownership check, as a 302 to a 5-minute presigned URL. Access to private purposes is audit-logged.
-- **Public files.** Files with `visibility = public` (product, company and category images, catalogs) are also served by UPL-09 (`GET /api/v1/files/{id}`), which is cached at the CDN (`s-maxage=86400`).
+- **Permissions.** Each upload purpose maps to the permission key of its area (ROLES_AND_PERMISSIONS "Upload purposes"). UPL-01 checks it in the active workspace; complete and delete are for the uploader or a key holder in the upload's company (review M0 B3). Completion is a conditional update on `pending`, so parallel completes cannot double-complete (S9).
+- **Public files.** Files with `visibility = public` (product, company and category images, catalogs) are served by UPL-09 (`GET /api/v1/files/{id}`) only once an entity has attached them (status `attached`; nothing is public in M0). Cached briefly (`public, max-age=300, s-maxage=3600`, never `immutable`) because a file can be detached or deleted.
 - **No antivirus scan in V1** (D-25 J5, a known issue).
 
 ## Email
@@ -150,7 +153,8 @@ Templates live in `email/templates.ts`.
 - Zod validation at every boundary with schemas shared with the UI. Generic error bodies with a request id.
 - Append-only audit log written in the same transaction as the state change.
 - Private file storage with authorized, short-lived downloads.
-- Staging is noindex: `X-Robots-Tag` on every response, and `robots.txt` disallows everything. The style guide and `__test` routes are unavailable in production (`__test` exists only in development and test).
+- Security headers on every response (`next.config.ts` → `src/security-headers.ts`, review M0 M-5): CSP `frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, and HSTS (`max-age=63072000; includeSubDomains`) on staging and production. No `script-src` yet: Next 16 inline bootstrap scripts need per-request nonces (follow-up).
+- Staging is noindex: `X-Robots-Tag` on every response, and `robots.txt` disallows everything. `ROBOTS_NOINDEX=false` is ignored unless `APP_ENV=production` (review M0 S6). The style guide and `__test` routes are unavailable in production (`__test` exists only in development and test).
 - No real email from staging (outbox or sandbox redirect). No payments (D-01). No marketing pixels (D-11).
 - Secrets only in Vercel / GitHub secret stores. `.env.example` lists names only.
 - CI security job: osv-scanner, `pnpm audit --audit-level high`, Dependabot, TruffleHog (F5).

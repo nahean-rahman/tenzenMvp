@@ -186,6 +186,23 @@ test.describe("@WF-115 @WF-056 @WF-076 console access equals the workspace switc
       await page.goto("/admin");
       await expect(page.getByTestId("page-permission-denied")).toHaveCount(role === "support" ? 1 : 0);
       if (role !== "support") await expect(page.getByRole("heading", { name: "Admin dashboard" })).toBeVisible();
+
+      // Review M0 S1/S2: the Support dashboard page checks support.dashboard.view itself (Super Admin and Support).
+      // The other roles keep the Support console shell (they work tickets) and are pointed at the ticket queue.
+      await page.goto("/support");
+      const supportDenied = page.getByTestId("page-permission-denied");
+      if (role === "super_admin" || role === "support") {
+        await expect(page.getByRole("heading", { name: "Support dashboard" })).toBeVisible();
+        await expect(supportDenied).toHaveCount(0);
+      } else {
+        await expect(supportDenied.getByRole("heading", { name: "You don't have access" })).toBeVisible();
+        await expect(supportDenied.getByRole("link", { name: "Go to the ticket queue" })).toHaveAttribute(
+          "href",
+          "/support/tickets",
+        );
+        await expect(page.getByRole("heading", { name: "Support dashboard" })).toHaveCount(0);
+        await expect(page.getByTestId("portal-sidebar")).toHaveCount(1);
+      }
     });
   }
 });
