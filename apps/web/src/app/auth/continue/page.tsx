@@ -17,11 +17,14 @@ export default async function ContinuePage({ searchParams }: { searchParams: Sea
   if (!ctx) redirect(withNextParam("/auth/sign-in", next));
   if (ctx.isStaff && !ctx.twoFactorSatisfied) {
     const supportOnly = ctx.staffRoles.every((r) => r === "support");
-    const consoleKind = next?.startsWith("/support") || (!next && supportOnly) ? "support" : "admin";
+    const consoleKind =
+      next?.startsWith("/support") || (!next && supportOnly) ? "support" : "admin";
     redirect(withNextParam(`/${consoleKind}/sign-in`, next, { step: "two-factor" }));
   }
   if (next) redirect(next);
   const home = ctx.activeWorkspace ?? ctx.workspaces[0];
   if (home) redirect(home.homePath);
-  redirect(ctx.user.signupAccountType === "supplier" ? "/onboarding/supplier" : "/onboarding/buyer");
+  redirect(
+    ctx.user.signupAccountType === "supplier" ? "/onboarding/supplier" : "/onboarding/buyer",
+  );
 }

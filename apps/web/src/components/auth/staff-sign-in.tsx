@@ -183,7 +183,9 @@ function CredentialsStep({
           You were signed out after 30 minutes of inactivity. Sign in again to return to your page.
         </InlineAlert>
       ) : reason === "suspended" ? (
-        <InlineAlert tone="error">This account is suspended. Contact a Super Admin to restore access.</InlineAlert>
+        <InlineAlert tone="error">
+          This account is suspended. Contact a Super Admin to restore access.
+        </InlineAlert>
       ) : null}
       {failure ? (
         <div data-testid="sign-in-error">
@@ -211,14 +213,25 @@ function CredentialsStep({
         />
       </FormField>
       <FormField label="Password" error={form.error("password")} required>
-        <PasswordInput autoComplete="current-password" {...form.input("password")} data-testid="staff-password" />
+        <PasswordInput
+          autoComplete="current-password"
+          {...form.input("password")}
+          data-testid="staff-password"
+        />
       </FormField>
       <div className="flex justify-end">
         <Button asChild variant="link" size="sm">
           <Link href="/auth/forgot">Forgot password?</Link>
         </Button>
       </div>
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={busy} data-testid="staff-continue">
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        fullWidth
+        loading={busy}
+        data-testid="staff-continue"
+      >
         Continue
       </Button>
       <p className="t-body text-ink-muted">
@@ -300,10 +313,12 @@ function EnrolStep({
         <h1 ref={doneHeading} tabIndex={-1} className="t-h2 text-ink outline-none">
           Save Your Backup Codes
         </h1>
-        <InlineAlert tone="success">Two-factor authentication is on for {email ?? "your account"}.</InlineAlert>
+        <InlineAlert tone="success">
+          Two-factor authentication is on for {email ?? "your account"}.
+        </InlineAlert>
         <p className="t-body text-ink-muted">
-          If you lose your phone, each of these codes lets you sign in once. They are shown only now: store
-          them somewhere safe, such as a password manager.
+          If you lose your phone, each of these codes lets you sign in once. They are shown only
+          now: store them somewhere safe, such as a password manager.
         </p>
         <ul
           className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-surface p-4"
@@ -387,8 +402,8 @@ function EnrolStep({
       </span>
       <h1 className="t-h2 text-ink">Set Up Two-Factor Authentication</h1>
       <p className="t-body text-ink-muted">
-        Staff accounts need an authenticator app (such as Google Authenticator, Microsoft Authenticator or
-        1Password) on every sign-in{email ? ` for ${email}` : ""}.
+        Staff accounts need an authenticator app (such as Google Authenticator, Microsoft
+        Authenticator or 1Password) on every sign-in{email ? ` for ${email}` : ""}.
       </p>
       {failure ? (
         <div data-testid="enrol-error">

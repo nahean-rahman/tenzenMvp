@@ -51,10 +51,7 @@ export function useForm<K extends string>(
   const focusFirstInvalid = () => {
     // After React commits the error state.
     requestAnimationFrame(() => {
-      document
-        .getElementById(formId)
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus();
+      document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
     });
   };
 

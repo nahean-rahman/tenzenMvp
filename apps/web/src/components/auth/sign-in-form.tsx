@@ -104,7 +104,9 @@ function Credentials({
         This account is suspended. Contact support to restore access.
       </InlineAlert>
     ) : notice === "reset" ? (
-      <InlineAlert tone="success">Your password was changed. Sign in with your new password.</InlineAlert>
+      <InlineAlert tone="success">
+        Your password was changed. Sign in with your new password.
+      </InlineAlert>
     ) : null;
 
   const failureAlert = failure ? (
@@ -152,7 +154,9 @@ function Credentials({
     <form {...form.formProps} noValidate onSubmit={submit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2 className="t-h2 text-ink">Sign In</h2>
-        <p className="t-body text-ink-muted">Use the email you registered with as a buyer or a supplier.</p>
+        <p className="t-body text-ink-muted">
+          Use the email you registered with as a buyer or a supplier.
+        </p>
       </div>
       {banner}
       {failureAlert}
@@ -196,7 +200,8 @@ function Credentials({
         Sign In
       </Button>
       <p className="t-small text-ink-muted">
-        After sign-in, buyers land on their Buyer Dashboard and suppliers on their Supplier Dashboard.
+        After sign-in, buyers land on their Buyer Dashboard and suppliers on their Supplier
+        Dashboard.
       </p>
       <div aria-hidden="true" className="h-px bg-line" />
       <div className="flex flex-wrap items-center gap-2">

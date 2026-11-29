@@ -17,7 +17,10 @@ export default async function BuyerOnboardingPage() {
 
   if (ctx.isStaff) {
     return (
-      <div className="mx-auto max-w-(--layout-content-max) px-4 py-10 md:px-8" data-testid="permission-denied">
+      <div
+        className="mx-auto max-w-(--layout-content-max) px-4 py-10 md:px-8"
+        data-testid="permission-denied"
+      >
         <PermissionDenied
           resource="buyer company setup"
           hint="Staff accounts can't hold a buyer company. Use a separate personal account to buy on Tenzen."
@@ -29,11 +32,12 @@ export default async function BuyerOnboardingPage() {
 
   const cats = await getCategories();
   return (
-    <div className="mx-auto flex max-w-[960px] flex-col gap-6 px-4 py-6 md:px-8 md:py-10" data-testid="onboarding-page">
+    <div
+      className="mx-auto flex max-w-[960px] flex-col gap-6 px-4 py-6 md:px-8 md:py-10"
+      data-testid="onboarding-page"
+    >
       <HydrationMarker />
-      <Breadcrumbs
-        items={[{ label: "Home", href: "/" }, { label: "Set Up Your Buyer Company" }]}
-      />
+      <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Set Up Your Buyer Company" }]} />
       <div>
         <h1 className="t-h1 text-ink">Set up your buyer company</h1>
         <p className="t-body-lg mt-1 text-ink-muted">
@@ -41,7 +45,11 @@ export default async function BuyerOnboardingPage() {
         </p>
       </div>
       <BuyerOnboardingForm
-        defaults={{ contactName: ctx.user.name, email: ctx.user.email, phone: ctx.user.phone ?? "" }}
+        defaults={{
+          contactName: ctx.user.name,
+          email: ctx.user.email,
+          phone: ctx.user.phone ?? "",
+        }}
         countries={countryOptions()}
         categories={cats.ok ? cats.data.map((c) => ({ id: c.id, name: c.name })) : null}
       />

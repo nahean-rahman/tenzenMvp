@@ -29,7 +29,12 @@ import {
 } from "@tenzen/ui";
 import type { CountryOption } from "@/lib/countries";
 import { withNextParam } from "@/lib/safe-next";
-import { createBuyerOnboarding, describeAuthFailure, issuesToErrors, type AuthFailure } from "./auth-api";
+import {
+  createBuyerOnboarding,
+  describeAuthFailure,
+  issuesToErrors,
+  type AuthFailure,
+} from "./auth-api";
 import { useForm } from "./use-form";
 
 const BUSINESS_TYPE_LABELS: Record<(typeof BUYER_BUSINESS_TYPES)[number], string> = {
@@ -79,7 +84,8 @@ const STEP_FIELDS: readonly (readonly Key[])[] = [
 ];
 
 const S = buyerOnboardingSchema.shape;
-const max = (n: number) => (v: string) => (v.trim().length > n ? `Use at most ${n} characters.` : null);
+const max = (n: number) => (v: string) =>
+  v.trim().length > n ? `Use at most ${n} characters.` : null;
 const normalizePhone = (v: string) => v.replace(/[\s()-]/g, "");
 const normalizeWebsite = (v: string) => {
   const t = v.trim();
@@ -141,7 +147,9 @@ export function BuyerOnboardingForm({
       "company.businessType": (v) => (v ? null : "Choose your business type."),
       "company.industry": max(120),
       "company.website": (v) =>
-        !v.trim() || urlSchema.safeParse(normalizeWebsite(v)).success ? null : "Enter a website like www.example.com.",
+        !v.trim() || urlSchema.safeParse(normalizeWebsite(v)).success
+          ? null
+          : "Enter a website like www.example.com.",
       "location.country": (v) => (v ? null : "Choose your country."),
       "location.region": max(120),
       "location.city": (v) => (v.trim() ? max(120)(v) : "Enter your city."),
@@ -185,7 +193,11 @@ export function BuyerOnboardingForm({
     const sourcing = {
       ...(categoryIds.length ? { categoryIds } : {}),
       ...(v["sourcing.annualVolumeRange"]
-        ? { annualVolumeRange: v["sourcing.annualVolumeRange"] as (typeof ANNUAL_VOLUME_RANGES)[number] }
+        ? {
+            annualVolumeRange: v[
+              "sourcing.annualVolumeRange"
+            ] as (typeof ANNUAL_VOLUME_RANGES)[number],
+          }
         : {}),
       ...(markets.length ? { targetMarkets: markets } : {}),
     };
@@ -195,7 +207,9 @@ export function BuyerOnboardingForm({
         businessType: v["company.businessType"] as BuyerOnboardingInput["company"]["businessType"],
         ...(opt(v["company.industry"]) ? { industry: opt(v["company.industry"]) } : {}),
         ...(website ? { website } : {}),
-        ...(v["company.size"] ? { size: v["company.size"] as BuyerOnboardingInput["company"]["size"] } : {}),
+        ...(v["company.size"]
+          ? { size: v["company.size"] as BuyerOnboardingInput["company"]["size"] }
+          : {}),
       },
       location: {
         country: v["location.country"],
@@ -274,16 +288,28 @@ export function BuyerOnboardingForm({
     );
   }
 
-  const sessionLost = failure && (failure.status === 401 || failure.reason === "session_idle_timeout");
+  const sessionLost =
+    failure && (failure.status === 401 || failure.reason === "session_idle_timeout");
   const field = (k: Key) => form.input(k);
   const toggleCategory = (id: string, on: boolean) =>
-    setCategoryIds((prev) => (on ? (prev.length >= 20 ? prev : [...prev, id]) : prev.filter((x) => x !== id)));
+    setCategoryIds((prev) =>
+      on ? (prev.length >= 20 ? prev : [...prev, id]) : prev.filter((x) => x !== id),
+    );
 
   return (
-    <Card tone="raised" className="flex min-w-0 flex-col gap-5 md:p-8" data-testid="onboarding-card">
+    <Card
+      tone="raised"
+      className="flex min-w-0 flex-col gap-5 md:p-8"
+      data-testid="onboarding-card"
+    >
       <Stepper steps={STEPS} current={step} />
       <form {...form.formProps} noValidate onSubmit={submit} className="flex flex-col gap-5">
-        <h2 ref={stepHeading} tabIndex={-1} className="t-h3 text-ink outline-none" data-testid="onboarding-step">
+        <h2
+          ref={stepHeading}
+          tabIndex={-1}
+          className="t-h3 text-ink outline-none"
+          data-testid="onboarding-step"
+        >
           Step {step + 1} of {STEPS.length}: {STEPS[step]!.label}
         </h2>
         {failure ? (
@@ -294,11 +320,14 @@ export function BuyerOnboardingForm({
                 title="Your session ended"
                 action={
                   <Button asChild variant="secondary" size="sm">
-                    <Link href={withNextParam("/auth/sign-in", "/onboarding/buyer")}>Sign In Again</Link>
+                    <Link href={withNextParam("/auth/sign-in", "/onboarding/buyer")}>
+                      Sign In Again
+                    </Link>
                   </Button>
                 }
               >
-                Sign in again to finish setting up your company. Your answers on this page will be lost.
+                Sign in again to finish setting up your company. Your answers on this page will be
+                lost.
               </InlineAlert>
             ) : failure.status === 409 ? (
               <InlineAlert
@@ -326,13 +355,20 @@ export function BuyerOnboardingForm({
         {step === 0 ? (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <FormField label="Company name" error={form.error("company.name")} required>
-              <Input autoComplete="organization" placeholder="e.g. Hamburg Home GmbH" {...field("company.name")} />
+              <Input
+                autoComplete="organization"
+                placeholder="e.g. Hamburg Home GmbH"
+                {...field("company.name")}
+              />
             </FormField>
             <FormField label="Business type" error={form.error("company.businessType")} required>
               <Select
                 name="company.businessType"
                 placeholder="Choose a type"
-                options={BUYER_BUSINESS_TYPES.map((t) => ({ value: t, label: BUSINESS_TYPE_LABELS[t] }))}
+                options={BUYER_BUSINESS_TYPES.map((t) => ({
+                  value: t,
+                  label: BUSINESS_TYPE_LABELS[t],
+                }))}
                 value={form.values["company.businessType"] || undefined}
                 onValueChange={(v) => {
                   form.set("company.businessType", v);
@@ -344,7 +380,12 @@ export function BuyerOnboardingForm({
               <Input placeholder="e.g. Home textiles" {...field("company.industry")} />
             </FormField>
             <FormField label="Website" optional error={form.error("company.website")}>
-              <Input type="url" autoComplete="url" placeholder="www.example.com" {...field("company.website")} />
+              <Input
+                type="url"
+                autoComplete="url"
+                placeholder="www.example.com"
+                {...field("company.website")}
+              />
             </FormField>
             <FormField label="Company size" optional>
               <Select
@@ -397,7 +438,12 @@ export function BuyerOnboardingForm({
               <Input type="tel" autoComplete="tel" {...field("contact.phone")} />
             </FormField>
             <FormField label="Contact email" error={form.error("contact.email")} required>
-              <Input type="email" autoComplete="email" autoCapitalize="none" {...field("contact.email")} />
+              <Input
+                type="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                {...field("contact.email")}
+              />
             </FormField>
           </div>
         ) : (
@@ -408,12 +454,18 @@ export function BuyerOnboardingForm({
               </legend>
               {categories === null ? (
                 <InlineAlert tone="warning">
-                  We couldn&apos;t load categories right now. You can add them later from your profile.
+                  We couldn&apos;t load categories right now. You can add them later from your
+                  profile.
                 </InlineAlert>
               ) : categories.length === 0 ? (
-                <p className="t-body text-ink-muted">No categories are available yet. You can add them later.</p>
+                <p className="t-body text-ink-muted">
+                  No categories are available yet. You can add them later.
+                </p>
               ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3" data-testid="onboarding-categories">
+                <div
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
+                  data-testid="onboarding-categories"
+                >
                   {categories.map((c) => (
                     <Checkbox
                       key={c.id}
@@ -473,7 +525,13 @@ export function BuyerOnboardingForm({
           ) : (
             <span />
           )}
-          <Button type="submit" variant="primary" size="lg" loading={busy} data-testid="onboarding-next">
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            loading={busy}
+            data-testid="onboarding-next"
+          >
             {step < STEPS.length - 1 ? "Continue" : "Finish Setup"}
           </Button>
         </div>

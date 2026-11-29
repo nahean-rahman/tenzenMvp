@@ -73,7 +73,13 @@ export async function createUser(opts: {
       },
     });
     await db.membership.create({
-      data: { id: randomUUID(), userId: id, companyKind: "buyer", buyerCompanyId: company.id, role: "owner" },
+      data: {
+        id: randomUUID(),
+        userId: id,
+        companyKind: "buyer",
+        buyerCompanyId: company.id,
+        role: "owner",
+      },
     });
   }
   return { id, email, password: TEST_PASSWORD };
@@ -153,7 +159,9 @@ export async function enrolStaffViaUi(
   await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
   await page.getByRole("button", { name: "Continue" }).click();
   const enrol = page.getByTestId("two-factor-enrol");
-  await expect(enrol.getByRole("heading", { name: "Set Up Two-Factor Authentication" })).toBeVisible();
+  await expect(
+    enrol.getByRole("heading", { name: "Set Up Two-Factor Authentication" }),
+  ).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/${consoleKind}/sign-in\\?step=two-factor`));
   await expect(enrol.getByTestId("totp-qr")).toBeVisible();
   const secret = (await enrol.getByTestId("totp-setup-key").textContent())!.replace(/\s+/g, "");
@@ -162,9 +170,9 @@ export async function enrolStaffViaUi(
   await enrol.getByRole("button", { name: "Verify & Turn On" }).click();
   const codes = page.getByTestId("backup-codes");
   await expect(codes.getByRole("heading", { name: "Save Your Backup Codes" })).toBeVisible();
-  const backupCodes = (await codes.getByTestId("backup-code-list").getByRole("listitem").allTextContents()).map(
-    (c) => c.trim(),
-  );
+  const backupCodes = (
+    await codes.getByTestId("backup-code-list").getByRole("listitem").allTextContents()
+  ).map((c) => c.trim());
   expect(backupCodes.length).toBeGreaterThan(0);
   return { secret, backupCodes };
 }

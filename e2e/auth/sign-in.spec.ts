@@ -20,7 +20,9 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   }) => {
     await page.goto("/auth/sign-in");
     await ready(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Welcome back to Tenzen" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Welcome back to Tenzen" }),
+    ).toBeVisible();
     const card = page.getByTestId("sign-in-card");
     await expect(card.getByRole("heading", { name: "Sign In" })).toBeVisible();
     const email = card.getByLabel("Work email");
@@ -28,7 +30,10 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await expect(email).toHaveAttribute("autocomplete", "username");
     await expect(password).toHaveAttribute("autocomplete", "current-password");
     await expect(password).toHaveAttribute("type", "password");
-    await expect(card.getByRole("link", { name: "Forgot password?" })).toHaveAttribute("href", "/auth/forgot");
+    await expect(card.getByRole("link", { name: "Forgot password?" })).toHaveAttribute(
+      "href",
+      "/auth/forgot",
+    );
     await expect(card.getByRole("link", { name: "Create Buyer Account" })).toHaveAttribute(
       "href",
       "/auth/sign-up?type=buyer",
@@ -67,7 +72,9 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await expectNoAxeViolations(page);
   });
 
-  test("@WF-131 a wrong password shows a generic error that does not blame the user", async ({ page }) => {
+  test("@WF-131 a wrong password shows a generic error that does not blame the user", async ({
+    page,
+  }) => {
     const u = await createUser({ tag: "wrongpw", buyerCompany: true });
     await page.goto("/auth/sign-in");
     await ready(page);
@@ -98,7 +105,9 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await expect(page.getByTestId("portal-topbar")).toBeVisible();
   });
 
-  test("@WF-131 an off-site next is rejected and the user lands on their workspace", async ({ page }) => {
+  test("@WF-131 an off-site next is rejected and the user lands on their workspace", async ({
+    page,
+  }) => {
     const u = await createUser({ tag: "nextbad", buyerCompany: true });
     await page.goto(`/auth/sign-in?next=${encodeURIComponent("https://evil.example/steal")}`);
     await ready(page);
@@ -117,7 +126,9 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await expect(page.getByRole("status").filter({ hasText: "You were signed out" })).toBeVisible();
     await page.goto("/auth/sign-in?reason=suspended");
     await ready(page);
-    await expect(page.getByRole("alert").filter({ hasText: "This account is suspended" })).toBeVisible();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "This account is suspended" }),
+    ).toBeVisible();
     await expect(page.getByRole("link", { name: "Contact Support" })).toBeVisible();
 
     const u = await createUser({ tag: "unverified", emailVerified: false });
@@ -141,7 +152,9 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("button", { name: "Send Reset Link" }).click();
-    await expect(page.getByTestId("forgot-sent")).toContainText(`If an account exists for ${u.email}`);
+    await expect(page.getByTestId("forgot-sent")).toContainText(
+      `If an account exists for ${u.email}`,
+    );
     await expectNoAxeViolations(page);
 
     const text = await latestEmail(u.email, "password_reset");
@@ -172,7 +185,9 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await page.context().clearCookies();
     await page.goto(`${url.pathname}${url.search}`);
     await expect(page.getByTestId("reset-expired")).toBeVisible();
-    const audit = await db.auditLog.count({ where: { entityId: u.id, action: "auth.password_reset" } });
+    const audit = await db.auditLog.count({
+      where: { entityId: u.id, action: "auth.password_reset" },
+    });
     expect(audit).toBe(1);
   });
 });

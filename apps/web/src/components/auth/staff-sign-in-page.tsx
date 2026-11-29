@@ -12,7 +12,13 @@ type Search = Record<string, string | string[] | undefined>;
  * step to show from the real session: a staff session without 2FA → enrol (no TOTP yet) or verify; a pending
  * sign-in challenge (Better Auth two_factor cookie) → challenge; a fully signed-in staff member → straight on.
  */
-export async function StaffSignInPage({ console: kind, searchParams }: { console: StaffConsole; searchParams: Search }) {
+export async function StaffSignInPage({
+  console: kind,
+  searchParams,
+}: {
+  console: StaffConsole;
+  searchParams: Search;
+}) {
   const next = safeNext(searchParams.next);
   const reasonRaw = typeof searchParams.reason === "string" ? searchParams.reason : null;
   const reason = reasonRaw === "timeout" || reasonRaw === "suspended" ? reasonRaw : null;

@@ -94,9 +94,7 @@ export function VerifyEmailForm({
       setVerified(true);
       // Verification signs the user in (Better Auth autoSignInAfterVerification); continue to onboarding.
       window.location.assign(
-        chosenType && !next
-          ? `/onboarding/${chosenType}`
-          : withNextParam("/auth/continue", next),
+        chosenType && !next ? `/onboarding/${chosenType}` : withNextParam("/auth/continue", next),
       );
       return;
     }
@@ -178,8 +176,8 @@ export function VerifyEmailForm({
     <Card tone="raised" className="flex flex-col gap-4 md:p-8" data-testid="verify-email-card">
       {header}
       <p className="t-body text-ink-muted">
-        We sent a 6-digit code to <strong className="text-ink">{email}</strong>. Enter it below. If it
-        has expired, request a new one.
+        We sent a 6-digit code to <strong className="text-ink">{email}</strong>. Enter it below. If
+        it has expired, request a new one.
       </p>
       {sentNotice ? <InlineAlert tone="success">{sentNotice}</InlineAlert> : null}
       {failure ? (
@@ -223,10 +221,7 @@ export function VerifyEmailForm({
           {remaining > 0 ? `Resend Code (${remaining}s)` : "Resend Code"}
         </Button>
         <Button asChild variant="link" size="sm">
-          <Link
-            href={`/auth/sign-up?type=${type}`}
-            onClick={() => clearPendingVerification()}
-          >
+          <Link href={`/auth/sign-up?type=${type}`} onClick={() => clearPendingVerification()}>
             Use a Different Email
           </Link>
         </Button>

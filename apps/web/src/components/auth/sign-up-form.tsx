@@ -38,7 +38,11 @@ export const SIGN_UP_STEPS: Record<AccountType, { id: string; label: string }[]>
 
 const TYPE_OPTIONS = [
   { value: "buyer", label: "Buyer", hint: "Source products from verified Bangladeshi suppliers." },
-  { value: "supplier", label: "Supplier", hint: "Manufacturer or exporter selling to buyers worldwide." },
+  {
+    value: "supplier",
+    label: "Supplier",
+    hint: "Manufacturer or exporter selling to buyers worldwide.",
+  },
 ];
 
 /** WF-132 step 1 page body: heading, account form (AUTH-01) and the "why" panel; type switch updates all three. */
@@ -131,7 +135,12 @@ function SignUpForm({
   const form = useForm(
     { name: "", email: "", phone: "", country: "", password: "" },
     {
-      name: (v) => (v.trim() ? (v.trim().length > 120 ? "Use at most 120 characters." : null) : "Enter your full name."),
+      name: (v) =>
+        v.trim()
+          ? v.trim().length > 120
+            ? "Use at most 120 characters."
+            : null
+          : "Enter your full name.",
       email: validateEmail,
       phone: (v) =>
         !v.trim() || phoneSchema.safeParse(v.replace(/[\s()-]/g, "")).success
@@ -184,7 +193,10 @@ function SignUpForm({
     setFailure(r);
     if (r.code === "PASSWORD_TOO_SHORT" || r.code === "PASSWORD_TOO_LONG") {
       form.setServerErrors({ password: r.message ?? "Choose a longer password." });
-    } else if (r.code === "USER_ALREADY_EXISTS" || r.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") {
+    } else if (
+      r.code === "USER_ALREADY_EXISTS" ||
+      r.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
+    ) {
       form.setServerErrors({ email: "An account with this email already exists." });
     } else if (r.issues.length) {
       form.setServerErrors(issuesToErrors(r.issues));
@@ -246,7 +258,12 @@ function SignUpForm({
             hint="With country code, e.g. +880 1712 345678"
             error={form.error("phone")}
           >
-            <Input type="tel" autoComplete="tel" {...form.input("phone")} data-testid="sign-up-phone" />
+            <Input
+              type="tel"
+              autoComplete="tel"
+              {...form.input("phone")}
+              data-testid="sign-up-phone"
+            />
           </FormField>
           <FormField label="Country" optional error={form.error("country")}>
             <Combobox

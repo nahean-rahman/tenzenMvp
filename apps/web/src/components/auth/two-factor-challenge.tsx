@@ -62,7 +62,9 @@ export function TwoFactorChallenge({
     setBusy(true);
     setFailure(null);
     const r =
-      mode === "totp" ? await verifyTotp(code, trust) : await verifyBackupCode(backup.trim(), trust);
+      mode === "totp"
+        ? await verifyTotp(code, trust)
+        : await verifyBackupCode(backup.trim(), trust);
     if (r.ok) {
       onVerified();
       return;
@@ -81,8 +83,8 @@ export function TwoFactorChallenge({
     return (
       <div className="flex flex-col gap-4" data-testid="two-factor-expired">
         <InlineAlert tone="warning" title="Your verification step expired">
-          For your security the second step only stays open for a few minutes. Sign in again to get a new
-          prompt.
+          For your security the second step only stays open for a few minutes. Sign in again to get
+          a new prompt.
         </InlineAlert>
         <Button variant="primary" size="lg" fullWidth onClick={onBack}>
           Sign In Again
@@ -92,7 +94,12 @@ export function TwoFactorChallenge({
   }
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4" data-testid="two-factor-form">
+    <form
+      noValidate
+      onSubmit={submit}
+      className="flex flex-col gap-4"
+      data-testid="two-factor-form"
+    >
       <span
         aria-hidden="true"
         className="flex size-12 items-center justify-center rounded-lg bg-slate-teal-100 text-ink"

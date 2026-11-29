@@ -10,16 +10,25 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 /** `/auth/reset/:token` (spec 03 §B): new password + confirm; expired links get their own state (BR-AUTH-06). */
-export default async function ResetPasswordPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function ResetPasswordPage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
   const { token } = await params;
   const valid = /^[A-Za-z0-9_-]{1,512}$/.test(token);
   const cfg = await getPublicConfig();
   const minLength =
-    (cfg.ok ? (cfg.data as { auth?: { passwordMinLength?: number } }).auth?.passwordMinLength : null) ??
-    LIBRARY_DEFAULTS.passwordMinLength;
+    (cfg.ok
+      ? (cfg.data as { auth?: { passwordMinLength?: number } }).auth?.passwordMinLength
+      : null) ?? LIBRARY_DEFAULTS.passwordMinLength;
   return (
     <div className="mx-auto flex w-full max-w-[520px] flex-col gap-6" data-testid="reset-page">
-      {valid ? <ResetPasswordForm token={token} passwordMinLength={minLength} /> : <ResetLinkExpired />}
+      {valid ? (
+        <ResetPasswordForm token={token} passwordMinLength={minLength} />
+      ) : (
+        <ResetLinkExpired />
+      )}
     </div>
   );
 }

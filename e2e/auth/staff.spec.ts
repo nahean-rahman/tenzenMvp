@@ -22,12 +22,20 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await page.goto("/admin/sign-in?reason=timeout");
     await ready(page);
     await expect(page.getByTestId("staff-console-title")).toHaveText("Tenzen Admin Console");
-    await expect(page.getByRole("heading", { level: 1, name: "Sign in to Admin Console" })).toBeVisible();
-    await expect(page.getByText("Authorized Tenzen staff only. All access is logged.")).toBeVisible();
     await expect(
-      page.getByText("You were signed out after 30 minutes of inactivity. Sign in again to return to your page."),
+      page.getByRole("heading", { level: 1, name: "Sign in to Admin Console" }),
     ).toBeVisible();
-    await expect(page.getByText("Two-factor authentication is mandatory for all staff.")).toBeVisible();
+    await expect(
+      page.getByText("Authorized Tenzen staff only. All access is logged."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "You were signed out after 30 minutes of inactivity. Sign in again to return to your page.",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Two-factor authentication is mandatory for all staff."),
+    ).toBeVisible();
     await expect(page.getByLabel("Work email")).toHaveAttribute("autocomplete", "username");
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByText("Enter your email address.")).toBeVisible();
@@ -61,7 +69,9 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
 
     const user = await db.user.findUniqueOrThrow({ where: { id: u.id } });
     expect(user.twoFactorEnabled).toBe(true);
-    const audit = await db.auditLog.findFirst({ where: { entityId: u.id, action: "user.two_factor_enabled" } });
+    const audit = await db.auditLog.findFirst({
+      where: { entityId: u.id, action: "user.two_factor_enabled" },
+    });
     expect(audit).not.toBeNull();
   });
 
@@ -82,7 +92,9 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await expect(form.getByRole("heading", { name: "Two-Factor Verification" })).toBeVisible();
     await expect(page).toHaveURL(/\/admin\/sign-in\?step=two-factor&next=%2Fadmin$/);
     await expect(form.getByLabel("Verification code")).toBeFocused();
-    await expect(form.getByRole("checkbox", { name: "Trust this device for 30 days" })).toBeVisible();
+    await expect(
+      form.getByRole("checkbox", { name: "Trust this device for 30 days" }),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
 
     // The console stays closed until the code is entered.
@@ -145,13 +157,17 @@ test.describe("@WF-076 support console sign-in", () => {
     await isolateClient(page);
   });
 
-  test("@WF-076 support agent signs in with password + TOTP and reaches /support (no SSO)", async ({ page }) => {
+  test("@WF-076 support agent signs in with password + TOTP and reaches /support (no SSO)", async ({
+    page,
+  }) => {
     const u = await createUser({ tag: "agent", staffRoles: ["support"] });
     await page.goto("/support");
     await expect(page).toHaveURL(/\/support\/sign-in\?next=%2Fsupport$/);
     await ready(page);
     await expect(page.getByTestId("staff-console-title")).toHaveText("Tenzen Support");
-    await expect(page.getByRole("heading", { level: 1, name: "Sign in to Support Console" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Sign in to Support Console" }),
+    ).toBeVisible();
     // BR-AUTH-15 rejected: no Google Workspace SSO.
     await expect(page.getByText(/google|sso/i)).toHaveCount(0);
     await expectNoAxeViolations(page);

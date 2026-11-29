@@ -39,8 +39,8 @@ export function ForgotPasswordForm({ linkMinutes }: { linkMinutes: number }) {
         <>
           <div data-testid="forgot-sent">
             <InlineAlert tone="success">
-              If an account exists for {form.values.email.trim()}, we&apos;ve sent a reset link. It&apos;s
-              valid for {linkMinutes} minutes.
+              If an account exists for {form.values.email.trim()}, we&apos;ve sent a reset link.
+              It&apos;s valid for {linkMinutes} minutes.
             </InlineAlert>
           </div>
           <p className="t-body text-ink-muted">
@@ -94,7 +94,13 @@ export function ResetLinkExpired() {
 }
 
 /** /auth/reset/[token]: choose a new password (AUTH-06). Signs out every session (server rule). */
-export function ResetPasswordForm({ token, passwordMinLength }: { token: string; passwordMinLength: number }) {
+export function ResetPasswordForm({
+  token,
+  passwordMinLength,
+}: {
+  token: string;
+  passwordMinLength: number;
+}) {
   const form = useForm(
     { password: "", confirm: "" },
     {
@@ -106,7 +112,8 @@ export function ResetPasswordForm({ token, passwordMinLength }: { token: string;
             : v.length > 128
               ? "Use at most 128 characters."
               : null,
-      confirm: (v, all) => (!v ? "Enter the password again." : v !== all.password ? "The passwords don't match." : null),
+      confirm: (v, all) =>
+        !v ? "Enter the password again." : v !== all.password ? "The passwords don't match." : null,
     },
   );
   const [busy, setBusy] = useState(false);

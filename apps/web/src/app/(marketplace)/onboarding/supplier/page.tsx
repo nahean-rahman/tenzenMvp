@@ -16,7 +16,10 @@ export default async function SupplierOnboardingPage() {
   const ctx = await requireUser();
   if (ctx.memberships.some((m) => m.companyKind === "supplier")) redirect("/supplier");
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6 px-4 py-10 md:px-8" data-testid="supplier-onboarding">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6 px-4 py-10 md:px-8"
+      data-testid="supplier-onboarding"
+    >
       <div>
         <h1 className="t-h1 text-ink">Register your company</h1>
         <p className="t-body-lg mt-1 text-ink-muted">

@@ -20,8 +20,9 @@ export default async function SignUpPage({
   const cfg = await getPublicConfig();
   // CFG-01 carries the password rule in force (B-24: 8 by default, 10 while FF_AUTH_POLICY is on).
   const minLength =
-    (cfg.ok ? (cfg.data as { auth?: { passwordMinLength?: number } }).auth?.passwordMinLength : null) ??
-    LIBRARY_DEFAULTS.passwordMinLength;
+    (cfg.ok
+      ? (cfg.data as { auth?: { passwordMinLength?: number } }).auth?.passwordMinLength
+      : null) ?? LIBRARY_DEFAULTS.passwordMinLength;
   return (
     <div className="flex flex-col gap-6" data-testid="sign-up-page">
       <SignUpView

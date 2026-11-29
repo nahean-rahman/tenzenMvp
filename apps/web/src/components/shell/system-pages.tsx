@@ -26,7 +26,7 @@ export function SystemMessage({
       </p>
       <h1 className="t-h1 mt-4 text-ink">{title}</h1>
       <div className="t-body-lg mt-3 max-w-xl text-ink-muted">{children}</div>
-      <div className="mt-8 flex w-full flex-col justify-center gap-3 md:w-auto md:flex-row">
+      <div className="mt-8 flex w-full flex-col justify-center gap-3 md:w-auto md:flex-row md:flex-wrap">
         {actions}
       </div>
     </section>

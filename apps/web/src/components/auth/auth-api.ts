@@ -29,7 +29,10 @@ export type AuthResult<T> = { ok: true; data: T } | AuthFailure;
 
 type Body = Record<string, unknown>;
 
-async function request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<AuthResult<T>> {
+async function request<T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<AuthResult<T>> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -63,9 +66,12 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
   if (res.ok) return { ok: true, data: (json ?? {}) as T };
 
   // Better Auth shape: { code, message, issues?, retryAfterSeconds? }. /api/v1 shape: { error: { code, message, details } }.
-  const v1 = (json?.error ?? null) as
-    | { code?: string; message?: string; requestId?: string; details?: Body }
-    | null;
+  const v1 = (json?.error ?? null) as {
+    code?: string;
+    message?: string;
+    requestId?: string;
+    details?: Body;
+  } | null;
   const details = (v1?.details ?? json ?? {}) as Body;
   const rawIssues = (details.issues ?? []) as FieldIssue[];
   const retryHeader = Number(res.headers.get("retry-after"));
@@ -110,7 +116,11 @@ export const signUpEmail = (body: {
   country?: string;
   phone?: string;
   acceptTerms: true;
-}) => request<{ token: string | null; user: { id: string; email: string } }>("/api/auth/sign-up/email", { body });
+}) =>
+  request<{ token: string | null; user: { id: string; email: string } }>(
+    "/api/auth/sign-up/email",
+    { body },
+  );
 
 /** AUTH-02 (send) */
 export const sendVerificationOtp = (email: string) =>
@@ -153,7 +163,11 @@ export const signOut = () => request<{ success: boolean }>("/api/auth/sign-out",
 
 export interface MeSummary {
   user: { id: string; email: string; name: string; emailVerified: boolean };
-  staff: { roles: string[]; twoFactorEnrolled: boolean; twoFactorVerifiedThisSession: boolean } | null;
+  staff: {
+    roles: string[];
+    twoFactorEnrolled: boolean;
+    twoFactorVerifiedThisSession: boolean;
+  } | null;
   workspaces: Workspace[];
   activeWorkspace: string | null;
 }
@@ -163,9 +177,12 @@ export const getMe = () => request<MeSummary>("/api/v1/me");
 
 /** ONB-01 */
 export const createBuyerOnboarding = (body: BuyerOnboardingInput) =>
-  request<{ company: { id: string; name: string }; workspace: Workspace }>("/api/v1/onboarding/buyer", {
-    body,
-  });
+  request<{ company: { id: string; name: string }; workspace: Workspace }>(
+    "/api/v1/onboarding/buyer",
+    {
+      body,
+    },
+  );
 
 /** Plain-language text for an auth failure. Never blames the user (BR-AUTH-06, spec 10). */
 export function describeAuthFailure(f: AuthFailure): string {

@@ -21,7 +21,11 @@ export const PasswordInput = forwardRef<HTMLInputElement, Omit<InputProps, "type
             data-testid="password-toggle"
             className="-mr-2 inline-flex size-9 items-center justify-center rounded-md text-ink-muted hover:bg-neutral-100 hover:text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
           >
-            {visible ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+            {visible ? (
+              <EyeOff aria-hidden="true" size={18} />
+            ) : (
+              <Eye aria-hidden="true" size={18} />
+            )}
           </button>
         }
       />
@@ -32,7 +36,10 @@ export const PasswordInput = forwardRef<HTMLInputElement, Omit<InputProps, "type
 /** One input for a 6-digit code (email OTP or TOTP): numeric keyboard, one-time-code autofill, digits only. */
 export const CodeInput = forwardRef<
   HTMLInputElement,
-  Omit<InputProps, "type" | "onChange" | "value"> & { value: string; onValueChange: (v: string) => void }
+  Omit<InputProps, "type" | "onChange" | "value"> & {
+    value: string;
+    onValueChange: (v: string) => void;
+  }
 >(function CodeInput({ value, onValueChange, className, ...rest }, ref) {
   return (
     <Input
@@ -53,7 +60,9 @@ export const CodeInput = forwardRef<
 /** Friendly field messages; validity itself comes from the shared Zod schemas (@tenzen/shared). */
 export function validateEmail(v: string): string | null {
   if (!v.trim()) return "Enter your email address.";
-  return emailSchema.safeParse(v.trim()).success ? null : "Enter an email address like name@company.com.";
+  return emailSchema.safeParse(v.trim()).success
+    ? null
+    : "Enter an email address like name@company.com.";
 }
 
 export function validateCode(v: string): string | null {

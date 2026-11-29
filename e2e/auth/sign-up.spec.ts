@@ -21,7 +21,9 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     const email = uniqueEmail("signup");
     await page.goto("/auth/sign-up?type=buyer");
     await ready(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Create a Buyer Account" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Create a Buyer Account" }),
+    ).toBeVisible();
     await expect(page.getByRole("radio", { name: "Buyer" })).toBeChecked();
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
@@ -51,7 +53,10 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     await expect(verify.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
     await expect(verify).toContainText(email);
     // The 60 s resend cooldown is running.
-    await expect(verify.getByTestId("verify-email-resend")).toHaveAttribute("aria-disabled", "true");
+    await expect(verify.getByTestId("verify-email-resend")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await expect(verify.getByTestId("verify-email-resend")).toContainText(/Resend Code \(\d+s\)/);
     const otp = await latestOtp(email);
     await verify.getByLabel("Verification code").fill(otp === "000000" ? "111111" : "000000");
@@ -66,6 +71,7 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     const ob = page.getByTestId("onboarding-card");
     await expect(ob.getByTestId("onboarding-step")).toHaveText("Step 1 of 4: Company");
     await expect(page.getByTestId("marketplace-header")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
     await ob.getByRole("button", { name: "Continue" }).click();
     await expect(ob.getByText("Enter your company name (at least 2 characters).")).toBeVisible();
     await expect(ob.getByText("Choose your business type.")).toBeVisible();
@@ -118,7 +124,9 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     await expect(page.getByTestId("permission-denied")).toHaveCount(0);
   });
 
-  test("@WF-132 signing up with an existing email does not reveal the account (BR-AUTH-06)", async ({ page }) => {
+  test("@WF-132 signing up with an existing email does not reveal the account (BR-AUTH-06)", async ({
+    page,
+  }) => {
     const existing = "emma.schneider@example.test"; // seeded buyer owner
     const before = await db.user.findUniqueOrThrow({ where: { email: existing } });
     await page.goto("/auth/sign-up");
@@ -144,11 +152,15 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     const email = uniqueEmail("supsignup");
     await page.goto("/auth/sign-up?type=supplier");
     await ready(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Create a Supplier Account" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Create a Supplier Account" }),
+    ).toBeVisible();
     await expect(page.getByRole("radio", { name: "Supplier" })).toBeChecked();
     // Switching type updates heading and URL.
     await page.getByRole("radio", { name: "Buyer" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Create a Buyer Account" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Create a Buyer Account" }),
+    ).toBeVisible();
     await expect(page).toHaveURL(/type=buyer/);
     await page.getByRole("radio", { name: "Supplier" }).click();
     await expect(page).toHaveURL(/type=supplier/);
@@ -167,7 +179,9 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
 
     await expect(page).toHaveURL(/\/onboarding\/supplier$/);
     const box = page.getByTestId("supplier-onboarding");
-    await expect(box.getByRole("heading", { name: "Supplier registration arrives in M1" })).toBeVisible();
+    await expect(
+      box.getByRole("heading", { name: "Supplier registration arrives in M1" }),
+    ).toBeVisible();
     await expect(page.getByTestId("marketplace-header")).toBeVisible();
     await expect(box.getByRole("textbox")).toHaveCount(0); // no fake form
     const user = await db.user.findUniqueOrThrow({ where: { email } });

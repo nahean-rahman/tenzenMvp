@@ -14,7 +14,10 @@ export default async function VerifyEmailPage({
   const sp = await searchParams;
   const type = sp.type === "supplier" ? "supplier" : sp.type === "buyer" ? "buyer" : null;
   return (
-    <div className="mx-auto flex w-full max-w-[520px] flex-col gap-6" data-testid="verify-email-page">
+    <div
+      className="mx-auto flex w-full max-w-[520px] flex-col gap-6"
+      data-testid="verify-email-page"
+    >
       <VerifyEmailForm type={type} next={safeNext(sp.next)} />
     </div>
   );
