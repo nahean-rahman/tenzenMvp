@@ -3,11 +3,11 @@ Owner: project-manager (CTO maintains during M0).
 
 | Task ID | Milestone | Title | Owner agent | IDs (WF/API/entity) | Depends on | Status | Evidence |
 |---|---|---|---|---|---|---|---|
-| T0-01 | M0 | Monorepo scaffold, toolchain, local PG, CI, verify.config | devops-engineer | /api/health | — | in_progress | |
-| T0-02 | M0 | Feature inventory, business rules, roles, workflows | product-analyst | all | — | in_progress | |
-| T0-03 | M0 | API inventory + OpenAPI 3.1 (M0/M1 detailed) | api-architect | all API IDs | — | in_progress | |
-| T0-04 | M0 | Schema: identity, companies, memberships, staff roles, audit log, notifications, uploads, email outbox, id counters; spec-11 seed | database-engineer | User, BuyerCompany, SupplierCompany, Membership, StaffRole, AuditLog, Notification | T0-01 | todo | |
-| T0-05 | M0 | Tokens → Tailwind theme (ADR-DS-001), shared components, styleguide | design-system-engineer | WF-117–121, WF-125–128 | T0-01 | todo | |
+| T0-01 | M0 | Monorepo scaffold, toolchain, local PG, CI, verify.config | devops-engineer | /api/health | — | done | 8d2f478..bc58105 |
+| T0-02 | M0 | Feature inventory, business rules, roles, workflows | product-analyst | all | — | done | 6526b51 |
+| T0-03 | M0 | API inventory + OpenAPI 3.1 (M0/M1 detailed) | api-architect | all API IDs | — | done | 5ff6824, c72f301 |
+| T0-04 | M0 | Schema: identity, companies, memberships, staff roles, audit log, notifications, uploads, email outbox, id counters; spec-11 seed | database-engineer | User, BuyerCompany, SupplierCompany, Membership, StaffRole, AuditLog, Notification | T0-01 | done | d0f84c2 |
+| T0-05 | M0 | Tokens → Tailwind theme (ADR-DS-001), shared components, styleguide | design-system-engineer | WF-117–121, WF-125–128 | T0-01 | done | fa078fd |
 | T0-06 | M0 | Shells: header, mobile nav, mega menu, search overlay, notifications panel, account/workspace switcher, footer, portal/console sidebars | frontend-engineer | WF-110–116 | T0-05, T0-08 | todo | |
 | T0-07 | M0 | 404 / 500 / maintenance pages | frontend-engineer | WF-122–124 | T0-05 | todo | |
 | T0-08 | M0 | Auth: Better Auth, email verification, staff TOTP mandatory, 30-min staff idle timeout, role model, server guards, audit | backend-engineer | AUTH-*, ME-*, WF-131/132/056/057/076 | T0-03, T0-04 | todo | |
