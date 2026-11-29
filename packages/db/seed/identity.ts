@@ -1,4 +1,4 @@
-import { hashPassword } from "better-auth/crypto";
+import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { BUY2001_TEAM, BUYERS, STAFF, SUP1001_TEAM, SUPPLIERS } from "./data/parties";
 import { addDays, insertMany, NOW, uid, type Db } from "./helpers";
 
@@ -9,7 +9,11 @@ export function resolveSeedPassword(): string {
   const fromEnv = process.env.SEED_USER_PASSWORD;
   if (fromEnv && fromEnv.length >= 10) return fromEnv;
   const appEnv = process.env.APP_ENV ?? "development";
-  if (appEnv === "development" || appEnv === "test" || appEnv === "local") return DEV_ONLY_PASSWORD;
+  // On any Vercel build (VERCEL=1) the dev-only password is never allowed, even if APP_ENV is
+  // missing: a misconfigured staging must fail instead of seeding a password published in the repo.
+  const onVercel = process.env.VERCEL === "1";
+  if (!onVercel && (appEnv === "development" || appEnv === "test" || appEnv === "local"))
+    return DEV_ONLY_PASSWORD;
   throw new Error(
     `SEED_USER_PASSWORD (min 10 chars) is required when APP_ENV=${appEnv}; the dev-only default is not allowed here.`,
   );
@@ -79,6 +83,22 @@ export async function seedIdentity(db: Db): Promise<void> {
   await insertMany("accounts (credential)", accounts, (rows) =>
     db.account.createMany({ skipDuplicates: true, data: rows }),
   );
+
+  // Rotation: when SEED_USER_PASSWORD is provided, existing seed accounts whose hash does not match
+  // it (e.g. seeded earlier with another value) are re-hashed, so a changed secret takes effect.
+  if (process.env.SEED_USER_PASSWORD) {
+    const existing = await db.account.findMany({
+      where: { providerId: "credential", userId: { in: users.map((u) => userId(u.email)) } },
+      select: { id: true, password: true },
+    });
+    let rotated = 0;
+    for (const a of existing) {
+      if (a.password && (await verifyPassword({ hash: a.password, password }))) continue;
+      await db.account.update({ where: { id: a.id }, data: { password: await hashPassword(password) } });
+      rotated++;
+    }
+    if (rotated) console.log(`seed: rotated ${rotated} seed account password(s) to SEED_USER_PASSWORD`);
+  }
 
   await insertMany("staff role assignments", STAFF, (rows) =>
     db.staffRoleAssignment.createMany({
