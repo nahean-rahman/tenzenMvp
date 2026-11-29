@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { can, type PermissionKey } from "@tenzen/shared";
 import type { z } from "zod";
 import { trustedAppOrigins } from "../base-url";
-import { resolveSession, type SessionContext } from "../session";
+import { IDLE_REMAINING_HEADER, idleRemainingSeconds, resolveSession, type SessionContext } from "../session";
 import { ApiError, errorBody, forbidden, toApiError, unauthenticated, zodIssues, validationFailed } from "./errors";
 import { abandonIdempotent, beginIdempotent, completeIdempotent } from "./idempotency";
 import { consumeRate, type RateClass } from "./rate-limit";
@@ -170,6 +170,11 @@ export function route<B, Q>(
         if (opts.permission && !can(session.principal, opts.permission)) throw forbidden("missing_permission");
       }
 
+      // Staff: seconds left in the 30-minute idle window after this request refreshed it (BR-AUTH-02). The client
+      // times its warning modal from this header (spec 06 §1); the server stays authoritative.
+      const idle = session ? idleRemainingSeconds(session) : null;
+      const sessionHeaders: Record<string, string> = idle === null ? {} : { [IDLE_REMAINING_HEADER]: String(idle) };
+
       const ip = clientIp(req);
       const rate = opts.rateLimit ?? (MUTATING.has(req.method) ? "write" : opts.auth === "public" ? "public-read" : "read");
       const decision = await consumeRate(rate, session ? `u:${session.user.id}` : `ip:${ip ?? "unknown"}`);
@@ -223,7 +228,10 @@ export function route<B, Q>(
           opts.idempotency === "required",
         );
         if (begin.kind === "replay") {
-          return jsonResponse(begin.body, begin.status, requestId, { "Idempotent-Replayed": "true" });
+          return jsonResponse(begin.body, begin.status, requestId, {
+            "Idempotent-Replayed": "true",
+            ...sessionHeaders,
+          });
         }
         if (begin.kind === "started") idempotencyId = begin.id;
       }
@@ -232,6 +240,7 @@ export function route<B, Q>(
       if (result instanceof Response) {
         try {
           result.headers.set("X-Request-Id", requestId);
+          for (const [k, v] of Object.entries(sessionHeaders)) result.headers.set(k, v);
         } catch {
           // immutable headers (e.g. Response.redirect); the id is still in server logs
         }
@@ -240,7 +249,7 @@ export function route<B, Q>(
       }
       const status = result.status ?? 200;
       if (idempotencyId) await completeIdempotent(idempotencyId, status, result.body ?? null);
-      return jsonResponse(result.body ?? null, status, requestId, result.headers);
+      return jsonResponse(result.body ?? null, status, requestId, { ...result.headers, ...sessionHeaders });
     } catch (err) {
       if (idempotencyId) await abandonIdempotent(idempotencyId).catch(() => undefined);
       const apiErr = toApiError(err);

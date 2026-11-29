@@ -2,7 +2,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { WORKSPACE_SIGN_IN } from "@tenzen/shared";
 import { getCurrentUser, requireWorkspace } from "@/server/guards";
-import type { SessionContext } from "@/server/session";
+import { idleRemainingSeconds, type SessionContext } from "@/server/session";
 import { getFlags } from "@/server/flags";
 import { categoryTree, publicConfig } from "@/server/services/catalog-config";
 import type {
@@ -79,11 +79,15 @@ export function signInPath(kind: WorkspaceKind, next: string): string {
   return `${WORKSPACE_SIGN_IN[kind]}?${new URLSearchParams({ next }).toString()}`;
 }
 
+/** Staff only: the idle window the page was rendered with (BR-AUTH-02), for the timeout modal. Null otherwise. */
+export type IdleInfo = { remainingSeconds: number } | null;
+
 export type WorkspaceAccess =
-  | { status: "ok"; me: Me }
+  | { status: "ok"; me: Me; idle: IdleInfo }
   | {
       status: "denied";
       me: Me;
+      idle: IdleInfo;
       reason: "forbidden" | "onboarding_required";
       home: { href: string; label: string };
     };
@@ -96,11 +100,14 @@ export type WorkspaceAccess =
 export async function requireWorkspaceAccess(kind: WorkspaceKind): Promise<WorkspaceAccess> {
   const r = await requireWorkspace(kind);
   const me = toMe(r.ctx);
-  if (r.ok) return { status: "ok", me };
+  const remaining = idleRemainingSeconds(r.ctx);
+  const idle: IdleInfo = remaining === null ? null : { remainingSeconds: remaining };
+  if (r.ok) return { status: "ok", me, idle };
   if (r.reason === "onboarding_required" && r.onboardingPath) {
     return {
       status: "denied",
       me,
+      idle,
       reason: r.reason,
       home: {
         href: r.onboardingPath,
@@ -112,6 +119,7 @@ export async function requireWorkspaceAccess(kind: WorkspaceKind): Promise<Works
   return {
     status: "denied",
     me,
+    idle,
     reason: "forbidden",
     home: own
       ? { href: own.homePath, label: `Go to ${own.label}` }

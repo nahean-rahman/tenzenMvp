@@ -20,6 +20,8 @@ import {
   type WorkspaceAccess,
 } from "./session";
 import { PortalNavDrawer, PortalSearch, Sidebar } from "./sidebar";
+import { StaffIdleTimeout } from "./staff-idle-timeout";
+import { getEnv } from "@/env";
 import type { Me, PublicConfig, WorkspaceKind } from "./types";
 
 export function SkipLink() {
@@ -223,6 +225,13 @@ export async function PortalShell({
             )}
           </main>
         </div>
+        {(kind === "admin" || kind === "support") && access.idle ? (
+          <StaffIdleTimeout
+            console={kind}
+            remainingSeconds={access.idle.remainingSeconds}
+            testHooks={getEnv().APP_ENV === "test"}
+          />
+        ) : null}
         {kind === "buyer" && allowed ? (
           <>
             <div aria-hidden="true" className="h-16 md:hidden" />

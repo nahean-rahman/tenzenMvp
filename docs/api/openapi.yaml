@@ -636,10 +636,13 @@ paths:
       operationId: getMe
       summary: Current user, memberships, staff roles and workspaces
       tags: [Me]
-      description: "Drives the shell (header, bottom nav, account menu) and the role-aware workspace switcher (D-13). Staff sessions that have not passed 2FA in this session receive 403 FORBIDDEN with details.reason=two_factor_required and details.twoFactorEnrolled (false: TOTP not set up yet, go to enrolment; true: enter the code), BR-AUTH-01.\n\nOwnership: session user only (resource is the caller)."
+      description: "Drives the shell (header, bottom nav, account menu) and the role-aware workspace switcher (D-13). Also the lightweight authenticated call the staff consoles use to refresh the idle window (Stay Signed In in the session-timeout modal, spec 06 §1). Staff sessions that have not passed 2FA in this session receive 403 FORBIDDEN with details.reason=two_factor_required and details.twoFactorEnrolled (false: TOTP not set up yet, go to enrolment; true: enter the code), BR-AUTH-01.\n\nOwnership: session user only (resource is the caller)."
       responses:
         "200":
           description: Current user context
+          headers:
+            X-Session-Idle-Remaining:
+              $ref: "#/components/headers/SessionIdleRemaining"
           content:
             application/json:
               schema:
@@ -15100,12 +15103,19 @@ paths:
       x-idempotency: "yes"
       x-rate-limit: write
 components:
+  headers:
+    SessionIdleRemaining:
+      description: "Staff sessions only: seconds left in the 30-minute idle window after this request refreshed it (BR-AUTH-02), 0..1800. Clients time the session-timeout warning from it; the server stays authoritative (401 session_idle_timeout once the window has passed). Absent for buyers and suppliers."
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 1800
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: better-auth.session_token
-      description: "Better Auth session cookie (HttpOnly, SameSite=Lax; `__Secure-` prefixed over HTTPS). Staff sessions: 2FA verified + 30-minute idle timeout. Buyers/suppliers: 7 days with remember-me. Mutating /api/v1 requests must come from the same Origin."
+      description: "Better Auth session cookie (HttpOnly, SameSite=Lax; `__Secure-` prefixed over HTTPS). Staff sessions: 2FA verified + 30-minute idle timeout. Buyers/suppliers: 7 days with remember-me. Mutating /api/v1 requests must come from the same Origin. Every authenticated /api/v1 response to a staff session carries the header `X-Session-Idle-Remaining` (components.headers.SessionIdleRemaining)."
     cronSecret:
       type: http
       scheme: bearer

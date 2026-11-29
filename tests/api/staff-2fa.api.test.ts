@@ -192,10 +192,30 @@ describe("staff idle timeout (BR-AUTH-02)", () => {
     expect(await after.json()).toBeNull();
   });
 
+  it("reports the seconds left in the idle window on every staff API response (X-Session-Idle-Remaining)", async () => {
+    const s = await enrolledStaff();
+    const first = await call(staffOnly, "/api/v1/admin/x", { jar: s.jar });
+    expect(first.status).toBe(200);
+    expect(Number(first.headers.get("x-session-idle-remaining"))).toBeGreaterThan(1800 - 15);
+    // 10 s later (below the 15 s activity write interval): the window has not been rewritten, 10 s fewer remain.
+    advanceClock(10_000);
+    const me = await call(getMe, "/api/v1/me", { jar: s.jar });
+    expect(me.status).toBe(200);
+    const left = Number(me.headers.get("x-session-idle-remaining"));
+    expect(left).toBeLessThanOrEqual(1790);
+    expect(left).toBeGreaterThan(1790 - 15);
+    // After 20 idle minutes the next request slides the window back to the full 30 minutes.
+    advanceClock(20 * 60_000);
+    const later = await call(getMe, "/api/v1/me", { jar: s.jar });
+    expect(Number(later.headers.get("x-session-idle-remaining"))).toBe(1800);
+  });
+
   it("does not apply to buyers (7-day sessions)", async () => {
     const b = await createBuyer("idlebuyer");
     advanceClock(3 * 60 * 60_000);
-    expect((await call(getMe, "/api/v1/me", { jar: b.jar })).status).toBe(200);
+    const me = await call(getMe, "/api/v1/me", { jar: b.jar });
+    expect(me.status).toBe(200);
+    expect(me.headers.get("x-session-idle-remaining")).toBeNull();
   });
 });
 

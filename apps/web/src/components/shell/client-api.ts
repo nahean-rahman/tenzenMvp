@@ -1,6 +1,30 @@
 "use client";
 import type { AppNotification, ApiResult, Me, NotificationPage, WorkspaceKind } from "./types";
 
+/** Window events for the staff idle-timeout modal (staff-idle-timeout.tsx). */
+export const SESSION_ACTIVITY_EVENT = "tz:session-activity";
+export const SESSION_EXPIRED_EVENT = "tz:session-expired";
+export interface SessionActivityDetail {
+  /** Seconds left in the staff idle window, from the X-Session-Idle-Remaining response header. */
+  remainingSeconds: number;
+}
+
+/** Reports what a response says about the staff session (refreshed window, or idle timeout). */
+function reportSession(res: Response, reason?: string) {
+  if (typeof window === "undefined") return;
+  const raw = res.headers.get("x-session-idle-remaining");
+  if (raw !== null && /^\d+$/.test(raw)) {
+    window.dispatchEvent(
+      new CustomEvent<SessionActivityDetail>(SESSION_ACTIVITY_EVENT, {
+        detail: { remainingSeconds: Number(raw) },
+      }),
+    );
+  }
+  if (res.status === 401 && reason === "session_idle_timeout") {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
+}
+
 /**
  * Browser-side calls to the documented API (docs/api/openapi.yaml). Same-origin, cookie session.
  * Never throws: callers render loading / error / session-expired states from the result.
@@ -17,6 +41,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<ApiResult<
       },
     });
     if (res.ok) {
+      reportSession(res);
       const text = await res.text();
       return { ok: true, data: (text ? JSON.parse(text) : null) as T };
     }
@@ -31,6 +56,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<ApiResult<
     } catch {
       /* non-JSON error body */
     }
+    reportSession(res, reason);
     requestId ??= res.headers.get("x-request-id") ?? undefined;
     return {
       ok: false,
@@ -95,6 +121,11 @@ export function setActiveWorkspace(key: string): Promise<ApiResult<Me>> {
     method: "PUT",
     body: JSON.stringify({ workspace: key }),
   });
+}
+
+/** ME-01, used as the lightweight authenticated call that refreshes the staff idle window ("Stay signed in"). */
+export function touchSession(): Promise<ApiResult<Me>> {
+  return call<Me>("/api/v1/me", { cache: "no-store" });
 }
 
 /** Better Auth sign-out (AUTH). */
