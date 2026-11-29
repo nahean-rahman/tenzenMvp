@@ -20,3 +20,5 @@ logs/
 uploads/
 next-env.d.ts
 packages/db/src/generated/
+.vercel
+.env*
