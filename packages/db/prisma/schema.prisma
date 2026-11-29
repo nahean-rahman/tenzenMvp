@@ -532,6 +532,10 @@ model User {
   twoFactorEnabled Boolean    @default(false) @map("two_factor_enabled")
   failedLoginCount Int        @default(0) @map("failed_login_count")
   lockedUntil      DateTime?  @map("locked_until") @db.Timestamptz(3)
+  // Sign-up context (Better Auth additionalFields, AUTH-01): post-verification redirect and consent record.
+  signupAccountType String?   @map("signup_account_type")
+  signupCountry     String?   @map("signup_country") @db.Char(2)
+  termsAcceptedAt   DateTime? @map("terms_accepted_at") @db.Timestamptz(3)
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz(3)
@@ -584,6 +588,7 @@ model User {
   bankAccountsCreated          SupplierBankAccount[]    @relation("SupplierBankAccount_createdBy")
   impersonationsStarted        ImpersonationSession[]   @relation("ImpersonationSession_staff")
   impersonationsReceived       ImpersonationSession[]   @relation("ImpersonationSession_target")
+  idempotencyKeys              IdempotencyKey[]         @relation("IdempotencyKey_user")
 
   @@index([status])
   @@map("users")
@@ -597,6 +602,11 @@ model Session {
   userAgent String?  @map("user_agent")
   userId    String   @map("user_id") @db.Uuid
   user      User     @relation("Session_user", fields: [userId], references: [id], onDelete: Cascade)
+  // Better Auth session additionalFields (M0): role-aware workspace (ME-02, D-13), staff 2FA passed in this
+  // session (BR-AUTH-01) and last activity for the 30-minute staff idle timeout (BR-AUTH-02).
+  activeWorkspace   String?   @map("active_workspace")
+  twoFactorVerified Boolean   @default(false) @map("two_factor_verified")
+  lastActiveAt      DateTime? @map("last_active_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -670,6 +680,12 @@ model BuyerCompany {
   contactUser        User?             @relation("BuyerCompany_contactUser", fields: [contactUserId], references: [id], onDelete: SetNull)
   annualVolumeRange  String?           @map("annual_volume_range")
   sourcingCategories String[]          @map("sourcing_categories")
+  // Onboarding contact block and target markets (ONB-01, WF-132).
+  contactName        String?           @map("contact_name")
+  contactJobTitle    String?           @map("contact_job_title")
+  contactPhone       String?           @map("contact_phone")
+  contactEmail       String?           @map("contact_email")
+  targetMarkets      String[]          @default([]) @map("target_markets")
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt          DateTime?         @map("deleted_at") @db.Timestamptz(3)
@@ -1886,11 +1902,19 @@ model FileObject {
   visibility   FileVisibility @default(private)
   mime         String
   sizeBytes    Int            @map("size_bytes")
-  sha256       String         @db.Char(64)
+  sha256       String?        @db.Char(64)
   originalName String?        @map("original_name")
   purpose      String?
+  // Upload lifecycle (UPL-01..06): pending (intent issued) -> ready (verified) -> attached (used by an entity).
+  status       String         @default("ready")
   ownerId      String?        @map("owner_id") @db.Uuid
   owner        User?          @relation("FileObject_owner", fields: [ownerId], references: [id], onDelete: SetNull)
+  // Company that may also read the file (the owner's active workspace at upload time). No FK: polymorphic.
+  companyKind  CompanyKind?   @map("company_kind")
+  companyId    String?        @map("company_id") @db.Uuid
+  // Polymorphic attachment (the API checks the entity); null while unattached.
+  attachedType String?        @map("attached_type")
+  attachedId   String?        @map("attached_id") @db.Uuid
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt    DateTime?      @map("deleted_at") @db.Timestamptz(3)
@@ -1902,6 +1926,8 @@ model FileObject {
 
   @@index([sha256])
   @@index([ownerId])
+  @@index([companyId])
+  @@index([attachedType, attachedId])
   @@map("file_objects")
 }
 
@@ -1954,4 +1980,34 @@ model IdCounter {
   value  BigInt @default(0)
 
   @@map("id_counter")
+}
+
+// Better Auth rate-limit storage (`rateLimit.storage = "database"`) and the /api/v1 fixed-window limiter.
+model RateLimit {
+  id          String @id @default(uuid(7)) @db.Uuid
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@index([lastRequest])
+  @@map("rate_limits")
+}
+
+// Idempotency-Key replay store (API_REFERENCE "Idempotency"): one row per (user, operation, key), kept 24 h.
+model IdempotencyKey {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  user           User      @relation("IdempotencyKey_user", fields: [userId], references: [id], onDelete: Cascade)
+  operationId    String    @map("operation_id")
+  key            String
+  requestHash    String    @map("request_hash") @db.Char(64)
+  status         String    @default("in_progress")
+  responseStatus Int?      @map("response_status")
+  responseBody   Json?     @map("response_body")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  @@unique([userId, operationId, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
 }

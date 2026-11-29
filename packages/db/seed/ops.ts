@@ -14,6 +14,19 @@ const arif = u("arif.hossain");
 const superAdmin = u("super.admin");
 const tanvir = u("tanvir.hasan");
 
+/** D-10 proposed-screen flags (docs/FEATURE_INVENTORY.md names); mirrored in @tenzen/shared feature-flags.ts. */
+export const D10_FEATURE_FLAGS = [
+  "FF_COLLECTIONS",
+  "FF_FEATURED_SUPPLIERS_HUB",
+  "FF_SAVED_SEARCHES",
+  "FF_PRODUCT_CSV_IMPORT",
+  "FF_MODERATION_APPEALS",
+  "FF_HS_CODE_MAPPING",
+  "FF_SLA_ESCALATION_RULES",
+  "FF_KB_EDITOR",
+  "FF_SUPPORT_SETTINGS",
+];
+
 export const FEATURE_FLAGS = [
   "FF_ANNOUNCEMENTS",
   "FF_ASSET_LIBRARY",
@@ -571,6 +584,18 @@ export async function seedOps(db: Db): Promise<void> {
         key,
         enabled: false,
         description: "Proposed default off. See docs/BLOCKERS.md.",
+      })),
+    }),
+  );
+  // D-10 proposed screens: on for review outside production (the seed never runs in production).
+  await insertMany("feature flags (D-10)", D10_FEATURE_FLAGS, (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({
+        id: uid(`ff:${key}`),
+        key,
+        enabled: true,
+        description: "D-10 proposed screen: on in development, test and staging for review.",
       })),
     }),
   );

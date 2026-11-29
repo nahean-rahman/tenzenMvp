@@ -12,6 +12,11 @@ function create(url?: string): PrismaClient {
   return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 }
 
+/** A separate client for another database (tests that need an isolated database). Caller disconnects. */
+export function createDb(url: string): PrismaClient {
+  return create(url);
+}
+
 /** Lazy singleton so importing the package never connects or throws at import time. */
 export function getDb(url?: string): PrismaClient {
   globalForPrisma.__tenzenPrisma ??= create(url);
