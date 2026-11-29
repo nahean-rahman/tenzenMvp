@@ -1,0 +1,331 @@
+import type { WorkspaceKind } from "./types";
+
+/** Icon names resolved in icons.tsx (keeps this file free of React so it can be unit tested). */
+export type NavIcon =
+  | "home"
+  | "search"
+  | "file-text"
+  | "package"
+  | "user"
+  | "layout"
+  | "message"
+  | "building"
+  | "shield"
+  | "check-square"
+  | "tags"
+  | "users"
+  | "truck"
+  | "wallet"
+  | "scale"
+  | "scroll"
+  | "settings"
+  | "help"
+  | "bell"
+  | "star"
+  | "clock"
+  | "book"
+  | "ticket"
+  | "quote"
+  | "factory";
+
+export interface NavItem {
+  label: string;
+  href: string;
+  icon: NavIcon;
+  /** Path prefix that marks this item active when it differs from `href` (e.g. all settings tabs). */
+  match?: string;
+}
+export interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+export const APP_LABEL: Record<WorkspaceKind, string> = {
+  buyer: "Buyer",
+  supplier: "Supplier",
+  admin: "Admin",
+  support: "Support",
+};
+
+/** Sidebar groups per app: spec 03 sections D (supplier), E (admin), F (support); buyer derived from section C routes. */
+export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
+  buyer: [
+    { label: "Overview", items: [{ label: "Dashboard", href: "/buyer", icon: "layout" }] },
+    {
+      label: "Sourcing",
+      items: [
+        { label: "Inquiries", href: "/buyer/inquiries", icon: "message" },
+        { label: "RFQs", href: "/buyer/rfqs", icon: "file-text" },
+        { label: "Quotations", href: "/buyer/quotations", icon: "quote" },
+      ],
+    },
+    {
+      label: "Orders",
+      items: [
+        { label: "Orders", href: "/buyer/orders", icon: "package" },
+        { label: "Shipments", href: "/buyer/shipments", icon: "truck" },
+      ],
+    },
+    {
+      label: "Saved",
+      items: [
+        { label: "Saved", href: "/buyer/saved", icon: "star" },
+        { label: "Recently viewed", href: "/buyer/recent", icon: "clock" },
+      ],
+    },
+    {
+      label: "Account",
+      items: [
+        { label: "Notifications", href: "/buyer/notifications", icon: "bell" },
+        {
+          label: "Settings",
+          href: "/buyer/settings/profile",
+          icon: "settings",
+          match: "/buyer/settings",
+        },
+        { label: "Support", href: "/buyer/support", icon: "help" },
+      ],
+    },
+  ],
+  supplier: [
+    { label: "Overview", items: [{ label: "Dashboard", href: "/supplier", icon: "layout" }] },
+    {
+      label: "Sell",
+      items: [
+        { label: "Products", href: "/supplier/products", icon: "package" },
+        { label: "Inquiries", href: "/supplier/inquiries", icon: "message" },
+        { label: "RFQ Marketplace", href: "/supplier/rfqs", icon: "file-text" },
+        { label: "Quotations", href: "/supplier/quotations", icon: "quote" },
+      ],
+    },
+    {
+      label: "Fulfil",
+      items: [
+        { label: "Orders", href: "/supplier/orders", icon: "check-square" },
+        { label: "Shipping", href: "/supplier/shipments", icon: "truck" },
+      ],
+    },
+    { label: "Money", items: [{ label: "Finance", href: "/supplier/finance", icon: "wallet" }] },
+    {
+      label: "Company",
+      items: [
+        { label: "Profile", href: "/supplier/company", icon: "factory" },
+        { label: "Verification", href: "/supplier/verification", icon: "shield" },
+        { label: "Team", href: "/supplier/settings/team", icon: "users" },
+      ],
+    },
+    { label: "Help", items: [{ label: "Support", href: "/supplier/support", icon: "help" }] },
+  ],
+  admin: [
+    { label: "Overview", items: [{ label: "Dashboard", href: "/admin", icon: "layout" }] },
+    {
+      label: "Trust",
+      items: [
+        { label: "Verification", href: "/admin/verification", icon: "shield" },
+        { label: "Moderation", href: "/admin/moderation", icon: "check-square" },
+        { label: "Disputes", href: "/admin/disputes", icon: "scale" },
+      ],
+    },
+    {
+      label: "Marketplace",
+      items: [
+        { label: "Users", href: "/admin/users", icon: "users" },
+        { label: "Suppliers", href: "/admin/suppliers", icon: "building" },
+        { label: "Categories", href: "/admin/categories", icon: "tags" },
+      ],
+    },
+    {
+      label: "Trade",
+      items: [
+        { label: "Inquiries", href: "/admin/inquiries", icon: "message" },
+        { label: "RFQs", href: "/admin/rfqs", icon: "file-text" },
+        { label: "Quotations", href: "/admin/quotations", icon: "quote" },
+      ],
+    },
+    {
+      label: "Operations",
+      items: [
+        { label: "Orders", href: "/admin/orders", icon: "package" },
+        { label: "Shipments", href: "/admin/shipments", icon: "truck" },
+      ],
+    },
+    { label: "Finance", items: [{ label: "Finance", href: "/admin/finance", icon: "wallet" }] },
+    {
+      label: "System",
+      items: [
+        { label: "Audit logs", href: "/admin/audit", icon: "scroll" },
+        {
+          label: "Settings",
+          href: "/admin/settings/roles",
+          icon: "settings",
+          match: "/admin/settings",
+        },
+      ],
+    },
+  ],
+  support: [
+    { label: "Overview", items: [{ label: "Dashboard", href: "/support", icon: "layout" }] },
+    {
+      label: "Work",
+      items: [{ label: "Tickets", href: "/support/tickets", icon: "ticket" }],
+    },
+    {
+      label: "Lookup",
+      items: [{ label: "Customer lookup", href: "/support/search", icon: "search" }],
+    },
+    {
+      label: "Knowledge",
+      items: [{ label: "Knowledge base", href: "/support/kb", icon: "book" }],
+    },
+  ],
+};
+
+/** Where the app-scoped search in the portal top bar sends the query (spec 03 routes). */
+export const PORTAL_SEARCH: Record<
+  WorkspaceKind,
+  { action: string; param: string; placeholder: string; scope: string }
+> = {
+  buyer: {
+    action: "/search",
+    param: "q",
+    placeholder: "Search products or suppliers",
+    scope: "Search Tenzen",
+  },
+  supplier: {
+    action: "/supplier/products",
+    param: "q",
+    placeholder: "Search your products",
+    scope: "Search your products",
+  },
+  admin: {
+    action: "/admin/users",
+    param: "q",
+    placeholder: "Search users",
+    scope: "Search users",
+  },
+  support: {
+    action: "/support/search",
+    param: "q",
+    placeholder: "Search customers, orders, RFQs, shipments",
+    scope: "Search support records",
+  },
+};
+
+/** Buyer bottom navigation (spec 03 Mobile): Home · Search · RFQs · Orders · Account. */
+export const BOTTOM_NAV = [
+  { key: "home", label: "Home", href: "/", icon: "home" },
+  { key: "search", label: "Search", href: "/search", icon: "search" },
+  { key: "rfqs", label: "RFQs", href: "/buyer/rfqs", icon: "file-text" },
+  { key: "orders", label: "Orders", href: "/buyer/orders", icon: "package" },
+  { key: "account", label: "Account", href: "/buyer/settings/profile", icon: "user" },
+] as const satisfies readonly { key: string; label: string; href: string; icon: NavIcon }[];
+
+export const FOOTER_COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
+  {
+    title: "Marketplace",
+    links: [
+      { label: "Browse products", href: "/search?type=products" },
+      { label: "Supplier directory", href: "/suppliers" },
+      { label: "Post an RFQ", href: "/rfq/new" },
+      { label: "Categories", href: "/#categories" },
+      { label: "Buyer guides", href: "/help" },
+    ],
+  },
+  {
+    title: "For Suppliers",
+    links: [
+      { label: "Sell on Tenzen", href: "/sell" },
+      { label: "Verification", href: "/how-it-works#verification" },
+      { label: "Seller guide", href: "/help" },
+      { label: "Supplier login", href: "/auth/sign-in?next=/supplier" },
+    ],
+  },
+  {
+    title: "Company",
+    links: [
+      { label: "About", href: "/about" },
+      { label: "Careers", href: "/about#careers" },
+      { label: "Press", href: "/about#press" },
+      { label: "Contact", href: "/contact" },
+    ],
+  },
+  {
+    title: "Support",
+    links: [
+      { label: "Help center", href: "/help" },
+      { label: "Trade assurance", href: "/trade-assurance" },
+      { label: "Dispute resolution", href: "/legal/dispute-resolution" },
+      { label: "Report an issue", href: "/help#report" },
+    ],
+  },
+  {
+    title: "Policies",
+    links: [
+      { label: "Terms", href: "/legal/terms" },
+      { label: "Privacy", href: "/legal/privacy" },
+      { label: "Shipping", href: "/legal/shipping" },
+      { label: "Refund & dispute", href: "/legal/refund-dispute" },
+      { label: "Prohibited items", href: "/legal/prohibited-items" },
+    ],
+  },
+];
+
+/** Trust programmes shown in the footer (WF-116). Names only: partner logos wait for agreements and artwork. */
+export const TRUST_BADGES = [
+  { label: "Verified Supplier Program", detail: "Document-checked suppliers" },
+  { label: "ERC-Verified Exporters", detail: "Export licence on file" },
+  { label: "Audited Factories", detail: "Audit report on file" },
+  { label: "Dispute Support", detail: "Staff-reviewed cases" },
+] as const;
+
+/** Notification centre route per workspace (NTF panel footer link); admin and support have none in spec 03. */
+export function notificationsHref(kind: WorkspaceKind | null): string | null {
+  if (kind === "supplier") return "/supplier/notifications";
+  if (kind === "admin" || kind === "support") return null;
+  return "/buyer/notifications";
+}
+
+/** The kind of workspace a pathname belongs to (portal routes), else null (marketplace). */
+export function kindOfPath(pathname: string): WorkspaceKind | null {
+  const m = /^\/(buyer|supplier|admin|support)(\/|$)/.exec(pathname);
+  return m ? (m[1] as WorkspaceKind) : null;
+}
+
+/** Items in the avatar menu for a workspace (spec 03: Buyer dashboard, Orders, RFQs, Saved, Settings...). */
+export function accountLinks(kind: WorkspaceKind): { label: string; href: string }[] {
+  switch (kind) {
+    case "buyer":
+      return [
+        { label: "Buyer dashboard", href: "/buyer" },
+        { label: "Orders", href: "/buyer/orders" },
+        { label: "RFQs", href: "/buyer/rfqs" },
+        { label: "Saved", href: "/buyer/saved" },
+        { label: "Settings", href: "/buyer/settings/profile" },
+      ];
+    case "supplier":
+      return [
+        { label: "Supplier dashboard", href: "/supplier" },
+        { label: "Orders", href: "/supplier/orders" },
+        { label: "Products", href: "/supplier/products" },
+        { label: "Settings", href: "/supplier/settings/profile" },
+      ];
+    case "admin":
+      return [{ label: "Admin dashboard", href: "/admin" }];
+    case "support":
+      return [{ label: "Support dashboard", href: "/support" }];
+  }
+}
+
+/** Active nav item = longest matching prefix, so /buyer/orders/ORD-1 highlights Orders and never Dashboard. Returns its `href`. */
+export function activeHref(groups: NavGroup[], pathname: string): string | null {
+  let best: { len: number; href: string } | null = null;
+  for (const g of groups) {
+    for (const it of g.items) {
+      const base = it.match ?? it.href.split("?")[0] ?? it.href;
+      const root = base.split("/").length <= 2; // "/buyer": only an exact match, never a prefix
+      const hit = pathname === base || (!root && pathname.startsWith(`${base}/`));
+      if (hit && (!best || base.length > best.len)) best = { len: base.length, href: it.href };
+    }
+  }
+  return best?.href ?? null;
+}

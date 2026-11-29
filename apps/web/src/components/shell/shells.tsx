@@ -1,0 +1,233 @@
+import { CircleHelp, Eye } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { Logo, PermissionDenied, ToastProvider } from "@tenzen/ui";
+import { AccountMenu } from "./account-menu";
+import { BottomNav } from "./bottom-nav";
+import { SiteFooter } from "./footer";
+import { MaintenanceBanner } from "./maintenance";
+import { MarketplaceHeader } from "./marketplace-header";
+import { APP_LABEL, PORTAL_SEARCH, SIDEBARS } from "./nav-config";
+import { NotificationsButton } from "./notifications";
+import { RegionMenu } from "./region-menu";
+import { SearchProvider } from "./search";
+import {
+  currentPath,
+  getCategories,
+  getOptionalMe,
+  getPublicConfig,
+  signInPath,
+  type WorkspaceAccess,
+} from "./session";
+import { PortalNavDrawer, PortalSearch, Sidebar } from "./sidebar";
+import type { Me, PublicConfig, WorkspaceKind } from "./types";
+
+export function SkipLink() {
+  return (
+    <a
+      href="#main"
+      className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[200] focus:rounded-md focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-ink focus:shadow-focus"
+    >
+      Skip to content
+    </a>
+  );
+}
+
+function ImpersonationBanner({ me }: { me: Me }) {
+  if (!me.impersonation?.active) return null;
+  return (
+    <div role="status" className="bg-info-tint text-ink" data-testid="impersonation-banner">
+      <div className="mx-auto flex max-w-[1280px] items-center gap-2 px-4 py-2 md:px-8">
+        <Eye aria-hidden="true" size={16} className="text-info" />
+        <p className="t-body">
+          <strong>Read-only view.</strong> You are viewing another user&apos;s account; changes are
+          disabled and this session is audit-logged.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Marketplace chrome (WF-110..116): header with mega menu, search overlay, footer, buyer bottom nav (mobile).
+ * Loads ME-01, CAT-01 and CFG-01 on the server; each piece renders its own error state if its call fails.
+ */
+export async function MarketplaceShell({ children }: { children: ReactNode }) {
+  const [me, cats, cfg, path] = await Promise.all([
+    getOptionalMe(),
+    getCategories(),
+    getPublicConfig(),
+    currentPath("/"),
+  ]);
+  const config = cfg.ok ? cfg.data : null;
+  return (
+    <ToastProvider>
+      <SearchProvider>
+        <SkipLink />
+        <MaintenanceBanner config={config} />
+        {me ? <ImpersonationBanner me={me} /> : null}
+        <MarketplaceHeader
+          me={me}
+          categories={cats.ok ? cats.data : null}
+          currencies={config?.currencies ?? ["USD", "BDT"]}
+          defaultCurrency={config?.defaultCurrency ?? "USD"}
+          signInHref={signInPath("buyer", path)}
+        />
+        <main id="main" tabIndex={-1} className="min-h-[60vh] outline-none">
+          {children}
+        </main>
+        <SiteFooter />
+        {/* Room for the fixed bottom nav on phones. */}
+        <div aria-hidden="true" className="h-16 md:hidden" />
+        <BottomNav signedIn={me !== null} />
+      </SearchProvider>
+    </ToastProvider>
+  );
+}
+
+const HELP: Record<WorkspaceKind, string> = {
+  buyer: "/help",
+  supplier: "/help",
+  admin: "/help",
+  support: "/support/kb",
+};
+
+function PortalTopBar({
+  kind,
+  me,
+  config,
+  signInHref,
+  withNav,
+}: {
+  kind: WorkspaceKind;
+  me: Me;
+  config: PublicConfig | null;
+  signInHref: string;
+  withNav: boolean;
+}) {
+  const s = PORTAL_SEARCH[kind];
+  const ws = me.workspaces.find((w) => w.kind === kind);
+  const staff = kind === "admin" || kind === "support";
+  return (
+    <header
+      className="sticky top-0 z-40 border-b border-line bg-surface-raised"
+      data-testid="portal-topbar"
+    >
+      <div className="flex h-16 items-center gap-2 px-2 md:gap-4 md:px-6">
+        {withNav ? <PortalNavDrawer groups={SIDEBARS[kind]} appLabel={APP_LABEL[kind]} /> : null}
+        <Link
+          href={ws?.homePath ?? `/${kind}`}
+          aria-label={`Tenzen ${APP_LABEL[kind]} home`}
+          className="inline-flex shrink-0 items-center rounded-md focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+        >
+          <span className="max-md:hidden">
+            <Logo />
+          </span>
+          <span className="md:hidden">
+            <Logo markOnly size={28} />
+          </span>
+        </Link>
+        <span
+          className="t-label-caps inline-flex h-7 shrink-0 items-center rounded-pill bg-ink px-3 text-on-night uppercase"
+          data-testid="app-chip"
+        >
+          {APP_LABEL[kind]}
+        </span>
+        <div className="flex min-w-0 flex-1 justify-end md:justify-start">
+          <PortalSearch {...s} slashFocus={kind !== "buyer"} />
+        </div>
+        <div className="flex shrink-0 items-center gap-1 md:gap-2">
+          {!staff ? (
+            <span className="max-lg:hidden">
+              <RegionMenu
+                currency={me.user.currency}
+                currencies={config?.currencies ?? ["USD", "BDT"]}
+                signedIn
+              />
+            </span>
+          ) : null}
+          <NotificationsButton workspace={kind} signInHref={signInHref} />
+          <Link
+            href={HELP[kind]}
+            aria-label="Help"
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-md text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:hidden"
+          >
+            <CircleHelp aria-hidden="true" size={20} />
+          </Link>
+          <AccountMenu me={me} signInHref={signInHref} />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/**
+ * Portal / console shell for /buyer, /supplier, /admin and /support (spec 03): top bar + charcoal sidebar +
+ * mobile drawer. When the page guard denied access, the sidebar is omitted and PermissionDenied is shown.
+ */
+export async function PortalShell({
+  kind,
+  access,
+  children,
+}: {
+  kind: WorkspaceKind;
+  access: WorkspaceAccess;
+  children: ReactNode;
+}) {
+  const [cfg, path] = await Promise.all([getPublicConfig(), currentPath(`/${kind}`)]);
+  const config = cfg.ok ? cfg.data : null;
+  const me = access.me;
+  const allowed = access.status === "ok";
+  const signInHref = signInPath(kind, path);
+  return (
+    <ToastProvider>
+      <SearchProvider>
+        <SkipLink />
+        <MaintenanceBanner config={config} />
+        <ImpersonationBanner me={me} />
+        <PortalTopBar
+          kind={kind}
+          me={me}
+          config={config}
+          signInHref={signInHref}
+          withNav={allowed}
+        />
+        <div className="flex min-h-[calc(100dvh-64px)]">
+          {allowed ? <Sidebar groups={SIDEBARS[kind]} appLabel={APP_LABEL[kind]} /> : null}
+          <main
+            id="main"
+            tabIndex={-1}
+            className="min-w-0 flex-1 px-4 py-6 outline-none md:px-8 md:py-8"
+            data-testid="portal-main"
+          >
+            {allowed ? (
+              children
+            ) : (
+              <div className="mx-auto max-w-(--layout-content-max)" data-testid="permission-denied">
+                <PermissionDenied
+                  resource={`the ${APP_LABEL[kind]} ${kind === "admin" || kind === "support" ? "console" : "workspace"}`}
+                  hint={
+                    kind === "admin" || kind === "support"
+                      ? "Staff consoles are for Tenzen staff with an assigned role. Ask a Super Admin if you need access."
+                      : "Ask the account owner of that company to invite you, or switch to a workspace you belong to."
+                  }
+                  exit={
+                    access.status === "denied"
+                      ? access.home
+                      : { href: "/", label: "Go to Homepage" }
+                  }
+                />
+              </div>
+            )}
+          </main>
+        </div>
+        {kind === "buyer" && allowed ? (
+          <>
+            <div aria-hidden="true" className="h-16 md:hidden" />
+            <BottomNav signedIn />
+          </>
+        ) : null}
+      </SearchProvider>
+    </ToastProvider>
+  );
+}
