@@ -1,18 +1,24 @@
 // UPL-01 … UPL-06 (D-25 J5, BR-FILE-01/02/05/06). Ownership: upload.owner = caller, or upload.company = the
 // caller's active company. Anything else is 404 (no enumeration). Private files are only served through
 // UPL-05 after that check, via a short-lived URL; access to audited purposes writes an audit row.
+// Permissions (review M0 B3, ROLES_AND_PERMISSIONS "Upload purposes"): UPL-01 needs the purpose's key in the active
+// workspace; UPL-02 / UPL-06 are for the uploader or a holder of that key in the upload's company (else 403).
 import { createHash, randomUUID } from "node:crypto";
 import { writeAudit, type Prisma } from "@tenzen/db";
 import {
   AUDITED_DOWNLOAD_PURPOSES,
   PURPOSE_RULES,
+  can,
   checkUploadPolicy,
   sanitizeFileName,
   sniffContentType,
   type FlagKey,
+  type PermissionKey,
   type UploadContentType,
   type UploadIntentInput,
   type UploadPurpose,
+  type UploadWorkspaceKind,
+  uploadPermissionFor,
 } from "@tenzen/shared";
 import { now } from "../clock";
 import { db } from "../db";
@@ -66,6 +72,33 @@ export function activeCompany(ctx: SessionContext): { kind: "buyer" | "supplier"
   return m ? { kind: m.companyKind, id: m.companyId } : null;
 }
 
+/** The caller holds `key` for this company (OWN_BUYER / OWN_SUPPLIER), for themselves (SELF) or as staff. */
+function holdsUploadKey(
+  ctx: SessionContext,
+  key: PermissionKey,
+  company: { kind: "buyer" | "supplier"; id: string } | null,
+): boolean {
+  return can(ctx.principal, key, {
+    userId: ctx.user.id,
+    buyerCompanyId: company?.kind === "buyer" ? company.id : undefined,
+    supplierCompanyId: company?.kind === "supplier" ? company.id : undefined,
+  });
+}
+
+/**
+ * UPL-02 / UPL-06 (B3): the uploader, or a member of the upload's company holding the purpose's key for that
+ * company kind. Callers reach this only after findOwnedUpload, so anyone else already got 404.
+ */
+function assertMayChange(ctx: SessionContext, f: FileRow): void {
+  if (f.ownerId === ctx.user.id) return;
+  const kind = f.companyKind as UploadWorkspaceKind | null;
+  const key = kind && f.purpose ? uploadPermissionFor(f.purpose as UploadPurpose, kind) : null;
+  const company = kind && f.companyId ? { kind: kind as "buyer" | "supplier", id: f.companyId } : null;
+  if (!key || !company || key === "support.tickets.own" || !holdsUploadKey(ctx, key, company)) {
+    throw forbidden("missing_permission");
+  }
+}
+
 function ownershipWhere(ctx: SessionContext): Prisma.FileObjectWhereInput {
   const company = activeCompany(ctx);
   return {
@@ -110,12 +143,19 @@ export async function createUploadIntent(ctx: SessionContext, input: UploadInten
       },
     ]);
   }
-  // "purpose must be allowed for caller workspace"
+  // "purpose must be allowed for caller workspace", then the purpose's permission key there (B3).
   const ws = ctx.activeWorkspace;
-  const allowed = ws ? rule.workspaces.includes(ws.kind) : rule.allowWithoutWorkspace === true;
-  if (!allowed) throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
-
   const company = activeCompany(ctx);
+  if (!ws) {
+    if (rule.allowWithoutWorkspace !== true) {
+      throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
+    }
+  } else {
+    const key = uploadPermissionFor(input.purpose, ws.kind);
+    if (!key) throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
+    if (!holdsUploadKey(ctx, key, company)) throw forbidden("missing_permission");
+  }
+
   const storage = selectStorage();
   const id = randomUUID();
   const storageKey = `${rule.visibility}/${input.purpose}/${id}${EXT[input.contentType]}`;
@@ -157,19 +197,20 @@ export async function createUploadIntent(ctx: SessionContext, input: UploadInten
 /** UPL-02: verify the stored bytes against the intent (size, sniffed type), hash them, mark ready. */
 export async function completeUpload(ctx: SessionContext, id: string, meta: Meta) {
   const f = await findOwnedUpload(ctx, id);
-  if (f.status !== "pending") {
-    throw conflict("invalid_state_transition", "This upload is already complete.", {
-      currentStatus: f.status,
+  assertMayChange(ctx, f);
+  const alreadyDone = () =>
+    conflict("invalid_state_transition", "This upload is already complete.", {
+      currentStatus: f.status === "pending" ? "ready" : f.status,
       attemptedAction: "complete",
     });
-  }
+  if (f.status !== "pending") throw alreadyDone();
   const storage = driverByName(f.driver);
   const bytes = await storage.read(refOf(f));
   if (!bytes) {
     throw validationFailed([{ path: "", code: "not_uploaded", message: "The file has not been uploaded yet." }]);
   }
   const sniffed = sniffContentType(bytes.subarray(0, 4096));
-  const issues = [];
+  const issues: { path: string; code: string; message: string }[] = [];
   if (bytes.byteLength !== f.sizeBytes) {
     issues.push({
       path: "sizeBytes",
@@ -184,20 +225,42 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
       message: "The file content doesn't match its type. Upload a real JPG, PNG, WEBP or PDF file.",
     });
   }
+  const actor = { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" } as const;
   if (issues.length > 0) {
-    // Reject and delete (OpenAPI UPL-02: "rejects (422, blob deleted)").
+    // Reject and delete (OpenAPI UPL-02: "rejects (422, blob deleted)"). Conditional on `pending` (S9), audited.
+    // The row stays `pending` + soft-deleted (file_objects_status_ck allows pending/ready/attached only).
+    const rejected = await db().$transaction(async (tx) => {
+      const r = await tx.fileObject.updateMany({
+        where: { id: f.id, status: "pending", deletedAt: null },
+        data: { deletedAt: now() },
+      });
+      if (r.count !== 1) return false;
+      await writeAudit(tx, {
+        actor,
+        action: "upload.rejected",
+        entityType: "Upload",
+        entityId: f.id,
+        before: { status: "pending" },
+        after: { status: "rejected", purpose: f.purpose, issues: issues.map((i) => i.code) },
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+      return true;
+    });
+    if (!rejected) throw alreadyDone();
     await storage.remove(refOf(f)).catch(() => undefined);
-    await db().fileObject.update({ where: { id: f.id }, data: { deletedAt: now() } });
     throw validationFailed(issues, "The uploaded file was rejected.");
   }
   const sha256 = createHash("sha256").update(bytes).digest("hex");
+  // S9: only the request that moves the row out of `pending` wins; the others get 409 and write no audit row.
   const updated = await db().$transaction(async (tx) => {
-    const row = await tx.fileObject.update({
-      where: { id: f.id },
+    const r = await tx.fileObject.updateMany({
+      where: { id: f.id, status: "pending", deletedAt: null },
       data: { status: "ready", sha256, sizeBytes: bytes.byteLength },
     });
+    if (r.count !== 1) return null;
     await writeAudit(tx, {
-      actor: { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" },
+      actor,
       action: "upload.completed",
       entityType: "Upload",
       entityId: f.id,
@@ -206,8 +269,9 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
-    return row;
+    return tx.fileObject.findUniqueOrThrow({ where: { id: f.id } });
   });
+  if (!updated) throw alreadyDone();
   return uploadDto(updated);
 }
 
@@ -270,9 +334,14 @@ export async function uploadContentLocation(ctx: SessionContext, id: string, met
 /** UPL-06: only while not attached; soft delete + storage delete + audit. */
 export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta): Promise<void> {
   const f = await findOwnedUpload(ctx, id);
+  assertMayChange(ctx, f);
   if (f.attachedId) throw conflict("in_use", "This file is attached and can't be deleted.");
   await db().$transaction(async (tx) => {
-    await tx.fileObject.update({ where: { id: f.id }, data: { deletedAt: now() } });
+    const r = await tx.fileObject.updateMany({
+      where: { id: f.id, deletedAt: null, attachedId: null },
+      data: { deletedAt: now() },
+    });
+    if (r.count !== 1) throw notFound("Upload");
     await writeAudit(tx, {
       actor: { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" },
       action: "upload.deleted",
@@ -289,10 +358,14 @@ export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta):
     .catch((e: unknown) => console.error("upload storage delete failed", f.id, e));
 }
 
-/** Public-image route: only ready/attached files with visibility=public (product/company/category images). */
+/**
+ * Public-file route (UPL-09): only files with visibility=public that an entity has attached (published product,
+ * company or category images and catalogs). Ready-but-unattached uploads are not public yet (review M0 S5, L-1);
+ * no entity attaches files in M0, so the route serves nothing until M1 attaches them.
+ */
 export async function findPublicFile(id: string): Promise<FileRow | null> {
   return db().fileObject.findFirst({
-    where: { id, deletedAt: null, visibility: "public", status: { in: ["ready", "attached"] } },
+    where: { id, deletedAt: null, visibility: "public", status: "attached", attachedId: { not: null } },
   });
 }
 

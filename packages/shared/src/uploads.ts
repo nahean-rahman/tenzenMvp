@@ -1,6 +1,7 @@
 // Upload rules (D-25 J5 approved; BR-FILE-01/02/05/06; OpenAPI UploadIntentRequest / UploadPurpose).
 // Images jpg/png/webp <= 10 MB; documents pdf <= 20 MB; text/csv only for product_import_csv behind the D-10
 // flag FF_PRODUCT_CSV_IMPORT. The server sniffs magic bytes; the declared type must match the content.
+import type { PermissionKey } from "./permissions";
 
 export const MB = 1024 * 1024;
 export const IMAGE_MAX_BYTES = 10 * MB; // 10485760
@@ -42,9 +43,14 @@ export interface PurposeRule {
   contentTypes: readonly UploadContentType[];
   /** Public assets (product/company images, catalogs) vs private files served only through UPL-05. */
   visibility: "public" | "private";
-  /** Workspaces whose active context may upload this purpose ("purpose must be allowed for caller workspace"). */
-  workspaces: readonly UploadWorkspaceKind[];
-  /** Uploads allowed before the caller has any workspace (e.g. support ticket attachments). */
+  /**
+   * Workspaces whose active context may upload this purpose ("purpose must be allowed for caller workspace"), each
+   * with the permission key the caller must hold there (docs/ROLES_AND_PERMISSIONS.md "Upload purposes"). Buyer and
+   * supplier keys are checked against the active company (OWN_BUYER / OWN_SUPPLIER); staff keys are STAFF_GLOBAL.
+   * The same key lets a teammate who is not the uploader complete or delete the upload (UPL-02, UPL-06).
+   */
+  permissions: Readonly<Partial<Record<UploadWorkspaceKind, PermissionKey>>>;
+  /** Uploads allowed before the caller has any workspace (support ticket attachments; SELF ownership). */
   allowWithoutWorkspace?: boolean;
   /** Feature flag that must be on. */
   flag?: string;
@@ -52,55 +58,92 @@ export interface PurposeRule {
 
 const IMG = IMAGE_TYPES;
 const DOC_OR_IMG = [...DOCUMENT_TYPES, ...IMAGE_TYPES] as const;
-const ANY_WS = ["buyer", "supplier", "admin", "support"] as const;
 
 export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
-  product_image: { contentTypes: IMG, visibility: "public", workspaces: ["supplier"] },
-  product_document: { contentTypes: DOCUMENT_TYPES, visibility: "public", workspaces: ["supplier"] },
-  company_logo: { contentTypes: IMG, visibility: "public", workspaces: ["supplier"] },
-  company_cover: { contentTypes: IMG, visibility: "public", workspaces: ["supplier"] },
-  company_photo: { contentTypes: IMG, visibility: "public", workspaces: ["supplier"] },
-  company_catalog: { contentTypes: DOCUMENT_TYPES, visibility: "public", workspaces: ["supplier"] },
-  verification_document: { contentTypes: DOC_OR_IMG, visibility: "private", workspaces: ["supplier"] },
-  certification: { contentTypes: DOC_OR_IMG, visibility: "private", workspaces: ["supplier"] },
-  rfq_attachment: { contentTypes: DOC_OR_IMG, visibility: "private", workspaces: ["buyer"] },
+  product_image: { contentTypes: IMG, visibility: "public", permissions: { supplier: "supplier.products.write" } },
+  product_document: {
+    contentTypes: DOCUMENT_TYPES,
+    visibility: "public",
+    permissions: { supplier: "supplier.products.write" },
+  },
+  company_logo: { contentTypes: IMG, visibility: "public", permissions: { supplier: "supplier.company.edit" } },
+  company_cover: { contentTypes: IMG, visibility: "public", permissions: { supplier: "supplier.company.edit" } },
+  company_photo: { contentTypes: IMG, visibility: "public", permissions: { supplier: "supplier.company.edit" } },
+  company_catalog: {
+    contentTypes: DOCUMENT_TYPES,
+    visibility: "public",
+    permissions: { supplier: "supplier.company.edit" },
+  },
+  verification_document: {
+    contentTypes: DOC_OR_IMG,
+    visibility: "private",
+    permissions: { supplier: "supplier.verification.documents.write" },
+  },
+  certification: {
+    contentTypes: DOC_OR_IMG,
+    visibility: "private",
+    permissions: { supplier: "supplier.verification.documents.write" },
+  },
+  rfq_attachment: { contentTypes: DOC_OR_IMG, visibility: "private", permissions: { buyer: "buyer.rfqs.write" } },
   inquiry_attachment: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
-    workspaces: ["buyer", "supplier"],
+    permissions: { buyer: "buyer.inquiries.write", supplier: "supplier.inquiries.write" },
   },
-  quotation_attachment: { contentTypes: DOC_OR_IMG, visibility: "private", workspaces: ["supplier"] },
+  quotation_attachment: {
+    contentTypes: DOC_OR_IMG,
+    visibility: "private",
+    permissions: { supplier: "supplier.quotations.write" },
+  },
   order_document: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
-    workspaces: ["buyer", "supplier", "admin"],
+    permissions: { buyer: "buyer.orders.place", supplier: "supplier.orders.update", admin: "admin.orders.intervene" },
   },
   shipment_document: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
-    workspaces: ["supplier", "admin"],
+    permissions: { supplier: "supplier.shipments.write", admin: "admin.shipments.manage" },
   },
-  delivery_photo: { contentTypes: IMG, visibility: "private", workspaces: ["buyer", "admin"] },
+  delivery_photo: {
+    contentTypes: IMG,
+    visibility: "private",
+    permissions: { buyer: "buyer.orders.confirm_delivery", admin: "admin.shipments.manage" },
+  },
   dispute_evidence: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
-    workspaces: ["buyer", "supplier", "admin"],
+    permissions: { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.respond", admin: "admin.disputes.manage" },
   },
   ticket_attachment: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
-    workspaces: ANY_WS,
+    permissions: {
+      buyer: "support.tickets.own",
+      supplier: "support.tickets.own",
+      admin: "support.tickets.work",
+      support: "support.tickets.work",
+    },
     allowWithoutWorkspace: true,
   },
-  kb_attachment: { contentTypes: DOC_OR_IMG, visibility: "private", workspaces: ["support", "admin"] },
-  category_image: { contentTypes: IMG, visibility: "public", workspaces: ["admin"] },
+  kb_attachment: {
+    contentTypes: DOC_OR_IMG,
+    visibility: "private",
+    permissions: { support: "support.kb.manage", admin: "support.kb.manage" },
+  },
+  category_image: { contentTypes: IMG, visibility: "public", permissions: { admin: "admin.categories.manage" } },
   product_import_csv: {
     contentTypes: CSV_TYPES,
     visibility: "private",
-    workspaces: ["supplier"],
+    permissions: { supplier: "supplier.products.manage" },
     flag: "FF_PRODUCT_CSV_IMPORT",
   },
 };
+
+/** The permission key an upload of `purpose` needs in a workspace of `kind`, or null when not allowed there. */
+export function uploadPermissionFor(purpose: UploadPurpose, kind: UploadWorkspaceKind): PermissionKey | null {
+  return PURPOSE_RULES[purpose].permissions[kind] ?? null;
+}
 
 /** Private purposes whose downloads are audit-logged (UPL-05 description). */
 export const AUDITED_DOWNLOAD_PURPOSES: readonly UploadPurpose[] = [

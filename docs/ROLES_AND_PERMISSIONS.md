@@ -336,3 +336,30 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | System (maintenance, file limits, rate limits, localization) | `admin.settings.system` | Super Admin |
 | Security (password policy, session timeout, IP allowlist, 2FA) | `admin.settings.security` | Super Admin |
 | Support settings (D-10, WF-084) | `support.settings.manage` | Super Admin |
+
+## Upload purposes (UPL-01, UPL-02, UPL-06)
+Uploads use the existing keys of the area the file belongs to; no upload-specific keys exist (review M0 B3, 29 Nov 2026). UPL-01 needs the key for the caller's **active workspace**: buyer and supplier keys are checked against the active company (OWN_BUYER / OWN_SUPPLIER), staff keys are STAFF_GLOBAL. UPL-02 (complete) and UPL-06 (delete) are allowed to the uploader, or to a member of the upload's company who holds the same key; others in the company get 403, others outside it 404. Reading (UPL-03/04/05) stays with the uploader and the upload's company. `packages/shared/src/uploads.ts` (`PURPOSE_RULES[].permissions`) encodes this table and `uploads.test.ts` re-parses it.
+
+| Purpose | Buyer | Supplier | Admin console | Support console |
+|---|---|---|---|---|
+| `product_image` | — | `supplier.products.write` | — | — |
+| `product_document` | — | `supplier.products.write` | — | — |
+| `company_logo` | — | `supplier.company.edit` | — | — |
+| `company_cover` | — | `supplier.company.edit` | — | — |
+| `company_photo` | — | `supplier.company.edit` | — | — |
+| `company_catalog` | — | `supplier.company.edit` | — | — |
+| `verification_document` | — | `supplier.verification.documents.write` | — | — |
+| `certification` | — | `supplier.verification.documents.write` | — | — |
+| `rfq_attachment` | `buyer.rfqs.write` | — | — | — |
+| `inquiry_attachment` | `buyer.inquiries.write` | `supplier.inquiries.write` | — | — |
+| `quotation_attachment` | — | `supplier.quotations.write` | — | — |
+| `order_document` | `buyer.orders.place` | `supplier.orders.update` | `admin.orders.intervene` | — |
+| `shipment_document` | — | `supplier.shipments.write` | `admin.shipments.manage` | — |
+| `delivery_photo` | `buyer.orders.confirm_delivery` | — | `admin.shipments.manage` | — |
+| `dispute_evidence` | `buyer.disputes.manage` | `supplier.disputes.respond` | `admin.disputes.manage` | — |
+| `ticket_attachment` | `support.tickets.own` | `support.tickets.own` | `support.tickets.work` | `support.tickets.work` |
+| `kb_attachment` | — | — | `support.kb.manage` | `support.kb.manage` |
+| `category_image` | — | — | `admin.categories.manage` | — |
+| `product_import_csv` (FF_PRODUCT_CSV_IMPORT) | — | `supplier.products.manage` | — | — |
+
+A signed-in user with no workspace yet may upload `ticket_attachment` only (SELF: they own the upload and the ticket they open, spec 07 "Create ticket").
