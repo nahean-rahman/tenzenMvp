@@ -6,7 +6,7 @@
 
 - **Phase:** 2 (M0 Foundations). Kickoff **approved** by the founder (all ★ answers; `docs/DECISIONS.md`).
 - **Branch:** `m0-foundations` (from `m0-kickoff`). `develop` created from `main`; PR #1 retargeted to `develop`.
-- **Staging:** blocked on founder steps (B-01, issue #2). Work continues locally and in CI.
+- **Staging:** provisioned (B-01 closed 29 Nov 2026, issue #2). Vercel Hobby project `tenzen-mvp`, Neon free `tenzen-staging`, private Blob; staging URL = `develop` branch URL (D-26). Preview `d00285d` verified: READY, `/api/health` db ok, 37 seed passwords rotated.
 
 ## Done
 - [x] Located sources in `~/Downloads` and verified them:
