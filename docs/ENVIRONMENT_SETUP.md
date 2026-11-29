@@ -57,7 +57,7 @@ Rules enforced in code:
 - In development and test only, `DATABASE_URL`, `AUTH_SECRET` and `CRON_SECRET` fall back to fixed dev-only values. Staging and production reject missing, short (under 32 characters) or dev-only secrets.
 
 ## Health check
-`GET /api/health` returns `{"status":"ok","db":"ok","env":"<APP_ENV>","commit":"<short sha or local>"}` after a real `SELECT 1`, or HTTP 503 with `"db":"error"`. It never includes secrets.
+`GET /api/health` (HLTH-01) checks the environment and runs a real `SELECT 1`. On success it returns HTTP 200 with `{"status":"ok","db":"ok","version":"<short commit sha or local>","time":"<ISO timestamp>"}`. On failure it returns HTTP 503 with `"status":"degraded","db":"error"`. It never includes secrets or connection details.
 
 ## Windows notes (use WSL2)
 Install Node and pnpm inside WSL2 and keep the repository on the Linux filesystem (not under `/mnt/c`). Everything above works unchanged.

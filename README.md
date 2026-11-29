@@ -5,11 +5,86 @@ a Complete Website for the tenzen.shop
 
 # Tenzen.shop V1
 
-Tenzen.shop is a B2B import/export marketplace connecting verified Bangladeshi manufacturers and exporters with global and domestic buyers.
+Tenzen.shop is a B2B import/export marketplace. It connects verified Bangladeshi manufacturers, suppliers and exporters with international buyers (mainly the USA and EU) and with domestic buyers in Bangladesh.
 
-> This README is updated by the `tech-writer` agent as the application is built. Until M0 is complete, see `SETUP.md` for how the autonomous development kit works.
+V1 targets a verified **staging** deployment. Production is out of scope. Status: **M0 Foundations** is built on branch `m0-foundations`. See `docs/PROJECT_STATUS.md` for the current milestone.
 
-## Quick start (filled in at M0)
-## Repository layout (filled in at M0)
+## Apps and routes
+V1 has four apps in one Next.js application. They share one design system, one component library and one data model.
+
+| App | Routes | Built so far (M0) |
+|---|---|---|
+| Marketplace + Buyer | `/`, `/auth/*`, `/onboarding/*`, `/buyer/*` | header, mega menu, search overlay, footer, sign-in/up, email verification, buyer onboarding, buyer portal shell |
+| Supplier Portal | `/supplier/*` | portal shell (registration and catalogue in M1) |
+| Admin & Operations Console | `/admin/*` | staff sign-in with mandatory TOTP, console shell |
+| Support Console | `/support/*` | staff sign-in with mandatory TOTP, console shell |
+
+API: `/api/v1/*` (OpenAPI 3.1 contract in `docs/api/openapi.yaml`), `/api/auth/*` (Better Auth) and `/api/health`. The full list of routes is in `docs/WEB_ROUTE_INVENTORY.md`.
+
+## Stack
+- Next.js 16 (App Router), React 19 and TypeScript, in a pnpm workspace
+- Tailwind CSS v4 generated from `design/tokens`, with Radix primitives
+- Zod schemas shared by the API and the UI
+- PostgreSQL 16 with Prisma 7: Neon on staging, embedded locally, `postgres:16` in CI
+- Better Auth: email and password, email OTP, TOTP for staff
+- Vercel Blob (private store) for files
+- Vitest, Playwright and axe-core for tests
+
+Decisions and versions: `docs/DECISIONS.md` (ADR-001 to ADR-004, D-01 to D-26) and `docs/TECHNOLOGY_STACK.md`.
+
+## Quick start
+Requirements: Node.js 22 or newer (CI uses 24) and pnpm 12. Docker is not needed. Details: `docs/ENVIRONMENT_SETUP.md`.
+
+```bash
+./scripts/setup.sh                    # or the manual steps below
+pnpm install
+node scripts/db-local.mjs start       # embedded PostgreSQL 16 on 127.0.0.1:54329
+pnpm db:generate
+pnpm db:migrate:deploy                # apply migrations to the dev database
+pnpm db:seed                          # fictional seed data (accounts on @example.test)
+pnpm exec playwright install chromium
+pnpm dev                              # http://localhost:3000
+```
+
+Local development needs no environment variables. `.env.example` lists the variable names used on staging; values are never committed.
+
+## Tests and verification
+| Command | What it runs |
+|---|---|
+| `pnpm lint` / `pnpm typecheck` | ESLint (0 warnings) and strict TypeScript |
+| `pnpm test:unit` | Vitest unit tests (`packages/*/src`, `apps/web/src`) |
+| `pnpm test:api` | Vitest API tests against a fresh, real PostgreSQL database |
+| `pnpm db:migrate:check` | migrations apply cleanly to an empty database, with no drift |
+| `pnpm e2e` | Playwright against a production build at 5 widths (375, 390, 768, 1280, 1440), with axe checks |
+| `./scripts/verify.sh M0` | the milestone gate: everything above plus the e2e tests for M0 and earlier milestones, traceability and docs checks |
+
+Test strategy: `docs/TEST_PLAN.md`. Recorded runs: `docs/TEST_RESULTS.md`.
+
+## Repository layout
+```
+apps/web/                 Next.js app
+  src/app/                routes: (marketplace), auth, buyer, supplier, admin, support, api
+  src/server/             route() wrapper, session and guards, auth, services, storage, email, flags, clock
+  src/components/         auth screens and app shells
+packages/shared/          Zod schemas, permissions, status machines, flags, ID/money/date helpers
+packages/db/              Prisma schema, migrations, audit helper, fictional seed
+packages/ui/              design-system components and generated token theme
+design/                   approved wireframes (WF-001…WF-132) and design tokens
+docs/                     specs, decisions, inventories, traceability, test and deploy docs
+e2e/                      Playwright specs tagged @WF-xxx
+tests/api/                API and database tests (real PostgreSQL)
+scripts/                  verify gate, DB helpers, e2e runner, Vercel build, ops scripts
+.claude/                  development kit: agents, skills and hooks (see SETUP.md)
+```
+
 ## Documentation
-Everything is in `docs/`. Start with `docs/PROJECT_STATUS.md`, `docs/SYSTEM_ARCHITECTURE.md` and `docs/TRACEABILITY.md`.
+Everything is in `docs/`. Start here:
+- `docs/PROJECT_STATUS.md`: where the project is now
+- `docs/SYSTEM_ARCHITECTURE.md`: components, request flow, auth, storage, environments
+- `docs/TRACEABILITY.md`: WF-ID → route → API → tests → evidence
+- `docs/WEB_ROUTE_INVENTORY.md`, `docs/API_INVENTORY.md`, `docs/API_REFERENCE.md`, `docs/DATABASE_SCHEMA.md`
+- `docs/DESIGN_SYSTEM.md`, `docs/BUSINESS_RULES.md`, `docs/ROLES_AND_PERMISSIONS.md`
+- `docs/DEPLOYMENT_GUIDE.md` (staging on Vercel), `docs/ENVIRONMENT_SETUP.md`
+- `CHANGELOG.md`
+
+The autonomous development kit (orchestration, agents, hooks, program runner) is described in `SETUP.md` and `docs/ORCHESTRATION.md`.
