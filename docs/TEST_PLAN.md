@@ -62,6 +62,18 @@ Current selection sizes (`program.mjs tags`, 29 Nov 2026): M0 24 tags, M1 51, M2
   - `.github/workflows/e2e-preview.yml` runs the gate for the latest verified milestone on every successful deployment. It skips when the secret is absent.
   - **B-44:** the development Mac cannot reach the `*.vercel.app` edge IPs that DNS returns. Verify staging from GitHub Actions runners. Locally, pin the host to Vercel anycast `76.76.21.21` (`curl --resolve`, Chromium `--host-resolver-rules`).
 - **Staging data** lives in the shared Neon database. Milestone previews and `develop` both write to it, so staging tests must not depend on an empty state.
+- **Conditional skips on staging (review M0 N5).** A staging run (`PLAYWRIGHT_BASE_URL` set) has no access to the run database, the email outbox or the local storage driver, so these e2e checks skip or narrow there. Each one is covered locally and in CI on every `verify.sh` run, and the server rule behind it is covered by the API tests, which never run against staging:
+
+  | Spec | What is skipped or narrowed on staging | Why | Still covered by |
+  |---|---|---|---|
+  | `e2e/auth/staff-recovery.spec.ts` (whole file) | Staff 2FA recovery journeys | Reads users, outbox codes and audit rows from the run database | Local/CI e2e; `tests/api/staff-2fa.api.test.ts` |
+  | `e2e/shell/notifications-states.spec.ts` (whole file) | Notification panel empty/error/many states | Creates accounts and notifications directly in the run database | Local/CI e2e; `tests/api/notifications*.api.test.ts` |
+  | `e2e/shell/system-pages.spec.ts` "500 page" | Forced-error route | `__test` routes exist only in development and test | Local/CI e2e |
+  | `e2e/shell/system-pages.spec.ts` "@WF-124 maintenance" | Toggling the maintenance setting and checking the banner/page | Writes the setting in the run database (`DATABASE_URL`) | Local/CI e2e |
+  | `e2e/shell/mega-menu.spec.ts` | The CAT-01 response is not compared with a direct database query (the menu itself is still tested) | No database access | Local/CI e2e; `tests/api/config-categories.api.test.ts` |
+  | `e2e/security/console-boundaries.spec.ts` "@WF-120 upload API" | Byte upload, complete and download after UPL-01 | Staging uses the Vercel Blob driver (no local PUT URL) | Local/CI e2e; `tests/api/uploads*.api.test.ts` |
+
+  Specs that create users directly (`e2e/auth/helpers.ts` `createUser`) also need the run database; on staging the gate relies on the seeded accounts. A new staging-only skip must be added to this table in the same commit.
 
 ## Permission-boundary suites
 Every milestone extends both permission-boundary suites for its new endpoints and pages:
