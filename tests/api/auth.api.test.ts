@@ -61,6 +61,22 @@ describe("sign-up → e-mailed 6-digit code → verify → sign-in (AUTH-01, 05,
     expect(actions).toEqual(expect.arrayContaining(["user.signed_up", "user.email_verified", "auth.signed_in"]));
   });
 
+  it("answers a duplicate email with 200 and sends no code (anti-enumeration, AUTH-01)", async () => {
+    const existing = await createUser({ email: uniqueEmail("dup") });
+    const res = await authCall("/sign-up/email", {
+      body: { email: existing.email, password: "Sign-up-Pass-2026", name: "Dup Licate", accountType: "buyer", acceptTerms: true },
+    });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.token).toBeNull();
+    expect(body.user.email).toBe(existing.email);
+    // Nothing changed: no second user, no e-mail, no audit row for the synthetic user.
+    expect(await db.user.count({ where: { email: existing.email } })).toBe(1);
+    expect(await db.emailOutbox.count({ where: { toEmail: existing.email } })).toBe(0);
+    expect(await db.auditLog.count({ where: { action: "user.signed_up", entityId: body.user.id } })).toBe(0);
+    expect(await db.auditLog.count({ where: { action: "user.signed_up", entityId: existing.id } })).toBe(0);
+  });
+
   it("validates the body with the shared schema (acceptTerms must be true)", async () => {
     const res = await authCall("/sign-up/email", {
       body: { email: uniqueEmail("bad"), password: "Sign-up-Pass-2026", name: "X", accountType: "buyer", acceptTerms: false },
@@ -123,6 +139,32 @@ describe("sign-in rules", () => {
     expect(row.lockedUntil).toBeNull();
     expect((await signIn(u.email, "Brand-New-Pass-77")).res.status).toBe(200);
     expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.password_reset" } })).toBe(1);
+  });
+
+  it("staff reset link carries the whitelisted console back to its sign-in (AUTH-07 redirectTo)", async () => {
+    const s = await createUser({ email: uniqueEmail("staffreset"), staffRoles: ["support"] });
+    const req = await authCall("/request-password-reset", {
+      body: { email: s.email, redirectTo: "/auth/reset?portal=support" },
+    });
+    expect(req.status).toBe(200);
+    const mail = await db.emailOutbox.findFirstOrThrow({ where: { toEmail: s.email, template: "password_reset" } });
+    const link = /(https?:\/\/\S+\/api\/auth\/reset-password\/\S+)/.exec(mail.text)?.[1];
+    expect(link).toBeTruthy();
+    const url = new URL(link!);
+    const landing = await authCall(`${url.pathname.replace(/^\/api\/auth/, "")}${url.search}`, { method: "GET" });
+    expect(landing.status).toBe(302);
+    const to = new URL(landing.headers.get("location")!, "http://localhost:3000");
+    expect(to.pathname).toBe("/auth/reset");
+    expect(to.searchParams.get("portal")).toBe("support");
+    expect(to.searchParams.get("token")).toMatch(/^[A-Za-z0-9_-]+$/);
+
+    // Anything else is refused before an e-mail goes out: no open redirect, no unknown console.
+    for (const redirectTo of ["https://evil.example/auth/reset", "/auth/reset?portal=buyer", "/admin", "//evil.example"]) {
+      const bad = await authCall("/request-password-reset", { body: { email: s.email, redirectTo } });
+      expect(bad.status, redirectTo).toBe(400);
+      expect((await json(bad)).code).toBe("VALIDATION_ERROR");
+    }
+    expect(await db.emailOutbox.count({ where: { toEmail: s.email, template: "password_reset" } })).toBe(1);
   });
 
   it("signs out and audits it (AUTH-03); the session no longer works", async () => {

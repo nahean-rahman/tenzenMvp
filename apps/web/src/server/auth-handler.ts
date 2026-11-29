@@ -4,11 +4,12 @@
 // - the 5-failure sign-in lock (BR-AUTH-07; 15 min only while FF_AUTH_POLICY is on, otherwise until reset),
 // - the 60 s verification-code resend cooldown (BR-AUTH-09),
 // - staff rules: 30-min idle timeout, 2FA-only restricted session, 2FA can never be disabled (BR-AUTH-01/02),
+// - staff console sign-in (`portal: "staff"`) refuses non-staff accounts with the generic error (BR-AUTH-14/06),
 // - audit rows for sign-up, sign-in, sign-out, reset and 2FA changes (BR-GEN-07),
 // - X-Request-Id and Retry-After headers.
 import { AUTH_BODY_SCHEMAS, MAX_FAILED_SIGN_INS, OTP_RESEND_COOLDOWN_SECONDS } from "@tenzen/shared";
 import { writeAudit, type AuditEntry } from "@tenzen/db";
-import { getAuth, getAuthPolicy } from "./auth";
+import { getAuth, getAuthPolicy, nonStaffAccountId } from "./auth";
 import { now } from "./clock";
 import { db } from "./db";
 import { clientIp, requestIdFrom } from "./http/route";
@@ -142,7 +143,11 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
           select: { id: true, lockedUntil: true, failedLoginCount: true, twoFactorEnabled: true },
         })
       : null;
-  if (path === "/sign-in/email" && target?.lockedUntil && target.lockedUntil > now()) {
+  // Staff console sign-in by an account without a staff role: Better Auth's before hook refuses it (no session, no
+  // 2FA challenge). Here it only skips the lock reply, so the answer stays generic (BR-AUTH-06).
+  const refusedStaffSignIn =
+    path === "/sign-in/email" && body?.portal === "staff" && email ? await nonStaffAccountId(email) : null;
+  if (path === "/sign-in/email" && !refusedStaffSignIn && target?.lockedUntil && target.lockedUntil > now()) {
     await audit({
       actor: { id: null, role: "guest" },
       action: "auth.sign_in_blocked_locked",
@@ -191,7 +196,9 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
 
   switch (path) {
     case "/sign-up/email":
-      if (ok && outUser?.id) {
+      // A duplicate email also gets 200 with a synthetic user (anti-enumeration, no code sent): only a user that
+      // really exists gets the audit row.
+      if (ok && outUser?.id && (await db().user.count({ where: { id: outUser.id } })) > 0) {
         await audit({
           actor: { id: outUser.id, role: "self" },
           action: "user.signed_up",
@@ -203,6 +210,19 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
       break;
     case "/sign-in/email": {
       if (!target) break;
+      if (refusedStaffSignIn) {
+        // No password was checked, so the attempt does not count towards the BR-AUTH-07 lock.
+        if (res.status === 401) {
+          await audit({
+            actor: { id: null, role: "guest" },
+            action: "staff.sign_in.refused",
+            entityType: "User",
+            entityId: refusedStaffSignIn,
+            metadata: { portal: "staff", reason: "no_staff_role" },
+          });
+        }
+        break;
+      }
       if (res.status === 401) {
         const count = target.failedLoginCount + 1;
         const lock = count >= MAX_FAILED_SIGN_INS;

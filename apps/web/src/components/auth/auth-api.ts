@@ -104,7 +104,13 @@ export interface SignInResponse {
 }
 
 /** AUTH-03 */
-export const signInEmail = (body: { email: string; password: string; rememberMe?: boolean }) =>
+export const signInEmail = (body: {
+  email: string;
+  password: string;
+  rememberMe?: boolean;
+  /** Staff console sign-in: the server refuses accounts without a staff role (generic 401). */
+  portal?: "staff";
+}) =>
   request<SignInResponse>("/api/auth/sign-in/email", { body });
 
 /** AUTH-01 */

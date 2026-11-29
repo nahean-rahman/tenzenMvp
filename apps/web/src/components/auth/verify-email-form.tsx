@@ -18,10 +18,13 @@ import { SIGN_UP_STEPS, type AccountType } from "./sign-up-form";
 export function VerifyEmailForm({
   type: chosenType,
   next,
+  otpExpiryMinutes,
 }: {
   /** From sign-up; null when arriving from sign-in (the account type is then read from the session). */
   type: AccountType | null;
   next: string | null;
+  /** Code lifetime from CFG-01 `auth.otpExpiryMinutes` (5 by default, 15 while FF_AUTH_POLICY is on). */
+  otpExpiryMinutes: number;
 }) {
   const type: AccountType = chosenType ?? "buyer";
   const [ready, setReady] = useState(false);
@@ -139,7 +142,8 @@ export function VerifyEmailForm({
       <Card tone="raised" className="flex flex-col gap-4 md:p-8" data-testid="verify-email-card">
         {header}
         <p className="t-body text-ink-muted">
-          Enter the email you signed up with and we&apos;ll send you a 6-digit verification code.
+          Enter the email you signed up with and we&apos;ll send you a 6-digit verification code,
+          valid for {otpExpiryMinutes} minutes.
         </p>
         {failure ? <InlineAlert tone="error">{failure}</InlineAlert> : null}
         <form
@@ -176,7 +180,8 @@ export function VerifyEmailForm({
     <Card tone="raised" className="flex flex-col gap-4 md:p-8" data-testid="verify-email-card">
       {header}
       <p className="t-body text-ink-muted">
-        We sent a 6-digit code to <strong className="text-ink">{email}</strong>. Enter it below. If
+        We sent a 6-digit code to <strong className="text-ink">{email}</strong>. It&apos;s valid for{" "}
+        <span data-testid="verify-email-expiry">{otpExpiryMinutes} minutes</span>. Enter it below. If
         it has expired, request a new one.
       </p>
       {sentNotice ? <InlineAlert tone="success">{sentNotice}</InlineAlert> : null}

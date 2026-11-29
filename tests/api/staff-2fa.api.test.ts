@@ -1,7 +1,8 @@
-// Staff security (BR-AUTH-01/02, AUTH-09/10, ME-01): mandatory TOTP, restricted session before enrolment,
+// Staff security (BR-AUTH-01/02/14, AUTH-02/09/10, ME-01): staff-only console sign-in, mandatory TOTP, restricted session before enrolment,
 // 30-minute sliding idle timeout with the injectable clock, and role separation between buyers and staff.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
+import { LOCKED_UNTIL_RESET } from "../../apps/web/src/server/auth-handler";
 import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
 import { decideAccess } from "../../apps/web/src/server/guards";
 import { route } from "../../apps/web/src/server/http/route";
@@ -104,6 +105,70 @@ describe("staff 2FA is mandatory (BR-AUTH-01)", () => {
     expect(me.workspaces.map((w: { key: string }) => w.key)).toEqual(["support"]);
     const reuse = await signIn(s.email);
     expect((await authCall("/two-factor/verify-backup-code", { jar: reuse.jar, body: { code: s.backupCodes[0] } })).status).toBe(401);
+  });
+});
+
+describe("staff console sign-in refuses non-staff accounts (AUTH-02 portal=staff, BR-AUTH-14, BR-AUTH-06)", () => {
+  const staffSignIn = (email: string, password: string, jar = new Jar()) =>
+    authCall("/sign-in/email", { jar, body: { email, password, rememberMe: false, portal: "staff" } });
+
+  it("creates no session or challenge, answers like an unknown email, and audits staff.sign_in.refused", async () => {
+    const b = await createUser({ email: uniqueEmail("buyerstaffpage") });
+    const sessionsBefore = await db.session.count({ where: { userId: b.id } });
+    const jar = new Jar();
+    const refused = await staffSignIn(b.email, b.password, jar);
+    expect(refused.status).toBe(401);
+    const body = await json(refused);
+    expect(body).toMatchObject({ code: "INVALID_EMAIL_OR_PASSWORD" });
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    expect(jar.has("session_token")).toBe(false);
+    expect(await db.session.count({ where: { userId: b.id } })).toBe(sessionsBefore);
+
+    // Unknown email and wrong password give the same answer: nothing reveals that the account exists.
+    const unknown = await staffSignIn(uniqueEmail("nobody"), b.password);
+    expect(unknown.status).toBe(401);
+    expect(await json(unknown)).toEqual(body);
+    const wrong = await staffSignIn(b.email, "not-the-password-1");
+    expect(wrong.status).toBe(401);
+    expect(await json(wrong)).toEqual(body);
+
+    const audits = await db.auditLog.findMany({ where: { entityId: b.id, action: "staff.sign_in.refused" } });
+    expect(audits).toHaveLength(2);
+    expect(audits[0]).toMatchObject({ actorId: null, entityType: "User" });
+    // No password was checked, so refused attempts never count towards the BR-AUTH-07 lock.
+    expect((await db.user.findUniqueOrThrow({ where: { id: b.id } })).failedLoginCount).toBe(0);
+
+    // The same account still signs in on the marketplace.
+    const market = await signIn(b.email);
+    expect(market.res.status).toBe(200);
+    expect(market.jar.has("session_token")).toBe(true);
+  });
+
+  it("gives no two-factor challenge to a non-staff account with 2FA and hides a lock", async () => {
+    const withTotp = await createUser({ email: uniqueEmail("buyer2fa") });
+    await db.user.update({ where: { id: withTotp.id }, data: { twoFactorEnabled: true } });
+    const jar = new Jar();
+    const r = await staffSignIn(withTotp.email, withTotp.password, jar);
+    expect(r.status).toBe(401);
+    expect(jar.has("two_factor")).toBe(false);
+
+    const locked = await createUser({ email: uniqueEmail("buyerlocked") });
+    await db.user.update({ where: { id: locked.id }, data: { failedLoginCount: 5, lockedUntil: LOCKED_UNTIL_RESET } });
+    const l = await staffSignIn(locked.email, locked.password);
+    expect(l.status).toBe(401);
+    expect((await json(l)).code).toBe("INVALID_EMAIL_OR_PASSWORD");
+  });
+
+  it("signs staff in as before and validates the portal value", async () => {
+    const s = await createUser({ email: uniqueEmail("staffportal"), staffRoles: ["support"] });
+    const ok = await staffSignIn(s.email, s.password);
+    expect(ok.status).toBe(200);
+    expect((await json(ok)).twoFactorEnrollmentRequired).toBe(true);
+    expect(await db.auditLog.count({ where: { entityId: s.id, action: "staff.sign_in.refused" } })).toBe(0);
+
+    const bad = await authCall("/sign-in/email", { body: { email: s.email, password: s.password, portal: "admin" } });
+    expect(bad.status).toBe(400);
+    expect((await json(bad)).code).toBe("VALIDATION_ERROR");
   });
 });
 

@@ -59,7 +59,11 @@ export async function publicConfig(flags: Record<FlagKey, boolean>) {
       rate: r.rate,
       effectiveAt: r.effective_at.toISOString(),
     })),
-    auth: { passwordMinLength: policy.passwordMinLength },
+    auth: {
+      passwordMinLength: policy.passwordMinLength,
+      // Email verification code lifetime (WF-132); 5 with the library default, 15 while FF_AUTH_POLICY is on (B-24).
+      otpExpiryMinutes: Math.round(policy.otpExpiresInSeconds / 60),
+    },
   };
 }
 

@@ -25,7 +25,7 @@ describe("CFG-01 public config", () => {
       currencies: ["USD", "BDT"],
       defaultCurrency: "USD",
       staffIdleTimeoutSeconds: 1800,
-      auth: { passwordMinLength: 8 },
+      auth: { passwordMinLength: 8, otpExpiryMinutes: 5 },
     });
     expect(c.features.FF_KB_EDITOR).toBe(true);
     expect(c.features.FF_SAVED_LISTS).toBe(false);

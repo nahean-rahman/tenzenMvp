@@ -50,11 +50,16 @@ export const signUpEmailSchema = z.object({
 });
 export type SignUpEmailInput = z.infer<typeof signUpEmailSchema>;
 
+/** Staff console sign-in (WF-056 / WF-076): the server refuses accounts without a staff role (BR-AUTH-14). */
+export const SIGN_IN_PORTALS = ["staff"] as const;
+export type SignInPortal = (typeof SIGN_IN_PORTALS)[number];
+
 export const signInEmailSchema = z.object({
   email: emailSchema,
   password: z.string().min(1).max(128),
   rememberMe: z.boolean().optional(),
   callbackURL: z.string().max(2048).optional(),
+  portal: z.enum(SIGN_IN_PORTALS).optional(),
 });
 export type SignInEmailInput = z.infer<typeof signInEmailSchema>;
 
@@ -68,9 +73,21 @@ export const emailOtpVerifySchema = z.object({
   otp: z.string().regex(/^[0-9]{6}$/, "Enter the 6-digit code"),
 });
 
+/** Consoles a staff password reset returns to (`/auth/forgot?portal=…`, WF-056 / WF-076). */
+export const RESET_PORTALS = ["admin", "support"] as const;
+export type ResetPortal = (typeof RESET_PORTALS)[number];
+export function resetPortal(v: unknown): ResetPortal | null {
+  return typeof v === "string" && (RESET_PORTALS as readonly string[]).includes(v) ? (v as ResetPortal) : null;
+}
+/** The only reset-link landings: `/auth/reset`, optionally carrying a whitelisted console. */
+export const RESET_REDIRECT_RE = /^\/auth\/reset(\?portal=(admin|support))?$/;
+
 export const passwordResetRequestSchema = z.object({
   email: emailSchema,
-  redirectTo: z.string().max(2048).optional(),
+  redirectTo: z
+    .string()
+    .regex(RESET_REDIRECT_RE, "Use /auth/reset, optionally with ?portal=admin or ?portal=support")
+    .optional(),
 });
 
 export const resetPasswordSchema = z.object({

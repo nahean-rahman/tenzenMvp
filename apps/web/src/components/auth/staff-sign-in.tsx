@@ -34,6 +34,8 @@ export type StaffConsole = "admin" | "support";
  */
 export type StaffStep = "credentials" | "challenge" | "verify" | "enrol";
 
+const STAFF_ONLY_TEXT = "This sign-in is for Tenzen staff. Buyers and suppliers sign in on the marketplace.";
+
 const CONSOLE_NAME: Record<StaffConsole, string> = {
   admin: "Admin Console",
   support: "Support Console",
@@ -148,11 +150,20 @@ function CredentialsStep({
     setBusy(true);
     setFailure(null);
     const email = form.values.email.trim();
-    const r = await signInEmail({ email, password: form.values.password, rememberMe: false });
+    const r = await signInEmail({
+      email,
+      password: form.values.password,
+      rememberMe: false,
+      portal: "staff",
+    });
     if (!r.ok) {
       setBusy(false);
       setFailure({
-        text: describeAuthFailure(r),
+        // The server answers non-staff accounts exactly like wrong credentials (BR-AUTH-06, BR-AUTH-14).
+        text:
+          r.code === "INVALID_EMAIL_OR_PASSWORD"
+            ? `That email and password didn't match a staff account. ${STAFF_ONLY_TEXT}`
+            : describeAuthFailure(r),
         tone: r.code === "ACCOUNT_LOCKED" ? "warning" : "error",
       });
       form.set("password", "");
@@ -162,17 +173,14 @@ function CredentialsStep({
     if (r.data.twoFactorEnrollmentRequired) {
       return onSignedIn({ kind: "enrol", email, password: form.values.password });
     }
-    // Signed in without a second step: only staff with a trusted device get here. Anyone else (buyers,
-    // suppliers) is signed out again: staff consoles have their own accounts (BR-AUTH-14).
+    // Signed in without a second step: only staff with a trusted device get here. The server already refuses
+    // non-staff accounts; this is a second line of defence (BR-AUTH-14).
     const me = await getMe();
     if (me.ok && me.data.staff) return onSignedIn({ kind: "ready", email });
     await signOut();
     setBusy(false);
     form.set("password", "");
-    setFailure({
-      tone: "error",
-      text: `This sign-in is for Tenzen staff. Buyers and suppliers sign in on the marketplace.`,
-    });
+    setFailure({ tone: "error", text: STAFF_ONLY_TEXT });
   };
 
   return (
@@ -191,7 +199,7 @@ function CredentialsStep({
         <div data-testid="sign-in-error">
           <InlineAlert tone={failure.tone}>
             {failure.text}
-            {failure.text.startsWith("This sign-in is for Tenzen staff") ? (
+            {failure.text.includes(STAFF_ONLY_TEXT) ? (
               <>
                 {" "}
                 <Link href="/auth/sign-in" className="text-brand-orange-ink underline">
@@ -221,7 +229,7 @@ function CredentialsStep({
       </FormField>
       <div className="flex justify-end">
         <Button asChild variant="link" size="sm">
-          <Link href="/auth/forgot">Forgot password?</Link>
+          <Link href={`/auth/forgot?portal=${consoleKind}`}>Forgot password?</Link>
         </Button>
       </div>
       <Button
