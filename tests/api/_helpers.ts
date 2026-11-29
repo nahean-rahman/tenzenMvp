@@ -1,5 +1,5 @@
 // Helpers for API tests: real route handlers, real Better Auth, real PostgreSQL (scripts/with-db.mjs).
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { hashPassword } from "../../apps/web/src/server/password";
 import { getDb } from "@tenzen/db";
 import type { StaffRole } from "@tenzen/shared";
@@ -15,7 +15,9 @@ await db.$executeRaw`
   INSERT INTO id_counter (prefix, value) VALUES ('BUY', 900000), ('SUP', 900000)
   ON CONFLICT (prefix) DO UPDATE SET value = GREATEST(id_counter.value, EXCLUDED.value)`;
 
-let ipCounter = 0;
+// Each test file starts at its own random offset: files share one database (and so Better Auth's rate_limits rows),
+// and a counter starting at 0 in every file made the same IPs cross the 10/min auth limit across files.
+let ipCounter = randomInt(1, 1 << 23);
 /** A fresh client IP per actor so Better Auth's per-IP auth rate limit never couples tests. */
 export function freshIp(): string {
   ipCounter += 1;
