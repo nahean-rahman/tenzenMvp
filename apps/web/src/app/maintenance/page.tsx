@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button, Logo } from "@tenzen/ui";
 import { formatUntil } from "@/components/shell/format";
-import { getPublicConfigFresh } from "@/components/shell/session";
+import { getPublicConfig } from "@/components/shell/session";
 
 export const metadata: Metadata = { title: "Service status | Tenzen.shop" };
 export const dynamic = "force-dynamic";
@@ -51,7 +51,7 @@ const checkAgain = (
  * expected return time, or a "running normally" state when no maintenance is active.
  */
 export default async function MaintenancePage() {
-  const r = await getPublicConfigFresh();
+  const r = await getPublicConfig();
   if (!r.ok) {
     return (
       <Frame icon={<Wrench size={28} />}>

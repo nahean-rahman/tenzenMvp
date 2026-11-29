@@ -38,8 +38,10 @@ test.describe("@WF-115 account menu and workspace switcher", () => {
     await expect(page.getByTestId("app-chip")).toBeVisible();
   });
 
-  test("@WF-115 Sign Out ends the session", async ({ page }) => {
-    await signIn(page, BUYER_OWNER);
+  test("@WF-115 Sign Out ends the session", async ({ page }, info) => {
+    // Viewport-independent and it signs in separately (rate-limited endpoint), so it runs once.
+    test.skip(info.project.name !== "chromium-1280", "Runs once (chromium-1280)");
+    await signIn(page, BUYER_OWNER, { fresh: true });
     await page.goto("/");
     await hydrated(page);
     await page.getByTestId("account-menu-trigger").click();

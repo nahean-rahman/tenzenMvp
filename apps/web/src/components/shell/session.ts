@@ -3,7 +3,8 @@ import { headers } from "next/headers";
 import { WORKSPACE_SIGN_IN } from "@tenzen/shared";
 import { getCurrentUser, requireWorkspace } from "@/server/guards";
 import type { SessionContext } from "@/server/session";
-import { apiGet } from "./server-api";
+import { getFlags } from "@/server/flags";
+import { categoryTree, publicConfig } from "@/server/services/catalog-config";
 import type {
   ApiResult,
   CategoryNode,
@@ -15,28 +16,30 @@ import type {
 
 /**
  * THE ONE PLACE the shell reads auth state and shared platform data (T0-06).
- * - Session + workspaces (ME-01 data) come in-process from the backend guards (apps/web/src/server/guards.ts),
- *   which also enforce access on the server.
- * - Categories (CAT-01) and public config (CFG-01) are read from the documented API.
+ * Everything is read in-process from the backend (apps/web/src/server): the session and workspaces (ME-01 data)
+ * from the guards, which also enforce access, and categories / public config from the same services that back
+ * CAT-01 and CFG-01. No HTTP self-calls (they recursed through not-found and trusted the Host header).
  */
 
-/** CFG-01 (public, cacheable 60 s). */
+/** Runs a backend read and turns a failure into an error result, so each shell piece shows its own error state. */
+async function attempt<T>(read: () => Promise<T>): Promise<ApiResult<T>> {
+  try {
+    return { ok: true, data: await read() };
+  } catch (e) {
+    console.error("shell: backend read failed", e instanceof Error ? e.message : e);
+    return { ok: false, status: 500 };
+  }
+}
+
+/** CFG-01 data (maintenance, currencies), in-process. Deduplicated per request. */
 export const getPublicConfig = cache((): Promise<ApiResult<PublicConfig>> =>
-  apiGet<PublicConfig>("/api/v1/config", { revalidate: 60 }),
+  attempt(async () => (await publicConfig(await getFlags())) as PublicConfig),
 );
 
-/** CFG-01 read fresh (the /maintenance page must reflect a change immediately). */
-export const getPublicConfigFresh = cache((): Promise<ApiResult<PublicConfig>> =>
-  apiGet<PublicConfig>("/api/v1/config"),
+/** CAT-01 data (visible + active tree, depth 2), in-process. Never hardcoded. */
+export const getCategories = cache((): Promise<ApiResult<CategoryNode[]>> =>
+  attempt(async () => (await categoryTree(2)) as CategoryNode[]),
 );
-
-/** CAT-01 (public, cacheable 300 s). Fetched on the server, never hardcoded. */
-export const getCategories = cache(async (): Promise<ApiResult<CategoryNode[]>> => {
-  const r = await apiGet<{ items: CategoryNode[] }>("/api/v1/categories?depth=2", {
-    revalidate: 300,
-  });
-  return r.ok ? { ok: true, data: r.data.items } : r;
-});
 
 const asCurrency = (c: string): CurrencyCode => (c === "BDT" ? "BDT" : "USD");
 

@@ -1,4 +1,7 @@
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { DEV_ONLY_PASSWORD } from "../../packages/db/seed/identity";
 
 export {
@@ -14,12 +17,84 @@ export const SUPPLIER_OWNER = "kamal.hossain@example.test"; // SUP-1001 owner
 /** Staging seeds with SEED_USER_PASSWORD; local/test runs use the documented dev-only constant. */
 const seedPassword = () => process.env.SEED_USER_PASSWORD || DEV_ONLY_PASSWORD;
 
-/** Signs in through Better Auth's email endpoint; the session cookie lands in the page's browser context. */
-export async function signIn(page: Page, email: string): Promise<void> {
-  const res = await page.request.post("/api/auth/sign-in/email", {
-    data: { email, password: seedPassword() },
+type Cookies = Awaited<ReturnType<ReturnType<Page["context"]>["cookies"]>>;
+
+/**
+ * Sign-in is rate limited (auth: 10 per minute per client), so each seed account signs in ONCE per run and the
+ * session cookies are shared by every worker through a file cache (atomic mkdir lock). The cache is keyed to the
+ * run's throwaway database, so a new run never reuses a stale session.
+ */
+const AUTH_DIR = path.join(
+  process.cwd(),
+  "test-results",
+  ".auth",
+  createHash("sha1")
+    .update(process.env.DATABASE_URL ?? process.env.PLAYWRIGHT_BASE_URL ?? "local")
+    .digest("hex")
+    .slice(0, 12),
+);
+
+async function freshSession(email: string): Promise<Cookies> {
+  const use = test.info().project.use;
+  const ctx = await request.newContext({
+    baseURL: use.baseURL,
+    ...(use.extraHTTPHeaders ? { extraHTTPHeaders: use.extraHTTPHeaders } : {}),
   });
-  expect(res.status(), `sign-in for ${email}`).toBe(200);
+  try {
+    const res = await ctx.post("/api/auth/sign-in/email", {
+      data: { email, password: seedPassword() },
+    });
+    expect(res.status(), `sign-in for ${email}`).toBe(200);
+    return (await ctx.storageState()).cookies as Cookies;
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+async function cachedSession(email: string): Promise<Cookies> {
+  const file = path.join(AUTH_DIR, `${email}.json`);
+  const lock = `${file}.lock`;
+  await mkdir(AUTH_DIR, { recursive: true });
+  const read = async () => JSON.parse(await readFile(file, "utf8")) as Cookies;
+  try {
+    return await read();
+  } catch {
+    /* not cached yet */
+  }
+  for (let i = 0; ; i++) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch {
+      if (i > 300) throw new Error(`sign-in lock for ${email} timed out`);
+      await new Promise((r) => setTimeout(r, 100));
+      try {
+        return await read();
+      } catch {
+        /* still signing in elsewhere */
+      }
+    }
+  }
+  try {
+    try {
+      return await read();
+    } catch {
+      const cookies = await freshSession(email);
+      await writeFile(file, JSON.stringify(cookies));
+      return cookies;
+    }
+  } finally {
+    await rm(lock, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Puts a seed account's session into the page's browser context. `fresh` signs in separately (for tests that end
+ * the session, so the shared one stays valid).
+ */
+export async function signIn(page: Page, email: string, opts: { fresh?: boolean } = {}) {
+  const cookies = opts.fresh ? await freshSession(email) : await cachedSession(email);
+  await page.context().addCookies(cookies);
 }
 
 export interface MeWorkspace {

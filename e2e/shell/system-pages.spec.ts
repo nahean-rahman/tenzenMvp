@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { getDb } from "@tenzen/db";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, hydrated } from "./helpers";
 
 test.describe("@WF-116 footer", () => {
@@ -82,33 +83,73 @@ test.describe("@WF-123 server error", () => {
 });
 
 test.describe("@WF-124 maintenance", () => {
-  test("@WF-124 /maintenance and the banner reflect CFG-01 maintenance", async ({
+  test("@WF-124 /maintenance and the banner follow the CFG-01 maintenance setting", async ({
     page,
     request,
-  }) => {
-    const cfg = (await (await request.get("/api/v1/config")).json()) as {
-      maintenance: { enabled: boolean };
-    };
-    const res = await page.goto("/maintenance");
-    expect(res?.status()).toBe(200);
-    const state = page.getByTestId("maintenance-state");
-    if (cfg.maintenance.enabled) {
+  }, info) => {
+    // Toggles a shared platform setting, so it runs once (chromium-1280) on a local seeded database.
+    test.skip(info.project.name !== "chromium-1280", "Runs once (chromium-1280)");
+    test.skip(!process.env.DATABASE_URL || !!process.env.PLAYWRIGHT_BASE_URL, "Needs the local DB");
+    const db = getDb(process.env.DATABASE_URL);
+    const key = "system.maintenance";
+    const before = await db.systemSetting.findUnique({ where: { key } });
+    const until = "2026-11-30T02:00:00.000Z";
+    try {
+      await db.systemSetting.upsert({
+        where: { key },
+        create: { key, value: { enabled: true, message: "Tenzen.shop is being upgraded.", until } },
+        update: { value: { enabled: true, message: "Tenzen.shop is being upgraded.", until } },
+      });
+      const cfg = (await (await request.get("/api/v1/config")).json()) as {
+        maintenance: { enabled: boolean };
+      };
+      expect(cfg.maintenance.enabled).toBe(true);
+
+      const res = await page.goto("/maintenance");
+      expect(res?.status()).toBe(200);
+      const state = page.getByTestId("maintenance-state");
       await expect(state).toHaveAttribute("data-state", "on");
       await expect(state).toHaveText("Scheduled maintenance");
-      await expect(page.getByTestId("maintenance-page")).toContainText(
-        "Orders, RFQs and messages are safe",
+      const body = page.getByTestId("maintenance-page");
+      await expect(body).toContainText("Tenzen.shop is being upgraded.");
+      await expect(body).toContainText("We expect to be back by 02:00 UTC, 30 Nov 2026.");
+      await expect(body).toContainText("Orders, RFQs and messages are safe");
+      await expect(page.getByRole("link", { name: "Check Again" })).toHaveAttribute(
+        "href",
+        "/maintenance",
       );
-      await expect(page.getByRole("link", { name: "Check Again" })).toBeVisible();
-    } else {
-      await expect(state).toHaveAttribute("data-state", "off");
-      await expect(state).toHaveText("Tenzen.shop is running normally");
+      await expectNoHorizontalOverflow(page);
+      await expectNoAxeViolations(page);
+
+      await page.goto("/");
+      const banner = page.getByTestId("maintenance-banner");
+      await expect(banner).toContainText("Scheduled maintenance.");
+      await expect(banner.getByRole("link", { name: "See details" })).toHaveAttribute(
+        "href",
+        "/maintenance",
+      );
+      await expectNoAxeViolations(page, "[data-testid=maintenance-banner]");
+
+      await db.systemSetting.update({ where: { key }, data: { value: { enabled: false } } });
+      await page.goto("/maintenance");
+      await expect(page.getByTestId("maintenance-state")).toHaveAttribute("data-state", "off");
+      await expect(page.getByTestId("maintenance-state")).toHaveText(
+        "Tenzen.shop is running normally",
+      );
       await expect(page.getByRole("link", { name: "Go to Homepage" })).toHaveAttribute("href", "/");
+      await expectNoAxeViolations(page);
+      await page.goto("/");
+      await expect(page.getByTestId("maintenance-banner")).toHaveCount(0);
+    } finally {
+      if (before) {
+        await db.systemSetting.update({
+          where: { key },
+          data: { value: before.value ?? {} },
+        });
+      } else {
+        await db.systemSetting.deleteMany({ where: { key } });
+      }
+      await db.$disconnect();
     }
-    await expectNoHorizontalOverflow(page);
-    await expectNoAxeViolations(page);
-    await page.goto("/");
-    await expect(page.getByTestId("maintenance-banner")).toHaveCount(
-      cfg.maintenance.enabled ? 1 : 0,
-    );
   });
 });
