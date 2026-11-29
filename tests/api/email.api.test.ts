@@ -54,4 +54,10 @@ describe("email drivers", () => {
       selectEmailDriver(parseEnv({ APP_ENV: "staging", DATABASE_URL: "postgresql://x@localhost/y", AUTH_SECRET: "s".repeat(40), CRON_SECRET: "c".repeat(40) })).name,
     ).toBe("outbox");
   });
+
+  it("staging with a provider key uses the outbox until EMAIL_SANDBOX_REDIRECT is set, then resend", () => {
+    const base = { APP_ENV: "staging", DATABASE_URL: "postgresql://x@localhost/y", AUTH_SECRET: "s".repeat(40), CRON_SECRET: "c".repeat(40), EMAIL_PROVIDER_API_KEY: "re_test_dummy" };
+    expect(selectEmailDriver(parseEnv(base)).name).toBe("outbox");
+    expect(selectEmailDriver(parseEnv({ ...base, EMAIL_SANDBOX_REDIRECT: "delivered@resend.dev" })).name).toBe("resend");
+  });
 });

@@ -126,6 +126,9 @@ export function createResendDriver(
 export function selectEmailDriver(env: Env = getEnv()): EmailDriver {
   if (env.APP_ENV === "development" || env.APP_ENV === "test") return outboxDriver;
   if (!env.EMAIL_PROVIDER_API_KEY) return outboxDriver;
+  // Staging with a provider key but no sandbox redirect: keep auth flows working through the
+  // outbox instead of refusing every send. Real delivery needs EMAIL_SANDBOX_REDIRECT.
+  if (env.APP_ENV === "staging" && !env.EMAIL_SANDBOX_REDIRECT) return outboxDriver;
   return createResendDriver(env);
 }
 

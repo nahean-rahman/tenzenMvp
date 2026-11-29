@@ -2,60 +2,53 @@
 
 **This file never contains secret values.** It lists names, locations, permissions and verification status only.
 
-- Values are set by the founder with `vercel env add`, `gh secret set` or a provider dashboard.
-- Claude checks **names only**, with `vercel env ls` and `gh secret list`.
+- Secret values are set by the founder (`scripts/ops/staging-secrets.sh`, `scripts/ops/staging-email.sh`, provider dashboards); the scripts generate values locally and never print them.
+- Claude checks **names and types only** (Vercel REST `GET /v10/projects/tenzen-mvp/env` → key/type/target, `gh secret list`).
 
-Status key: ✅ verified · ⚠️ partial · ❌ missing · ⏳ after an approval or earlier step
+Status key: ✅ verified · ⚠️ partial · ❌ missing · ⏳ after an approval or earlier step · n/a not used
 
-Last verified: 29 Nov 2026, kickoff preflight.
+Last verified: **29 Nov 2026, 12:10 PST** (names only), after preview `d00285d` READY with `/api/health` `db: ok`.
 
 ## Services
 
 | Service | Purpose | Account / scope | Permissions needed | Status | Expiry / rotation |
 |---|---|---|---|---|---|
-| GitHub | Repo, PRs, Actions, issues | `nahean-rahman/tenzenMvp` (private) | `gh` scopes `repo`, `workflow`, `read:org`; repo admin | ✅ auth, admin, push. ❌ branch protection on a private repo needs GitHub Pro | `gh` OAuth token in macOS Keychain; re-run `gh auth login` if revoked |
-| Vercel CLI | link, env, deploy previews | personal scope `nahean-rahman-s-projects` | project member | ❌ logged out → `vercel login` | CLI token in `~/.local/share/com.vercel.cli` (never read) |
-| Vercel connector (claude.ai MCP) | read-only project/deploy inspection | same scope | consent for the scope | ⚠️ connected; 403 until scope consent | OAuth; re-consent if revoked |
-| Vercel plan | hosting | Hobby | Pro needed for commercial use, custom `staging` environment, frequent cron | ⚠️ Hobby | — |
-| Neon Postgres | database (`staging` + preview branches) | via Vercel Marketplace | integration installed on project | ❌ not provisioned | Credentials managed by the integration; rotate in the Neon console |
-| Vercel Blob | file uploads | project store | read-write token | ❌ not created | Rotate in the Vercel dashboard |
-| Resend | transactional email (sandboxed) | founder account | API key, sending access only | ❌ not created | Rotate yearly or on exposure |
-| Sentry | error tracking | founder account | project DSN | ❌ not created | DSN is low-sensitivity; rotate on abuse |
-| PostHog (if A12) | product analytics, test project | founder account | project key | ❌ not created | — |
-| Claude Code (runner) | headless sessions | founder subscription | `claude setup-token` | ❌ not created | 1-year token in Keychain; renew before expiry (`tenzenctl.sh token`) |
-| Playwright | E2E and browser checks | local + CI | — | ❌ browsers not installed | — |
+| GitHub | Repo, PRs, Actions, issues | `nahean-rahman/tenzenMvp` (private, Free plan) | `gh` scopes `repo`, `workflow`, `read:org`; repo admin | ✅ auth, admin, push. Branch protection unavailable on Free (accepted, D-26; B-02) | `gh` OAuth token in macOS Keychain |
+| Vercel CLI | link, deploy previews, REST API | `nahean-rahman-s-projects` | project member | ✅ logged in (founder); project `tenzen-mvp` linked | CLI token never read |
+| Vercel project | hosting | `tenzen-mvp` (`prj_jAjKavgatOUytJ6bRtqKst8Qj31D`), Git-connected to `nahean-rahman/tenzenMvp`, root `apps/web`, Node 24 | — | ✅ Hobby (D-26). Vercel Authentication on all deployments; `main`/production builds disabled | — |
+| Vercel connector (claude.ai MCP) | read-only inspection | same scope | scope consent | n/a — not needed (CLI covers it) | — |
+| Neon Postgres | staging database | Vercel Marketplace, resource `tenzen-staging` (free_v3, iad1), Preview only | integration on project | ✅ connected; migrations + seed applied by preview builds | Rotate in the Neon console |
+| Vercel Blob | file uploads | store `tenzen-staging-files` (**private**, iad1), Preview only | read-write token | ✅ connected (ADR-004) | Rotate in the Vercel dashboard |
+| Resend | transactional email | founder account; **test mode** (no verified domain) | API key (sending access) | ⚠️ key set on Preview; sender/redirect pending `staging-email.sh` (B-45) | Rotate yearly or on exposure |
+| Sentry | error tracking | — | DSN | n/a for now (non-blocking, D-26) | — |
+| PostHog | product analytics (test) | — | project key | n/a for now (non-blocking, D-26) | — |
+| Claude Code (runner) | headless sessions | founder subscription (Max) | `claude setup-token` | ❌ not used (interactive sessions) | — |
+| Playwright | E2E | local + CI | — | ✅ chromium installed locally; CI installs per run | — |
 
 ## Environment variables
 
-`.env.example` holds the names only. "Where set":
+`.env.example` holds the names only. "Where set": `V:preview` = Vercel Preview (staging = `develop` branch URL), `GH` = GitHub Actions secret. Development/test need none (embedded PostgreSQL, ADR-003).
 
-- `V:dev` = `vercel env` Development
-- `V:preview` = Preview (or the custom `staging` environment on Pro)
-- `GH` = GitHub Actions secret
-- `local` = `.env.local`, created by `vercel env pull`; gitignored and never read by Claude
-
-| Variable | Purpose | Where set | Set by | Status |
-|---|---|---|---|---|
-| `APP_ENV` | `local` / `preview` / `staging` guard | V:dev, V:preview | Claude (not secret) | ⏳ |
-| `NEXT_PUBLIC_SITE_URL` | canonical base URL | V:preview | Claude (not secret) | ⏳ |
-| `ROBOTS_NOINDEX` | must be `true` on preview/staging | V:preview | Claude (not secret) | ⏳ |
-| `MARKETING_MODE` | `off` / `test` | V:preview | Claude (not secret) | ⏳ |
-| `DATABASE_URL`, `DATABASE_URL_UNPOOLED` | Postgres (pooled / direct for migrations) | V:dev, V:preview (injected by Neon) | Neon integration | ❌ |
-| `DATABASE_URL` (CI) | CI uses its own Postgres service container | none (workflow-local) | — | ⏳ |
-| `AUTH_SECRET` | session signing | V:dev, V:preview (different values) | Founder (`openssl rand -base64 32 \| vercel env add …`) | ❌ |
-| `AUTH_URL` | auth base URL | V:preview | Claude (not secret) | ⏳ |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional Google sign-in (off in V1, C3) | — | — | n/a |
-| `BLOB_READ_WRITE_TOKEN` | Vercel Blob | V:dev, V:preview (injected) | Blob store connection | ❌ |
-| `EMAIL_PROVIDER_API_KEY` | Resend | V:preview | Founder | ❌ |
-| `EMAIL_FROM` | sender address | V:preview | Claude (not secret; Resend test domain) | ⏳ |
-| `EMAIL_SANDBOX_REDIRECT` | all staging mail goes here | V:preview | Founder | ❌ |
-| `CRON_SECRET` | protects `/api/cron/*` | V:preview | Founder | ❌ |
-| `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | errors | V:preview | Founder (DSN), Claude (env) | ❌ |
-| `NEXT_PUBLIC_POSTHOG_KEY` (if A12) | analytics, test project | V:preview | Founder | ❌ |
-| GA4 / Meta / feed variables | **deferred (A11)** | — | — | n/a |
-| `VERCEL_AUTOMATION_BYPASS_SECRET` | Playwright past preview protection | GH (also auto-set by Vercel in deployments) | Founder (`gh secret set`) | ❌ |
-| `CLAUDE_CODE_OAUTH_TOKEN` | runner auth | macOS Keychain (loaded by `supervisor.sh`) | Founder (`tenzenctl.sh token`) | ❌ |
-| `NTFY_TOPIC` (optional) | phone alerts | `.tenzen/runner.env` (gitignored) | Founder | n/a |
+| Variable | Purpose | Where set | Type | Set by | Status |
+|---|---|---|---|---|---|
+| `APP_ENV` | `staging` on Preview | V:preview | encrypted | founder script | ✅ |
+| `ROBOTS_NOINDEX` | `true` on Preview | V:preview | encrypted | founder script | ✅ |
+| `MARKETING_MODE` | `off` | V:preview | encrypted | founder script | ✅ |
+| `DATABASE_URL`, `DATABASE_URL_UNPOOLED` (+ `PG*`, `POSTGRES_*`, `NEON_PROJECT_ID`) | Neon pooled / direct | V:preview | encrypted | Neon integration | ✅ |
+| `BLOB_READ_WRITE_TOKEN` | private Blob store | V:preview | encrypted | Blob store connection | ✅ |
+| `AUTH_SECRET` | Better Auth signing | V:preview | sensitive | founder script | ✅ |
+| `CRON_SECRET` | protects `/api/cron/*` | V:preview | sensitive | founder script | ✅ |
+| `BANK_DETAILS_ENCRYPTION_KEY` | supplier bank details (D-25 J4) | V:preview | sensitive | founder script | ✅ |
+| `SEED_USER_PASSWORD` | fictional `@example.test` accounts (rotated 29 Nov 2026; 37 accounts re-hashed) | V:preview | sensitive | founder script | ✅ |
+| `EMAIL_PROVIDER_API_KEY` | Resend | V:preview | sensitive | founder (dashboard/CLI) | ✅ |
+| `EMAIL_FROM` | sender; test mode = `Tenzen Staging <onboarding@resend.dev>` | V:preview | encrypted | founder script | ⚠️ currently `@example.test` (Resend rejects it) → run `staging-email.sh` |
+| `EMAIL_SANDBOX_REDIRECT` | every staging email goes here; test mode = `delivered@resend.dev` | V:preview | encrypted | founder script | ❌ → run `staging-email.sh`; until set, staging uses the outbox (no email sent) |
+| `APP_BASE_URL` | canonical base URL | — | — | not needed on Preview (derived from `VERCEL_BRANCH_URL`) | n/a |
+| `SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` | errors / analytics | — | — | founder, optional | n/a (D-26) |
+| GA4 / Meta / feed variables | **deferred (D-11)** | — | — | — | n/a |
+| `GOOGLE_CLIENT_ID/SECRET` | Google sign-in (off in V1) | — | — | — | n/a |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | CI past Vercel Authentication | GH (+ registered on the Vercel project) | secret | founder script | ✅ |
+| `STAGING_SEED_USER_PASSWORD` | CI sign-in as seed accounts on staging | GH | secret | founder script | ✅ |
 
 ## Verification log
-See `docs/CAPABILITY_VALIDATION.md` § Access checks for the commands that were run and their results.
+See `docs/CAPABILITY_VALIDATION.md` § Access checks and `docs/BLOCKERS.md` B-01 (closed 29 Nov 2026).
