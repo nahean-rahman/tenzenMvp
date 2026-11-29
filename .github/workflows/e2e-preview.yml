@@ -1,5 +1,7 @@
 name: e2e-preview
 # Runs the cumulative Playwright suite against each successful Vercel preview/staging deployment.
+# Skipped unless the repository secret VERCEL_AUTOMATION_BYPASS_SECRET exists (protected deployments
+# cannot be reached without it). Deployment URLs are never printed here.
 on: deployment_status
 permissions:
   contents: read
@@ -11,21 +13,30 @@ jobs:
       BASE_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
       VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check bypass secret exists
+        id: gate
+        run: |
+          if [ -n "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; echo "run=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
         with:
           ref: ${{ github.event.deployment.sha }}
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6.1.1
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v5
+        if: steps.gate.outputs.run == 'true'
         with:
-          node-version: lts/*
-      - run: corepack enable
-      - if: hashFiles('pnpm-lock.yaml') != ''
+          node-version: 24
+          cache: pnpm
+      - if: steps.gate.outputs.run == 'true'
         run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - name: Smoke + regression for the latest verified milestone
+        if: steps.gate.outputs.run == 'true'
         run: |
           M=$(node -e 'const s=require("./docs/PROGRAM_STATE.json").milestones;const v=Object.keys(s).filter(k=>s[k].status==="verified");console.log(v.length?v[v.length-1]:"M0")')
           ./scripts/verify.sh "$M" --base-url "$BASE_URL"
-      - if: always()
-        uses: actions/upload-artifact@v4
+      - if: always() && steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v5
         with:
           name: playwright-report
           path: playwright-report

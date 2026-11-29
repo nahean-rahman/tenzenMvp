@@ -8,3 +8,6 @@ allowBuilds:
   "@prisma/engines": true
   prisma: true
   esbuild: true
+# Security override: effect <=3.22.0 has a high ReDoS advisory (GHSA-7589-6fvf-x4pw); reached only via the prisma CLI config.
+overrides:
+  effect: 3.22.4

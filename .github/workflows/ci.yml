@@ -23,24 +23,21 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       APP_ENV: test
+      # Local CI service container (non-secret). scripts/with-db.mjs creates a fresh database per run on this server.
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tenzen_test
       DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/tenzen_test
       MARKETING_MODE: "off"
       ROBOTS_NOINDEX: "true"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v5
         with:
-          node-version: lts/*
-      - run: corepack enable
-      - name: Install JS deps
-        if: hashFiles('pnpm-lock.yaml') != ''
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Set up Java (only if a JVM backend exists)
-        if: hashFiles('**/pom.xml', '**/build.gradle*') != ''
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
       - name: Verify (lint, typecheck, unit, migrations, API, docs, traceability structure)
         run: ./scripts/verify.sh ci

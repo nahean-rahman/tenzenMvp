@@ -1,4 +1,5 @@
 name: security
+# Decision F5: osv-scanner + pnpm audit + TruffleHog (no GitHub Advanced Security features).
 on:
   pull_request:
     branches: [develop, main]
@@ -6,34 +7,32 @@ on:
     - cron: "17 3 * * 1"
 permissions:
   contents: read
-  security-events: write
 jobs:
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: trufflesecurity/trufflehog@main
+      - uses: trufflesecurity/trufflehog@v3.100.1
         with:
           extra_args: --only-verified
-  dependency-review:
-    if: github.event_name == 'pull_request'
+  osv-scanner:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v4
+      - uses: actions/checkout@v5
+      - uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
         with:
-          fail-on-severity: high
-  codeql:
+          scan-args: |-
+            --lockfile=pnpm-lock.yaml
+  pnpm-audit:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        language: [javascript-typescript]   # add java-kotlin if ADR-001 adds Spring Boot
     steps:
-      - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v5
         with:
-          languages: ${{ matrix.language }}
-      - uses: github/codeql-action/autobuild@v3
-      - uses: github/codeql-action/analyze@v3
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm audit --audit-level high
