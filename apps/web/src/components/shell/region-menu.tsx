@@ -32,7 +32,7 @@ export function RegionMenu({
     ? REGION_SETTINGS
     : `/auth/sign-in?${new URLSearchParams({ next: REGION_SETTINGS }).toString()}`;
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         data-testid="region-menu-trigger"
         className="t-body-strong inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md px-2 text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"

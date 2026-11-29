@@ -81,7 +81,8 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
   };
 
   return (
-    <DropdownMenu>
+    // Non-modal: a modal menu aria-hides the page while its links stay focusable (axe aria-hidden-focus).
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         data-testid="account-menu-trigger"
         className="inline-flex h-10 shrink-0 items-center gap-1 rounded-pill pr-1 pl-0.5 hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:h-11"
@@ -91,18 +92,21 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
         <ChevronDown aria-hidden="true" size={16} className="text-ink-muted max-md:hidden" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-[min(320px,calc(100vw-16px))]" data-testid="account-menu">
-        <div className="flex items-center gap-3 px-3 py-2">
-          <Avatar name={me.user.name} src={me.user.avatarUrl ?? null} size={40} />
-          <div className="min-w-0">
-            <p className="t-body-strong truncate text-ink">{me.user.name}</p>
-            <p className="t-small truncate text-ink-muted">{me.user.email}</p>
-          </div>
-        </div>
+        {/* A label, not a plain div: a menu may only contain items, groups, labels and separators. */}
+        <DropdownMenuLabel className="flex items-center gap-3 px-3 py-2 font-normal tracking-normal normal-case">
+          <span aria-hidden="true" className="inline-flex">
+            <Avatar name={me.user.name} src={me.user.avatarUrl ?? null} size={40} />
+          </span>
+          <span className="min-w-0">
+            <span className="t-body-strong block truncate text-ink">{me.user.name}</span>
+            <span className="t-small block truncate text-ink-muted">{me.user.email}</span>
+          </span>
+        </DropdownMenuLabel>
         {me.workspaces.length > 0 ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="uppercase">Switch workspace</DropdownMenuLabel>
-            <div data-testid="workspace-switcher">
+            <>
               {me.workspaces.map((w) => {
                 const isCurrent = w.key === current?.key;
                 return (
@@ -138,7 +142,7 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
                   </DropdownMenuItem>
                 );
               })}
-            </div>
+            </>
           </>
         ) : null}
         <DropdownMenuSeparator />
