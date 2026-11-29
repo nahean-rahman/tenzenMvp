@@ -12,7 +12,7 @@ export default async function SupplierDashboardPage() {
     <DashboardPlaceholder
       title="Supplier dashboard"
       greeting="Manage your products, inquiries, quotations and orders."
-      action={{ href: "/help", label: "Read the Seller Guide" }}
+      action={{ href: "/help", label: "Visit the Help Center" }}
     />
   );
 }

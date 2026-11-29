@@ -3,7 +3,7 @@
 // Workspace (review M0 N2), one rule for the DTO and the filters: data.workspace wins; else the deep link's app prefix
 // on a path boundary (/supplier, /supplier/…, /supplier?…; never /supplierx); else the first workspace the user
 // holds (the same default as the active workspace, D-13), or buyer (the Marketplace app) when they hold none.
-// NTF-03/04 change read state and are audit-logged (BR-GEN-07; proposed exception BR-GEN-20, B-47).
+// NTF-03/04 change read state and are audit-logged (BR-GEN-07; proposed exception BR-GEN-21, B-47).
 import { Prisma, writeAudit } from "@tenzen/db";
 import { WORKSPACE_KINDS, workspacesFor, type NotificationCategory, type WorkspaceKind } from "@tenzen/shared";
 import { now } from "../clock";

@@ -118,7 +118,7 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-110 | Global Header Desktop Variant | shared | (shell: marketplace header) | M0 | in |  | done |
 | WF-111 | Global Header Mobile Bottom Nav Variant | shared | (shell: mobile bottom nav, buyer only) | M0 | in |  | done |
 | WF-112 | Mega Menu Category Nav Panel | shared | (shell: mega menu) | M0 | in |  | done |
-| WF-113 | Global Search Overlay Results Modal | shared | (overlay: global search) | M0 | in |  | done |
+| WF-113 | Global Search Overlay Results Modal | shared | (overlay: global search) | M2 | in | D-27 results need the M2 search API | in_progress |
 | WF-114 | Notifications Panel Activity Feed | shared | (panel) + /buyer/notifications | M0 | in |  | done |
 | WF-115 | Account Menu Portal Switcher | shared | (menu: account + workspace switcher) | M0 | in | D-13 role-aware switcher | done |
 | WF-116 | Footer Trust Partners Block | shared | (shell: footer) | M0 | in | D-18 contact placeholder | done |
