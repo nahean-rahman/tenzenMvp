@@ -39,8 +39,10 @@ test.describe("@WF-111 mobile header and buyer bottom nav", () => {
     await nav.getByRole("button", { name: "Search" }).click();
     const dlg = page.getByRole("dialog", { name: "Search Tenzen" });
     await expect(dlg).toBeVisible();
-    const box = await dlg.boundingBox();
-    expect(box?.width).toBe(page.viewportSize()?.width);
+    // Full-screen sheet once the pop-in animation has finished.
+    await expect
+      .poll(async () => (await dlg.boundingBox())?.width)
+      .toBe(page.viewportSize()?.width);
     await page.keyboard.press("Escape");
     await expect(dlg).toBeHidden();
     await expectNoHorizontalOverflow(page);

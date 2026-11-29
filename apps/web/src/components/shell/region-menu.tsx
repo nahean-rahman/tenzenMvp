@@ -34,12 +34,12 @@ export function RegionMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Language and currency: English, ${currency}`}
         data-testid="region-menu-trigger"
         className="t-body-strong inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md px-2 text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
       >
         <Globe aria-hidden="true" size={18} />
-        <span aria-hidden="true">EN · {currency}</span>
+        <span>EN · {currency}</span>
+        <span className="sr-only">, language English, currency {currency}</span>
         <ChevronDown aria-hidden="true" size={14} className="text-ink-muted" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-64">

@@ -12,9 +12,13 @@ test.describe("@WF-113 global search overlay", () => {
     // The slash opened the overlay; it was not typed into the field.
     await expect(page.getByTestId("search-overlay-input")).toHaveValue("");
     if (isMobile(page)) {
-      const box = await dlg.boundingBox();
-      expect(box?.width).toBe(page.viewportSize()?.width);
-      expect(box?.height).toBe(page.viewportSize()?.height);
+      // Full-screen sheet once the pop-in animation has finished.
+      await expect
+        .poll(async () => (await dlg.boundingBox())?.width)
+        .toBe(page.viewportSize()?.width);
+      await expect
+        .poll(async () => (await dlg.boundingBox())?.height)
+        .toBe(page.viewportSize()?.height);
     }
     await expectNoAxeViolations(page);
     await page.keyboard.press("Escape");
