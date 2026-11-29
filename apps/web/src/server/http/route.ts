@@ -188,7 +188,8 @@ export function route<B, Q>(
       }
 
       const url = new URL(req.url);
-      const rawParams = ctx ? await ctx.params : {};
+      // Next 16 passes `ctx.params` as undefined for routes without dynamic segments.
+      const rawParams = (ctx ? await ctx.params : undefined) ?? {};
       const params: Record<string, string> = {};
       for (const [k, v] of Object.entries(rawParams)) if (typeof v === "string") params[k] = v;
 
