@@ -6,7 +6,9 @@ import { markAllRead } from "@/server/services/notifications";
 export const dynamic = "force-dynamic";
 
 export const POST = route(
-  async ({ session, body }) => ({ body: await markAllRead(session.user.id, body.workspace, body.category) }),
+  async ({ session, body, ip, userAgent }) => ({
+    body: await markAllRead(session.user.id, body.workspace, body.category, { ip, userAgent }),
+  }),
   {
     auth: "user",
     permission: "account.notifications.manage",

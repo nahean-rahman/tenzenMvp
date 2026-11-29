@@ -33,6 +33,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-GEN-17 | Search uses Postgres FTS + pg_trgm with typo tolerance and synonym lists (e.g. hessian = jute, tee = t-shirt); facets match 04 §2 filters | 09 Search, ADR-001, 04 §2 | approved | server | todo | — |
 | BR-GEN-18 | Copyright year is computed (current year) | D-23 | approved | UI | todo | — |
 | BR-GEN-19 | Proposed features run behind named flags: D-10 flags default on in staging, all other proposed flags default off | CLAUDE.md, D-10 | approved | server, UI | todo | — |
+| BR-GEN-20 | Exception to BR-GEN-07: marking notifications read (NTF-03, NTF-04) is not audit-logged, because read state is per-user UI state, not a business state change (review M0 N2). Until approved, BR-GEN-07 applies and both write `notification.read` / `notification.read_all` audit rows | Review M0 N2; BR-GEN-07 says "every write action", so the exception needs a ruling | proposed | server | tests/api/notifications-workspace.api.test.ts (audit rows written while proposed) | — (B-47; approved behaviour is the default, so no flag) |
 | BR-GEN-20 | Extra display-ID prefixes VC-, STF-, KB-, EXC-, ADJ-, FR-, AUD- | 11 (VC-), WF-059/074/082/090/098 | proposed | db | todo | — (B-33) |
 | BR-AUTH-01 | 2FA (TOTP) is mandatory for every staff account and cannot be disabled | CLAUDE.md, 12 Rules, 06 §1, §14 | approved | server | todo | — |
 | BR-AUTH-02 | Staff sessions time out after 30 min of inactivity; timeout modal, sign in again, return to page | CLAUDE.md, 12 Rules, 06 §1 | approved | server, UI | todo | — |
@@ -312,7 +313,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 ## Counts
 | Status | Rules |
 |---|---|
-| approved | 234 |
-| proposed | 46 (43 with a BLOCKERS row; 3 are D-10 flagged features) |
+| approved | 235 |
+| proposed | 48 (45 with a BLOCKERS row; 3 are D-10 flagged features) |
 | rejected | 12 |
-| **Total** | **292** |
+| **Total** | **295** |
