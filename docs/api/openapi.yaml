@@ -782,7 +782,7 @@ paths:
       operationId: createUploadIntent
       summary: Create a signed upload intent (MIME and size limits per D-25 J5)
       tags: [Uploads]
-      description: "Limits (D-25 J5, approved): image/jpeg, image/png, image/webp <= 10 MB (10485760 bytes); application/pdf <= 20 MB (20971520 bytes). text/csv only for purpose product_import_csv while FF_PRODUCT_CSV_IMPORT is on (D-10 proposed). The purpose must be allowed for the content type (e.g. product_image accepts images only). No antivirus scan in V1 (known issue, J5). Client then uploads with `@vercel/blob/client` put(pathname, file, { token: clientToken }) and calls UPL-02.\n\nOwnership: caller becomes upload owner; purpose must be allowed for caller workspace."
+      description: "Limits (D-25 J5, approved): image/jpeg, image/png, image/webp <= 10 MB (10485760 bytes); application/pdf <= 20 MB (20971520 bytes). text/csv only for purpose product_import_csv while FF_PRODUCT_CSV_IMPORT is on (D-10 proposed). The purpose must be allowed for the content type (e.g. product_image accepts images only). No antivirus scan in V1 (known issue, J5). Client then uploads with `@vercel/blob/client` put(pathname, file, { token: clientToken }) and calls UPL-02.\n\nPermission (review M0 B3): the purpose's key in the caller's active workspace, docs/ROLES_AND_PERMISSIONS.md \"Upload purposes\" (e.g. product_image needs supplier.products.write, verification_document supplier.verification.documents.write, rfq_attachment buyer.rfqs.write, ticket_attachment support.tickets.own); 403 missing_permission otherwise. A caller with no workspace may upload ticket_attachment only. Without a Blob token on staging or production the storage is unavailable: 503 (details.reason storage_unavailable); the local disk driver runs only in development and test.\n\nOwnership: caller becomes upload owner; purpose must be allowed for caller workspace and its permission key held for the active company."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -806,13 +806,35 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "File storage is not configured for this environment (details.reason storage_unavailable)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
       x-api-id: UPL-01
       x-milestone: M0
       x-scope: in
       x-detail: full
       x-wf-ids: [WF-120]
-      x-roles: [authenticated]
-      x-ownership: "caller becomes upload owner; purpose must be allowed for caller workspace"
+      x-roles:
+        - "buyer:owner"
+        - "buyer:manager"
+        - "buyer:viewer"
+        - "supplier:owner"
+        - "supplier:manager"
+        - "supplier:sales"
+        - "supplier:logistics"
+        - "supplier:finance"
+        - "supplier:viewer"
+        - "staff:super_admin"
+        - "staff:verification"
+        - "staff:moderator"
+        - "staff:operations"
+        - "staff:finance"
+        - "staff:disputes"
+        - "staff:support"
+      x-ownership: "caller becomes upload owner; purpose must be allowed for caller workspace and the purpose's permission key (ROLES_AND_PERMISSIONS 'Upload purposes') held for the active company (OWN_BUYER / OWN_SUPPLIER) or as staff (STAFF_GLOBAL)"
       x-entities: [Upload]
       x-audit: "no"
       x-idempotency: key-optional
@@ -874,7 +896,7 @@ paths:
       operationId: completeUpload
       summary: "Confirm upload; server verifies stored size and type"
       tags: [Uploads]
-      description: "Server HEADs the stored blob and rejects (422, blob deleted) when size or content type differ from the intent.\n\nOwnership: upload.owner_user_id = caller (or upload.company_id = caller active company)."
+      description: "Server reads the stored blob and rejects (422, blob deleted, audited as upload.rejected) when size or content type differ from the intent. Completion is atomic: of parallel calls exactly one succeeds, the others get 409.\n\nPermission (review M0 B3): the uploader, or a member of the upload's company holding the purpose's key (ROLES_AND_PERMISSIONS \"Upload purposes\"); other company members get 403 missing_permission.\n\nOwnership: upload.owner_user_id = caller (or upload.company_id = caller active company)."
       parameters:
         - name: uploadId
           in: path
@@ -907,8 +929,24 @@ paths:
       x-scope: in
       x-detail: full
       x-wf-ids: [WF-120]
-      x-roles: [authenticated]
-      x-ownership: "upload.owner_user_id = caller (or upload.company_id = caller active company)"
+      x-roles:
+        - "buyer:owner"
+        - "buyer:manager"
+        - "buyer:viewer"
+        - "supplier:owner"
+        - "supplier:manager"
+        - "supplier:sales"
+        - "supplier:logistics"
+        - "supplier:finance"
+        - "supplier:viewer"
+        - "staff:super_admin"
+        - "staff:verification"
+        - "staff:moderator"
+        - "staff:operations"
+        - "staff:finance"
+        - "staff:disputes"
+        - "staff:support"
+      x-ownership: "upload.owner_user_id = caller, or upload.company_id = caller active company and caller holds the purpose's permission key for it (403 otherwise)"
       x-entities: [Upload]
       x-audit: "yes"
       x-idempotency: guarded
@@ -955,7 +993,7 @@ paths:
       operationId: deleteUpload
       summary: Delete an unattached upload
       tags: [Uploads]
-      description: "Ownership: upload.owner_user_id = caller (or upload.company_id = caller active company); only while not attached."
+      description: "Permission (review M0 B3): the uploader, or a member of the upload's company holding the purpose's key (ROLES_AND_PERMISSIONS \"Upload purposes\"); other company members get 403 missing_permission (a supplier Viewer cannot delete a colleague's upload).\n\nOwnership: upload.owner_user_id = caller (or upload.company_id = caller active company); only while not attached."
       parameters:
         - name: uploadId
           in: path
@@ -984,8 +1022,24 @@ paths:
       x-scope: in
       x-detail: full
       x-wf-ids: [WF-120]
-      x-roles: [authenticated]
-      x-ownership: "upload.owner_user_id = caller (or upload.company_id = caller active company); only while not attached"
+      x-roles:
+        - "buyer:owner"
+        - "buyer:manager"
+        - "buyer:viewer"
+        - "supplier:owner"
+        - "supplier:manager"
+        - "supplier:sales"
+        - "supplier:logistics"
+        - "supplier:finance"
+        - "supplier:viewer"
+        - "staff:super_admin"
+        - "staff:verification"
+        - "staff:moderator"
+        - "staff:operations"
+        - "staff:finance"
+        - "staff:disputes"
+        - "staff:support"
+      x-ownership: "upload.owner_user_id = caller, or upload.company_id = caller active company and caller holds the purpose's permission key for it (403 otherwise); only while not attached"
       x-entities: [Upload]
       x-audit: "yes"
       x-idempotency: "yes"
@@ -1033,7 +1087,7 @@ paths:
       operationId: putLocalUploadContent
       summary: "Upload bytes to the local storage driver (development and test only)"
       tags: [Uploads]
-      description: "Stand-in for the Vercel Blob client PUT when BLOB_READ_WRITE_TOKEN is not set (UPL-01 returns `method: local-put`, `uploadUrl` and `clientToken`). Never available in production (404). Authorised by the short-lived HMAC `clientToken` from UPL-01 in `Authorization: Bearer …`, bound to this upload and its storage key; no session cookie and no Origin check. Only while the upload is `pending` and stored on the local driver. The body is the raw file; Content-Type must equal the declared type; bytes beyond the declared size are refused while streaming. Magic-byte sniffing happens at UPL-02.\n\nOwnership: the signed client token is bound to this upload (issued to its owner by UPL-01)."
+      description: "Stand-in for the Vercel Blob client PUT when BLOB_READ_WRITE_TOKEN is not set (UPL-01 returns `method: local-put`, `uploadUrl` and `clientToken`). Available only with APP_ENV development or test (404 on staging and production). Authorised by the short-lived HMAC `clientToken` from UPL-01 in `Authorization: Bearer …`, bound to this upload and its storage key; no session cookie and no Origin check. Only while the upload is `pending` and stored on the local driver. The body is the raw file; Content-Type must equal the declared type; bytes beyond the declared size are refused while streaming. Magic-byte sniffing happens at UPL-02.\n\nOwnership: the signed client token is bound to this upload (issued to its owner by UPL-01)."
       security: []
       parameters:
         - name: uploadId
@@ -1090,7 +1144,7 @@ paths:
       operationId: getLocalUploadContent
       summary: "Download bytes from the local storage driver (development and test only)"
       tags: [Uploads]
-      description: "The short-lived signed URL that UPL-05 redirects to when the local driver is in use (the Blob driver returns a Blob signed URL instead). Never available in production (404). Authorised by the HMAC `token` query parameter bound to this upload; a missing, forged or expired token is 404. Images are served inline, other types as attachments; `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`. The access audit row is written by UPL-05.\n\nOwnership: the signed token is bound to this upload (issued by UPL-05 after its ownership check)."
+      description: "The short-lived signed URL that UPL-05 redirects to when the local driver is in use (the Blob driver returns a Blob signed URL instead). Available only with APP_ENV development or test (404 on staging and production). Authorised by the HMAC `token` query parameter bound to this upload; a missing, forged or expired token is 404. Images are served inline, other types as attachments under the upload's own name (`filename` + RFC 6266 `filename*`); `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`. The access audit row is written by UPL-05.\n\nOwnership: the signed token is bound to this upload (issued by UPL-05 after its ownership check)."
       security: []
       parameters:
         - name: uploadId
@@ -1130,7 +1184,7 @@ paths:
       operationId: getPublicFile
       summary: Public asset (product, company and category images, catalogs)
       tags: [Uploads]
-      description: "ADR-004: streams a file only when its purpose has `public` visibility and it is `ready` or `attached`; private, pending, deleted or unknown files are 404 (private files go through UPL-05). The Blob store is private, so raw storage URLs are never exposed. Cached: `Cache-Control: public, max-age=3600, s-maxage=86400, immutable`, `ETag` = SHA-256 of the content, `X-Content-Type-Options: nosniff`.\n\nOwnership: none (public resource; only files with public visibility)."
+      description: "ADR-004: streams a file only when its purpose has `public` visibility and an entity has attached it (status `attached`; review M0 S5 / security L-1). Private, pending, ready-but-unattached, deleted or unknown files are 404 (private files go through UPL-05); no entity attaches files in M0, so nothing is public until M1. The Blob store is private, so raw storage URLs are never exposed. Cached briefly because a file can be detached or deleted: `Cache-Control: public, max-age=300, s-maxage=3600` (never `immutable`), `ETag` = SHA-256 of the content, `X-Content-Type-Options: nosniff`, `Content-Disposition` inline for images and attachment for documents under the upload's own name (`filename` + RFC 6266 `filename*`).\n\nOwnership: none (public resource; only attached files with public visibility)."
       security: []
       parameters:
         - name: uploadId
@@ -1167,7 +1221,7 @@ paths:
       x-detail: full
       x-wf-ids: [WF-120]
       x-roles: [public]
-      x-ownership: none (public resource; only files with public visibility)
+      x-ownership: none (public resource; only attached files with public visibility)
       x-entities: [Upload]
       x-audit: "no"
       x-idempotency: safe

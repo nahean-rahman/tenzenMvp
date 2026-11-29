@@ -1,12 +1,13 @@
-// Public asset route (ADR-004): streams a file only when its visibility is `public` (product, company and
-// category images, catalogs) and it is ready or attached. Private files are 404 here; they go through UPL-05.
-// The Blob store itself is private, so raw storage URLs are never exposed.
+// Public asset route (ADR-004, UPL-09): streams a file only when its visibility is `public` (product, company and
+// category images, catalogs) and an entity has attached it (review M0 S5 / security L-1). Private, pending, ready-
+// but-unattached and deleted files are 404 here; private files go through UPL-05. The Blob store itself is private,
+// so raw storage URLs are never exposed. Short cache (no `immutable`): a file can be detached or deleted.
 import { ApiError, notFound } from "@/server/http/errors";
 import { uuidParam } from "@/server/http/params";
 import { clientIp, jsonError, requestIdFrom, type NextRouteContext } from "@/server/http/route";
 import { consumeRate } from "@/server/http/rate-limit";
 import { findPublicFile, refOf } from "@/server/services/uploads";
-import { driverByName } from "@/server/storage";
+import { contentDisposition, driverByName } from "@/server/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +31,9 @@ export async function GET(req: Request, ctx?: NextRouteContext) {
       headers: {
         "Content-Type": f.mime,
         "Content-Length": String(bytes.byteLength),
-        "Content-Disposition": f.mime.startsWith("image/") ? "inline" : `attachment; filename="file.pdf"`,
+        "Content-Disposition": contentDisposition(f.mime, f.originalName),
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "public, max-age=3600, s-maxage=86400, immutable",
+        "Cache-Control": "public, max-age=300, s-maxage=3600",
         ...(f.sha256 ? { ETag: `"${f.sha256}"` } : {}),
         "X-Request-Id": requestId,
       },

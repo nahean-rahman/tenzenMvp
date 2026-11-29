@@ -1,18 +1,17 @@
-// Local storage driver only (development and test without BLOB_READ_WRITE_TOKEN; never production).
+// Local storage driver only (development and test without BLOB_READ_WRITE_TOKEN; 404 on staging and production, N4).
 // PUT: the browser uploads the bytes with the HMAC client token from UPL-01 (stand-in for the Vercel Blob
 //      client PUT). GET: the short-lived signed URL UPL-05 redirects to.
 // Both are token-authorised (no cookie), single-file, and refuse when the record is not on the local driver.
-import { getEnv } from "@/env";
 import { db } from "@/server/db";
 import { ApiError, notFound, unauthenticated, validationFailed } from "@/server/http/errors";
 import { uuidParam } from "@/server/http/params";
 import { jsonError, jsonResponse, requestIdFrom, type NextRouteContext } from "@/server/http/route";
-import { localDriver, verifyLocalToken } from "@/server/storage";
+import { contentDisposition, localDriver, localDriverAllowed, verifyLocalToken } from "@/server/storage";
 
 export const dynamic = "force-dynamic";
 
 async function load(ctx: NextRouteContext | undefined) {
-  if (getEnv().APP_ENV === "production") throw notFound("Upload");
+  if (!localDriverAllowed()) throw notFound("Upload");
   const params = ctx ? await ctx.params : {};
   const id = uuidParam(typeof params.uploadId === "string" ? params.uploadId : undefined, "Upload");
   const f = await db().fileObject.findUnique({ where: { id } });
@@ -77,14 +76,12 @@ export async function GET(req: Request, ctx?: NextRouteContext) {
     if (!verifyLocalToken("get", f.id, f.storageKey, token)) throw notFound("Upload");
     const bytes = await localDriver.read({ id: f.id, storageKey: f.storageKey, access: f.visibility });
     if (!bytes) throw notFound("Upload");
-    const inline = f.mime.startsWith("image/");
-    const name = (f.originalName ?? "file").replace(/[^\w.\- ]/g, "_");
     return new Response(Buffer.from(bytes), {
       status: 200,
       headers: {
         "Content-Type": f.mime,
         "Content-Length": String(bytes.byteLength),
-        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${name}"`,
+        "Content-Disposition": contentDisposition(f.mime, f.originalName),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
         "X-Request-Id": requestId,

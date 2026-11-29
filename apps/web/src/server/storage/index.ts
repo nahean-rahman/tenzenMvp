@@ -3,15 +3,18 @@
 //   every object is put with access "private" and only ever reached through a presigned GET minted by UPL-05
 //   after the permission + ownership check, or streamed by the public-image route for visibility=public.
 // - `local`: files under <repo>/.local/uploads for development and test when BLOB_READ_WRITE_TOKEN is absent.
-//   Uploads use an HMAC-signed PUT URL; downloads an HMAC-signed GET URL (5 min). Never used in production.
+//   Uploads use an HMAC-signed PUT URL; downloads an HMAC-signed GET URL (5 min). Only APP_ENV development/test:
+//   staging and production run on Vercel, whose disk is ephemeral, so without a Blob token uploads answer 503
+//   `storage_unavailable` instead of silently losing files (review M0 N4).
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { del, get, head, issueSignedToken, presignUrl } from "@vercel/blob";
 import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
-import { getEnv } from "@/env";
+import { getEnv, type Env } from "@/env";
 import { nowMs } from "../clock";
+import { ApiError } from "../http/errors";
 
 export type StorageAccess = "public" | "private";
 export type DriverName = "local" | "blob";
@@ -184,14 +187,45 @@ export const blobDriver: StorageDriver = {
   },
 };
 
-/** Blob when a token is configured; local disk otherwise, except in production (refused). */
-export function selectStorage(): StorageDriver {
-  const env = getEnv();
+/** Storage is not configured for this environment: 503 with `details.reason = storage_unavailable` (N4). */
+export class StorageUnavailableError extends ApiError {
+  override readonly status = 503;
+  constructor() {
+    super("INTERNAL_ERROR", "File uploads are temporarily unavailable. Try again later.", {
+      reason: "storage_unavailable",
+    });
+  }
+}
+
+/** The local disk driver is for development and test only (never staging or production, N4). */
+export function localDriverAllowed(env: Pick<Env, "APP_ENV"> = getEnv()): boolean {
+  return env.APP_ENV === "development" || env.APP_ENV === "test";
+}
+
+/** Blob when a token is configured; local disk in development/test; otherwise 503 storage_unavailable. */
+export function selectStorage(env: Pick<Env, "APP_ENV" | "BLOB_READ_WRITE_TOKEN"> = getEnv()): StorageDriver {
   if (env.BLOB_READ_WRITE_TOKEN) return blobDriver;
-  if (env.APP_ENV === "production") throw new Error("File storage is not configured for production.");
+  if (localDriverAllowed(env)) return localDriver;
+  throw new StorageUnavailableError();
+}
+
+export function driverByName(name: DriverName, env: Pick<Env, "APP_ENV"> = getEnv()): StorageDriver {
+  if (name === "blob") return blobDriver;
+  if (!localDriverAllowed(env)) throw new StorageUnavailableError();
   return localDriver;
 }
 
-export function driverByName(name: DriverName): StorageDriver {
-  return name === "blob" ? blobDriver : localDriver;
+/** RFC 5987 encoding for `filename*` (encodeURIComponent leaves ' ( ) * unescaped). */
+function rfc5987(value: string): string {
+  return encodeURIComponent(value).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+/**
+ * Content-Disposition for served files: images inline, everything else as an attachment, under the upload's own
+ * (sanitised) name with an ASCII fallback and an RFC 6266 `filename*` (review M0 S5: no hardcoded file.pdf).
+ */
+export function contentDisposition(mime: string, originalName: string | null | undefined): string {
+  const name = (originalName ?? "").trim() || "file";
+  const ascii = name.replace(/[^\x20-\x7e]|["\\;]/g, "_");
+  return `${mime.startsWith("image/") ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${rfc5987(name)}`;
 }

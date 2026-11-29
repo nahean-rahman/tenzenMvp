@@ -1,6 +1,7 @@
 // UPL-01 … UPL-09 with the local storage driver (no BLOB_READ_WRITE_TOKEN in test): J5 limits, magic-byte
 // sniffing, ownership (cross-tenant 404), private download through a short-lived URL with an audit row, the
-// token-authorised local-content endpoints (UPL-07/08) and the cached public file route (UPL-09).
+// token-authorised local-content endpoints (UPL-07/08) and the cached public file route (UPL-09: attached public
+// files only, review M0 S5). Permission per purpose (B3) is in uploads-permissions.api.test.ts.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
 import { POST as createIntent, GET as listUploads } from "../../apps/web/src/app/api/v1/uploads/route";
@@ -16,6 +17,14 @@ afterAll(async () => db.$disconnect());
 
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+
+/** Stand-in for M1 attachment (products/companies attach their images then): marks the upload attached. */
+async function attach(id: string) {
+  await db.fileObject.update({
+    where: { id },
+    data: { status: "attached", attachedType: "Product", attachedId: "00000000-0000-4000-8000-0000000000aa" },
+  });
+}
 
 async function upload(jar: Jar, purpose: string, contentType: string, bytes: Buffer, fileName = "file.bin") {
   const intent = await call(createIntent, "/api/v1/uploads", {
@@ -175,11 +184,14 @@ describe("cross-tenant access (IDOR)", () => {
     expect((await call(getUpload, "/x", { jar, params: { uploadId: "not-a-uuid" } })).status).toBe(404);
   });
 
-  it("serves a ready public image through the public file route", async () => {
+  it("serves a public image only once it is attached to an entity (review M0 S5 / security L-1)", async () => {
     const s = await createSupplier("pubimg");
     const i = await upload(s.jar, "product_image", "image/png", PNG, "bag.png");
     expect((await call(publicFile, "/x", { params: { uploadId: i.uploadId } })).status).toBe(404); // still pending
     await call(complete, "/x", { jar: s.jar, body: {}, params: { uploadId: i.uploadId } });
+    // Ready but unattached: nobody has published it yet, so the public route does not serve it.
+    expect((await call(publicFile, "/x", { params: { uploadId: i.uploadId } })).status).toBe(404);
+    await attach(i.uploadId);
     const res = await call(publicFile, "/x", { params: { uploadId: i.uploadId } });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
@@ -245,7 +257,7 @@ describe("local storage endpoints (UPL-07 PUT, UPL-08 GET; dev/test only, signed
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(res.headers.get("content-disposition")).toBe('attachment; filename="licence.pdf"');
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="licence.pdf"; filename*=UTF-8''licence.pdf`);
 
     // Cross-upload (IDOR): upload i's token does not open upload j; no token is 404 too.
     expect((await call(localGet, location.replace(i.uploadId, j.uploadId), { params: { uploadId: j.uploadId } })).status).toBe(404);
@@ -257,22 +269,60 @@ describe("local storage endpoints (UPL-07 PUT, UPL-08 GET; dev/test only, signed
 });
 
 describe("public file route (UPL-09)", () => {
-  it("serves only ready public files, with long-lived caching and a content ETag", async () => {
+  it("serves only attached public files, with short public caching, a content ETag and the real file name", async () => {
     const s = await createSupplier("pubcache");
     const i = await upload(s.jar, "product_image", "image/png", PNG, "tote.png");
     await call(complete, "/x", { jar: s.jar, body: {}, params: { uploadId: i.uploadId } });
+    await attach(i.uploadId);
     const row = await db.fileObject.findUniqueOrThrow({ where: { id: i.uploadId } });
     const res = await call(publicFile, `/api/v1/files/${i.uploadId}`, { params: { uploadId: i.uploadId } });
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("public, max-age=3600, s-maxage=86400, immutable");
+    // Review M0 S5 / security L-1: short cache, never `immutable` (a file can be detached or deleted).
+    expect(res.headers.get("cache-control")).toBe("public, max-age=300, s-maxage=3600");
     expect(res.headers.get("etag")).toBe(`"${row.sha256}"`);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-disposition")).toBe(`inline; filename="tote.png"; filename*=UTF-8''tote.png`);
     expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
 
+    // PDFs download as attachments under their own (sanitised) name, not a hardcoded file.pdf.
+    const d = await upload(s.jar, "product_document", "application/pdf", PDF, "Spec sheet (v2) ü.pdf");
+    await call(complete, "/x", { jar: s.jar, body: {}, params: { uploadId: d.uploadId } });
+    await attach(d.uploadId);
+    const pdf = await call(publicFile, "/x", { params: { uploadId: d.uploadId } });
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get("content-disposition")).toBe(
+      `attachment; filename="Spec sheet (v2) _.pdf"; filename*=UTF-8''Spec%20sheet%20%28v2%29%20%C3%BC.pdf`,
+    );
+
     // Deleted, unknown and malformed ids are 404 (no session needed, nothing revealed).
-    await call(deleteUpload, "/x", { method: "DELETE", jar: s.jar, params: { uploadId: i.uploadId } });
+    await db.fileObject.update({ where: { id: i.uploadId }, data: { deletedAt: new Date() } });
     expect((await call(publicFile, "/x", { params: { uploadId: i.uploadId } })).status).toBe(404);
     expect((await call(publicFile, "/x", { params: { uploadId: "00000000-0000-4000-8000-000000000000" } })).status).toBe(404);
     expect((await call(publicFile, "/x", { params: { uploadId: "../etc/passwd" } })).status).toBe(404);
+  });
+});
+
+describe("UPL-02 completion is atomic (review M0 S9)", () => {
+  it("parallel completes: exactly one succeeds and exactly one audit row is written", async () => {
+    const b = await createBuyer("uplrace");
+    const i = await upload(b.jar, "rfq_attachment", "application/pdf", PDF, "race.pdf");
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => call(complete, "/x", { jar: b.jar, body: {}, params: { uploadId: i.uploadId } })),
+    );
+    const statuses = results.map((r) => r.status).sort();
+    expect(statuses.filter((x) => x === 200)).toHaveLength(1);
+    expect(statuses.filter((x) => x === 409)).toHaveLength(19);
+    expect(await db.auditLog.count({ where: { entityId: i.uploadId, action: "upload.completed" } })).toBe(1);
+  });
+
+  it("a rejected upload writes an upload.rejected audit row", async () => {
+    const s = await createSupplier("uplreject");
+    const i = await upload(s.jar, "product_image", "image/png", PDF, "fake.png");
+    expect((await call(complete, "/x", { jar: s.jar, body: {}, params: { uploadId: i.uploadId } })).status).toBe(422);
+    const rows = await db.auditLog.findMany({ where: { entityId: i.uploadId } });
+    expect(rows.map((r) => r.action)).toEqual(["upload.rejected"]);
+    expect(rows[0]!.after).toMatchObject({ status: "rejected", issues: ["content_mismatch"] });
+    // A rejected upload cannot be completed again.
+    expect((await call(complete, "/x", { jar: s.jar, body: {}, params: { uploadId: i.uploadId } })).status).toBe(404);
   });
 });
