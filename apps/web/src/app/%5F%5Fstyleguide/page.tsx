@@ -113,8 +113,8 @@ export default function TokensPage() {
           </div>
         ))}
         <p className="t-body text-ink-muted">
-          White text on brand-orange is 3.08:1 (below AA for small text): primary labels are 16px
-          semibold per spec 02, and ink on orange is 4.63:1 where a smaller label is unavoidable.
+          Text on brand-orange is always ink (4.63:1, AA). White on orange is 3.08:1 and is not used
+          (ADR-DS-002).
         </p>
       </DemoSection>
 

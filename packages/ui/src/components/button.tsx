@@ -12,11 +12,12 @@ export type ButtonSize = "sm" | "md" | "lg";
 
 /*
  * Orange means action (spec 02 "orange budget"): at most ONE primary button per view region.
- * Primary label is white on #ee6c29 (3.08:1) per spec/tokens, so it is 16px/600 (see ADR-DS-001 open item).
+ * ADR-DS-002: primary keeps the brand-orange fill with an `ink` label (4.63:1). Hover/active keep the fill and add an
+ * ink border (and inset edge on press) so the label contrast never drops below 4.63:1.
  */
 const variants: Record<ButtonVariant, string> = {
   primary:
-    "border-brand-orange bg-brand-orange text-on-brand hover:border-brand-orange-deep hover:bg-brand-orange-deep active:bg-brand-orange-ink",
+    "border-brand-orange bg-brand-orange text-ink hover:border-ink active:border-ink active:shadow-[inset_0_2px_0_0_var(--ink)]",
   secondary: "border-ink bg-ink text-on-night hover:bg-night-active hover:border-night-active",
   outline:
     "border-line-strong bg-surface-raised text-ink hover:bg-neutral-100 hover:border-ink-subtle active:bg-line",
@@ -73,7 +74,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const classes = cn(
     "inline-flex items-center justify-center rounded-md border font-semibold whitespace-nowrap select-none",
     "transition-colors duration-(--duration-fast) max-md:min-h-11",
-    variant === "primary" && size !== "sm" && "text-[16px] leading-6",
     variants[variant],
     sizes[size],
     variant === "link" && "px-0",

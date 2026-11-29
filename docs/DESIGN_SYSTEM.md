@@ -37,12 +37,20 @@ Status: accepted (founder decisions D-15, D-16, D-17; contradiction C-01 in `doc
 | `success-strong` / `caution` / `info` on their tints | 4.57 / 4.58 / 5.49 | success, warning, info badges |
 | `error-strong` on `error-tint` | 6.5 | error badges, alerts, field errors |
 | `slate-teal-700` on `slate-teal-100` | 4.6 | teal chips |
-| white on `brand-orange` | **3.08** | primary buttons only (see open items) |
-| `ink` on `brand-orange` | 4.63 | stepper current step, other orange fills |
+| `ink` on `brand-orange` | 4.63 | primary button (rest, hover, pressed), stepper current step, any text on orange |
+| white on `brand-orange` | 3.08 | **not used** (ADR-DS-002) |
+| `ink` border / inset edge on `surface` | 13.3 | primary hover/pressed cue (non-text) |
 | white on `error` | 4.55 | danger button |
 
+## ADR-DS-002: Text on brand orange is `ink`
+Status: accepted (CTO ruling). Supersedes open item 1 of ADR-DS-001.
+- The primary button keeps the `brand-orange` (#ee6c29) fill and uses the `ink` (#282b2b) label: **4.63:1**, AA for all sizes.
+- Hover and pressed states must pass AA with their label colour. Darkening the fill to `brand-orange-deep` would drop `ink` to about 2.9:1, so the fill does **not** change: hover adds an `ink` border (label stays 4.63:1; border 13.3:1 on `surface`), pressed adds an inset `ink` top edge. Ratios: rest 4.63, hover 4.63, pressed 4.63.
+- Same rule everywhere text sits on orange: stepper current step (already `ink`). The logo disc keeps its white globe icon (a logo mark with no text, exempt from the contrast requirement). White on orange (3.08:1) is not used.
+- The axe e2e helper no longer excludes anything: the full colour-contrast rule runs on every scan.
+
 ### Open items for the CTO (mismatches between tokens.json and spec 02, not resolved here)
-1. **Primary button contrast.** Spec 02 and tokens say white label on `#ee6c29` (3.08:1), 16px/600; WCAG 2.1 AA needs 4.5:1 for text under 18.66px bold. Implemented as specified; the axe e2e checks exclude `[data-variant="primary"]` from colour-contrast only. Recommended fix: `ink` label on orange (4.63:1) or a darker fill token.
+1. **Primary button contrast.** Resolved by ADR-DS-002 (ink label on orange).
 2. **Orange text.** Spec text link is `orange-700 #B04A15` (5.5:1); tokens define `brand-orange-deep #c34d00` (4.47:1 on `surface`, just under AA). Components use `brand-orange-ink #923800` (7.0:1) for link/text; `brand-orange-deep` stays for hover fills and the focus ring.
 3. **Focus ring.** Spec: 3px orange at 35%. Tokens: 2px `brand-orange-deep` with a gap (`shadow-focus`, used). Components add a transparent outline so it stays visible in forced-colors mode.
 4. **Spec 02 vs wireframes**: WF-127 says tables scroll horizontally on mobile; spec 10 says card list. Spec 10 is implemented.

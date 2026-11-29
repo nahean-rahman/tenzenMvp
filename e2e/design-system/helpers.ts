@@ -11,14 +11,18 @@ export async function expectNoHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-/**
- * WCAG 2.1 A/AA scan. Known, documented exception (ADR-DS-001 open item 1): primary buttons are white on #EE6C29
- * (3.08:1) per spec 02 / tokens, so [data-variant="primary"] is excluded from the colour-contrast rule only.
- */
+/** WCAG 2.1 A/AA scan with every rule enabled, including colour-contrast (no exclusions, ADR-DS-002). */
 export async function expectNoAxeViolations(page: Page, scope?: string) {
-  let b = new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .exclude('[data-variant="primary"]');
+  // Let finite enter animations (modal pop-in, drawer slide) finish so axe sees final colours, not blended ones.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+  let b = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
   if (scope) b = b.include(scope);
   const { violations } = await b.analyze();
   expect(
