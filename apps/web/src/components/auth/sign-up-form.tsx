@@ -91,7 +91,7 @@ export function SignUpView({
               <ul className="t-body flex list-disc flex-col gap-1 pl-5 text-ink-muted">
                 <li>Contact verified Bangladeshi manufacturers directly</li>
                 <li>Post RFQs and compare quotations side by side</li>
-                <li>Order with Buy Now and track every shipment</li>
+                <li>Request orders from suppliers and track every shipment</li>
                 <li>Raise disputes reviewed by Tenzen staff</li>
               </ul>
             </Card>
