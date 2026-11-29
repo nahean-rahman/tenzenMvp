@@ -1,9 +1,62 @@
 # Environment setup
-<!-- TEMPLATE -->
-Owner: devops-engineer. Remove the TEMPLATE marker only when this file holds real content (see the docs-sync skill).
+Owner: devops-engineer. Stack and versions: `docs/TECHNOLOGY_STACK.md`. Decisions: ADR-001, ADR-003.
 
 ## Prerequisites (versions)
+- macOS or Linux. On Windows use WSL2.
+- Node.js 22 or newer (`engines.node` is `>=22`; CI uses Node 24; Prisma officially supports 20.19+, 22.12+ and 24+).
+- pnpm 12 (the repo pins `packageManager: pnpm@12.23.0`). Install with `brew install pnpm`.
+- Git and the GitHub CLI (`gh`) for PRs. No Docker is needed (ADR-003).
+
 ## One-command setup (`./scripts/setup.sh`)
-## Local database (docker compose)
+The script checks the tools, runs `pnpm install --frozen-lockfile`, installs the Playwright chromium browser and starts the local database. It is safe to re-run. Manual equivalent:
+
+```bash
+pnpm install                          # installs all workspaces, runs allowed build scripts
+node scripts/db-local.mjs start       # starts local PostgreSQL on localhost:54329
+pnpm db:generate                      # generates the Prisma client
+pnpm exec playwright install chromium # test browser
+pnpm dev                              # http://localhost:3000
+```
+
+## Local database (embedded PostgreSQL, no Docker)
+`scripts/db-local.mjs` runs a persistent PostgreSQL 16 cluster from the `embedded-postgres` package.
+- `node scripts/db-local.mjs start | stop | status | url [database]`
+- Data lives in `.local/pg` (git-ignored); log in `.local/pg.log`; port 54329; databases `tenzen_dev` and `tenzen_test`.
+- The cluster listens on 127.0.0.1 only. Its credentials (`postgres` / `postgres`) are fixed, non-secret development values.
+- To reset: `node scripts/db-local.mjs stop && rm -rf .local/pg`, then start again.
+- Apply migrations to the dev database: `pnpm db:migrate:deploy`. Seed (fictional data only): `pnpm db:seed`.
+- With no `DATABASE_URL`, development and test fall back to this cluster. Staging and production require real values and fail fast otherwise (`apps/web/src/env.ts`).
+
+`scripts/with-db.mjs [--empty] [--keep] <command>` runs a command against a fresh, uniquely named throwaway database with all migrations applied, then drops it. If `DATABASE_URL` is already set (CI) it uses that server, but only when the host is local, so it can never create databases on Neon.
+
 ## Running tests
+| Command | What it does |
+|---|---|
+| `pnpm lint` | ESLint (flat config), zero warnings allowed |
+| `pnpm typecheck` | Prisma generate, `tsc` per workspace, and the root tests/e2e/config project |
+| `pnpm test:unit` | Vitest project `unit` (`packages/*/src` and `apps/web/src`) |
+| `pnpm test:api` | Vitest project `api` (`tests/api`) against a real PostgreSQL via `with-db` |
+| `pnpm db:migrate:check` | Applies all migrations to an empty database, then fails on drift between migrations and `schema.prisma` |
+| `E2E_GREP=@smoke pnpm e2e` | Builds and starts the app on port 3100, runs Playwright at widths 375, 390, 768, 1280 and 1440. Fails if no test matches `E2E_GREP` |
+| `PLAYWRIGHT_BASE_URL=<url> pnpm e2e` | Runs against a deployed URL; no database or server is started. Set `VERCEL_AUTOMATION_BYPASS_SECRET` (CI secret) when the deployment is protected; Playwright then sends the `x-vercel-protection-bypass` header |
+| `./scripts/verify.sh ci` | The CI gate: lint, typecheck, unit, migrations, API, docs, traceability structure |
+| `./scripts/verify.sh M<N> [--base-url URL]` | Milestone gate, including cumulative e2e |
+
+## Environment variables (names only)
+Values are never committed and never printed. Local development needs none of them. Set real values in Vercel (staging) or GitHub secrets (CI). See `.env.example` and `apps/web/src/env.ts`.
+
+`APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `CRON_SECRET`, `ROBOTS_NOINDEX`, `MARKETING_MODE`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM`, `EMAIL_SANDBOX_REDIRECT`, `BLOB_READ_WRITE_TOKEN`, `SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`.
+
+Test and CI only: `E2E_GREP`, `PLAYWRIGHT_BASE_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`.
+
+Rules enforced in code:
+- `APP_ENV` is one of `development`, `test`, `staging`, `production`.
+- `MARKETING_MODE` is `off`, `test` or `live`; `live` throws unless `APP_ENV=production`.
+- `ROBOTS_NOINDEX` defaults to true unless `APP_ENV=production`. When true, every response carries `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows everything.
+- In development and test only, `DATABASE_URL`, `AUTH_SECRET` and `CRON_SECRET` fall back to fixed dev-only values. Staging and production reject missing, short (under 32 characters) or dev-only secrets.
+
+## Health check
+`GET /api/health` returns `{"status":"ok","db":"ok","env":"<APP_ENV>","commit":"<short sha or local>"}` after a real `SELECT 1`, or HTTP 503 with `"db":"error"`. It never includes secrets.
+
 ## Windows notes (use WSL2)
+Install Node and pnpm inside WSL2 and keep the repository on the Linux filesystem (not under `/mnt/c`). Everything above works unchanged.
