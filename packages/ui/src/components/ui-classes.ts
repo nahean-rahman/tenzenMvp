@@ -9,5 +9,24 @@ export const controlBase =
   "max-md:min-h-11 " +
   focusRing;
 
-export const controlBorder = (invalid?: boolean) =>
-  invalid ? "border-error" : "border-line-strong hover:border-ink-subtle";
+/**
+ * WCAG 1.4.11 (A11Y-01, ADR-DS-003): the boundary that identifies a form control must reach 3:1 against the
+ * surfaces controls sit on (`surface`, `surface-raised`). `line-strong` is only 1.46:1, so controls use
+ * `ink-subtle` (4.08:1 on surface-raised, 3.81:1 on surface) and darken to `ink-muted` on hover. The tokens are
+ * named here so `control-contrast.test.ts` can assert the ratios from the generated token data.
+ * Decorative dividers and card outlines keep `line` / `line-strong`; they are not control boundaries.
+ */
+export const CONTROL_BORDER_TOKENS = {
+  rest: "ink-subtle",
+  hover: "ink-muted",
+  invalid: "error",
+  checked: "ink",
+} as const;
+
+/** Surfaces a control boundary is checked against (the guard test iterates these). */
+export const CONTROL_SURFACE_TOKENS = ["surface", "surface-raised"] as const;
+
+/** Border for every boxed control (Tailwind needs the literal class names, so they are spelled out). */
+export const controlBorderRest = "border-ink-subtle hover:border-ink-muted";
+
+export const controlBorder = (invalid?: boolean) => (invalid ? "border-error" : controlBorderRest);

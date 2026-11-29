@@ -9,7 +9,8 @@ export interface StepperStep {
 
 /**
  * Multi-step form progress (spec 02: numbered, orange current, success done). `current` is a 0-based index.
- * Renders an ordered list; the current step has aria-current="step" and every step has a text status for screen readers.
+ * Renders an ordered list inside a labelled section (not a <nav>: the steps are not links, A11Y-11); the current step
+ * has aria-current="step" and every step has a text status for screen readers.
  */
 export function Stepper({
   steps,
@@ -21,7 +22,7 @@ export function Stepper({
   className?: string;
 }) {
   return (
-    <nav aria-label="Progress" className={className}>
+    <section aria-label="Progress" className={className}>
       <ol className="flex flex-col gap-4 md:flex-row md:gap-0">
         {steps.map((step, i) => {
           const done = i < current;
@@ -38,7 +39,7 @@ export function Stepper({
                     "t-body-strong flex size-8 shrink-0 items-center justify-center rounded-pill border",
                     done && "border-success-strong bg-success-strong text-on-brand",
                     active && "border-brand-orange bg-brand-orange text-ink",
-                    !done && !active && "border-line-strong bg-surface-raised text-ink-muted",
+                    !done && !active && "border-ink-subtle bg-surface-raised text-ink-muted",
                   )}
                 >
                   {done ? <Check aria-hidden="true" size={16} strokeWidth={3} /> : i + 1}
@@ -68,6 +69,6 @@ export function Stepper({
           );
         })}
       </ol>
-    </nav>
+    </section>
   );
 }
