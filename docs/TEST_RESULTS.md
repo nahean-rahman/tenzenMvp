@@ -14,3 +14,10 @@ Only record runs that actually happened.
 | 2026-11-29 | 6e148b9 | local (clean worktree) | e2e M0 grep (5 viewports) | 457 | 0 | 23 | docs/reviews/M0/qa.md |
 | 2026-11-29 | 6e148b9 | local (clean worktree) | e2e @smoke | 2 | 1 | 0 | stale HLTH-01 keys in smoke spec (fixed in d94a4b6) |
 | 2026-11-29 | d94a4b6 | local (clean worktree) | e2e @smoke (5 viewports) | 15 | 0 | 0 | — |
+| 2026-11-29 | 7469cbc | local | `./scripts/verify.sh M0` (CTO) | 612 e2e | 5 | 33 | FAIL: WF-116 footer counted 7 `/legal` links (duplicate link introduced by CTO); fixed in 9ede5e2 |
+| 2026-11-29 | 9ede5e2 | local | `./scripts/verify.sh M0` (CTO): lint, typecheck | pass | 0 | — | VERIFY M0: PASS (8 checks) |
+| 2026-11-29 | 9ede5e2 | local | unit (vitest) | 273 | 0 | 0 | verify.sh M0 |
+| 2026-11-29 | 9ede5e2 | local | migrations (clean DB + drift check) | pass | 0 | — | verify.sh M0 |
+| 2026-11-29 | 9ede5e2 | local | api (vitest, real PG) | 129 | 0 | 0 | verify.sh M0 |
+| 2026-11-29 | 9ede5e2 | local | e2e M0 grep, 5 viewports, axe | 617 | 0 | 33 | verify.sh M0 (skips: per-viewport / run-once by design) |
+| 2026-11-29 | 9ede5e2 | local | traceability / docs | 23/23 screens, 30/30 APIs | 0 | — | verify.sh M0 |
