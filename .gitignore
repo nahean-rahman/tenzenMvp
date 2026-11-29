@@ -1,0 +1,17 @@
+node_modules/
+.next/
+dist/
+build/
+target/
+coverage/
+playwright-report/
+test-results/
+.env
+.env.*
+!.env.example
+.vercel/
+logs/
+.tenzen/
+*.log
+.DS_Store
+.claude/settings.local.json

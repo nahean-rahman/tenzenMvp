@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WF-056 Admin Login</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/tenzen/tokens.css">
+<link rel="stylesheet" href="ds/tenzen/components/bundle.css">
+<script src="ds/tenzen/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f7f9}
+a{color:#c34d00}a:hover{color:#923800}
+.root{font-family:var(--font-sans);color:var(--ink);background:var(--surface);min-height:100vh;box-sizing:border-box}
+.app{display:flex;flex-wrap:wrap;align-items:stretch}
+.side{flex:0 0 256px;display:flex}
+.side .tz-sidenav{min-height:100%}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.tz-topbar{flex-wrap:wrap;height:auto;min-height:64px;gap:24px;padding:12px 24px;row-gap:8px;background:var(--surface)}
+.ffoot{border-top:1px solid var(--line);margin-top:16px}
+.ffoot a{color:var(--ink);text-decoration:none}.ffoot a:hover{color:#c34d00}
+.content{padding:32px;box-sizing:border-box;width:100%;max-width:1440px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+.mk{max-width:1280px}
+.tz-tab{text-decoration:none}
+.navcap{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--on-night-muted);padding:12px 12px 4px}
+.mhead{background:var(--surface-raised);border-bottom:1px solid var(--line)}
+.mhead-in{max-width:1280px;margin:0 auto;padding:12px 32px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;box-sizing:border-box}
+.mnav{max-width:1280px;margin:0 auto;padding:0 32px 10px;display:flex;flex-wrap:wrap;gap:20px;font-size:14px;font-weight:600;box-sizing:border-box}
+.mnav a{color:var(--ink);text-decoration:none}
+.mnav a:hover{color:#c34d00}
+.foot{background:var(--night-deep);color:var(--on-night)}
+.foot a{color:var(--on-night);text-decoration:none}
+.foot a:hover{color:#fff;text-decoration:underline}
+@media (max-width:1100px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))!important}.g5,.g6{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+@media (max-width:900px){.split{grid-template-columns:minmax(0,1fr)!important}.g3{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media (max-width:767px){.side{flex-basis:100%}.side .tz-sidenav{width:100%;min-height:0;padding:12px}.tz-sidenav-list{flex-direction:row!important;flex-wrap:wrap}.navcap{display:none}.tz-sidenav-foot{display:none}
+.content{padding:16px}.g2,.g3,.g4,.g5,.g6{grid-template-columns:minmax(0,1fr)!important}.mhead-in,.mnav{padding-left:16px;padding-right:16px}.h1{font-size:26px;line-height:32px}.display{font-size:34px!important;line-height:40px!important}}
+</style>
+</helmet>
+<div class="root" style="display: flex; flex-wrap: wrap; min-height: 100vh;"><section style="flex: 1 1 420px; background: var(--night); color: var(--on-night); padding: 48px; display: flex; flex-direction: column; justify-content: space-between; gap: 32px; box-sizing: border-box;"><x-import component-from-global-scope="Tenzen.Logo" inverse="{{ d.yes }}" size="{{ d.v1 }}"></x-import><div style="display: flex; flex-direction: column; gap: 12px; max-width: 460px;"><h1 class="h1" style="margin: 0; color: var(--on-night);">Tenzen Admin Console</h1><p style="margin: 0; color: var(--on-night-muted); font-size: 16px; line-height: 24px;">Platform governance for verification, moderation, operations, finance and disputes.</p></div><span style="font-size: 12px; color: var(--on-night-muted);">Authorized Tenzen staff only. All access is logged.</span></section><section style="flex: 1 1 420px; display: flex; align-items: center; justify-content: center; padding: 48px 24px; box-sizing: border-box;"><div class="tz-card tz-card-raised" style="width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 16px; padding: 32px;"><h2 class="h2" style="margin: 0;">Sign in to Admin Console</h2><x-import component-from-global-scope="Tenzen.TextField" label="Work email" default-value="farhana.akter@tenzen.shop" type="email"></x-import><x-import component-from-global-scope="Tenzen.TextField" label="Password" default-value="••••••••••••" type="password"></x-import><div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; "><x-import component-from-global-scope="Tenzen.Checkbox" label="Keep me signed in on this device"></x-import><a class="tz-btn tz-btn-link tz-btn-sm" href="WF-056-Admin-Login.dc.html" style="text-decoration: none;">Forgot password?</a></div><a class="tz-btn tz-btn-primary tz-btn-lg tz-btn-block" href="WF-057-Admin-Login-2FA-Screen.dc.html" style="text-decoration: none;">Continue</a><div role="status" style="display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-radius: 8px; background: var(--orange-tint-100); color: var(--brand-orange-ink); font-size: 14px; line-height: 20px;"><span style="flex: none; margin-top: 2px;"><x-import component-from-global-scope="Tenzen.Icon" name="circle-alert"></x-import></span><div style="flex: 1; min-width: 0;"><span style="color: var(--ink);">Incorrect email or password. 3 attempts left before a 15-minute lock.</span></div></div><p style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink-muted); ">Two-factor authentication is mandatory for all staff. Sessions time out after 30 minutes of inactivity.</p></div></section></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {"d": {"yes": true, "no": false, "v1": 40}};
+}
+}
+</script>
+</body>
+</html>

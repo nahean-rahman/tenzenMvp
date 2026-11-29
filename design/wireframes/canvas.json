@@ -1,0 +1,1671 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Main.dc.html": {
+      "expand": "fill",
+      "h": 2600,
+      "is_interactive": true,
+      "page": "index",
+      "title": "Wireframe Index",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-001-Homepage.dc.html": {
+      "expand": "fill",
+      "h": 3960,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-001 — Homepage (hero search, categories, featured products, verified suppliers, RFQ CTA)",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-002-Category-Landing.dc.html": {
+      "expand": "fill",
+      "h": 3360,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-002 — Category Landing (category hero + filters + top suppliers)",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-003-Product-Discovery-Grid-View.dc.html": {
+      "expand": "fill",
+      "h": 3460,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-003 — Product Discovery — Grid View",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-004-Product-Discovery-List-View.dc.html": {
+      "expand": "fill",
+      "h": 2760,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-004 — Product Discovery — List View",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-005-Product-Card-Preview.dc.html": {
+      "expand": "fill",
+      "h": 2360,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-005 — Product Card Preview (hover/quick actions)",
+      "w": 1440,
+      "x": 0,
+      "y": 4140
+    },
+    "WF-006-Product-Detail.dc.html": {
+      "expand": "fill",
+      "h": 3860,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-006 — Product Detail (gallery, specs, supplier card, tabs)",
+      "w": 1440,
+      "x": 1520,
+      "y": 4140
+    },
+    "WF-007-Product-Detail-Mobile-Sticky-Action-Variant.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-007 — Product Detail — Mobile Sticky Action Variant",
+      "w": 390,
+      "x": 3040,
+      "y": 4140
+    },
+    "WF-008-Supplier-Discovery-List-Grid.dc.html": {
+      "expand": "fill",
+      "h": 3160,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-008 — Supplier Discovery — List/Grid",
+      "w": 1440,
+      "x": 4560,
+      "y": 4140
+    },
+    "WF-009-Supplier-Profile.dc.html": {
+      "expand": "fill",
+      "h": 3660,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-009 — Supplier Profile (company overview, factory photos, certifications, products)",
+      "w": 1440,
+      "x": 0,
+      "y": 8180
+    },
+    "WF-010-Featured-Collections-Promotional-Landing.dc.html": {
+      "expand": "fill",
+      "h": 3160,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-010 — Featured Collections / Promotional Landing",
+      "w": 1440,
+      "x": 1520,
+      "y": 8180
+    },
+    "WF-011-Trending-Featured-Suppliers-Hub.dc.html": {
+      "expand": "fill",
+      "h": 2560,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-011 — Trending & Featured Suppliers Hub",
+      "w": 1440,
+      "x": 3040,
+      "y": 8180
+    },
+    "WF-012-Saved-Products-Wishlist.dc.html": {
+      "expand": "fill",
+      "h": 2760,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-012 — Saved Products / Wishlist",
+      "w": 1440,
+      "x": 4560,
+      "y": 8180
+    },
+    "WF-013-Saved-Searches-Saved-Filters.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-013 — Saved Searches & Saved Filters",
+      "w": 1440,
+      "x": 0,
+      "y": 12020
+    },
+    "WF-014-RFQ-Create-Step-1-Product-Qty.dc.html": {
+      "expand": "fill",
+      "h": 2160,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-014 — RFQ Create — Step 1: Product & Qty",
+      "w": 1440,
+      "x": 1520,
+      "y": 12020
+    },
+    "WF-015-RFQ-Create-Step-2-Terms-Incoterm-Attachments.dc.html": {
+      "expand": "fill",
+      "h": 2160,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-015 — RFQ Create — Step 2: Terms, Incoterm, Attachments",
+      "w": 1440,
+      "x": 3040,
+      "y": 12020
+    },
+    "WF-016-RFQ-Marketplace.dc.html": {
+      "expand": "fill",
+      "h": 2160,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-016 — RFQ Marketplace (open RFQs list)",
+      "w": 1440,
+      "x": 4560,
+      "y": 12020
+    },
+    "WF-017-RFQ-Detail-Thread.dc.html": {
+      "expand": "fill",
+      "h": 2560,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-017 — RFQ Detail & Thread (quotes, messages, timeline)",
+      "w": 1440,
+      "x": 0,
+      "y": 14360
+    },
+    "WF-018-Quotation-Comparison.dc.html": {
+      "expand": "fill",
+      "h": 2460,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-018 — Quotation Comparison (side-by-side)",
+      "w": 1440,
+      "x": 1520,
+      "y": 14360
+    },
+    "WF-019-Inquiry-Message-Thread.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-019 — Inquiry / Message Thread (buyer ↔ supplier)",
+      "w": 1440,
+      "x": 3040,
+      "y": 14360
+    },
+    "WF-020-Cart-Direct-Supplier-Checkout-Entry.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-020 — Cart / Direct Supplier Checkout Entry",
+      "w": 1440,
+      "x": 4560,
+      "y": 14360
+    },
+    "WF-021-Checkout-Review-Shipping-Options.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-021 — Checkout — Review & Shipping Options",
+      "w": 1440,
+      "x": 0,
+      "y": 17100
+    },
+    "WF-022-Checkout-Payment-Confirm.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-022 — Checkout — Payment & Confirm",
+      "w": 1440,
+      "x": 1520,
+      "y": 17100
+    },
+    "WF-023-Order-Confirmation.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-023 — Order Confirmation (receipt & next steps)",
+      "w": 1440,
+      "x": 3040,
+      "y": 17100
+    },
+    "WF-024-Buyer-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 2960,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-024 — Buyer Dashboard (overview: RFQs, inquiries, orders, shipments, saved)",
+      "w": 1440,
+      "x": 4560,
+      "y": 17100
+    },
+    "WF-025-Buyer-Orders-List.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-025 — Buyer Orders List",
+      "w": 1440,
+      "x": 0,
+      "y": 20240
+    },
+    "WF-026-Buyer-Order-Detail.dc.html": {
+      "expand": "fill",
+      "h": 2360,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-026 — Buyer Order Detail (lifecycle timeline, invoices, actions)",
+      "w": 1440,
+      "x": 1520,
+      "y": 20240
+    },
+    "WF-027-Shipment-Tracking.dc.html": {
+      "expand": "fill",
+      "h": 2060,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-027 — Shipment Tracking (AWB, carrier, ETA)",
+      "w": 1440,
+      "x": 3040,
+      "y": 20240
+    },
+    "WF-028-Invoices-Payment-Receipts.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-028 — Invoices & Payment Receipts",
+      "w": 1440,
+      "x": 4560,
+      "y": 20240
+    },
+    "WF-029-Buyer-Profile-Account-Settings.dc.html": {
+      "expand": "fill",
+      "h": 2060,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-029 — Buyer Profile & Account Settings",
+      "w": 1440,
+      "x": 0,
+      "y": 22780
+    },
+    "WF-030-Help-Knowledge-Base-Contact.dc.html": {
+      "expand": "fill",
+      "h": 2560,
+      "is_interactive": true,
+      "page": "p1",
+      "title": "WF-030 — Help / Knowledge Base / Contact",
+      "w": 1440,
+      "x": 1520,
+      "y": 22780
+    },
+    "WF-031-Supplier-Registration-Step-1-Company-Basic-Info.dc.html": {
+      "expand": "fill",
+      "h": 1910,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-031 — Supplier Registration — Step 1: Company Basic Info",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-032-Supplier-Registration-Step-2-Legal-Bank-Details.dc.html": {
+      "expand": "fill",
+      "h": 2260,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-032 — Supplier Registration — Step 2: Legal & Bank Details",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-033-Supplier-Registration-Step-3-Factory-Team-Info.dc.html": {
+      "expand": "fill",
+      "h": 2160,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-033 — Supplier Registration — Step 3: Factory & Team Info",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-034-Verification-Center.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-034 — Verification Center (checklist, uploads, statuses, resubmit)",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-035-Supplier-Portal-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 2360,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-035 — Supplier Portal Dashboard (KPIs, recent activity, pending tasks)",
+      "w": 1440,
+      "x": 0,
+      "y": 2440
+    },
+    "WF-036-Company-Profile-Edit.dc.html": {
+      "expand": "fill",
+      "h": 2160,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-036 — Company Profile Edit (licenses, factory, capacity, team)",
+      "w": 1440,
+      "x": 1520,
+      "y": 2440
+    },
+    "WF-037-Supplier-Team-Access-Management.dc.html": {
+      "expand": "fill",
+      "h": 2060,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-037 — Supplier Team & Access Management",
+      "w": 1440,
+      "x": 3040,
+      "y": 2440
+    },
+    "WF-038-Product-Management-List.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-038 — Product Management List (tabs: Draft / Pending / Approved / Rejected / Archived)",
+      "w": 1440,
+      "x": 4560,
+      "y": 2440
+    },
+    "WF-039-Product-Detail-Supplier-View.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-039 — Product Detail — Supplier View",
+      "w": 1440,
+      "x": 0,
+      "y": 4980
+    },
+    "WF-040-Add-Product-Multi-step-Form.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-040 — Add Product — Multi-step Form (images, specs, pricing tiers)",
+      "w": 1440,
+      "x": 1520,
+      "y": 4980
+    },
+    "WF-041-Edit-Product-Multi-step-Form.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-041 — Edit Product — Multi-step Form",
+      "w": 1440,
+      "x": 3040,
+      "y": 4980
+    },
+    "WF-042-Bulk-Product-Upload-CSV-Import.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-042 — Bulk Product Upload / CSV Import",
+      "w": 1440,
+      "x": 4560,
+      "y": 4980
+    },
+    "WF-043-Product-Moderation-Appeal-Flow.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-043 — Product Moderation / Appeal Flow (supplier view)",
+      "w": 1440,
+      "x": 0,
+      "y": 7120
+    },
+    "WF-044-Inquiries-List.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-044 — Inquiries List (supplier inbox)",
+      "w": 1440,
+      "x": 1520,
+      "y": 7120
+    },
+    "WF-045-Inquiry-Message-Detail.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-045 — Inquiry / Message Detail (respond, attach quote)",
+      "w": 1440,
+      "x": 3040,
+      "y": 7120
+    },
+    "WF-046-RFQ-Opportunities-Supplier-Facing-List.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-046 — RFQ Opportunities — Supplier Facing List",
+      "w": 1440,
+      "x": 4560,
+      "y": 7120
+    },
+    "WF-047-Quotation-Composer-Templates.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-047 — Quotation Composer / Templates",
+      "w": 1440,
+      "x": 0,
+      "y": 9260
+    },
+    "WF-048-Quotations-List-History.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-048 — Quotations List & History",
+      "w": 1440,
+      "x": 1520,
+      "y": 9260
+    },
+    "WF-049-Supplier-Orders-List.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-049 — Supplier Orders List",
+      "w": 1440,
+      "x": 3040,
+      "y": 9260
+    },
+    "WF-050-Supplier-Order-Detail.dc.html": {
+      "expand": "fill",
+      "h": 2060,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-050 — Supplier Order Detail (accept/reject/process/ship)",
+      "w": 1440,
+      "x": 4560,
+      "y": 9260
+    },
+    "WF-051-Shipping-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-051 — Shipping Dashboard (create AWB, upload BOL, mark shipped)",
+      "w": 1440,
+      "x": 0,
+      "y": 11500
+    },
+    "WF-052-Shipping-Detail-Carrier-Integration-View.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-052 — Shipping Detail / Carrier Integration View",
+      "w": 1440,
+      "x": 1520,
+      "y": 11500
+    },
+    "WF-053-Finance-Settlements-Ledger.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-053 — Finance & Settlements — Ledger",
+      "w": 1440,
+      "x": 3040,
+      "y": 11500
+    },
+    "WF-054-Payout-Request-Payment-History.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-054 — Payout Request / Payment History",
+      "w": 1440,
+      "x": 4560,
+      "y": 11500
+    },
+    "WF-055-Supplier-Notifications-Settings.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p2",
+      "title": "WF-055 — Supplier Notifications & Settings",
+      "w": 1440,
+      "x": 0,
+      "y": 13640
+    },
+    "WF-056-Admin-Login.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-056 — Admin Login",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-057-Admin-Login-2FA-Screen.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-057 — Admin Login — 2FA Screen",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-058-Admin-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 2260,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-058 — Admin Dashboard (KPIs, alerts, charts, flagged items)",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-059-User-Management-List.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-059 — User Management — List",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-060-User-Management-Detail-Impersonation.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-060 — User Management — Detail / Impersonation (view-only)",
+      "w": 1440,
+      "x": 0,
+      "y": 2440
+    },
+    "WF-061-Supplier-Management-List-Filters.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-061 — Supplier Management — List & Filters",
+      "w": 1440,
+      "x": 1520,
+      "y": 2440
+    },
+    "WF-062-Supplier-Verification-Queue-Detail.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-062 — Supplier Verification Queue — Detail (documents, actions)",
+      "w": 1440,
+      "x": 3040,
+      "y": 2440
+    },
+    "WF-063-Product-Moderation-Queue-List.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-063 — Product Moderation Queue — List",
+      "w": 1440,
+      "x": 4560,
+      "y": 2440
+    },
+    "WF-064-Product-Moderation-Detail-Action-Panel.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-064 — Product Moderation — Detail / Action Panel",
+      "w": 1440,
+      "x": 0,
+      "y": 4580
+    },
+    "WF-065-Category-Taxonomy-Editor.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-065 — Category & Taxonomy Editor (create/edit categories)",
+      "w": 1440,
+      "x": 1520,
+      "y": 4580
+    },
+    "WF-066-HS-Code-Mapping-Screen.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-066 — HS Code Mapping Screen",
+      "w": 1440,
+      "x": 3040,
+      "y": 4580
+    },
+    "WF-067-RFQ-Quotation-Monitoring-List-Detail.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-067 — RFQ / Quotation Monitoring — List & Detail",
+      "w": 1440,
+      "x": 4560,
+      "y": 4580
+    },
+    "WF-068-Order-Operations-Monitor-List-Exceptions.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-068 — Order Operations Monitor — List & Exceptions",
+      "w": 1440,
+      "x": 0,
+      "y": 6620
+    },
+    "WF-069-Order-Detail.dc.html": {
+      "expand": "fill",
+      "h": 2060,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-069 — Order Detail (admin operations, timeline)",
+      "w": 1440,
+      "x": 1520,
+      "y": 6620
+    },
+    "WF-070-Shipment-Monitoring-Exceptions-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-070 — Shipment Monitoring / Exceptions Dashboard",
+      "w": 1440,
+      "x": 3040,
+      "y": 6620
+    },
+    "WF-071-Finance-Settlement-Operations.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-071 — Finance / Settlement Operations (manual adjustments, reconcile)",
+      "w": 1440,
+      "x": 4560,
+      "y": 6620
+    },
+    "WF-072-Dispute-Management-List.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-072 — Dispute Management — List (Open/Investigating/Waiting/Resolved/Closed)",
+      "w": 1440,
+      "x": 0,
+      "y": 8860
+    },
+    "WF-073-Dispute-Detail-Case-Actions.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-073 — Dispute Detail & Case Actions",
+      "w": 1440,
+      "x": 1520,
+      "y": 8860
+    },
+    "WF-074-Audit-Logs-Activity-History.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-074 — Audit Logs / Activity History",
+      "w": 1440,
+      "x": 3040,
+      "y": 8860
+    },
+    "WF-075-System-Settings-Localization.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p3",
+      "title": "WF-075 — System Settings & Localization (currencies, languages)",
+      "w": 1440,
+      "x": 4560,
+      "y": 8860
+    },
+    "WF-076-Support-Console-Login-SSO.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-076 — Support Console Login / SSO",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-077-Agent-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-077 — Agent Dashboard (assigned tickets, SLAs)",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-078-Tickets-List.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-078 — Tickets List (priority, SLA timers, filters)",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-079-Ticket-Detail.dc.html": {
+      "expand": "fill",
+      "h": 1860,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-079 — Ticket Detail (conversation, attachments, assignment)",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-080-Ticket-Assignment-Queue-Management.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-080 — Ticket Assignment / Queue Management",
+      "w": 1440,
+      "x": 0,
+      "y": 2040
+    },
+    "WF-081-SLA-Dashboard-Escalation-Rules.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-081 — SLA Dashboard & Escalation Rules",
+      "w": 1440,
+      "x": 1520,
+      "y": 2040
+    },
+    "WF-082-Knowledge-Base-List-Search.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-082 — Knowledge Base — List / Search",
+      "w": 1440,
+      "x": 3040,
+      "y": 2040
+    },
+    "WF-083-KB-Article-Editor-Suggested-Replies.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-083 — KB Article Editor / Suggested Replies",
+      "w": 1440,
+      "x": 4560,
+      "y": 2040
+    },
+    "WF-084-Support-Settings-Team-Management.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p4",
+      "title": "WF-084 — Support Settings & Team Management",
+      "w": 1440,
+      "x": 0,
+      "y": 4180
+    },
+    "WF-085-Verification-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p5",
+      "title": "WF-085 — Verification Dashboard (overview for compliance staff)",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-086-Company-Verification-Review.dc.html": {
+      "expand": "fill",
+      "h": 2060,
+      "is_interactive": true,
+      "page": "p5",
+      "title": "WF-086 — Company Verification Review (document viewer, checklist)",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-087-Verification-Resubmission-Form.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p5",
+      "title": "WF-087 — Verification Resubmission Form (supplier-facing)",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-088-Verification-Audit-Trail-History.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p5",
+      "title": "WF-088 — Verification Audit Trail / History",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-089-Compliance-Policy-Criteria-Page.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p5",
+      "title": "WF-089 — Compliance Policy / Criteria Page",
+      "w": 1440,
+      "x": 0,
+      "y": 2240
+    },
+    "WF-090-Automated-Flagging-Rules-Editor.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p5",
+      "title": "WF-090 — Automated Flagging Rules Editor",
+      "w": 1440,
+      "x": 1520,
+      "y": 2240
+    },
+    "WF-091-Order-Lifecycle-Map.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p6",
+      "title": "WF-091 — Order Lifecycle Map (visual timeline)",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-092-Warehouse-Pick-Pack-Ops-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p6",
+      "title": "WF-092 — Warehouse / Pick & Pack Ops Dashboard",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-093-Carrier-Integration-Shipping-Partners-Page.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p6",
+      "title": "WF-093 — Carrier Integration / Shipping Partners Page",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-094-AWB-Creation-Label-Printing-Screen.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p6",
+      "title": "WF-094 — AWB Creation / Label Printing Screen",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-095-Delivery-Confirmation-Screen.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p6",
+      "title": "WF-095 — Delivery Confirmation Screen (signed POD, photos)",
+      "w": 1440,
+      "x": 0,
+      "y": 1940
+    },
+    "WF-096-Return-Refund-Request.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p6",
+      "title": "WF-096 — Return / Refund Request (buyer)",
+      "w": 1440,
+      "x": 1520,
+      "y": 1940
+    },
+    "WF-097-Return-Refund-Management.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p6",
+      "title": "WF-097 — Return / Refund Management (operations)",
+      "w": 1440,
+      "x": 3040,
+      "y": 1940
+    },
+    "WF-098-Shipment-Exception-Incident-Detail.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p6",
+      "title": "WF-098 — Shipment Exception / Incident Detail",
+      "w": 1440,
+      "x": 4560,
+      "y": 1940
+    },
+    "WF-099-Finance-Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p7",
+      "title": "WF-099 — Finance Dashboard (receivables, payables, aging)",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-100-Invoices-List-Filters.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p7",
+      "title": "WF-100 — Invoices List & Filters",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-101-Invoice-Detail-PDF-Viewer.dc.html": {
+      "expand": "fill",
+      "h": 1960,
+      "is_interactive": true,
+      "page": "p7",
+      "title": "WF-101 — Invoice Detail / PDF Viewer",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-102-Settlement-Reconciliation-Screen.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p7",
+      "title": "WF-102 — Settlement Reconciliation Screen (batch actions)",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-103-Payment-Gateway-Currency-Rates-Management.dc.html": {
+      "expand": "fill",
+      "h": 1460,
+      "is_interactive": true,
+      "page": "p7",
+      "title": "WF-103 — Payment Gateway & Currency Rates Management",
+      "w": 1440,
+      "x": 0,
+      "y": 2140
+    },
+    "WF-104-Chargebacks-Refunds-Dispute-Ledger.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p7",
+      "title": "WF-104 — Chargebacks / Refunds / Dispute Ledger",
+      "w": 1440,
+      "x": 1520,
+      "y": 2140
+    },
+    "WF-105-Dispute-Intake-Form.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p8",
+      "title": "WF-105 — Dispute Intake Form (buyer)",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-106-Dispute-Case-List.dc.html": {
+      "expand": "fill",
+      "h": 1460,
+      "is_interactive": true,
+      "page": "p8",
+      "title": "WF-106 — Dispute Case List (by status & priority)",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-107-Dispute-Case-Detail.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p8",
+      "title": "WF-107 — Dispute Case Detail (evidence, timeline, actions)",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-108-Mediation-Resolution-Workspace.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p8",
+      "title": "WF-108 — Mediation / Resolution Workspace (admin/support)",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-109-Resolution-Outcome-Notifications.dc.html": {
+      "expand": "fill",
+      "h": 1660,
+      "is_interactive": true,
+      "page": "p8",
+      "title": "WF-109 — Resolution Outcome & Notifications",
+      "w": 1440,
+      "x": 0,
+      "y": 1940
+    },
+    "WF-110-Global-Header-Desktop-Variant.dc.html": {
+      "expand": "fill",
+      "h": 1460,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-110 — Global Header — Desktop Variant (search, categories, account)",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-111-Global-Header-Mobile-Bottom-Nav-Variant.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-111 — Global Header — Mobile / Bottom Nav Variant",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-112-Mega-Menu-Category-Nav-Panel.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-112 — Mega Menu / Category Nav Panel",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-113-Global-Search-Overlay-Results-Modal.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-113 — Global Search Overlay / Results Modal",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-114-Notifications-Panel-Activity-Feed.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-114 — Notifications Panel / Activity Feed",
+      "w": 1440,
+      "x": 0,
+      "y": 1640
+    },
+    "WF-115-Account-Menu-Portal-Switcher.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-115 — Account Menu / Portal Switcher",
+      "w": 1440,
+      "x": 1520,
+      "y": 1640
+    },
+    "WF-116-Footer-Trust-Partners-Block.dc.html": {
+      "expand": "fill",
+      "h": 1160,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-116 — Footer & Trust Partners Block",
+      "w": 1440,
+      "x": 3040,
+      "y": 1640
+    },
+    "WF-117-Toast-Queue-Inline-Alerts-Demo.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-117 — Toast Queue & Inline Alerts Demo",
+      "w": 1440,
+      "x": 4560,
+      "y": 1640
+    },
+    "WF-118-Universal-Confirm-Modal.dc.html": {
+      "expand": "fill",
+      "h": 1360,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-118 — Universal Confirm Modal (delete/cancel/accept)",
+      "w": 1440,
+      "x": 0,
+      "y": 3380
+    },
+    "WF-119-Unsaved-Changes-Warning-Modal.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-119 — Unsaved Changes Warning Modal",
+      "w": 1440,
+      "x": 1520,
+      "y": 3380
+    },
+    "WF-120-File-Upload-Library-Asset-Manager.dc.html": {
+      "expand": "fill",
+      "h": 1760,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-120 — File Upload Library & Asset Manager",
+      "w": 1440,
+      "x": 3040,
+      "y": 3380
+    },
+    "WF-121-Right-side-Drawer.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-121 — Right-side Drawer (quick quote / quick message)",
+      "w": 1440,
+      "x": 4560,
+      "y": 3380
+    },
+    "WF-122-404-Not-Found-Page.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-122 — 404 Not Found Page",
+      "w": 1440,
+      "x": 0,
+      "y": 5320
+    },
+    "WF-123-500-Server-Error-Page.dc.html": {
+      "expand": "fill",
+      "h": 1560,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-123 — 500 Server Error Page",
+      "w": 1440,
+      "x": 1520,
+      "y": 5320
+    },
+    "WF-124-Maintenance-Coming-Soon-Page.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "p9",
+      "title": "WF-124 — Maintenance / Coming Soon Page",
+      "w": 1440,
+      "x": 3040,
+      "y": 5320
+    },
+    "WF-125-Design-Tokens-Style-Guide.dc.html": {
+      "expand": "fill",
+      "h": 1900,
+      "is_interactive": true,
+      "page": "p10",
+      "title": "WF-125 — Design Tokens & Style Guide (typography, colors, spacing)",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-126-Component-Showcase-Buttons-Inputs-Selects-Datepi.dc.html": {
+      "expand": "fill",
+      "h": 1700,
+      "is_interactive": true,
+      "page": "p10",
+      "title": "WF-126 — Component Showcase — Buttons, Inputs, Selects, Datepickers",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-127-Table-Examples-Column-Toggle-Patterns.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "is_interactive": true,
+      "page": "p10",
+      "title": "WF-127 — Table Examples & Column Toggle Patterns",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-128-Skeletons-Loading-Library.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "is_interactive": true,
+      "page": "p10",
+      "title": "WF-128 — Skeletons & Loading Library",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "WF-129-About-Us-Our-Story.dc.html": {
+      "expand": "fill",
+      "h": 2760,
+      "is_interactive": true,
+      "page": "p11",
+      "title": "WF-129 — About Us — Our Story",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WF-130-Contact-Us-Get-in-Touch.dc.html": {
+      "expand": "fill",
+      "h": 2260,
+      "is_interactive": true,
+      "page": "p11",
+      "title": "WF-130 — Contact Us — Get in Touch",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WF-131-Sign-In-Buyers-Suppliers.dc.html": {
+      "expand": "fill",
+      "h": 1900,
+      "is_interactive": true,
+      "page": "p11",
+      "title": "WF-131 — Sign In — Buyers & Suppliers (sign in, forgot password, 2FA)",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "WF-132-Buyer-Sign-up-Create-Buyer-Account.dc.html": {
+      "expand": "fill",
+      "h": 1900,
+      "is_interactive": true,
+      "page": "p11",
+      "title": "WF-132 — Buyer Sign-up — Create Buyer Account",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-25T13:09:07Z",
+    "v": 1
+  },
+  "designSystems": [
+    {
+      "artifact": "https://claude.ai/code/artifact/06df85f0-1876-4f62-914b-0842fce0a86a",
+      "copiedAt": "2026-11-25T13:09:07Z",
+      "namespace": "tenzen",
+      "title": "Tenzen",
+      "version": "1795612064-b181"
+    }
+  ],
+  "launch": {
+    "page": "p1",
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "idx_title",
+    "idx_flags",
+    "p1_t",
+    "p2_t",
+    "p3_t",
+    "p4_t",
+    "p5_t",
+    "p6_t",
+    "p7_t",
+    "p8_t",
+    "p9_t",
+    "p10_t",
+    "p11_t"
+  ],
+  "notes": {
+    "idx_flags": {
+      "fill": "green",
+      "page": "index",
+      "size": 24,
+      "text": "V1 decisions applied (see handover doc):\n• Payment: off-platform terms with payment-clearance tracking (WF-022, WF-103).\n• Shipment tracking: supplier-managed, manual carrier records (WF-052, WF-093).\n• Language: English only (WF-075).\n• Typography: Plus Jakarta Sans headings, Inter UI, JetBrains Mono IDs.\n• Added WF-129 About Us, WF-130 Contact Us, WF-131 Sign In (buyers & suppliers), WF-132 Buyer Sign-up.\n• Six overlapping pairs kept, each cross-linked as companion screens.\n• About Us copy corrected: no in-platform payments, no AI matching.",
+      "w": 560,
+      "x": 1520,
+      "y": 0
+    },
+    "idx_title": {
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "index",
+      "text": "Tenzen.shop V1 — 132 wireframes (final)",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p10_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p10",
+      "text": "Component & Style Library — WF-125 to WF-128",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p11_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p11",
+      "text": "V1 Additions — WF-129 to WF-132",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p1_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p1",
+      "text": "Marketplace / Buyer — WF-001 to WF-030",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p2_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p2",
+      "text": "Supplier Portal — WF-031 to WF-055",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p3_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p3",
+      "text": "Admin Console — WF-056 to WF-075",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p4_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p4",
+      "text": "Support Console — WF-076 to WF-084",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p5_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p5",
+      "text": "Verification & Compliance — WF-085 to WF-090",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p6_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p6",
+      "text": "Orders & Fulfillment — WF-091 to WF-098",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p7_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p7",
+      "text": "Finance & Settlement — WF-099 to WF-104",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p8_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p8",
+      "text": "Disputes & Resolution — WF-105 to WF-109",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "p9_t": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "p9",
+      "text": "Shared / Global / System — WF-110 to WF-124",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "WF-001-Homepage.dc.html",
+    "WF-002-Category-Landing.dc.html",
+    "WF-003-Product-Discovery-Grid-View.dc.html",
+    "WF-004-Product-Discovery-List-View.dc.html",
+    "WF-005-Product-Card-Preview.dc.html",
+    "WF-006-Product-Detail.dc.html",
+    "WF-007-Product-Detail-Mobile-Sticky-Action-Variant.dc.html",
+    "WF-008-Supplier-Discovery-List-Grid.dc.html",
+    "WF-009-Supplier-Profile.dc.html",
+    "WF-010-Featured-Collections-Promotional-Landing.dc.html",
+    "WF-011-Trending-Featured-Suppliers-Hub.dc.html",
+    "WF-012-Saved-Products-Wishlist.dc.html",
+    "WF-013-Saved-Searches-Saved-Filters.dc.html",
+    "WF-014-RFQ-Create-Step-1-Product-Qty.dc.html",
+    "WF-015-RFQ-Create-Step-2-Terms-Incoterm-Attachments.dc.html",
+    "WF-016-RFQ-Marketplace.dc.html",
+    "WF-017-RFQ-Detail-Thread.dc.html",
+    "WF-018-Quotation-Comparison.dc.html",
+    "WF-019-Inquiry-Message-Thread.dc.html",
+    "WF-020-Cart-Direct-Supplier-Checkout-Entry.dc.html",
+    "WF-021-Checkout-Review-Shipping-Options.dc.html",
+    "WF-022-Checkout-Payment-Confirm.dc.html",
+    "WF-023-Order-Confirmation.dc.html",
+    "WF-024-Buyer-Dashboard.dc.html",
+    "WF-025-Buyer-Orders-List.dc.html",
+    "WF-026-Buyer-Order-Detail.dc.html",
+    "WF-027-Shipment-Tracking.dc.html",
+    "WF-028-Invoices-Payment-Receipts.dc.html",
+    "WF-029-Buyer-Profile-Account-Settings.dc.html",
+    "WF-030-Help-Knowledge-Base-Contact.dc.html",
+    "WF-031-Supplier-Registration-Step-1-Company-Basic-Info.dc.html",
+    "WF-032-Supplier-Registration-Step-2-Legal-Bank-Details.dc.html",
+    "WF-033-Supplier-Registration-Step-3-Factory-Team-Info.dc.html",
+    "WF-034-Verification-Center.dc.html",
+    "WF-035-Supplier-Portal-Dashboard.dc.html",
+    "WF-036-Company-Profile-Edit.dc.html",
+    "WF-037-Supplier-Team-Access-Management.dc.html",
+    "WF-038-Product-Management-List.dc.html",
+    "WF-039-Product-Detail-Supplier-View.dc.html",
+    "WF-040-Add-Product-Multi-step-Form.dc.html",
+    "WF-041-Edit-Product-Multi-step-Form.dc.html",
+    "WF-042-Bulk-Product-Upload-CSV-Import.dc.html",
+    "WF-043-Product-Moderation-Appeal-Flow.dc.html",
+    "WF-044-Inquiries-List.dc.html",
+    "WF-045-Inquiry-Message-Detail.dc.html",
+    "WF-046-RFQ-Opportunities-Supplier-Facing-List.dc.html",
+    "WF-047-Quotation-Composer-Templates.dc.html",
+    "WF-048-Quotations-List-History.dc.html",
+    "WF-049-Supplier-Orders-List.dc.html",
+    "WF-050-Supplier-Order-Detail.dc.html",
+    "WF-051-Shipping-Dashboard.dc.html",
+    "WF-052-Shipping-Detail-Carrier-Integration-View.dc.html",
+    "WF-053-Finance-Settlements-Ledger.dc.html",
+    "WF-054-Payout-Request-Payment-History.dc.html",
+    "WF-055-Supplier-Notifications-Settings.dc.html",
+    "WF-056-Admin-Login.dc.html",
+    "WF-057-Admin-Login-2FA-Screen.dc.html",
+    "WF-058-Admin-Dashboard.dc.html",
+    "WF-059-User-Management-List.dc.html",
+    "WF-060-User-Management-Detail-Impersonation.dc.html",
+    "WF-061-Supplier-Management-List-Filters.dc.html",
+    "WF-062-Supplier-Verification-Queue-Detail.dc.html",
+    "WF-063-Product-Moderation-Queue-List.dc.html",
+    "WF-064-Product-Moderation-Detail-Action-Panel.dc.html",
+    "WF-065-Category-Taxonomy-Editor.dc.html",
+    "WF-066-HS-Code-Mapping-Screen.dc.html",
+    "WF-067-RFQ-Quotation-Monitoring-List-Detail.dc.html",
+    "WF-068-Order-Operations-Monitor-List-Exceptions.dc.html",
+    "WF-069-Order-Detail.dc.html",
+    "WF-070-Shipment-Monitoring-Exceptions-Dashboard.dc.html",
+    "WF-071-Finance-Settlement-Operations.dc.html",
+    "WF-072-Dispute-Management-List.dc.html",
+    "WF-073-Dispute-Detail-Case-Actions.dc.html",
+    "WF-074-Audit-Logs-Activity-History.dc.html",
+    "WF-075-System-Settings-Localization.dc.html",
+    "WF-076-Support-Console-Login-SSO.dc.html",
+    "WF-077-Agent-Dashboard.dc.html",
+    "WF-078-Tickets-List.dc.html",
+    "WF-079-Ticket-Detail.dc.html",
+    "WF-080-Ticket-Assignment-Queue-Management.dc.html",
+    "WF-081-SLA-Dashboard-Escalation-Rules.dc.html",
+    "WF-082-Knowledge-Base-List-Search.dc.html",
+    "WF-083-KB-Article-Editor-Suggested-Replies.dc.html",
+    "WF-084-Support-Settings-Team-Management.dc.html",
+    "WF-085-Verification-Dashboard.dc.html",
+    "WF-086-Company-Verification-Review.dc.html",
+    "WF-087-Verification-Resubmission-Form.dc.html",
+    "WF-088-Verification-Audit-Trail-History.dc.html",
+    "WF-089-Compliance-Policy-Criteria-Page.dc.html",
+    "WF-090-Automated-Flagging-Rules-Editor.dc.html",
+    "WF-091-Order-Lifecycle-Map.dc.html",
+    "WF-092-Warehouse-Pick-Pack-Ops-Dashboard.dc.html",
+    "WF-093-Carrier-Integration-Shipping-Partners-Page.dc.html",
+    "WF-094-AWB-Creation-Label-Printing-Screen.dc.html",
+    "WF-095-Delivery-Confirmation-Screen.dc.html",
+    "WF-096-Return-Refund-Request.dc.html",
+    "WF-097-Return-Refund-Management.dc.html",
+    "WF-098-Shipment-Exception-Incident-Detail.dc.html",
+    "WF-099-Finance-Dashboard.dc.html",
+    "WF-100-Invoices-List-Filters.dc.html",
+    "WF-101-Invoice-Detail-PDF-Viewer.dc.html",
+    "WF-102-Settlement-Reconciliation-Screen.dc.html",
+    "WF-103-Payment-Gateway-Currency-Rates-Management.dc.html",
+    "WF-104-Chargebacks-Refunds-Dispute-Ledger.dc.html",
+    "WF-105-Dispute-Intake-Form.dc.html",
+    "WF-106-Dispute-Case-List.dc.html",
+    "WF-107-Dispute-Case-Detail.dc.html",
+    "WF-108-Mediation-Resolution-Workspace.dc.html",
+    "WF-109-Resolution-Outcome-Notifications.dc.html",
+    "WF-110-Global-Header-Desktop-Variant.dc.html",
+    "WF-111-Global-Header-Mobile-Bottom-Nav-Variant.dc.html",
+    "WF-112-Mega-Menu-Category-Nav-Panel.dc.html",
+    "WF-113-Global-Search-Overlay-Results-Modal.dc.html",
+    "WF-114-Notifications-Panel-Activity-Feed.dc.html",
+    "WF-115-Account-Menu-Portal-Switcher.dc.html",
+    "WF-116-Footer-Trust-Partners-Block.dc.html",
+    "WF-117-Toast-Queue-Inline-Alerts-Demo.dc.html",
+    "WF-118-Universal-Confirm-Modal.dc.html",
+    "WF-119-Unsaved-Changes-Warning-Modal.dc.html",
+    "WF-120-File-Upload-Library-Asset-Manager.dc.html",
+    "WF-121-Right-side-Drawer.dc.html",
+    "WF-122-404-Not-Found-Page.dc.html",
+    "WF-123-500-Server-Error-Page.dc.html",
+    "WF-124-Maintenance-Coming-Soon-Page.dc.html",
+    "WF-125-Design-Tokens-Style-Guide.dc.html",
+    "WF-126-Component-Showcase-Buttons-Inputs-Selects-Datepi.dc.html",
+    "WF-127-Table-Examples-Column-Toggle-Patterns.dc.html",
+    "WF-128-Skeletons-Loading-Library.dc.html",
+    "WF-129-About-Us-Our-Story.dc.html",
+    "WF-130-Contact-Us-Get-in-Touch.dc.html",
+    "WF-131-Sign-In-Buyers-Suppliers.dc.html",
+    "WF-132-Buyer-Sign-up-Create-Buyer-Account.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "index",
+      "name": "00 · Wireframe Index"
+    },
+    {
+      "id": "p1",
+      "name": "01 · Marketplace / Buyer (30)"
+    },
+    {
+      "id": "p2",
+      "name": "02 · Supplier Portal (25)"
+    },
+    {
+      "id": "p3",
+      "name": "03 · Admin Console (20)"
+    },
+    {
+      "id": "p4",
+      "name": "04 · Support Console (9)"
+    },
+    {
+      "id": "p5",
+      "name": "05 · Verification & Compliance (6)"
+    },
+    {
+      "id": "p6",
+      "name": "06 · Orders & Fulfillment (8)"
+    },
+    {
+      "id": "p7",
+      "name": "07 · Finance & Settlement (6)"
+    },
+    {
+      "id": "p8",
+      "name": "08 · Disputes & Resolution (5)"
+    },
+    {
+      "id": "p9",
+      "name": "09 · Shared / Global / System (15)"
+    },
+    {
+      "id": "p10",
+      "name": "10 · Component & Style Library (4)"
+    },
+    {
+      "id": "p11",
+      "name": "11 · V1 Additions (4)"
+    }
+  ],
+  "title": "Tenzen.shop V1 Wireframes"
+}

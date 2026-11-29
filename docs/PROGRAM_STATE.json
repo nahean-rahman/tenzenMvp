@@ -1,0 +1,37 @@
+{
+  "program": "tenzen-v1",
+  "config": {
+    "kickoffComplete": false,
+    "autoMerge": false
+  },
+  "milestones": {
+    "M0": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M1": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M2": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M3": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M4": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M5": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M6": {
+      "status": "pending",
+      "attempts": 0
+    }
+  }
+}
