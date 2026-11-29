@@ -1,10 +1,13 @@
 # shellcheck shell=bash disable=SC2034
-# Filled in during kickoff (after ADR-001). Each command must exit non-zero on failure.
-# Empty = "not configured", and verify.sh FAILS on it, so nothing is silently skipped.
+# Each command must exit non-zero on failure. Empty = "not configured", and verify.sh FAILS on it.
 # E2E_CMD receives the tag regex as $E2E_GREP and the target as $BASE_URL (empty = local app).
-LINT_CMD=""          # e.g. "pnpm -r lint"
-TYPECHECK_CMD=""     # e.g. "pnpm -r typecheck"
-UNIT_CMD=""          # e.g. "pnpm -r test:unit"   (+ "./mvnw -q test" if Spring Boot)
-API_CMD=""           # e.g. "pnpm test:api"       (contract + integration tests against a real Postgres)
-MIGRATE_CHECK_CMD="" # e.g. "pnpm db:migrate:check" (clean DB → all migrations up)
-E2E_CMD=""           # e.g. 'pnpm exec playwright test --grep "$E2E_GREP"'
+LINT_CMD="pnpm lint"
+TYPECHECK_CMD="pnpm typecheck"
+UNIT_CMD="pnpm test:unit"
+# Real PostgreSQL via scripts/with-db.mjs (fresh throwaway database per run).
+API_CMD="pnpm test:api"
+# Applies all migrations to an empty database, then fails on schema drift.
+MIGRATE_CHECK_CMD="pnpm db:migrate:check"
+# Playwright exits non-zero when zero tests match, so an empty selection cannot pass silently.
+# PLAYWRIGHT_BASE_URL (set by verify.sh from --base-url) skips the local DB and server.
+E2E_CMD='pnpm e2e --grep "$E2E_GREP"'

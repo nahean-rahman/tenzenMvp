@@ -1,0 +1,22 @@
+import { expect, test } from "@playwright/test";
+
+test("health endpoint reports db ok @smoke", async ({ request }) => {
+  const res = await request.get("/api/health");
+  expect(res.status()).toBe(200);
+  const body = await res.json();
+  expect(body.status).toBe("ok");
+  expect(body.db).toBe("ok");
+  expect(Object.keys(body).sort()).toEqual(["commit", "db", "env", "status"]);
+});
+
+test("home renders and the site is noindex @smoke", async ({ page }) => {
+  const res = await page.goto("/");
+  expect(res?.headers()["x-robots-tag"]).toContain("noindex");
+  expect(res?.headers()["x-powered-by"]).toBeUndefined();
+  await expect(page.getByRole("heading", { name: "Tenzen.shop" })).toBeVisible();
+});
+
+test("robots.txt disallows everything when noindex @smoke", async ({ request }) => {
+  const res = await request.get("/robots.txt");
+  expect(await res.text()).toMatch(/Disallow: \//);
+});
