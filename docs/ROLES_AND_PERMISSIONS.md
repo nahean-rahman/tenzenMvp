@@ -1,8 +1,338 @@
 # Roles and permissions matrix
-<!-- TEMPLATE -->
-Owner: product-analyst / security. Remove the TEMPLATE marker only when this file holds real content (see the docs-sync skill).
 
-Roles: staff (Super Admin, Verification, Moderator, Operations, Finance, Disputes, Support), supplier (Owner, Manager, Sales, Logistics, Finance, Viewer), buyer (Owner, Manager, Viewer).
+Owner: product-analyst / security. Source: spec 12 (all three matrices and the Rules section), spec 06/07 action lists, CLAUDE.md, D-13, D-24, D-25 J4. Written 29 Nov 2026 on `m0-foundations`.
+
+The backend encodes this file in `packages/shared`. Permission keys are stable identifiers, so do not rename them without updating this file. Every endpoint checks:
+1. the **permission key**,
+2. the **ownership rule**,
+3. state preconditions from `docs/WORKFLOWS.md` and `docs/BUSINESS_RULES.md`.
+
+The UI hides or disables controls with a reason, but that is never the enforcement (BR-GEN-09, BR-GEN-10). Every write is audit-logged (BR-GEN-07).
+
+## Role codes
+| Code | Role | Kind | Notes |
+|---|---|---|---|
+| `guest` | Not signed in | public | `public.catalog.view` only |
+| `staff.super_admin` | Super Admin | staff | Full control (spec 12 "F" everywhere) |
+| `staff.verification` | Verification Officer | staff | |
+| `staff.moderator` | Moderator | staff | |
+| `staff.operations` | Operations | staff | |
+| `staff.finance` | Finance | staff | |
+| `staff.disputes` | Dispute Manager | staff | |
+| `staff.support` | Support Agent | staff | |
+| `supplier.owner` … `supplier.viewer` | Owner, Manager, Sales, Logistics, Finance, Viewer | supplier membership | One role per membership (09 Membership) |
+| `buyer.owner` … `buyer.viewer` | Owner, Manager, Viewer | buyer membership | |
+| `system` | Scheduled jobs | internal | Writes audit rows with `actor_role = system`; never granted to a user |
+
+A user's effective keys are the union of:
+- the keys of their staff role, if they are staff,
+- the keys of each active membership, applied only to resources of that membership's company.
+
+Invited-but-not-accepted and removed memberships grant nothing.
+
+## Ownership rules
+| Rule | Definition |
+|---|---|
+| none | Public data; still filtered by visibility rules (BR-PRD-02, BR-VER-15, BR-SUP-01/02) |
+| SELF | `resource.user_id` (or `requester_user_id`, `notification.user_id`) = actor user ID |
+| OWN_BUYER | Actor holds an active buyer membership with `company_id = resource.buyer_company_id`. Child resources resolve through their parent: shipment, payment, invoice, dispute, document and message use the order, inquiry or RFQ they belong to. |
+| OWN_SUPPLIER | Actor holds an active supplier membership with `company_id = resource.supplier_id`, with the same child resolution |
+| RFQ_VISIBLE | The supplier may see an RFQ when its status is `Published`, `Quotes Received` or `Shortlisted`, or when the supplier already quoted on it (any status), **and** one of these holds: visibility is `all_verified` (any active supplier company, read-only if Unverified); visibility is `exporters_only` and supplier level ≥ `verified_exporter`; or visibility is `invited` and `supplier_id ∈ invited_supplier_ids` |
+| RFQ_QUOTABLE | All of these hold: RFQ_VISIBLE; RFQ status ∈ {Published, Quotes Received, Shortlisted}; deadline > now; supplier status `active`; supplier level ≥ `verified` (≥ `verified_exporter` for `exporters_only`) (BR-VER-13) |
+| STAFF_GLOBAL | Staff role with 2FA verified in this session and no more than 30 min idle (BR-AUTH-01/02). There is no company ownership: staff act platform-wide unless an area scope is given. |
+| `*` (scoped) | The role holds the key only within the area given in the Ownership rule column, for example Verification only for tickets in category Verification |
+
+## Cross-cutting enforcement
+- **Impersonation.** During a view-as session the effective keys are the target user's read-only keys, meaning every `*.view` key in their roles. Every write returns 403 `impersonation_read_only`, the banner is always shown, and start and end are audit-logged. Only `admin.users.impersonate` holders may start a session (BR-IMP-01…05).
+- **Suspended supplier company.** Members lose every write key on products, inquiries, RFQs and quotations, and public visibility ends (BR-SUP-01…06, B-25).
+- **Suspended or deactivated user.** No session can be created (BR-AUTH-13).
+- **Two-person rule.** Approving a settlement over $50,000 needs two `admin.finance.settle` approvals from different users (BR-FIN-04/05).
+- **Self-action limits.** Staff cannot suspend, reset or change the role of their own account. The last Owner of a company and the last Super Admin cannot be removed (BR-ACC-04).
+- **Reasons.** Actions that spec 06/08 marks "reason required" reject an empty reason with 422. These include reject, suspend, hold, cancel, force status, extend, escalate and withdraw.
+
+## Masked (M) semantics
+Spec 12 gives Verification, Moderator, Operations and Support "M" (masked) for "Finance: amounts", and spec 07 says agents see finance amounts masked. Masking is done on the server:
+- Masked fields are **never sent** to the client. They come back as `null` with `"masked": true`, and the UI renders `••••` with the tooltip "Amount hidden for your role".
+- **Masked for every staff role without `admin.finance.amounts.view`:**
+  - payment amounts and instalments,
+  - clearance amounts,
+  - settlement gross, fees and net,
+  - invoice amounts,
+  - platform fee, adjustments and refund amounts,
+  - dispute "amount claimed", "refund amount" and "clearance held" values,
+  - FX-converted totals in finance views,
+  - the finance figures on the dashboard (GMV, pending/cleared amounts).
+- **Never masked** for anyone who may view the order or quotation: order and quotation commercial values (unit price, line totals, order subtotal and total). This is the proposed scope (B-28), and WF-068/069 show order totals to Operations.
+- Bank details show the last 4 digits at most. This applies to everyone, including Finance and Super Admin, because the platform moves no funds (BR-FIN-14, D-24, D-25 J4).
+- Supplier and buyer roles have no M. They either see their own company's finance data (`supplier.finance.view`, `buyer.finance.view`) or get the "restricted" state (BR-FIN-20).
+
+## F / E interpretation (proposed, B-26)
+Spec 12 uses F (full), E (edit) and V (view) without defining F against E. This file maps them as follows:
+
+| Spec 12 cell | Mapping |
+|---|---|
+| Supplier "Company profile & verification": Owner F, Manager E | Manager: `supplier.company.edit` and `supplier.verification.documents.write`. Owner adds `supplier.company.legal.manage` and `supplier.verification.submit`. |
+| Supplier "Products": Owner/Manager F, Sales E | Sales: `supplier.products.write`. Owner and Manager add `supplier.products.manage` (archive, delete drafts, bulk, import). |
+| Supplier "Orders (accept/reject)": Owner/Manager F, Sales E | Sales: `supplier.orders.update`. Owner and Manager add `supplier.orders.decide`. |
+| Supplier "Disputes (respond)": Owner/Manager F, Sales/Logistics E | Sales and Logistics: `supplier.disputes.respond`. Owner and Manager add `supplier.disputes.open`. |
+| Staff "Support tickets": Super Admin/Support F, others E | E: `support.tickets.view` and `support.tickets.work`. F adds `support.tickets.manage`. |
+| Staff "Inquiry / RFQ / quote monitoring": Moderator E (flag), Operations F | Moderator: `admin.trade.flag`. Operations adds `admin.trade.manage`. |
+| Staff "Orders: manual intervention": Disputes E (hold) | Disputes: `admin.orders.hold` only. |
+| Staff "Disputes": Finance V (refund exec) | Finance: `admin.disputes.view` and `admin.finance.refund_record`. |
+
+Capabilities that spec 12 does not list (B-27) are granted as follows:
+- buyer Viewer gets `buyer.orders.view` and `buyer.shipments.view`,
+- Moderator gets `admin.suppliers.view`,
+- `support.kb.manage` goes to Support and Super Admin,
+- the flagging rules editor sits in `admin.settings.verification`,
+- `admin.users.export` goes to Super Admin.
+
+## Permission keys
+| Permission key | Action / resource | Roles granted | Ownership rule | Source | API IDs | Tests |
+|---|---|---|---|---|---|---|
+| `public.catalog.view` | Browse homepage, categories, search, product and supplier pages, collections | guest + all | none; only `Approved` products of `active` suppliers (BR-SUP-01) | 03 §A, 04 §1–5 | — | todo |
+| `account.profile.manage` | Edit own name, phone, avatar, locale, currency, time zone | any signed-in user | SELF: user_id = actor | 04 §13, 05 §13 | — | todo |
+| `account.security.manage` | Change password, enrol/reset own 2FA, view/revoke own sessions | any signed-in user | SELF | 04 §13, 05 §13 | — | todo |
+| `account.notifications.manage` | Read/mark own notifications; edit own event × channel preferences | any signed-in user | SELF: notification.user_id = actor | 04 §13, 05 §13, 08 §L | — | todo |
+| `account.workspace.switch` | Switch between workspaces the user holds a membership or staff role in | any signed-in user | only workspaces with a membership/staff role (D-13) | 03, D-13 | — | todo |
+| `account.saved.manage` | Save/unsave products and suppliers; recently viewed; saved searches (FF_SAVED_SEARCHES) | `buyer.owner`, `buyer.manager`, `buyer.viewer` | SELF: saved_item.user_id = actor | 03 §C, 04 §13 | — | todo |
+| `support.tickets.own` | Create a ticket, view and reply to own tickets, reopen (07 rules) | `buyer.owner`, `buyer.manager`, `buyer.viewer`, `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | SELF: ticket.requester_user_id = actor | 07 Create ticket | — | todo |
+| `buyer.company.view` | View buyer company profile, addresses and team | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER | 12 Buyer: Company profile & team | — | todo |
+| `buyer.company.manage` | Edit buyer company profile, addresses, contact info | `buyer.owner` | OWN_BUYER | 12 Buyer: Company profile & team (F) | — | todo |
+| `buyer.team.manage` | Invite, remove, change role of buyer team members | `buyer.owner` | OWN_BUYER; cannot remove/demote the last Owner (BR-ACC-04) | 12 Buyer: Company profile & team (F) | — | todo |
+| `buyer.inquiries.view` | List and read company inquiries and threads | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER: inquiry.buyer_company_id | 12 Buyer: Inquiries / RFQs | — | todo |
+| `buyer.inquiries.write` | Send inquiry, message, request quotation, close, convert to RFQ, report | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Inquiries / RFQs (F) | — | todo |
+| `buyer.rfqs.view` | List and read company RFQs | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER: rfq.buyer_company_id | 12 Buyer: Inquiries / RFQs | — | todo |
+| `buyer.rfqs.write` | Create, edit, save draft, publish, extend deadline, close, cancel RFQ; invite suppliers | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Inquiries / RFQs (F) | — | todo |
+| `buyer.quotations.view` | View quotations addressed to the company; compare | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER: quotation.buyer_company_id; never `Draft` quotations | 12 Buyer: Inquiries / RFQs | — | todo |
+| `buyer.quotations.respond` | Shortlist, request revision, reject a quotation | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Inquiries / RFQs (F) | — | todo |
+| `buyer.quotations.accept` | Accept / award a quotation (creates order in Pending Supplier Acceptance) | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Accept quotations / place orders | — | todo |
+| `buyer.orders.view` | List and read company orders, timeline, documents, messages | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER: order.buyer_company_id (Viewer: B-27) | 12 Buyer (implied by Viewer role), 04 §11 | — | todo |
+| `buyer.orders.place` | Direct order request (D-01), submit/edit/delete Draft, cancel (Draft/PSA), reorder, message supplier | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Accept quotations / place orders, D-01 | — | todo |
+| `buyer.orders.confirm_delivery` | Confirm delivery with condition and optional photo | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Confirm delivery / open disputes | — | todo |
+| `buyer.shipments.view` | Track shipments of company orders; remind supplier (missing tracking) | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER via shipment.order.buyer_company_id (Viewer: B-27) | 04 §12 | — | todo |
+| `buyer.disputes.manage` | Open a dispute, add evidence, reply in dispute thread, view dispute | `buyer.owner`, `buyer.manager` | OWN_BUYER via dispute.order.buyer_company_id | 12 Buyer: Confirm delivery / open disputes | — | todo |
+| `buyer.finance.view` | View invoices, payment status, clearance status, receipts | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER | 12 Buyer: Invoices & payments | — | todo |
+| `buyer.finance.manage` | Upload payment receipts (FF_PAYMENT_RECEIPTS), manage billing details | `buyer.owner` | OWN_BUYER | 12 Buyer: Invoices & payments (F), WF-028 | — | todo |
+| `buyer.reviews.write` | Review supplier on a Completed order (FF_SUPPLIER_REVIEWS) | `buyer.owner`, `buyer.manager` | OWN_BUYER; order.status = Completed | 08 §B Completed | — | todo |
+| `supplier.company.view` | View company profile, verification status and public preview | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER | 12 Supplier: Company profile & verification | — | todo |
+| `supplier.company.edit` | Edit non-legal profile: about, logo, cover, photos, factory, capacity, certifications, catalogs, markets | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 Supplier: Company profile & verification (F/E) | — | todo |
+| `supplier.company.legal.manage` | Edit legal fields (legal name, registration, licences) and submit profile for review | `supplier.owner` | OWN_SUPPLIER; locked while under review (BR-VER-08) | 12 Supplier: Company profile & verification (F), 05 §3; F vs E: B-26 | — | todo |
+| `supplier.verification.view` | View verification center, checklist, timeline, admin comments | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER | 12, 05 §4 | — | todo |
+| `supplier.verification.documents.write` | Upload, replace, resubmit verification documents | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 (F/E), 05 §4 | — | todo |
+| `supplier.verification.submit` | Submit or resubmit the verification case / request a level | `supplier.owner` | OWN_SUPPLIER | 12 (F), 05 §4; F vs E: B-26 | — | todo |
+| `supplier.bank.manage` | View masked bank details (last 4) and replace them | `supplier.owner`, `supplier.finance` | OWN_SUPPLIER; full number never displayed (BR-FIN-14) | D-25 J4 | — | todo |
+| `supplier.team.manage` | Invite, remove, change roles of supplier team members | `supplier.owner` | OWN_SUPPLIER; cannot remove/demote the last Owner (BR-ACC-04) | 12 Supplier: Team & permissions | — | todo |
+| `supplier.products.view` | List and view own products, revisions, moderation history | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER: product.supplier_id | 12 Supplier: Products | — | todo |
+| `supplier.products.write` | Create, edit, duplicate, save draft, submit for review, fix & resubmit, appeal (FF_MODERATION_APPEALS) | `supplier.owner`, `supplier.manager`, `supplier.sales` | OWN_SUPPLIER | 12 Supplier: Products (F/E) | — | todo |
+| `supplier.products.manage` | Archive/unarchive, delete drafts, bulk actions, CSV import (FF_PRODUCT_CSV_IMPORT) | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 Supplier: Products (F); F vs E: B-26 | — | todo |
+| `supplier.inquiries.view` | List and read inquiries addressed to the company | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.viewer` | OWN_SUPPLIER: inquiry.supplier_id | 12 Supplier: Inquiries & RFQs | — | todo |
+| `supplier.inquiries.write` | Reply, internal note, assign team member, close, convert to order | `supplier.owner`, `supplier.manager`, `supplier.sales` | OWN_SUPPLIER; assignee must be a member of the same company | 12 Supplier: Inquiries & RFQs (F), 05 §7 | — | todo |
+| `supplier.rfqs.view` | Browse RFQ marketplace and RFQ detail (buyer contact hidden before quoting) | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.viewer` | RFQ_VISIBLE | 12 Supplier: Inquiries & RFQs, 05 §8 | — | todo |
+| `supplier.rfqs.write` | Save RFQ, mark Not interested | `supplier.owner`, `supplier.manager`, `supplier.sales` | RFQ_VISIBLE | 12 Supplier: Inquiries & RFQs (F) | — | todo |
+| `supplier.quotations.view` | List and view own quotations and version history | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER: quotation.supplier_id | 12 Supplier: Quotations | — | todo |
+| `supplier.quotations.write` | Create, save draft, submit, revise, withdraw; templates (FF_QUOTATION_TEMPLATES) | `supplier.owner`, `supplier.manager`, `supplier.sales` | OWN_SUPPLIER; RFQ quotes also need RFQ_QUOTABLE | 12 Supplier: Quotations (submit/withdraw), 05 §8–9 | — | todo |
+| `supplier.orders.view` | List and read company orders | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER: order.supplier_id | 12 Supplier: Orders | — | todo |
+| `supplier.orders.decide` | Accept or reject an order in Pending Supplier Acceptance | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 Supplier: Orders (accept/reject) (F); Sales E: B-26 | — | todo |
+| `supplier.orders.update` | Request changes, start processing, progress notes, upload PI/documents, mark ready, message buyer, remind buyer | `supplier.owner`, `supplier.manager`, `supplier.sales` | OWN_SUPPLIER | 12 Supplier: Orders (F/E), 05 §10 | — | todo |
+| `supplier.shipments.view` | List and view shipments | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER via shipment.order.supplier_id | 12 Supplier: Shipments & tracking | — | todo |
+| `supplier.shipments.write` | Create shipment, mark ready/shipped, add tracking, status events, delay + new ETA, shipping documents | `supplier.owner`, `supplier.manager`, `supplier.logistics` | OWN_SUPPLIER | 12 Supplier: Shipments & tracking (F), 05 §11 | — | todo |
+| `supplier.finance.view` | Finance tiles, order payment table, settlements, invoices, statement | `supplier.owner`, `supplier.manager`, `supplier.finance` | OWN_SUPPLIER | 12 Supplier: Finance & settlements | — | todo |
+| `supplier.finance.manage` | Export finance statements | `supplier.owner`, `supplier.finance` | OWN_SUPPLIER | 12 Supplier: Finance & settlements (F) | — | todo |
+| `supplier.disputes.view` | View disputes on company orders | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance` | OWN_SUPPLIER via dispute.order.supplier_id | 12 Supplier: Disputes (respond) | — | todo |
+| `supplier.disputes.respond` | Add evidence and reply in dispute thread | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics` | OWN_SUPPLIER | 12 Supplier: Disputes (respond) (F/E) | — | todo |
+| `supplier.disputes.open` | Open a dispute ("Report issue") on a company order | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 05 §10 "Report issue (→ dispute)", 12 (F) | — | todo |
+| `console.admin.access` | Enter the Admin console shell (`/admin/*`); pages still check their own key | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL; 2FA verified, session ≤ 30 min idle | 03 §E, 06 §1, 12 | — | todo |
+| `console.support.access` | Enter the Support console shell (`/support/*`) | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL; 2FA verified | 03 §F, 07 | — | todo |
+| `admin.dashboard.view` | Admin dashboard KPIs, charts, alerts | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes` | STAFF_GLOBAL; amounts masked without admin.finance.amounts.view | 12 Staff: Dashboard | — | todo |
+| `support.dashboard.view` | Support dashboard KPIs, my queue, escalations | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | 12 Staff: Dashboard (V support), 07 | — | todo |
+| `admin.users.view` | List and view buyers, supplier users, staff; sessions; linked records | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Users: view | — | todo |
+| `admin.users.suspend` | Suspend / reactivate a user (reason required) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; not self; staff targets need admin.staff.manage | 12 Staff: Users: suspend / reset access | — | todo |
+| `admin.users.reset_access` | Send reset link, revoke sessions, reset 2FA | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; not self | 12 Staff: Users: suspend / reset access | — | todo |
+| `admin.users.send_reset_link` | Send a password reset link only | `staff.super_admin`, `staff.operations`, `staff.support` | STAFF_GLOBAL; buyer/supplier users only for Support | 12 Staff: Users (Support: reset link only) | — | todo |
+| `admin.users.impersonate` | Start/end read-only "view as" session for a buyer or supplier user | `staff.super_admin`, `staff.support` | STAFF_GLOBAL; target not staff (B-37); read-only; banner; audit-logged | 12 Rules, CLAUDE.md | — | todo |
+| `admin.users.export` | Export user list CSV | `staff.super_admin` | STAFF_GLOBAL | 06 §3 (Users F = Super Admin only) | — | todo |
+| `admin.staff.manage` | Invite staff, assign role, deactivate, enforce 2FA, roles & permission matrix, custom roles | `staff.super_admin` | STAFF_GLOBAL; cannot remove the last Super Admin | 12 Staff: Staff & roles, 06 §14 | — | todo |
+| `admin.suppliers.view` | Supplier directory and supplier detail tabs | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL (Moderator: B-27) | 12 Staff: Suppliers / Users: view | — | todo |
+| `admin.suppliers.decide` | Approve, reject, suspend, reactivate supplier; request info; change level; internal note | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL; reason required for reject/suspend | 12 Staff: Suppliers: approve / suspend, 06 §4 | — | todo |
+| `admin.verification.view` | Verification queue, cases, documents (preview/download), history | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Verification queue & documents | — | todo |
+| `admin.verification.review` | Approve/reject/request info per document; assign, escalate, approve level, compliance notes | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL | 12 Staff: Verification queue & documents (F), 06 §5 | — | todo |
+| `admin.moderation.view` | Moderation queue and product review view | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Product moderation | — | todo |
+| `admin.moderation.decide` | Approve, reject (reason), request changes, reassign category, mark featured; decide appeals | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Staff: Product moderation (F), 06 §6 | — | todo |
+| `admin.categories.manage` | Create, edit, reorder, merge, archive categories and attributes; HS mapping (FF_HS_CODE_MAPPING) | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Staff: Categories & taxonomy | — | todo |
+| `admin.trade.view` | Inquiry/RFQ/quotation monitoring lists and read-only threads | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Inquiry / RFQ / quote monitoring | — | todo |
+| `admin.trade.flag` | Flag / clear flag (spam, off-platform payment attempt, abusive) | `staff.super_admin`, `staff.moderator`, `staff.operations` | STAFF_GLOBAL | 12 (Moderator E (flag)), 06 §8 | — | todo |
+| `admin.trade.manage` | Escalate, assign staff, internal notes, close/remove RFQ (reason) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL | 12 (F), 06 §8 | — | todo |
+| `admin.orders.view` | All orders, detail, timeline, documents, linked tickets/disputes | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL; amounts masked without admin.finance.amounts.view | 12 Staff: Orders: view | — | todo |
+| `admin.orders.intervene` | Force status change, extend deadline, reassign shipment, cancel, unlock documents (reason) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL | 12 Staff: Orders: manual intervention, 06 §9 | — | todo |
+| `admin.orders.hold` | Put order On Hold / release hold (reason) | `staff.super_admin`, `staff.operations`, `staff.disputes` | STAFF_GLOBAL | 12 Staff: Orders: manual intervention (Disputes E (hold)) | — | todo |
+| `admin.shipments.view` | Shipment monitoring, detail, exceptions | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Shipments | — | todo |
+| `admin.shipments.manage` | Nudge supplier/buyer, ops note, mark delivered (evidence), manage exceptions | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL | 12 Staff: Shipments (F), 06 §10 | — | todo |
+| `admin.finance.amounts.view` | See finance-record amounts unmasked (see Masked semantics) | `staff.super_admin`, `staff.finance`, `staff.disputes` | STAFF_GLOBAL | 12 Staff: Finance: amounts (F/V vs M) | — | todo |
+| `admin.finance.view` | Finance console: dashboard, clearance queue, settlements, invoices, exceptions, reconciliation | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 06 §11, 12 Staff: Finance | — | todo |
+| `admin.finance.clear` | Record payment statuses (D-24), clear payment, hold clearance (reason) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; clearance requires eligibility (BR-PAY-05) | 12 Staff: Finance: clear / settle / export | — | todo |
+| `admin.finance.settle` | Create settlement batch, approve (two-person > $50,000), mark paid/failed, retry; reconciliation; adjustments (FF) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; second approver ≠ first approver | 12 Staff: Finance: clear / settle / export, 12 Rules | — | todo |
+| `admin.finance.export` | Export settlements, clearances, invoices (CSV/XLSX) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 12 Staff: Finance: clear / settle / export | — | todo |
+| `admin.finance.refund_record` | Record refund execution against a dispute outcome (payment Refunded / Partially Refunded) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; dispute must be Resolved with a refund decision | 12 Staff: Disputes (Finance V (refund exec)), D-06 | — | todo |
+| `admin.disputes.view` | Dispute list and detail, evidence, thread | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Disputes | — | todo |
+| `admin.disputes.manage` | Assign owner, start investigation, request info, escalate, notes, mediation, record decision, close | `staff.super_admin`, `staff.disputes` | STAFF_GLOBAL | 12 Staff: Disputes: own & decide (F) | — | todo |
+| `support.tickets.view` | View tickets and conversation | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support`, `staff.verification`*, `staff.moderator`* | STAFF_GLOBAL; Verification: category Verification; Moderator: category Product listing | 12 Staff: Support tickets | — | todo |
+| `support.tickets.work` | Reply, internal note, change status, resolve with summary, escalate | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support`, `staff.verification`*, `staff.moderator`* | same scope as support.tickets.view | 12 Staff: Support tickets (E/F) | — | todo |
+| `support.tickets.manage` | Create on behalf, assign, bulk actions, merge, change priority, close, reopen, routing (FF) | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | 12 Staff: Support tickets (F) | — | todo |
+| `support.lookup` | Customer lookup across buyer, supplier, order, RFQ, inquiry, shipment, ticket | `staff.super_admin`, `staff.support` | STAFF_GLOBAL; amounts masked | 07 Customer lookup | — | todo |
+| `support.kb.view` | Read KB articles (published + drafts) | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 07, 03 §F | — | todo |
+| `support.kb.manage` | Create/edit/publish KB articles and suggested replies (FF_KB_EDITOR) | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | WF-083 (D-10); role assignment: B-27 | — | todo |
+| `support.settings.manage` | Support settings, agents, queues, hours, macros, SLA rules (FF_SUPPORT_SETTINGS, FF_SLA_ESCALATION_RULES) | `staff.super_admin` | STAFF_GLOBAL | WF-084, WF-081 (D-10); 12 Staff Settings (Support —) | — | todo |
+| `admin.audit.view` | Search audit log, entity timelines, JSON diff | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.verification`*, `staff.moderator`* | Verification: entity types SupplierCompany, VerificationCase, Document(verification); Moderator: Product, ProductRevision, Category, CategoryAttribute | 12 Staff: Audit logs | — | todo |
+| `admin.audit.export` | Export audit log CSV | `staff.super_admin` | STAFF_GLOBAL | 12 Staff: Audit logs (F), 06 §13 | — | todo |
+| `admin.settings.roles` | Roles & permission matrix, custom roles | `staff.super_admin` | STAFF_GLOBAL | 06 §14, 12 Settings | — | todo |
+| `admin.settings.notifications` | Notification templates and sender identity | `staff.super_admin` | STAFF_GLOBAL | 06 §14 | — | todo |
+| `admin.settings.marketplace` | Currencies, default currency, supported countries, featured slots | `staff.super_admin` | STAFF_GLOBAL | 06 §14 | — | todo |
+| `admin.settings.fees` | Platform fee % | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 12 Settings (Finance: Marketplace fees) | — | todo |
+| `admin.settings.fx_rates` | USD/BDT display FX rates | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | D-07, WF-103 | — | todo |
+| `admin.settings.orders` | Order automation values (auto-cancel, confirmation window, clearance delay) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; editability gated by FF_EDITABLE_ORDER_RULES (B-16) | 12 Settings (Operations: Orders), 06 §14 | — | todo |
+| `admin.settings.verification` | Required documents per level, expiry warning days, grace period; flagging rules (D-09) | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL | 12 Settings (Verification: verification reqs), D-09 | — | todo |
+| `admin.settings.categories` | Category defaults, attribute library | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Settings (Moderator: Categories) | — | todo |
+| `admin.settings.system` | Maintenance mode, file size limits, rate limits, localization (D-04) | `staff.super_admin` | STAFF_GLOBAL | 06 §14, D-04 | — | todo |
+| `admin.settings.security` | Password policy, session timeout, admin IP allowlist, 2FA enforcement | `staff.super_admin` | STAFF_GLOBAL; staff 2FA cannot be disabled | 06 §14, 12 Rules | — | todo |
+## Role × permission matrix
+`Y` means granted. `Y*` means granted within an area scope (see the Ownership rule). `—` means not granted. Rows whose roles are "any signed-in user" or "guest + all" show `Y` for every column.
 
 | Action / resource | API IDs | Super Admin | Verification | Moderator | Operations | Finance | Disputes | Support | Sup Owner | Sup Manager | Sup Sales | Sup Logistics | Sup Finance | Sup Viewer | Buy Owner | Buy Manager | Buy Viewer | Ownership rule | Tests |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `public.catalog.view` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | none | todo |
+| `account.profile.manage` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF: user_id = actor | todo |
+| `account.security.manage` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF | todo |
+| `account.notifications.manage` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF: notification.user_id = actor | todo |
+| `account.workspace.switch` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | only workspaces with a membership/staff role (D-13) | todo |
+| `account.saved.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | SELF: saved_item.user_id = actor | todo |
+| `support.tickets.own` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF: ticket.requester_user_id = actor | todo |
+| `buyer.company.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER | todo |
+| `buyer.company.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
+| `buyer.team.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
+| `buyer.inquiries.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER: inquiry.buyer_company_id | todo |
+| `buyer.inquiries.write` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
+| `buyer.rfqs.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER: rfq.buyer_company_id | todo |
+| `buyer.rfqs.write` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
+| `buyer.quotations.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER: quotation.buyer_company_id | todo |
+| `buyer.quotations.respond` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
+| `buyer.quotations.accept` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
+| `buyer.orders.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER: order.buyer_company_id (Viewer: B-27) | todo |
+| `buyer.orders.place` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
+| `buyer.orders.confirm_delivery` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
+| `buyer.shipments.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER via shipment.order.buyer_company_id (Viewer: B-27) | todo |
+| `buyer.disputes.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER via dispute.order.buyer_company_id | todo |
+| `buyer.finance.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER | todo |
+| `buyer.finance.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
+| `buyer.reviews.write` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
+| `supplier.company.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.company.edit` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.company.legal.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.verification.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.verification.documents.write` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.verification.submit` | — | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.bank.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | Y | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.team.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.products.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER: product.supplier_id | todo |
+| `supplier.products.write` | — | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.products.manage` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.inquiries.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | — | Y | — | — | — | OWN_SUPPLIER: inquiry.supplier_id | todo |
+| `supplier.inquiries.write` | — | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.rfqs.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | — | Y | — | — | — | RFQ_VISIBLE | todo |
+| `supplier.rfqs.write` | — | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | RFQ_VISIBLE | todo |
+| `supplier.quotations.view` | — | — | — | — | — | — | — | — | Y | Y | Y | — | Y | Y | — | — | — | OWN_SUPPLIER: quotation.supplier_id | todo |
+| `supplier.quotations.write` | — | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.orders.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER: order.supplier_id | todo |
+| `supplier.orders.decide` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.orders.update` | — | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.shipments.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER via shipment.order.supplier_id | todo |
+| `supplier.shipments.write` | — | — | — | — | — | — | — | — | Y | Y | — | Y | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.finance.view` | — | — | — | — | — | — | — | — | Y | Y | — | — | Y | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.finance.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | Y | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.disputes.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | — | — | — | — | OWN_SUPPLIER via dispute.order.supplier_id | todo |
+| `supplier.disputes.respond` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.disputes.open` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `console.admin.access` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `console.support.access` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.dashboard.view` | — | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `support.dashboard.view` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.users.view` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.users.suspend` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.users.reset_access` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.users.send_reset_link` | — | Y | — | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.users.impersonate` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.users.export` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.staff.manage` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.suppliers.view` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL (Moderator: B-27) | todo |
+| `admin.suppliers.decide` | — | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.verification.view` | — | Y | Y | Y | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.verification.review` | — | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.moderation.view` | — | Y | Y | Y | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.moderation.decide` | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.categories.manage` | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.trade.view` | — | Y | Y | Y | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.trade.flag` | — | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.trade.manage` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.orders.view` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.orders.intervene` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.orders.hold` | — | Y | — | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.shipments.view` | — | Y | — | — | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.shipments.manage` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.finance.amounts.view` | — | Y | — | — | — | Y | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.finance.view` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.finance.clear` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.finance.settle` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.finance.export` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.finance.refund_record` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.disputes.view` | — | Y | — | — | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.disputes.manage` | — | Y | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `support.tickets.view` | — | Y | Y* | Y* | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `support.tickets.work` | — | Y | Y* | Y* | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | same scope as support.tickets.view | todo |
+| `support.tickets.manage` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `support.lookup` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `support.kb.view` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `support.kb.manage` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `support.settings.manage` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.audit.view` | — | Y | Y* | Y* | Y | Y | Y | — | — | — | — | — | — | — | — | — | — | Verification: entity types SupplierCompany, VerificationCase, Document(verification) | todo |
+| `admin.audit.export` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.roles` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.notifications` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.marketplace` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.fees` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.fx_rates` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.orders` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.verification` | — | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.categories` | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.system` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.security` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+## Keys per role (for `packages/shared` seeding)
+- `staff.super_admin` (Super Admin, 58): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `admin.dashboard.view`, `support.dashboard.view`, `admin.users.view`, `admin.users.suspend`, `admin.users.reset_access`, `admin.users.send_reset_link`, `admin.users.impersonate`, `admin.users.export`, `admin.staff.manage`, `admin.suppliers.view`, `admin.suppliers.decide`, `admin.verification.view`, `admin.verification.review`, `admin.moderation.view`, `admin.moderation.decide`, `admin.categories.manage`, `admin.trade.view`, `admin.trade.flag`, `admin.trade.manage`, `admin.orders.view`, `admin.orders.intervene`, `admin.orders.hold`, `admin.shipments.view`, `admin.shipments.manage`, `admin.finance.amounts.view`, `admin.finance.view`, `admin.finance.clear`, `admin.finance.settle`, `admin.finance.export`, `admin.finance.refund_record`, `admin.disputes.view`, `admin.disputes.manage`, `support.tickets.view`, `support.tickets.work`, `support.tickets.manage`, `support.lookup`, `support.kb.view`, `support.kb.manage`, `support.settings.manage`, `admin.audit.view`, `admin.audit.export`, `admin.settings.roles`, `admin.settings.notifications`, `admin.settings.marketplace`, `admin.settings.fees`, `admin.settings.fx_rates`, `admin.settings.orders`, `admin.settings.verification`, `admin.settings.categories`, `admin.settings.system`, `admin.settings.security`
+- `staff.verification` (Verification, 21): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `admin.dashboard.view`, `admin.users.view`, `admin.suppliers.view`, `admin.suppliers.decide`, `admin.verification.view`, `admin.verification.review`, `admin.moderation.view`, `admin.trade.view`, `admin.orders.view`, `support.tickets.view`, `support.tickets.work`, `support.kb.view`, `admin.audit.view`, `admin.settings.verification`
+- `staff.moderator` (Moderator, 22): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `admin.dashboard.view`, `admin.users.view`, `admin.suppliers.view`, `admin.verification.view`, `admin.moderation.view`, `admin.moderation.decide`, `admin.categories.manage`, `admin.trade.view`, `admin.trade.flag`, `admin.orders.view`, `support.tickets.view`, `support.tickets.work`, `support.kb.view`, `admin.audit.view`, `admin.settings.categories`
+- `staff.operations` (Operations, 29): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `admin.dashboard.view`, `admin.users.view`, `admin.users.suspend`, `admin.users.reset_access`, `admin.users.send_reset_link`, `admin.suppliers.view`, `admin.verification.view`, `admin.moderation.view`, `admin.trade.view`, `admin.trade.flag`, `admin.trade.manage`, `admin.orders.view`, `admin.orders.intervene`, `admin.orders.hold`, `admin.shipments.view`, `admin.shipments.manage`, `admin.disputes.view`, `support.tickets.view`, `support.tickets.work`, `support.kb.view`, `admin.audit.view`, `admin.settings.orders`
+- `staff.finance` (Finance, 25): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `admin.dashboard.view`, `admin.users.view`, `admin.suppliers.view`, `admin.orders.view`, `admin.shipments.view`, `admin.finance.amounts.view`, `admin.finance.view`, `admin.finance.clear`, `admin.finance.settle`, `admin.finance.export`, `admin.finance.refund_record`, `admin.disputes.view`, `support.tickets.view`, `support.tickets.work`, `support.kb.view`, `admin.audit.view`, `admin.settings.fees`, `admin.settings.fx_rates`
+- `staff.disputes` (Disputes, 23): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `admin.dashboard.view`, `admin.users.view`, `admin.suppliers.view`, `admin.verification.view`, `admin.moderation.view`, `admin.trade.view`, `admin.orders.view`, `admin.orders.hold`, `admin.shipments.view`, `admin.finance.amounts.view`, `admin.disputes.view`, `admin.disputes.manage`, `support.tickets.view`, `support.tickets.work`, `support.kb.view`, `admin.audit.view`
+- `staff.support` (Support, 24): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `support.dashboard.view`, `admin.users.view`, `admin.users.send_reset_link`, `admin.users.impersonate`, `admin.suppliers.view`, `admin.verification.view`, `admin.moderation.view`, `admin.trade.view`, `admin.orders.view`, `admin.shipments.view`, `admin.disputes.view`, `support.tickets.view`, `support.tickets.work`, `support.tickets.manage`, `support.lookup`, `support.kb.view`, `support.kb.manage`
+- `supplier.owner` (Sup Owner, 33): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `support.tickets.own`, `supplier.company.view`, `supplier.company.edit`, `supplier.company.legal.manage`, `supplier.verification.view`, `supplier.verification.documents.write`, `supplier.verification.submit`, `supplier.bank.manage`, `supplier.team.manage`, `supplier.products.view`, `supplier.products.write`, `supplier.products.manage`, `supplier.inquiries.view`, `supplier.inquiries.write`, `supplier.rfqs.view`, `supplier.rfqs.write`, `supplier.quotations.view`, `supplier.quotations.write`, `supplier.orders.view`, `supplier.orders.decide`, `supplier.orders.update`, `supplier.shipments.view`, `supplier.shipments.write`, `supplier.finance.view`, `supplier.finance.manage`, `supplier.disputes.view`, `supplier.disputes.respond`, `supplier.disputes.open`
+- `supplier.manager` (Sup Manager, 28): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `support.tickets.own`, `supplier.company.view`, `supplier.company.edit`, `supplier.verification.view`, `supplier.verification.documents.write`, `supplier.products.view`, `supplier.products.write`, `supplier.products.manage`, `supplier.inquiries.view`, `supplier.inquiries.write`, `supplier.rfqs.view`, `supplier.rfqs.write`, `supplier.quotations.view`, `supplier.quotations.write`, `supplier.orders.view`, `supplier.orders.decide`, `supplier.orders.update`, `supplier.shipments.view`, `supplier.shipments.write`, `supplier.finance.view`, `supplier.disputes.view`, `supplier.disputes.respond`, `supplier.disputes.open`
+- `supplier.sales` (Sup Sales, 21): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `support.tickets.own`, `supplier.company.view`, `supplier.verification.view`, `supplier.products.view`, `supplier.products.write`, `supplier.inquiries.view`, `supplier.inquiries.write`, `supplier.rfqs.view`, `supplier.rfqs.write`, `supplier.quotations.view`, `supplier.quotations.write`, `supplier.orders.view`, `supplier.orders.update`, `supplier.shipments.view`, `supplier.disputes.view`, `supplier.disputes.respond`
+- `supplier.logistics` (Sup Logistics, 16): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `support.tickets.own`, `supplier.company.view`, `supplier.verification.view`, `supplier.products.view`, `supplier.inquiries.view`, `supplier.rfqs.view`, `supplier.orders.view`, `supplier.shipments.view`, `supplier.shipments.write`, `supplier.disputes.view`, `supplier.disputes.respond`
+- `supplier.finance` (Sup Finance, 16): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `support.tickets.own`, `supplier.company.view`, `supplier.verification.view`, `supplier.bank.manage`, `supplier.products.view`, `supplier.quotations.view`, `supplier.orders.view`, `supplier.shipments.view`, `supplier.finance.view`, `supplier.finance.manage`, `supplier.disputes.view`
+- `supplier.viewer` (Sup Viewer, 14): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `support.tickets.own`, `supplier.company.view`, `supplier.verification.view`, `supplier.products.view`, `supplier.inquiries.view`, `supplier.rfqs.view`, `supplier.quotations.view`, `supplier.orders.view`, `supplier.shipments.view`
+- `buyer.owner` (Buy Owner, 25): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `account.saved.manage`, `support.tickets.own`, `buyer.company.view`, `buyer.company.manage`, `buyer.team.manage`, `buyer.inquiries.view`, `buyer.inquiries.write`, `buyer.rfqs.view`, `buyer.rfqs.write`, `buyer.quotations.view`, `buyer.quotations.respond`, `buyer.quotations.accept`, `buyer.orders.view`, `buyer.orders.place`, `buyer.orders.confirm_delivery`, `buyer.shipments.view`, `buyer.disputes.manage`, `buyer.finance.view`, `buyer.finance.manage`, `buyer.reviews.write`
+- `buyer.manager` (Buy Manager, 22): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `account.saved.manage`, `support.tickets.own`, `buyer.company.view`, `buyer.inquiries.view`, `buyer.inquiries.write`, `buyer.rfqs.view`, `buyer.rfqs.write`, `buyer.quotations.view`, `buyer.quotations.respond`, `buyer.quotations.accept`, `buyer.orders.view`, `buyer.orders.place`, `buyer.orders.confirm_delivery`, `buyer.shipments.view`, `buyer.disputes.manage`, `buyer.finance.view`, `buyer.reviews.write`
+- `buyer.viewer` (Buy Viewer, 14): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `account.saved.manage`, `support.tickets.own`, `buyer.company.view`, `buyer.inquiries.view`, `buyer.rfqs.view`, `buyer.quotations.view`, `buyer.orders.view`, `buyer.shipments.view`, `buyer.finance.view`
+## Settings ownership (spec 12 "Settings" row)
+| Settings section (06 §14) | Key | Roles |
+|---|---|---|
+| Roles & permissions, Staff accounts | `admin.settings.roles`, `admin.staff.manage` | Super Admin |
+| Notifications (templates, sender) | `admin.settings.notifications` | Super Admin |
+| Marketplace (currencies, countries, featured slots) | `admin.settings.marketplace` | Super Admin |
+| Marketplace fees | `admin.settings.fees` | Super Admin, Finance |
+| FX display rates (D-07) | `admin.settings.fx_rates` | Super Admin, Finance |
+| Orders (automation values) | `admin.settings.orders` | Super Admin, Operations (read-only in V1, B-16) |
+| Verification (requirements, expiry, grace, flagging rules) | `admin.settings.verification` | Super Admin, Verification |
+| Categories (defaults, attribute library) | `admin.settings.categories` | Super Admin, Moderator |
+| System (maintenance, file limits, rate limits, localization) | `admin.settings.system` | Super Admin |
+| Security (password policy, session timeout, IP allowlist, 2FA) | `admin.settings.security` | Super Admin |
+| Support settings (D-10, WF-084) | `support.settings.manage` | Super Admin |

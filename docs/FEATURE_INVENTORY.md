@@ -1,8 +1,231 @@
 # Feature inventory
-<!-- TEMPLATE -->
-Owner: product-analyst. Remove the TEMPLATE marker only when this file holds real content (see the docs-sync skill).
 
-| F-ID | Feature | App / experience | WF-IDs | Source | Scope | Milestone | Status |
-|---|---|---|---|---|---|---|---|
+Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframes/`, `docs/DECISIONS.md` (D-01…D-25, ADR-001…003) and `CLAUDE.md`. Written 29 Nov 2026 on `m0-foundations`.
 
-Must include the ten operational experiences, the public marketplace, content pages (About, Contact, Help, policies), notifications, audit, reporting and analytics, and marketing integrations (GA4, Measurement Protocol, Meta Pixel, Meta CAPI, Google Merchant Center feed, Meta Commerce feed), each with a scope ruling.
+**Columns**
+- **Milestone** follows the wireframe mapping in `docs/GOALS.md` / `docs/WIREFRAME_INVENTORY.md`. Features with no wireframe (spec-only) are placed in the milestone whose spec-13 phase builds them.
+- **Scope**: `in` (spec or founder ruling), `proposed` (D-10 screens, or wireframe-only behaviour logged in `docs/BLOCKERS.md`), `deferred` (founder ruling).
+- **Flag**: feature flag guarding a `proposed` feature. D-10 flags default **on** in staging for review (D-10). Every other proposed flag defaults **off** (CLAUDE.md).
+- **Status**: set by qa/CTO after verification. Everything starts `todo`.
+- "spec-only" in WF-IDs means spec 03 routes it but no wireframe exists. Build it from shared patterns (WF-117–128) and spec 10 states.
+
+| F-ID | Feature | App / experience | Milestone | WF-IDs | Source | Scope | Flag | Status |
+|---|---|---|---|---|---|---|---|---|
+| F-PLAT-01 | Monorepo, app shell route groups (marketplace, buyer, supplier, admin, support) | platform | M0 | — | ADR-001, 13 Phase 0 | in | — | todo |
+| F-PLAT-02 | Audit log write service (append-only, same transaction as every write/state change) | platform | M0 | — | CLAUDE.md, 06 §13, 09 AuditLog, 12 | in | — | todo |
+| F-PLAT-03 | File storage service (private documents, public images, signed URLs, MIME/size limits) | platform | M0 | WF-120 | D-25 J5, ADR-001, 13 | in | — | todo |
+| F-PLAT-04 | Notification service (in-app + email, templates, preferences, staging sandbox redirect) | platform | M0 | WF-114 | 08 §L, 13 Phase 0, ADR-002 | in | — | todo |
+| F-PLAT-05 | Public ID generator with fixed prefixes (ORD-, RFQ-, INQ-, QT-, SHP-, TKT-, DSP-, SUP-, BUY-, PRD-, INV-, STL-) | platform | M0 | — | 00, 09, CLAUDE.md | in | — | todo |
+| F-PLAT-06 | Money (minor units + ISO currency, USD/BDT) and date (`24 Nov 2026`) formatting | platform | M0 | — | 00, 09, CLAUDE.md | in | — | todo |
+| F-PLAT-07 | Scheduled jobs framework with injectable clock (Vercel Cron) | platform | M0 | — | ADR-001, 13 Jobs | in | — | todo |
+| F-PLAT-08 | Feature-flag framework (named flags; D-10 on in staging, other proposed flags off) | platform | M0 | — | CLAUDE.md, D-10 | in | — | todo |
+| F-PLAT-09 | Staging safety: noindex, email sandbox, MARKETING_MODE guard, no real payments | platform | M0 | — | CLAUDE.md, ADR-002 | in | — | todo |
+| F-PLAT-10 | Fictional seed data from spec 11, labelled; sample images labelled | platform | M0 | — | 11, D-20 | in | — | todo |
+| F-PLAT-11 | Health endpoint `/api/health` reporting DB status | platform | M0 | — | GOALS M0 | in | — | todo |
+| F-PLAT-12 | Required UX states on every screen (loading, skeleton, empty, filtered-empty, error, validation, success, permission denied, confirm, unsaved, offline) and responsive 375–1440 | platform | M0 | WF-117, WF-118, WF-119, WF-128 | 10 §1–2, D-22 | in | — | todo |
+| F-DS-01 | Design tokens wired (tokens win; missing spec-02 tokens added; Plus Jakarta Sans) and style-guide page | shared | M0 | WF-125 | 02, D-15, D-16 | in | — | todo |
+| F-DS-02 | Component library showcase (buttons, inputs, selects, date pickers, tabs, steppers) | shared | M0 | WF-126 | 02 §8 | in | — | todo |
+| F-DS-03 | Data table pattern (column toggle, row selection, bulk actions, mobile card list) | shared | M0 | WF-127 | 02 §8, 10 §2 | in | — | todo |
+| F-DS-04 | Skeleton and loading library | shared | M0 | WF-128 | 10 §1 | in | — | todo |
+| F-SHELL-01 | Marketplace header (desktop) with category strip, search, Post RFQ, region/currency, auth buttons | shared | M0 | WF-110 | 03 Global shell | in | — | todo |
+| F-SHELL-02 | Mobile header and buyer bottom nav (Home, Search, RFQs, Orders, Account) | shared | M0 | WF-111 | 03 Mobile, 10 §2 | in | — | todo |
+| F-SHELL-03 | Mega menu / category nav panel | shared | M0 | WF-112 | 03 Global shell | in | — | todo |
+| F-SHELL-04 | Global search overlay (products/suppliers, recent searches) | shared | M0 | WF-113 | 03 Global shell, 04 §2 | in | — | todo |
+| F-SHELL-05 | Portal/console shells: top bar, role-specific sidebars, collapsible/drawer | shared | M0 | WF-110 | 03 Portal shell, 13 gaps | in | — | todo |
+| F-SHELL-06 | Account menu + role-aware workspace switcher | shared | M0 | WF-115 | 03, 13 gaps, D-13 | in | — | todo |
+| F-SHELL-07 | Marketplace footer (columns, trust block, contact placeholder, computed copyright year) | shared | M0 | WF-116 | 03 Footer, D-18, D-23 | in | — | todo |
+| F-SHELL-08 | Notifications panel / activity feed | shared | M0 | WF-114 | 02 §8, 03 §C, 08 §L | in | — | todo |
+| F-UI-01 | Toast queue and inline alerts | shared | M0 | WF-117 | 10 §1 | in | — | todo |
+| F-UI-02 | Universal confirm modal | shared | M0 | WF-118 | 10 §1 | in | — | todo |
+| F-UI-03 | Unsaved-changes bar + leave dialog; draft autosave (10 s) | shared | M0 | WF-119 | 10 §1, §5 | in | — | todo |
+| F-UI-04 | File upload component (drag-drop, progress, type/size errors) | shared | M0 | WF-120 | 02 §8, D-25 J5 | in | — | todo |
+| F-UI-05 | "My files" asset library listing every upload and where it is used | shared | M0 | WF-120 | WF-120 only (B-38) | proposed | FF_ASSET_LIBRARY | todo |
+| F-UI-06 | Right-side drawer | shared | M0 | WF-121 | 02 §8, 06 intro | in | — | todo |
+| F-UI-07 | 404 page | shared | M0 | WF-122 | 10 §1 | in | — | todo |
+| F-UI-08 | 500 page with error reference | shared | M0 | WF-123 | 10 §1 | in | — | todo |
+| F-UI-09 | Maintenance page + maintenance-mode setting | shared | M0 | WF-124 | 06 §14 | in | — | todo |
+| F-AUTH-01 | Buyer/supplier sign-in (remember me 7 days, generic errors, lockout, suspended state) | shared | M0 | WF-131 | 04 §6, 12 Rules | in | — | todo |
+| F-AUTH-02 | Buyer sign-up + email verification | shared | M0 | WF-132 | 04 §6, 03 §B | in | — | todo |
+| F-AUTH-03 | Forgot / reset password (generic response, expired link state) | shared | M0 | WF-131 | 04 §6 | in | — | todo |
+| F-AUTH-04 | Buyer company setup stepper (company, location, contact, sourcing interests) | buyer | M0 | WF-132 | 04 §6, 03 §B `/onboarding/buyer` | in | — | todo |
+| F-AUTH-05 | Staff admin login (email + password) | admin | M0 | WF-056 | 06 §1 | in | — | todo |
+| F-AUTH-06 | Staff mandatory TOTP 2FA (enrolment, recovery codes, trust device 30 days) | admin | M0 | WF-057 | 06 §1, 12 Rules, CLAUDE.md | in | — | todo |
+| F-AUTH-07 | Support console login (same staff auth, no external SSO in V1) | support | M0 | WF-076 | 07, ADR-001 | in | — | todo |
+| F-AUTH-08 | Session management: staff 30-min idle timeout modal, active sessions list, revoke | shared | M0 | WF-057, WF-029, WF-055 | 06 §1, 12 Rules, 04 §13 | in | — | todo |
+| F-AUTH-09 | Role model + server-side permission and ownership guards (spec 12 keys) | platform | M0 | — | 12, CLAUDE.md, ROLES_AND_PERMISSIONS | in | — | todo |
+| F-AUTH-10 | Access-denied (403) page / permission-denied state | shared | M0 | — (spec-only) | 06 §1, 10 §1 | in | — | todo |
+| F-MKT-01 | Product analytics (PostHog test project, staging only; no-op when unset); key-action events | platform | M0 | — | D-12, 13 DoD | in | — | todo |
+| F-MKT-02 | Google Analytics 4 (gtag) | marketing | — | — | D-11 | deferred | — | todo |
+| F-MKT-03 | GA4 Measurement Protocol (server events) | marketing | — | — | D-11 | deferred | — | todo |
+| F-MKT-04 | Meta Pixel | marketing | — | — | D-11 | deferred | — | todo |
+| F-MKT-05 | Meta Conversions API (CAPI) | marketing | — | — | D-11 | deferred | — | todo |
+| F-MKT-06 | Google Merchant Center product feed | marketing | — | — | D-11 | deferred | — | todo |
+| F-MKT-07 | Meta Commerce (catalog) feed | marketing | — | — | D-11 | deferred | — | todo |
+| F-SUP-01 | Supplier sign-up (account step: email, password, name, mobile +880, email verification) | supplier | M1 | WF-031 | 05 §1 step 1 | in | — | todo |
+| F-SUP-02 | Supplier registration step 1: company type and basic info, products & markets | supplier | M1 | WF-031 | 05 §1 steps 2–5 | in | — | todo |
+| F-SUP-03 | Supplier registration step 2: legal documents and bank details (encrypted, last 4) | supplier | M1 | WF-032 | 05 §1 steps 6–7, D-25 J4 | in | — | todo |
+| F-SUP-04 | Supplier registration step 3: factory photos, team, terms, submit for verification | supplier | M1 | WF-033 | 05 §1 step 8, 05 §13 | in | — | todo |
+| F-SUP-05 | Supplier dashboard (verification banner, KPIs, to-do list, settlement summary, activity) | supplier | M1 | WF-035 | 05 §2 | in | — | todo |
+| F-SUP-06 | Company profile edit + public preview + submit for review (legal fields lock) | supplier | M1 | WF-036 | 05 §3, 03 §D | in | — | todo |
+| F-SUP-07 | Supplier team & access management (invite, roles, remove) | supplier | M1 | WF-037 | 05 §13, 12 | in | — | todo |
+| F-SUP-08 | Supplier support tickets (`/supplier/support`) | supplier | M5 | — (spec-only) | 03 §D, 07 Create ticket | in | — | todo |
+| F-VER-01 | Verification center (level progress, checklist, per-doc status, timeline, expiry warnings) | supplier | M1 | WF-034 | 05 §4 | in | — | todo |
+| F-VER-02 | Verification resubmission form | supplier | M1 | WF-087 | 05 §4 Resubmit | in | — | todo |
+| F-VER-03 | Document expiry job: 30-day warning, Expired flag, notices | platform | M1 | WF-034, WF-085 | 05 §4, 06 §5 | in | — | todo |
+| F-VER-04 | Auto-downgrade of level after expiry grace period | platform | M1 | WF-034 | 06 §5 (grace value missing, B-21) | proposed | FF_AUTO_DOWNGRADE | todo |
+| F-PROD-01 | Supplier product list (tabs with counts, filters, bulk archive/submit, inline rejection reason) | supplier | M1 | WF-038 | 05 §5 | in | — | todo |
+| F-PROD-02 | Supplier product detail + moderation history | supplier | M1 | WF-039 | 05 §5 | in | — | todo |
+| F-PROD-03 | Add product multi-step form with live preview | supplier | M1 | WF-040 | 05 §6 | in | — | todo |
+| F-PROD-04 | Edit product (revision while live) | supplier | M1 | WF-041 | 05 §6, 08 §F | in | — | todo |
+| F-PROD-05 | Bulk product CSV import | supplier | M1 | WF-042 | D-10 | proposed | FF_PRODUCT_CSV_IMPORT | todo |
+| F-PROD-06 | Product moderation appeal flow | supplier | M1 | WF-043 | D-10 | proposed | FF_MODERATION_APPEALS | todo |
+| F-ADM-01 | User management list (buyers, suppliers, staff tabs; filters; bulk suspend; export CSV) | admin | M1 | WF-059 | 06 §3 | in | — | todo |
+| F-ADM-02 | User detail: profile, activity, sessions, suspend/reactivate, reset access | admin | M1 | WF-060 | 06 §3 | in | — | todo |
+| F-ADM-03 | Impersonation (view-as), read-only, banner, audit-logged | admin | M1 | WF-060 | 06 §3, 12 Rules, CLAUDE.md | in | — | todo |
+| F-ADM-04 | Staff accounts: invite, assign role, deactivate, enforce 2FA | admin | M1 | WF-059 | 06 §14 Staff accounts | in | — | todo |
+| F-ADM-05 | Supplier management list + supplier detail tabs + actions | admin | M1 | WF-061 | 06 §4 | in | — | todo |
+| F-ADM-06 | Verification dashboard / queue (tabs, SLA age, assignee, expiring docs) | admin | M1 | WF-085 | 06 §5 | in | — | todo |
+| F-ADM-07 | Verification review workspace (3-pane, doc preview, per-doc decisions, case actions) | admin | M1 | WF-062, WF-086 | 06 §5 | in | — | todo |
+| F-ADM-08 | Verification audit trail / history | admin | M1 | WF-088 | 06 §5, §13 | in | — | todo |
+| F-ADM-09 | Compliance policy / verification criteria page (DRAFT content) | marketplace | M1 | WF-089 | 05 §4, D-19 | in | — | todo |
+| F-ADM-10 | Automated flagging rules editor (rule-based, admin-editable, no scoring) | admin | M1 | WF-090 | D-09 | in | — | todo |
+| F-ADM-11 | Product moderation queue | admin | M1 | WF-063 | 06 §6 | in | — | todo |
+| F-ADM-12 | Product moderation detail and action panel (diff for revisions) | admin | M1 | WF-064 | 06 §6 | in | — | todo |
+| F-ADM-13 | Category and taxonomy editor (tree, attributes, merge, archive) | admin | M1 | WF-065 | 06 §7 | in | — | todo |
+| F-ADM-14 | HS code mapping | admin | M1 | WF-066 | D-10 | proposed | FF_HS_CODE_MAPPING | todo |
+| F-DISC-01 | Homepage (hero search, categories, featured products, verified suppliers, hubs, RFQ band, supplier CTA) | marketplace | M2 | WF-001 | 04 §1 | in | — | todo |
+| F-DISC-02 | Category landing | marketplace | M2 | WF-002 | 04 §2, 03 §A | in | — | todo |
+| F-DISC-03 | Product search results, grid view, filters, sort, pagination | marketplace | M2 | WF-003 | 04 §2 | in | — | todo |
+| F-DISC-04 | Product search list view | marketplace | M2 | WF-004 | 04 §2 | in | — | todo |
+| F-DISC-05 | Product card (states, save, quick view, contact supplier) | marketplace | M2 | WF-005 | 04 §2, 02 §8 | in | — | todo |
+| F-DISC-06 | Product detail (gallery, buy box, tiered pricing, tabs, supplier rail, related) | marketplace | M2 | WF-006 | 04 §3 | in | — | todo |
+| F-DISC-07 | Product detail mobile sticky action bar ("Request order / Send inquiry", D-01) | marketplace | M2 | WF-007 | 04 §3, 10 §2, D-01 | in | — | todo |
+| F-DISC-08 | Supplier discovery (filters, sort, cards) | marketplace | M2 | WF-008 | 04 §4 | in | — | todo |
+| F-DISC-09 | Supplier public profile (tabs, trust panel, certifications, contact visibility) | marketplace | M2 | WF-009 | 04 §5 | in | — | todo |
+| F-DISC-10 | Featured collections / promotional landing | marketplace | M2 | WF-010 | D-10 | proposed | FF_COLLECTIONS | todo |
+| F-DISC-11 | Trending & featured suppliers hub | marketplace | M2 | WF-011 | D-10 | proposed | FF_FEATURED_SUPPLIERS_HUB | todo |
+| F-DISC-12 | Saved products and saved suppliers | buyer | M2 | WF-012 | 03 §C, 04 §13 | in | — | todo |
+| F-DISC-13 | Multiple saved lists, compare from saved, "Post RFQ from saved" | buyer | M2 | WF-012, WF-005 | WF only (B-38) | proposed | FF_SAVED_LISTS | todo |
+| F-DISC-14 | Saved searches and saved filter sets (with alerts) | buyer | M2 | WF-013, WF-113 | D-10 | proposed | FF_SAVED_SEARCHES | todo |
+| F-DISC-15 | Recently viewed (strip + `/buyer/recent`) | buyer | M2 | — (spec-only) | 03 §C, 04 §2, 09 RecentView | in | — | todo |
+| F-DISC-16 | Guest auth modal that resumes the gated action | marketplace | M2 | WF-006 | 04 §3 | in | — | todo |
+| F-DISC-17 | Supplier trust score, ratings/reviews display, "sourcing insights" price band | marketplace | M2 | WF-006, WF-009 | WF only (B-23) | proposed | FF_TRUST_SCORE | todo |
+| F-INQ-01 | Send inquiry modal (product/supplier, qty, message, attachments, business card toggle) | marketplace | M2 | WF-006, WF-009 | 04 §3, 13 Phase 2 | in | — | todo |
+| F-BUY-01 | Buyer profile & account settings (personal, company, addresses, team, security, notifications, region) | buyer | M2 | WF-029 | 04 §13, 12 Buyer | in | — | todo |
+| F-BUY-02 | Help center + knowledge base articles + contact support + my tickets | buyer | M2 | WF-030 | 03 §A, §C, 07 | in | — | todo |
+| F-CONT-01 | About Us (DRAFT content) | marketplace | M2 | WF-129 | 03 §A, D-19 | in | — | todo |
+| F-CONT-02 | Contact Us (labelled placeholder details) | marketplace | M2 | WF-130 | 03 §A, D-18 | in | — | todo |
+| F-CONT-03 | Contact form that creates a support ticket | marketplace | M2 | WF-130 | WF only (B-35) | proposed | FF_CONTACT_FORM_TICKETS | todo |
+| F-CONT-04 | Info pages: how it works, trade assurance, sell on Tenzen (DRAFT content) | marketplace | M2 | — (spec-only) | 03 §A, B-35 | in | — | todo |
+| F-CONT-05 | Legal / policy pages `/legal/:doc` (Terms, Privacy, Shipping, Refund & dispute, Prohibited items), DRAFT | marketplace | M2 | — (spec-only) | 03 §A Footer, D-19 | in | — | todo |
+| F-SEO-01 | SEO metadata, canonical URLs, Product/Organization structured data, sitemap, staging noindex | marketplace | M2 | WF-001–WF-009 | GOALS M2, CLAUDE.md | in | — | todo |
+| F-RFQ-01 | RFQ create step 1: product, specs, attachments, quantity, target price (save draft) | buyer | M3 | WF-014 | 04 §9 | in | — | todo |
+| F-RFQ-02 | RFQ create step 2: delivery, incoterm, payment, deadline, visibility, preview, submit | buyer | M3 | WF-015 | 04 §9, D-25 J2 | in | — | todo |
+| F-RFQ-03 | Buyer RFQ list (tabs Draft/Open/Quoting/Awarded/Closed/Expired) | buyer | M3 | WF-016 | 04 §9 | in | — | todo |
+| F-RFQ-04 | Buyer RFQ detail: timeline, supplier responses, shortlist, revise, reject, accept, edit/extend, close | buyer | M3 | WF-017 | 04 §9 | in | — | todo |
+| F-RFQ-05 | Supplier RFQ marketplace (matching/all, filters, card, detail, save, not interested, verified-to-quote lock) | supplier | M3 | WF-046 | 05 §8 | in | — | todo |
+| F-RFQ-06 | Saved RFQs (`/supplier/rfqs/saved`) | supplier | M3 | — (spec-only) | 03 §D | in | — | todo |
+| F-RFQ-07 | RFQ expiry job (deadline passed, no award → Expired) | platform | M3 | — | 08 §D, D-25 J2 | in | — | todo |
+| F-QT-01 | Quotation comparison (2–4 side-by-side; accept, request changes, reject) | buyer | M3 | WF-018 | 04 §10 | in | — | todo |
+| F-QT-02 | Buyer all received quotations (`/buyer/quotations`) | buyer | M3 | — (spec-only) | 03 §C, 08 §A Flow 1 step 8 | in | — | todo |
+| F-QT-03 | Quotation composer (from RFQ/inquiry; auto total; validity default 14 days) | supplier | M3 | WF-047 | 05 §9, D-25 J1 | in | — | todo |
+| F-QT-04 | Quotation templates, freight line | supplier | M3 | WF-047 | WF only (B-08) | proposed | FF_QUOTATION_TEMPLATES | todo |
+| F-QT-05 | Quotations list & history (tabs, versions, revise, withdraw) | supplier | M3 | WF-048 | 05 §9 | in | — | todo |
+| F-QT-06 | Quotation validity expiry job | platform | M3 | — | 08 §E, D-25 J1 | in | — | todo |
+| F-INQ-02 | Buyer inquiries list + thread (split view, request quotation, convert to RFQ, close, report) | buyer | M3 | WF-019 | 04 §8 | in | — | todo |
+| F-INQ-03 | Supplier inquiries list (response-time indicator) | supplier | M3 | WF-044 | 05 §7 | in | — | todo |
+| F-INQ-04 | Supplier inquiry detail (reply, send quotation, internal notes, assign, close, saved replies) | supplier | M3 | WF-045, WF-121 | 05 §7, 04 §8 quick replies | in | — | todo |
+| F-ADM-15 | Inquiry / RFQ / quotation monitoring (signals, flag, escalate, assign, notes, remove RFQ) | admin | M3 | WF-067 | 06 §8 | in | — | todo |
+| F-ORD-01 | Direct order request ("cart"): items grouped per supplier, one order per supplier | buyer | M4 | WF-020 | D-01 | in | — | todo |
+| F-ORD-02 | Order request review: ship-to/consignee, incoterm/shipping option | buyer | M4 | WF-021 | D-01 | in | — | todo |
+| F-ORD-03 | Payment terms selection + place order (instructions only, no capture) | buyer | M4 | WF-022 | D-01, D-24 | in | — | todo |
+| F-ORD-04 | Order confirmation (Pending Supplier Acceptance, next steps) | buyer | M4 | WF-023 | D-01, 04 §10 | in | — | todo |
+| F-ORD-05 | Buyer dashboard (KPIs, needs attention, active orders, RFQs, saved, activity, onboarding checklist) | buyer | M4 | WF-024 | 04 §7 | in | — | todo |
+| F-ORD-06 | Buyer orders list | buyer | M4 | WF-025 | 04 §11 | in | — | todo |
+| F-ORD-07 | Buyer order detail (lifecycle, timeline, items, payment/clearance, documents, messages, actions) | buyer | M4 | WF-026 | 04 §11 | in | — | todo |
+| F-ORD-08 | Delivery confirmation (condition Good/Damaged/Short, photo, auto-confirm date) | buyer | M4 | WF-095 | 04 §12, 08 §B | in | — | todo |
+| F-ORD-09 | Supplier orders list (auto-cancel countdown) | supplier | M4 | WF-049 | 05 §10 | in | — | todo |
+| F-ORD-10 | Supplier order detail (accept/reject/request changes, processing, PI, mark ready, remind buyer) | supplier | M4 | WF-050 | 05 §10 | in | — | todo |
+| F-ORD-11 | Order-scoped message thread | shared | M4 | WF-026, WF-050 | 04 §11, 09 Message | in | — | todo |
+| F-ORD-12 | Order documents (PI, CI, packing list, B/L/AWB, CoO, inspection; download all zip) | shared | M4 | WF-026, WF-052 | 04 §11, 05 §11 | in | — | todo |
+| F-ORD-13 | Supplier "Convert inquiry to order" (order Draft for buyer to confirm) | supplier | M4 | WF-045 | 05 §7 | in | — | todo |
+| F-ORD-14 | Reorder from a Completed order | buyer | M4 | WF-026 | 08 §B Completed | in | — | todo |
+| F-ORD-15 | Auto-cancel job (Pending Supplier Acceptance > 5 days) | platform | M4 | — | 08 §B, CLAUDE.md | in | — | todo |
+| F-ORD-16 | Auto-confirm job (Delivered, no confirmation in 7 days, no dispute) | platform | M4 | — | 08 §B, CLAUDE.md | in | — | todo |
+| F-ORD-17 | Supplier review on Completed order | buyer | M4 | WF-006 | 08 §B "Review supplier" (details B-23) | proposed | FF_SUPPLIER_REVIEWS | todo |
+| F-SHP-01 | Buyer shipment tracking (overview, route, timeline, documents, confirm delivery, delayed/missing/exception states) | buyer | M4 | WF-027 | 04 §12 | in | — | todo |
+| F-SHP-02 | Supplier shipping dashboard (tabs, missing tracking warning) | supplier | M4 | WF-051 | 05 §11 | in | — | todo |
+| F-SHP-03 | Supplier shipment detail: manual tracking entry, events, carrier tracking links, documents, delay + new ETA | supplier | M4 | WF-052 | 05 §11, D-02 | in | — | todo |
+| F-ADM-16 | Order operations monitor (all orders, exceptions first, flags) | admin | M4 | WF-068 | 06 §9 | in | — | todo |
+| F-ADM-17 | Admin order detail + manual intervention controls | admin | M4 | WF-069 | 06 §9 | in | — | todo |
+| F-ADM-18 | Order lifecycle map (fixed statuses, automation rules, live counts) | admin | M4 | WF-091 | 08 §B | in | — | todo |
+| F-ADM-19 | Shipment monitoring & exceptions dashboard (delayed, missing tracking, awaiting confirmation) | admin | M4 | WF-070 | 06 §10 | in | — | todo |
+| F-ADM-20 | Shipment exception detail (nudge, ops note, mark delivered with evidence, hold order) | admin | M4 | WF-098 | 06 §10, 08 §H | in | — | todo |
+| F-ADM-21 | Shipment incident records with EXC- IDs | admin | M4 | WF-098 | WF only (B-32) | proposed | FF_SHIPMENT_INCIDENTS | todo |
+| F-DEF-01 | Warehouse pick & pack dashboard | admin | M4 | WF-092 | D-05 | deferred | — | todo |
+| F-DEF-02 | Carrier integration / shipping partners | admin | M4 | WF-093 | D-02 | deferred | — | todo |
+| F-DEF-03 | AWB creation & label printing | admin | M4 | WF-094 | D-02 | deferred | — | todo |
+| F-DEF-04 | Return / refund request | buyer | M4 | WF-096 | D-06 | deferred | — | todo |
+| F-DEF-05 | Return / refund management | admin | M4 | WF-097 | D-06 | deferred | — | todo |
+| F-FIN-01 | Buyer invoices & payment status | buyer | M5 | WF-028 | 04 §11, 09 Invoice/Payment | in | — | todo |
+| F-FIN-02 | Buyer payment-receipt upload for Finance reconciliation | buyer | M5 | WF-028 | WF only (B-19) | proposed | FF_PAYMENT_RECEIPTS | todo |
+| F-FIN-03 | Supplier finance & settlements (tiles, order payments, settlement history/detail, invoices, explainer) | supplier | M5 | WF-053 | 05 §12 | in | — | todo |
+| F-FIN-04 | Supplier payment & settlement history (no payout request) | supplier | M5 | WF-054 | 05 §12, D-03 | in | — | todo |
+| F-FIN-05 | Clearance eligibility job (confirmed + 3 days, no open dispute) | platform | M5 | — | 08 §B, CLAUDE.md | in | — | todo |
+| F-FIN-06 | Platform-generated invoice PDFs | admin | M5 | WF-101 | WF only (B-19) | proposed | FF_INVOICE_PDF | todo |
+| F-NOT-01 | Notification center pages and preferences matrix (buyer, supplier) | shared | M5 | WF-055, WF-114, WF-029 | 03 §C/§D, 04 §13, 05 §13, 08 §L | in | — | todo |
+| F-ADM-22 | Admin dashboard (KPIs, attention queues, charts, clearance overview, activity, alerts) | admin | M5 | WF-058 | 06 §2 | in | — | todo |
+| F-ADM-23 | Finance dashboard (payment status, invoiced vs cleared, aging) | admin | M5 | WF-099 | 06 §11 | in | — | todo |
+| F-ADM-24 | Finance settlement operations (clearance queue, clear/hold, settlement batches, two-person approval, mark paid/failed/retry) | admin | M5 | WF-071 | 06 §11, 12 Rules | in | — | todo |
+| F-ADM-25 | Invoices list & filters | admin | M5 | WF-100 | 06 §11 | in | — | todo |
+| F-ADM-26 | Invoice detail / PDF viewer | admin | M5 | WF-101 | 06 §11 | in | — | todo |
+| F-ADM-27 | Settlement reconciliation screen (settlement records + matching) | admin | M5 | WF-102 | 06 §11 | in | — | todo |
+| F-ADM-28 | Bank-statement import, line matching, manual adjustments | admin | M5 | WF-102, WF-071, WF-053 | WF only (B-18) | proposed | FF_BANK_RECONCILIATION | todo |
+| F-ADM-29 | FX display rates (USD/BDT) and off-platform payment methods list | admin | M5 | WF-103 | D-07 | in | — | todo |
+| F-ADM-30 | Finance exports (CSV/XLSX by date range) | admin | M5 | WF-071, WF-100 | 06 §11 | in | — | todo |
+| F-DEF-06 | Chargebacks / refunds / dispute ledger | admin | M5 | WF-104 | D-08 | deferred | — | todo |
+| F-DSP-01 | Dispute intake (buyer and supplier) with evidence | buyer/supplier | M5 | WF-105 | 06 §12, 08 §J | in | — | todo |
+| F-DSP-02 | Dispute list / case board (shared admin implementation) | admin | M5 | WF-072, WF-106 | 06 §12, D-13 | in | — | todo |
+| F-DSP-03 | Dispute detail & case actions (evidence, timeline, assign, request info, escalate) | admin | M5 | WF-073, WF-107 | 06 §12, D-13 | in | — | todo |
+| F-DSP-04 | Mediation / resolution workspace (3-way thread, internal notes, record decision) | admin | M5 | WF-108 | 06 §12 | in | — | todo |
+| F-DSP-05 | Private per-party mediation channels, shared proposals, party response deadline | admin | M5 | WF-108 | WF only (B-31) | proposed | FF_DISPUTE_MEDIATION | todo |
+| F-DSP-06 | Resolution outcome + notifications (email + in-app) | admin | M5 | WF-109 | 06 §12, 08 §L | in | — | todo |
+| F-DSP-07 | Dispute auto-close job (Resolved + 7 days, no appeal) | platform | M5 | — | 06 §12 | in | — | todo |
+| F-DSP-08 | Buyer/supplier dispute view and response (evidence, thread) | buyer/supplier | M5 | WF-105, WF-026, WF-050 | 06 §12, 12 | in | — | todo |
+| F-ADM-31 | Audit logs (search, filters, JSON diff, entity timeline, export) | admin | M5 | WF-074 | 06 §13 | in | — | todo |
+| F-ADM-32 | System settings & localization (currencies, English only, formats, business rules view) | admin | M5 | WF-075 | 06 §14, D-04 | in | — | todo |
+| F-ADM-33 | Admin settings: roles & permission matrix, notification templates, marketplace, orders, verification, categories, security | admin | M5 | — (spec-only) | 06 §14 | in | — | todo |
+| F-SUPP-01 | Support agent dashboard | support | M5 | WF-077 | 07 Dashboard | in | — | todo |
+| F-SUPP-02 | Tickets list (saved views, SLA indicator, bulk assign/priority/merge/close) | support | M5 | WF-078 | 07 Ticket list | in | — | todo |
+| F-SUPP-03 | Ticket detail (reply/internal note, canned responses, related records, KB panel, escalate, merge, resolve) | support | M5 | WF-079 | 07 Ticket detail | in | — | todo |
+| F-SUPP-04 | Ticket assignment / queue management (manual assignment, load view) | support | M5 | WF-080 | 07 | in | — | todo |
+| F-SUPP-05 | Automatic ticket routing (round-robin, skills, max load) | support | M5 | WF-080 | WF only (B-30) | proposed | FF_TICKET_AUTO_ROUTING | todo |
+| F-SUPP-06 | SLA dashboard & escalation rules | support | M5 | WF-081 | D-10 | proposed | FF_SLA_ESCALATION_RULES | todo |
+| F-SUPP-07 | Knowledge base list / search | support | M5 | WF-082 | 03 §F, 07 | in | — | todo |
+| F-SUPP-08 | KB article editor & suggested replies | support | M5 | WF-083 | D-10 | proposed | FF_KB_EDITOR | todo |
+| F-SUPP-09 | Support settings & team management | support | M5 | WF-084 | D-10 | proposed | FF_SUPPORT_SETTINGS | todo |
+| F-SUPP-10 | Create ticket on behalf of a customer (`/support/tickets/new`) | support | M5 | — (spec-only) | 07 Create ticket | in | — | todo |
+| F-SUPP-11 | Customer lookup (`/support/search`) with quick-view drawer | support | M5 | — (spec-only) | 07 Customer lookup | in | — | todo |
+| F-SUPP-12 | Ticket SLA timers, at-risk/breach events, auto-close job | platform | M5 | WF-078, WF-079 | 07, D-25 J3 | in | — | todo |
+| F-MISC-01 | Extra CSV exports (comparison M3; buyer orders M4; supplier ledger, verification trail M5) | shared | M3 | WF-018, WF-025, WF-053, WF-088 | WF only (B-38) | proposed | FF_EXTRA_EXPORTS | todo |
+| F-MISC-02 | Supplier marketplace announcements and revenue projection | supplier | M1 | WF-035 | WF only (B-38) | proposed | FF_ANNOUNCEMENTS | todo |
+
+## Counts
+| Milestone | in | proposed | deferred | Total |
+|---|---|---|---|---|
+| M0 | 43 | 1 | 0 | 44 |
+| M1 | 27 | 5 | 0 | 32 |
+| M2 | 20 | 6 | 0 | 26 |
+| M3 | 16 | 2 | 0 | 18 |
+| M4 | 24 | 2 | 5 | 31 |
+| M5 | 32 | 8 | 1 | 41 |
+| post-V1 (marketing, D-11) | 0 | 0 | 6 | 6 |
+| **Total** | **162** | **24** | **12** | **198** |
+
+Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_INVENTORY.md` (198 rows).
+
+## Coverage notes
+- All 132 WF-IDs appear in at least one row. The 6 deferred screens map to F-DEF-01…06.
+- The D-10 screens are F-DISC-10, F-DISC-11, F-DISC-14, F-PROD-05, F-PROD-06, F-ADM-14, F-SUPP-06, F-SUPP-08 and F-SUPP-09. Their flags default on in staging.
+- Marketing integrations F-MKT-02…07 are deferred by D-11. F-MKT-01 (PostHog) is in scope by D-12.
+- The "Buy Now / Add to Cart" labels on WF-004, 006, 007, 019 and 132 become "Request order / Send inquiry" (D-01). "Request Return / Refund" buttons (WF-026, WF-095, WF-105) are hidden (D-06). "Request Payout" (WF-053, WF-054) is removed (D-03). "Create AWB" (WF-050, WF-051) becomes "Create shipment" with manual tracking (D-02).
