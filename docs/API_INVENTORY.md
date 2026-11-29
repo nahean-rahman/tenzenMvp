@@ -13,15 +13,15 @@ Owner: api-architect. One row per operation for all of V1 (M0–M5). The contrac
 ## Counts
 | Milestone | Operations |
 |---|---|
-| M0 | 27 |
+| M0 | 30 |
 | M1 | 94 |
 | M2 | 39 |
 | M3 | 63 |
 | M4 | 56 |
 | M5 | 108 |
-| **Total** | **387** |
+| **Total** | **390** |
 
-Scope split: in 339, proposed 36, tracking-only 5, manual 7.
+Scope split: in 342, proposed 36, tracking-only 5, manual 7.
 
 ## Domains (row order of the table)
 | Domain (OpenAPI tag) | API ID prefixes | Milestones | Operations |
@@ -30,7 +30,7 @@ Scope split: in 339, proposed 36, tracking-only 5, manual 7.
 | Auth | AUTH | M0, M2 | 15 |
 | Me | ME | M0, M2 | 3 |
 | Onboarding | ONB | M0 | 1 |
-| Uploads | UPL | M0 | 6 |
+| Uploads | UPL | M0 | 9 |
 | Notifications | NTF, NPREF | M0, M5 | 6 |
 | Categories | CAT | M0, M1 | 2 |
 | Supplier onboarding | SONB | M1 | 4 |
@@ -66,9 +66,9 @@ Scope split: in 339, proposed 36, tracking-only 5, manual 7.
 | API ID | Method | Path | Milestone | Scope | Roles | Ownership rule | WF-IDs | Entities | Idempotent | Audit | Status | Tests |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | HLTH-01 | GET | `/api/health` | M0 | in | public | none (public resource) | WF-123, WF-124 | — | safe | no | done | tests/api/health.api.test.ts |
-| CFG-01 | GET | `/api/v1/config` | M0 | in | public | none (public resource) | WF-110, WF-120, WF-124 | SystemSetting | safe | no | done | tests/api/config-categories.api.test.ts ("CFG-01 public config") |
-| AUTH-01 | POST | `/api/auth/sign-up/email` | M0 | in | public | none (public resource) | WF-132, WF-031 | User, Session | no | yes | done | tests/api/auth.api.test.ts ("sign-up → e-mailed 6-digit code → verify → sign-in") |
-| AUTH-02 | POST | `/api/auth/sign-in/email` | M0 | in | public | none (public resource) | WF-131, WF-056, WF-076 | User, Session | no | yes | done | tests/api/auth.api.test.ts ("sign-in rules"); tests/api/staff-2fa.api.test.ts |
+| CFG-01 | GET | `/api/v1/config` | M0 | in | public | none (public resource) | WF-110, WF-120, WF-124, WF-132 | SystemSetting | safe | no | done | tests/api/config-categories.api.test.ts ("CFG-01 public config") |
+| AUTH-01 | POST | `/api/auth/sign-up/email` | M0 | in | public | none (public resource) | WF-132, WF-031 | User, Session | no | yes | done | tests/api/auth.api.test.ts ("sign-up → e-mailed 6-digit code → verify → sign-in", "answers a duplicate email with 200 and sends no code") |
+| AUTH-02 | POST | `/api/auth/sign-in/email` | M0 | in | public | none (public resource) | WF-131, WF-056, WF-076 | User, Session | no | yes | done | tests/api/auth.api.test.ts ("sign-in rules"); tests/api/staff-2fa.api.test.ts ("staff console sign-in refuses non-staff accounts", "staff 2FA is mandatory") |
 | AUTH-03 | POST | `/api/auth/sign-out` | M0 | in | authenticated | session user only (resource is the caller) | WF-115 | Session | yes | yes | done | tests/api/auth.api.test.ts ("signs out and audits it") |
 | AUTH-04 | GET | `/api/auth/get-session` | M0 | in | public | session user only (resource is the caller) | WF-110, WF-115 | Session | safe | no | done | tests/api/staff-2fa.api.test.ts ("staff idle timeout") |
 | AUTH-05 | POST | `/api/auth/email-otp/send-verification-otp` | M0 | in | public | none (public resource) | WF-132 | User | no | no | done | tests/api/auth.api.test.ts ("enforces the 60 s resend cooldown") |
@@ -83,7 +83,7 @@ Scope split: in 339, proposed 36, tracking-only 5, manual 7.
 | AUTH-14 | POST | `/api/auth/revoke-session` | M2 | in | authenticated | session user only (resource is the caller) | WF-029 | Session | yes | yes | todo |  |
 | AUTH-15 | POST | `/api/auth/two-factor/disable` | M2 | in | buyer:owner,manager,viewer; supplier:owner,manager,sales,logistics,finance,viewer | session user only (resource is the caller) | WF-029 | User | no | yes | todo |  |
 | ME-01 | GET | `/api/v1/me` | M0 | in | authenticated | session user only (resource is the caller) | WF-110, WF-111, WF-114, WF-115, WF-131 | User, Membership, StaffRole | safe | no | done | tests/api/me-onboarding.api.test.ts ("ME-01 workspaces"); tests/api/staff-2fa.api.test.ts |
-| ME-02 | PUT | `/api/v1/me/active-workspace` | M0 | in | authenticated | workspace key must be one of the caller's own workspaces | WF-115 | Session | yes | no | done | tests/api/me-onboarding.api.test.ts ("switches only between them") |
+| ME-02 | PUT | `/api/v1/me/active-workspace` | M0 | in | authenticated | workspace key must be one of the caller's own workspaces | WF-115 | Session | yes | yes | done | tests/api/me-onboarding.api.test.ts ("switches only between them") |
 | ME-03 | PATCH | `/api/v1/me` | M2 | in | authenticated | session user only (resource is the caller) | WF-029, WF-055 | User | yes | yes | todo |  |
 | ONB-01 | POST | `/api/v1/onboarding/buyer` | M0 | in | authenticated | caller has no buyer membership yet; caller becomes owner | WF-132 | BuyerCompany, Membership | key-optional | yes | done | tests/api/me-onboarding.api.test.ts ("ONB-01 buyer onboarding") |
 | UPL-01 | POST | `/api/v1/uploads` | M0 | in | authenticated | caller becomes upload owner; purpose must be allowed for caller workspace | WF-120 | Upload | key-optional | no | done | tests/api/uploads.api.test.ts ("upload lifecycle", "rejects oversize") |
@@ -92,6 +92,9 @@ Scope split: in 339, proposed 36, tracking-only 5, manual 7.
 | UPL-04 | GET | `/api/v1/uploads/{uploadId}` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company) | WF-120 | Upload | safe | no | done | tests/api/uploads.api.test.ts ("cross-tenant access") |
 | UPL-05 | GET | `/api/v1/uploads/{uploadId}/content` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to | WF-120 | Upload | safe | yes (access to private purposes) | done | tests/api/uploads.api.test.ts ("upload lifecycle", "cross-tenant access") |
 | UPL-06 | DELETE | `/api/v1/uploads/{uploadId}` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company); only while not attached | WF-120 | Upload | yes | yes | done | tests/api/uploads.api.test.ts ("upload lifecycle", "cross-tenant access") |
+| UPL-07 | PUT | `/api/v1/uploads/{uploadId}/local-content` | M0 | in | public | signed client token bound to this upload (issued to its owner by UPL-01); development and test only (404 in production) | WF-120 | Upload | yes | no | done | tests/api/uploads.api.test.ts ("PUT needs this upload's client token", "upload lifecycle") |
+| UPL-08 | GET | `/api/v1/uploads/{uploadId}/local-content` | M0 | in | public | signed token bound to this upload (issued by UPL-05 after its ownership check); development and test only (404 in production) | WF-120 | Upload | safe | no | done | tests/api/uploads.api.test.ts ("GET serves bytes only for a valid, unexpired token", "upload lifecycle") |
+| UPL-09 | GET | `/api/v1/files/{uploadId}` | M0 | in | public | none (public resource; only ready files with public visibility) | WF-120 | Upload | safe | no | done | tests/api/uploads.api.test.ts ("serves only ready public files", "cross-tenant access") |
 | NTF-01 | GET | `/api/v1/notifications` | M0 | in | authenticated | notification.user_id = caller | WF-114, WF-055 | Notification | safe | no | done | tests/api/notifications.api.test.ts |
 | NTF-02 | GET | `/api/v1/notifications/unread-count` | M0 | in | authenticated | notification.user_id = caller | WF-110, WF-114 | Notification | safe | no | done | tests/api/notifications.api.test.ts |
 | NTF-03 | POST | `/api/v1/notifications/{notificationId}/read` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | done | tests/api/notifications.api.test.ts ("cannot read or mark another user's notification") |
@@ -458,3 +461,11 @@ Upload, Invitation, SupplierBankAccount (encrypted, D-25 J4), FlagRule (D-09), I
 
 
 **Milestone moves (CTO, 29 Nov 2026):** IMP-01..03 → M1 (WF-060 needs impersonation); NPREF-01/02 and RTKT-01..04 → M2 (WF-029 notifications tab and WF-030 `/buyer/support`). The ticket entity and requester-side ticket flow therefore ship in M2; the support-agent console stays M5. HELP-01/02 (M2) read published `KbArticle` rows seeded in M2.
+
+## Contract notes (M0, 29 Nov 2026)
+- **AUTH-01**: a duplicate email answers 200 with `token: null` and a synthetic user; no account is created or changed, no code is sent and no audit row is written (anti-enumeration, BR-AUTH-06).
+- **AUTH-02**: the staff console forms send `portal: "staff"`; an account without a staff role is refused before the password check with the same 401 `INVALID_EMAIL_OR_PASSWORD` an unknown email gets (no session, no 2FA challenge, not counted towards the lock) and an audit row `staff.sign_in.refused` (BR-AUTH-14). Staff without TOTP get a restricted session; ME-01 and every /api/v1 call then return 403 `two_factor_required` with `details.twoFactorEnrolled`.
+- **AUTH-07**: `redirectTo` is whitelisted to `/auth/reset` or `/auth/reset?portal=admin|support`; the portal is carried through the e-mailed link so staff return to their console sign-in.
+- **ME-02**: audited (`session.workspace_switched`).
+- **CFG-01**: `auth.passwordMinLength` and `auth.otpExpiryMinutes` expose the active policy to the auth screens.
+- **UPL-07 / UPL-08**: local storage driver only (development and test; 404 in production), authorised by HMAC tokens, not cookies. **UPL-09**: public files only, cached for a day at the edge.

@@ -144,16 +144,16 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
 - Audit logs are append-only (spec 06 §13).
 
 ## Feature flags (D-10 proposed screens)
-- The following flags gate the endpoints of D-10 proposed screens:
-  - `ff_collections` (WF-010)
-  - `ff_featured_suppliers` (WF-011)
-  - `ff_saved_searches` (WF-013)
-  - `ff_product_csv_import` (WF-042)
-  - `ff_moderation_appeals` (WF-043)
-  - `ff_hs_codes` (WF-066)
-  - `ff_sla_dashboard` (WF-081)
-  - `ff_kb_editor` (WF-083)
-  - `ff_support_settings` (WF-084)
+- The following flags gate the endpoints of D-10 proposed screens. Names are the `docs/FEATURE_INVENTORY.md` "Flag" column (the `feature_flags.key` values and the keys of `features` in CFG-01 / ME-01):
+  - `FF_COLLECTIONS` (WF-010)
+  - `FF_FEATURED_SUPPLIERS_HUB` (WF-011)
+  - `FF_SAVED_SEARCHES` (WF-013)
+  - `FF_PRODUCT_CSV_IMPORT` (WF-042)
+  - `FF_MODERATION_APPEALS` (WF-043)
+  - `FF_HS_CODE_MAPPING` (WF-066)
+  - `FF_SLA_ESCALATION_RULES` (WF-081)
+  - `FF_KB_EDITOR` (WF-083)
+  - `FF_SUPPORT_SETTINGS` (WF-084)
 - When a flag is off, its endpoints return 404. Flags are exposed to clients in `GET /api/v1/config` and `GET /api/v1/me`.
 
 ## Domain index

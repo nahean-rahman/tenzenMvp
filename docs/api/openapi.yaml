@@ -127,7 +127,7 @@ paths:
       operationId: getPublicConfig
       summary: Public runtime config (maintenance, currencies, upload limits, feature flags)
       tags: [Platform]
-      description: "Cacheable for 60 s. Upload limits are the D-25 J5 values. Feature flags listed are the D-10 proposed-screen flags.\n\nOwnership: none (public resource)."
+      description: "Cacheable for 60 s. Upload limits are the D-25 J5 values. Feature flags listed are the D-10 proposed-screen flags. `auth` carries the active password minimum and email-code lifetime for the auth screens (WF-131, WF-132).\n\nOwnership: none (public resource)."
       security: []
       responses:
         "200":
@@ -142,7 +142,7 @@ paths:
       x-milestone: M0
       x-scope: in
       x-detail: full
-      x-wf-ids: [WF-110, WF-120, WF-124]
+      x-wf-ids: [WF-110, WF-120, WF-124, WF-132]
       x-roles: [public]
       x-ownership: none (public resource)
       x-entities: [SystemSetting]
@@ -154,7 +154,7 @@ paths:
       operationId: authSignUpEmail
       summary: Create account with email + password (Better Auth)
       tags: [Auth]
-      description: "Better Auth `signUp.email`. A duplicate email returns 422 USER_ALREADY_EXISTS (Better Auth code). accountType/country/phone/acceptTerms are configured as Better Auth additionalFields; acceptTerms must be true.\n\nOwnership: none (public resource)."
+      description: "Better Auth `signUp.email`. A duplicate email is answered exactly like a new one (anti-enumeration, BR-AUTH-06): 200 with `token: null` and a synthetic `user` whose id does not exist; no account is created or changed, no verification code is sent and no audit row is written. accountType/country/phone/acceptTerms are configured as Better Auth additionalFields; acceptTerms must be true. Body validated with the shared schema (400 VALIDATION_ERROR); password shorter than the active policy returns 400 PASSWORD_TOO_SHORT.\n\nOwnership: none (public resource)."
       security: []
       requestBody:
         required: true
@@ -164,7 +164,7 @@ paths:
               $ref: "#/components/schemas/SignUpEmailRequest"
       responses:
         "200":
-          description: "Account created; verification OTP emailed (sandbox-redirected on staging). token is null until email is verified."
+          description: "Account created and verification OTP emailed (sandbox-redirected on staging), or, for an email that already has an account, the same-shaped answer with nothing created or sent. token is null until email is verified."
           content:
             application/json:
               schema:
@@ -192,7 +192,7 @@ paths:
       operationId: authSignInEmail
       summary: Sign in with email + password (Better Auth)
       tags: [Auth]
-      description: "Better Auth `signIn.email`. Generic error for wrong credentials. Lock after 5 failed attempts for 15 minutes (spec 04 §6, WF-131). Suspended users get 403 with code ACCOUNT_SUSPENDED. Staff always receive twoFactorRedirect (2FA mandatory); a staff user without TOTP enrolled is signed in with a restricted session that only allows AUTH-09/AUTH-10 and ME-01 until enrolment completes.\n\nOwnership: none (public resource)."
+      description: "Better Auth `signIn.email`. Generic 401 INVALID_EMAIL_OR_PASSWORD for wrong credentials (BR-AUTH-06). After 5 failed attempts the account is locked (403 ACCOUNT_LOCKED, BR-AUTH-07): until a password reset while FF_AUTH_POLICY is off, 15 minutes while it is on (B-24). Unverified email: 403 EMAIL_NOT_VERIFIED. Suspended users: 403 ACCOUNT_SUSPENDED.\n\nStaff (BR-AUTH-01): an enrolled staff member always receives `twoFactorRedirect: true` (no session until AUTH-10/AUTH-11), unless the device is trusted (BR-AUTH-04). A staff member without TOTP gets a restricted session and `twoFactorEnrollmentRequired: true`; that session may only call get-session, sign-out, AUTH-09 and AUTH-10 (other /api/auth paths: 403 TWO_FACTOR_REQUIRED), and every /api/v1 endpoint including ME-01 returns 403 with details.reason=two_factor_required and details.twoFactorEnrolled=false until enrolment completes.\n\nStaff console sign-in (BR-AUTH-14): the /admin/sign-in and /support/sign-in forms send `portal: \"staff\"`. For an account without a staff role the server refuses before the password is checked: no session and no two-factor challenge are created, the answer is the same 401 INVALID_EMAIL_OR_PASSWORD an unknown email gets (also for locked accounts), the attempt does not count towards the lock, and an audit row `staff.sign_in.refused` is written.\n\nOwnership: none (public resource)."
       security: []
       requestBody:
         required: true
@@ -289,7 +289,7 @@ paths:
       operationId: authSendVerificationOtp
       summary: Send / resend 6-digit email verification code (Better Auth emailOTP)
       tags: [Auth]
-      description: "Better Auth emailOTP plugin. 6-digit code, expires in 15 minutes (WF-132). Resend cooldown 60 s (spec 04 §6).\n\nOwnership: none (public resource)."
+      description: "Better Auth emailOTP plugin. 6-digit code (WF-132). Lifetime: 5 minutes (library default) while FF_AUTH_POLICY is off, 15 minutes while it is on (BR-AUTH-11, B-24); the active value is CFG-01 `auth.otpExpiryMinutes`. Resend cooldown 60 s (BR-AUTH-09): 429 RESEND_COOLDOWN with Retry-After.\n\nOwnership: none (public resource)."
       security: []
       requestBody:
         required: true
@@ -365,7 +365,7 @@ paths:
       operationId: authRequestPasswordReset
       summary: Request password reset link (Better Auth)
       tags: [Auth]
-      description: "Reset link valid for 60 minutes (WF-131). Better Auth versions before 1.3 expose this as /forget-password; the backend pins the version and keeps this path.\n\nOwnership: none (public resource)."
+      description: "Reset link valid for 60 minutes (WF-131). Better Auth versions before 1.3 expose this as /forget-password; the backend pins the version and keeps this path. `redirectTo` is whitelisted (400 VALIDATION_ERROR otherwise): `/auth/reset`, or `/auth/reset?portal=admin|support` for a reset started from a staff console sign-in. The e-mailed link (GET /api/auth/reset-password/{token}) redirects to `redirectTo` plus `token` (or `error=INVALID_TOKEN`); the portal is carried on to `/auth/reset/{token}?portal=…` so staff land on /admin/sign-in or /support/sign-in afterwards.\n\nOwnership: none (public resource)."
       security: []
       requestBody:
         required: true
@@ -636,7 +636,7 @@ paths:
       operationId: getMe
       summary: Current user, memberships, staff roles and workspaces
       tags: [Me]
-      description: "Drives the shell (header, bottom nav, account menu) and the role-aware workspace switcher (D-13). Staff sessions that have not passed 2FA receive 403 details.reason=two_factor_required.\n\nOwnership: session user only (resource is the caller)."
+      description: "Drives the shell (header, bottom nav, account menu) and the role-aware workspace switcher (D-13). Staff sessions that have not passed 2FA in this session receive 403 FORBIDDEN with details.reason=two_factor_required and details.twoFactorEnrolled (false: TOTP not set up yet, go to enrolment; true: enter the code), BR-AUTH-01.\n\nOwnership: session user only (resource is the caller)."
       responses:
         "200":
           description: Current user context
@@ -695,7 +695,7 @@ paths:
       operationId: setActiveWorkspace
       summary: Switch active workspace (role-aware switcher, D-13)
       tags: [Me]
-      description: "Sets the active buyer or supplier company used by /api/v1/buyer/* and /api/v1/supplier/* ownership checks. Unknown or foreign workspace key -> 403.\n\nOwnership: workspace key must be one of the caller's own workspaces."
+      description: "Sets the active buyer or supplier company used by /api/v1/buyer/* and /api/v1/supplier/* ownership checks. Unknown or foreign workspace key -> 403. Each switch writes an audit row `session.workspace_switched`.\n\nOwnership: workspace key must be one of the caller's own workspaces."
       requestBody:
         required: true
         content:
@@ -725,7 +725,7 @@ paths:
       x-roles: [authenticated]
       x-ownership: workspace key must be one of the caller's own workspaces
       x-entities: [Session]
-      x-audit: "no"
+      x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
   /api/v1/onboarding/buyer:
@@ -779,7 +779,7 @@ paths:
       operationId: createUploadIntent
       summary: Create a signed upload intent (MIME and size limits per D-25 J5)
       tags: [Uploads]
-      description: "Limits (D-25 J5, approved): image/jpeg, image/png, image/webp <= 10 MB (10485760 bytes); application/pdf <= 20 MB (20971520 bytes). text/csv only for purpose product_import_csv while ff_product_csv_import is on (D-10 proposed). The purpose must be allowed for the content type (e.g. product_image accepts images only). No antivirus scan in V1 (known issue, J5). Client then uploads with `@vercel/blob/client` put(pathname, file, { token: clientToken }) and calls UPL-02.\n\nOwnership: caller becomes upload owner; purpose must be allowed for caller workspace."
+      description: "Limits (D-25 J5, approved): image/jpeg, image/png, image/webp <= 10 MB (10485760 bytes); application/pdf <= 20 MB (20971520 bytes). text/csv only for purpose product_import_csv while FF_PRODUCT_CSV_IMPORT is on (D-10 proposed). The purpose must be allowed for the content type (e.g. product_image accepts images only). No antivirus scan in V1 (known issue, J5). Client then uploads with `@vercel/blob/client` put(pathname, file, { token: clientToken }) and calls UPL-02.\n\nOwnership: caller becomes upload owner; purpose must be allowed for caller workspace."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -1025,6 +1025,150 @@ paths:
       x-audit: yes (access to private purposes)
       x-idempotency: safe
       x-rate-limit: read
+  /api/v1/uploads/{uploadId}/local-content:
+    put:
+      operationId: putLocalUploadContent
+      summary: "Upload bytes to the local storage driver (development and test only)"
+      tags: [Uploads]
+      description: "Stand-in for the Vercel Blob client PUT when BLOB_READ_WRITE_TOKEN is not set (UPL-01 returns `method: local-put`, `uploadUrl` and `clientToken`). Never available in production (404). Authorised by the short-lived HMAC `clientToken` from UPL-01 in `Authorization: Bearer …`, bound to this upload and its storage key; no session cookie and no Origin check. Only while the upload is `pending` and stored on the local driver. The body is the raw file; Content-Type must equal the declared type; bytes beyond the declared size are refused while streaming. Magic-byte sniffing happens at UPL-02.\n\nOwnership: the signed client token is bound to this upload (issued to its owner by UPL-01)."
+      security: []
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: Authorization
+          in: header
+          required: true
+          schema:
+            type: string
+            description: "Bearer <clientToken from UPL-01>"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              contentMediaType: application/octet-stream
+      responses:
+        "200":
+          description: Bytes stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pathname, size]
+                properties:
+                  pathname:
+                    type: string
+                  size:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+      x-api-id: UPL-07
+      x-milestone: M0
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-120]
+      x-roles: [public]
+      x-ownership: signed client token bound to this upload (issued to its owner by UPL-01)
+      x-entities: [Upload]
+      x-audit: "no"
+      x-idempotency: "yes"
+      x-rate-limit: none
+    get:
+      operationId: getLocalUploadContent
+      summary: "Download bytes from the local storage driver (development and test only)"
+      tags: [Uploads]
+      description: "The short-lived signed URL that UPL-05 redirects to when the local driver is in use (the Blob driver returns a Blob signed URL instead). Never available in production (404). Authorised by the HMAC `token` query parameter bound to this upload; a missing, forged or expired token is 404. Images are served inline, other types as attachments; `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`. The access audit row is written by UPL-05.\n\nOwnership: the signed token is bound to this upload (issued by UPL-05 after its ownership check)."
+      security: []
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 512
+      responses:
+        "200":
+          description: File bytes
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+        "404":
+          $ref: "#/components/responses/NotFound"
+      x-api-id: UPL-08
+      x-milestone: M0
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-120]
+      x-roles: [public]
+      x-ownership: signed token bound to this upload (issued by UPL-05 after its ownership check)
+      x-entities: [Upload]
+      x-audit: "no"
+      x-idempotency: safe
+      x-rate-limit: none
+  /api/v1/files/{uploadId}:
+    get:
+      operationId: getPublicFile
+      summary: Public asset (product, company and category images, catalogs)
+      tags: [Uploads]
+      description: "ADR-004: streams a file only when its purpose has `public` visibility and it is `ready` or `attached`; private, pending, deleted or unknown files are 404 (private files go through UPL-05). The Blob store is private, so raw storage URLs are never exposed. Cached: `Cache-Control: public, max-age=3600, s-maxage=86400, immutable`, `ETag` = SHA-256 of the content, `X-Content-Type-Options: nosniff`.\n\nOwnership: none (public resource; only files with public visibility)."
+      security: []
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "200":
+          description: File bytes
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            ETag:
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                contentMediaType: image/*
+            application/pdf:
+              schema:
+                type: string
+                contentMediaType: application/pdf
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: UPL-09
+      x-milestone: M0
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-120]
+      x-roles: [public]
+      x-ownership: none (public resource; only files with public visibility)
+      x-entities: [Upload]
+      x-audit: "no"
+      x-idempotency: safe
+      x-rate-limit: public-read
   /api/v1/notifications:
     get:
       operationId: listNotifications
@@ -2683,9 +2827,9 @@ paths:
   /api/v1/supplier/product-imports:
     post:
       operationId: createProductImport
-      summary: Validate a CSV product import (D-10, flag ff_product_csv_import)
+      summary: Validate a CSV product import (D-10, flag FF_PRODUCT_CSV_IMPORT)
       tags: [Supplier products]
-      description: "D-10 proposed screen: served only while feature flag `ff_product_csv_import` is on; otherwise 404 NOT_FOUND.\n\nOwnership: caller's active supplier membership company = target supplier company; upload owned by caller."
+      description: "D-10 proposed screen: served only while feature flag `FF_PRODUCT_CSV_IMPORT` is on; otherwise 404 NOT_FOUND.\n\nOwnership: caller's active supplier membership company = target supplier company; upload owned by caller."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -2722,13 +2866,13 @@ paths:
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-feature-flag: ff_product_csv_import
+      x-feature-flag: FF_PRODUCT_CSV_IMPORT
   /api/v1/supplier/product-imports/{importId}:
     get:
       operationId: getProductImport
       summary: Import status and row errors (D-10)
       tags: [Supplier products]
-      description: "D-10 proposed screen: served only while feature flag `ff_product_csv_import` is on; otherwise 404 NOT_FOUND.\n\nOwnership: import.supplier_id = caller's active supplier company."
+      description: "D-10 proposed screen: served only while feature flag `FF_PRODUCT_CSV_IMPORT` is on; otherwise 404 NOT_FOUND.\n\nOwnership: import.supplier_id = caller's active supplier company."
       parameters:
         - name: importId
           in: path
@@ -2761,13 +2905,13 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_product_csv_import
+      x-feature-flag: FF_PRODUCT_CSV_IMPORT
   /api/v1/supplier/product-imports/{importId}/commit:
     post:
       operationId: commitProductImport
       summary: Create drafts from valid rows (D-10)
       tags: [Supplier products]
-      description: "D-10 proposed screen: served only while feature flag `ff_product_csv_import` is on; otherwise 404 NOT_FOUND.\n\nOwnership: import.supplier_id = caller's active supplier company."
+      description: "D-10 proposed screen: served only while feature flag `FF_PRODUCT_CSV_IMPORT` is on; otherwise 404 NOT_FOUND.\n\nOwnership: import.supplier_id = caller's active supplier company."
       parameters:
         - name: importId
           in: path
@@ -2807,13 +2951,13 @@ paths:
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-feature-flag: ff_product_csv_import
+      x-feature-flag: FF_PRODUCT_CSV_IMPORT
   /api/v1/supplier/product-import-template:
     get:
       operationId: getProductImportTemplate
       summary: CSV template for a category (D-10)
       tags: [Supplier products]
-      description: "D-10 proposed screen: served only while feature flag `ff_product_csv_import` is on; otherwise 404 NOT_FOUND.\n\nOwnership: caller's active supplier membership company = target supplier company."
+      description: "D-10 proposed screen: served only while feature flag `FF_PRODUCT_CSV_IMPORT` is on; otherwise 404 NOT_FOUND.\n\nOwnership: caller's active supplier membership company = target supplier company."
       parameters:
         - name: categoryId
           in: query
@@ -2849,13 +2993,13 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_product_csv_import
+      x-feature-flag: FF_PRODUCT_CSV_IMPORT
   /api/v1/supplier/products/{productId}/appeals:
     post:
       operationId: createModerationAppeal
-      summary: Appeal a moderation rejection (D-10, flag ff_moderation_appeals)
+      summary: Appeal a moderation rejection (D-10, flag FF_MODERATION_APPEALS)
       tags: [Supplier products]
-      description: "D-10 proposed screen: served only while feature flag `ff_moderation_appeals` is on; otherwise 404 NOT_FOUND.\n\nOwnership: caller's active supplier membership owns product.supplier_id; product rejected."
+      description: "D-10 proposed screen: served only while feature flag `FF_MODERATION_APPEALS` is on; otherwise 404 NOT_FOUND.\n\nOwnership: caller's active supplier membership owns product.supplier_id; product rejected."
       parameters:
         - name: productId
           in: path
@@ -2903,13 +3047,13 @@ paths:
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-feature-flag: ff_moderation_appeals
+      x-feature-flag: FF_MODERATION_APPEALS
   /api/v1/hs-codes:
     get:
       operationId: searchHsCodes
-      summary: HS code suggestions for the product form (D-10, flag ff_hs_codes)
+      summary: HS code suggestions for the product form (D-10, flag FF_HS_CODE_MAPPING)
       tags: [HS codes]
-      description: "D-10 proposed screen: served only while feature flag `ff_hs_codes` is on; otherwise 404 NOT_FOUND.\n\nOwnership: none (public resource)."
+      description: "D-10 proposed screen: served only while feature flag `FF_HS_CODE_MAPPING` is on; otherwise 404 NOT_FOUND.\n\nOwnership: none (public resource)."
       parameters:
         - $ref: "#/components/parameters/Q"
         - name: categoryId
@@ -2958,7 +3102,7 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_hs_codes
+      x-feature-flag: FF_HS_CODE_MAPPING
   /api/v1/admin/users:
     get:
       operationId: adminListUsers
@@ -5055,7 +5199,7 @@ paths:
       operationId: adminListModerationAppeals
       summary: Moderation appeals (D-10)
       tags: [Moderation]
-      description: "D-10 proposed screen: served only while feature flag `ff_moderation_appeals` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "D-10 proposed screen: served only while feature flag `FF_MODERATION_APPEALS` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: status
           in: query
@@ -5107,13 +5251,13 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_moderation_appeals
+      x-feature-flag: FF_MODERATION_APPEALS
   /api/v1/admin/moderation/appeals/{appealId}/decide:
     post:
       operationId: adminDecideModerationAppeal
       summary: Uphold or overturn an appeal (D-10)
       tags: [Moderation]
-      description: "D-10 proposed screen: served only while feature flag `ff_moderation_appeals` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "D-10 proposed screen: served only while feature flag `FF_MODERATION_APPEALS` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: appealId
           in: path
@@ -5160,7 +5304,7 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
-      x-feature-flag: ff_moderation_appeals
+      x-feature-flag: FF_MODERATION_APPEALS
   /api/v1/admin/categories:
     get:
       operationId: adminListCategories
@@ -5500,9 +5644,9 @@ paths:
   /api/v1/admin/hs-codes:
     get:
       operationId: adminListHsCodes
-      summary: HS code list (D-10, flag ff_hs_codes)
+      summary: HS code list (D-10, flag FF_HS_CODE_MAPPING)
       tags: [HS codes]
-      description: "D-10 proposed screen: served only while feature flag `ff_hs_codes` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "D-10 proposed screen: served only while feature flag `FF_HS_CODE_MAPPING` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - $ref: "#/components/parameters/Q"
         - name: categoryId
@@ -5548,12 +5692,12 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_hs_codes
+      x-feature-flag: FF_HS_CODE_MAPPING
     post:
       operationId: adminCreateHsCode
       summary: Create HS code (D-10)
       tags: [HS codes]
-      description: "D-10 proposed screen: served only while feature flag `ff_hs_codes` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "D-10 proposed screen: served only while feature flag `FF_HS_CODE_MAPPING` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -5596,13 +5740,13 @@ paths:
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-feature-flag: ff_hs_codes
+      x-feature-flag: FF_HS_CODE_MAPPING
   /api/v1/admin/hs-codes/{hsCodeId}:
     patch:
       operationId: adminUpdateHsCode
       summary: Update HS code (D-10)
       tags: [HS codes]
-      description: "D-10 proposed screen: served only while feature flag `ff_hs_codes` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "D-10 proposed screen: served only while feature flag `FF_HS_CODE_MAPPING` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: hsCodeId
           in: path
@@ -5643,12 +5787,12 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_hs_codes
+      x-feature-flag: FF_HS_CODE_MAPPING
     delete:
       operationId: adminDeleteHsCode
       summary: Delete HS code (D-10)
       tags: [HS codes]
-      description: "D-10 proposed screen: served only while feature flag `ff_hs_codes` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "D-10 proposed screen: served only while feature flag `FF_HS_CODE_MAPPING` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: hsCodeId
           in: path
@@ -5677,13 +5821,13 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_hs_codes
+      x-feature-flag: FF_HS_CODE_MAPPING
   /api/v1/admin/categories/{categoryId}/hs-codes:
     put:
       operationId: adminSetCategoryHsCodes
       summary: Map HS codes to a category (D-10)
       tags: [HS codes]
-      description: "D-10 proposed screen: served only while feature flag `ff_hs_codes` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "D-10 proposed screen: served only while feature flag `FF_HS_CODE_MAPPING` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: categoryId
           in: path
@@ -5724,7 +5868,7 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_hs_codes
+      x-feature-flag: FF_HS_CODE_MAPPING
   /api/cron/documents-expiry:
     get:
       operationId: cronDocumentsExpiry
@@ -6191,9 +6335,9 @@ paths:
   /api/v1/catalog/collections/{slug}:
     get:
       operationId: getCollection
-      summary: Featured collection landing (D-10, flag ff_collections)
+      summary: Featured collection landing (D-10, flag FF_COLLECTIONS)
       tags: [Catalog]
-      description: "D-10 proposed screen: served only while feature flag `ff_collections` is on; otherwise 404 NOT_FOUND.\n\nOwnership: none (public resource).\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_COLLECTIONS` is on; otherwise 404 NOT_FOUND.\n\nOwnership: none (public resource).\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
       security: []
       parameters:
         - name: slug
@@ -6223,13 +6367,13 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: public-read
-      x-feature-flag: ff_collections
+      x-feature-flag: FF_COLLECTIONS
   /api/v1/catalog/featured-suppliers:
     get:
       operationId: listFeaturedSuppliers
-      summary: Trending / featured suppliers hub (D-10, flag ff_featured_suppliers)
+      summary: Trending / featured suppliers hub (D-10, flag FF_FEATURED_SUPPLIERS_HUB)
       tags: [Catalog]
-      description: "D-10 proposed screen: served only while feature flag `ff_featured_suppliers` is on; otherwise 404 NOT_FOUND.\n\nOwnership: none (public resource).\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_FEATURED_SUPPLIERS_HUB` is on; otherwise 404 NOT_FOUND.\n\nOwnership: none (public resource).\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
       security: []
       responses:
         "200":
@@ -6251,7 +6395,7 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: public-read
-      x-feature-flag: ff_featured_suppliers
+      x-feature-flag: FF_FEATURED_SUPPLIERS_HUB
   /api/v1/search/suggest:
     get:
       operationId: searchSuggest
@@ -6398,9 +6542,9 @@ paths:
   /api/v1/me/saved-searches:
     get:
       operationId: listSavedSearches
-      summary: Saved searches (D-10, flag ff_saved_searches)
+      summary: Saved searches (D-10, flag FF_SAVED_SEARCHES)
       tags: [Saved and recent]
-      description: "D-10 proposed screen: served only while feature flag `ff_saved_searches` is on; otherwise 404 NOT_FOUND.\n\nOwnership: saved_search.user_id = caller.\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: saved_search.user_id = caller.\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
       responses:
         "200":
           description: Success. Response schema is specified at the start of M2.
@@ -6425,12 +6569,12 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_saved_searches
+      x-feature-flag: FF_SAVED_SEARCHES
     post:
       operationId: createSavedSearch
       summary: Save current search + filters (D-10)
       tags: [Saved and recent]
-      description: "D-10 proposed screen: served only while feature flag `ff_saved_searches` is on; otherwise 404 NOT_FOUND.\n\nOwnership: saved_search.user_id := caller.\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: saved_search.user_id := caller.\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       responses:
@@ -6459,13 +6603,13 @@ paths:
       x-audit: "no"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-feature-flag: ff_saved_searches
+      x-feature-flag: FF_SAVED_SEARCHES
   /api/v1/me/saved-searches/{savedSearchId}:
     patch:
       operationId: updateSavedSearch
       summary: Rename / toggle alerts (D-10)
       tags: [Saved and recent]
-      description: "D-10 proposed screen: served only while feature flag `ff_saved_searches` is on; otherwise 404 NOT_FOUND.\n\nOwnership: saved_search.user_id = caller.\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: saved_search.user_id = caller.\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
       parameters:
         - name: savedSearchId
           in: path
@@ -6498,12 +6642,12 @@ paths:
       x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_saved_searches
+      x-feature-flag: FF_SAVED_SEARCHES
     delete:
       operationId: deleteSavedSearch
       summary: Delete saved search (D-10)
       tags: [Saved and recent]
-      description: "D-10 proposed screen: served only while feature flag `ff_saved_searches` is on; otherwise 404 NOT_FOUND.\n\nOwnership: saved_search.user_id = caller.\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: saved_search.user_id = caller.\n\nOutline only: request/response schemas are specified at the start of M2 (contract-first, before implementation)."
       parameters:
         - name: savedSearchId
           in: path
@@ -6534,7 +6678,7 @@ paths:
       x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_saved_searches
+      x-feature-flag: FF_SAVED_SEARCHES
   /api/v1/me/recently-viewed:
     get:
       operationId: listRecentlyViewed
@@ -13890,9 +14034,9 @@ paths:
   /api/v1/support/sla/dashboard:
     get:
       operationId: supportGetSlaDashboard
-      summary: SLA dashboard (D-10, flag ff_sla_dashboard)
+      summary: SLA dashboard (D-10, flag FF_SLA_ESCALATION_RULES)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_sla_dashboard` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       responses:
         "200":
           description: Success. Response schema is specified at the start of M5.
@@ -13917,7 +14061,7 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_sla_dashboard
+      x-feature-flag: FF_SLA_ESCALATION_RULES
   /api/v1/support/sla/policies:
     get:
       operationId: supportListSlaPolicies
@@ -13951,7 +14095,7 @@ paths:
       operationId: supportSetSlaPolicy
       summary: Edit SLA target (D-10)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_sla_dashboard` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: priority
           in: path
@@ -13984,13 +14128,13 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_sla_dashboard
+      x-feature-flag: FF_SLA_ESCALATION_RULES
   /api/v1/support/sla/escalation-rules:
     get:
       operationId: supportListEscalationRules
       summary: Escalation rules (D-10)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_sla_dashboard` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       responses:
         "200":
           description: Success. Response schema is specified at the start of M5.
@@ -14015,12 +14159,12 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_sla_dashboard
+      x-feature-flag: FF_SLA_ESCALATION_RULES
     post:
       operationId: supportCreateEscalationRule
       summary: Create escalation rule (D-10)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_sla_dashboard` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       responses:
@@ -14049,13 +14193,13 @@ paths:
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-feature-flag: ff_sla_dashboard
+      x-feature-flag: FF_SLA_ESCALATION_RULES
   /api/v1/support/sla/escalation-rules/{ruleId}:
     patch:
       operationId: supportUpdateEscalationRule
       summary: Update escalation rule (D-10)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_sla_dashboard` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: ruleId
           in: path
@@ -14088,12 +14232,12 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_sla_dashboard
+      x-feature-flag: FF_SLA_ESCALATION_RULES
     delete:
       operationId: supportDeleteEscalationRule
       summary: Delete escalation rule (D-10)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_sla_dashboard` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: ruleId
           in: path
@@ -14124,7 +14268,7 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_sla_dashboard
+      x-feature-flag: FF_SLA_ESCALATION_RULES
   /api/v1/support/kb/articles:
     get:
       operationId: supportListKbArticles
@@ -14155,9 +14299,9 @@ paths:
       x-rate-limit: read
     post:
       operationId: supportCreateKbArticle
-      summary: Create article (D-10, flag ff_kb_editor)
+      summary: Create article (D-10, flag FF_KB_EDITOR)
       tags: [Knowledge base]
-      description: "D-10 proposed screen: served only while feature flag `ff_kb_editor` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_KB_EDITOR` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       responses:
@@ -14186,7 +14330,7 @@ paths:
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-feature-flag: ff_kb_editor
+      x-feature-flag: FF_KB_EDITOR
   /api/v1/support/kb/articles/{articleId}:
     get:
       operationId: supportGetKbArticle
@@ -14227,7 +14371,7 @@ paths:
       operationId: supportUpdateKbArticle
       summary: Edit article (D-10)
       tags: [Knowledge base]
-      description: "D-10 proposed screen: served only while feature flag `ff_kb_editor` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_KB_EDITOR` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: articleId
           in: path
@@ -14260,13 +14404,13 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_kb_editor
+      x-feature-flag: FF_KB_EDITOR
   /api/v1/support/kb/articles/{articleId}/publish:
     post:
       operationId: supportPublishKbArticle
       summary: Publish article (D-10)
       tags: [Knowledge base]
-      description: "D-10 proposed screen: served only while feature flag `ff_kb_editor` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_KB_EDITOR` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: articleId
           in: path
@@ -14299,13 +14443,13 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
-      x-feature-flag: ff_kb_editor
+      x-feature-flag: FF_KB_EDITOR
   /api/v1/support/kb/articles/{articleId}/archive:
     post:
       operationId: supportArchiveKbArticle
       summary: Archive article (D-10)
       tags: [Knowledge base]
-      description: "D-10 proposed screen: served only while feature flag `ff_kb_editor` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_KB_EDITOR` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: articleId
           in: path
@@ -14338,7 +14482,7 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
-      x-feature-flag: ff_kb_editor
+      x-feature-flag: FF_KB_EDITOR
   /api/v1/support/kb/suggestions:
     get:
       operationId: supportSuggestKbArticles
@@ -14399,7 +14543,7 @@ paths:
       operationId: supportCreateCannedResponse
       summary: Create suggested reply (D-10)
       tags: [Knowledge base]
-      description: "D-10 proposed screen: served only while feature flag `ff_kb_editor` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_KB_EDITOR` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       responses:
@@ -14428,13 +14572,13 @@ paths:
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-feature-flag: ff_kb_editor
+      x-feature-flag: FF_KB_EDITOR
   /api/v1/support/canned-responses/{responseId}:
     patch:
       operationId: supportUpdateCannedResponse
       summary: Edit suggested reply (D-10)
       tags: [Knowledge base]
-      description: "D-10 proposed screen: served only while feature flag `ff_kb_editor` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_KB_EDITOR` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: responseId
           in: path
@@ -14467,12 +14611,12 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_kb_editor
+      x-feature-flag: FF_KB_EDITOR
     delete:
       operationId: supportDeleteCannedResponse
       summary: Delete suggested reply (D-10)
       tags: [Knowledge base]
-      description: "D-10 proposed screen: served only while feature flag `ff_kb_editor` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_KB_EDITOR` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: responseId
           in: path
@@ -14503,13 +14647,13 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_kb_editor
+      x-feature-flag: FF_KB_EDITOR
   /api/v1/support/settings/team:
     get:
       operationId: supportListTeam
-      summary: Support agents, queues, max load (D-10, flag ff_support_settings)
+      summary: Support agents, queues, max load (D-10, flag FF_SUPPORT_SETTINGS)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_support_settings` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SUPPORT_SETTINGS` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       responses:
         "200":
           description: Success. Response schema is specified at the start of M5.
@@ -14534,13 +14678,13 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_support_settings
+      x-feature-flag: FF_SUPPORT_SETTINGS
   /api/v1/support/settings/team/{userId}:
     patch:
       operationId: supportUpdateAgent
       summary: Edit agent queues / max load (D-10)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_support_settings` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SUPPORT_SETTINGS` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       parameters:
         - name: userId
           in: path
@@ -14573,13 +14717,13 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_support_settings
+      x-feature-flag: FF_SUPPORT_SETTINGS
   /api/v1/support/settings:
     get:
       operationId: supportGetSettings
       summary: Hours, auto-reply, queue routing (D-10)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_support_settings` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SUPPORT_SETTINGS` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       responses:
         "200":
           description: Success. Response schema is specified at the start of M5.
@@ -14604,12 +14748,12 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
-      x-feature-flag: ff_support_settings
+      x-feature-flag: FF_SUPPORT_SETTINGS
     put:
       operationId: supportUpdateSettings
       summary: Update support settings (D-10)
       tags: [Support]
-      description: "D-10 proposed screen: served only while feature flag `ff_support_settings` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
+      description: "D-10 proposed screen: served only while feature flag `FF_SUPPORT_SETTINGS` is on; otherwise 404 NOT_FOUND.\n\nOwnership: staff role check only (cross-tenant console).\n\nOutline only: request/response schemas are specified at the start of M5 (contract-first, before implementation)."
       responses:
         "200":
           description: Success. Response schema is specified at the start of M5.
@@ -14636,7 +14780,7 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-feature-flag: ff_support_settings
+      x-feature-flag: FF_SUPPORT_SETTINGS
   /api/v1/admin/dashboard:
     get:
       operationId: adminGetDashboard
@@ -15635,10 +15779,39 @@ components:
           properties: {}
           additionalProperties:
             type: boolean
-          description: "Feature flags visible to clients (D-10 flags: ff_collections, ff_featured_suppliers, ff_saved_searches, ff_product_csv_import, ff_moderation_appeals, ff_hs_codes, ff_sla_dashboard, ff_kb_editor, ff_support_settings)"
+          description: "Feature flags visible to clients (D-10 flags: FF_COLLECTIONS, FF_FEATURED_SUPPLIERS_HUB, FF_SAVED_SEARCHES, FF_PRODUCT_CSV_IMPORT, FF_MODERATION_APPEALS, FF_HS_CODE_MAPPING, FF_SLA_ESCALATION_RULES, FF_KB_EDITOR, FF_SUPPORT_SETTINGS)"
         staffIdleTimeoutSeconds:
           type: integer
           const: 1800
+        fxRates:
+          type: array
+          description: "D-07 display FX rates: the latest effective rate per pair"
+          items:
+            type: object
+            required: [base, quote, rate, effectiveAt]
+            properties:
+              base:
+                $ref: "#/components/schemas/CurrencyCode"
+              quote:
+                $ref: "#/components/schemas/CurrencyCode"
+              rate:
+                type: string
+                description: Decimal string
+              effectiveAt:
+                type: string
+                format: date-time
+        auth:
+          type: object
+          description: "Active authentication policy values for the auth screens (library defaults while FF_AUTH_POLICY is off, B-24 values while on)"
+          required: [passwordMinLength, otpExpiryMinutes]
+          properties:
+            passwordMinLength:
+              type: integer
+              examples: [8, 10]
+            otpExpiryMinutes:
+              type: integer
+              description: "Lifetime of the 6-digit email verification code (AUTH-05), shown on the verify-email screen (WF-132)"
+              examples: [5, 15]
     AuthUser:
       type: object
       required: [id, email, name, emailVerified]
@@ -15718,6 +15891,10 @@ components:
           description: Ignored for staff (30-min idle timeout)
         callbackURL:
           type: string
+        portal:
+          type: string
+          enum: [staff]
+          description: "Sent by the staff console sign-in forms (WF-056, WF-076). Accounts without a staff role are refused with the generic 401 INVALID_EMAIL_OR_PASSWORD and no session (BR-AUTH-14)."
     SignInResponse:
       oneOf:
         - type: object
@@ -15737,6 +15914,16 @@ components:
             twoFactorRedirect:
               const: true
           description: "Second factor required: call two-factor/verify-totp or verify-backup-code"
+        - type: object
+          required: [user, twoFactorEnrollmentRequired]
+          properties:
+            token:
+              type: string
+            user:
+              $ref: "#/components/schemas/AuthUser"
+            twoFactorEnrollmentRequired:
+              const: true
+          description: "Staff without TOTP: restricted session that may only enrol (AUTH-09, AUTH-10), WF-057"
     EmailOtpSendRequest:
       type: object
       required: [email, type]
@@ -15762,7 +15949,8 @@ components:
           $ref: "#/components/schemas/Email"
         redirectTo:
           type: string
-          examples: [/auth/reset]
+          pattern: "^/auth/reset(\\?portal=(admin|support))?$"
+          examples: [/auth/reset, /auth/reset?portal=admin]
     ResetPasswordRequest:
       type: object
       required: [newPassword, token]

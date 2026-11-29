@@ -1,6 +1,8 @@
-// UPL-01 … UPL-06 with the local storage driver (no BLOB_READ_WRITE_TOKEN in test): J5 limits, magic-byte
-// sniffing, ownership (cross-tenant 404), private download through a short-lived URL with an audit row.
-import { afterAll, describe, expect, it } from "vitest";
+// UPL-01 … UPL-09 with the local storage driver (no BLOB_READ_WRITE_TOKEN in test): J5 limits, magic-byte
+// sniffing, ownership (cross-tenant 404), private download through a short-lived URL with an audit row, the
+// token-authorised local-content endpoints (UPL-07/08) and the cached public file route (UPL-09).
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
 import { POST as createIntent, GET as listUploads } from "../../apps/web/src/app/api/v1/uploads/route";
 import { GET as getUpload, DELETE as deleteUpload } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/route";
 import { POST as complete } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/complete/route";
@@ -9,6 +11,7 @@ import { GET as localGet, PUT as localPut } from "../../apps/web/src/app/api/v1/
 import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
 import { call, createBuyer, createSupplier, createUser, db, json, signIn, uniqueEmail, type Jar } from "./_helpers";
 
+afterEach(() => resetClock());
 afterAll(async () => db.$disconnect());
 
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
@@ -180,5 +183,96 @@ describe("cross-tenant access (IDOR)", () => {
     const res = await call(publicFile, "/x", { params: { uploadId: i.uploadId } });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
+  });
+});
+
+describe("local storage endpoints (UPL-07 PUT, UPL-08 GET; dev/test only, signed tokens)", () => {
+  it("PUT needs this upload's client token, the declared type, and a pending upload", async () => {
+    const b = await createBuyer("localput");
+    const intent = async (fileName: string) =>
+      json(
+        await call(createIntent, "/api/v1/uploads", {
+          jar: b.jar,
+          body: { purpose: "rfq_attachment", fileName, contentType: "application/pdf", sizeBytes: PDF.byteLength },
+        }),
+      );
+    const a = await intent("a.pdf");
+    const other = await intent("b.pdf");
+    const put = (id: string, headers: Record<string, string>) =>
+      call(localPut, `/api/v1/uploads/${id}/local-content`, {
+        method: "PUT",
+        params: { uploadId: id },
+        rawBody: Uint8Array.from(PDF).buffer,
+        origin: null,
+        headers,
+      });
+    const pdf = { "content-type": "application/pdf" };
+
+    const none = await put(a.uploadId, pdf);
+    expect(none.status).toBe(401);
+    expect((await json(none)).error.details.reason).toBe("invalid_upload_token");
+    // Another upload's token (same owner) does not open this one.
+    expect((await put(a.uploadId, { ...pdf, authorization: `Bearer ${other.clientToken}` })).status).toBe(401);
+    expect(
+      (await put(a.uploadId, { authorization: `Bearer ${a.clientToken}`, "content-type": "image/png" })).status,
+    ).toBe(422);
+    // Unknown or malformed ids are 404.
+    expect((await put("00000000-0000-4000-8000-000000000000", { ...pdf, authorization: `Bearer ${a.clientToken}` })).status).toBe(404);
+    expect((await put("nope", { ...pdf, authorization: `Bearer ${a.clientToken}` })).status).toBe(404);
+
+    const ok = await put(a.uploadId, { ...pdf, authorization: `Bearer ${a.clientToken}` });
+    expect(ok.status).toBe(200);
+    expect(await json(ok)).toMatchObject({ size: PDF.byteLength });
+    await call(complete, "/x", { jar: b.jar, body: {}, params: { uploadId: a.uploadId } });
+    const again = await put(a.uploadId, { ...pdf, authorization: `Bearer ${a.clientToken}` });
+    expect(again.status).toBe(409);
+    expect((await json(again)).error.details.reason).toBe("invalid_state_transition");
+
+    // The client token expires (60 min, injectable clock).
+    advanceClock(61 * 60_000);
+    expect((await put(other.uploadId, { ...pdf, authorization: `Bearer ${other.clientToken}` })).status).toBe(401);
+  });
+
+  it("GET serves bytes only for a valid, unexpired token of this upload, never cached", async () => {
+    const owner = await createSupplier("localget");
+    const i = await upload(owner.jar, "verification_document", "application/pdf", PDF, "licence.pdf");
+    const j = await upload(owner.jar, "verification_document", "application/pdf", PDF, "tin.pdf");
+    for (const id of [i.uploadId, j.uploadId]) await call(complete, "/x", { jar: owner.jar, body: {}, params: { uploadId: id } });
+    const dl = await call(content, "/x", { jar: owner.jar, params: { uploadId: i.uploadId } });
+    const location = dl.headers.get("location")!;
+
+    const res = await call(localGet, location, { params: { uploadId: i.uploadId } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="licence.pdf"');
+
+    // Cross-upload (IDOR): upload i's token does not open upload j; no token is 404 too.
+    expect((await call(localGet, location.replace(i.uploadId, j.uploadId), { params: { uploadId: j.uploadId } })).status).toBe(404);
+    expect((await call(localGet, `/api/v1/uploads/${i.uploadId}/local-content`, { params: { uploadId: i.uploadId } })).status).toBe(404);
+    // The download URL is short-lived (5 min).
+    advanceClock(6 * 60_000);
+    expect((await call(localGet, location, { params: { uploadId: i.uploadId } })).status).toBe(404);
+  });
+});
+
+describe("public file route (UPL-09)", () => {
+  it("serves only ready public files, with long-lived caching and a content ETag", async () => {
+    const s = await createSupplier("pubcache");
+    const i = await upload(s.jar, "product_image", "image/png", PNG, "tote.png");
+    await call(complete, "/x", { jar: s.jar, body: {}, params: { uploadId: i.uploadId } });
+    const row = await db.fileObject.findUniqueOrThrow({ where: { id: i.uploadId } });
+    const res = await call(publicFile, `/api/v1/files/${i.uploadId}`, { params: { uploadId: i.uploadId } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=3600, s-maxage=86400, immutable");
+    expect(res.headers.get("etag")).toBe(`"${row.sha256}"`);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
+
+    // Deleted, unknown and malformed ids are 404 (no session needed, nothing revealed).
+    await call(deleteUpload, "/x", { method: "DELETE", jar: s.jar, params: { uploadId: i.uploadId } });
+    expect((await call(publicFile, "/x", { params: { uploadId: i.uploadId } })).status).toBe(404);
+    expect((await call(publicFile, "/x", { params: { uploadId: "00000000-0000-4000-8000-000000000000" } })).status).toBe(404);
+    expect((await call(publicFile, "/x", { params: { uploadId: "../etc/passwd" } })).status).toBe(404);
   });
 });
