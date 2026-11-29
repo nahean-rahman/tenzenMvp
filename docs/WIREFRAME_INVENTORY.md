@@ -61,8 +61,8 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-053 | Finance Settlements Ledger | supplier | /supplier/finance, /supplier/finance/settlements/:id | M5 | in |  | todo |
 | WF-054 | Payout Request Payment History | supplier | /supplier/finance/payouts | M5 | tracking-only | D-03 settlement/payment history only | todo |
 | WF-055 | Supplier Notifications Settings | supplier | /supplier/notifications, /supplier/settings/notifications | M5 | in |  | todo |
-| WF-056 | Admin Login | admin | /admin/sign-in | M0 | in |  | todo |
-| WF-057 | Admin Login 2FA Screen | admin | /admin/sign-in (2FA step) | M0 | in |  | todo |
+| WF-056 | Admin Login | admin | /admin/sign-in | M0 | in |  | done |
+| WF-057 | Admin Login 2FA Screen | admin | /admin/sign-in (2FA step) | M0 | in |  | done |
 | WF-058 | Admin Dashboard | admin | /admin | M5 | in |  | todo |
 | WF-059 | User Management List | admin | /admin/users | M1 | in |  | todo |
 | WF-060 | User Management Detail Impersonation | admin | /admin/users/:id | M1 | in |  | todo |
@@ -81,7 +81,7 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-073 | Dispute Detail Case Actions | admin | /admin/disputes/:id | M5 | in | D-13 shared dispute implementation | todo |
 | WF-074 | Audit Logs Activity History | admin | /admin/audit | M5 | in |  | todo |
 | WF-075 | System Settings Localization | admin | /admin/settings/system | M5 | in | D-04 build; language locked to English | todo |
-| WF-076 | Support Console Login SSO | support | /support/sign-in | M0 | in |  | todo |
+| WF-076 | Support Console Login SSO | support | /support/sign-in | M0 | in |  | done |
 | WF-077 | Agent Dashboard | support | /support | M5 | in |  | todo |
 | WF-078 | Tickets List | support | /support/tickets | M5 | in |  | todo |
 | WF-079 | Ticket Detail | support | /support/tickets/:id | M5 | in |  | todo |
@@ -115,28 +115,28 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-107 | Dispute Case Detail | admin/disputes | /admin/disputes/:id | M5 | in | D-13 shared dispute implementation | todo |
 | WF-108 | Mediation Resolution Workspace | admin/disputes | /admin/disputes/:id?tab=mediation | M5 | in |  | todo |
 | WF-109 | Resolution Outcome Notifications | admin/disputes | (notification templates + /admin/disputes/:id) | M5 | in |  | todo |
-| WF-110 | Global Header Desktop Variant | shared | (shell: marketplace header) | M0 | in |  | todo |
-| WF-111 | Global Header Mobile Bottom Nav Variant | shared | (shell: mobile bottom nav, buyer only) | M0 | in |  | todo |
-| WF-112 | Mega Menu Category Nav Panel | shared | (shell: mega menu) | M0 | in |  | todo |
-| WF-113 | Global Search Overlay Results Modal | shared | (overlay: global search) | M0 | in |  | todo |
-| WF-114 | Notifications Panel Activity Feed | shared | (panel) + /buyer/notifications | M0 | in |  | todo |
-| WF-115 | Account Menu Portal Switcher | shared | (menu: account + workspace switcher) | M0 | in | D-13 role-aware switcher | todo |
-| WF-116 | Footer Trust Partners Block | shared | (shell: footer) | M0 | in | D-18 contact placeholder | todo |
-| WF-117 | Toast Queue Inline Alerts Demo | shared | (component: toasts/alerts) | M0 | in |  | todo |
-| WF-118 | Universal Confirm Modal | shared | (component: confirm modal) | M0 | in |  | todo |
-| WF-119 | Unsaved Changes Warning Modal | shared | (component: unsaved-changes) | M0 | in |  | todo |
-| WF-120 | File Upload Library Asset Manager | shared | (component: file upload/asset manager) | M0 | in |  | todo |
-| WF-121 | Right side Drawer | shared | (component: drawer) | M0 | in |  | todo |
-| WF-122 | 404 Not Found Page | shared | (route: not-found) | M0 | in |  | todo |
-| WF-123 | 500 Server Error Page | shared | (route: error) | M0 | in |  | todo |
-| WF-124 | Maintenance Coming Soon Page | shared | (route: maintenance) | M0 | in |  | todo |
-| WF-125 | Design Tokens Style Guide | shared | /__styleguide (dev/staging only) | M0 | in |  | todo |
-| WF-126 | Component Showcase Buttons Inputs Selects Datepi | shared | /__styleguide/components | M0 | in |  | todo |
-| WF-127 | Table Examples Column Toggle Patterns | shared | /__styleguide/tables | M0 | in |  | todo |
-| WF-128 | Skeletons Loading Library | shared | /__styleguide/skeletons | M0 | in |  | todo |
+| WF-110 | Global Header Desktop Variant | shared | (shell: marketplace header) | M0 | in |  | done |
+| WF-111 | Global Header Mobile Bottom Nav Variant | shared | (shell: mobile bottom nav, buyer only) | M0 | in |  | done |
+| WF-112 | Mega Menu Category Nav Panel | shared | (shell: mega menu) | M0 | in |  | done |
+| WF-113 | Global Search Overlay Results Modal | shared | (overlay: global search) | M0 | in |  | done |
+| WF-114 | Notifications Panel Activity Feed | shared | (panel) + /buyer/notifications | M0 | in |  | done |
+| WF-115 | Account Menu Portal Switcher | shared | (menu: account + workspace switcher) | M0 | in | D-13 role-aware switcher | done |
+| WF-116 | Footer Trust Partners Block | shared | (shell: footer) | M0 | in | D-18 contact placeholder | done |
+| WF-117 | Toast Queue Inline Alerts Demo | shared | (component: toasts/alerts) | M0 | in |  | done |
+| WF-118 | Universal Confirm Modal | shared | (component: confirm modal) | M0 | in |  | done |
+| WF-119 | Unsaved Changes Warning Modal | shared | (component: unsaved-changes) | M0 | in |  | done |
+| WF-120 | File Upload Library Asset Manager | shared | (component: file upload/asset manager) | M0 | in |  | done |
+| WF-121 | Right side Drawer | shared | (component: drawer) | M0 | in |  | done |
+| WF-122 | 404 Not Found Page | shared | (route: not-found) | M0 | in |  | done |
+| WF-123 | 500 Server Error Page | shared | (route: error) | M0 | in |  | done |
+| WF-124 | Maintenance Coming Soon Page | shared | (route: maintenance) | M0 | in |  | done |
+| WF-125 | Design Tokens Style Guide | shared | /__styleguide (dev/staging only) | M0 | in |  | done |
+| WF-126 | Component Showcase Buttons Inputs Selects Datepi | shared | /__styleguide/components | M0 | in |  | done |
+| WF-127 | Table Examples Column Toggle Patterns | shared | /__styleguide/tables | M0 | in |  | done |
+| WF-128 | Skeletons Loading Library | shared | /__styleguide/skeletons | M0 | in |  | done |
 | WF-129 | About Us Our Story | marketplace | /about | M2 | in | D-19 DRAFT placeholder content | todo |
 | WF-130 | Contact Us Get in Touch | marketplace | /contact | M2 | in | D-18 contact placeholder | todo |
-| WF-131 | Sign In Buyers Suppliers | shared | /auth/sign-in | M0 | in |  | todo |
-| WF-132 | Buyer Sign up Create Buyer Account | shared | /auth/sign-up?type=buyer → /onboarding/buyer | M0 | in |  | todo |
+| WF-131 | Sign In Buyers Suppliers | shared | /auth/sign-in | M0 | in |  | done |
+| WF-132 | Buyer Sign up Create Buyer Account | shared | /auth/sign-up?type=buyer → /onboarding/buyer | M0 | in |  | done |
 
 Counts: 132 screens; M2=17, M3=12, M4=23, M5=29, M1=27, M0=24; deferred=6 (WF-092, 093, 094, 096, 097, 104); in scope=126.
