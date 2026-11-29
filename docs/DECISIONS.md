@@ -34,17 +34,18 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
 | D-23 | Copyright year | Current year, computed. | 29 Nov 2026 | C-18 (report) |
 | D-24 | Order payment status | Statuses kept as **tracking records set by Finance staff**; no funds move in the platform. | 29 Nov 2026 | C-13 (report) |
 | D-25 | Open business-rule defaults | J1 quotation validity 14 days (supplier-editable); J2 RFQ expiry 30 days after publish; J3 ticket SLA per spec 07, else P1 4h / P2 24h / P3 72h first response; J4 bank details encrypted, last 4 shown, Owner + Finance only; J5 images ≤ 10 MB (jpg/png/webp), documents ≤ 20 MB (pdf), no AV scan in V1 (known issue). Recorded as `approved` in BUSINESS_RULES. | 29 Nov 2026 | J1–J5 |
+| D-26 | Plans and staging hosting | **Free tiers only** (supersedes D1/D2 Pro recommendations and E2 pre-approved upgrades): Vercel **Hobby**, GitHub Free, Neon Free (`free_v3`), Vercel Blob (private store). Staging = the stable branch URL of `develop` on the Preview environment: `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app` (Vercel Authentication on for all deployments; Protection Bypass for Automation for CI). Resend, Sentry and PostHog are non-blocking: staging uses the email outbox and runs without Sentry/PostHog until keys exist. Hobby cron is limited to daily runs; frequent jobs are triggered by a scheduled GitHub Actions workflow calling `/api/cron/*` with `CRON_SECRET` (ADR in M4). | 29 Nov 2026 | founder message 29 Nov 2026 |
 
 ## Authority and limits
 - Auto-merge milestone PRs into develop: **yes** (G3), only through `scripts/merge-milestone.sh` after every gate passes.
 - Monthly infrastructure budget cap (USD): **50** (E1). Expected spend: Vercel Pro 20 + GitHub Pro 4.
 - Per-milestone Claude budget (USD): **none — founder's Claude subscription** (E3); `MILESTONE_BUDGET_USD` unset.
-- Pre-approved plan upgrades: **Vercel Pro, GitHub Pro** (performed by the founder). Neon Launch only if free limits block M4+, after a blocker issue (E2).
+- Pre-approved plan upgrades: **none** — free tiers only (D-26). Neon Launch only if free limits block M4+, after a blocker issue (E2).
 - Install policy: F1 machine tools `pnpm libpq shellcheck` (installed 29 Nov 2026); F2 project dependencies allowed when from npm, exact-pinned, ≥ 14 days old, official vendor or ≥ 100k weekly downloads with no open critical advisory, recorded in `pnpm-lock.yaml` and `docs/TECHNOLOGY_STACK.md`; F3 MCP: Vercel + Playwright (pinned) only; F4 no extra plugins/skills; F5 CI security: osv-scanner + `pnpm audit --audit-level high` + Dependabot + TruffleHog (pinned), no GHAS.
 - Parallelism: max **3** concurrent agents (H1).
 - Branches: `main` founder-only; `develop` = staging; `m<N>-<name>` per milestone (G1, G4).
 - CODEOWNERS: `@nahean-rahman` (G5).
-- Staging URL: **Vercel `staging` custom environment tracking `develop`** (Pro) at its stable `*.vercel.app` URL; exact host recorded here after `vercel link` (I1). Protected by Vercel Authentication; tests use the Protection Bypass for Automation header (I2).
+- Staging URL (D-26): **`https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`** — the Preview deployment of `develop` (Vercel project `tenzen-mvp`, `prj_jAjKavgatOUytJ6bRtqKst8Qj31D`). Builds of `main`/production are disabled in the project (ignored build step + `git.deploymentEnabled.main=false`); `scripts/vercel-build.sh` refuses `VERCEL_ENV=production`. Protected by Vercel Authentication; tests use the Protection Bypass for Automation header (I2).
 - Production: not in V1 scope. main is founder-only and is not attached to the live tenzen.shop domain. The live tenzen.shop is never touched (I3).
 
 ## ADR-001 — Technology stack
