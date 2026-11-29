@@ -9,11 +9,13 @@ describe("GET /api/health", () => {
     await getDb().$disconnect();
   });
 
+  // HLTH-01 contract (components/schemas/Health): { status: ok|degraded, db: ok|error, version, time }.
   it("reports ok after a real SELECT 1 through Prisma", async () => {
     const res = await GET();
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ status: "ok", db: "ok", env: "test", commit: "local" });
+    expect(body).toEqual({ status: "ok", db: "ok", version: "local", time: expect.any(String) });
+    expect(new Date(body.time).toISOString()).toBe(body.time);
   });
 
   it("sees the migrated schema (id_counter) and extensions", async () => {
@@ -40,7 +42,7 @@ describe("GET /api/health", () => {
     try {
       const res = await GET();
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({ status: "error", db: "error" });
+      expect(await res.json()).toMatchObject({ status: "degraded", db: "error" });
     } finally {
       const bad = g.__tenzenPrisma as { $disconnect(): Promise<void> } | undefined;
       await bad?.$disconnect();

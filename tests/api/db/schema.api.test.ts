@@ -13,7 +13,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`;
     const names = tables.map((t) => t.table_name);
-    expect(names.length).toBe(56);
+    expect(names.length).toBe(58);
     for (const t of [
       "users",
       "sessions",
@@ -65,6 +65,8 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "team_invites",
       "collections",
       "id_counter",
+      "rate_limits",
+      "idempotency_keys",
     ])
       expect(names).toContain(t);
     const migs = await db.$queryRaw<
@@ -74,6 +76,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261129000000_init",
       "20261129010000_v1_schema",
       "20261129020000_v1_rules",
+      "20261129030000_m0_auth_uploads",
     ]);
   });
 

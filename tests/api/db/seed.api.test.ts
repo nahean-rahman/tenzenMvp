@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getDb } from "@tenzen/db";
-import { runSeed, tableCounts } from "./_helpers";
+import { D10_FLAGS, FLAG_KEYS } from "@tenzen/shared";
+import type { PrismaClient } from "@tenzen/db";
+import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
 
-const db = getDb();
+// The seed runs in its own fresh database: other API tests insert users, companies and categories into the
+// shared run database, so exact counts there would depend on test file order.
+let db: PrismaClient;
+let url: string;
+let drop: () => Promise<void>;
 
-// Tables that no other test inserts into, so exact seed counts stay stable in the shared database.
 const EXPECTED: Record<string, number> = {
   users: 37,
   accounts: 37,
@@ -37,7 +41,7 @@ const EXPECTED: Record<string, number> = {
   tickets: 3,
   ticket_messages: 6,
   kb_articles: 5,
-  feature_flags: 38,
+  feature_flags: 47,
   system_settings: 10,
   fx_rates: 2,
   flag_rules: 3,
@@ -46,12 +50,13 @@ const EXPECTED: Record<string, number> = {
 let first: Record<string, number>;
 
 beforeAll(async () => {
-  runSeed();
-  first = await tableCounts(Object.keys(EXPECTED));
+  ({ db, url, drop } = await isolatedDatabase("seed"));
+  runSeed(url);
+  first = await tableCounts(Object.keys(EXPECTED), db);
 }, 180_000);
 
 afterAll(async () => {
-  await db.$disconnect();
+  await drop();
 });
 
 describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
@@ -61,8 +66,8 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
 
   it("is idempotent: a second run changes nothing", async () => {
     const auditBefore = await db.auditLog.count();
-    runSeed();
-    expect(await tableCounts(Object.keys(EXPECTED))).toEqual(first);
+    runSeed(url);
+    expect(await tableCounts(Object.keys(EXPECTED), db)).toEqual(first);
     expect(await db.auditLog.count()).toBe(auditBefore);
   }, 180_000);
 
@@ -192,14 +197,19 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     ]);
   });
 
-  it("keeps public-ID counters above every seeded ID and ships all feature flags off", async () => {
+  it("keeps public-ID counters above every seeded ID; proposed flags off, D-10 flags on (D-10)", async () => {
     const counters = Object.fromEntries(
       (await db.idCounter.findMany()).map((c) => [c.prefix, c.value]),
     );
     expect(counters.ORD).toBeGreaterThanOrEqual(24018n);
     expect(counters.RFQ).toBeGreaterThanOrEqual(8821n);
     expect(counters.SUP).toBeGreaterThanOrEqual(1014n);
-    expect(await db.featureFlag.count({ where: { enabled: true } })).toBe(0);
+    const flags = await db.featureFlag.findMany({ select: { key: true, enabled: true } });
+    // Every registered flag has a row; only the D-10 proposed-screen flags are on (BR-GEN-19).
+    expect(flags.map((f) => f.key).sort()).toEqual([...FLAG_KEYS].sort());
+    expect(flags.filter((f) => f.enabled).map((f) => f.key).sort()).toEqual(
+      D10_FLAGS.map((f) => f.key).sort(),
+    );
   });
 
   it("supports full-text and trigram search over the seeded catalog", async () => {

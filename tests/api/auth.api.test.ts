@@ -1,0 +1,136 @@
+// AUTH-01 … AUTH-08 through the real Better Auth handler and Tenzen wrapper (WF-131, WF-132).
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { resetClock } from "../../apps/web/src/server/clock";
+import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
+import { LOCKED_UNTIL_RESET } from "../../apps/web/src/server/auth-handler";
+import { Jar, authCall, call, createUser, db, json, latestOtp, signIn, uniqueEmail } from "./_helpers";
+
+afterEach(() => resetClock());
+afterAll(async () => db.$disconnect());
+
+describe("sign-up → e-mailed 6-digit code → verify → sign-in (AUTH-01, 05, 06, 02)", () => {
+  it("runs end to end and writes audit rows", async () => {
+    const email = uniqueEmail("signup");
+    const jar = new Jar();
+    const res = await authCall("/sign-up/email", {
+      jar,
+      body: { email, password: "Sign-up-Pass-2026", name: "Emma Test", accountType: "buyer", country: "DE", acceptTerms: true },
+    });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.token).toBeNull(); // no session until the e-mail is verified
+    expect(body.user.email).toBe(email);
+    expect(res.headers.get("x-request-id")).toMatch(/^req_/);
+
+    const user = await db.user.findUniqueOrThrow({ where: { email } });
+    expect(user.status).toBe("pending_email");
+    expect(user.signupAccountType).toBe("buyer");
+    expect(user.signupCountry).toBe("DE");
+    expect(user.termsAcceptedAt).not.toBeNull();
+
+    // Sign-in before verification is refused.
+    const early = await signIn(email, "Sign-up-Pass-2026");
+    expect(early.res.status).toBe(403);
+    expect(early.body.code).toBe("EMAIL_NOT_VERIFIED");
+
+    // The code went to the outbox (no real e-mail in test).
+    const otp = await latestOtp(email);
+    expect(otp).toMatch(/^\d{6}$/);
+    const wrong = await authCall("/email-otp/verify-email", { jar, body: { email, otp: otp === "000000" ? "111111" : "000000" } });
+    expect(wrong.status).toBe(400);
+
+    const verified = await authCall("/email-otp/verify-email", { jar, body: { email, otp } });
+    expect(verified.status).toBe(200);
+    expect((await json(verified)).status).toBe(true);
+    expect(jar.has("session_token")).toBe(true); // auto sign-in after verification
+    const after = await db.user.findUniqueOrThrow({ where: { email } });
+    expect(after.emailVerified).toBe(true);
+    expect(after.status).toBe("active");
+
+    const me = await call(getMe, "/api/v1/me", { jar });
+    expect(me.status).toBe(200);
+    expect((await json(me)).user.email).toBe(email);
+
+    const again = await signIn(email, "Sign-up-Pass-2026");
+    expect(again.res.status).toBe(200);
+    expect(again.jar.has("session_token")).toBe(true);
+
+    const actions = (await db.auditLog.findMany({ where: { entityId: user.id }, orderBy: { createdAt: "asc" } })).map(
+      (a) => a.action,
+    );
+    expect(actions).toEqual(expect.arrayContaining(["user.signed_up", "user.email_verified", "auth.signed_in"]));
+  });
+
+  it("validates the body with the shared schema (acceptTerms must be true)", async () => {
+    const res = await authCall("/sign-up/email", {
+      body: { email: uniqueEmail("bad"), password: "Sign-up-Pass-2026", name: "X", accountType: "buyer", acceptTerms: false },
+    });
+    expect(res.status).toBe(400);
+    const body = await json(res);
+    expect(body.code).toBe("VALIDATION_ERROR");
+    expect(body.issues[0].path).toBe("acceptTerms");
+  });
+
+  it("enforces the 60 s resend cooldown (BR-AUTH-09)", async () => {
+    const email = uniqueEmail("cooldown");
+    await authCall("/sign-up/email", {
+      body: { email, password: "Sign-up-Pass-2026", name: "Cool Down", accountType: "supplier", acceptTerms: true },
+    });
+    const res = await authCall("/email-otp/send-verification-otp", { body: { email, type: "email-verification" } });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toMatch(/^\d+$/);
+  });
+});
+
+describe("sign-in rules", () => {
+  it("locks the account after 5 failed attempts with a generic error (BR-AUTH-07)", async () => {
+    const u = await createUser({ email: uniqueEmail("lock") });
+    const jar = new Jar();
+    for (let i = 0; i < 5; i++) {
+      const r = await authCall("/sign-in/email", { jar, body: { email: u.email, password: "wrong-password-1" } });
+      expect(r.status).toBe(401);
+    }
+    const row = await db.user.findUniqueOrThrow({ where: { id: u.id } });
+    expect(row.failedLoginCount).toBe(5);
+    // FF_AUTH_POLICY is off: no approved duration, so the lock lasts until a password reset (B-24).
+    expect(row.lockedUntil?.toISOString()).toBe(LOCKED_UNTIL_RESET.toISOString());
+    const locked = await authCall("/sign-in/email", { jar, body: { email: u.email, password: u.password } });
+    expect(locked.status).toBe(403);
+    expect((await json(locked)).code).toBe("ACCOUNT_LOCKED");
+    expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.account_locked" } })).toBe(1);
+  });
+
+  it("refuses suspended accounts (BR-AUTH-13)", async () => {
+    const u = await createUser({ email: uniqueEmail("susp"), status: "suspended" });
+    const r = await signIn(u.email);
+    expect(r.res.status).toBe(403);
+    expect(r.body.code).toBe("ACCOUNT_SUSPENDED");
+  });
+
+  it("password reset: generic answer, e-mailed link, new password works, lock cleared (AUTH-07, AUTH-08)", async () => {
+    const u = await createUser({ email: uniqueEmail("reset") });
+    await db.user.update({ where: { id: u.id }, data: { failedLoginCount: 5, lockedUntil: LOCKED_UNTIL_RESET } });
+    const unknown = await authCall("/request-password-reset", { body: { email: uniqueEmail("nobody"), redirectTo: "/auth/reset" } });
+    expect(unknown.status).toBe(200);
+    const req = await authCall("/request-password-reset", { body: { email: u.email, redirectTo: "/auth/reset" } });
+    expect(req.status).toBe(200);
+    const mail = await db.emailOutbox.findFirstOrThrow({ where: { toEmail: u.email, template: "password_reset" } });
+    const token = /reset-password\/([A-Za-z0-9_-]+)/.exec(mail.text)?.[1];
+    expect(token).toBeTruthy();
+    const reset = await authCall("/reset-password", { body: { token, newPassword: "Brand-New-Pass-77" } });
+    expect(reset.status).toBe(200);
+    const row = await db.user.findUniqueOrThrow({ where: { id: u.id } });
+    expect(row.lockedUntil).toBeNull();
+    expect((await signIn(u.email, "Brand-New-Pass-77")).res.status).toBe(200);
+    expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.password_reset" } })).toBe(1);
+  });
+
+  it("signs out and audits it (AUTH-03); the session no longer works", async () => {
+    const u = await createUser({ email: uniqueEmail("out") });
+    const { jar } = await signIn(u.email);
+    const out = await authCall("/sign-out", { jar, body: {} });
+    expect(out.status).toBe(200);
+    expect((await call(getMe, "/api/v1/me", { jar })).status).toBe(401);
+    expect(await db.auditLog.count({ where: { actorId: u.id, action: "auth.signed_out" } })).toBe(1);
+  });
+});
