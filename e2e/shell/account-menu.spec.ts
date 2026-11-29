@@ -64,7 +64,7 @@ test.describe("@WF-115 account menu and workspace switcher", () => {
       await expect(denied).toBeVisible();
       await expect(denied.getByRole("heading", { name: "You don't have access" })).toBeVisible();
       await expect(page.getByTestId("portal-sidebar")).toHaveCount(0);
-      await expect(denied.getByRole("link", { name: /^Go to / })).toBeVisible();
+      await expect(denied.getByRole("link", { name: /^(Go to |Set Up a )/ })).toBeVisible();
     }
   });
 });

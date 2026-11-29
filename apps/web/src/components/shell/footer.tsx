@@ -17,8 +17,8 @@ export function SiteFooter() {
   return (
     <footer className="bg-night-deep text-on-night" data-testid="site-footer">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-10 px-4 py-12 md:px-8">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(5,minmax(0,1fr))]">
-          <div className="flex flex-col gap-3 md:col-span-3 lg:col-span-1">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(5,minmax(0,1fr))]">
+          <div className="col-span-2 flex flex-col gap-3 md:col-span-3 lg:col-span-1">
             <Logo inverse />
             <p className="t-body max-w-sm text-on-night-muted">
               A B2B marketplace connecting verified Bangladeshi manufacturers and exporters with

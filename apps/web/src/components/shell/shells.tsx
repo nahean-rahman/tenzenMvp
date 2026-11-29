@@ -78,7 +78,7 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
         </main>
         <SiteFooter />
         {/* Room for the fixed bottom nav on phones. */}
-        <div aria-hidden="true" className="h-16 md:hidden" />
+        <div aria-hidden="true" className="h-16 bg-night-deep md:hidden" />
         <BottomNav signedIn={me !== null} />
       </SearchProvider>
     </ToastProvider>
@@ -209,7 +209,9 @@ export async function PortalShell({
                   hint={
                     kind === "admin" || kind === "support"
                       ? "Staff consoles are for Tenzen staff with an assigned role. Ask a Super Admin if you need access."
-                      : "Ask the account owner of that company to invite you, or switch to a workspace you belong to."
+                      : access.status === "denied" && access.reason === "onboarding_required"
+                        ? `Set up a ${APP_LABEL[kind].toLowerCase()} account to use this workspace, or ask a company owner to invite you.`
+                        : "Ask the account owner of that company to invite you, or switch to a workspace you belong to."
                   }
                   exit={
                     access.status === "denied"

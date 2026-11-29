@@ -1,20 +1,24 @@
 import { cache } from "react";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { WORKSPACE_SIGN_IN } from "@tenzen/shared";
+import { getCurrentUser, requireWorkspace } from "@/server/guards";
+import type { SessionContext } from "@/server/session";
 import { apiGet } from "./server-api";
-import type { ApiResult, CategoryNode, Me, PublicConfig, WorkspaceKind } from "./types";
+import type {
+  ApiResult,
+  CategoryNode,
+  CurrencyCode,
+  Me,
+  PublicConfig,
+  WorkspaceKind,
+} from "./types";
 
 /**
  * THE ONE PLACE the shell reads auth state and shared platform data (T0-06).
- * Today it calls the documented API (ME-01, CAT-01, CFG-01) with the visitor's cookies. When the backend's
- * server guards (apps/web/src/server: getCurrentUser, requireUser, requireStaff, requireWorkspace) are the
- * preferred in-process route, change only the bodies of getMe() and the redirect rules below.
+ * - Session + workspaces (ME-01 data) come in-process from the backend guards (apps/web/src/server/guards.ts),
+ *   which also enforce access on the server.
+ * - Categories (CAT-01) and public config (CFG-01) are read from the documented API.
  */
-
-/** ME-01. Deduplicated per request. */
-export const getMe = cache((): Promise<ApiResult<Me>> =>
-  apiGet<Me>("/api/v1/me", { withSession: true }),
-);
 
 /** CFG-01 (public, cacheable 60 s). */
 export const getPublicConfig = cache((): Promise<ApiResult<PublicConfig>> =>
@@ -34,10 +38,31 @@ export const getCategories = cache(async (): Promise<ApiResult<CategoryNode[]>> 
   return r.ok ? { ok: true, data: r.data.items } : r;
 });
 
-/** The signed-in user, or null for visitors (and for any session problem; guards handle those explicitly). */
+const asCurrency = (c: string): CurrencyCode => (c === "BDT" ? "BDT" : "USD");
+
+/** SessionContext -> the ME-01 `Me` shape the shell components use. */
+export function toMe(ctx: SessionContext): Me {
+  // Staff who have not passed 2FA in this session hold no usable workspace yet (BR-AUTH-01).
+  const usable = !ctx.isStaff || ctx.twoFactorSatisfied;
+  return {
+    user: {
+      id: ctx.user.id,
+      email: ctx.user.email,
+      name: ctx.user.name,
+      avatarUrl: ctx.user.image,
+      currency: asCurrency(ctx.user.currency),
+      emailVerified: ctx.user.emailVerified,
+    },
+    workspaces: usable ? ctx.workspaces : [],
+    activeWorkspace: usable ? (ctx.activeWorkspace?.key ?? null) : null,
+    impersonation: null,
+  };
+}
+
+/** The signed-in user, or null for visitors. */
 export async function getOptionalMe(): Promise<Me | null> {
-  const r = await getMe();
-  return r.ok ? r.data : null;
+  const ctx = await getCurrentUser();
+  return ctx ? toMe(ctx) : null;
 }
 
 export async function currentPath(fallback = "/"): Promise<string> {
@@ -46,42 +71,45 @@ export async function currentPath(fallback = "/"): Promise<string> {
   return p && p.startsWith("/") && !p.startsWith("//") ? p : fallback;
 }
 
-/** Staff consoles use their own sign-in (spec 03 section B; support route is proposed, WF-076). */
-export function signInPath(kind: WorkspaceKind, next: string, reason?: string): string {
-  const base =
-    kind === "admin" ? "/admin/sign-in" : kind === "support" ? "/support/sign-in" : "/auth/sign-in";
-  const q = new URLSearchParams({ next });
-  if (reason) q.set("reason", reason);
-  return `${base}?${q.toString()}`;
+/** Sign-in page for a workspace (staff consoles have their own, spec 03 section B) with `?next=`. */
+export function signInPath(kind: WorkspaceKind, next: string): string {
+  return `${WORKSPACE_SIGN_IN[kind]}?${new URLSearchParams({ next }).toString()}`;
 }
 
 export type WorkspaceAccess =
-  { status: "ok"; me: Me } | { status: "denied"; me: Me; home: { href: string; label: string } };
+  | { status: "ok"; me: Me }
+  | {
+      status: "denied";
+      me: Me;
+      reason: "forbidden" | "onboarding_required";
+      home: { href: string; label: string };
+    };
 
 /**
- * Page guard for the /buyer, /supplier, /admin and /support layouts.
- * Unauthenticated, expired or half-authenticated (staff without 2FA) sessions are redirected to sign-in with `next`;
- * a signed-in user without that workspace gets `denied` (render PermissionDenied). Other failures throw to error.tsx.
+ * Page guard for the /buyer, /supplier, /admin and /support layouts (server-enforced by requireWorkspace):
+ * no session / idle timeout -> redirect to sign-in with `?next=`; staff without 2FA -> the 2FA step;
+ * signed in without that workspace -> `denied` (render PermissionDenied with a safe exit).
  */
 export async function requireWorkspaceAccess(kind: WorkspaceKind): Promise<WorkspaceAccess> {
-  const r = await getMe();
-  if (!r.ok) {
-    const next = await currentPath(`/${kind}`);
-    if (r.status === 401) redirect(signInPath(kind, next));
-    if (r.status === 403 && r.reason === "session_idle_timeout")
-      redirect(signInPath(kind, next, "session_expired"));
-    if (r.status === 403 && r.reason === "two_factor_required")
-      redirect(signInPath(kind, next, "two_factor_required"));
-    throw new Error(
-      `Could not load your session (ME-01 status ${r.status}${r.requestId ? `, ref ${r.requestId}` : ""})`,
-    );
+  const r = await requireWorkspace(kind);
+  const me = toMe(r.ctx);
+  if (r.ok) return { status: "ok", me };
+  if (r.reason === "onboarding_required" && r.onboardingPath) {
+    return {
+      status: "denied",
+      me,
+      reason: r.reason,
+      home: {
+        href: r.onboardingPath,
+        label: kind === "supplier" ? "Set Up a Supplier Account" : "Set Up a Buyer Account",
+      },
+    };
   }
-  const me = r.data;
-  if (me.workspaces.some((w) => w.kind === kind)) return { status: "ok", me };
   const own = me.workspaces[0];
   return {
     status: "denied",
     me,
+    reason: "forbidden",
     home: own
       ? { href: own.homePath, label: `Go to ${own.label}` }
       : { href: "/", label: "Go to Homepage" },
