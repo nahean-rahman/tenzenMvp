@@ -1,0 +1,170 @@
+// Helpers for the auth journeys (WF-131, WF-132, WF-056, WF-057, WF-076).
+// Every test works with its own freshly created account (created directly in the run's throwaway database, like
+// tests/api/_helpers.ts) and its own client IP, so the per-IP auth rate limit (10/min) and the one-time staff TOTP
+// enrolment never couple tests or viewport projects.
+import { createHmac, randomInt, randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import { getDb } from "@tenzen/db";
+import type { StaffRole } from "@tenzen/shared";
+import { hashPassword } from "../../apps/web/src/server/password";
+
+export {
+  expectNoAxeViolations,
+  expectNoHorizontalOverflow,
+  isMobile,
+} from "../design-system/helpers";
+
+export const db = getDb();
+export const TEST_PASSWORD = "Correct-Horse-42!";
+
+export const uniqueEmail = (tag: string) =>
+  `${tag}.${randomUUID().slice(0, 8)}@example.test`.toLowerCase();
+
+/**
+ * Gives the page a client IP of its own (X-Forwarded-For, honoured by the local app), keeping any configured
+ * headers (e.g. the Vercel protection bypass).
+ */
+export async function isolateClient(page: Page): Promise<string> {
+  const ip = `10.${randomInt(1, 255)}.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+  const base = test.info().project.use.extraHTTPHeaders ?? {};
+  await page.context().setExtraHTTPHeaders({ ...base, "x-forwarded-for": ip });
+  return ip;
+}
+
+/** An e-mail-verified, active user with a credential account (optionally staff, optionally a buyer company). */
+export async function createUser(opts: {
+  tag: string;
+  name?: string;
+  staffRoles?: StaffRole[];
+  buyerCompany?: boolean;
+  emailVerified?: boolean;
+}) {
+  const email = uniqueEmail(opts.tag);
+  const id = randomUUID();
+  await db.user.create({
+    data: {
+      id,
+      email,
+      name: opts.name ?? "Test User (fictional)",
+      emailVerified: opts.emailVerified ?? true,
+      status: opts.emailVerified === false ? "pending_email" : "active",
+    },
+  });
+  await db.account.create({
+    data: {
+      id: randomUUID(),
+      accountId: id,
+      providerId: "credential",
+      userId: id,
+      password: await hashPassword(TEST_PASSWORD),
+    },
+  });
+  for (const role of opts.staffRoles ?? []) {
+    await db.staffRoleAssignment.create({ data: { id: randomUUID(), userId: id, role } });
+  }
+  if (opts.buyerCompany) {
+    const company = await db.buyerCompany.create({
+      data: {
+        id: randomUUID(),
+        name: `${opts.tag} GmbH (fictional)`,
+        businessType: "importer",
+        country: "DE",
+        city: "Berlin",
+      },
+    });
+    await db.membership.create({
+      data: { id: randomUUID(), userId: id, companyKind: "buyer", buyerCompanyId: company.id, role: "owner" },
+    });
+  }
+  return { id, email, password: TEST_PASSWORD };
+}
+
+/** Latest message of a template sent to an address (outbox driver in test). */
+export async function latestEmail(email: string, template: "verification_otp" | "password_reset") {
+  let text = "";
+  await expect
+    .poll(
+      async () => {
+        const row = await db.emailOutbox.findFirst({
+          where: { toEmail: email, template },
+          orderBy: { createdAt: "desc" },
+        });
+        text = row?.text ?? "";
+        return text.length > 0;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+  return text;
+}
+
+export async function latestOtp(email: string): Promise<string> {
+  const m = /\b(\d{6})\b/.exec(await latestEmail(email, "verification_otp"));
+  if (!m) throw new Error(`no verification code for ${email}`);
+  return m[1]!;
+}
+
+// ---- TOTP (RFC 6238, SHA-1, 6 digits, 30 s), same as tests/api/_helpers.ts -----------------------------------
+
+function base32Decode(input: string): Buffer {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of input.replace(/=+$/, "").toUpperCase()) {
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+/** TOTP code for a base32 secret (the setup key shown on the enrolment screen, spaces allowed). */
+export function totp(secret: string, at = Date.now()): string {
+  const key = base32Decode(secret.replace(/\s+/g, ""));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)));
+  const h = createHmac("sha1", key).update(counter).digest();
+  const offset = h[h.length - 1]! & 0xf;
+  const code = (h.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return code.toString().padStart(6, "0");
+}
+
+/** Waits until the auth screen has hydrated (HydrationMarker sets html[data-auth-ready]). */
+export async function ready(page: Page) {
+  await expect(page.locator("html[data-auth-ready]")).toHaveCount(1);
+}
+
+/** Signs in on a staff console page and completes first-time TOTP enrolment. Returns the TOTP secret. */
+export async function enrolStaffViaUi(
+  page: Page,
+  consoleKind: "admin" | "support",
+  email: string,
+  opts: { alreadyOnSignIn?: boolean } = {},
+): Promise<{ secret: string; backupCodes: string[] }> {
+  if (!opts.alreadyOnSignIn) await page.goto(`/${consoleKind}/sign-in`);
+  await ready(page);
+  await page.getByLabel("Work email").fill(email);
+  await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const enrol = page.getByTestId("two-factor-enrol");
+  await expect(enrol.getByRole("heading", { name: "Set Up Two-Factor Authentication" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/${consoleKind}/sign-in\\?step=two-factor`));
+  await expect(enrol.getByTestId("totp-qr")).toBeVisible();
+  const secret = (await enrol.getByTestId("totp-setup-key").textContent())!.replace(/\s+/g, "");
+  expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
+  await enrol.getByLabel("Verification code").fill(totp(secret));
+  await enrol.getByRole("button", { name: "Verify & Turn On" }).click();
+  const codes = page.getByTestId("backup-codes");
+  await expect(codes.getByRole("heading", { name: "Save Your Backup Codes" })).toBeVisible();
+  const backupCodes = (await codes.getByTestId("backup-code-list").getByRole("listitem").allTextContents()).map(
+    (c) => c.trim(),
+  );
+  expect(backupCodes.length).toBeGreaterThan(0);
+  return { secret, backupCodes };
+}

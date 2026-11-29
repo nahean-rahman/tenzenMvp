@@ -1,0 +1,236 @@
+"use client";
+import { MailCheck } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { OTP_RESEND_COOLDOWN_SECONDS } from "@tenzen/shared";
+import { Button, Card, FormField, InlineAlert, Input, Spinner, Stepper } from "@tenzen/ui";
+import { withNextParam } from "@/lib/safe-next";
+import { describeAuthFailure, sendVerificationOtp, verifyEmailOtp } from "./auth-api";
+import { CodeInput, validateCode, validateEmail } from "./fields";
+import {
+  clearPendingVerification,
+  readPendingVerification,
+  savePendingVerification,
+} from "./pending-verification";
+import { SIGN_UP_STEPS, type AccountType } from "./sign-up-form";
+
+/** WF-132 step 2: 6-digit email code (AUTH-02), resend with a 60 s cooldown (BR-AUTH-09). */
+export function VerifyEmailForm({
+  type: chosenType,
+  next,
+}: {
+  /** From sign-up; null when arriving from sign-in (the account type is then read from the session). */
+  type: AccountType | null;
+  next: string | null;
+}) {
+  const type: AccountType = chosenType ?? "buyer";
+  const [ready, setReady] = useState(false);
+  const [email, setEmail] = useState<string | null>(null);
+  const [emailDraft, setEmailDraft] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [code, setCode] = useState("");
+  const [codeTouched, setCodeTouched] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState<number>(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [sentNotice, setSentNotice] = useState<string | null>(null);
+  const [verified, setVerified] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+
+  // sessionStorage is only readable after mount.
+  useEffect(() => {
+    const p = readPendingVerification();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from sessionStorage
+    setReady(true);
+    if (p) {
+      setEmail(p.email);
+      if (p.sentAt) setCooldownUntil(p.sentAt + OTP_RESEND_COOLDOWN_SECONDS * 1000);
+    }
+  }, []);
+
+  const remaining = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+  useEffect(() => {
+    if (remaining <= 0) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [remaining]);
+
+  const send = async (to: string) => {
+    setSending(true);
+    setFailure(null);
+    setSentNotice(null);
+    const r = await sendVerificationOtp(to);
+    setSending(false);
+    const t = Date.now();
+    setNow(t);
+    if (r.ok) {
+      setCooldownUntil(t + OTP_RESEND_COOLDOWN_SECONDS * 1000);
+      savePendingVerification({ email: to, sentAt: t });
+      setSentNotice(`We sent a new code to ${to}.`);
+      codeRef.current?.focus();
+      return;
+    }
+    if (r.code === "RESEND_COOLDOWN") {
+      setCooldownUntil(t + (r.retryAfterSeconds ?? OTP_RESEND_COOLDOWN_SECONDS) * 1000);
+      return;
+    }
+    setFailure(describeAuthFailure(r));
+  };
+
+  const verify = async (e: FormEvent) => {
+    e.preventDefault();
+    setCodeTouched(true);
+    if (!email || validateCode(code)) {
+      codeRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setFailure(null);
+    const r = await verifyEmailOtp(email, code);
+    if (r.ok) {
+      clearPendingVerification();
+      setVerified(true);
+      // Verification signs the user in (Better Auth autoSignInAfterVerification); continue to onboarding.
+      window.location.assign(
+        chosenType && !next
+          ? `/onboarding/${chosenType}`
+          : withNextParam("/auth/continue", next),
+      );
+      return;
+    }
+    setBusy(false);
+    setCode("");
+    setFailure(
+      r.code === "OTP_EXPIRED" || r.code === "OTP_HAS_EXPIRED"
+        ? "That code has expired. Request a new code below."
+        : describeAuthFailure(r),
+    );
+    codeRef.current?.focus();
+  };
+
+  const header = (
+    <>
+      {chosenType ? <Stepper steps={SIGN_UP_STEPS[chosenType]} current={1} /> : null}
+      <span
+        aria-hidden="true"
+        className="flex size-12 items-center justify-center rounded-lg bg-slate-teal-100 text-ink"
+      >
+        <MailCheck size={24} />
+      </span>
+      <h1 className="t-h2 text-ink">Check your inbox</h1>
+    </>
+  );
+
+  if (!ready) {
+    return (
+      <Card tone="raised" className="flex flex-col gap-4 md:p-8" data-testid="verify-email-card">
+        {header}
+        <p role="status" className="t-body flex items-center gap-2 text-ink-muted">
+          <Spinner /> Loading…
+        </p>
+      </Card>
+    );
+  }
+
+  if (!email) {
+    // Opened directly (new tab, or storage unavailable): ask which address to verify.
+    const emailError = emailTouched ? validateEmail(emailDraft) : null;
+    return (
+      <Card tone="raised" className="flex flex-col gap-4 md:p-8" data-testid="verify-email-card">
+        {header}
+        <p className="t-body text-ink-muted">
+          Enter the email you signed up with and we&apos;ll send you a 6-digit verification code.
+        </p>
+        {failure ? <InlineAlert tone="error">{failure}</InlineAlert> : null}
+        <form
+          noValidate
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setEmailTouched(true);
+            if (validateEmail(emailDraft)) return;
+            const to = emailDraft.trim();
+            setEmail(to);
+            void send(to);
+          }}
+        >
+          <FormField label="Email" error={emailError ?? undefined} required>
+            <Input
+              type="email"
+              autoComplete="email"
+              value={emailDraft}
+              onChange={(e) => setEmailDraft(e.target.value)}
+              onBlur={() => setEmailTouched(true)}
+              data-testid="verify-email-address"
+            />
+          </FormField>
+          <Button type="submit" variant="primary" size="lg" fullWidth loading={sending}>
+            Send Code
+          </Button>
+        </form>
+      </Card>
+    );
+  }
+
+  return (
+    <Card tone="raised" className="flex flex-col gap-4 md:p-8" data-testid="verify-email-card">
+      {header}
+      <p className="t-body text-ink-muted">
+        We sent a 6-digit code to <strong className="text-ink">{email}</strong>. Enter it below. If it
+        has expired, request a new one.
+      </p>
+      {sentNotice ? <InlineAlert tone="success">{sentNotice}</InlineAlert> : null}
+      {failure ? (
+        <div data-testid="verify-email-error">
+          <InlineAlert tone="error">{failure}</InlineAlert>
+        </div>
+      ) : null}
+      {verified ? (
+        <InlineAlert tone="success">Email verified. Taking you to the next step…</InlineAlert>
+      ) : null}
+      <form noValidate onSubmit={verify} className="flex flex-col gap-4">
+        <FormField
+          label="Verification code"
+          error={codeTouched ? (validateCode(code) ?? undefined) : undefined}
+          required
+        >
+          <CodeInput
+            ref={codeRef}
+            name="otp"
+            value={code}
+            onValueChange={setCode}
+            onBlur={() => setCodeTouched(true)}
+            data-testid="verify-email-code"
+          />
+        </FormField>
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={busy || verified}>
+          Verify Email
+        </Button>
+      </form>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button
+          variant="ghost"
+          size="sm"
+          loading={sending}
+          {...(remaining > 0
+            ? { disabledReason: `You can request a new code in ${remaining} seconds.` }
+            : {})}
+          onClick={() => void send(email)}
+          data-testid="verify-email-resend"
+        >
+          {remaining > 0 ? `Resend Code (${remaining}s)` : "Resend Code"}
+        </Button>
+        <Button asChild variant="link" size="sm">
+          <Link
+            href={`/auth/sign-up?type=${type}`}
+            onClick={() => clearPendingVerification()}
+          >
+            Use a Different Email
+          </Link>
+        </Button>
+      </div>
+    </Card>
+  );
+}

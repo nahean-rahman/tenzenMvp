@@ -1,0 +1,28 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { ResetLinkExpired } from "@/components/auth/password-reset";
+
+export const metadata: Metadata = { title: "Reset Password | Tenzen.shop" };
+export const dynamic = "force-dynamic";
+
+/**
+ * Landing for the emailed reset link: Better Auth checks the token at /api/auth/reset-password/:token and redirects
+ * here with `?token=` (valid) or `?error=INVALID_TOKEN`. Valid tokens continue to `/auth/reset/:token` (spec 03 §B).
+ */
+export default async function ResetLandingPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const token = typeof sp.token === "string" ? sp.token : null;
+  if (token && /^[A-Za-z0-9_-]{1,512}$/.test(token)) redirect(`/auth/reset/${token}`);
+  if (sp.error) {
+    return (
+      <div className="mx-auto flex w-full max-w-[520px] flex-col gap-6">
+        <ResetLinkExpired />
+      </div>
+    );
+  }
+  redirect("/auth/forgot");
+}
