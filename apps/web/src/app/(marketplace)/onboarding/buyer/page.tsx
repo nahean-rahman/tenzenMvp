@@ -10,12 +10,18 @@ import { requireUser } from "@/server/guards";
 export const metadata: Metadata = { title: "Set Up Your Buyer Company | Tenzen.shop" };
 export const dynamic = "force-dynamic";
 
+function consoleExit(workspaces: { kind: string; homePath: string; label: string }[]) {
+  const ws = workspaces.find((w) => w.kind === "admin" || w.kind === "support");
+  return ws ? { href: ws.homePath, label: `Go to ${ws.label}` } : { href: "/", label: "Go to Homepage" };
+}
+
 /** WF-132 step 3: buyer company setup posting ONB-01, then the buyer workspace (/buyer). */
 export default async function BuyerOnboardingPage() {
   const ctx = await requireUser(); // signed out -> /auth/sign-in?next=/onboarding/buyer
   if (ctx.memberships.some((m) => m.companyKind === "buyer")) redirect("/buyer");
 
-  if (ctx.isStaff) {
+  // BR-ACC-05 (proposed, B-29): only while FF_STAFF_NO_COMPANY is on.
+  if (ctx.isStaff && ctx.rules.staffNoCompany) {
     return (
       <div
         className="mx-auto max-w-(--layout-content-max) px-4 py-10 md:px-8"
@@ -24,7 +30,7 @@ export default async function BuyerOnboardingPage() {
         <PermissionDenied
           resource="buyer company setup"
           hint="Staff accounts can't hold a buyer company. Use a separate personal account to buy on Tenzen."
-          exit={{ href: "/admin", label: "Go to Admin Console" }}
+          exit={consoleExit(ctx.workspaces)}
         />
       </div>
     );

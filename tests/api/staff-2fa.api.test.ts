@@ -69,7 +69,8 @@ describe("staff 2FA is mandatory (BR-AUTH-01)", () => {
 
     const me2 = await json(await call(getMe, "/api/v1/me", { jar }));
     expect(me2.staff).toEqual({ roles: ["operations"], twoFactorEnrolled: true, twoFactorVerifiedThisSession: true, idleTimeoutSeconds: 1800 });
-    expect(me2.workspaces.map((w: { key: string }) => w.key)).toEqual(["admin"]);
+    // Operations works tickets (spec 12 "Support tickets: E"), so it holds the Support console too (BR-ACC-12).
+    expect(me2.workspaces.map((w: { key: string }) => w.key)).toEqual(["admin", "support"]);
     expect(me2.memberships).toEqual([]);
 
     const audits = (await db.auditLog.findMany({ where: { entityId: u.id } })).map((a) => a.action);
@@ -102,7 +103,9 @@ describe("staff 2FA is mandatory (BR-AUTH-01)", () => {
     const r = await authCall("/two-factor/verify-backup-code", { jar: fresh.jar, body: { code: s.backupCodes[0] } });
     expect(r.status).toBe(200);
     const me = await json(await call(getMe, "/api/v1/me", { jar: fresh.jar }));
-    expect(me.workspaces.map((w: { key: string }) => w.key)).toEqual(["support"]);
+    // The backup code yields a full staff session: the consoles of BR-ACC-12 (FF_SUPPORT_NO_ADMIN_CONSOLE off, so a
+    // support agent holds the Admin console shell too; spec 12 console.admin.access).
+    expect(me.workspaces.map((w: { key: string }) => w.key)).toEqual(["admin", "support"]);
     const reuse = await signIn(s.email);
     expect((await authCall("/two-factor/verify-backup-code", { jar: reuse.jar, body: { code: s.backupCodes[0] } })).status).toBe(401);
   });

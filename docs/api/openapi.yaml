@@ -16127,7 +16127,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Workspace"
-          description: "Only workspaces the caller holds a role in (D-13). admin appears for any staff role except support-only; support appears for support and super_admin."
+          description: "Only workspaces the caller holds a role in (D-13). The staff consoles follow BR-ACC-12 (consoleAccessFor in @tenzen/shared, also used by the /admin and /support page guards): support appears for every staff role whose spec 12 'Support tickets' capability is E or F (all seven roles); admin appears for every staff role, except a support-only user while FF_SUPPORT_NO_ADMIN_CONSOLE is on (BR-ACC-13, proposed, B-46)."
         activeWorkspace:
           type: [string, "null"]
         features:

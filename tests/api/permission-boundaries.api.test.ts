@@ -3,9 +3,12 @@
 //   passed TOTP in this session (403 two_factor_required, BR-AUTH-01); public endpoints stay public;
 // - a staff member half-way through sign-in (password ok, code pending) holds no session at all;
 // - buyers and suppliers are refused by staff endpoints (403) and by the /admin and /support page guards;
-// - every staff role that passed 2FA may enter both console shells (spec 12: console.admin.access and
-//   console.support.access are held by all seven staff roles); a staff member without 2FA is sent to the 2FA step
-//   of the console they asked for;
+// - console guard = ME-01 switcher (BR-ACC-12, QA-02): for each of the seven staff roles the /admin and /support
+//   guards allow exactly the consoles ME-01 lists, with FF_SUPPORT_NO_ADMIN_CONSOLE off (every role holds both shells,
+//   spec 12) and on (a support-only user loses the Admin console, BR-ACC-13); the /admin dashboard needs
+//   admin.dashboard.view, which Support lacks; a staff member without 2FA is sent to the 2FA step of the console they
+//   asked for;
+// - BR-ACC-05 (proposed) only applies while FF_STAFF_NO_COMPANY is on;
 // - one user cannot read or change another user's notifications or uploads (404, never 403, so nothing leaks);
 // - an upload client token only authorises the upload it was issued for;
 // - impersonation (IMP-01..03, milestone M1) has no endpoint in M0, and ME-01 never reports one.
@@ -29,6 +32,8 @@ import { GET as unreadNtf } from "../../apps/web/src/app/api/v1/notifications/un
 import { POST as markRead } from "../../apps/web/src/app/api/v1/notifications/[notificationId]/read/route";
 import { POST as readAll } from "../../apps/web/src/app/api/v1/notifications/read-all/route";
 import { decideAccess } from "../../apps/web/src/server/guards";
+import { resetFlagCache } from "../../apps/web/src/server/flags";
+import { can, consoleAccessFor, type FlagKey } from "@tenzen/shared";
 import { route } from "../../apps/web/src/server/http/route";
 import { resolveSession } from "../../apps/web/src/server/session";
 import {
@@ -222,6 +227,29 @@ async function enrolled(role: (typeof STAFF_ROLES)[number]) {
   return { ...u, jar };
 }
 
+/** Turns a registered flag on or off for the duration of `fn` (feature_flags row + flag cache), then restores it. */
+async function withFlag(key: FlagKey, enabled: boolean, fn: () => Promise<void>) {
+  const before = await db.featureFlag.findUnique({ where: { key } });
+  await db.featureFlag.upsert({ where: { key }, create: { id: randomUUID(), key, enabled }, update: { enabled } });
+  resetFlagCache();
+  try {
+    await fn();
+  } finally {
+    if (before) await db.featureFlag.update({ where: { key }, data: { enabled: before.enabled } });
+    else await db.featureFlag.delete({ where: { key } });
+    resetFlagCache();
+  }
+}
+
+function onboardingBody(tag: string) {
+  return {
+    company: { name: `Staff Onboarding ${tag} (fictional)`, businessType: "importer", size: "11-50" },
+    location: { country: "DE", city: "Hamburg" },
+    contact: { contactName: "Test", jobTitle: "Buyer", phone: "+4940123456", email: "b@example.test" },
+    sourcing: { annualVolumeRange: "50k-250k", targetMarkets: ["DE"] },
+  };
+}
+
 describe("console page guards (/admin, /support)", () => {
   it("buyers and suppliers are denied both consoles; visitors are sent to the console's own sign-in", async () => {
     expect(decideAccess({ ctx: null }, { workspace: "support" }, "/support/tickets")).toEqual({
@@ -243,17 +271,84 @@ describe("console page guards (/admin, /support)", () => {
     }
   });
 
-  it("every staff role that passed 2FA may enter both console shells (spec 12 console.*.access), never the customer portals", async () => {
+  it("for all 7 staff roles the console guards allow exactly the consoles ME-01 lists (flag off: both, spec 12)", async () => {
     for (const role of STAFF_ROLES) {
       const s = await enrolled(role);
       const r = await ctxOf(s.jar);
       expect(r.ctx?.twoFactorSatisfied, role).toBe(true);
-      expect(decideAccess(r, { workspace: "admin" }, "/admin").type, `${role} admin`).toBe("ok");
-      expect(decideAccess(r, { workspace: "support" }, "/support").type, `${role} support`).toBe("ok");
-      for (const kind of ["buyer", "supplier"] as const) {
-        expect(decideAccess(r, { workspace: kind }, `/${kind}`), `${role} ${kind}`).toMatchObject({ type: "denied", reason: "forbidden" });
+      const me = await json(await call(getMe, "/api/v1/me", { jar: s.jar }));
+      const listed = me.workspaces.map((w: { kind: string }) => w.kind);
+      expect(listed, role).toEqual(["admin", "support"]);
+      for (const kind of ["admin", "support"] as const) {
+        const d = decideAccess(r, { workspace: kind }, `/${kind}`);
+        expect(d.type === "ok", `${role} ${kind}: guard vs switcher`).toBe(listed.includes(kind));
       }
+      // The /admin page (dashboard) needs admin.dashboard.view: every role but Support (spec 12 "Dashboard: V (support)").
+      expect(can(r.ctx!.principal, "admin.dashboard.view"), `${role} admin.dashboard.view`).toBe(role !== "support");
     }
+  });
+
+  it("with FF_SUPPORT_NO_ADMIN_CONSOLE on, a support-only user loses the Admin console in both guard and switcher (BR-ACC-13)", async () => {
+    const staff = await Promise.all(STAFF_ROLES.map(async (role) => ({ role, s: await enrolled(role) })));
+    await withFlag("FF_SUPPORT_NO_ADMIN_CONSOLE", true, async () => {
+      for (const { role, s } of staff) {
+        const r = await ctxOf(s.jar);
+        const me = await json(await call(getMe, "/api/v1/me", { jar: s.jar }));
+        const listed: string[] = me.workspaces.map((w: { kind: string }) => w.kind);
+        const expected = consoleAccessFor([role], { supportNoAdminConsole: true });
+        expect(listed.includes("admin"), `${role} switcher admin`).toBe(expected.admin);
+        expect(listed.includes("support"), `${role} switcher support`).toBe(expected.support);
+        expect(listed.includes("admin"), `${role}`).toBe(role !== "support");
+        for (const kind of ["admin", "support"] as const) {
+          const d = decideAccess(r, { workspace: kind }, `/${kind}`);
+          expect(d.type === "ok", `${role} ${kind}: guard vs switcher`).toBe(listed.includes(kind));
+          if (d.type !== "ok") expect(d).toMatchObject({ type: "denied", reason: "forbidden" });
+        }
+        // ME-02 agrees as well: a console that is not listed cannot be selected.
+        const sw = await call(putWorkspace, "/api/v1/me/active-workspace", {
+          method: "PUT",
+          jar: s.jar,
+          body: { workspace: "admin" },
+        });
+        expect(sw.status, `${role} ME-02 admin`).toBe(role === "support" ? 403 : 200);
+      }
+    });
+  });
+
+  it("BR-ACC-05 is not enforced while FF_STAFF_NO_COMPANY is off: staff are offered onboarding and may create a buyer company", async () => {
+    const s = await enrolled("operations");
+    const r = await ctxOf(s.jar);
+    for (const kind of ["buyer", "supplier"] as const) {
+      expect(decideAccess(r, { workspace: kind }, `/${kind}`), kind).toMatchObject({
+        type: "denied",
+        reason: "onboarding_required",
+        onboardingPath: `/onboarding/${kind}`,
+      });
+    }
+    const res = await call(onboard, "/api/v1/onboarding/buyer", { jar: s.jar, body: onboardingBody("staff-off") });
+    expect(res.status).toBe(201);
+    expect(await db.membership.count({ where: { userId: s.id, companyKind: "buyer" } })).toBe(1);
+    expect(decideAccess(await ctxOf(s.jar), { workspace: "buyer" }, "/buyer").type).toBe("ok");
+  });
+
+  it("BR-ACC-05 is enforced while FF_STAFF_NO_COMPANY is on: customer portals deny staff and ONB-01 refuses them", async () => {
+    const all = await Promise.all(STAFF_ROLES.map(async (role) => ({ role, s: await enrolled(role) })));
+    await withFlag("FF_STAFF_NO_COMPANY", true, async () => {
+      for (const { role, s } of all) {
+        const r = await ctxOf(s.jar);
+        for (const kind of ["buyer", "supplier"] as const) {
+          expect(decideAccess(r, { workspace: kind }, `/${kind}`), `${role} ${kind}`).toMatchObject({
+            type: "denied",
+            reason: "forbidden",
+          });
+        }
+      }
+      const { s } = all[0]!;
+      const res = await call(onboard, "/api/v1/onboarding/buyer", { jar: s.jar, body: onboardingBody("staff-on") });
+      expect(res.status).toBe(403);
+      expect((await json(res)).error.details.reason).toBe("staff_account");
+      expect(await db.membership.count({ where: { userId: s.id } })).toBe(0);
+    });
   });
 
   it("staff without 2FA are sent to the 2FA step of the console they asked for", async () => {

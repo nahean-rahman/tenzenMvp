@@ -7,6 +7,7 @@ import { cache } from "react";
 import {
   WORKSPACE_SIGN_IN,
   can,
+  type PermissionKey,
   type StaffRole,
   type Workspace,
   type WorkspaceKind,
@@ -37,6 +38,11 @@ function withNext(path: string, next: string | null, extra?: Record<string, stri
   return `${url.pathname}${url.search}`;
 }
 
+const CONSOLE_ACCESS_KEY: Record<"admin" | "support", PermissionKey> = {
+  admin: "console.admin.access",
+  support: "console.support.access",
+};
+
 /** Pure decision used by the guards (and tested directly). */
 export function decideAccess(
   res: SessionResolution,
@@ -65,13 +71,18 @@ export function decideAccess(
   }
   switch (kind) {
     case "admin":
-      return can(ctx.principal, "console.admin.access") ? { type: "ok", ctx } : { type: "denied", reason: "forbidden", ctx };
-    case "support":
-      return can(ctx.principal, "console.support.access") ? { type: "ok", ctx } : { type: "denied", reason: "forbidden", ctx };
+    case "support": {
+      // BR-ACC-12 (QA-02): the console guard and the ME-01 switcher use the same list, built by consoleAccessFor in
+      // @tenzen/shared workspaces.ts, so a console is reachable exactly when the switcher offers it. The spec 12 key
+      // is checked as well (defence in depth; it also carries the STAFF_GLOBAL 2FA condition).
+      const holds = ctx.workspaces.some((w) => w.kind === kind) && can(ctx.principal, CONSOLE_ACCESS_KEY[kind]);
+      return holds ? { type: "ok", ctx } : { type: "denied", reason: "forbidden", ctx };
+    }
     case "buyer":
     case "supplier": {
       if (ctx.memberships.some((m) => m.companyKind === kind)) return { type: "ok", ctx };
-      if (ctx.isStaff) return { type: "denied", reason: "forbidden", ctx }; // BR-ACC-05: staff hold no company
+      // BR-ACC-05 (proposed, B-29): staff hold no company. Enforced only while FF_STAFF_NO_COMPANY is on.
+      if (ctx.isStaff && ctx.rules.staffNoCompany) return { type: "denied", reason: "forbidden", ctx };
       return { type: "denied", reason: "onboarding_required", ctx, onboardingPath: `/onboarding/${kind}` };
     }
     default:
@@ -111,6 +122,16 @@ export async function requireStaff(roles?: readonly StaffRole[]): Promise<GuardR
 /** Gate for a whole app area: `/buyer/*`, `/supplier/*`, `/admin/*`, `/support/*`. */
 export async function requireWorkspace(kind: WorkspaceKind): Promise<GuardResult> {
   return settle(decideAccess(await resolveCurrent(), { workspace: kind }, await currentPath()));
+}
+
+/**
+ * Page-level permission check inside an area the layout already guarded ("pages still check their own key",
+ * ROLES_AND_PERMISSIONS). Returns the guard result; `ok: false` renders the page's permission-denied state.
+ */
+export async function requirePermission(kind: WorkspaceKind, key: PermissionKey): Promise<GuardResult> {
+  const r = await requireWorkspace(kind);
+  if (!r.ok) return r;
+  return can(r.ctx.principal, key) ? r : { ok: false, reason: "forbidden", ctx: r.ctx };
 }
 
 /** Workspaces for the switcher (D-13) and the active one; empty when signed out. */

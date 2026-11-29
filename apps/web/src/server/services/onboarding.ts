@@ -37,8 +37,9 @@ export async function onboardBuyer(
   input: BuyerOnboardingInput,
   meta: { ip: string | null; userAgent: string | null },
 ) {
-  // BR-ACC-05 (B-29, enforced as proposed): staff accounts hold no company membership.
-  if (ctx.isStaff) throw forbidden("staff_account", "Staff accounts can't create a buyer company.");
+  // BR-ACC-05 (proposed, B-29): staff accounts hold no company membership. Enforced only while FF_STAFF_NO_COMPANY
+  // is on (CLAUDE.md: proposed rules sit behind a flag that is off by default).
+  if (ctx.isStaff && ctx.rules.staffNoCompany) throw forbidden("staff_account", "Staff accounts can't create a buyer company.");
   if (ctx.memberships.some((m) => m.companyKind === "buyer")) {
     throw conflict("already_exists", "You already belong to a buyer company.");
   }

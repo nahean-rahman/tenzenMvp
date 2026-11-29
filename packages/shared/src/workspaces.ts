@@ -60,10 +60,50 @@ export interface WorkspaceSource {
 }
 
 /**
- * Only the workspaces the user holds a role in (D-13). Per the ME-01 contract, `admin` appears for any staff
- * role except support-only, and `support` appears for support and super_admin.
+ * Spec 12 "Staff roles" table, row "Support tickets": F = full, E = edit (own category for Verification and
+ * Moderator). Every role with E or F works tickets, so it holds the Support console (BR-ACC-12).
  */
-export function workspacesFor(src: WorkspaceSource): Workspace[] {
+export const STAFF_SUPPORT_TICKETS_CAPABILITY: Record<StaffRole, "F" | "E" | "V" | "-"> = {
+  super_admin: "F",
+  verification: "E",
+  moderator: "E",
+  operations: "E",
+  finance: "E",
+  disputes: "E",
+  support: "F",
+};
+
+/** Rule switches that come from feature flags (the caller resolves the flags; this module stays pure). */
+export interface ConsoleRuleOptions {
+  /**
+   * FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, proposed, B-46): a user whose only staff role is Support does not hold
+   * the Admin console. Off by default: every staff role holds the Admin console shell (spec 12, ROLES_AND_PERMISSIONS
+   * `console.admin.access`); Admin pages still check their own keys (the dashboard needs `admin.dashboard.view`).
+   */
+  supportNoAdminConsole?: boolean;
+}
+
+/**
+ * THE rule for which staff console a user may enter (BR-ACC-12). The console page guards (requireWorkspace) and the
+ * ME-01 workspace switcher (workspacesFor) both derive from this function, so they can never disagree (QA-02).
+ */
+export function consoleAccessFor(
+  staffRoles: readonly StaffRole[],
+  opts: ConsoleRuleOptions = {},
+): { admin: boolean; support: boolean } {
+  const supportOnly = staffRoles.length > 0 && staffRoles.every((r) => r === "support");
+  const admin = staffRoles.length > 0 && !(opts.supportNoAdminConsole && supportOnly);
+  const support = staffRoles.some(
+    (r) => r === "support" || r === "super_admin" || ["E", "F"].includes(STAFF_SUPPORT_TICKETS_CAPABILITY[r]),
+  );
+  return { admin, support };
+}
+
+/**
+ * Only the workspaces the user holds a role in (D-13): one per company membership, plus the staff consoles from
+ * consoleAccessFor (BR-ACC-12).
+ */
+export function workspacesFor(src: WorkspaceSource, opts: ConsoleRuleOptions = {}): Workspace[] {
   const out: Workspace[] = [];
   for (const kind of ["buyer", "supplier"] as const) {
     const m = src.memberships.find((x) => x.companyKind === kind);
@@ -79,7 +119,8 @@ export function workspacesFor(src: WorkspaceSource): Workspace[] {
   }
   const staff = src.staffRoles;
   const staffLabel = staff.map(roleLabel).join(", ");
-  if (staff.some((r) => r !== "support")) {
+  const consoles = consoleAccessFor(staff, opts);
+  if (consoles.admin) {
     out.push({
       key: "admin",
       kind: "admin",
@@ -89,7 +130,7 @@ export function workspacesFor(src: WorkspaceSource): Workspace[] {
       companyId: null,
     });
   }
-  if (staff.includes("support") || staff.includes("super_admin")) {
+  if (consoles.support) {
     out.push({
       key: "support",
       kind: "support",

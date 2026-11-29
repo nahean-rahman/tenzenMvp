@@ -15,6 +15,7 @@ import {
 import { getAuth } from "./auth";
 import { now } from "./clock";
 import { db } from "./db";
+import { getFlags } from "./flags";
 
 /** Activity is written at most this often (keeps reads cheap while the window slides). */
 const ACTIVITY_WRITE_EVERY_MS = 15_000;
@@ -57,6 +58,25 @@ export interface SessionInfo {
   lastActiveAt: Date | null;
 }
 
+/**
+ * Account-model rules that are `proposed` and therefore switched by feature flags (default off, CLAUDE.md).
+ * Resolved once per request so the pure guard (decideAccess) and the services read the same values.
+ */
+export interface SessionRules {
+  /** FF_STAFF_NO_COMPANY (BR-ACC-05, B-29): staff accounts hold no buyer/supplier company. */
+  staffNoCompany: boolean;
+  /** FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46): a support-only user does not hold the Admin console. */
+  supportNoAdminConsole: boolean;
+}
+
+export async function sessionRules(): Promise<SessionRules> {
+  const flags = await getFlags();
+  return {
+    staffNoCompany: flags.FF_STAFF_NO_COMPANY,
+    supportNoAdminConsole: flags.FF_SUPPORT_NO_ADMIN_CONSOLE,
+  };
+}
+
 export interface SessionContext {
   session: SessionInfo;
   user: SessionUser;
@@ -68,6 +88,7 @@ export interface SessionContext {
   principal: Principal;
   workspaces: Workspace[];
   activeWorkspace: Workspace | null;
+  rules: SessionRules;
 }
 
 export type SessionResolution =
@@ -166,15 +187,19 @@ export async function buildSessionContext(
     twoFactorVerified: session.twoFactorVerified,
     impersonation: null,
   };
-  const workspaces = workspacesFor({
-    memberships: memberships.map((m) => ({
-      companyKind: m.companyKind,
-      companyPublicId: m.companyPublicId,
-      companyName: m.companyName,
-      role: m.role,
-    })),
-    staffRoles,
-  });
+  const rules = await sessionRules();
+  const workspaces = workspacesFor(
+    {
+      memberships: memberships.map((m) => ({
+        companyKind: m.companyKind,
+        companyPublicId: m.companyPublicId,
+        companyName: m.companyName,
+        role: m.role,
+      })),
+      staffRoles,
+    },
+    { supportNoAdminConsole: rules.supportNoAdminConsole },
+  );
   return {
     session,
     user: {
@@ -199,8 +224,24 @@ export async function buildSessionContext(
     principal,
     workspaces,
     activeWorkspace: resolveActiveWorkspace(session.activeWorkspace, workspaces),
+    rules,
   };
 }
+
+/**
+ * Staff only: seconds left before the 30-minute idle limit (BR-AUTH-02), from the server's own lastActiveAt and the
+ * injectable clock. The server stays authoritative; clients use this to time the warning modal (spec 06 §1). Null for
+ * buyers and suppliers (no idle timeout).
+ */
+export function idleRemainingSeconds(ctx: SessionContext, at: Date = now()): number | null {
+  if (!ctx.isStaff) return null;
+  const last = (ctx.session.lastActiveAt ?? ctx.session.createdAt).getTime();
+  const left = STAFF_IDLE_TIMEOUT_SECONDS - Math.floor((at.getTime() - last) / 1000);
+  return Math.max(0, Math.min(STAFF_IDLE_TIMEOUT_SECONDS, left));
+}
+
+/** Response header carrying idleRemainingSeconds on every authenticated /api/v1 response to a staff session. */
+export const IDLE_REMAINING_HEADER = "X-Session-Idle-Remaining";
 
 /**
  * Resolves the session from request headers (cookie). Deletes the session when a staff session has been idle

@@ -125,7 +125,7 @@ describe("ONB-01 buyer onboarding", () => {
     expect((await json(reused)).error.details.reason).toBe("idempotency_key_reused");
   });
 
-  it("validates input (422 with field paths) and refuses staff accounts (BR-ACC-05)", async () => {
+  it("validates input (422 with field paths) and refuses a staff session that has not passed 2FA", async () => {
     const u = await createUser({ email: uniqueEmail("onbbad") });
     const { jar } = await signIn(u.email);
     const bad = await call(onboard, "/api/v1/onboarding/buyer", {
@@ -142,6 +142,8 @@ describe("ONB-01 buyer onboarding", () => {
     expect(unknownCat.status).toBe(422);
     expect(await db.membership.count({ where: { userId: u.id } })).toBe(0);
 
+    // BR-AUTH-01 refuses this session before any onboarding rule; BR-ACC-05 itself (FF_STAFF_NO_COMPANY off / on) is
+    // covered in permission-boundaries.api.test.ts.
     const staff = await createUser({ email: uniqueEmail("onbstaff"), staffRoles: ["support"] });
     const s = await signIn(staff.email);
     const refused = await call(onboard, "/api/v1/onboarding/buyer", { jar: s.jar, body: onboardingBody() });

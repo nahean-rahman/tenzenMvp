@@ -9,6 +9,7 @@ import {
   isolateClient,
   ready,
 } from "../auth/helpers";
+import { enrolledStaffSession } from "../auth/staff-api";
 import {
   BUYER_OWNER,
   expectNoAxeViolations,
@@ -116,12 +117,16 @@ test.describe("@WF-057 staff without 2FA in this session", () => {
   });
 });
 
-test.describe("@WF-076 staff hold no customer workspace", () => {
+test.describe("@WF-076 a support agent's consoles and customer portals", () => {
   test.beforeEach(async ({ page }) => {
     await isolateClient(page);
   });
 
-  test("@WF-076 a 2FA-verified support agent is denied the buyer and supplier portals; the switcher lists only Support", async ({
+  // BR-ACC-12: the switcher and the console guards agree. FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46) and
+  // FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) are proposed and off, so a support agent holds both console shells, is
+  // refused the Admin dashboard page (admin.dashboard.view, spec 12 "Dashboard: V (support)") and is offered customer
+  // onboarding like any account. The flag-on behaviour is asserted in tests/api/permission-boundaries.api.test.ts.
+  test("@WF-076 a 2FA-verified support agent: switcher = console guards, Admin dashboard denied, portals offer set-up", async ({
     page,
   }) => {
     const u = await createUser({ tag: "agentws", staffRoles: ["support"] });
@@ -131,16 +136,58 @@ test.describe("@WF-076 staff hold no customer workspace", () => {
     await expect(page).toHaveURL(/\/support$/);
 
     const me = await getMe(page);
-    expect(me.workspaces.map((w) => w.kind)).toEqual(["support"]);
-    for (const path of ["/buyer", "/supplier"]) {
-      await expectDenied(page, path, { name: "Go to Support console", href: "/support" });
-    }
+    expect(me.workspaces.map((w) => w.kind)).toEqual(["admin", "support"]);
     await page.goto("/support");
     await hydrated(page);
     await page.getByTestId("account-menu-trigger").click();
-    await expect(page.getByTestId("workspace-option")).toHaveCount(1);
-    await expect(page.getByTestId("workspace-option")).toHaveAttribute("data-workspace", "support");
+    const options = page.getByTestId("workspace-option");
+    await expect(options).toHaveCount(2);
+    await expect(options.nth(0)).toHaveAttribute("data-workspace", "admin");
+    await expect(options.nth(1)).toHaveAttribute("data-workspace", "support");
+    await page.keyboard.press("Escape");
+
+    // The Admin shell admits the agent (same rule as the switcher), but the dashboard page checks its own key.
+    await page.goto("/admin");
+    await expect(page.getByTestId("portal-sidebar")).toHaveCount(1); // rendered only when the guard allowed (hidden < 768px)
+    const denied = page.getByTestId("page-permission-denied");
+    await expect(denied.getByRole("heading", { name: "You don't have access" })).toBeVisible();
+    await expect(denied.getByRole("link", { name: "Go to Support console" })).toHaveAttribute("href", "/support");
+    await expect(page.getByRole("heading", { name: "Admin dashboard" })).toHaveCount(0);
+    await expectNoAxeViolations(page);
+
+    for (const [path, label] of [
+      ["/buyer", "Set Up a Buyer Account"],
+      ["/supplier", "Set Up a Supplier Account"],
+    ] as const) {
+      await expectDenied(page, path, { name: label, href: `/onboarding${path}` });
+    }
   });
+});
+
+test.describe("@WF-115 @WF-056 @WF-076 console access equals the workspace switcher", () => {
+  for (const role of ["super_admin", "verification", "moderator", "operations", "finance", "disputes", "support"] as const) {
+    test(`@WF-115 @WF-056 @WF-076 ${role}: /admin and /support open exactly when ME-01 lists them`, async ({ page }) => {
+      await enrolledStaffSession(page, [role], `agree-${role}`);
+      const me = await getMe(page);
+      const listed = me.workspaces.map((w) => w.kind);
+      // Spec 12: every role works tickets (Support console); every role holds the Admin shell while the flag is off.
+      expect(listed).toEqual(["admin", "support"]);
+      for (const kind of ["admin", "support"] as const) {
+        await page.goto(`/${kind}`);
+        await expect(page, `${role} /${kind}`).toHaveURL(new RegExp(`/${kind}$`));
+        if (listed.includes(kind)) {
+          await expect(page.getByTestId("portal-sidebar"), `${role} /${kind}`).toHaveCount(1);
+          await expect(page.getByTestId("permission-denied")).toHaveCount(0);
+        } else {
+          await expect(page.getByTestId("permission-denied"), `${role} /${kind}`).toBeVisible();
+        }
+      }
+      // The Admin dashboard page needs admin.dashboard.view: every role except Support.
+      await page.goto("/admin");
+      await expect(page.getByTestId("page-permission-denied")).toHaveCount(role === "support" ? 1 : 0);
+      if (role !== "support") await expect(page.getByRole("heading", { name: "Admin dashboard" })).toBeVisible();
+    });
+  }
 });
 
 test.describe("@WF-115 impersonation is absent in M0", () => {
