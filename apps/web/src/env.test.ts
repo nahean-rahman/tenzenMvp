@@ -4,6 +4,7 @@ import { DEV_ONLY_AUTH_SECRET, LOCAL_DEV_DATABASE_URL, parseEnv } from "./env";
 const real = "x".repeat(40);
 const prod = {
   APP_ENV: "production",
+  VERCEL_ENV: "production",
   DATABASE_URL: "postgresql://u:p@h/db",
   AUTH_SECRET: real,
   CRON_SECRET: real,
@@ -47,5 +48,35 @@ describe("parseEnv", () => {
   it("rejects invalid values by name without echoing them", () => {
     expect(() => parseEnv({ APP_ENV: "prod" })).toThrow(/APP_ENV/);
     expect(() => parseEnv({ MARKETING_MODE: "bogus" })).toThrow(/MARKETING_MODE/);
+  });
+  it("requires APP_ENV=production to run on a Vercel production deployment only (M-6)", () => {
+    const noVercelEnv = { ...prod, VERCEL_ENV: undefined };
+    expect(() => parseEnv(noVercelEnv)).toThrow(/APP_ENV=production/);
+    expect(() => parseEnv({ ...prod, VERCEL_ENV: "preview" })).toThrow(/APP_ENV=production/);
+    expect(() => parseEnv({ ...prod, VERCEL: "1", VERCEL_ENV: "preview" })).toThrow(/APP_ENV=production/);
+    expect(parseEnv({ ...prod, VERCEL: "1" }).APP_ENV).toBe("production");
+  });
+});
+
+describe("parseEnv on Vercel fails closed (M-6)", () => {
+  const staging = { ...prod, APP_ENV: "staging", VERCEL: "1", VERCEL_ENV: "preview" };
+  it("refuses a missing APP_ENV instead of falling back to development and the public dev secret", () => {
+    expect(() => parseEnv({ VERCEL: "1", VERCEL_ENV: "preview" })).toThrow(/APP_ENV must be set/);
+    expect(() => parseEnv({ VERCEL: "1", VERCEL_ENV: "preview", APP_ENV: "" })).toThrow(/APP_ENV must be set/);
+    expect(() =>
+      parseEnv({ ...staging, APP_ENV: undefined, AUTH_SECRET: DEV_ONLY_AUTH_SECRET }),
+    ).toThrow(/APP_ENV must be set/);
+  });
+  it("refuses development and test on Vercel", () => {
+    expect(() => parseEnv({ ...staging, APP_ENV: "development" })).toThrow(/not allowed on Vercel/);
+    expect(() => parseEnv({ ...staging, APP_ENV: "test" })).toThrow(/not allowed on Vercel/);
+  });
+  it("accepts an explicit staging environment on a preview deployment", () => {
+    const e = parseEnv(staging);
+    expect(e.APP_ENV).toBe("staging");
+    expect(e.AUTH_SECRET).toBe(real);
+  });
+  it("still allows the local development fallback off Vercel", () => {
+    expect(parseEnv({ VERCEL: "0" }).APP_ENV).toBe("development");
   });
 });

@@ -65,6 +65,14 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   }
   const e = parsed.data;
   const local = e.APP_ENV === "development" || e.APP_ENV === "test";
+  const raw = clean(source);
+
+  // Fail closed on Vercel (security review M-6): a deployment must name its environment explicitly. Without this,
+  // a missing APP_ENV would fall back to development and the public DEV_ONLY_* secrets.
+  if (raw.VERCEL === "1") {
+    if (!raw.APP_ENV) throw new Error("APP_ENV must be set explicitly on Vercel deployments");
+    if (local) throw new Error(`APP_ENV=${e.APP_ENV} is not allowed on Vercel deployments`);
+  }
 
   if (e.MARKETING_MODE === "live" && e.APP_ENV !== "production") {
     throw new Error("MARKETING_MODE=live is only allowed when APP_ENV=production");
@@ -92,6 +100,10 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     throw new Error(
       `Missing required environment variables for ${e.APP_ENV}: ${missing.join(", ")}`,
     );
+  }
+  // Production configuration only on a Vercel production deployment (which vercel-build.sh refuses to build).
+  if (e.APP_ENV === "production" && raw.VERCEL_ENV !== "production") {
+    throw new Error("APP_ENV=production is only allowed when VERCEL_ENV=production");
   }
 
   return {
