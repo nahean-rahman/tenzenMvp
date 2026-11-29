@@ -17,9 +17,19 @@ jobs:
       - name: Gate on branch and bypass secret
         id: gate
         env:
-          DEPLOY_REF: ${{ github.event.deployment.ref }}
+          DEPLOY_REF_RAW: ${{ github.event.deployment.ref }}
+          DEPLOY_SHA: ${{ github.event.deployment.sha }}
           HAS_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
+          # Vercel reports deployment.ref as the commit SHA, so resolve the branch whose head is that commit
+          # (verified on PR #5, 29 Nov 2026). A branch-name ref is used as is.
+          DEPLOY_REF="$DEPLOY_REF_RAW"
+          if [[ "$DEPLOY_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            DEPLOY_REF="$(gh api "repos/$REPO/commits/$DEPLOY_SHA/branches-where-head" --jq '[.[].name | select(. == "develop" or test("^m[0-9]+-"))][0] // ""')"
+          fi
+          echo "Resolved deployment branch: ${DEPLOY_REF:-<none>}"
           if [[ "$DEPLOY_REF" != "develop" && ! "$DEPLOY_REF" =~ ^m[0-9]+-[A-Za-z0-9._-]+$ ]]; then
             echo "Deployment ref is not develop or a milestone branch; skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
           elif [ "$HAS_BYPASS" != "true" ]; then
@@ -44,6 +54,7 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         env:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
         run: |
           M=$(node -e 'const s=require("./docs/PROGRAM_STATE.json").milestones;const v=Object.keys(s).filter(k=>s[k].status==="verified");console.log(v.length?v[v.length-1]:"M0")')
           ./scripts/verify.sh "$M" --base-url "$BASE_URL"

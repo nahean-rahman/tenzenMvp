@@ -14,3 +14,4 @@ allowBuilds:
 overrides:
   effect: 3.22.4
   "@vercel/cli-config>zod": 4.6.7
+  "minimatch@10": 11.0.8
