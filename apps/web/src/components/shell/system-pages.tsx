@@ -45,7 +45,8 @@ export function NotFoundContent() {
             <Link href="/">Go to Homepage</Link>
           </Button>
           <Button asChild variant="outline" size="lg">
-            <Link href="/search?type=products">Browse Products</Link>
+            {/* Product search ships in M2; until then the homepage is where browsing starts. */}
+            <Link href="/">Browse Products</Link>
           </Button>
           <Button asChild variant="ghost" size="lg">
             <Link href="/help">Contact Support</Link>
@@ -54,8 +55,8 @@ export function NotFoundContent() {
       }
     >
       <p>
-        The link may be broken or the listing may have been removed. Try searching, or go back to
-        the homepage.
+        The link may be broken or the listing may have been removed. Go back to the homepage, or
+        visit the Help Center if you need a hand.
       </p>
     </SystemMessage>
   );

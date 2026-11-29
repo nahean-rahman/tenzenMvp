@@ -24,7 +24,7 @@ export async function AuthShell({ children }: { children: ReactNode }) {
           <Link
             href="/"
             aria-label="Tenzen home"
-            className="inline-flex items-center rounded-md focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+            className="inline-flex min-h-11 items-center rounded-md focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
           >
             <Logo />
           </Link>
@@ -36,7 +36,8 @@ export async function AuthShell({ children }: { children: ReactNode }) {
               </Link>
             </Button>
             <Button asChild variant="ghost" size="sm">
-              <Link href="/contact">Contact Us</Link>
+              {/* /contact ships in M2; until then the Help Center carries the contact note (D-18). */}
+              <Link href="/help#contact">Contact Us</Link>
             </Button>
           </nav>
         </div>
