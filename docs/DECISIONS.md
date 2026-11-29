@@ -58,7 +58,7 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
 
 ## ADR-002 — Environments and staging
 - **Status:** Accepted (I1–I4, C2).
-- **Decision:** `develop` deploys to the Vercel `staging` custom environment (Pro) backed by Neon branch `staging`; PR previews use short-lived Neon branches where quota allows. `APP_ENV=staging`, `ROBOTS_NOINDEX=true`, `MARKETING_MODE=off|test`. Every staging email is redirected to `EMAIL_SANDBOX_REDIRECT`. No custom domain.
+- **Decision (amended by D-26, 29 Nov 2026):** `develop` deploys to the Vercel **Preview** environment on the Hobby plan; its stable branch URL is the staging URL. All previews share the Neon free database `tenzen-staging` (no per-PR branches). `APP_ENV=staging`, `ROBOTS_NOINDEX=true`, `MARKETING_MODE=off|test`. Every staging email is redirected to `EMAIL_SANDBOX_REDIRECT`. No custom domain.
 - **Consequences:** Staging is blocked until the founder completes the §K steps (see `docs/PROGRESS.md` blockers).
 
 ## ADR-003 — Local PostgreSQL without Docker

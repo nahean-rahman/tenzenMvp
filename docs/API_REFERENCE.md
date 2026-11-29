@@ -3,7 +3,7 @@ Owner: api-architect / tech-writer.
 
 - **OpenAPI spec (source of truth):** [`docs/api/openapi.yaml`](api/openapi.yaml), OpenAPI 3.1, written before implementation (ADR-001).
 - **Operation inventory:** [`docs/API_INVENTORY.md`](API_INVENTORY.md), with one row per API ID, plus status and tests.
-- **Rendered reference on staging:** planned route `/api/docs` (Redoc rendering of `openapi.yaml`, served by the backend lane, staging and preview only, `noindex`). The staging host is recorded in `docs/DECISIONS.md` (I1) after `vercel link`.
+- **Rendered reference on staging:** planned route `/api/docs` (Redoc rendering of `openapi.yaml`, served by the backend lane, staging and preview only, `noindex`). The staging host is recorded in `docs/DECISIONS.md` (D-26): `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`.
 - **Request collections:** none yet. API tests under `tests/api/` serve as the executable collection.
 - **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining warnings are expected: shared status enums are reserved for M2–M5 outlines, and `UPL-05` responds with a 302.
 
