@@ -1,6 +1,8 @@
 // Idempotency-Key handling (API_REFERENCE "Idempotency"): (user, operation, key) is stored for 24 hours.
 // Same body → the original status and body are replayed with `Idempotent-Replayed: true`; a different body →
-// 409 idempotency_key_reused; the original still running → 409 idempotency_in_progress.
+// 409 idempotency_key_reused; the original still running → 409 idempotency_in_progress. A key left in progress
+// longer than IN_PROGRESS_STALE_MS (its request crashed before completing or releasing it) is released so the
+// client can retry (review M0 N3). The body hash uses canonical JSON (sorted keys), so key order never matters.
 import { createHash } from "node:crypto";
 import { Prisma } from "@tenzen/db";
 import { idempotencyKeySchema } from "@tenzen/shared";
@@ -9,14 +11,26 @@ import { db } from "../db";
 import { conflict, validationFailed } from "./errors";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
+/** An in-progress key older than this is treated as abandoned (requests are far shorter; Vercel caps them). */
+export const IN_PROGRESS_STALE_MS = 60 * 1000;
 
 export type IdempotencyBegin =
   | { kind: "none" }
   | { kind: "replay"; status: number; body: unknown }
   | { kind: "started"; id: string };
 
+/** JSON with object keys sorted at every depth (arrays keep their order; undefined members dropped). */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value ?? null, (_k, v: unknown) => {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      return Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, (v as Record<string, unknown>)[k]]));
+    }
+    return v;
+  });
+}
+
 export function hashBody(body: unknown): string {
-  return createHash("sha256").update(JSON.stringify(body ?? null)).digest("hex");
+  return createHash("sha256").update(canonicalJson(body)).digest("hex");
 }
 
 export async function beginIdempotent(
@@ -40,9 +54,17 @@ export async function beginIdempotent(
   }
   const requestHash = hashBody(body);
   const t = now();
-  // Expired keys can be reused.
+  // Expired keys can be reused; so can keys whose request died while in progress (stale).
   await db().idempotencyKey.deleteMany({
-    where: { userId, operationId, key, createdAt: { lt: new Date(t.getTime() - TTL_MS) } },
+    where: {
+      userId,
+      operationId,
+      key,
+      OR: [
+        { createdAt: { lt: new Date(t.getTime() - TTL_MS) } },
+        { status: { not: "completed" }, createdAt: { lt: new Date(t.getTime() - IN_PROGRESS_STALE_MS) } },
+      ],
+    },
   });
   try {
     const row = await db().idempotencyKey.create({
