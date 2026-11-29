@@ -25,7 +25,7 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       page.getByRole("heading", { name: "Your dashboard is coming soon" }),
     ).toBeVisible();
     await expect(page.getByTestId("portal-main")).not.toContainText(/\bM\d\b/);
-    await expect(page.getByTestId("placeholder-action")).toHaveText("Read the Seller Guide");
+    await expect(page.getByTestId("placeholder-action")).toHaveText("Visit the Help Center");
     await expect(page.getByTestId("placeholder-action")).toHaveAttribute("href", "/help");
     await expectNoHorizontalOverflow(page);
 

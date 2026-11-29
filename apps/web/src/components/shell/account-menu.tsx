@@ -88,7 +88,7 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         data-testid="account-menu-trigger"
-        className="inline-flex h-10 shrink-0 items-center gap-1 rounded-pill pr-1 pl-0.5 hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:h-11"
+        className="inline-flex h-10 shrink-0 items-center gap-1 rounded-pill pr-1 pl-0.5 hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:h-11 max-md:min-w-11"
       >
         <Avatar name={me.user.name} src={me.user.avatarUrl ?? null} size={32} />
         <span className="sr-only">account menu</span>

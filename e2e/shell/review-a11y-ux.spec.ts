@@ -14,7 +14,7 @@ import {
   signIn,
 } from "./helpers";
 
-test.describe("@WF-113 search shortcuts", () => {
+test.describe("@WF-110 @WF-113 search shortcuts", () => {
   test("@WF-113 Ctrl+K opens search; the '/' shortcut can be turned off and stays off (WCAG 2.1.4)", async ({
     page,
   }) => {

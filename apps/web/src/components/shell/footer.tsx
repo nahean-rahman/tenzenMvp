@@ -6,7 +6,7 @@ import { FOOTER_COLUMNS, TRUST_BADGES } from "./nav-config";
 const BADGE_ICONS: LucideIcon[] = [ShieldCheck, BadgeCheck, Building2, CircleHelp];
 
 const footLink =
-  "t-body inline-flex min-h-8 items-center rounded-sm text-on-night hover:underline focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:min-h-11";
+  "t-body inline-flex min-h-8 items-center rounded-sm text-on-night hover:underline focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:min-h-11 max-md:min-w-11";
 
 /**
  * WF-116 marketplace footer (spec 03 columns). Contact details are a labelled placeholder until the founder

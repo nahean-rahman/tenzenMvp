@@ -338,7 +338,7 @@ export const FOOTER_COLUMNS: { title: string; links: { label: string; href: stri
     title: "For Suppliers",
     links: [
       { label: "Sell on Tenzen", href: "/auth/sign-up?type=supplier" },
-      { label: "Verification", href: "/help" },
+      { label: "Help Center", href: "/help" },
       { label: "Seller guide", href: "/help" },
       { label: "Supplier login", href: "/auth/sign-in?next=/supplier" },
     ],
@@ -356,7 +356,7 @@ export const FOOTER_COLUMNS: { title: string; links: { label: string; href: stri
     title: "Support",
     links: [
       { label: "Help center", href: "/help" },
-      { label: "Trade assurance", href: "/legal/refund-dispute" },
+      { label: "Refund & Dispute Policy", href: "/legal/refund-dispute" },
       { label: "Dispute resolution", href: "/legal/dispute-resolution" },
       { label: "Report an issue", href: "/help#report" },
     ],

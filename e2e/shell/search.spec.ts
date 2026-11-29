@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectNoAxeViolations, isMobile, searchReady } from "./helpers";
 
-test.describe("@WF-113 global search overlay", () => {
+test.describe("@WF-110 @WF-113 global search overlay", () => {
   test("@WF-113 '/' opens the overlay with the input focused; Esc closes it", async ({ page }) => {
     await page.goto("/");
     await searchReady(page);

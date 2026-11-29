@@ -124,7 +124,7 @@ function PortalTopBar({
         <Link
           href={nav ? (ws?.homePath ?? `/${kind}`) : "/"}
           aria-label={nav ? `Tenzen ${APP_LABEL[kind]} home` : "Tenzen home"}
-          className="inline-flex shrink-0 items-center rounded-md max-md:min-h-11 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+          className="inline-flex shrink-0 items-center justify-center rounded-md max-md:min-h-11 max-md:min-w-11 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
         >
           <span className="max-md:hidden">
             <Logo />
