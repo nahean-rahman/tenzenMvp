@@ -112,7 +112,7 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     DATABASE_URL_UNPOOLED: e.DATABASE_URL_UNPOOLED ?? DATABASE_URL,
     AUTH_SECRET,
     CRON_SECRET,
-    ROBOTS_NOINDEX: e.ROBOTS_NOINDEX ?? isNoindex({ APP_ENV: e.APP_ENV }),
+    ROBOTS_NOINDEX: e.APP_ENV === "production" ? (e.ROBOTS_NOINDEX ?? false) : true, // non-production is always noindex (CLAUDE.md)
   };
 }
 
