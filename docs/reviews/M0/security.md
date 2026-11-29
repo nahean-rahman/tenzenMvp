@@ -28,12 +28,12 @@ Round-1 PoCs re-run (adapted) as vitest tests against real handlers + Better Aut
 ## New round-2 findings
 | ID | Sev | CWE | Location | Description | Resolution |
 |---|---|---|---|---|---|
-| R2-01 | MEDIUM | CWE-204/208 | `auth-handler.ts:317-323` | Verified-email shortcut skips Better Auth's per-IP limit → after quota burn, verified=200 vs unverified/unknown=429; timing ~3× | Fix in progress before merge (backend) |
+| R2-01 | MEDIUM | CWE-204/208 | `auth-handler.ts:317-323` | Verified-email shortcut skips Better Auth's per-IP limit → after quota burn, verified=200 vs unverified/unknown=429; timing ~3× | **Fixed** `4df3961` (all emails go through Better Auth's limiter; send suppressed + code row deleted for verified accounts; regression tests in `security-otp-resend.api.test.ts`) |
 | R2-02 | LOW | CWE-693 | `security-headers.ts:6-11` | CSP lacks script-src/default-src (no XSS found) | Nonce-based script-src before user-generated content (M1/M2) |
 | R2-03 | LOW | CWE-362 | `idempotency.ts:15,57-66` | 60 s stale window vs function duration → possible double execution of long mutations | Set `maxDuration`/lease before M4–M5 mutations |
 | R2-04 | INFO | CWE-770 | `auth-handler.ts:397`; `rate_limits` | Unbounded growth of per-email failure rows | Scheduled purge (M4 cron) |
 | R2-05 | INFO | CWE-829 | `e2e-preview.yml:20-33,46` | Branch-name gate is not a trust boundary; relies on Vercel fork protection | Confirm fork protection and `deployment.ref` on first real run |
-| R2-06 | INFO | — | lock email | No enumeration; volume up to ~96/day/account if 15-min locks are approved | Cap one per account per 24 h (in progress) |
+| R2-06 | INFO | — | lock email | No enumeration; volume up to ~96/day/account if 15-min locks are approved | **Fixed** `4df3961` (one lock email per account per 24 h; audit row per lock) |
 
 Also verified: `X-Session-Idle-Remaining` staff-only; page guards; upload permission keys; atomic completion; local driver 404 on staging; RFC 5987 Content-Disposition; noindex outside production; no secrets in diff.
 

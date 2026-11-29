@@ -42,6 +42,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-AUTH-05 | 2FA is optional for buyers and suppliers | 04 §13, 05 §13 | approved | server | todo | — |
 | BR-AUTH-06 | Sign-in errors are generic; forgot-password always answers "If an account exists, we've sent a link"; expired reset link has its own state | 04 §6, 06 §1 | approved | server, UI | todo | — |
 | BR-AUTH-07 | An account locks after 5 failed sign-in attempts | 04 §6 | approved | server | todo | — |
+| BR-AUTH-07a | Security notice (engineering control for BR-AUTH-06/07, review M-2/R2-06): locked accounts answer the generic 401; the owner receives at most one "account locked — reset your password" email per 24 h | CTO, security review M0; decision bundled with B-24 (issue #4) | proposed | server | done | — |
 | BR-AUTH-08 | Lock lasts 15 min; the 5-attempt lock also applies to staff | WF-131, WF-056 | proposed | server | todo | FF_AUTH_POLICY (B-24) |
 | BR-AUTH-09 | Email must be verified; resend has a 60 s cooldown; user may change email before verifying | 04 §6 | approved | server, UI | todo | — |
 | BR-AUTH-10 | Buyers with unverified email may browse and send inquiries; posting RFQs and placing orders need a verified email | WF-132 | proposed | server | todo | FF_AUTH_POLICY (B-24) |
