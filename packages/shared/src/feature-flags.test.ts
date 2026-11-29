@@ -31,10 +31,19 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 45 unique flags, without the retired duplicate names", () => {
-    expect(FLAG_KEYS).toHaveLength(45);
-    expect(new Set(FLAG_KEYS).size).toBe(45);
+  it("registers 47 unique flags, without the retired duplicate names", () => {
+    // 45 at M0 kickoff + FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) + FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46).
+    expect(FLAG_KEYS).toHaveLength(47);
+    expect(new Set(FLAG_KEYS).size).toBe(47);
     for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL"]) expect(FLAG_KEYS).not.toContain(retired);
     expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
+  });
+
+  it("the account-model flags are proposed and off everywhere (BR-ACC-05, BR-ACC-13)", () => {
+    for (const key of ["FF_STAFF_NO_COMPANY", "FF_SUPPORT_NO_ADMIN_CONSOLE"] as const)
+      for (const env of ["development", "test", "staging", "production"] as const) {
+        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+      }
   });
 });
