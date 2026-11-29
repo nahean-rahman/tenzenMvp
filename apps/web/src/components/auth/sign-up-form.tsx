@@ -20,6 +20,7 @@ import { describeAuthFailure, issuesToErrors, signUpEmail, type AuthFailure } fr
 import { PasswordInput, validateEmail } from "./fields";
 import { savePendingVerification } from "./pending-verification";
 import { useForm } from "./use-form";
+import { SubmitButton } from "./submit-button";
 
 export type AccountType = "buyer" | "supplier";
 
@@ -315,8 +316,7 @@ function SignUpForm({
             </p>
           ) : null}
         </div>
-        <Button
-          type="submit"
+        <SubmitButton
           variant="primary"
           size="lg"
           fullWidth
@@ -324,7 +324,7 @@ function SignUpForm({
           data-testid="sign-up-submit"
         >
           {type === "buyer" ? "Create Buyer Account" : "Create Supplier Account"}
-        </Button>
+        </SubmitButton>
         <div className="flex flex-wrap items-center gap-1.5">
           <p className="t-body text-ink-muted">Already have an account?</p>
           <Button asChild variant="link" size="sm">

@@ -8,6 +8,7 @@ import { PasswordInput, validateEmail } from "./fields";
 import { savePendingVerification } from "./pending-verification";
 import { TwoFactorChallenge } from "./two-factor-challenge";
 import { useForm } from "./use-form";
+import { SubmitButton } from "./submit-button";
 
 type Notice = "timeout" | "suspended" | "reset" | null;
 
@@ -189,8 +190,7 @@ function Credentials({
           <Link href="/auth/forgot">Forgot password?</Link>
         </Button>
       </div>
-      <Button
-        type="submit"
+      <SubmitButton
         variant="primary"
         size="lg"
         fullWidth
@@ -198,7 +198,7 @@ function Credentials({
         data-testid="sign-in-submit"
       >
         Sign In
-      </Button>
+      </SubmitButton>
       <p className="t-small text-ink-muted">
         After sign-in, buyers land on their Buyer Dashboard and suppliers on their Supplier
         Dashboard.

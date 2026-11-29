@@ -24,6 +24,7 @@ import { CodeInput, PasswordInput, validateCode, validateEmail } from "./fields"
 import { setupKeyFromUri, TotpQr } from "./totp-qr";
 import { TwoFactorChallenge } from "./two-factor-challenge";
 import { useForm } from "./use-form";
+import { SubmitButton } from "./submit-button";
 
 export type StaffConsole = "admin" | "support";
 /**
@@ -232,8 +233,7 @@ function CredentialsStep({
           <Link href={`/auth/forgot?portal=${consoleKind}`}>Forgot password?</Link>
         </Button>
       </div>
-      <Button
-        type="submit"
+      <SubmitButton
         variant="primary"
         size="lg"
         fullWidth
@@ -241,7 +241,7 @@ function CredentialsStep({
         data-testid="staff-continue"
       >
         Continue
-      </Button>
+      </SubmitButton>
       <p className="t-body text-ink-muted">
         Two-factor authentication is mandatory for all staff. Sessions time out after 30 minutes of
         inactivity.
@@ -447,9 +447,9 @@ function EnrolStep({
                 data-testid="enrol-password"
               />
             </FormField>
-            <Button type="submit" variant="primary" size="lg" fullWidth>
+            <SubmitButton variant="primary" size="lg" fullWidth>
               Show Setup Key
-            </Button>
+            </SubmitButton>
           </form>
         )
       ) : (
@@ -489,9 +489,9 @@ function EnrolStep({
               data-testid="enrol-code"
             />
           </FormField>
-          <Button type="submit" variant="primary" size="lg" fullWidth loading={verifying}>
+          <SubmitButton variant="primary" size="lg" fullWidth loading={verifying}>
             Verify &amp; Turn On
-          </Button>
+          </SubmitButton>
         </form>
       )}
       <Button variant="link" size="sm" className="self-start" onClick={onBack}>

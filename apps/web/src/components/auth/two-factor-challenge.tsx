@@ -5,6 +5,7 @@ import { backupCodeVerifySchema } from "@tenzen/shared";
 import { Button, Checkbox, FormField, InlineAlert, Input } from "@tenzen/ui";
 import { describeAuthFailure, verifyBackupCode, verifyTotp } from "./auth-api";
 import { CodeInput, validateCode } from "./fields";
+import { SubmitButton } from "./submit-button";
 
 /**
  * Second sign-in step (WF-057, and WF-131 "Two-factor (if enabled)"): 6-digit TOTP code or a single-use backup
@@ -154,9 +155,9 @@ export function TwoFactorChallenge({
         checked={trust}
         onCheckedChange={(v) => setTrust(v === true)}
       />
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={busy}>
+      <SubmitButton variant="primary" size="lg" fullWidth loading={busy}>
         {submitLabel}
-      </Button>
+      </SubmitButton>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button
           variant="link"

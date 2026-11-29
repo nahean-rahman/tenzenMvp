@@ -13,6 +13,7 @@ import {
   savePendingVerification,
 } from "./pending-verification";
 import { SIGN_UP_STEPS, type AccountType } from "./sign-up-form";
+import { SubmitButton } from "./submit-button";
 
 /** WF-132 step 2: 6-digit email code (AUTH-02), resend with a 60 s cooldown (BR-AUTH-09). */
 export function VerifyEmailForm({
@@ -168,9 +169,9 @@ export function VerifyEmailForm({
               data-testid="verify-email-address"
             />
           </FormField>
-          <Button type="submit" variant="primary" size="lg" fullWidth loading={sending}>
+          <SubmitButton variant="primary" size="lg" fullWidth loading={sending}>
             Send Code
-          </Button>
+          </SubmitButton>
         </form>
       </Card>
     );
@@ -208,9 +209,9 @@ export function VerifyEmailForm({
             data-testid="verify-email-code"
           />
         </FormField>
-        <Button type="submit" variant="primary" size="lg" fullWidth loading={busy || verified}>
+        <SubmitButton variant="primary" size="lg" fullWidth loading={busy || verified}>
           Verify Email
-        </Button>
+        </SubmitButton>
       </form>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button

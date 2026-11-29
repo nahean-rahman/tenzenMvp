@@ -7,6 +7,7 @@ import { Button, Card, FormField, InlineAlert, Input } from "@tenzen/ui";
 import { describeAuthFailure, requestPasswordReset, resetPassword } from "./auth-api";
 import { PasswordInput, validateEmail } from "./fields";
 import { useForm } from "./use-form";
+import { SubmitButton } from "./submit-button";
 
 /** Where "Sign In" leads after a reset: the staff console the reset started from, else the marketplace. */
 function signInHref(portal: ResetPortal | null, done = false): string {
@@ -87,9 +88,9 @@ export function ForgotPasswordForm({
               data-testid="forgot-email"
             />
           </FormField>
-          <Button type="submit" variant="primary" size="lg" fullWidth loading={busy}>
+          <SubmitButton variant="primary" size="lg" fullWidth loading={busy}>
             Send Reset Link
-          </Button>
+          </SubmitButton>
           <Button asChild variant="link" size="sm" className="self-start">
             <Link href={signInHref(portal)}>Back to Sign In</Link>
           </Button>
@@ -202,9 +203,9 @@ export function ResetPasswordForm({
         <FormField label="Confirm new password" error={form.error("confirm")} required>
           <PasswordInput autoComplete="new-password" {...form.input("confirm")} />
         </FormField>
-        <Button type="submit" variant="primary" size="lg" fullWidth loading={busy}>
+        <SubmitButton variant="primary" size="lg" fullWidth loading={busy}>
           Change Password
-        </Button>
+        </SubmitButton>
       </form>
     </Card>
   );

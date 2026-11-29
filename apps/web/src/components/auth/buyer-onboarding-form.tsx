@@ -36,6 +36,7 @@ import {
   type AuthFailure,
 } from "./auth-api";
 import { useForm } from "./use-form";
+import { SubmitButton } from "./submit-button";
 
 const BUSINESS_TYPE_LABELS: Record<(typeof BUYER_BUSINESS_TYPES)[number], string> = {
   importer: "Importer",
@@ -525,15 +526,14 @@ export function BuyerOnboardingForm({
           ) : (
             <span />
           )}
-          <Button
-            type="submit"
+          <SubmitButton
             variant="primary"
             size="lg"
             loading={busy}
             data-testid="onboarding-next"
           >
             {step < STEPS.length - 1 ? "Continue" : "Finish Setup"}
-          </Button>
+          </SubmitButton>
         </div>
       </form>
       <UnsavedChangesDialog {...dialogProps} formName="Set up your buyer company" />
