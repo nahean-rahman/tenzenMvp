@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isNoindex } from "./robots-noindex";
 
 /**
  * Server environment, validated with Zod. Fails fast on invalid or (for staging/production)
