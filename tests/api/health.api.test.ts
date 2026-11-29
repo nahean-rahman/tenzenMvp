@@ -19,7 +19,10 @@ describe("GET /api/health", () => {
   it("sees the migrated schema (id_counter) and extensions", async () => {
     const db = getDb();
     await db.idCounter.upsert({ where: { prefix: "ORD" }, update: {}, create: { prefix: "ORD" } });
-    expect((await db.idCounter.findUniqueOrThrow({ where: { prefix: "ORD" } })).value).toBe(0n);
+    // The V1 migration starts counters at the spec 11 numbering (ORD-24018 is the last issued).
+    expect(
+      (await db.idCounter.findUniqueOrThrow({ where: { prefix: "ORD" } })).value,
+    ).toBeGreaterThanOrEqual(24018n);
     const ext = await db.$queryRaw<
       { extname: string }[]
     >`SELECT extname FROM pg_extension WHERE extname IN ('pg_trgm','citext') ORDER BY 1`;

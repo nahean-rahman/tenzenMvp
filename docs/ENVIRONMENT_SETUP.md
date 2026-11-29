@@ -25,6 +25,7 @@ pnpm dev                              # http://localhost:3000
 - The cluster listens on 127.0.0.1 only. Its credentials (`postgres` / `postgres`) are fixed, non-secret development values.
 - To reset: `node scripts/db-local.mjs stop && rm -rf .local/pg`, then start again.
 - Apply migrations to the dev database: `pnpm db:migrate:deploy`. Seed (fictional data only): `pnpm db:seed`.
+- Seed accounts: the seed (`packages/db/seed`) creates fictional users on `@example.test`. Their password comes from `SEED_USER_PASSWORD` (at least 10 characters). Only when `APP_ENV` is `development`, `test` or `local` and the variable is unset, it uses a documented dev-only constant. On staging the variable is mandatory and the seed fails without it. The seed refuses to run with `APP_ENV=production`. Accounts and details: `docs/DATABASE_SCHEMA.md`.
 - With no `DATABASE_URL`, development and test fall back to this cluster. Staging and production require real values and fail fast otherwise (`apps/web/src/env.ts`).
 
 `scripts/with-db.mjs [--empty] [--keep] <command>` runs a command against a fresh, uniquely named throwaway database with all migrations applied, then drops it. If `DATABASE_URL` is already set (CI) it uses that server, but only when the host is local, so it can never create databases on Neon.

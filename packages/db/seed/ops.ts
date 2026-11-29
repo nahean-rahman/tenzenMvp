@@ -1,0 +1,912 @@
+import type { Prisma } from "../src/generated/client";
+import { SUPPLIERS } from "./data/parties";
+import { SAMPLE_DOC_ID } from "./catalog";
+import { addDays, d, insertMany, NOW, uid, type Db } from "./helpers";
+import { userId } from "./identity";
+import { buyerUser, supplierUser } from "./trade";
+
+// FICTIONAL support, trust and system records (docs/spec/11-sample-data.md).
+const u = (email: string) => userId(`${email}@example.test`);
+const farhana = u("farhana.akter");
+const sabbir = u("sabbir.rahman");
+const mitu = u("mitu.chowdhury");
+const arif = u("arif.hossain");
+const superAdmin = u("super.admin");
+const tanvir = u("tanvir.hasan");
+
+export const FEATURE_FLAGS = [
+  "FF_ANNOUNCEMENTS",
+  "FF_ASSET_LIBRARY",
+  "FF_AUTH_POLICY",
+  "FF_AUTO_CLEAR",
+  "FF_AUTO_DOWNGRADE",
+  "FF_BANK_CERT_REQUIRED",
+  "FF_BANK_RECONCILIATION",
+  "FF_BULK_IMPORT",
+  "FF_COMPLETE_ON_SETTLEMENT",
+  "FF_CONTACT_FORM_TICKETS",
+  "FF_DIRECT_ORDER_MOQ_CHECK",
+  "FF_DISPUTE_APPEAL",
+  "FF_DISPUTE_MEDIATION",
+  "FF_DISPUTE_WINDOW_EXTENDED",
+  "FF_EDITABLE_ORDER_RULES",
+  "FF_EXTRA_EXPORTS",
+  "FF_INQUIRY_STATUS_AUTOMATION",
+  "FF_INVOICE_PDF",
+  "FF_MODERATION_APPEAL",
+  "FF_NOTIFY_EXTRA",
+  "FF_ORDER_CHANGE_REQUESTS",
+  "FF_PAYMENT_INSTALMENTS",
+  "FF_PAYMENT_RECEIPTS",
+  "FF_PDP_REQUEST_QUOTE",
+  "FF_PLATFORM_FEE",
+  "FF_PRODUCT_LIFECYCLE_EXT",
+  "FF_QUOTATION_TEMPLATES",
+  "FF_RFQ_CLOSE_RULES",
+  "FF_RFQ_LIMITS",
+  "FF_SAVED_LISTS",
+  "FF_SHIPMENT_INCIDENTS",
+  "FF_SOURCING_INSIGHTS",
+  "FF_SUPPLIER_METRICS",
+  "FF_SUPPLIER_REVIEWS",
+  "FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS",
+  "FF_TICKET_AUTO_ROUTING",
+  "FF_TRUST_SCORE",
+  "FF_UNVERIFIED_SUPPLIER_LISTING",
+];
+
+export async function seedOps(db: Db): Promise<void> {
+  // ---- verification cases + documents ---------------------------------------------------------
+  const cases = SUPPLIERS.map((s, i) => ({
+    s,
+    i,
+    id: s.id === "SUP-1014" ? "VC-311" : `VC-${298 + i - (i > 13 ? 1 : 0)}`,
+  }));
+  const vcId = (supplier: string) => cases.find((c) => c.s.id === supplier)!.id;
+  await insertMany("verification cases", cases, (rows) =>
+    db.verificationCase.createMany({
+      skipDuplicates: true,
+      data: rows.map(({ s, i, id }) => {
+        const pending = s.id === "SUP-1014";
+        return {
+          id: uid(id),
+          publicId: id,
+          supplierId: uid(s.id),
+          levelRequested: pending ? ("verified" as const) : s.level,
+          status: pending ? ("info_requested" as const) : ("approved" as const),
+          assignedToId: farhana,
+          submittedAt: pending ? d("2026-11-20T09:00:00Z") : addDays(NOW, -110 + i),
+          decidedAt: pending ? null : addDays(NOW, -105 + i),
+          decidedById: pending ? null : farhana,
+          notes: pending
+            ? "Trade licence approved. TIN pending. Factory evidence needs a recent utility bill."
+            : null,
+          createdAt: pending ? d("2026-11-19T09:00:00Z") : addDays(NOW, -112 + i),
+          updatedAt: pending ? d("2026-11-26T09:00:00Z") : addDays(NOW, -105 + i),
+        };
+      }),
+    }),
+  );
+
+  type Doc = Prisma.DocumentCreateManyInput;
+  const docs: Doc[] = [];
+  const exporter = (l: string) => l === "verified_exporter" || l === "audited";
+  for (const { s, i } of cases) {
+    if (s.id === "SUP-1014") continue;
+    const base = (kind: Doc["kind"], extra: Partial<Doc> = {}): Doc => ({
+      id: uid(`doc:${s.id}:${kind}`),
+      ownerType: "supplier_company",
+      ownerId: uid(s.id),
+      verificationCaseId: uid(vcId(s.id)),
+      kind,
+      fileObjectId: SAMPLE_DOC_ID,
+      fileName: `${kind}-${s.slug}.pdf`,
+      sizeBytes: 640,
+      status: "approved",
+      reviewerId: farhana,
+      reviewedAt: addDays(NOW, -105 + i),
+      visibility: "buyers",
+      uploadedById: supplierUser(s.id),
+      createdAt: addDays(NOW, -111 + i),
+      updatedAt: addDays(NOW, -105 + i),
+      ...extra,
+    });
+    docs.push(
+      base("trade_license", {
+        number: `TL-${s.since}-${1200 + i * 7}`,
+        issuer: `${s.district} City Corporation`,
+        issuedAt: d("2025-07-01"),
+        expiresAt: s.id === "SUP-1009" ? d("2026-12-20") : d("2027-06-30"),
+        status: s.id === "SUP-1009" ? "expiring" : "approved",
+      }),
+    );
+    docs.push(
+      base("tin_bin", {
+        number: `TIN-${4000 + i * 13}`,
+        issuer: "National Board of Revenue",
+        issuedAt: d("2020-01-15"),
+      }),
+    );
+    if (exporter(s.level))
+      docs.push(
+        base("erc", {
+          number: `ERC-${8800 + i * 11}`,
+          issuer: "Chief Controller of Imports and Exports",
+          issuedAt: d("2025-07-01"),
+          expiresAt: d("2027-06-30"),
+        }),
+      );
+    if (s.level === "audited")
+      docs.push(
+        base("audit_report", {
+          issuer: "Third-party social compliance auditor (fictional)",
+          issuedAt: d("2026-03-10"),
+          expiresAt: d("2027-03-09"),
+        }),
+      );
+  }
+  // VC-311 Tangail Weavers Co-op
+  const tw = "SUP-1014";
+  const twBase = {
+    ownerType: "supplier_company" as const,
+    ownerId: uid(tw),
+    verificationCaseId: uid("VC-311"),
+    fileObjectId: SAMPLE_DOC_ID,
+    uploadedById: supplierUser(tw),
+    createdAt: d("2026-11-19T09:00:00Z"),
+    updatedAt: d("2026-11-26T09:00:00Z"),
+  };
+  docs.push(
+    {
+      ...twBase,
+      id: uid("doc:SUP-1014:trade_license"),
+      kind: "trade_license",
+      fileName: "trade-license-tangail.pdf",
+      sizeBytes: 640,
+      number: "TL-2018-0412",
+      issuer: "Tangail Pourashava",
+      issuedAt: d("2025-07-01"),
+      expiresAt: d("2027-06-30"),
+      status: "approved",
+      reviewerId: farhana,
+      reviewedAt: d("2026-11-23T09:00:00Z"),
+    },
+    {
+      ...twBase,
+      id: uid("doc:SUP-1014:tin_bin"),
+      kind: "tin_bin",
+      fileName: "tin-certificate.pdf",
+      sizeBytes: 640,
+      status: "pending_review",
+    },
+    {
+      ...twBase,
+      id: uid("doc:SUP-1014:factory_evidence"),
+      kind: "factory_evidence",
+      fileName: "factory-photo.pdf",
+      sizeBytes: 640,
+      status: "info_requested",
+      reviewerId: farhana,
+      reviewedAt: d("2026-11-26T09:00:00Z"),
+      comment: "Upload a utility bill dated within 3 months.",
+    },
+  );
+  await insertMany("documents", docs, (rows) =>
+    db.document.createMany({ skipDuplicates: true, data: rows }),
+  );
+
+  // ---- dispute DSP-0107 -------------------------------------------------------------------------
+  await db.dispute.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("DSP-0107"),
+        publicId: "DSP-0107",
+        orderId: uid("ORD-23871"),
+        openedById: buyerUser("BUY-2003"),
+        openedByKind: "buyer",
+        category: "Short shipment",
+        description: "Short shipment: 40 of 300 basket sets missing.",
+        amountClaimedMinor: 25600n,
+        currency: "USD",
+        priority: "medium",
+        status: "investigating",
+        ownerId: sabbir,
+        firstResponseDue: d("2026-11-15T09:00:00Z"),
+        createdAt: d("2026-11-13T09:00:00Z"),
+        updatedAt: d("2026-11-18T10:00:00Z"),
+      },
+    ],
+  });
+  await db.evidence.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("evid:0107:1"),
+        disputeId: uid("DSP-0107"),
+        uploadedById: buyerUser("BUY-2003"),
+        fileObjectId: SAMPLE_DOC_ID,
+        note: "Photo of the unpacked pallets (260 sets counted).",
+        createdAt: d("2026-11-13T09:05:00Z"),
+        updatedAt: d("2026-11-13T09:05:00Z"),
+      },
+      {
+        id: uid("evid:0107:2"),
+        disputeId: uid("DSP-0107"),
+        uploadedById: supplierUser("SUP-1007"),
+        fileObjectId: SAMPLE_DOC_ID,
+        note: "Packing list showing 300 sets.",
+        createdAt: d("2026-11-14T08:10:00Z"),
+        updatedAt: d("2026-11-14T08:10:00Z"),
+      },
+    ],
+  });
+
+  // ---- tickets ----------------------------------------------------------------------------------
+  const tickets: Prisma.TicketCreateManyInput[] = [
+    {
+      id: uid("TKT-8821"),
+      publicId: "TKT-8821",
+      requesterId: buyerUser("BUY-2004"),
+      companyKind: "buyer",
+      buyerCompanyId: uid("BUY-2004"),
+      channel: "web",
+      category: "Shipment",
+      priority: "high",
+      status: "assigned",
+      assigneeId: mitu,
+      subject: "Bulk shipping defaulting to LCL rates for 45 cbm",
+      description:
+        "Our 45 cbm consolidated order is being quoted at LCL rates. Please check the FCL threshold.",
+      firstResponseDue: d("2026-11-29T08:30:00Z"),
+      resolutionDue: d("2026-11-29T10:20:00Z"),
+      firstRespondedAt: d("2026-11-29T07:50:00Z"),
+      createdAt: d("2026-11-29T06:20:00Z"),
+      updatedAt: d("2026-11-29T07:50:00Z"),
+    },
+    {
+      id: uid("TKT-8745"),
+      publicId: "TKT-8745",
+      requesterId: supplierUser("SUP-1004"),
+      companyKind: "supplier",
+      supplierCompanyId: uid("SUP-1004"),
+      channel: "web",
+      category: "Verification",
+      priority: "medium",
+      status: "pending",
+      assigneeId: arif,
+      subject: "Verified badge not showing after approval",
+      description:
+        "Our verification was approved last week but the badge is missing on our profile.",
+      firstResponseDue: d("2026-11-26T09:00:00Z"),
+      resolutionDue: d("2026-12-01T09:00:00Z"),
+      firstRespondedAt: d("2026-11-25T11:00:00Z"),
+      createdAt: d("2026-11-25T08:00:00Z"),
+      updatedAt: d("2026-11-25T11:00:00Z"),
+    },
+    {
+      id: uid("TKT-8612"),
+      publicId: "TKT-8612",
+      requesterId: buyerUser("BUY-2007"),
+      companyKind: "buyer",
+      buyerCompanyId: uid("BUY-2007"),
+      channel: "email",
+      category: "Payment",
+      priority: "high",
+      status: "open",
+      subject: "Payment failed for ORD-24002",
+      description: "My payment attempt for ORD-24002 failed twice. Please advise.",
+      relatedType: "order",
+      relatedId: uid("ORD-24002"),
+      firstResponseDue: d("2026-11-29T13:00:00Z"),
+      resolutionDue: d("2026-11-30T09:00:00Z"),
+      createdAt: d("2026-11-29T05:00:00Z"),
+      updatedAt: d("2026-11-29T05:00:00Z"),
+    },
+  ];
+  await insertMany("tickets", tickets, (rows) =>
+    db.ticket.createMany({ skipDuplicates: true, data: rows }),
+  );
+  await db.ticketMessage.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("tm:8821:1"),
+        ticketId: uid("TKT-8821"),
+        senderId: buyerUser("BUY-2004"),
+        body: "Our 45 cbm consolidated order is being quoted at LCL rates. Please check the FCL threshold.",
+        createdAt: d("2026-11-29T06:20:00Z"),
+        updatedAt: d("2026-11-29T06:20:00Z"),
+      },
+      {
+        id: uid("tm:8821:2"),
+        ticketId: uid("TKT-8821"),
+        senderId: mitu,
+        body: "Thanks James, I am checking the rate card with Operations and will confirm shortly.",
+        createdAt: d("2026-11-29T07:50:00Z"),
+        updatedAt: d("2026-11-29T07:50:00Z"),
+      },
+      {
+        id: uid("tm:8821:3"),
+        ticketId: uid("TKT-8821"),
+        senderId: mitu,
+        body: "Internal: Rafiq, please confirm whether 45 cbm qualifies for a 20ft FCL quote.",
+        isInternal: true,
+        createdAt: d("2026-11-29T07:55:00Z"),
+        updatedAt: d("2026-11-29T07:55:00Z"),
+      },
+      {
+        id: uid("tm:8745:1"),
+        ticketId: uid("TKT-8745"),
+        senderId: supplierUser("SUP-1004"),
+        body: "Our verification was approved last week but the badge is missing on our profile.",
+        createdAt: d("2026-11-25T08:00:00Z"),
+        updatedAt: d("2026-11-25T08:00:00Z"),
+      },
+      {
+        id: uid("tm:8745:2"),
+        ticketId: uid("TKT-8745"),
+        senderId: arif,
+        body: "Could you send a screenshot of the profile page? We are refreshing the badge cache meanwhile.",
+        createdAt: d("2026-11-25T11:00:00Z"),
+        updatedAt: d("2026-11-25T11:00:00Z"),
+      },
+      {
+        id: uid("tm:8612:1"),
+        ticketId: uid("TKT-8612"),
+        senderId: buyerUser("BUY-2007"),
+        body: "My payment attempt for ORD-24002 failed twice. Please advise.",
+        createdAt: d("2026-11-29T05:00:00Z"),
+        updatedAt: d("2026-11-29T05:00:00Z"),
+      },
+    ],
+  });
+
+  // ---- knowledge base (WF-082/083) --------------------------------------------------------------
+  const kb: [string, string, string, string, string][] = [
+    [
+      "KB-0101",
+      "how-to-confirm-delivery",
+      "How to confirm delivery",
+      "Orders",
+      "Open the order, check the shipment condition and select Confirm delivery. If you do nothing, delivery is confirmed automatically 7 days after it is marked delivered, unless a dispute is open.",
+    ],
+    [
+      "KB-0102",
+      "getting-verified",
+      "Getting your company verified",
+      "Verification",
+      "Upload your trade licence and TIN, then submit your case. A reviewer answers within 3 business days or asks for more information.",
+    ],
+    [
+      "KB-0103",
+      "understanding-incoterms",
+      "Understanding Incoterms on Tenzen",
+      "Shipping",
+      "FOB means the supplier delivers goods onto the vessel at the port of loading. After that, cost and risk pass to the buyer. Other terms are listed in the quotation form.",
+    ],
+    [
+      "KB-0104",
+      "opening-a-dispute",
+      "Opening a dispute",
+      "Disputes",
+      "Disputes can be opened from the order page. Describe the problem, upload evidence and state the amount you claim. An open dispute holds payment clearance.",
+    ],
+    [
+      "KB-0105",
+      "how-clearance-works",
+      "How payment clearance works",
+      "Payments",
+      "Three days after delivery is confirmed and with no open dispute, an order becomes eligible for clearance. Finance then clears it and the supplier settlement follows.",
+    ],
+  ];
+  await insertMany("kb articles", kb, (rows) =>
+    db.kbArticle.createMany({
+      skipDuplicates: true,
+      data: rows.map(([id, slug, title, category, body], i) => ({
+        id: uid(id),
+        publicId: id,
+        slug,
+        title,
+        category,
+        body,
+        tags: [category.toLowerCase()],
+        status: "published" as const,
+        authorId: mitu,
+        publishedAt: addDays(NOW, -40 + i),
+        helpfulYes: 12 - i,
+        helpfulNo: i,
+        createdAt: addDays(NOW, -45 + i),
+        updatedAt: addDays(NOW, -40 + i),
+      })),
+    }),
+  );
+
+  // ---- notifications, preferences, saved items, searches, recent views ------------------------------
+  const emma = u("emma.schneider");
+  const notes: [string, string, string, string, string, string][] = [
+    [
+      "n1",
+      emma,
+      "shipment.in_transit",
+      "Shipment in transit",
+      "SHP-7731 for ORD-24018 is in transit. ETA 12 Dec 2026.",
+      "/buyer/shipments",
+    ],
+    [
+      "n2",
+      emma,
+      "quotation.received",
+      "New quotation received",
+      "Rupsha Jute Mills sent QT-1040 for RFQ-8821.",
+      "/buyer/rfqs",
+    ],
+    [
+      "n3",
+      supplierUser("SUP-1001"),
+      "order.status",
+      "Order update",
+      "ORD-24018 is in transit.",
+      "/supplier/orders",
+    ],
+    [
+      "n4",
+      supplierUser("SUP-1010"),
+      "order.created",
+      "New order request",
+      "ORD-24002 awaits your acceptance until 2 Dec 2026.",
+      "/supplier/orders",
+    ],
+    [
+      "n5",
+      sabbir,
+      "dispute.opened",
+      "Dispute needs attention",
+      "DSP-0107 is investigating.",
+      "/admin/disputes",
+    ],
+    [
+      "n6",
+      mitu,
+      "ticket.assigned",
+      "Ticket assigned",
+      "TKT-8821 is assigned to you. SLA 1h 20m left.",
+      "/support/tickets",
+    ],
+    [
+      "n7",
+      buyerUser("BUY-2005"),
+      "order.delivered",
+      "Delivery recorded",
+      "ORD-23987 was delivered. Please confirm delivery.",
+      "/buyer/orders",
+    ],
+    [
+      "n8",
+      u("nusrat.jahan"),
+      "delivery.confirmed",
+      "Clearance eligible",
+      "ORD-23950 is eligible for payment clearance.",
+      "/admin/finance",
+    ],
+  ];
+  await insertMany("notifications", notes, (rows) =>
+    db.notification.createMany({
+      skipDuplicates: true,
+      data: rows.map(([k, user, type, title, body, link], i) => ({
+        id: uid(`notif:${k}`),
+        userId: user,
+        type,
+        title,
+        body,
+        link,
+        channel: "in_app" as const,
+        readAt: i % 3 === 0 ? addDays(NOW, -1) : null,
+        createdAt: addDays(NOW, -2 + (i % 2)),
+        updatedAt: addDays(NOW, -2 + (i % 2)),
+      })),
+    }),
+  );
+  await db.notificationPreference.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("np:emma:shipment"),
+        userId: emma,
+        eventKey: "shipment.status",
+        emailEnabled: true,
+      },
+      {
+        id: uid("np:emma:quotation"),
+        userId: emma,
+        eventKey: "quotation.received",
+        emailEnabled: false,
+      },
+    ],
+  });
+  await db.savedItem.createMany({
+    skipDuplicates: true,
+    data: [
+      { id: uid("saved:emma:5101"), userId: emma, itemType: "product", itemId: uid("PRD-5101") },
+      { id: uid("saved:emma:5601"), userId: emma, itemType: "product", itemId: uid("PRD-5601") },
+      { id: uid("saved:emma:1001"), userId: emma, itemType: "supplier", itemId: uid("SUP-1001") },
+      { id: uid("saved:emma:rfq"), userId: emma, itemType: "rfq", itemId: uid("RFQ-8821") },
+    ],
+  });
+  await db.savedSearch.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("ss:emma:jute"),
+        userId: emma,
+        name: "Jute bags, verified exporters",
+        query: { q: "jute shopping bag", verification: ["verified_exporter"], moqMax: 5000 },
+        alertsEnabled: true,
+      },
+      {
+        id: uid("ss:emma:linen"),
+        userId: emma,
+        name: "OEKO-TEX bed linen",
+        query: { q: "bed sheet", certifications: ["OEKO-TEX"] },
+        alertsEnabled: false,
+      },
+    ],
+  });
+  await db.recentView.createMany({
+    skipDuplicates: true,
+    data: ["PRD-5101", "PRD-5102", "PRD-5601", "PRD-5701"].map((p, i) => ({
+      id: uid(`rv:emma:${p}`),
+      userId: emma,
+      productId: uid(p),
+      viewedAt: addDays(NOW, -i),
+    })),
+  });
+
+  // ---- system: flags, settings, FX, flagging rules ------------------------------------------------------
+  await insertMany("feature flags", FEATURE_FLAGS, (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({
+        id: uid(`ff:${key}`),
+        key,
+        enabled: false,
+        description: "Proposed default off. See docs/BLOCKERS.md.",
+      })),
+    }),
+  );
+  const settings: [string, unknown, string][] = [
+    [
+      "order.automation",
+      { acceptanceTimeoutDays: 5, autoConfirmDays: 7, clearanceDelayDays: 3 },
+      "Order automation values (read-only in V1, B-16)",
+    ],
+    [
+      "quotation.defaultValidityDays",
+      14,
+      "Default quotation validity, supplier-editable (D-25 J1)",
+    ],
+    ["rfq.expiryDays", 30, "RFQ expiry after publish (D-25 J2)"],
+    [
+      "ticket.sla",
+      { p1FirstResponseHours: 4, p2FirstResponseHours: 24, p3FirstResponseHours: 72 },
+      "Fallback ticket SLA (D-25 J3)",
+    ],
+    [
+      "uploads.limits",
+      {
+        imageMaxBytes: 10485760,
+        documentMaxBytes: 20971520,
+        imageTypes: ["image/jpeg", "image/png", "image/webp"],
+        documentTypes: ["application/pdf"],
+      },
+      "Upload limits (D-25 J5)",
+    ],
+    [
+      "finance.settlement",
+      { secondApprovalThresholdUsdMinor: 5000000 },
+      "Settlements strictly above this need a second Finance approval",
+    ],
+    ["finance.platformFeePercent", 0, "Platform fee percent (0% in V1, B-17)"],
+    [
+      "localization",
+      {
+        language: "en",
+        languageLocked: true,
+        dateFormat: "DD MMM YYYY",
+        defaultCurrency: "USD",
+        supportedCurrencies: ["USD", "BDT"],
+        timezone: "Asia/Dhaka",
+      },
+      "Localization (D-04, English only)",
+    ],
+    ["staff.session", { idleTimeoutMinutes: 30, twoFactorRequired: true }, "Staff session policy"],
+    ["impersonation", { maxMinutes: 30, readOnly: true }, "Impersonation limits (B-37)"],
+  ];
+  await insertMany("system settings", settings, (rows) =>
+    db.systemSetting.createMany({
+      skipDuplicates: true,
+      data: rows.map(([key, value, description]) => ({
+        id: uid(`set:${key}`),
+        key,
+        value: value as Prisma.InputJsonValue,
+        description,
+        updatedById: superAdmin,
+      })),
+    }),
+  );
+  await db.fxRate.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("fx:2026-11-20"),
+        base: "USD",
+        quote: "BDT",
+        rate: "122.20000000",
+        source: "manual (fictional display rate)",
+        effectiveAt: d("2026-11-20T00:00:00Z"),
+        createdById: u("nusrat.jahan"),
+      },
+      {
+        id: uid("fx:2026-11-27"),
+        base: "USD",
+        quote: "BDT",
+        rate: "122.50000000",
+        source: "manual (fictional display rate)",
+        effectiveAt: d("2026-11-27T00:00:00Z"),
+        createdById: u("nusrat.jahan"),
+      },
+    ],
+  });
+  await db.flagRule.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("FR-0001"),
+        publicId: "FR-0001",
+        name: "Unverified supplier older than 14 days",
+        target: "supplier",
+        conditions: {
+          all: [
+            { field: "verificationLevel", op: "eq", value: "unverified" },
+            { field: "daysSinceCreated", op: "gt", value: 14 },
+          ],
+        },
+        severity: "low",
+        createdById: farhana,
+      },
+      {
+        id: uid("FR-0002"),
+        publicId: "FR-0002",
+        name: "Response rate below 80%",
+        target: "supplier",
+        conditions: { all: [{ field: "responseRate", op: "lt", value: 80 }] },
+        severity: "medium",
+        createdById: farhana,
+      },
+      {
+        id: uid("FR-0003"),
+        publicId: "FR-0003",
+        name: "Product price far below category median",
+        target: "product",
+        conditions: { all: [{ field: "priceVsCategoryMedianPct", op: "lt", value: 50 }] },
+        severity: "high",
+        createdById: tanvir,
+      },
+    ],
+  });
+  await db.supplierFlag.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("flag:1014:fr2"),
+        supplierId: uid("SUP-1014"),
+        ruleId: uid("FR-0002"),
+        reason: "Response rate 72% is below 80%",
+        severity: "medium",
+        status: "open",
+      },
+    ],
+  });
+  await db.contactMessage.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: uid("contact:1"),
+        name: "Pieter de Vries",
+        email: "pieter.devries@example.test",
+        subject: "Partnership question",
+        message:
+          "Hello, we are a Dutch distributor interested in listing Bangladeshi home textiles. Who should we contact?",
+        status: "new",
+      },
+    ],
+  });
+
+  // ---- audit trail for seeded state (append-only; ids are deterministic so reruns insert nothing) --------
+  const audit: Prisma.AuditLogCreateManyInput[] = [];
+  const add = (
+    id: string,
+    actor: string,
+    role: string,
+    action: string,
+    type: string,
+    publicId: string,
+    after: unknown,
+    at: string,
+  ) =>
+    audit.push({
+      id: uid(`audit:${id}`),
+      actorId: actor,
+      actorRole: role,
+      action,
+      entityType: type,
+      entityId: uid(publicId),
+      entityPublicId: publicId,
+      after: after as Prisma.InputJsonValue,
+      metadata: { seed: true, fictional: true },
+      createdAt: d(at),
+    });
+  add(
+    "ord24018",
+    u("rafiq.islam"),
+    "operations",
+    "order.status_changed",
+    "order",
+    "ORD-24018",
+    { status: "in_transit" },
+    "2026-11-18T10:00:00Z",
+  );
+  add(
+    "ord24011",
+    supplierUser("SUP-1002"),
+    "supplier:owner",
+    "order.status_changed",
+    "order",
+    "ORD-24011",
+    { status: "processing" },
+    "2026-11-05T08:30:00Z",
+  );
+  add(
+    "ord23987",
+    u("rafiq.islam"),
+    "operations",
+    "order.status_changed",
+    "order",
+    "ORD-23987",
+    { status: "delivered" },
+    "2026-11-27T10:00:00Z",
+  );
+  add(
+    "ord23950",
+    u("nusrat.jahan"),
+    "finance",
+    "order.status_changed",
+    "order",
+    "ORD-23950",
+    { status: "payment_cleared" },
+    "2026-11-02T08:00:00Z",
+  );
+  add(
+    "ord23902",
+    u("nusrat.jahan"),
+    "finance",
+    "order.status_changed",
+    "order",
+    "ORD-23902",
+    { status: "completed" },
+    "2026-11-20T10:00:00Z",
+  );
+  add(
+    "ord24002",
+    buyerUser("BUY-2007"),
+    "buyer:owner",
+    "order.created",
+    "order",
+    "ORD-24002",
+    { status: "pending_supplier_acceptance" },
+    "2026-11-27T11:00:00Z",
+  );
+  add(
+    "rfq8821",
+    emma,
+    "buyer:owner",
+    "rfq.published",
+    "rfq",
+    "RFQ-8821",
+    { status: "published" },
+    "2026-11-12T09:00:00Z",
+  );
+  add(
+    "rfq8821s",
+    emma,
+    "buyer:owner",
+    "rfq.status_changed",
+    "rfq",
+    "RFQ-8821",
+    { status: "shortlisted" },
+    "2026-11-22T10:00:00Z",
+  );
+  add(
+    "qt1040",
+    emma,
+    "buyer:owner",
+    "quotation.shortlisted",
+    "quotation",
+    "QT-1040",
+    { shortlisted: true },
+    "2026-11-22T10:00:00Z",
+  );
+  add(
+    "qt1042",
+    emma,
+    "buyer:owner",
+    "quotation.revision_requested",
+    "quotation",
+    "QT-1042",
+    { status: "revision_requested" },
+    "2026-11-20T10:00:00Z",
+  );
+  add(
+    "dsp0107",
+    sabbir,
+    "disputes",
+    "dispute.status_changed",
+    "dispute",
+    "DSP-0107",
+    { status: "investigating" },
+    "2026-11-15T10:00:00Z",
+  );
+  add(
+    "vc311",
+    farhana,
+    "verification",
+    "verification.info_requested",
+    "verification_case",
+    "VC-311",
+    { status: "info_requested" },
+    "2026-11-26T09:00:00Z",
+  );
+  add(
+    "tkt8821",
+    mitu,
+    "support",
+    "ticket.assigned",
+    "ticket",
+    "TKT-8821",
+    { status: "assigned", assignee: "Mitu Chowdhury" },
+    "2026-11-29T07:50:00Z",
+  );
+  add(
+    "stl0409a",
+    u("nusrat.jahan"),
+    "finance",
+    "settlement.first_approved",
+    "settlement",
+    "STL-0409",
+    { status: "scheduled" },
+    "2026-11-17T09:00:00Z",
+  );
+  add(
+    "stl0409b",
+    superAdmin,
+    "super_admin",
+    "settlement.second_approved",
+    "settlement",
+    "STL-0409",
+    { status: "processing" },
+    "2026-11-18T09:00:00Z",
+  );
+  add(
+    "stl0409c",
+    u("nusrat.jahan"),
+    "finance",
+    "settlement.paid",
+    "settlement",
+    "STL-0409",
+    { status: "paid" },
+    "2026-11-20T10:00:00Z",
+  );
+  await insertMany("audit log rows", audit, (rows) =>
+    db.auditLog.createMany({ skipDuplicates: true, data: rows }),
+  );
+}
