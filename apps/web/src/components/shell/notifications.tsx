@@ -153,6 +153,10 @@ export function NotificationsButton({
         }
       >
         <div className="flex flex-col gap-2" data-testid="notifications-panel">
+          {/* One status region that lives as long as the panel, so loading and loaded are announced (A11Y-12). */}
+          <p role="status" className="sr-only" data-testid="notifications-status">
+            {statusText(tab === "all" ? all : unread)}
+          </p>
           <div className="flex justify-end">
             <Button
               variant="link"
@@ -197,6 +201,14 @@ export function NotificationsButton({
   );
 }
 
+/** Text for the panel's persistent status region (errors announce themselves with role=alert). */
+function statusText(load: Load): string {
+  if (load.state === "loading") return "Loading notifications";
+  if (load.state !== "ready") return "";
+  const n = load.page.items.length;
+  return n === 0 ? "No notifications" : `${n} notification${n === 1 ? "" : "s"} shown`;
+}
+
 function Feed({
   load,
   onOpen,
@@ -212,8 +224,7 @@ function Feed({
 }) {
   if (load.state === "loading") {
     return (
-      <div aria-busy="true" aria-live="polite" data-testid="notifications-loading">
-        <span className="sr-only">Loading notifications</span>
+      <div aria-busy="true" data-testid="notifications-loading">
         <div className="flex flex-col gap-4">
           {[0, 1, 2].map((i) => (
             <SkeletonText key={i} lines={2} />

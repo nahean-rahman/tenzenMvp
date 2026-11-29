@@ -4,11 +4,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import { Button } from "@tenzen/ui";
 import { SiteFooter } from "./footer";
+import { errorRef } from "./format";
 import { BareHeader, SystemMessage } from "./system-pages";
 
 /**
- * WF-123 500 page body (used by app/error.tsx and app/global-error.tsx). The reference is Next's error digest,
- * which is also written to the server log, so support can find the failure. No stack traces are shown.
+ * WF-123 500 page body (used by app/error.tsx and app/global-error.tsx). The reference is `ERR-` plus the start of
+ * Next's error digest, which is also written to the server log, so support can find the failure. No stack traces are shown.
  */
 export function ServerErrorView({
   digest,
@@ -19,6 +20,7 @@ export function ServerErrorView({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const ref = errorRef(digest);
   useEffect(() => {
     document.getElementById("main")?.focus();
   }, []);
@@ -53,11 +55,11 @@ export function ServerErrorView({
         >
           <p>Your data is safe. Please try again in a moment.</p>
           <p className="mt-2">
-            {digest ? (
+            {ref ? (
               <>
                 If it keeps happening, contact support with reference{" "}
-                <span className="t-mono-id text-ink" data-testid="error-ref">
-                  {digest}
+                <span className="t-mono-id text-ink" data-testid="error-ref" data-digest={digest}>
+                  {ref}
                 </span>
                 .
               </>

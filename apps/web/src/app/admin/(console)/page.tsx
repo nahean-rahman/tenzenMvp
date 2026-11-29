@@ -13,6 +13,7 @@ export default async function AdminDashboardPage() {
     return (
       <div className="mx-auto max-w-(--layout-content-max)" data-testid="page-permission-denied">
         <PermissionDenied
+          headingLevel={1}
           resource="the Admin dashboard"
           hint="Your staff role does not include the Admin dashboard. Ask a Super Admin if you need access."
           exit={other ? { href: other.homePath, label: `Go to ${other.label}` } : { href: "/", label: "Go to Homepage" }}
@@ -23,8 +24,8 @@ export default async function AdminDashboardPage() {
   return (
     <DashboardPlaceholder
       title="Admin dashboard"
-      milestone="M5"
       greeting="Verification, moderation, operations, finance and disputes at a glance."
+      action={{ href: "/", label: "View the Marketplace" }}
     />
   );
 }

@@ -157,23 +157,99 @@ export function MegaMenu({ categories }: { categories: CategoryNode[] | null }) 
   );
 }
 
-/** Spec 03 category strip under the desktop header (top-level categories, scrolls inside itself). */
+/**
+ * Spec 03 category strip under the desktop header (top-level categories, scrolls inside itself). When more
+ * categories exist than fit, the clipped edge fades out and a "More categories" button scrolls the strip, so it is
+ * clear the row continues (UX WF-110 nit). Keyboard users reach every link with Tab (the browser scrolls them in).
+ */
 export function CategoryStrip({ categories }: { categories: CategoryNode[] }) {
+  const listRef = useRef<HTMLUListElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const measure = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      setEdges({ start: el.scrollLeft > 1, end: el.scrollLeft < max - 1 });
+    };
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      ro.disconnect();
+    };
+  }, [categories]);
+
+  const scroll = (dir: 1 | -1) => {
+    const el = listRef.current;
+    if (!el) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: reduce ? "auto" : "smooth" });
+  };
+
   if (categories.length === 0) return null;
+  const arrow =
+    "absolute top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-pill border border-line bg-surface-raised text-ink shadow-card hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent";
   return (
-    <nav aria-label="Popular categories" className="border-t border-line max-md:hidden">
-      <ul className="mx-auto flex max-w-[1280px] gap-6 overflow-x-auto px-4 md:px-8">
-        {categories.map((c) => (
-          <li key={c.id} className="shrink-0">
-            <Link
-              href={categoryHref(c)}
-              className="t-body-strong inline-flex min-h-10 items-center rounded-sm whitespace-nowrap text-ink-muted hover:text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+    <nav
+      aria-label="Popular categories"
+      className="border-t border-line max-md:hidden"
+      data-testid="category-strip"
+    >
+      <div className="relative mx-auto max-w-[1280px]">
+        <ul ref={listRef} className="flex gap-6 overflow-x-auto px-4 md:px-8">
+          {categories.map((c) => (
+            <li key={c.id} className="shrink-0">
+              <Link
+                href={categoryHref(c)}
+                className="t-body-strong inline-flex min-h-10 items-center rounded-sm whitespace-nowrap text-ink-muted hover:text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+              >
+                {c.name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {edges.start ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 w-16 bg-linear-to-r from-surface-raised to-transparent"
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-hidden="true"
+              onClick={() => scroll(-1)}
+              className={cn(arrow, "left-2")}
             >
-              {c.name}
-            </Link>
-          </li>
-        ))}
-      </ul>
+              <ChevronRight size={16} className="rotate-180" />
+            </button>
+          </>
+        ) : null}
+        {edges.end ? (
+          <>
+            <span
+              aria-hidden="true"
+              data-testid="category-strip-fade"
+              className="pointer-events-none absolute inset-y-0 right-0 w-24 bg-linear-to-l from-surface-raised from-40% to-transparent"
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-hidden="true"
+              onClick={() => scroll(1)}
+              data-testid="category-strip-more"
+              title="More categories"
+              className={cn(arrow, "right-2")}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </>
+        ) : null}
+      </div>
     </nav>
   );
 }

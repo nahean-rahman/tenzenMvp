@@ -7,7 +7,7 @@ import { BottomNav } from "./bottom-nav";
 import { SiteFooter } from "./footer";
 import { MaintenanceBanner } from "./maintenance";
 import { MarketplaceHeader } from "./marketplace-header";
-import { APP_LABEL, PORTAL_SEARCH, SIDEBARS } from "./nav-config";
+import { APP_LABEL, PORTAL_SEARCH, SIDEBARS, navFor, type NavGroup } from "./nav-config";
 import { NotificationsButton } from "./notifications";
 import { RegionMenu } from "./region-menu";
 import { SearchProvider } from "./search";
@@ -99,13 +99,17 @@ function PortalTopBar({
   me,
   config,
   signInHref,
-  withNav,
+  nav,
 }: {
   kind: WorkspaceKind;
   me: Me;
   config: PublicConfig | null;
   signInHref: string;
-  withNav: boolean;
+  /**
+   * The caller's sidebar groups, or null when the guard denied the whole workspace: then the bar is minimal (logo,
+   * help, account menu to switch or sign out) with no app chip, search or menu, so nothing of the area shows.
+   */
+  nav: NavGroup[] | null;
 }) {
   const s = PORTAL_SEARCH[kind];
   const ws = me.workspaces.find((w) => w.kind === kind);
@@ -116,11 +120,11 @@ function PortalTopBar({
       data-testid="portal-topbar"
     >
       <div className="flex h-16 items-center gap-2 px-2 md:gap-4 md:px-6">
-        {withNav ? <PortalNavDrawer groups={SIDEBARS[kind]} appLabel={APP_LABEL[kind]} /> : null}
+        {nav ? <PortalNavDrawer groups={nav} appLabel={APP_LABEL[kind]} /> : null}
         <Link
-          href={ws?.homePath ?? `/${kind}`}
-          aria-label={`Tenzen ${APP_LABEL[kind]} home`}
-          className="inline-flex shrink-0 items-center rounded-md focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+          href={nav ? (ws?.homePath ?? `/${kind}`) : "/"}
+          aria-label={nav ? `Tenzen ${APP_LABEL[kind]} home` : "Tenzen home"}
+          className="inline-flex shrink-0 items-center rounded-md max-md:min-h-11 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
         >
           <span className="max-md:hidden">
             <Logo />
@@ -129,17 +133,23 @@ function PortalTopBar({
             <Logo markOnly size={28} />
           </span>
         </Link>
-        <span
-          className="t-label-caps inline-flex h-7 shrink-0 items-center rounded-pill bg-ink px-3 text-on-night uppercase"
-          data-testid="app-chip"
-        >
-          {APP_LABEL[kind]}
-        </span>
-        <div className="flex min-w-0 flex-1 justify-end md:justify-start">
-          <PortalSearch {...s} slashFocus={kind !== "buyer"} />
-        </div>
+        {nav ? (
+          <>
+            <span
+              className="t-label-caps inline-flex h-7 shrink-0 items-center rounded-pill bg-ink px-3 text-on-night uppercase"
+              data-testid="app-chip"
+            >
+              {APP_LABEL[kind]}
+            </span>
+            <div className="flex min-w-0 flex-1 justify-end md:justify-start">
+              <PortalSearch {...s} slashFocus={kind !== "buyer"} />
+            </div>
+          </>
+        ) : (
+          <div className="flex-1" />
+        )}
         <div className="flex shrink-0 items-center gap-1 md:gap-2">
-          {!staff ? (
+          {!staff && nav ? (
             <span className="max-lg:hidden">
               <RegionMenu
                 currency={me.user.currency}
@@ -148,7 +158,7 @@ function PortalTopBar({
               />
             </span>
           ) : null}
-          <NotificationsButton workspace={kind} signInHref={signInHref} />
+          {nav ? <NotificationsButton workspace={kind} signInHref={signInHref} /> : null}
           <Link
             href={HELP[kind]}
             aria-label="Help"
@@ -181,6 +191,8 @@ export async function PortalShell({
   const me = access.me;
   const allowed = access.status === "ok";
   const signInHref = signInPath(kind, path);
+  // Spec 12: staff see only the console areas their role holds (shared can(), the same rule the server enforces).
+  const nav = allowed ? navFor(SIDEBARS[kind], access.principal) : null;
   return (
     <ToastProvider>
       <SearchProvider>
@@ -192,10 +204,10 @@ export async function PortalShell({
           me={me}
           config={config}
           signInHref={signInHref}
-          withNav={allowed}
+          nav={nav}
         />
         <div className="flex min-h-[calc(100dvh-64px)]">
-          {allowed ? <Sidebar groups={SIDEBARS[kind]} appLabel={APP_LABEL[kind]} /> : null}
+          {nav ? <Sidebar groups={nav} appLabel={APP_LABEL[kind]} /> : null}
           <main
             id="main"
             tabIndex={-1}
@@ -207,6 +219,7 @@ export async function PortalShell({
             ) : (
               <div className="mx-auto max-w-(--layout-content-max)" data-testid="permission-denied">
                 <PermissionDenied
+                  headingLevel={1}
                   resource={`the ${APP_LABEL[kind]} ${kind === "admin" || kind === "support" ? "console" : "workspace"}`}
                   hint={
                     kind === "admin" || kind === "support"

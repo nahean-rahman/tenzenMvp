@@ -3,20 +3,18 @@ import Link from "next/link";
 import { Button, EmptyState } from "@tenzen/ui";
 
 /**
- * Dashboard landing for a workspace whose dashboard is built in a later milestone. No figures are shown until the
- * real data exists (no fake data); one next-step action (spec 10 empty state).
+ * Dashboard landing for a workspace whose dashboard is not built yet. No figures are shown until the real data
+ * exists (no fake data); plain "coming soon" copy and exactly one next step (spec 10 empty state, UX WF-110).
  */
 export function DashboardPlaceholder({
   title,
-  milestone,
   greeting,
   action,
 }: {
   title: string;
-  milestone: string;
   greeting: string;
-  /** Optional single next step (only to routes that exist today). */
-  action?: { href: string; label: string };
+  /** The single next step. Only routes that exist today. */
+  action: { href: string; label: string };
 }) {
   return (
     <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6">
@@ -26,14 +24,14 @@ export function DashboardPlaceholder({
       </div>
       <EmptyState
         icon={<LayoutDashboard size={24} />}
-        title={`Dashboard arrives in ${milestone}`}
+        title="Your dashboard is coming soon"
         description="Your figures and to-dos will appear here once this part of Tenzen is live."
         action={
-          action ? (
-            <Button asChild variant="primary">
-              <Link href={action.href}>{action.label}</Link>
-            </Button>
-          ) : undefined
+          <Button asChild variant="primary">
+            <Link href={action.href} data-testid="placeholder-action">
+              {action.label}
+            </Link>
+          </Button>
         }
       />
     </div>

@@ -11,8 +11,8 @@ export default async function SupplierDashboardPage() {
   return (
     <DashboardPlaceholder
       title="Supplier dashboard"
-      milestone="M1"
       greeting="Manage your products, inquiries, quotations and orders."
+      action={{ href: "/help", label: "Read the Seller Guide" }}
     />
   );
 }

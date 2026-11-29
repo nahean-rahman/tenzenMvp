@@ -14,6 +14,7 @@ import {
 import { Button, Dialog, Drawer, IconButton, Tooltip, cn } from "@tenzen/ui";
 import { NavIconGlyph } from "./icons";
 import { activeHref, type NavGroup } from "./nav-config";
+import { readSlashPref, searchShortcut } from "./shortcuts";
 
 const COLLAPSE_KEY = "tz.sidebarCollapsed";
 const COLLAPSE_EVENT = "tz:sidebar";
@@ -122,8 +123,10 @@ export function Sidebar({ groups, appLabel }: { groups: NavGroup[]; appLabel: st
         <button
           type="button"
           onClick={toggle}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          // A toggle with one static name; the state is aria-pressed (A11Y-14). The sidebar itself never hides,
+          // so aria-expanded would misdescribe it. The visible "Collapse" text is part of the name (WCAG 2.5.3).
+          aria-pressed={collapsed}
+          aria-label="Collapse sidebar"
           data-testid="sidebar-toggle"
           className={cn(
             "t-body flex min-h-10 w-full items-center gap-3 rounded-md px-3 text-on-night-muted hover:bg-night-raised hover:text-on-night",
@@ -205,7 +208,7 @@ export function PortalNavDrawer({ groups, appLabel }: { groups: NavGroup[]; appL
 
 /**
  * App-scoped search in the portal top bar (spec 03). Inline GET form from 768px; an icon that opens the same form
- * in a full-screen dialog below. "/" focuses it when `slashFocus` is set (consoles without the marketplace overlay).
+ * in a full-screen dialog below. Ctrl/Cmd+K (and "/", unless turned off) focuses it when `slashFocus` is set (consoles without the marketplace overlay).
  */
 export function PortalSearch({
   action,
@@ -228,9 +231,8 @@ export function PortalSearch({
   useEffect(() => {
     if (!slashFocus) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      // Ctrl/Cmd+K always; "/" only outside text fields and while the user keeps it on (A11Y-05).
+      if (!searchShortcut(e, readSlashPref())) return;
       e.preventDefault();
       if (window.matchMedia("(min-width: 768px)").matches) inputRef.current?.focus();
       else setMobileOpen(true);
@@ -275,7 +277,7 @@ export function PortalSearch({
         type="search"
         autoComplete="off"
         placeholder={placeholder}
-        className="t-body block h-10 w-full min-w-0 rounded-md border border-line-strong bg-surface-raised pr-3 pl-10 text-ink placeholder:text-ink-muted hover:border-ink-subtle focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:h-11 max-md:text-[16px]"
+        className="t-body block h-10 w-full min-w-0 rounded-md border border-ink-subtle bg-surface-raised pr-3 pl-10 text-ink placeholder:text-ink-muted hover:border-ink-muted focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:h-11 max-md:text-[16px]"
       />
     </form>
   );

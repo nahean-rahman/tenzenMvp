@@ -3,7 +3,7 @@ import { can } from "@tenzen/shared";
 import { DashboardPlaceholder } from "@/components/shell/dashboard-placeholder";
 import { requireWorkspace } from "@/server/guards";
 
-/** The ticket queue (spec 07; built in M5). Staff who work tickets but lack the dashboard are sent there. */
+/** The ticket queue (spec 07). Staff who work tickets but lack the dashboard are sent there. */
 const TICKET_QUEUE = "/support/tickets";
 
 /**
@@ -19,6 +19,7 @@ export default async function SupportDashboardPage() {
     return (
       <div className="mx-auto max-w-(--layout-content-max)" data-testid="page-permission-denied">
         <PermissionDenied
+          headingLevel={1}
           resource="the Support dashboard"
           hint="Your staff role works tickets in the Support console but does not include its dashboard."
           exit={{ href: TICKET_QUEUE, label: "Go to the ticket queue" }}
@@ -29,8 +30,8 @@ export default async function SupportDashboardPage() {
   return (
     <DashboardPlaceholder
       title="Support dashboard"
-      milestone="M5"
       greeting="Your ticket queue, SLAs and customer lookups."
+      action={{ href: "/help", label: "Open the Help Center" }}
     />
   );
 }

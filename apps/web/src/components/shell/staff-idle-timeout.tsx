@@ -9,6 +9,7 @@ import {
   touchSession,
   type SessionActivityDetail,
 } from "./client-api";
+import { describeLeft } from "./format";
 
 /** Show the warning this many seconds before the idle limit (spec 06 §1, F-AUTH-08). */
 export const IDLE_WARNING_SECONDS = 120;
@@ -69,6 +70,9 @@ export function StaffIdleTimeout({
   const firstPath = useRef(pathname);
   const [open, setOpen] = useState(false);
   const [left, setLeft] = useState(warningSeconds);
+  /** Seconds left at the moment the warning opened (the description is written once from it). */
+  const [leftAtOpen, setLeftAtOpen] = useState(warningSeconds);
+  const shown = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -130,6 +134,8 @@ export function StaffIdleTimeout({
         return;
       }
       const warn = secondsLeft <= warnLead.current;
+      if (warn && !shown.current) setLeftAtOpen(secondsLeft);
+      shown.current = warn;
       setOpen(warn);
       if (warn) setLeft(secondsLeft);
     }, 1000);
@@ -145,6 +151,7 @@ export function StaffIdleTimeout({
     const r = await touchSession();
     setBusy(false);
     if (r.ok) {
+      shown.current = false;
       setOpen(false);
       return;
     }
@@ -172,10 +179,19 @@ export function StaffIdleTimeout({
       alert
       size="sm"
       title="Your session is about to end"
-      description="For security, staff sessions end after 30 minutes without activity."
+      description={`For security, staff sessions end after 30 minutes without activity. You will be signed out in ${describeLeft(leftAtOpen)} unless you stay signed in.`}
+      // The safe, one-action choice gets focus, not the close button (A11Y-09).
+      initialFocus={() =>
+        document.querySelector<HTMLElement>('[data-testid="idle-stay-signed-in"]')
+      }
       footer={
         <>
-          <Button variant="outline" onClick={() => void signOutNow()} disabled={busy} data-testid="idle-sign-out">
+          <Button
+            variant="outline"
+            onClick={() => void signOutNow()}
+            disabled={busy}
+            data-testid="idle-sign-out"
+          >
             Sign Out
           </Button>
           <Button
@@ -199,7 +215,8 @@ export function StaffIdleTimeout({
         </p>
         {failed ? (
           <InlineAlert tone="error">
-            We couldn&apos;t reach Tenzen to keep you signed in. Check your connection and try again.
+            We couldn&apos;t reach Tenzen to keep you signed in. Check your connection and try
+            again.
           </InlineAlert>
         ) : null}
       </div>

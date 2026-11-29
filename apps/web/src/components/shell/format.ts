@@ -44,3 +44,24 @@ export function formatUntil(iso: string): string {
   }).format(d);
   return `${time} UTC, ${date}`;
 }
+
+/**
+ * WF-123 / spec 10 error reference: `ERR-` plus the first six characters of Next's error digest, upper-cased
+ * (e.g. digest "2093445127" -> "ERR-209344"). The digest is in the server log next to the error, so support can
+ * find it by that prefix. Null when there is no usable digest.
+ */
+export function errorRef(digest: string | null | undefined): string | null {
+  const clean = (digest ?? "")
+    .replace(/[^a-z0-9]/gi, "")
+    .slice(0, 6)
+    .toUpperCase();
+  return clean ? `ERR-${clean}` : null;
+}
+
+/** Static wording for the dialog description, fixed when the dialog opens (A11Y-09: no ticking text in the name). */
+export function describeLeft(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  if (s >= 90) return `about ${Math.round(s / 60)} minutes`;
+  if (s >= 60) return "about 1 minute";
+  return `${s} second${s === 1 ? "" : "s"}`;
+}

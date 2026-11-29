@@ -20,7 +20,13 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await hydrated(page);
     await expect(page.getByTestId("app-chip")).toHaveText("Supplier");
     await expect(page.getByRole("heading", { level: 1, name: "Supplier dashboard" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Dashboard arrives in M1" })).toBeVisible();
+    // UX WF-110: plain "coming soon" copy (no internal milestone codes) and one next step.
+    await expect(
+      page.getByRole("heading", { name: "Your dashboard is coming soon" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("portal-main")).not.toContainText(/\bM\d\b/);
+    await expect(page.getByTestId("placeholder-action")).toHaveText("Read the Seller Guide");
+    await expect(page.getByTestId("placeholder-action")).toHaveAttribute("href", "/help");
     await expectNoHorizontalOverflow(page);
 
     const groups = ["Overview", "Sell", "Fulfil", "Money", "Company", "Help"];
@@ -53,14 +59,17 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     ).toBeVisible();
     await expectNoAxeViolations(page);
 
-    // Collapsible, remembered across page loads.
+    // Collapsible, remembered across page loads. A11Y-14: one static name, the state is aria-pressed.
+    const toggle = page.getByRole("button", { name: "Collapse sidebar" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await page.getByTestId("sidebar-toggle").click();
     await expect(side).toHaveAttribute("data-collapsed", "true");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect(side.getByRole("link", { name: "Products" })).toBeVisible();
     await page.reload();
     await hydrated(page);
     await expect(page.getByTestId("portal-sidebar")).toHaveAttribute("data-collapsed", "true");
-    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await page.getByRole("button", { name: "Collapse sidebar", pressed: true }).click();
     await expect(page.getByTestId("portal-sidebar")).toHaveAttribute("data-collapsed", "false");
   });
 
@@ -71,7 +80,10 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await page.goto("/buyer");
     await hydrated(page);
     await expect(page.getByTestId("app-chip")).toHaveText("Buyer");
-    await expect(page.getByRole("heading", { name: "Dashboard arrives in M4" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Your dashboard is coming soon" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("placeholder-action")).toHaveText("Browse the Marketplace");
     if (isMobile(page)) {
       await expect(page.getByTestId("bottom-nav")).toBeVisible();
       await expect(page.getByTestId("portal-sidebar")).toBeHidden();

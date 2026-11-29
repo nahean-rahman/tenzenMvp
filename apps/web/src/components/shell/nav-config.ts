@@ -1,3 +1,4 @@
+import { can, type PermissionKey, type Principal } from "@tenzen/shared";
 import type { WorkspaceKind } from "./types";
 
 /** Icon names resolved in icons.tsx (keeps this file free of React so it can be unit tested). */
@@ -34,6 +35,11 @@ export interface NavItem {
   icon: NavIcon;
   /** Path prefix that marks this item active when it differs from `href` (e.g. all settings tabs). */
   match?: string;
+  /**
+   * Staff consoles: the permission key(s) a role needs to see the item (any one of them), per spec 12 and
+   * docs/ROLES_AND_PERMISSIONS.md. Hiding is a courtesy; every page and endpoint still checks on the server.
+   */
+  requires?: PermissionKey | readonly PermissionKey[];
 }
 export interface NavGroup {
   label: string;
@@ -46,6 +52,20 @@ export const APP_LABEL: Record<WorkspaceKind, string> = {
   admin: "Admin",
   support: "Support",
 };
+
+/** Any of these opens the admin Settings area (spec 12 "Settings" row: each role sees its own tab). */
+const ADMIN_SETTINGS_KEYS = [
+  "admin.settings.roles",
+  "admin.settings.notifications",
+  "admin.settings.marketplace",
+  "admin.settings.fees",
+  "admin.settings.fx_rates",
+  "admin.settings.orders",
+  "admin.settings.verification",
+  "admin.settings.categories",
+  "admin.settings.system",
+  "admin.settings.security",
+] as const satisfies readonly PermissionKey[];
 
 /** Sidebar groups per app: spec 03 sections D (supplier), E (admin), F (support); buyer derived from section C routes. */
 export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
@@ -117,68 +137,151 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
     { label: "Help", items: [{ label: "Support", href: "/supplier/support", icon: "help" }] },
   ],
   admin: [
-    { label: "Overview", items: [{ label: "Dashboard", href: "/admin", icon: "layout" }] },
+    {
+      label: "Overview",
+      items: [
+        { label: "Dashboard", href: "/admin", icon: "layout", requires: "admin.dashboard.view" },
+      ],
+    },
     {
       label: "Trust",
       items: [
-        { label: "Verification", href: "/admin/verification", icon: "shield" },
-        { label: "Moderation", href: "/admin/moderation", icon: "check-square" },
-        { label: "Disputes", href: "/admin/disputes", icon: "scale" },
+        {
+          label: "Verification",
+          href: "/admin/verification",
+          icon: "shield",
+          requires: "admin.verification.view",
+        },
+        {
+          label: "Moderation",
+          href: "/admin/moderation",
+          icon: "check-square",
+          requires: "admin.moderation.view",
+        },
+        {
+          label: "Disputes",
+          href: "/admin/disputes",
+          icon: "scale",
+          requires: "admin.disputes.view",
+        },
       ],
     },
     {
       label: "Marketplace",
       items: [
-        { label: "Users", href: "/admin/users", icon: "users" },
-        { label: "Suppliers", href: "/admin/suppliers", icon: "building" },
-        { label: "Categories", href: "/admin/categories", icon: "tags" },
+        { label: "Users", href: "/admin/users", icon: "users", requires: "admin.users.view" },
+        {
+          label: "Suppliers",
+          href: "/admin/suppliers",
+          icon: "building",
+          requires: "admin.suppliers.view",
+        },
+        {
+          label: "Categories",
+          href: "/admin/categories",
+          icon: "tags",
+          requires: "admin.categories.manage",
+        },
       ],
     },
     {
       label: "Trade",
       items: [
-        { label: "Inquiries", href: "/admin/inquiries", icon: "message" },
-        { label: "RFQs", href: "/admin/rfqs", icon: "file-text" },
-        { label: "Quotations", href: "/admin/quotations", icon: "quote" },
+        {
+          label: "Inquiries",
+          href: "/admin/inquiries",
+          icon: "message",
+          requires: "admin.trade.view",
+        },
+        { label: "RFQs", href: "/admin/rfqs", icon: "file-text", requires: "admin.trade.view" },
+        {
+          label: "Quotations",
+          href: "/admin/quotations",
+          icon: "quote",
+          requires: "admin.trade.view",
+        },
       ],
     },
     {
       label: "Operations",
       items: [
-        { label: "Orders", href: "/admin/orders", icon: "package" },
-        { label: "Shipments", href: "/admin/shipments", icon: "truck" },
+        { label: "Orders", href: "/admin/orders", icon: "package", requires: "admin.orders.view" },
+        {
+          label: "Shipments",
+          href: "/admin/shipments",
+          icon: "truck",
+          requires: "admin.shipments.view",
+        },
       ],
     },
-    { label: "Finance", items: [{ label: "Finance", href: "/admin/finance", icon: "wallet" }] },
+    {
+      label: "Finance",
+      items: [
+        { label: "Finance", href: "/admin/finance", icon: "wallet", requires: "admin.finance.view" },
+      ],
+    },
     {
       label: "System",
       items: [
-        { label: "Audit logs", href: "/admin/audit", icon: "scroll" },
+        { label: "Audit logs", href: "/admin/audit", icon: "scroll", requires: "admin.audit.view" },
         {
           label: "Settings",
           href: "/admin/settings/roles",
           icon: "settings",
           match: "/admin/settings",
+          requires: ADMIN_SETTINGS_KEYS,
         },
       ],
     },
   ],
   support: [
-    { label: "Overview", items: [{ label: "Dashboard", href: "/support", icon: "layout" }] },
+    {
+      label: "Overview",
+      items: [
+        { label: "Dashboard", href: "/support", icon: "layout", requires: "support.dashboard.view" },
+      ],
+    },
     {
       label: "Work",
-      items: [{ label: "Tickets", href: "/support/tickets", icon: "ticket" }],
+      items: [
+        { label: "Tickets", href: "/support/tickets", icon: "ticket", requires: "support.tickets.view" },
+      ],
     },
     {
       label: "Lookup",
-      items: [{ label: "Customer lookup", href: "/support/search", icon: "search" }],
+      items: [
+        {
+          label: "Customer lookup",
+          href: "/support/search",
+          icon: "search",
+          requires: "support.lookup",
+        },
+      ],
     },
     {
       label: "Knowledge",
-      items: [{ label: "Knowledge base", href: "/support/kb", icon: "book" }],
+      items: [
+        { label: "Knowledge base", href: "/support/kb", icon: "book", requires: "support.kb.view" },
+      ],
     },
   ],
 };
+
+/**
+ * The sidebar for one caller: items whose `requires` key the principal does not hold are dropped, and so are groups
+ * left empty (spec 12; e.g. Finance staff see no Verification). Items without `requires` always show.
+ * Uses the shared `can()` helper, the same one the server enforces with.
+ */
+export function navFor(groups: readonly NavGroup[], principal: Principal): NavGroup[] {
+  const allowed = (it: NavItem) => {
+    if (!it.requires) return true;
+    const keys: readonly PermissionKey[] = typeof it.requires === "string" ? [it.requires] : it.requires;
+    return keys.some((k) => can(principal, k));
+  };
+  return groups
+    .map((g) => ({ ...g, items: g.items.filter(allowed) }))
+    .filter((g) => g.items.length > 0);
+}
 
 /** Where the app-scoped search in the portal top bar sends the query (spec 03 routes). */
 export const PORTAL_SEARCH: Record<
@@ -246,7 +349,7 @@ export const FOOTER_COLUMNS: { title: string; links: { label: string; href: stri
       { label: "About", href: "/about" },
       { label: "Careers", href: "/about#careers" },
       { label: "Press", href: "/about#press" },
-      { label: "Contact", href: "/contact" },
+      { label: "Contact", href: "/help#contact" },
     ],
   },
   {

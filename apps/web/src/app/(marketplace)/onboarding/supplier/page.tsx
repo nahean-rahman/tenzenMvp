@@ -28,8 +28,8 @@ export default async function SupplierOnboardingPage() {
       </div>
       <EmptyState
         icon={<Factory size={24} />}
-        title="Supplier registration arrives in M1"
-        description="Company details, documents and verification open in the next release. Your account stays as it is until then."
+        title="Supplier registration is coming soon"
+        description="Company details, documents and verification open soon. Your account stays as it is until then."
         action={
           <Button asChild variant="primary">
             <Link href="/">Browse the Marketplace</Link>

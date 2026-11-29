@@ -42,7 +42,7 @@ export function MarketplaceHeader({
         <Link
           href="/"
           aria-label="Tenzen home"
-          className="inline-flex shrink-0 items-center rounded-md focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+          className="inline-flex shrink-0 items-center rounded-md max-md:min-h-11 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
         >
           <Logo />
         </Link>

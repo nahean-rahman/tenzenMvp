@@ -20,6 +20,7 @@ import {
   Input,
   Pagination,
   RadioGroup,
+  STATUS_DOMAIN_LABELS,
   STATUS_DOMAINS,
   STATUS_MAP,
   Select,
@@ -321,7 +322,7 @@ function Showcase() {
         <div className="flex flex-col gap-4">
           {STATUS_DOMAINS.map((d) => (
             <div key={d} className="flex flex-col gap-2" data-domain={d}>
-              <SubHeading>{d.charAt(0).toUpperCase() + d.slice(1)}</SubHeading>
+              <SubHeading>{STATUS_DOMAIN_LABELS[d]}</SubHeading>
               <ul className="flex flex-wrap gap-2">
                 {Object.keys(STATUS_MAP[d]).map((s) => (
                   <li key={s}>

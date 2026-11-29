@@ -12,8 +12,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Button, Dialog, IconButton, cn } from "@tenzen/ui";
+import { Button, Dialog, IconButton, Switch, cn } from "@tenzen/ui";
 import { addRecent, loadRecent, saveRecent, searchHref, type SearchScope } from "./recent-searches";
+import { readSlashPref, searchShortcut, setSlashPref, useSlashPref } from "./shortcuts";
 
 interface SearchApi {
   openSearch: (scope?: SearchScope) => void;
@@ -26,17 +27,9 @@ export function useGlobalSearch(): SearchApi {
   return ctx;
 }
 
-/** True when a keystroke belongs to a text field (so "/" types a slash there instead of opening search). */
-function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return (
-    tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable === true
-  );
-}
-
 /**
- * WF-113 global search overlay. "/" opens it from anywhere (outside text fields), Esc closes, focus is trapped
+ * WF-113 global search overlay. Ctrl/Cmd+K opens it from anywhere; "/" too, outside text fields, unless the user
+ * turned that single-key shortcut off (A11Y-05, see shortcuts.ts). Esc closes, focus is trapped
  * while open and returns to the trigger. Full-screen below 768px (Dialog sheet). Submits to /search?q=&type=.
  * Recent searches are kept in this browser's localStorage only.
  */
@@ -58,13 +51,13 @@ export function SearchProvider({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-      if (isTyping(e.target)) return;
+      if (e.defaultPrevented) return;
+      if (!searchShortcut(e, readSlashPref())) return;
       e.preventDefault();
       setOpen(true);
     };
     window.addEventListener("keydown", onKey);
-    // Marks the page as ready for the "/" shortcut (keyboard tests wait for it).
+    // Marks the page as ready for the search shortcuts (keyboard tests wait for it).
     document.documentElement.dataset.searchReady = "";
     return () => {
       window.removeEventListener("keydown", onKey);
@@ -160,7 +153,7 @@ function SearchPanel({
                 "has-[:focus-visible]:shadow-focus",
                 scope === s
                   ? "border-ink bg-ink text-on-night"
-                  : "border-line-strong bg-surface-raised text-ink hover:border-ink-subtle",
+                  : "border-ink-subtle bg-surface-raised text-ink hover:border-ink-muted",
               )}
             >
               <input
@@ -206,7 +199,7 @@ function SearchPanel({
               className={cn(
                 "block min-h-11 w-full rounded-md border bg-surface-raised pr-3 pl-10 text-[16px] leading-6 text-ink placeholder:text-ink-muted",
                 "focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent",
-                error ? "border-error" : "border-line-strong hover:border-ink-subtle",
+                error ? "border-error" : "border-ink-subtle hover:border-ink-muted",
               )}
             />
           </div>
@@ -243,7 +236,7 @@ function SearchPanel({
                 <button
                   type="button"
                   onClick={() => go(r)}
-                  className="t-body inline-flex min-h-10 items-center gap-2 rounded-pill border border-line bg-surface px-3 text-ink hover:border-ink-subtle focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:min-h-11"
+                  className="t-body inline-flex min-h-10 items-center gap-2 rounded-pill border border-ink-subtle bg-surface px-3 text-ink hover:border-ink-muted focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:min-h-11"
                 >
                   <Clock aria-hidden="true" size={14} className="text-ink-muted" />
                   {r}
@@ -253,11 +246,36 @@ function SearchPanel({
           </ul>
         )}
       </section>
+      <ShortcutHelp />
+    </div>
+  );
+}
+
+const kbd = "t-mono-id rounded-sm border border-line px-1";
+
+/** Shortcut hint plus the switch that turns the single-key "/" shortcut off (WCAG 2.1.4, A11Y-05). */
+function ShortcutHelp() {
+  const slash = useSlashPref();
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-4">
       <p className="t-small text-ink-muted">
-        Press <kbd className="t-mono-id rounded-sm border border-line px-1">/</kbd> anywhere to
-        search. Press <kbd className="t-mono-id rounded-sm border border-line px-1">Esc</kbd> to
-        close.
+        Press <kbd className={kbd}>Ctrl</kbd> + <kbd className={kbd}>K</kbd> (
+        <kbd className={kbd}>⌘</kbd> + <kbd className={kbd}>K</kbd> on Mac)
+        {slash ? (
+          <>
+            {" "}
+            or <kbd className={kbd}>/</kbd>
+          </>
+        ) : null}{" "}
+        anywhere to search. Press <kbd className={kbd}>Esc</kbd> to close.
       </p>
+      <div data-testid="search-slash-toggle">
+        <Switch
+          label="Use / to open search"
+          checked={slash}
+          onCheckedChange={(v) => setSlashPref(v)}
+        />
+      </div>
     </div>
   );
 }
@@ -298,7 +316,7 @@ export function HeaderSearchForm({ action = "/search" }: { action?: string }) {
         saveRecent(addRecent(loadRecent(), clean));
         router.push(searchHref(action, clean, scope));
       }}
-      className="flex h-10 min-w-0 flex-1 items-stretch rounded-md border border-line-strong bg-surface-raised focus-within:shadow-focus hover:border-ink-subtle"
+      className="flex h-10 min-w-0 flex-1 items-stretch rounded-md border border-ink-subtle bg-surface-raised hover:border-ink-muted"
       data-testid="header-search"
     >
       <label htmlFor="tz-header-scope" className="sr-only">
@@ -309,7 +327,7 @@ export function HeaderSearchForm({ action = "/search" }: { action?: string }) {
         name="type"
         value={scope}
         onChange={(e) => setScope(e.target.value as SearchScope)}
-        className="t-body-strong shrink-0 cursor-pointer rounded-l-md border-r border-line bg-surface px-2 text-ink outline-none"
+        className="t-body-strong shrink-0 cursor-pointer rounded-l-md border-r border-ink-subtle bg-surface px-2 text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
       >
         <option value="products">Products</option>
         <option value="suppliers">Suppliers</option>
@@ -325,12 +343,12 @@ export function HeaderSearchForm({ action = "/search" }: { action?: string }) {
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder="Search products, suppliers or categories"
-        className="t-body min-w-0 flex-1 bg-transparent px-3 text-ink outline-none placeholder:text-ink-muted"
+        className="t-body min-w-0 flex-1 bg-transparent px-3 text-ink placeholder:text-ink-muted focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
       />
       <button
         type="submit"
         aria-label="Search"
-        className="inline-flex w-11 shrink-0 items-center justify-center rounded-r-md text-ink hover:bg-neutral-100"
+        className="inline-flex w-11 shrink-0 items-center justify-center rounded-r-md text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
       >
         <Search aria-hidden="true" size={18} />
       </button>

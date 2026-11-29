@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { headers } from "next/headers";
-import { WORKSPACE_SIGN_IN } from "@tenzen/shared";
+import { WORKSPACE_SIGN_IN, type Principal } from "@tenzen/shared";
 import { getCurrentUser, requireWorkspace } from "@/server/guards";
 import { idleRemainingSeconds, type SessionContext } from "@/server/session";
 import { getFlags } from "@/server/flags";
@@ -83,11 +83,12 @@ export function signInPath(kind: WorkspaceKind, next: string): string {
 export type IdleInfo = { remainingSeconds: number } | null;
 
 export type WorkspaceAccess =
-  | { status: "ok"; me: Me; idle: IdleInfo }
+  | { status: "ok"; me: Me; idle: IdleInfo; principal: Principal }
   | {
       status: "denied";
       me: Me;
       idle: IdleInfo;
+      principal: Principal;
       reason: "forbidden" | "onboarding_required";
       home: { href: string; label: string };
     };
@@ -102,12 +103,14 @@ export async function requireWorkspaceAccess(kind: WorkspaceKind): Promise<Works
   const me = toMe(r.ctx);
   const remaining = idleRemainingSeconds(r.ctx);
   const idle: IdleInfo = remaining === null ? null : { remainingSeconds: remaining };
-  if (r.ok) return { status: "ok", me, idle };
+  const principal = r.ctx.principal;
+  if (r.ok) return { status: "ok", me, idle, principal };
   if (r.reason === "onboarding_required" && r.onboardingPath) {
     return {
       status: "denied",
       me,
       idle,
+      principal,
       reason: r.reason,
       home: {
         href: r.onboardingPath,
@@ -120,6 +123,7 @@ export async function requireWorkspaceAccess(kind: WorkspaceKind): Promise<Works
     status: "denied",
     me,
     idle,
+    principal,
     reason: "forbidden",
     home: own
       ? { href: own.homePath, label: `Go to ${own.label}` }

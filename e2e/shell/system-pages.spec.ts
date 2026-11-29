@@ -69,7 +69,8 @@ test.describe("@WF-123 server error", () => {
     );
     await expect(box).toContainText("Your data is safe.");
     // The reference is the server-side error digest (also in the server log); no stack trace is shown.
-    await expect(page.getByTestId("error-ref")).toHaveText(/\S+/);
+    // UX WF-123: formatted like spec 10's "ref ERR-7F21" (ERR- plus the start of the digest).
+    await expect(page.getByTestId("error-ref")).toHaveText(/^ERR-[A-Z0-9]{1,6}$/);
     await expect(page.locator("body")).not.toContainText("Forced error for the WF-123");
     await expect(box.getByRole("button", { name: "Try Again" })).toBeVisible();
     await expect(box.getByRole("link", { name: "Contact Support" })).toHaveAttribute(

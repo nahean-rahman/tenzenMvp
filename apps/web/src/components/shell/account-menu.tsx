@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   Avatar,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -15,6 +16,7 @@ import {
 } from "@tenzen/ui";
 import { isSessionProblem, setActiveWorkspace, signOut } from "./client-api";
 import { accountLinks, kindOfPath } from "./nav-config";
+import { setSlashPref, useSlashPref } from "./shortcuts";
 import type { Me, Workspace } from "./types";
 
 /** The workspace the visitor is looking at: the portal in the URL, else the session's active workspace. */
@@ -38,6 +40,7 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
   const pathname = usePathname();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const slash = useSlashPref();
   const current = currentWorkspace(me, pathname);
   const links = accountLinks(current?.kind ?? me.workspaces[0]?.kind ?? "buyer");
 
@@ -157,6 +160,15 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
           <CircleHelp aria-hidden="true" size={16} />
           Help Center
         </DropdownMenuItem>
+        {/* WCAG 2.1.4: the single-key search shortcut can be turned off (A11Y-05). Ctrl/Cmd+K always works. */}
+        <DropdownMenuCheckboxItem
+          checked={slash}
+          onCheckedChange={(v) => setSlashPref(v === true)}
+          onSelect={(e) => e.preventDefault()}
+          data-testid="slash-shortcut-toggle"
+        >
+          Use / to open search
+        </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           data-testid="sign-out"
