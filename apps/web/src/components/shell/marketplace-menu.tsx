@@ -109,7 +109,7 @@ export function MarketplaceMenu({
               {[
                 { href: "/rfq/new", label: "Post an RFQ" },
                 { href: "/suppliers", label: "Supplier directory" },
-                { href: "/sell", label: "Sell on Tenzen" },
+                { href: "/auth/sign-up?type=supplier", label: "Sell on Tenzen" },
                 { href: "/help", label: "Help center" },
               ].map((l) => (
                 <li key={l.href}>
