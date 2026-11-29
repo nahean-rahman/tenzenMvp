@@ -1,7 +1,7 @@
 // ONB-01: buyer onboarding (WF-132). Creates the buyer company and the caller's Owner membership in one
 // transaction with audit rows, and makes the new buyer workspace active.
 import { Prisma, writeAudit } from "@tenzen/db";
-import type { BuyerOnboardingInput, Workspace } from "@tenzen/shared";
+import { workspacesFor, type BuyerOnboardingInput, type Workspace } from "@tenzen/shared";
 import { db } from "../db";
 import { conflict, forbidden, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
@@ -30,6 +30,19 @@ export function buyerCompanyDto(c: BuyerCompanyRow) {
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   };
+}
+
+/**
+ * The workspace a new buyer Owner lands in, built by the shared `workspacesFor` (D-13) so its label, role label and
+ * home path always match ME-01 and the switcher (review M0 N1).
+ */
+export function onboardedBuyerWorkspace(company: { publicId: string; name: string }): Workspace {
+  const ws = workspacesFor({
+    memberships: [{ companyKind: "buyer", companyPublicId: company.publicId, companyName: company.name, role: "owner" }],
+    staffRoles: [],
+  }).find((w) => w.kind === "buyer");
+  if (!ws) throw new Error("workspacesFor returned no buyer workspace for a buyer membership");
+  return ws;
 }
 
 export async function onboardBuyer(
@@ -81,8 +94,8 @@ export async function onboardBuyer(
       const membership = await tx.membership.create({
         data: { userId: ctx.user.id, companyKind: "buyer", buyerCompanyId: company.id, role: "owner" },
       });
-      const workspaceKey = `buyer:${company.publicId}`;
-      await tx.session.update({ where: { id: ctx.session.id }, data: { activeWorkspace: workspaceKey } });
+      const workspace = onboardedBuyerWorkspace(company);
+      await tx.session.update({ where: { id: ctx.session.id }, data: { activeWorkspace: workspace.key } });
 
       const actor = { id: ctx.user.id, role: "buyer:owner" };
       await writeAudit(tx, {
@@ -115,14 +128,6 @@ export async function onboardBuyer(
         role: "owner" as const,
         companyStatus: "active",
         verificationLevel: null,
-      };
-      const workspace: Workspace = {
-        key: workspaceKey,
-        kind: "buyer",
-        label: company.name,
-        roleLabel: "Buyer workspace - Owner",
-        homePath: "/buyer",
-        companyId: company.publicId,
       };
       return { company: buyerCompanyDto(company), membership: membershipDto(membershipInfo), workspace };
     });
