@@ -393,9 +393,11 @@ function EnrolStep({
     }
     setCode("");
     setFailure(
-      r.status === 401 || r.code === "SESSION_IDLE_TIMEOUT"
-        ? "Your sign-in expired before setup finished. Sign in again to continue."
-        : describeAuthFailure(r),
+      r.code === "TWO_FACTOR_ATTEMPTS_EXCEEDED"
+        ? describeAuthFailure(r)
+        : r.status === 401 || r.code === "SESSION_IDLE_TIMEOUT"
+          ? "Your sign-in expired before setup finished. Sign in again to continue."
+          : describeAuthFailure(r),
     );
     codeRef.current?.focus();
   };

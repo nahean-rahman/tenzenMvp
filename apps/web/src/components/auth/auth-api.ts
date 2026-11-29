@@ -1,7 +1,8 @@
 "use client";
 // Browser calls for the auth screens: Better Auth endpoints under /api/auth (AUTH-01..11, wrapped by the Tenzen
-// handler that adds VALIDATION_ERROR, ACCOUNT_LOCKED, ACCOUNT_SUSPENDED, RESEND_COOLDOWN, TWO_FACTOR_REQUIRED,
-// SESSION_IDLE_TIMEOUT and `twoFactorEnrollmentRequired`), plus ME-01 and ONB-01 under /api/v1.
+// handler that adds VALIDATION_ERROR, ACCOUNT_SUSPENDED, RESEND_COOLDOWN, TWO_FACTOR_REQUIRED,
+// TWO_FACTOR_NOT_ENROLLED, TWO_FACTOR_ATTEMPTS_EXCEEDED, SESSION_IDLE_TIMEOUT and `twoFactorEnrollmentRequired`;
+// a locked account answers like a wrong password, BR-AUTH-06), plus ME-01 and ONB-01 under /api/v1.
 // Same-origin, cookie session. Never throws: callers render their error states from the result.
 import type { BuyerOnboardingInput, Workspace } from "@tenzen/shared";
 
@@ -207,6 +208,10 @@ export function describeAuthFailure(f: AuthFailure): string {
       return "This account is suspended. Contact support to restore access.";
     case "EMAIL_NOT_VERIFIED":
       return "Verify your email address before signing in. We can send you a new code.";
+    case "TWO_FACTOR_ATTEMPTS_EXCEEDED":
+      return "Too many incorrect codes. Sign in again to continue.";
+    case "TWO_FACTOR_NOT_ENROLLED":
+      return "Backup codes work only after two-factor authentication is set up. Enter the code from your authenticator app.";
     case "SESSION_IDLE_TIMEOUT":
       return "Your session timed out after 30 minutes of inactivity. Sign in again to continue.";
     case "INVALID_CODE":

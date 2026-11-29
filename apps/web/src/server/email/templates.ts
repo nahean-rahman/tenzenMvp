@@ -1,6 +1,6 @@
 // Transactional email templates (plain, accessible HTML + text). No tracking pixels, no remote images.
 
-export type EmailTemplate = "verification_otp" | "password_reset" | "notification";
+export type EmailTemplate = "verification_otp" | "password_reset" | "account_locked" | "notification";
 
 export interface RenderedEmail {
   template: EmailTemplate;
@@ -45,6 +45,25 @@ export function passwordResetEmail(p: { name: string; url: string; minutes: numb
 <p>If you didn't ask for this, ignore this email; your password stays the same.</p>`,
   );
   return { template: "password_reset", subject, html, text };
+}
+
+/**
+ * BR-AUTH-07 lock notice (security review M-2/S4): sent to the account owner once per lock, with the way back in.
+ * `url` is the "Forgot password" page; a completed password reset clears the lock.
+ */
+export function accountLockedEmail(p: { name: string; url: string }): RenderedEmail {
+  const subject = "Sign-in to your Tenzen.shop account is paused";
+  const text = `Hi ${p.name},\n\nAfter several unsuccessful sign-in attempts we paused sign-in to your Tenzen.shop account to protect it.\n\nTo get back in, reset your password:\n${p.url}\n\nIf these attempts were not you, resetting your password is still the right step; the failed attempts did not sign anyone in.`;
+  const html = layout(
+    subject,
+    `<p>Hi ${esc(p.name)},</p>
+<p>After several unsuccessful sign-in attempts we paused sign-in to your Tenzen.shop account to protect it.</p>
+<p>To get back in, reset your password:</p>
+<p><a href="${esc(p.url)}" style="display:inline-block;background:#0f4c5c;color:#ffffff;padding:10px 16px;border-radius:6px;text-decoration:none">Reset password</a></p>
+<p style="font-size:12px;word-break:break-all">${esc(p.url)}</p>
+<p>If these attempts were not you, resetting your password is still the right step; the failed attempts did not sign anyone in.</p>`,
+  );
+  return { template: "account_locked", subject, html, text };
 }
 
 export function notificationEmail(p: { title: string; body?: string | null; url?: string | null }): RenderedEmail {

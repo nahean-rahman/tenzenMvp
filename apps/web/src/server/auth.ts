@@ -2,6 +2,7 @@
 // TOTP 2FA with backup codes (mandatory for staff, BR-AUTH-01), database rate limiting, Prisma adapter.
 // Google sign-in is OFF (no social providers). Values from proposed rules (B-24) apply only while
 // FF_AUTH_POLICY is on; the instance is rebuilt when that flag changes.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -22,12 +23,31 @@ import { db } from "./db";
 import { passwordResetEmail, sendEmail, verificationOtpEmail } from "./email";
 import { isEnabled } from "./flags";
 
-/** Paths on which a new session counts as "2FA passed in this session". */
-const TWO_FACTOR_PATHS = new Set([
-  "/two-factor/verify-totp",
-  "/two-factor/verify-backup-code",
-  "/two-factor/verify-otp",
-]);
+/** Paths on which a new session counts as "2FA passed in this session" (only for a user with a verified TOTP). */
+const TWO_FACTOR_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
+
+/**
+ * Sign-up context validated by the wrapper (AUTH-01). accountType and country are not Better Auth inputs
+ * (`input: false`, so /update-user could never change them); the user-create hook reads them from here.
+ */
+export interface SignUpContext {
+  accountType: "buyer" | "supplier";
+  country: string | null;
+}
+export const signUpContext = new AsyncLocalStorage<SignUpContext>();
+
+/**
+ * True when the user has really completed TOTP enrolment: `user.twoFactorEnabled` and a confirmed (`verified`)
+ * TOTP secret. A secret issued by /two-factor/enable but not yet confirmed with a TOTP code does not count
+ * (security review H-1: its backup codes must not satisfy staff 2FA).
+ */
+export async function hasVerifiedTotp(userId: string): Promise<boolean> {
+  const u = await db().user.findUnique({
+    where: { id: userId },
+    select: { twoFactorEnabled: true, twoFactors: { where: { verified: true }, select: { id: true }, take: 1 } },
+  });
+  return !!u && u.twoFactorEnabled && u.twoFactors.length > 0;
+}
 
 const AUTH_RATE = { window: 60, max: 10 }; // API_REFERENCE rate class `auth`: 10 / min
 
@@ -81,8 +101,9 @@ export function createAuth(policy: AuthPolicy, env: Env = getEnv()) {
 
     user: {
       additionalFields: {
-        accountType: { type: "string", fieldName: "signupAccountType", required: false, input: true },
-        country: { type: "string", fieldName: "signupCountry", required: false, input: true },
+        // Set once at sign-up from the validated body (signUpContext); never accepted from a request body.
+        accountType: { type: "string", fieldName: "signupAccountType", required: false, input: false },
+        country: { type: "string", fieldName: "signupCountry", required: false, input: false },
         phone: { type: "string", required: false, input: true },
         termsAcceptedAt: { type: "date", required: false, input: false, returned: false },
       },
@@ -175,6 +196,9 @@ export function createAuth(policy: AuthPolicy, env: Env = getEnv()) {
     },
 
     advanced: {
+      // Better Auth skips its Origin/CSRF check when NODE_ENV=test unless this is set explicitly (security review
+      // L-3): keep it on everywhere so the API tests exercise the same check staging runs.
+      disableOriginCheck: false,
       database: { generateId: "uuid" },
       ipAddress: { ipAddressHeaders: ["x-forwarded-for", "x-real-ip"] },
     },
@@ -184,7 +208,15 @@ export function createAuth(policy: AuthPolicy, env: Env = getEnv()) {
         create: {
           async before(user, ctx) {
             if (ctx?.path === "/sign-up/email") {
-              return { data: { ...user, termsAcceptedAt: now() } };
+              const signUp = signUpContext.getStore();
+              return {
+                data: {
+                  ...user,
+                  termsAcceptedAt: now(),
+                  accountType: signUp?.accountType ?? null,
+                  country: signUp?.country ?? null,
+                },
+              };
             }
           },
         },
@@ -204,8 +236,11 @@ export function createAuth(policy: AuthPolicy, env: Env = getEnv()) {
               });
             }
             const path = ctx?.path ?? "";
+            // Second factor passed: the session comes from a TOTP/backup-code step, or from a password sign-in on a
+            // trusted device. Either way only when the user has a confirmed TOTP (re-read from the database, H-1).
             const twoFactorVerified =
-              TWO_FACTOR_PATHS.has(path) || (path === "/sign-in/email" && u.twoFactorEnabled);
+              (TWO_FACTOR_PATHS.has(path) || (path === "/sign-in/email" && u.twoFactorEnabled)) &&
+              (await hasVerifiedTotp(session.userId));
             return { data: { ...session, twoFactorVerified, lastActiveAt: now() } };
           },
         },
@@ -218,6 +253,8 @@ export function createAuth(policy: AuthPolicy, env: Env = getEnv()) {
         expiresIn: policy.otpExpiresInSeconds,
         overrideDefaultEmailVerification: true,
         storeOTP: "hashed",
+        // No account creation through email OTP: accounts are made only by AUTH-01 (terms, account type).
+        disableSignUp: true,
         async sendVerificationOTP({ email, otp, type }) {
           if (type !== "email-verification") return; // only verification codes are used in V1
           await sendEmail({

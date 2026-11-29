@@ -6,7 +6,7 @@ info:
   title: Tenzen.shop V1 API
   version: "1.0.0-m0"
   summary: "B2B marketplace API: marketplace/buyer, supplier portal, admin and support consoles."
-  description: "Contract-first API for Tenzen.shop V1 (ADR-001: Next.js Route Handlers under /api/v1, Zod validation shared with the UI).\n\nConventions (errors, auth, pagination, idempotency, money, dates, IDs, rate limits) are described in docs/API_REFERENCE.md.\n\nInventory with one row per operation: docs/API_INVENTORY.md. Extensions on every operation: x-api-id, x-milestone, x-scope, x-detail (full | outline), x-wf-ids, x-roles, x-ownership, x-entities, x-audit, x-idempotency, x-rate-limit, x-feature-flag.\n\nM0 and M1 operations are fully specified. M2 to M5 operations are outlines (path, operationId, roles, milestone) and are detailed at the start of their milestone, before implementation.\n\nBetter Auth serves /api/auth/*; only the subset used by Tenzen is documented and its error shape differs (BetterAuthError)."
+  description: "Contract-first API for Tenzen.shop V1 (ADR-001: Next.js Route Handlers under /api/v1, Zod validation shared with the UI).\n\nConventions (errors, auth, pagination, idempotency, money, dates, IDs, rate limits) are described in docs/API_REFERENCE.md.\n\nInventory with one row per operation: docs/API_INVENTORY.md. Extensions on every operation: x-api-id, x-milestone, x-scope, x-detail (full | outline), x-wf-ids, x-roles, x-ownership, x-entities, x-audit, x-idempotency, x-rate-limit, x-feature-flag.\n\nM0 and M1 operations are fully specified. M2 to M5 operations are outlines (path, operationId, roles, milestone) and are detailed at the start of their milestone, before implementation.\n\nBetter Auth serves /api/auth/*; only the subset used by Tenzen is documented and its error shape differs (BetterAuthError). The wrapper serves exactly the documented M0 operations (AUTH-01..11, plus the e-mailed reset link GET /api/auth/reset-password/{token}); every other /api/auth path answers 404 NOT_FOUND and a documented path with the wrong method 405 METHOD_NOT_ALLOWED (with Allow). AUTH-12..15 are served from M2. A POST whose Origin is not this deployment's origin answers 403 INVALID_ORIGIN."
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -192,7 +192,7 @@ paths:
       operationId: authSignInEmail
       summary: Sign in with email + password (Better Auth)
       tags: [Auth]
-      description: "Better Auth `signIn.email`. Generic 401 INVALID_EMAIL_OR_PASSWORD for wrong credentials (BR-AUTH-06). After 5 failed attempts the account is locked (403 ACCOUNT_LOCKED, BR-AUTH-07): until a password reset while FF_AUTH_POLICY is off, 15 minutes while it is on (B-24). Unverified email: 403 EMAIL_NOT_VERIFIED. Suspended users: 403 ACCOUNT_SUSPENDED.\n\nStaff (BR-AUTH-01): an enrolled staff member always receives `twoFactorRedirect: true` (no session until AUTH-10/AUTH-11), unless the device is trusted (BR-AUTH-04). A staff member without TOTP gets a restricted session and `twoFactorEnrollmentRequired: true`; that session may only call get-session, sign-out, AUTH-09 and AUTH-10 (other /api/auth paths: 403 TWO_FACTOR_REQUIRED), and every /api/v1 endpoint including ME-01 returns 403 with details.reason=two_factor_required and details.twoFactorEnrolled=false until enrolment completes.\n\nStaff console sign-in (BR-AUTH-14): the /admin/sign-in and /support/sign-in forms send `portal: \"staff\"`. For an account without a staff role the server refuses before the password is checked: no session and no two-factor challenge are created, the answer is the same 401 INVALID_EMAIL_OR_PASSWORD an unknown email gets (also for locked accounts), the attempt does not count towards the lock, and an audit row `staff.sign_in.refused` is written.\n\nOwnership: none (public resource)."
+      description: "Better Auth `signIn.email`. Generic 401 INVALID_EMAIL_OR_PASSWORD for wrong credentials (BR-AUTH-06). After 5 failed attempts the account is locked (BR-AUTH-07): until a password reset while FF_AUTH_POLICY is off, 15 minutes while it is on (B-24). While locked, every attempt (even with the right password) gets the same 401 INVALID_EMAIL_OR_PASSWORD as a wrong password (BR-AUTH-06), and the owner is e-mailed once per lock (template `account_locked`) with a link to /auth/forgot; a completed password reset (AUTH-08) clears the lock. Failures are counted atomically; failures for unknown e-mails are tracked too, so both cases do the same work. Unverified email: 403 EMAIL_NOT_VERIFIED. Suspended users: 403 ACCOUNT_SUSPENDED.\n\nStaff (BR-AUTH-01): an enrolled staff member always receives `twoFactorRedirect: true` (no session until AUTH-10/AUTH-11), unless the device is trusted (BR-AUTH-04). A staff member without TOTP gets a restricted session and `twoFactorEnrollmentRequired: true`; that session may only call get-session, sign-out, AUTH-09, AUTH-10 and AUTH-11 (AUTH-11 answers 403 TWO_FACTOR_NOT_ENROLLED until a TOTP code has confirmed enrolment; a future session-bound /api/auth operation answers 403 TWO_FACTOR_REQUIRED), and every /api/v1 endpoint including ME-01 returns 403 with details.reason=two_factor_required and details.twoFactorEnrolled=false until enrolment completes.\n\nStaff console sign-in (BR-AUTH-14): the /admin/sign-in and /support/sign-in forms send `portal: \"staff\"`. For an account without a staff role the server refuses before the password is checked: no session and no two-factor challenge are created, the answer is the same 401 INVALID_EMAIL_OR_PASSWORD an unknown email gets (also for locked accounts), the attempt does not count towards the lock, and an audit row `staff.sign_in.refused` is written.\n\nOwnership: none (public resource)."
       security: []
       requestBody:
         required: true
@@ -289,7 +289,7 @@ paths:
       operationId: authSendVerificationOtp
       summary: Send / resend 6-digit email verification code (Better Auth emailOTP)
       tags: [Auth]
-      description: "Better Auth emailOTP plugin. 6-digit code (WF-132). Lifetime: 5 minutes (library default) while FF_AUTH_POLICY is off, 15 minutes while it is on (BR-AUTH-11, B-24); the active value is CFG-01 `auth.otpExpiryMinutes`. Resend cooldown 60 s (BR-AUTH-09): 429 RESEND_COOLDOWN with Retry-After.\n\nOwnership: none (public resource)."
+      description: "Better Auth emailOTP plugin. 6-digit code (WF-132). Lifetime: 5 minutes (library default) while FF_AUTH_POLICY is off, 15 minutes while it is on (BR-AUTH-11, B-24); the active value is CFG-01 `auth.otpExpiryMinutes`. Resend cooldown 60 s (BR-AUTH-09): 429 RESEND_COOLDOWN with Retry-After. The cooldown is keyed by the normalized e-mail whether or not an account exists, and also starts at AUTH-01 (new or already-registered e-mail). Unknown and already-verified e-mails get the same 200 and no code is created or sent.\n\nOwnership: none (public resource)."
       security: []
       requestBody:
         required: true
@@ -463,7 +463,7 @@ paths:
       operationId: authTwoFactorVerifyTotp
       summary: Verify TOTP code (sign-in second step or enrolment confirmation)
       tags: [Auth]
-      description: "Requires the two-factor cookie set by AUTH-02 (sign-in) or an authenticated session (enrolment).\n\nOwnership: session user only (resource is the caller)."
+      description: "Requires the two-factor cookie set by AUTH-02 (sign-in) or an authenticated session (enrolment). Sign-in challenge: 5 attempts per challenge (Better Auth). Inside a session (enrolment or re-verification, shared with AUTH-11): after 5 wrong codes the session is ended and the answer is 401 TWO_FACTOR_ATTEMPTS_EXCEEDED (audit `auth.two_factor_attempts_exceeded`). The session counts as 2FA-verified only when the user has 2FA enabled and a confirmed TOTP secret.\n\nOwnership: session user only (resource is the caller)."
       security: []
       requestBody:
         required: true
@@ -501,7 +501,7 @@ paths:
       operationId: authTwoFactorVerifyBackupCode
       summary: Sign-in second step with a recovery code
       tags: [Auth]
-      description: "Ownership: session user only (resource is the caller)."
+      description: "Sign-in second step (two-factor cookie from AUTH-02) or re-verification inside a session. Inside a session it answers 403 TWO_FACTOR_NOT_ENROLLED unless the user has 2FA enabled and a TOTP secret confirmed with AUTH-10: backup codes returned by AUTH-09 never complete enrolment (BR-AUTH-01). Shares the in-session limit of 5 wrong codes with AUTH-10 (401 TWO_FACTOR_ATTEMPTS_EXCEEDED, session ended).\n\nOwnership: session user only (resource is the caller)."
       security: []
       requestBody:
         required: true

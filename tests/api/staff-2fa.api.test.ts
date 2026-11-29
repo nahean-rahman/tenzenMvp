@@ -48,10 +48,11 @@ describe("staff 2FA is mandatory (BR-AUTH-01)", () => {
     expect(me.status).toBe(403);
     expect((await json(me)).error.details).toMatchObject({ reason: "two_factor_required", twoFactorEnrolled: false });
 
-    // Restricted session: Better Auth endpoints other than enrolment are refused too.
+    // Restricted session: Better Auth endpoints outside enrolment are not reachable (not served at all since the
+    // deny-by-default allowlist, security H-2: 404).
     const other = await authCall("/list-sessions", { method: "GET", jar });
-    expect(other.status).toBe(403);
-    expect((await json(other)).code).toBe("TWO_FACTOR_REQUIRED");
+    expect(other.status).toBe(404);
+    expect((await json(other)).code).toBe("NOT_FOUND");
 
     const enable = await authCall("/two-factor/enable", { jar, body: { password: u.password } });
     expect(enable.status).toBe(200);
@@ -90,9 +91,9 @@ describe("staff 2FA is mandatory (BR-AUTH-01)", () => {
     expect(second.status).toBe(200);
     expect((await call(staffOnly, "/api/v1/admin/x", { jar: fresh.jar })).status).toBe(200);
 
+    // AUTH-15 (disable optional 2FA) is an M2 operation and is not served yet (security H-2: 404 for everyone).
     const disable = await authCall("/two-factor/disable", { jar: fresh.jar, body: { password: s.password } });
-    expect(disable.status).toBe(403);
-    expect((await json(disable)).code).toBe("STAFF_TWO_FACTOR_REQUIRED");
+    expect(disable.status).toBe(404);
     expect((await db.user.findUniqueOrThrow({ where: { id: s.id } })).twoFactorEnabled).toBe(true);
   });
 

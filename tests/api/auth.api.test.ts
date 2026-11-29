@@ -110,9 +110,11 @@ describe("sign-in rules", () => {
     expect(row.failedLoginCount).toBe(5);
     // FF_AUTH_POLICY is off: no approved duration, so the lock lasts until a password reset (B-24).
     expect(row.lockedUntil?.toISOString()).toBe(LOCKED_UNTIL_RESET.toISOString());
+    // While locked even the right password gets the generic wrong-credentials answer (BR-AUTH-06; security M-2).
     const locked = await authCall("/sign-in/email", { jar, body: { email: u.email, password: u.password } });
-    expect(locked.status).toBe(403);
-    expect((await json(locked)).code).toBe("ACCOUNT_LOCKED");
+    expect(locked.status).toBe(401);
+    expect((await json(locked)).code).toBe("INVALID_EMAIL_OR_PASSWORD");
+    expect(jar.has("session_token")).toBe(false);
     expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.account_locked" } })).toBe(1);
   });
 
