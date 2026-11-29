@@ -68,6 +68,9 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
 
     // Step 3: company setup (ONB-01).
     await expect(page).toHaveURL(/\/onboarding\/buyer$/);
+    // Full page load (window.location.assign): wait until the onboarding form has hydrated before clicking,
+    // otherwise the first Continue click can land on the server-rendered button and be lost.
+    await ready(page);
     const ob = page.getByTestId("onboarding-card");
     await expect(ob.getByTestId("onboarding-step")).toHaveText("Step 1 of 4: Company");
     await expect(page.getByTestId("marketplace-header")).toBeVisible();
