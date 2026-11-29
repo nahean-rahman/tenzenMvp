@@ -85,16 +85,23 @@ export async function seedIdentity(db: Db): Promise<void> {
   );
 
   // Rotation: when SEED_USER_PASSWORD is provided, existing seed accounts whose hash does not match
-  // it (e.g. seeded earlier with another value) are re-hashed, so a changed secret takes effect.
+  // it (e.g. seeded earlier with another value) are re-hashed, so a changed secret takes effect. A rotation also
+  // ends every session of that account and clears its sign-in lock state (security review M-8), so nobody stays
+  // signed in with the old shared password.
   if (process.env.SEED_USER_PASSWORD) {
     const existing = await db.account.findMany({
       where: { providerId: "credential", userId: { in: users.map((u) => userId(u.email)) } },
-      select: { id: true, password: true },
+      select: { id: true, userId: true, password: true },
     });
     let rotated = 0;
     for (const a of existing) {
       if (a.password && (await verifyPassword({ hash: a.password, password }))) continue;
-      await db.account.update({ where: { id: a.id }, data: { password: await hashPassword(password) } });
+      const hash = await hashPassword(password);
+      await db.$transaction([
+        db.account.update({ where: { id: a.id }, data: { password: hash } }),
+        db.session.deleteMany({ where: { userId: a.userId } }),
+        db.user.update({ where: { id: a.userId }, data: { failedLoginCount: 0, lockedUntil: null } }),
+      ]);
       rotated++;
     }
     if (rotated) console.log(`seed: rotated ${rotated} seed account password(s) to SEED_USER_PASSWORD`);
