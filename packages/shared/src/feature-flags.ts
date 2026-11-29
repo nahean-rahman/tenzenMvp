@@ -1,0 +1,103 @@
+// Feature flag registry (docs/FEATURE_INVENTORY.md "Flag" column, docs/BLOCKERS.md, seed `feature_flags`).
+// Rules (BR-GEN-19, D-10, CLAUDE.md):
+// - D-10 proposed-screen flags default ON in development, test and staging, OFF in production unless set.
+// - Every other proposed flag defaults OFF everywhere until the founder approves the rule.
+// A row in `feature_flags` is an explicit override of the default.
+
+export type FlagKind = "d10" | "proposed";
+
+export interface FlagDef {
+  key: string;
+  kind: FlagKind;
+  /** WF-IDs or blocker IDs, for traceability. */
+  source: string;
+}
+
+/** D-10 screens WF-010, 011, 013, 042, 043, 066, 081, 083, 084 (FEATURE_INVENTORY names). */
+export const D10_FLAGS = [
+  { key: "FF_COLLECTIONS", kind: "d10", source: "WF-010" },
+  { key: "FF_FEATURED_SUPPLIERS_HUB", kind: "d10", source: "WF-011" },
+  { key: "FF_SAVED_SEARCHES", kind: "d10", source: "WF-013, WF-113" },
+  { key: "FF_PRODUCT_CSV_IMPORT", kind: "d10", source: "WF-042" },
+  { key: "FF_MODERATION_APPEALS", kind: "d10", source: "WF-043" },
+  { key: "FF_HS_CODE_MAPPING", kind: "d10", source: "WF-066" },
+  { key: "FF_SLA_ESCALATION_RULES", kind: "d10", source: "WF-081" },
+  { key: "FF_KB_EDITOR", kind: "d10", source: "WF-083" },
+  { key: "FF_SUPPORT_SETTINGS", kind: "d10", source: "WF-084" },
+] as const satisfies readonly FlagDef[];
+
+/** Proposed (non-D-10) flags: off until the founder approves (docs/BLOCKERS.md). */
+export const PROPOSED_FLAGS = [
+  "FF_ANNOUNCEMENTS",
+  "FF_ASSET_LIBRARY",
+  "FF_AUTH_POLICY",
+  "FF_AUTO_CLEAR",
+  "FF_AUTO_DOWNGRADE",
+  "FF_BANK_CERT_REQUIRED",
+  "FF_BANK_RECONCILIATION",
+  "FF_BULK_IMPORT",
+  "FF_COMPLETE_ON_SETTLEMENT",
+  "FF_CONTACT_FORM_TICKETS",
+  "FF_DIRECT_ORDER_MOQ_CHECK",
+  "FF_DISPUTE_APPEAL",
+  "FF_DISPUTE_MEDIATION",
+  "FF_DISPUTE_WINDOW_EXTENDED",
+  "FF_EDITABLE_ORDER_RULES",
+  "FF_EXTRA_EXPORTS",
+  "FF_INQUIRY_STATUS_AUTOMATION",
+  "FF_INVOICE_PDF",
+  "FF_MODERATION_APPEAL",
+  "FF_NOTIFY_EXTRA",
+  "FF_ORDER_CHANGE_REQUESTS",
+  "FF_PAYMENT_INSTALMENTS",
+  "FF_PAYMENT_RECEIPTS",
+  "FF_PDP_REQUEST_QUOTE",
+  "FF_PLATFORM_FEE",
+  "FF_PRODUCT_LIFECYCLE_EXT",
+  "FF_QUOTATION_TEMPLATES",
+  "FF_RFQ_CLOSE_RULES",
+  "FF_RFQ_LIMITS",
+  "FF_SAVED_LISTS",
+  "FF_SHIPMENT_INCIDENTS",
+  "FF_SOURCING_INSIGHTS",
+  "FF_SUPPLIER_METRICS",
+  "FF_SUPPLIER_REVIEWS",
+  "FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS",
+  "FF_TICKET_AUTO_ROUTING",
+  "FF_TRUST_SCORE",
+  "FF_UNVERIFIED_SUPPLIER_LISTING",
+] as const;
+
+export type D10FlagKey = (typeof D10_FLAGS)[number]["key"];
+export type ProposedFlagKey = (typeof PROPOSED_FLAGS)[number];
+export type FlagKey = D10FlagKey | ProposedFlagKey;
+
+export const FLAG_DEFS: readonly FlagDef[] = [
+  ...D10_FLAGS,
+  ...PROPOSED_FLAGS.map((key) => ({ key, kind: "proposed" as const, source: "docs/BLOCKERS.md" })),
+];
+export const FLAG_KEYS: readonly FlagKey[] = FLAG_DEFS.map((f) => f.key as FlagKey);
+
+export type AppEnv = "development" | "test" | "staging" | "production";
+
+export function isFlagKey(key: string): key is FlagKey {
+  return FLAG_KEYS.includes(key as FlagKey);
+}
+
+/** The value a flag has when no `feature_flags` row overrides it. */
+export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
+  const def = FLAG_DEFS.find((f) => f.key === key);
+  if (!def) return false;
+  return def.kind === "d10" && appEnv !== "production";
+}
+
+/** Resolves every registered flag: override rows win; unknown rows are ignored. */
+export function resolveFlags(
+  appEnv: AppEnv,
+  overrides: readonly { key: string; enabled: boolean }[],
+): Record<FlagKey, boolean> {
+  const byKey = new Map(overrides.map((o) => [o.key, o.enabled]));
+  const out = {} as Record<FlagKey, boolean>;
+  for (const key of FLAG_KEYS) out[key] = byKey.get(key) ?? defaultFlagValue(key, appEnv);
+  return out;
+}

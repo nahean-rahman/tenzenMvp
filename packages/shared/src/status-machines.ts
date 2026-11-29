@@ -1,0 +1,547 @@
+// One transition table per entity (docs/WORKFLOWS.md, spec 08 §B–K, CLAUDE.md fixed domain rules).
+// State changes go ONLY through assertTransition(); a transition not listed here is rejected with 409
+// (`invalid_state_transition`, BR-GEN-01). Status values are the snake_case database enums.
+// The "actor" column is the permission key (or `system`) that may trigger the transition; endpoints still
+// run their own permission + ownership checks.
+
+export interface Transition<S extends string> {
+  from: S;
+  to: S;
+  action: string;
+  /** Permission keys (or "system") allowed to perform it, per WORKFLOWS.md. */
+  actors: readonly string[];
+}
+
+export interface StatusMachine<S extends string> {
+  name: string;
+  states: readonly S[];
+  initial: readonly S[];
+  terminal: readonly S[];
+  transitions: readonly Transition<S>[];
+}
+
+function machine<S extends string>(
+  name: string,
+  states: readonly S[],
+  initial: readonly S[],
+  terminal: readonly S[],
+  rows: readonly [S | readonly S[], S, string, readonly string[]][],
+): StatusMachine<S> {
+  const transitions: Transition<S>[] = [];
+  for (const [from, to, action, actors] of rows) {
+    for (const f of (Array.isArray(from) ? from : [from]) as S[]) {
+      if (f === to) throw new Error(`${name}: self transition ${f} (${action}) is not a status change`);
+      transitions.push({ from: f, to, action, actors });
+    }
+  }
+  return { name, states, initial, terminal, transitions };
+}
+
+// ---- Order (fixed by CLAUDE.md) --------------------------------------------------------------------------
+export const ORDER_STATUSES = [
+  "draft",
+  "pending_supplier_acceptance",
+  "accepted",
+  "processing",
+  "ready_for_shipment",
+  "shipped",
+  "in_transit",
+  "delivered",
+  "payment_cleared",
+  "completed",
+  "cancelled",
+  "rejected",
+  "on_hold",
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+const ORDER_HOLDABLE = [
+  "pending_supplier_acceptance",
+  "accepted",
+  "processing",
+  "ready_for_shipment",
+  "shipped",
+  "in_transit",
+  "delivered",
+  "payment_cleared",
+] as const satisfies readonly OrderStatus[];
+
+export const orderMachine = machine<OrderStatus>(
+  "order",
+  ORDER_STATUSES,
+  ["draft", "pending_supplier_acceptance"],
+  ["completed", "cancelled", "rejected"],
+  [
+    ["draft", "pending_supplier_acceptance", "submit", ["buyer.orders.place"]],
+    ["draft", "cancelled", "cancel", ["buyer.orders.place"]],
+    ["pending_supplier_acceptance", "accepted", "accept", ["supplier.orders.decide"]],
+    ["pending_supplier_acceptance", "rejected", "reject", ["supplier.orders.decide"]],
+    [
+      "pending_supplier_acceptance",
+      "cancelled",
+      "cancel",
+      ["buyer.orders.place", "admin.orders.intervene", "system"],
+    ],
+    ["accepted", "processing", "start_processing", ["supplier.orders.update"]],
+    ["accepted", "cancelled", "cancel", ["admin.orders.intervene"]],
+    [
+      "processing",
+      "ready_for_shipment",
+      "mark_ready",
+      ["supplier.orders.update", "supplier.shipments.write"],
+    ],
+    ["ready_for_shipment", "shipped", "ship", ["supplier.shipments.write"]],
+    ["shipped", "in_transit", "in_transit", ["supplier.shipments.write", "admin.shipments.manage"]],
+    ["in_transit", "delivered", "deliver", ["supplier.shipments.write", "admin.shipments.manage"]],
+    ["in_transit", "delivered", "confirm_delivery", ["buyer.orders.confirm_delivery"]],
+    ["delivered", "payment_cleared", "clear_payment", ["admin.finance.clear"]],
+    ["payment_cleared", "completed", "complete", ["system"]],
+    [ORDER_HOLDABLE, "on_hold", "hold", ["admin.orders.hold"]],
+    [
+      "on_hold",
+      // release returns to the stored prior status; any holdable status is a legal target
+      "pending_supplier_acceptance",
+      "release",
+      ["admin.orders.hold", "admin.orders.intervene"],
+    ],
+    ["on_hold", "accepted", "release", ["admin.orders.hold", "admin.orders.intervene"]],
+    ["on_hold", "processing", "release", ["admin.orders.hold", "admin.orders.intervene"]],
+    ["on_hold", "ready_for_shipment", "release", ["admin.orders.hold", "admin.orders.intervene"]],
+    ["on_hold", "shipped", "release", ["admin.orders.hold", "admin.orders.intervene"]],
+    ["on_hold", "in_transit", "release", ["admin.orders.hold", "admin.orders.intervene"]],
+    ["on_hold", "delivered", "release", ["admin.orders.hold", "admin.orders.intervene"]],
+    ["on_hold", "payment_cleared", "release", ["admin.orders.hold", "admin.orders.intervene"]],
+  ],
+);
+
+/**
+ * "Force status change" (admin.orders.intervene, reason required) may move an order to any lifecycle or side
+ * state (WORKFLOWS.md Order, last rows). It is deliberately separate from the table so normal endpoints can
+ * never reach it by accident.
+ */
+export function assertForcedOrderStatus(from: OrderStatus, to: OrderStatus): void {
+  if (from === to) throw new InvalidTransitionError("order", from, to, "force_status");
+  if (!ORDER_STATUSES.includes(to)) throw new InvalidTransitionError("order", from, to, "force_status");
+}
+
+// ---- Inquiry --------------------------------------------------------------------------------------------
+export const INQUIRY_STATUSES = [
+  "sent",
+  "awaiting_supplier",
+  "replied",
+  "quoted",
+  "closed",
+  "converted_rfq",
+  "converted_order",
+] as const;
+export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
+const INQUIRY_OPEN = ["sent", "awaiting_supplier", "replied", "quoted"] as const;
+export const inquiryMachine = machine<InquiryStatus>(
+  "inquiry",
+  INQUIRY_STATUSES,
+  ["sent"],
+  ["closed", "converted_rfq", "converted_order"],
+  [
+    ["sent", "awaiting_supplier", "supplier_opened", ["system"]],
+    [["sent", "awaiting_supplier"], "replied", "supplier_reply", ["supplier.inquiries.write"]],
+    ["replied", "awaiting_supplier", "buyer_message", ["buyer.inquiries.write"]],
+    [["sent", "awaiting_supplier", "replied"], "quoted", "quotation_sent", ["supplier.quotations.write"]],
+    [INQUIRY_OPEN, "converted_rfq", "convert_to_rfq", ["buyer.inquiries.write"]],
+    [INQUIRY_OPEN, "converted_order", "convert_to_order", ["supplier.inquiries.write", "system"]],
+    [INQUIRY_OPEN, "closed", "close", ["buyer.inquiries.write", "supplier.inquiries.write"]],
+  ],
+);
+
+// ---- RFQ ------------------------------------------------------------------------------------------------
+export const RFQ_STATUSES = [
+  "draft",
+  "published",
+  "quotes_received",
+  "shortlisted",
+  "awarded",
+  "closed",
+  "expired",
+  "cancelled",
+  "removed",
+] as const;
+export type RfqStatus = (typeof RFQ_STATUSES)[number];
+const RFQ_LIVE = ["published", "quotes_received", "shortlisted"] as const;
+export const rfqMachine = machine<RfqStatus>(
+  "rfq",
+  RFQ_STATUSES,
+  ["draft"],
+  ["closed", "expired", "cancelled", "removed"],
+  [
+    ["draft", "published", "publish", ["buyer.rfqs.write"]],
+    ["published", "quotes_received", "first_quotation", ["system"]],
+    ["quotes_received", "shortlisted", "shortlist", ["buyer.quotations.respond"]],
+    [["quotes_received", "shortlisted"], "awarded", "award", ["buyer.quotations.accept"]],
+    ["awarded", "closed", "close", ["buyer.rfqs.write", "system"]],
+    [RFQ_LIVE, "cancelled", "cancel", ["buyer.rfqs.write"]],
+    [RFQ_LIVE, "expired", "expire", ["system"]],
+    [RFQ_LIVE, "removed", "remove", ["admin.trade.manage"]],
+  ],
+);
+
+// ---- Quotation (fixed by CLAUDE.md) ---------------------------------------------------------------------
+export const QUOTATION_STATUSES = [
+  "draft",
+  "submitted",
+  "revision_requested",
+  "revised",
+  "accepted",
+  "rejected",
+  "not_selected",
+  "expired",
+  "withdrawn",
+] as const;
+export type QuotationStatus = (typeof QUOTATION_STATUSES)[number];
+const QT_OPEN = ["submitted", "revision_requested", "revised"] as const;
+export const quotationMachine = machine<QuotationStatus>(
+  "quotation",
+  QUOTATION_STATUSES,
+  ["draft"],
+  ["accepted", "rejected", "not_selected", "expired", "withdrawn"],
+  [
+    ["draft", "submitted", "submit", ["supplier.quotations.write"]],
+    [["submitted", "revised"], "revision_requested", "request_revision", ["buyer.quotations.respond"]],
+    ["revision_requested", "revised", "submit_revision", ["supplier.quotations.write"]],
+    [["submitted", "revised"], "accepted", "accept", ["buyer.quotations.accept"]],
+    [QT_OPEN, "not_selected", "other_accepted", ["system"]],
+    [QT_OPEN, "rejected", "reject", ["buyer.quotations.respond"]],
+    [["submitted", "revised"], "withdrawn", "withdraw", ["supplier.quotations.write"]],
+    ["revision_requested", "withdrawn", "supplier_suspended", ["system"]],
+    [QT_OPEN, "expired", "expire", ["system"]],
+  ],
+);
+
+// ---- Product moderation ---------------------------------------------------------------------------------
+export const PRODUCT_STATUSES = [
+  "draft",
+  "pending_review",
+  "approved",
+  "rejected",
+  "changes_requested",
+  "archived",
+] as const;
+export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
+export const productMachine = machine<ProductStatus>(
+  "product",
+  PRODUCT_STATUSES,
+  ["draft"],
+  [],
+  [
+    [["draft", "rejected", "changes_requested"], "pending_review", "submit", ["supplier.products.write"]],
+    ["pending_review", "approved", "approve", ["admin.moderation.decide"]],
+    ["pending_review", "rejected", "reject", ["admin.moderation.decide"]],
+    ["pending_review", "changes_requested", "request_changes", ["admin.moderation.decide"]],
+    [["draft", "approved", "rejected", "changes_requested"], "archived", "archive", ["supplier.products.manage"]],
+    ["archived", "draft", "unarchive", ["supplier.products.manage"]],
+  ],
+);
+
+// ---- Verification case and documents --------------------------------------------------------------------
+export const VERIFICATION_STATUSES = [
+  "not_started",
+  "submitted",
+  "in_review",
+  "info_requested",
+  "resubmitted",
+  "approved",
+  "rejected",
+  "escalated",
+] as const;
+export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
+export const verificationCaseMachine = machine<VerificationStatus>(
+  "verification_case",
+  VERIFICATION_STATUSES,
+  ["not_started"],
+  ["rejected"],
+  [
+    ["not_started", "submitted", "submit", ["supplier.verification.submit"]],
+    [["submitted", "resubmitted"], "in_review", "start_review", ["admin.verification.review"]],
+    ["in_review", "info_requested", "request_info", ["admin.verification.review"]],
+    [
+      "info_requested",
+      "resubmitted",
+      "resubmit",
+      ["supplier.verification.submit", "supplier.verification.documents.write"],
+    ],
+    ["in_review", "approved", "approve", ["admin.verification.review"]],
+    ["in_review", "rejected", "reject", ["admin.verification.review"]],
+    [["in_review", "info_requested"], "escalated", "escalate", ["admin.verification.review"]],
+    ["escalated", "approved", "approve", ["admin.verification.review"]],
+    ["escalated", "rejected", "reject", ["admin.verification.review"]],
+    ["approved", "in_review", "legal_field_changed", ["supplier.company.legal.manage"]],
+  ],
+);
+
+export const DOCUMENT_STATUSES = [
+  "not_uploaded",
+  "pending_review",
+  "approved",
+  "rejected",
+  "info_requested",
+  "expiring",
+  "expired",
+] as const;
+export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+export const documentMachine = machine<DocumentStatus>(
+  "document",
+  DOCUMENT_STATUSES,
+  ["not_uploaded", "pending_review"],
+  [],
+  [
+    [
+      ["not_uploaded", "rejected", "info_requested", "expiring", "expired"],
+      "pending_review",
+      "upload",
+      ["supplier.verification.documents.write"],
+    ],
+    ["pending_review", "approved", "approve", ["admin.verification.review"]],
+    ["pending_review", "rejected", "reject", ["admin.verification.review"]],
+    ["pending_review", "info_requested", "request_info", ["admin.verification.review"]],
+    ["approved", "expiring", "expiry_near", ["system"]],
+    [["approved", "expiring"], "expired", "expire", ["system"]],
+  ],
+);
+
+// ---- User account status --------------------------------------------------------------------------------
+export const USER_STATUSES = ["pending_email", "active", "suspended", "deactivated"] as const;
+export type UserStatus = (typeof USER_STATUSES)[number];
+export const userStatusMachine = machine<UserStatus>(
+  "user",
+  USER_STATUSES,
+  ["pending_email"],
+  ["deactivated"],
+  [
+    ["pending_email", "active", "verify_email", ["self"]],
+    ["active", "suspended", "suspend", ["admin.users.suspend", "admin.suppliers.decide"]],
+    ["suspended", "active", "reactivate", ["admin.users.suspend", "admin.suppliers.decide"]],
+    [["active", "suspended"], "deactivated", "deactivate", ["admin.users.suspend"]],
+  ],
+);
+
+// ---- Supplier company status ----------------------------------------------------------------------------
+export const SUPPLIER_STATUSES = ["pending", "active", "suspended"] as const;
+export type SupplierStatus = (typeof SUPPLIER_STATUSES)[number];
+export const supplierStatusMachine = machine<SupplierStatus>(
+  "supplier",
+  SUPPLIER_STATUSES,
+  ["pending"],
+  [],
+  [
+    ["pending", "active", "approve", ["admin.verification.review", "admin.suppliers.decide"]],
+    [["pending", "active"], "suspended", "suspend", ["admin.suppliers.decide"]],
+    ["suspended", "active", "reactivate", ["admin.suppliers.decide"]],
+  ],
+);
+
+// ---- Shipment -------------------------------------------------------------------------------------------
+export const SHIPMENT_STATUSES = [
+  "preparing",
+  "ready",
+  "booked",
+  "picked_up",
+  "at_origin_port",
+  "departed",
+  "in_transit",
+  "arrived",
+  "customs_cleared",
+  "out_for_delivery",
+  "delivered",
+] as const;
+export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
+const SHP_W = ["supplier.shipments.write"];
+const SHP_WA = ["supplier.shipments.write", "admin.shipments.manage"];
+export const shipmentMachine = machine<ShipmentStatus>(
+  "shipment",
+  SHIPMENT_STATUSES,
+  ["preparing"],
+  ["delivered"],
+  [
+    ["preparing", "ready", "mark_ready", SHP_W],
+    ["ready", "booked", "book", SHP_W],
+    [["booked", "ready"], "picked_up", "pick_up", SHP_W],
+    ["picked_up", "at_origin_port", "at_origin_port", SHP_W],
+    [["picked_up", "at_origin_port"], "departed", "depart", SHP_W],
+    ["departed", "in_transit", "in_transit", SHP_WA],
+    ["in_transit", "arrived", "arrive", SHP_WA],
+    [["in_transit", "arrived"], "customs_cleared", "customs_cleared", SHP_WA],
+    [["in_transit", "arrived", "customs_cleared"], "out_for_delivery", "out_for_delivery", SHP_WA],
+    [
+      [
+        "preparing",
+        "ready",
+        "booked",
+        "picked_up",
+        "at_origin_port",
+        "departed",
+        "in_transit",
+        "arrived",
+        "customs_cleared",
+        "out_for_delivery",
+      ],
+      "delivered",
+      "deliver",
+      SHP_WA,
+    ],
+  ],
+);
+
+// ---- Order payment (D-24 tracking only) -----------------------------------------------------------------
+export const PAYMENT_STATUSES = [
+  "awaiting",
+  "received",
+  "pending_clearance",
+  "cleared",
+  "settled",
+  "on_hold",
+  "refunded",
+  "partially_refunded",
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+const PAY_POST_RECEIPT = ["received", "pending_clearance", "cleared", "settled", "on_hold"] as const;
+export const paymentMachine = machine<PaymentStatus>(
+  "payment",
+  PAYMENT_STATUSES,
+  ["awaiting"],
+  ["refunded"],
+  [
+    ["awaiting", "received", "record_receipt", ["admin.finance.clear"]],
+    ["received", "pending_clearance", "delivery_confirmed", ["system"]],
+    ["pending_clearance", "cleared", "clear", ["admin.finance.clear"]],
+    [["pending_clearance", "received"], "on_hold", "hold", ["admin.finance.clear", "system"]],
+    ["on_hold", "received", "release", ["admin.finance.clear", "system"]],
+    ["on_hold", "pending_clearance", "release", ["admin.finance.clear", "system"]],
+    ["cleared", "settled", "settlement_paid", ["system"]],
+    [PAY_POST_RECEIPT, "refunded", "record_refund", ["admin.finance.refund_record"]],
+    [PAY_POST_RECEIPT, "partially_refunded", "record_partial_refund", ["admin.finance.refund_record"]],
+  ],
+);
+
+// ---- Settlement -----------------------------------------------------------------------------------------
+export const SETTLEMENT_STATUSES = ["scheduled", "processing", "paid", "failed"] as const;
+export type SettlementStatus = (typeof SETTLEMENT_STATUSES)[number];
+export const settlementMachine = machine<SettlementStatus>(
+  "settlement",
+  SETTLEMENT_STATUSES,
+  ["scheduled"],
+  ["paid"],
+  [
+    ["scheduled", "processing", "approve", ["admin.finance.settle"]],
+    ["processing", "paid", "mark_paid", ["admin.finance.settle"]],
+    ["processing", "failed", "mark_failed", ["admin.finance.settle"]],
+    ["failed", "processing", "retry", ["admin.finance.settle"]],
+  ],
+);
+
+// ---- Dispute (fixed by CLAUDE.md) -----------------------------------------------------------------------
+export const DISPUTE_STATUSES = ["open", "investigating", "waiting_info", "resolved", "closed"] as const;
+export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
+export const disputeMachine = machine<DisputeStatus>(
+  "dispute",
+  DISPUTE_STATUSES,
+  ["open"],
+  ["closed"],
+  [
+    ["open", "investigating", "start_investigation", ["admin.disputes.manage"]],
+    ["investigating", "waiting_info", "request_info", ["admin.disputes.manage"]],
+    [
+      "waiting_info",
+      "investigating",
+      "resume",
+      ["admin.disputes.manage", "buyer.disputes.manage", "supplier.disputes.respond"],
+    ],
+    [["investigating", "waiting_info"], "resolved", "resolve", ["admin.disputes.manage"]],
+    ["resolved", "closed", "close", ["system", "admin.disputes.manage"]],
+    ["resolved", "investigating", "appeal", ["buyer.disputes.manage", "supplier.disputes.respond"]],
+  ],
+);
+
+// ---- Support ticket (fixed by CLAUDE.md) ----------------------------------------------------------------
+export const TICKET_STATUSES = ["open", "assigned", "pending", "resolved", "closed"] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+export const ticketMachine = machine<TicketStatus>(
+  "ticket",
+  TICKET_STATUSES,
+  ["open"],
+  [],
+  [
+    ["open", "assigned", "assign", ["support.tickets.manage"]],
+    ["assigned", "pending", "set_pending", ["support.tickets.work"]],
+    ["pending", "assigned", "resume", ["support.tickets.work", "system"]],
+    [["assigned", "pending"], "resolved", "resolve", ["support.tickets.work"]],
+    ["resolved", "assigned", "customer_reply", ["system"]],
+    ["resolved", "closed", "auto_close", ["system"]],
+    [["resolved", "closed"], "assigned", "reopen", ["support.tickets.own", "support.tickets.manage"]],
+    [["open", "assigned", "pending"], "closed", "close", ["support.tickets.manage"]],
+  ],
+);
+
+export const MACHINES = {
+  order: orderMachine,
+  inquiry: inquiryMachine,
+  rfq: rfqMachine,
+  quotation: quotationMachine,
+  product: productMachine,
+  verification_case: verificationCaseMachine,
+  document: documentMachine,
+  user: userStatusMachine,
+  supplier: supplierStatusMachine,
+  shipment: shipmentMachine,
+  payment: paymentMachine,
+  settlement: settlementMachine,
+  dispute: disputeMachine,
+  ticket: ticketMachine,
+} as const;
+
+/** Thrown for an illegal transition; the HTTP layer maps it to 409 `invalid_state_transition`. */
+export class InvalidTransitionError extends Error {
+  readonly reason = "invalid_state_transition";
+  constructor(
+    readonly machine: string,
+    readonly from: string,
+    readonly to: string,
+    readonly attemptedAction?: string,
+  ) {
+    super(`${machine}: cannot move from ${from} to ${to}${attemptedAction ? ` (${attemptedAction})` : ""}`);
+    this.name = "InvalidTransitionError";
+  }
+}
+
+export function findTransition<S extends string>(
+  m: StatusMachine<S>,
+  from: S,
+  to: S,
+  action?: string,
+): Transition<S> | undefined {
+  return m.transitions.find(
+    (t) => t.from === from && t.to === to && (action === undefined || t.action === action),
+  );
+}
+
+export function canTransition<S extends string>(
+  m: StatusMachine<S>,
+  from: S,
+  to: S,
+  action?: string,
+): boolean {
+  return !!findTransition(m, from, to, action);
+}
+
+/** Returns the transition or throws InvalidTransitionError (→ 409). */
+export function assertTransition<S extends string>(
+  m: StatusMachine<S>,
+  from: S,
+  to: S,
+  action?: string,
+): Transition<S> {
+  const t = findTransition(m, from, to, action);
+  if (!t) throw new InvalidTransitionError(m.name, from, to, action);
+  return t;
+}
+
+/** Statuses reachable in one step (for "available actions" UIs). */
+export function nextStatuses<S extends string>(m: StatusMachine<S>, from: S): S[] {
+  return [...new Set(m.transitions.filter((t) => t.from === from).map((t) => t.to))];
+}
