@@ -1207,7 +1207,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: NPREF-01
-      x-milestone: M5
+      x-milestone: M2
       x-scope: in
       x-detail: outline
       x-wf-ids: [WF-055, WF-029]
@@ -1236,7 +1236,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: NPREF-02
-      x-milestone: M5
+      x-milestone: M2
       x-scope: in
       x-detail: outline
       x-wf-ids: [WF-055, WF-029]
@@ -13771,7 +13771,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: RTKT-01
-      x-milestone: M5
+      x-milestone: M2
       x-scope: in
       x-detail: outline
       x-wf-ids: [WF-030, WF-055]
@@ -13802,7 +13802,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: RTKT-02
-      x-milestone: M5
+      x-milestone: M2
       x-scope: in
       x-detail: outline
       x-wf-ids: [WF-030]
@@ -13877,7 +13877,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: RTKT-04
-      x-milestone: M5
+      x-milestone: M2
       x-scope: in
       x-detail: outline
       x-wf-ids: [WF-030]
@@ -14891,7 +14891,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: IMP-01
-      x-milestone: M5
+      x-milestone: M1
       x-scope: in
       x-detail: outline
       x-wf-ids: [WF-060]
@@ -14918,7 +14918,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: IMP-02
-      x-milestone: M5
+      x-milestone: M1
       x-scope: in
       x-detail: outline
       x-wf-ids: [WF-060, WF-115]
@@ -14945,7 +14945,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: IMP-03
-      x-milestone: M5
+      x-milestone: M1
       x-scope: in
       x-detail: outline
       x-wf-ids: [WF-060]

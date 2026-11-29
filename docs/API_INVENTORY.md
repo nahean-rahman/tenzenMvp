@@ -96,8 +96,8 @@ Scope split: in 339, proposed 36, tracking-only 5, manual 7.
 | NTF-02 | GET | `/api/v1/notifications/unread-count` | M0 | in | authenticated | notification.user_id = caller | WF-110, WF-114 | Notification | safe | no | todo |  |
 | NTF-03 | POST | `/api/v1/notifications/{notificationId}/read` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | todo |  |
 | NTF-04 | POST | `/api/v1/notifications/read-all` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | todo |  |
-| NPREF-01 | GET | `/api/v1/me/notification-preferences` | M5 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | safe | no | todo |  |
-| NPREF-02 | PUT | `/api/v1/me/notification-preferences` | M5 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | yes | yes | todo |  |
+| NPREF-01 | GET | `/api/v1/me/notification-preferences` | M2 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | safe | no | todo |  |
+| NPREF-02 | PUT | `/api/v1/me/notification-preferences` | M2 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | yes | yes | todo |  |
 | CAT-01 | GET | `/api/v1/categories` | M0 | in | public | none (public resource) | WF-110, WF-112, WF-001 | Category | safe | no | todo |  |
 | CAT-02 | GET | `/api/v1/categories/{categoryKey}` | M1 | in | public | none (public resource) | WF-040, WF-041, WF-002 | Category, CategoryAttribute | safe | no | todo |  |
 | SONB-01 | POST | `/api/v1/onboarding/supplier` | M1 | in | authenticated | caller has verified email and no supplier membership; caller becomes owner | WF-031 | SupplierCompany, Membership, VerificationCase | key-optional | yes | todo |  |
@@ -417,10 +417,10 @@ Scope split: in 339, proposed 36, tracking-only 5, manual 7.
 | TKT-12 | POST | `/api/v1/support/tickets/{ticketId}/reopen` | M5 | in | staff:super_admin,verification,moderator,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-079 | Ticket | guarded | yes | todo |  |
 | TKT-13 | POST | `/api/v1/support/tickets/bulk` | M5 | in | staff:super_admin,support | staff role check only (cross-tenant console) | WF-078, WF-080 | Ticket | guarded | yes | todo |  |
 | TKT-14 | GET | `/api/v1/support/lookup` | M5 | in | staff:super_admin,support | staff role check only (cross-tenant console) | WF-079, WF-078 | User, BuyerCompany, SupplierCompany, Order, RFQ, Inquiry, Shipment, Ticket | safe | no | todo |  |
-| RTKT-01 | GET | `/api/v1/me/tickets` | M5 | in | authenticated | ticket.requester_user_id = caller | WF-030, WF-055 | Ticket | safe | no | todo |  |
-| RTKT-02 | POST | `/api/v1/me/tickets` | M5 | in | authenticated | ticket.requester_user_id := caller; related order must be readable by caller | WF-030 | Ticket | key-optional | yes | todo |  |
-| RTKT-03 | GET | `/api/v1/me/tickets/{ticketId}` | M5 | in | authenticated | ticket.requester_user_id = caller; internal notes never returned | WF-030 | Ticket, TicketMessage | safe | no | todo |  |
-| RTKT-04 | POST | `/api/v1/me/tickets/{ticketId}/messages` | M5 | in | authenticated | ticket.requester_user_id = caller | WF-030 | TicketMessage, Ticket | key-optional | yes | todo |  |
+| RTKT-01 | GET | `/api/v1/me/tickets` | M2 | in | authenticated | ticket.requester_user_id = caller | WF-030, WF-055 | Ticket | safe | no | todo |  |
+| RTKT-02 | POST | `/api/v1/me/tickets` | M2 | in | authenticated | ticket.requester_user_id := caller; related order must be readable by caller | WF-030 | Ticket | key-optional | yes | todo |  |
+| RTKT-03 | GET | `/api/v1/me/tickets/{ticketId}` | M2 | in | authenticated | ticket.requester_user_id = caller; internal notes never returned | WF-030 | Ticket, TicketMessage | safe | no | todo |  |
+| RTKT-04 | POST | `/api/v1/me/tickets/{ticketId}/messages` | M2 | in | authenticated | ticket.requester_user_id = caller | WF-030 | TicketMessage, Ticket | key-optional | yes | todo |  |
 | SLA-01 | GET | `/api/v1/support/sla/dashboard` | M5 | proposed | staff:super_admin,support | staff role check only (cross-tenant console) | WF-081 | Ticket, SlaPolicy | safe | no | todo |  |
 | SLA-02 | GET | `/api/v1/support/sla/policies` | M5 | in | staff:super_admin,support | staff role check only (cross-tenant console) | WF-081, WF-079 | SlaPolicy | safe | no | todo |  |
 | SLA-03 | PUT | `/api/v1/support/sla/policies/{priority}` | M5 | proposed | staff:super_admin | staff role check only (cross-tenant console) | WF-081 | SlaPolicy | yes | yes | todo |  |
@@ -449,9 +449,12 @@ Scope split: in 339, proposed 36, tracking-only 5, manual 7.
 | AUD-03 | GET | `/api/v1/admin/audit-logs/export` | M5 | in | staff:super_admin | staff role check only (cross-tenant console) | WF-074 | AuditLog | safe | yes (export) | todo |  |
 | SET-01 | GET | `/api/v1/admin/settings/{section}` | M5 | in | staff:super_admin,verification,moderator,operations,finance | staff role check only (cross-tenant console); section-level role per spec 12 (verification: verification; moderator: categories; operations: orders; finance: marketplace) | WF-075, WF-090, WF-091 | SystemSetting | safe | no | todo |  |
 | SET-02 | PUT | `/api/v1/admin/settings/{section}` | M5 | in | staff:super_admin,verification,moderator,operations,finance | staff role check only (cross-tenant console); section-level role per spec 12; language locked to English (D-04) | WF-075 | SystemSetting | yes | yes | todo |  |
-| IMP-01 | POST | `/api/v1/admin/impersonation` | M5 | in | staff:super_admin,support | staff role check only (cross-tenant console); target not staff; read-only session | WF-060 | ImpersonationSession | no | yes | todo |  |
-| IMP-02 | GET | `/api/v1/admin/impersonation` | M5 | in | staff:super_admin,support | impersonation.staff_user_id = caller | WF-060, WF-115 | ImpersonationSession | safe | no | todo |  |
-| IMP-03 | DELETE | `/api/v1/admin/impersonation` | M5 | in | staff:super_admin,support | impersonation.staff_user_id = caller | WF-060 | ImpersonationSession | yes | yes | todo |  |
+| IMP-01 | POST | `/api/v1/admin/impersonation` | M1 | in | staff:super_admin,support | staff role check only (cross-tenant console); target not staff; read-only session | WF-060 | ImpersonationSession | no | yes | todo |  |
+| IMP-02 | GET | `/api/v1/admin/impersonation` | M1 | in | staff:super_admin,support | impersonation.staff_user_id = caller | WF-060, WF-115 | ImpersonationSession | safe | no | todo |  |
+| IMP-03 | DELETE | `/api/v1/admin/impersonation` | M1 | in | staff:super_admin,support | impersonation.staff_user_id = caller | WF-060 | ImpersonationSession | yes | yes | todo |  |
 
 ## Entities referenced that are not in spec 09 (for database-engineer)
 Upload, Invitation, SupplierBankAccount (encrypted, D-25 J4), FlagRule (D-09), InternalNote, ProductImport (D-10), ModerationAppeal (D-10), HsCode (D-10), SavedSearch (D-10), Collection (D-10), Address, KbArticle, ContactRequest, FxRate (D-07), QuotationTemplate, TradeFlag, Carrier (D-02), ShipmentException, SettlementApproval, NotificationPreference, NotificationTemplate, SlaPolicy, EscalationRule (D-10), CannedResponse, SupportAgentProfile (D-10), SystemSetting, ImpersonationSession. Session is owned by Better Auth.
+
+
+**Milestone moves (CTO, 29 Nov 2026):** IMP-01..03 → M1 (WF-060 needs impersonation); NPREF-01/02 and RTKT-01..04 → M2 (WF-029 notifications tab and WF-030 `/buyer/support`). The ticket entity and requester-side ticket flow therefore ship in M2; the support-agent console stays M5. HELP-01/02 (M2) read published `KbArticle` rows seeded in M2.
