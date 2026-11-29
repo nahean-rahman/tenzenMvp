@@ -1,10 +1,11 @@
 "use client";
 import { CircleCheck, KeyRound } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ResetPortal } from "@tenzen/shared";
 import { Button, Card, FormField, InlineAlert, Input } from "@tenzen/ui";
 import { describeAuthFailure, requestPasswordReset, resetPassword } from "./auth-api";
+import { ErrorSummary } from "./error-summary";
 import { PasswordInput, validateEmail } from "./fields";
 import { useForm } from "./use-form";
 import { SubmitButton } from "./submit-button";
@@ -32,6 +33,12 @@ export function ForgotPasswordForm({
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // The form is replaced by the confirmation: its heading takes focus so the change is announced (A11Y-04).
+  useEffect(() => {
+    if (sent) heading.current?.focus();
+  }, [sent]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -56,7 +63,9 @@ export function ForgotPasswordForm({
       >
         <KeyRound size={24} />
       </span>
-      <h1 className="t-h2 text-ink">Reset your password</h1>
+      <h1 ref={heading} tabIndex={-1} className="t-h2 text-ink outline-none">
+        {sent ? "Check your email" : "Reset your password"}
+      </h1>
       {sent ? (
         <>
           <div data-testid="forgot-sent">
@@ -77,6 +86,7 @@ export function ForgotPasswordForm({
           <p className="t-body text-ink-muted">
             Enter your email and we&apos;ll send a reset link valid for {linkMinutes} minutes.
           </p>
+          <ErrorSummary items={form.summary({ email: "Work email" })} />
           {failure ? <InlineAlert tone="error">{failure}</InlineAlert> : null}
           <FormField label="Work email" error={form.error("email")} required>
             <Input
@@ -144,6 +154,12 @@ export function ResetPasswordForm({
   const [done, setDone] = useState(false);
   const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const doneHeading = useRef<HTMLHeadingElement>(null);
+
+  // The form is replaced by the success card: its heading takes focus so the change is announced (A11Y-04).
+  useEffect(() => {
+    if (done) doneHeading.current?.focus();
+  }, [done]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -177,7 +193,9 @@ export function ResetPasswordForm({
         >
           <CircleCheck size={24} />
         </span>
-        <h1 className="t-h2 text-ink">Password changed</h1>
+        <h1 ref={doneHeading} tabIndex={-1} className="t-h2 text-ink outline-none">
+          Password changed
+        </h1>
         <p className="t-body text-ink-muted">
           For your security we signed you out everywhere. Sign in with your new password.
         </p>
@@ -191,6 +209,9 @@ export function ResetPasswordForm({
     <Card tone="raised" className="flex flex-col gap-4 md:p-8" data-testid="reset-card">
       <h1 className="t-h2 text-ink">Choose a new password</h1>
       <form {...form.formProps} noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <ErrorSummary
+          items={form.summary({ password: "New password", confirm: "Confirm new password" })}
+        />
         {failure ? <InlineAlert tone="error">{failure}</InlineAlert> : null}
         <FormField
           label="New password"

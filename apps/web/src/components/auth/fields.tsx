@@ -19,7 +19,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, Omit<InputProps, "type
             onClick={() => setVisible((v) => !v)}
             aria-label={visible ? "Hide password" : "Show password"}
             data-testid="password-toggle"
-            className="-mr-2 inline-flex size-9 items-center justify-center rounded-md text-ink-muted hover:bg-neutral-100 hover:text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+            className="-mr-2 inline-flex size-9 items-center max-md:size-11 justify-center rounded-md text-ink-muted hover:bg-neutral-100 hover:text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
           >
             {visible ? (
               <EyeOff aria-hidden="true" size={18} />

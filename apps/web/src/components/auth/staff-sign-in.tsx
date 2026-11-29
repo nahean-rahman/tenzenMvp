@@ -22,6 +22,7 @@ import {
 } from "./auth-api";
 import { CodeInput, PasswordInput, validateCode, validateEmail } from "./fields";
 import { setupKeyFromUri, TotpQr } from "./totp-qr";
+import { ErrorSummary } from "./error-summary";
 import { TwoFactorChallenge } from "./two-factor-challenge";
 import { useForm } from "./use-form";
 import { SubmitButton } from "./submit-button";
@@ -36,6 +37,9 @@ export type StaffConsole = "admin" | "support";
 export type StaffStep = "credentials" | "challenge" | "verify" | "enrol";
 
 const STAFF_ONLY_TEXT = "This sign-in is for Tenzen staff. Buyers and suppliers sign in on the marketplace.";
+
+/** Better Auth codes for a TOTP code that was checked and did not match. */
+const WRONG_CODE = new Set(["INVALID_CODE", "INVALID_TWO_FACTOR_CODE", "INVALID_TOTP"]);
 
 const CONSOLE_NAME: Record<StaffConsole, string> = {
   admin: "Admin Console",
@@ -68,12 +72,15 @@ export function StaffSignIn({
   const [email, setEmail] = useState<string | null>(knownEmail);
   /** Kept in memory only, so enrolment can start right after the password step (AUTH-08 needs it). */
   const [password, setPassword] = useState<string | null>(null);
+  /** True after "Back to Sign In": the credentials heading takes focus (A11Y-04). */
+  const [returned, setReturned] = useState(false);
   const destination = next ?? `/${consoleKind}`;
   const go = () => window.location.assign(destination);
 
   const backToSignIn = async (opts: { endSession: boolean }) => {
     if (opts.endSession) await signOut();
     setPassword(null);
+    setReturned(true);
     setStep("credentials");
     replaceUrl(consoleKind, null, next);
   };
@@ -85,6 +92,7 @@ export function StaffSignIn({
           consoleKind={consoleKind}
           reason={reason}
           defaultEmail={email ?? ""}
+          focusHeading={returned}
           onSignedIn={(result) => {
             setEmail(result.email);
             if (result.kind === "challenge") {
@@ -127,11 +135,13 @@ function CredentialsStep({
   consoleKind,
   reason,
   defaultEmail,
+  focusHeading,
   onSignedIn,
 }: {
   consoleKind: StaffConsole;
   reason: "timeout" | "suspended" | null;
   defaultEmail: string;
+  focusHeading: boolean;
   onSignedIn: (r: SignedIn) => void;
 }) {
   const form = useForm(
@@ -142,8 +152,13 @@ function CredentialsStep({
     },
   );
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ text: string; tone: "error" | "warning" } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const name = CONSOLE_NAME[consoleKind];
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -159,14 +174,12 @@ function CredentialsStep({
     });
     if (!r.ok) {
       setBusy(false);
-      setFailure({
-        // The server answers non-staff accounts exactly like wrong credentials (BR-AUTH-06, BR-AUTH-14).
-        text:
-          r.code === "INVALID_EMAIL_OR_PASSWORD"
-            ? `That email and password didn't match a staff account. ${STAFF_ONLY_TEXT}`
-            : describeAuthFailure(r),
-        tone: r.code === "ACCOUNT_LOCKED" ? "warning" : "error",
-      });
+      // The server answers non-staff and locked accounts exactly like wrong credentials (BR-AUTH-06, BR-AUTH-14).
+      setFailure(
+        r.code === "INVALID_EMAIL_OR_PASSWORD"
+          ? `That email and password didn't match a staff account. ${STAFF_ONLY_TEXT}`
+          : describeAuthFailure(r),
+      );
       form.set("password", "");
       return;
     }
@@ -181,12 +194,15 @@ function CredentialsStep({
     await signOut();
     setBusy(false);
     form.set("password", "");
-    setFailure({ tone: "error", text: STAFF_ONLY_TEXT });
+    setFailure(STAFF_ONLY_TEXT);
   };
 
   return (
     <form {...form.formProps} noValidate onSubmit={submit} className="flex flex-col gap-4">
-      <h1 className="t-h2 text-ink">Sign in to {name}</h1>
+      <h1 ref={heading} tabIndex={-1} className="t-h2 text-ink outline-none">
+        Sign in to {name}
+      </h1>
+      <ErrorSummary items={form.summary({ email: "Work email", password: "Password" })} />
       {reason === "timeout" ? (
         <InlineAlert tone="warning" title="You were signed out">
           You were signed out after 30 minutes of inactivity. Sign in again to return to your page.
@@ -198,9 +214,9 @@ function CredentialsStep({
       ) : null}
       {failure ? (
         <div data-testid="sign-in-error">
-          <InlineAlert tone={failure.tone}>
-            {failure.text}
-            {failure.text.includes(STAFF_ONLY_TEXT) ? (
+          <InlineAlert tone="error">
+            {failure}
+            {failure.includes(STAFF_ONLY_TEXT) ? (
               <>
                 {" "}
                 <Link href="/auth/sign-in" className="text-brand-orange-ink underline">
@@ -391,15 +407,21 @@ function EnrolStep({
       setEnrolled(true);
       return;
     }
-    setCode("");
+    // A wrong code is checked first: Better Auth answers it with 401 too, which is not an expired sign-in (A11Y-02).
+    const wrongCode = r.code !== null && WRONG_CODE.has(r.code);
     setFailure(
-      r.code === "TWO_FACTOR_ATTEMPTS_EXCEEDED"
-        ? describeAuthFailure(r)
-        : r.status === 401 || r.code === "SESSION_IDLE_TIMEOUT"
-          ? "Your sign-in expired before setup finished. Sign in again to continue."
-          : describeAuthFailure(r),
+      wrongCode
+        ? "That code didn't match. Check that your phone's time is set automatically, then enter the newest code from your authenticator app."
+        : r.code === "TWO_FACTOR_ATTEMPTS_EXCEEDED"
+          ? describeAuthFailure(r)
+          : r.status === 401 || r.code === "SESSION_IDLE_TIMEOUT"
+            ? "Your sign-in expired before setup finished. Sign in again to continue."
+            : describeAuthFailure(r),
     );
+    // Keep the rejected code (selected, so typing replaces it): clearing it would add a conflicting
+    // "Enter the 6-digit code" error under the field (UX WF-132 finding, same pattern here).
     codeRef.current?.focus();
+    codeRef.current?.select();
   };
 
   return (

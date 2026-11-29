@@ -16,6 +16,8 @@ export function useForm<K extends string>(
   const [touched, setTouched] = useState<Partial<Record<K, boolean>>>({});
   const [server, setServer] = useState<Partial<Record<K, string>>>({});
   const [submitted, setSubmitted] = useState(false);
+  /** Fields the last failed submit/step check covered (the error summary lists those still invalid). */
+  const [summaryKeys, setSummaryKeys] = useState<readonly K[]>([]);
   const formId = useId();
 
   const [initialValues] = useState(initial);
@@ -64,6 +66,7 @@ export function useForm<K extends string>(
       return next;
     });
     const ok = list.every((k) => !check(k, values));
+    setSummaryKeys(ok ? [] : list);
     if (!ok) focusFirstInvalid();
     return ok;
   };
@@ -77,9 +80,40 @@ export function useForm<K extends string>(
     const own: Partial<Record<K, string>> = {};
     for (const [k, v] of Object.entries(errs)) if (k in initialValues && v) own[k as K] = v;
     setServer(own);
-    if (Object.keys(own).length > 0) focusFirstInvalid();
+    if (Object.keys(own).length > 0) {
+      setSummaryKeys(Object.keys(initialValues).filter((k) => own[k as K]) as K[]);
+      focusFirstInvalid();
+    }
     return Object.keys(own).length;
   };
+
+  /**
+   * Moves focus to a field's control. Works for every FormField control (Input, Select, Combobox): starts from
+   * the element carrying the field's `name` and focuses the control its FormField label points at.
+   */
+  const focusField = (k: K) => {
+    const root = document.getElementById(formId);
+    if (!root) return;
+    const named = root.querySelector<HTMLElement>(`[name="${CSS.escape(k)}"]`);
+    for (let n: HTMLElement | null = named; n && n !== root; n = n.parentElement) {
+      const label = n.querySelector<HTMLLabelElement>("label[for]");
+      const target = label ? document.getElementById(label.htmlFor) : null;
+      if (target) {
+        target.focus();
+        return;
+      }
+    }
+    named?.focus();
+  };
+
+  /**
+   * Spec 10 §1 error summary: after a failed submit (or step check), the fields that are still invalid, in form
+   * order, with their visible label. Empty once everything is fixed.
+   */
+  const summary = (labels: Record<K, string>): { key: K; label: string; focus: () => void }[] =>
+    (Object.keys(initialValues) as K[])
+      .filter((k) => summaryKeys.includes(k) && error(k))
+      .map((k) => ({ key: k, label: labels[k], focus: () => focusField(k) }));
 
   return {
     values,
@@ -90,6 +124,8 @@ export function useForm<K extends string>(
     validate,
     submitAttempt,
     setServerErrors,
+    summary,
+    focusField,
     /** Spread on the <form> (focus management finds the first invalid control inside it). */
     formProps: { id: formId },
     dirty: (Object.keys(initialValues) as K[]).some((k) => values[k] !== initialValues[k]),

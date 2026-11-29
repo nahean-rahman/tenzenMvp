@@ -35,6 +35,7 @@ import {
   issuesToErrors,
   type AuthFailure,
 } from "./auth-api";
+import { ErrorSummary } from "./error-summary";
 import { useForm } from "./use-form";
 import { SubmitButton } from "./submit-button";
 
@@ -76,6 +77,24 @@ type Key =
   | "contact.phone"
   | "contact.email"
   | "sourcing.annualVolumeRange";
+
+/** Visible labels, for the error summary (spec 10 §1). */
+const LABELS: Record<Key, string> = {
+  "company.name": "Company name",
+  "company.businessType": "Business type",
+  "company.industry": "Industry",
+  "company.website": "Website",
+  "company.size": "Company size",
+  "location.country": "Country",
+  "location.region": "Region or state",
+  "location.city": "City",
+  "location.address": "Address",
+  "contact.contactName": "Contact person",
+  "contact.jobTitle": "Job title",
+  "contact.phone": "Phone",
+  "contact.email": "Contact email",
+  "sourcing.annualVolumeRange": "Annual sourcing volume",
+};
 
 const STEP_FIELDS: readonly (readonly Key[])[] = [
   ["company.name", "company.businessType", "company.industry", "company.website", "company.size"],
@@ -313,6 +332,10 @@ export function BuyerOnboardingForm({
         >
           Step {step + 1} of {STEPS.length}: {STEPS[step]!.label}
         </h2>
+        {/* Only this step's fields are on screen, so only they are listed. */}
+        <ErrorSummary
+          items={form.summary(LABELS).filter((it) => STEP_FIELDS[step]!.includes(it.key))}
+        />
         {failure ? (
           <div data-testid="onboarding-error">
             {sessionLost ? (

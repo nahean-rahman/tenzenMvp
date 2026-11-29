@@ -202,8 +202,6 @@ export function describeAuthFailure(f: AuthFailure): string {
     case "INVALID_PASSWORD":
     case "INVALID_EMAIL":
       return "That email and password combination didn't match our records. Check both and try again, or reset your password.";
-    case "ACCOUNT_LOCKED":
-      return "Sign-in is paused for this account after several unsuccessful attempts. Try again later or reset your password.";
     case "ACCOUNT_SUSPENDED":
       return "This account is suspended. Contact support to restore access.";
     case "EMAIL_NOT_VERIFIED":

@@ -38,6 +38,26 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     await expect(card.getByText(/Use at least \d+ characters\./)).toBeVisible();
     await card.getByRole("button", { name: "Create Buyer Account" }).click();
     await expect(card.getByTestId("terms-error")).toBeVisible();
+    // Spec 10 §1: an error summary at the top names every field still to fix; each entry focuses its field.
+    const summary = card.getByTestId("error-summary");
+    await expect(summary.getByTestId("error-summary-item")).toHaveText([
+      "Full name",
+      "Work email",
+      "Password",
+      "Agreement to the Terms and Privacy Policy",
+    ]);
+    // Focus moves to the first invalid field on submit.
+    await expect(card.getByLabel("Full name")).toBeFocused();
+    // A11Y-03: the Terms checkbox is marked invalid and its error is associated with it.
+    const terms = card.getByRole("checkbox", { name: /I agree to the Tenzen/ });
+    await expect(terms).toHaveAttribute("aria-invalid", "true");
+    await expect(terms).toHaveAccessibleDescription(/Accept the terms to create an account\./);
+    await summary
+      .getByRole("button", { name: "Agreement to the Terms and Privacy Policy" })
+      .click();
+    await expect(terms).toBeFocused();
+    await summary.getByRole("button", { name: "Work email" }).click();
+    await expect(card.getByLabel("Work email")).toBeFocused();
 
     await card.getByLabel("Full name").fill("Emma Test (fictional)");
     await card.getByLabel("Work email").fill(email);
@@ -45,6 +65,8 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     await card.getByLabel("Country").fill("Germ");
     await page.getByRole("option", { name: "Germany" }).click();
     await card.getByRole("checkbox", { name: /I agree to the Tenzen/ }).click();
+    // Every field fixed: the summary is gone.
+    await expect(card.getByTestId("error-summary")).toHaveCount(0);
     await card.getByRole("button", { name: "Create Buyer Account" }).click();
 
     // Step 2: verify email (code read from the outbox).
@@ -62,6 +84,10 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     await verify.getByLabel("Verification code").fill(otp === "000000" ? "111111" : "000000");
     await verify.getByRole("button", { name: "Verify Email" }).click();
     await expect(verify.getByTestId("verify-email-error")).toContainText("didn't work");
+    // UX WF-132: the rejected code stays (selected) so no conflicting "Enter the 6-digit code" error appears.
+    await expect(verify.getByLabel("Verification code")).not.toHaveValue("");
+    await expect(verify.getByLabel("Verification code")).toBeFocused();
+    await expect(verify.getByText("Enter the 6-digit code.")).toHaveCount(0);
     await expectNoAxeViolations(page);
     await verify.getByLabel("Verification code").fill(otp);
     await verify.getByRole("button", { name: "Verify Email" }).click();
@@ -183,7 +209,7 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     await expect(page).toHaveURL(/\/onboarding\/supplier$/);
     const box = page.getByTestId("supplier-onboarding");
     await expect(
-      box.getByRole("heading", { name: "Supplier registration arrives in M1" }),
+      box.getByRole("heading", { name: "Supplier registration is coming soon" }),
     ).toBeVisible();
     await expect(page.getByTestId("marketplace-header")).toBeVisible();
     await expect(box.getByRole("textbox")).toHaveCount(0); // no fake form

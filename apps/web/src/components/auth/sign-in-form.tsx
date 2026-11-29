@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Card, Checkbox, FormField, InlineAlert, Input } from "@tenzen/ui";
 import { withNextParam } from "@/lib/safe-next";
 import { describeAuthFailure, signInEmail, type AuthFailure } from "./auth-api";
+import { ErrorSummary } from "./error-summary";
 import { PasswordInput, validateEmail } from "./fields";
 import { savePendingVerification } from "./pending-verification";
 import { TwoFactorChallenge } from "./two-factor-challenge";
@@ -16,6 +17,8 @@ type Notice = "timeout" | "suspended" | "reset" | null;
 export function SignInForm({ next, notice }: { next: string | null; notice: Notice }) {
   const [step, setStep] = useState<"credentials" | "two-factor">("credentials");
   const [email, setEmail] = useState<string | null>(null);
+  /** True after "Back to Sign In" from the 2FA step: the credentials heading takes focus (A11Y-04). */
+  const [returned, setReturned] = useState(false);
   const continueTo = withNextParam("/auth/continue", next);
 
   return (
@@ -26,12 +29,16 @@ export function SignInForm({ next, notice }: { next: string | null; notice: Noti
           submitLabel="Verify & Continue"
           headingLevel={2}
           onVerified={() => window.location.assign(continueTo)}
-          onBack={() => setStep("credentials")}
+          onBack={() => {
+            setReturned(true);
+            setStep("credentials");
+          }}
         />
       ) : (
         <Credentials
           next={next}
           notice={notice}
+          focusHeading={returned}
           onTwoFactor={(e) => {
             setEmail(e);
             setStep("two-factor");
@@ -46,11 +53,13 @@ export function SignInForm({ next, notice }: { next: string | null; notice: Noti
 function Credentials({
   next,
   notice,
+  focusHeading,
   onTwoFactor,
   onSignedIn,
 }: {
   next: string | null;
   notice: Notice;
+  focusHeading: boolean;
   onTwoFactor: (email: string) => void;
   onSignedIn: () => void;
 }) {
@@ -64,6 +73,11 @@ function Credentials({
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<AuthFailure | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -98,7 +112,7 @@ function Credentials({
         tone="error"
         action={
           <Button asChild variant="secondary" size="sm">
-            <Link href="/contact">Contact Support</Link>
+            <Link href="/help#contact">Contact Support</Link>
           </Button>
         }
       >
@@ -123,23 +137,12 @@ function Credentials({
         >
           {describeAuthFailure(failure)}
         </InlineAlert>
-      ) : failure.code === "ACCOUNT_LOCKED" ? (
-        <InlineAlert
-          tone="warning"
-          action={
-            <Button asChild variant="secondary" size="sm">
-              <Link href="/auth/forgot">Reset Password</Link>
-            </Button>
-          }
-        >
-          {describeAuthFailure(failure)}
-        </InlineAlert>
       ) : failure.code === "ACCOUNT_SUSPENDED" ? (
         <InlineAlert
           tone="error"
           action={
             <Button asChild variant="secondary" size="sm">
-              <Link href="/contact">Contact Support</Link>
+              <Link href="/help#contact">Contact Support</Link>
             </Button>
           }
         >
@@ -154,11 +157,16 @@ function Credentials({
   return (
     <form {...form.formProps} noValidate onSubmit={submit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 className="t-h2 text-ink">Sign In</h2>
+        <h2 ref={heading} tabIndex={-1} className="t-h2 text-ink outline-none">
+          Sign In
+        </h2>
         <p className="t-body text-ink-muted">
           Use the email you registered with as a buyer or a supplier.
         </p>
       </div>
+      <ErrorSummary
+        items={form.summary({ email: "Work email", password: "Password" })}
+      />
       {banner}
       {failureAlert}
       <FormField label="Work email" error={form.error("email")} required>

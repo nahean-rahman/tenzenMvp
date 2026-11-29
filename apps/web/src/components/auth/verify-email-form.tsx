@@ -103,13 +103,15 @@ export function VerifyEmailForm({
       return;
     }
     setBusy(false);
-    setCode("");
     setFailure(
       r.code === "OTP_EXPIRED" || r.code === "OTP_HAS_EXPIRED"
         ? "That code has expired. Request a new code below."
         : describeAuthFailure(r),
     );
+    // Keep the rejected code, selected so typing replaces it: clearing it would add a conflicting
+    // "Enter the 6-digit code" error under the field next to the banner (UX WF-132 finding).
     codeRef.current?.focus();
+    codeRef.current?.select();
   };
 
   const header = (
@@ -121,8 +123,19 @@ export function VerifyEmailForm({
       >
         <MailCheck size={24} />
       </span>
-      <h1 className="t-h2 text-ink">Check your inbox</h1>
+      {/* "Check your inbox" only once we know a code went to an address (UX WF-132 nit). */}
+      <h1 className="t-h2 text-ink">{email ? "Check your inbox" : "Verify your email"}</h1>
     </>
+  );
+
+  /**
+   * One status region that exists from first render, so "new code sent" and "verified" are announced reliably
+   * (a region created together with its text often is not; A11Y-04). Visible copies are below.
+   */
+  const status = (
+    <p role="status" className="sr-only" data-testid="verify-email-status">
+      {verified ? "Email verified. Taking you to the next step." : (sentNotice ?? "")}
+    </p>
   );
 
   if (!ready) {
@@ -185,14 +198,21 @@ export function VerifyEmailForm({
         <span data-testid="verify-email-expiry">{otpExpiryMinutes} minutes</span>. Enter it below. If
         it has expired, request a new one.
       </p>
-      {sentNotice ? <InlineAlert tone="success">{sentNotice}</InlineAlert> : null}
+      {status}
+      {sentNotice ? (
+        <div aria-hidden="true">
+          <InlineAlert tone="success">{sentNotice}</InlineAlert>
+        </div>
+      ) : null}
       {failure ? (
         <div data-testid="verify-email-error">
           <InlineAlert tone="error">{failure}</InlineAlert>
         </div>
       ) : null}
       {verified ? (
-        <InlineAlert tone="success">Email verified. Taking you to the next step…</InlineAlert>
+        <div aria-hidden="true">
+          <InlineAlert tone="success">Email verified. Taking you to the next step…</InlineAlert>
+        </div>
       ) : null}
       <form noValidate onSubmit={verify} className="flex flex-col gap-4">
         <FormField

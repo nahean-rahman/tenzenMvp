@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { phoneSchema } from "@tenzen/shared";
 import {
   Breadcrumbs,
@@ -17,6 +17,7 @@ import {
 } from "@tenzen/ui";
 import type { CountryOption } from "@/lib/countries";
 import { describeAuthFailure, issuesToErrors, signUpEmail, type AuthFailure } from "./auth-api";
+import { ErrorSummary } from "./error-summary";
 import { PasswordInput, validateEmail } from "./fields";
 import { savePendingVerification } from "./pending-verification";
 import { useForm } from "./use-form";
@@ -131,6 +132,7 @@ function SignUpForm({
   const router = useRouter();
   const [terms, setTerms] = useState(false);
   const [termsTouched, setTermsTouched] = useState(false);
+  const termsRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<AuthFailure | null>(null);
   const form = useForm(
@@ -170,6 +172,8 @@ function SignUpForm({
     e.preventDefault();
     setTermsTouched(true);
     const ok = form.submitAttempt();
+    // The text fields come first in the form, so useForm focuses those; the Terms box is next (A11Y-03).
+    if (ok && !terms) requestAnimationFrame(() => termsRef.current?.focus());
     if (!ok || !terms) return;
     setBusy(true);
     setFailure(null);
@@ -210,6 +214,26 @@ function SignUpForm({
     <Card tone="raised" className="flex min-w-0 flex-col gap-5 md:p-8" data-testid="sign-up-card">
       <Stepper steps={SIGN_UP_STEPS[type]} current={0} />
       <form {...form.formProps} noValidate onSubmit={submit} className="flex flex-col gap-5">
+        <ErrorSummary
+          items={[
+            ...form.summary({
+              name: "Full name",
+              email: "Work email",
+              phone: "Phone",
+              country: "Country",
+              password: "Password",
+            }),
+            ...(termsError
+              ? [
+                  {
+                    key: "terms",
+                    label: "Agreement to the Terms and Privacy Policy",
+                    focus: () => termsRef.current?.focus(),
+                  },
+                ]
+              : []),
+          ]}
+        />
         {failure ? (
           <div data-testid="sign-up-error">
             {exists ? (
@@ -290,6 +314,8 @@ function SignUpForm({
         </FormField>
         <div className="flex flex-col gap-1">
           <Checkbox
+            ref={termsRef}
+            error={termsError ? <span data-testid="terms-error">{termsError}</span> : undefined}
             label={
               <>
                 I agree to the Tenzen{" "}
@@ -310,11 +336,6 @@ function SignUpForm({
             }}
             required
           />
-          {termsError ? (
-            <p role="alert" className="t-small text-error-strong" data-testid="terms-error">
-              {termsError}
-            </p>
-          ) : null}
         </div>
         <SubmitButton
           variant="primary"

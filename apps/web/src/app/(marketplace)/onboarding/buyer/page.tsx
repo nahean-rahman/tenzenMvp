@@ -28,6 +28,7 @@ export default async function BuyerOnboardingPage() {
         data-testid="permission-denied"
       >
         <PermissionDenied
+          headingLevel={1}
           resource="buyer company setup"
           hint="Staff accounts can't hold a buyer company. Use a separate personal account to buy on Tenzen."
           exit={consoleExit(ctx.workspaces)}

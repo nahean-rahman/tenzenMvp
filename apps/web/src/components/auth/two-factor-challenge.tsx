@@ -35,10 +35,15 @@ export function TwoFactorChallenge({
   const [failure, setFailure] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const expiredHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, [mode]);
+  // The form is replaced by the expired state: focus its heading so the change is announced (A11Y-04).
+  useEffect(() => {
+    if (expired) expiredHeading.current?.focus();
+  }, [expired]);
 
   const fieldError =
     touched && mode === "totp"
@@ -76,14 +81,20 @@ export function TwoFactorChallenge({
       return;
     }
     setFailure(describeAuthFailure(r));
-    if (mode === "totp") setCode("");
+    // Keep the rejected code, selected so typing replaces it: clearing it would add a conflicting
+    // "Enter the 6-digit code" error under the field next to the banner (UX WF-132 finding).
     inputRef.current?.focus();
+    inputRef.current?.select();
   };
 
   if (expired) {
+    const Heading = headingLevel === 1 ? "h1" : "h2";
     return (
       <div className="flex flex-col gap-4" data-testid="two-factor-expired">
-        <InlineAlert tone="warning" title="Your verification step expired">
+        <Heading ref={expiredHeading} tabIndex={-1} className="t-h2 text-ink outline-none">
+          Your verification step expired
+        </Heading>
+        <InlineAlert tone="warning">
           For your security the second step only stays open for a few minutes. Sign in again to get
           a new prompt.
         </InlineAlert>

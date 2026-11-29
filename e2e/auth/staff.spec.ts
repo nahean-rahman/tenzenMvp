@@ -105,6 +105,9 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await form.getByLabel("Verification code").fill(good === "000000" ? "111111" : "000000");
     await form.getByRole("button", { name: "Verify & Sign In" }).click();
     await expect(form.getByTestId("two-factor-error")).toContainText("didn't work");
+    // UX WF-132 pattern: the rejected code stays, so no conflicting "Enter the 6-digit code" error.
+    await expect(form.getByLabel("Verification code")).not.toHaveValue("");
+    await expect(form.getByText("Enter the 6-digit code.")).toHaveCount(0);
 
     // A reload keeps the pending challenge (server-detected step).
     await page.reload();
