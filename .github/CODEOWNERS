@@ -1,8 +1,8 @@
-# Founder review required for governance files (set the GitHub handle at kickoff).
-/CLAUDE.md                 @FOUNDER_HANDLE
-/.claude/                  @FOUNDER_HANDLE
-/scripts/verify.sh         @FOUNDER_HANDLE
-/scripts/*-check.mjs       @FOUNDER_HANDLE
-/scripts/hooks/            @FOUNDER_HANDLE
-/docs/DECISIONS.md         @FOUNDER_HANDLE
-/.github/workflows/        @FOUNDER_HANDLE
+# Founder review required for governance files (handle set at kickoff, D-G5).
+/CLAUDE.md                 @nahean-rahman
+/.claude/                  @nahean-rahman
+/scripts/verify.sh         @nahean-rahman
+/scripts/*-check.mjs       @nahean-rahman
+/scripts/hooks/            @nahean-rahman
+/docs/DECISIONS.md         @nahean-rahman
+/.github/workflows/        @nahean-rahman
