@@ -81,4 +81,17 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     }
     await expectNoHorizontalOverflow(page);
   });
+
+  test("@WF-122 unknown portal paths stay inside the guarded portal and show the 404", async ({
+    page,
+  }) => {
+    await signIn(page, SUPPLIER_OWNER);
+    const res = await page.goto("/supplier/no-such-section");
+    expect(res?.status()).toBe(404);
+    await expect(page.getByTestId("app-chip")).toHaveText("Supplier");
+    await expect(page.getByTestId("not-found").getByRole("heading", { level: 1 })).toHaveText(
+      "We couldn't find that page",
+    );
+    await expect(page.getByTestId("marketplace-header")).toHaveCount(0);
+  });
 });
