@@ -41,7 +41,7 @@ const EXPECTED: Record<string, number> = {
   tickets: 3,
   ticket_messages: 6,
   kb_articles: 5,
-  feature_flags: 47,
+  feature_flags: 45,
   system_settings: 10,
   fx_rates: 2,
   flag_rules: 3,

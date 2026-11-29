@@ -31,8 +31,10 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 47 unique flags", () => {
-    expect(FLAG_KEYS).toHaveLength(47);
-    expect(new Set(FLAG_KEYS).size).toBe(47);
+  it("registers 45 unique flags, without the retired duplicate names", () => {
+    expect(FLAG_KEYS).toHaveLength(45);
+    expect(new Set(FLAG_KEYS).size).toBe(45);
+    for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL"]) expect(FLAG_KEYS).not.toContain(retired);
+    expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
   });
 });

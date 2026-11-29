@@ -26,7 +26,12 @@ export const D10_FLAGS = [
   { key: "FF_SUPPORT_SETTINGS", kind: "d10", source: "WF-084" },
 ] as const satisfies readonly FlagDef[];
 
-/** Proposed (non-D-10) flags: off until the founder approves (docs/BLOCKERS.md). */
+/**
+ * Proposed (non-D-10) flags: off until the founder approves (docs/BLOCKERS.md).
+ * Names follow docs/FEATURE_INVENTORY.md; CSV import and moderation appeals are the D-10 flags
+ * FF_PRODUCT_CSV_IMPORT and FF_MODERATION_APPEALS above (the duplicates FF_BULK_IMPORT and FF_MODERATION_APPEAL were
+ * removed by migration 20261129040000_feature_flag_names).
+ */
 export const PROPOSED_FLAGS = [
   "FF_ANNOUNCEMENTS",
   "FF_ASSET_LIBRARY",
@@ -35,7 +40,6 @@ export const PROPOSED_FLAGS = [
   "FF_AUTO_DOWNGRADE",
   "FF_BANK_CERT_REQUIRED",
   "FF_BANK_RECONCILIATION",
-  "FF_BULK_IMPORT",
   "FF_COMPLETE_ON_SETTLEMENT",
   "FF_CONTACT_FORM_TICKETS",
   "FF_DIRECT_ORDER_MOQ_CHECK",
@@ -46,7 +50,6 @@ export const PROPOSED_FLAGS = [
   "FF_EXTRA_EXPORTS",
   "FF_INQUIRY_STATUS_AUTOMATION",
   "FF_INVOICE_PDF",
-  "FF_MODERATION_APPEAL",
   "FF_NOTIFY_EXTRA",
   "FF_ORDER_CHANGE_REQUESTS",
   "FF_PAYMENT_INSTALMENTS",

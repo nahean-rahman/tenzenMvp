@@ -77,6 +77,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261129010000_v1_schema",
       "20261129020000_v1_rules",
       "20261129030000_m0_auth_uploads",
+      "20261129040000_feature_flag_names",
     ]);
   });
 
