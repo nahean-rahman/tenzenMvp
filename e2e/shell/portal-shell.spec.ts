@@ -28,7 +28,7 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       await expect(page.getByTestId("portal-sidebar")).toBeHidden();
       await page.getByTestId("portal-menu-open").click();
       const drawer = page.getByRole("dialog", { name: "Supplier menu" });
-      await expect(drawer.getByRole("heading", { level: 2 })).toHaveText(groups);
+      await expect(drawer.getByRole("heading", { level: 3 })).toHaveText(groups);
       await expect(drawer.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
         "aria-current",
         "page",

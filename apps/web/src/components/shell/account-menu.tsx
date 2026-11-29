@@ -83,11 +83,11 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Account menu for ${me.user.name}`}
         data-testid="account-menu-trigger"
         className="inline-flex h-10 shrink-0 items-center gap-1 rounded-pill pr-1 pl-0.5 hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:h-11"
       >
         <Avatar name={me.user.name} src={me.user.avatarUrl ?? null} size={32} />
+        <span className="sr-only">account menu</span>
         <ChevronDown aria-hidden="true" size={16} className="text-ink-muted max-md:hidden" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-[min(320px,calc(100vw-16px))]" data-testid="account-menu">

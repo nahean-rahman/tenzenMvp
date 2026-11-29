@@ -171,7 +171,7 @@ export function PortalNavDrawer({ groups, appLabel }: { groups: NavGroup[]; appL
         >
           {groups.map((g) => (
             <div key={g.label} className="mb-4">
-              <h2 className="t-label-caps px-2 pb-1 text-ink-muted uppercase">{g.label}</h2>
+              <h3 className="t-label-caps px-2 pb-1 text-ink-muted uppercase">{g.label}</h3>
               <ul className="flex flex-col">
                 {g.items.map((it) => {
                   const active = current === it.href;
