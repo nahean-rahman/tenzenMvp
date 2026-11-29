@@ -17,6 +17,11 @@ export interface DialogProps {
   description?: ReactNode;
   /** sm 480 / md 640 / lg 880 (spec 02). Full-screen sheet below 768px (spec 10). */
   size?: keyof typeof sizes;
+  /**
+   * Below 768px: `full` (default) is a full-screen sheet for forms and long content; `auto` is a bottom sheet
+   * that is only as tall as its content (max 85vh), used for short confirmations (WF-118).
+   */
+  mobileSheet?: "full" | "auto";
   children?: ReactNode;
   footer?: ReactNode;
   /** Set role="alertdialog" for confirmations; outside click and Esc still close unless `dismissible` is false. */
@@ -34,6 +39,7 @@ export function Dialog({
   title,
   description,
   size = "md",
+  mobileSheet = "full",
   children,
   footer,
   alert,
@@ -61,8 +67,11 @@ export function Dialog({
           onEscapeKeyDown={(e) => !dismissible && e.preventDefault()}
           className={cn(
             "tz-modal fixed z-[90] flex flex-col bg-surface-raised shadow-raised outline-none",
-            // mobile: full-screen sheet; >= md: centred card
-            "inset-0 md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[85vh] md:w-[calc(100%-32px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg md:border md:border-line",
+            // mobile: full-screen sheet or auto-height bottom sheet; >= md: centred card
+            mobileSheet === "full"
+              ? "inset-0"
+              : "inset-x-0 bottom-0 max-h-[85vh] rounded-t-lg border-t border-line pb-[env(safe-area-inset-bottom)]",
+            "md:inset-auto md:top-1/2 md:bottom-auto md:pb-0 md:left-1/2 md:max-h-[85vh] md:w-[calc(100%-32px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg md:border md:border-line",
             sizes[size],
             className,
           )}
@@ -80,9 +89,9 @@ export function Dialog({
           </div>
           {children ? (
             <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">{children}</div>
-          ) : (
+          ) : mobileSheet === "full" ? (
             <div className="flex-1 md:hidden" />
-          )}
+          ) : null}
           {footer ? (
             <div className="flex flex-col-reverse gap-2 border-t border-line px-4 py-4 md:flex-row md:justify-end md:px-6">
               {footer}
@@ -159,6 +168,7 @@ export function ConfirmDialog({
       title={title}
       description={description}
       size="sm"
+      mobileSheet="auto"
       alert
       initialFocus={() =>
         requireTyped ? typedRef.current : tone === "danger" ? cancelRef.current : null
@@ -244,6 +254,7 @@ export function UnsavedChangesDialog({
       title="Discard unsaved changes?"
       description={`${what} If you leave now, these changes will be lost.`}
       size="sm"
+      mobileSheet="auto"
       alert
       initialFocus={() => keepRef.current}
       footer={

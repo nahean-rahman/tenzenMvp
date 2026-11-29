@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getStatus, STATUS_DOMAINS, STATUS_MAP } from "./status";
+import { getStatus, STATUS_DOMAIN_LABELS, STATUS_DOMAINS, STATUS_MAP } from "./status";
 
 describe("STATUS_MAP (spec 08 / 09)", () => {
   it("covers every status machine", () => {
@@ -111,5 +111,12 @@ describe("STATUS_MAP (spec 08 / 09)", () => {
       label: "Some New State",
       tone: "neutral",
     });
+  });
+});
+
+describe("STATUS_DOMAIN_LABELS", () => {
+  it("names every status machine, with RFQ upper case (WF-126)", () => {
+    expect(Object.keys(STATUS_DOMAIN_LABELS).sort()).toEqual([...STATUS_DOMAINS].sort());
+    expect(STATUS_DOMAIN_LABELS.rfq).toBe("RFQ");
   });
 });

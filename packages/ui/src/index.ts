@@ -100,7 +100,12 @@ export {
   SkeletonText,
   SkeletonThread,
 } from "./components/skeleton";
-export { EmptyState, ErrorState, PermissionDenied } from "./components/states";
+export {
+  EmptyState,
+  ErrorState,
+  PermissionDenied,
+  type StateHeadingLevel,
+} from "./components/states";
 export { Stepper, type StepperStep } from "./components/stepper";
 
 // Pure logic (also importable without React).

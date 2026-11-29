@@ -137,6 +137,22 @@ export type StatusDomain = keyof typeof STATUS_MAP;
 export type StatusKey<D extends StatusDomain> = keyof (typeof STATUS_MAP)[D] & string;
 export const STATUS_DOMAINS = Object.keys(STATUS_MAP) as StatusDomain[];
 
+/** Display name of each status machine (headings, filters). Acronyms stay upper case: "RFQ", not "Rfq". */
+export const STATUS_DOMAIN_LABELS = {
+  order: "Order",
+  inquiry: "Inquiry",
+  rfq: "RFQ",
+  quotation: "Quotation",
+  product: "Product",
+  verification: "Verification",
+  document: "Document",
+  shipment: "Shipment",
+  payment: "Payment",
+  settlement: "Settlement",
+  dispute: "Dispute",
+  ticket: "Ticket",
+} as const satisfies Record<StatusDomain, string>;
+
 /** Looks up a status. Unknown values fall back to a neutral badge with the raw value humanised (never throws). */
 export function getStatus(domain: StatusDomain, key: string): StatusDef {
   const table = STATUS_MAP[domain] as Record<string, StatusDef>;

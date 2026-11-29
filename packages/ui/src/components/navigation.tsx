@@ -44,7 +44,9 @@ export function Breadcrumbs({
                   <Link
                     href={it.href}
                     className={cn(
-                      "rounded-sm px-1 py-1 text-brand-orange-ink underline-offset-2 hover:underline",
+                      "inline-flex items-center rounded-sm px-1 py-1 text-brand-orange-ink underline-offset-2 hover:underline",
+                      // spec 10: 44x44 touch targets below md (A11Y-08)
+                      "max-md:min-h-11 max-md:min-w-11 max-md:justify-center",
                       focusRing,
                     )}
                   >

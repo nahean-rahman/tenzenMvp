@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { cn } from "../cn";
 import { Button } from "./button";
 
+/** Heading level for a state's title. Use 1 when the state replaces the whole page content (A11Y-10). */
+export type StateHeadingLevel = 1 | 2 | 3 | 4;
+
 function StateShell({
   icon,
   title,
@@ -10,6 +13,7 @@ function StateShell({
   actions,
   className,
   role,
+  headingLevel = 2,
 }: {
   icon: ReactNode;
   title: string;
@@ -17,7 +21,9 @@ function StateShell({
   actions?: ReactNode;
   className?: string;
   role?: "alert" | "status";
+  headingLevel?: StateHeadingLevel | undefined;
 }) {
+  const Heading = `h${headingLevel}` as "h1" | "h2" | "h3" | "h4";
   return (
     <div
       role={role}
@@ -32,7 +38,7 @@ function StateShell({
       >
         {icon}
       </span>
-      <h2 className="t-h3 text-ink">{title}</h2>
+      <Heading className="t-h3 text-ink">{title}</Heading>
       {children ? <div className="t-body max-w-md text-ink-muted">{children}</div> : null}
       {actions ? <div className="mt-2 flex flex-wrap justify-center gap-2">{actions}</div> : null}
     </div>
@@ -46,6 +52,7 @@ export function EmptyState({
   action,
   icon,
   className,
+  headingLevel,
 }: {
   title: string;
   description?: ReactNode;
@@ -53,6 +60,8 @@ export function EmptyState({
   action?: ReactNode;
   icon?: ReactNode;
   className?: string;
+  /** Default 2. Use 1 when the empty state is the page's main content. */
+  headingLevel?: StateHeadingLevel;
 }) {
   return (
     <StateShell
@@ -60,6 +69,7 @@ export function EmptyState({
       title={title}
       actions={action}
       className={className}
+      headingLevel={headingLevel}
     >
       {description}
     </StateShell>
@@ -74,6 +84,7 @@ export function ErrorState({
   onRetry,
   supportHref,
   className,
+  headingLevel,
 }: {
   title?: string;
   message: ReactNode;
@@ -82,6 +93,8 @@ export function ErrorState({
   onRetry?: () => void;
   supportHref?: string;
   className?: string;
+  /** Default 2. Use 1 when the error replaces the whole page (e.g. a route error boundary). */
+  headingLevel?: StateHeadingLevel;
 }) {
   return (
     <StateShell
@@ -89,6 +102,7 @@ export function ErrorState({
       icon={<TriangleAlert size={24} />}
       title={title}
       className={className}
+      headingLevel={headingLevel}
       actions={
         <>
           {onRetry ? (
@@ -120,12 +134,15 @@ export function PermissionDenied({
   hint = "Ask your account owner or an admin for access.",
   exit,
   className,
+  headingLevel,
 }: {
   resource: string;
   hint?: ReactNode;
   /** Safe exit, e.g. a link back to the dashboard. */
   exit?: { href: string; label: string };
   className?: string;
+  /** Default 2. Use 1 when the denial replaces the whole page or console (A11Y-10). */
+  headingLevel?: StateHeadingLevel;
 }) {
   return (
     <StateShell
@@ -133,6 +150,7 @@ export function PermissionDenied({
       icon={<Ban size={24} />}
       title="You don't have access"
       className={className}
+      headingLevel={headingLevel}
       actions={
         exit ? (
           <Button asChild variant="outline">

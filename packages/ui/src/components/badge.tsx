@@ -94,12 +94,14 @@ export interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
   removeLabel?: string;
 }
 
-/** Filter chip / tag. With `onRemove` it renders an accessible remove button. */
+/** Filter chip / tag. With `onRemove` it renders an accessible remove button (24px, 44px below md). */
 export function Chip({ selected, onRemove, removeLabel, className, children, ...rest }: ChipProps) {
   return (
     <span
       className={cn(
         "t-small inline-flex min-h-7 items-center gap-1 rounded-pill border px-3",
+        // removable chips grow to the 44px remove target below md (spec 10, A11Y-08)
+        onRemove && "max-md:min-h-11",
         selected
           ? "border-slate-teal bg-slate-teal-100 text-ink"
           : "border-line-strong bg-surface-raised text-ink",
@@ -113,7 +115,7 @@ export function Chip({ selected, onRemove, removeLabel, className, children, ...
           type="button"
           onClick={onRemove}
           aria-label={removeLabel ?? `Remove ${typeof children === "string" ? children : "filter"}`}
-          className="-mr-2 inline-flex size-6 items-center justify-center rounded-pill text-ink-muted hover:bg-neutral-100 hover:text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:size-8"
+          className="-mr-2 inline-flex size-6 items-center justify-center rounded-pill text-ink-muted hover:bg-neutral-100 hover:text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:-mr-3 max-md:size-11"
         >
           <X aria-hidden="true" size={12} />
         </button>

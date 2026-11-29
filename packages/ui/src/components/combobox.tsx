@@ -25,6 +25,8 @@ export interface ComboboxProps {
 
 /**
  * Simple single-select combobox (ARIA 1.2 editable combobox with list autocomplete), e.g. country or category.
+ * The list opens on typing, ArrowDown / Alt+ArrowDown or a pointer click, never on focus alone (A11Y-15, WCAG 3.3.2),
+ * so tabbing through a form does not pop lists open over the next fields.
  * Keys: ArrowDown/Up move, Enter selects, Esc closes (then clears), Home/End jump while open.
  */
 export function Combobox({
@@ -64,11 +66,17 @@ export function Combobox({
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (!open) setOpen(true);
-      else setActive((a) => Math.min(a + 1, Math.max(filtered.length - 1, 0)));
+      if (!open) {
+        // ArrowDown and Alt+ArrowDown open the list; the active option starts at the selected value.
+        const sel = filtered.findIndex((o) => o.value === value);
+        setActive(sel >= 0 ? sel : 0);
+        setOpen(true);
+      } else if (!e.altKey) setActive((a) => Math.min(a + 1, Math.max(filtered.length - 1, 0)));
     } else if (e.key === "ArrowUp") {
+      if (!open) return;
       e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
+      if (e.altKey) setOpen(false);
+      else setActive((a) => Math.max(a - 1, 0));
     } else if (e.key === "Enter" && open) {
       e.preventDefault();
       const o = filtered[active];
@@ -110,7 +118,7 @@ export function Combobox({
           setOpen(true);
           if (e.target.value === "") onValueChange(null);
         }}
-        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         onBlur={() => {
           setOpen(false);
           setQuery(null);

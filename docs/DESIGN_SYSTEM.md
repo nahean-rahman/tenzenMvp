@@ -41,6 +41,11 @@ Status: accepted (founder decisions D-15, D-16, D-17; contradiction C-01 in `doc
 | white on `brand-orange` | 3.08 | **not used** (ADR-DS-002) |
 | `ink` border / inset edge on `surface` | 13.3 | primary hover/pressed cue (non-text) |
 | white on `error` | 4.55 | danger button |
+| `ink-subtle` control border on `surface-raised` / `surface` | 4.08 / 3.81 | input, textarea, select, combobox, date picker, checkbox, radio boundaries; Switch off track; upcoming Stepper circle (ADR-DS-003) |
+| `ink-muted` control border (hover) on `surface-raised` / `surface` | 7.18 / 6.70 | control hover state (ADR-DS-003) |
+| `error` control border (invalid) on `surface-raised` / `surface` | 4.55 / 4.24 | invalid controls (ADR-DS-003) |
+| `ink` control border (checked) on `surface-raised` / `surface` | 14.3 / 13.3 | checked checkbox/radio, Switch on track |
+| `line-strong` on `surface-raised` / `surface` | 1.46 / 1.36 | **decorative only** (card outlines, dividers, chips, outline buttons whose text identifies them); never a control boundary |
 
 ## ADR-DS-002: Text on brand orange is `ink`
 Status: accepted (CTO ruling). Supersedes open item 1 of ADR-DS-001.
@@ -48,6 +53,13 @@ Status: accepted (CTO ruling). Supersedes open item 1 of ADR-DS-001.
 - Hover and pressed states must pass AA with their label colour. Darkening the fill to `brand-orange-deep` would drop `ink` to about 2.9:1, so the fill does **not** change: hover adds an `ink` border (label stays 4.63:1; border 13.3:1 on `surface`), pressed adds an inset `ink` top edge. Ratios: rest 4.63, hover 4.63, pressed 4.63.
 - Same rule everywhere text sits on orange: stepper current step (already `ink`). The logo disc keeps its white globe icon (a logo mark with no text, exempt from the contrast requirement). White on orange (3.08:1) is not used.
 - The axe e2e helper no longer excludes anything: the full colour-contrast rule runs on every scan.
+
+## ADR-DS-003: Control boundaries reach 3:1 (WCAG 1.4.11)
+Status: accepted (fix for accessibility finding A11Y-01, M0 review round 1).
+- The boundary that identifies a form control uses `ink-subtle` (existing token, no new colour): 4.08:1 on `surface-raised`, 3.81:1 on `surface`. Hover darkens to `ink-muted` (7.18 / 6.70), invalid is `error` (4.55 / 4.24), checked is `ink`. Focus adds the token ring on top of the border, so no state drops below 3:1.
+- Applies to `controlBorder()` in `ui-classes.ts` (Input, Textarea, Select, Combobox, DatePicker), Checkbox, Radio, Switch off track (`ink-subtle`, white thumb 4.08:1) and the upcoming Stepper circle. `line` / `line-strong` stay for decorative edges only.
+- FileUpload's dashed dropzone keeps `line-strong`: it is a drop area, not the operable control; the keyboard/pointer control is the labelled "Browse Files" button, and drag state is announced in text.
+- **Guard.** axe does not test non-text contrast, so `packages/ui/src/control-contrast.test.ts` (unit) computes every control-border token against `surface` and `surface-raised` from the generated token data and fails below 3:1; it also fails if a control file reintroduces a `border-line*` / `bg-line*` boundary. Apps that hand-roll a control (e.g. the header search field) must use `controlBorder()` or the same tokens.
 
 ### Open items for the CTO (mismatches between tokens.json and spec 02, not resolved here)
 1. **Primary button contrast.** Resolved by ADR-DS-002 (ink label on orange).
@@ -73,27 +85,28 @@ All exported from `@tenzen/ui`. Every one is keyboard operable, uses the token f
 | `Button` | `primary, secondary, outline, ghost, danger, info, link`; `sm 32 / md 40 / lg 48`; `loading` (keeps width, spinner, `aria-busy`, blocks clicks); `disabled`; `disabledReason` (stays focusable via `aria-disabled`, tooltip + sr-only text); `asChild` for links | verbs only; 44px on mobile |
 | `IconButton` | ghost/outline/secondary/danger/info | `label` required (aria-label + tooltip) |
 | `FormField` | label, `required` (*), `optional`, hint, error | sets id, `aria-describedby`, `aria-invalid`, `required` on the child control via context; error is `role="alert"` |
+| Control borders | rest `ink-subtle`, hover `ink-muted`, invalid `error`, checked `ink` | 3:1 against `surface` and `surface-raised` (ADR-DS-003); use `controlBorder(invalid)` for any custom control |
 | `Input`, `Textarea` | default, invalid, disabled, prefix/suffix (currency), counter | 16px on mobile |
 | `Select` (Radix) | placeholder, disabled options, form `name` | arrows, type-ahead, Esc |
-| `Combobox` | filter, empty text, hidden form input | ARIA 1.2 combobox, `aria-activedescendant`, arrows/Enter/Esc/Home/End |
-| `Checkbox`, `RadioGroup`, `Switch` | checked, indeterminate, disabled | label click target; roving tabindex; `role=switch` |
+| `Combobox` | filter, empty text, hidden form input | ARIA 1.2 combobox, `aria-activedescendant`; opens on typing, ArrowDown / Alt+ArrowDown or click, **never on focus** (A11Y-15); arrows/Enter/Esc/Home/End, Alt+ArrowUp closes |
+| `Checkbox`, `RadioGroup`, `Switch` | checked, indeterminate, disabled, **invalid** | label click target; roving tabindex; `role=switch`. Validation (A11Y-03): `Checkbox` takes `invalid`, `error` (rendered under the label, `role="alert"`), `aria-describedby` (extra ids) and `ref` (focus the first invalid control on submit); it sets `aria-invalid="true"` and `aria-describedby` = error, hint, extra ids. `RadioGroup` takes the same `invalid` / `error` / `aria-describedby` when used without `FormField` (inside a `FormField` it inherits label, hint and error). Example: `<Checkbox ref={termsRef} required label="I agree to the Terms" error={termsError} />` |
 | `DatePicker` | ISO value, min/max, shows `24 Nov 2026` | native input (native pickers on mobile) |
-| `Badge`, `StatusBadge`, `VerificationBadge`, `Chip` | tones `neutral, info, action, warning, success, error, teal` | text always present; removable chip has a labelled button |
+| `Badge`, `StatusBadge`, `VerificationBadge`, `Chip` | tones `neutral, info, action, warning, success, error, teal` | text always present; removable chip has a labelled button, 24px on desktop and 44×44 below 768px (the chip grows to 44px high, A11Y-08) |
 | `Card`, `CardHeader` | default, raised, warm, cool | 24px padding desktop, 16px mobile |
 | `Tabs` (Radix) | underline, orange active | arrows/Home/End; panels focusable |
-| `Breadcrumbs` | `linkComponent` prop for `next/link` | `nav` + `aria-current="page"` |
+| `Breadcrumbs` | `linkComponent` prop for `next/link` | `nav` + `aria-current="page"`; links are at least 44×44 below 768px (A11Y-08) |
 | `Pagination`, `CursorPagination` | numbered with ellipsis; cursor prev/next with summary | `aria-current`, labelled buttons |
 | `Avatar`, `Tooltip`, `DropdownMenu*`, `Logo`, `Money`, `DateText`, `RecordId` | | tooltip opens on focus; menus Esc and return focus |
-| `Dialog`, `ConfirmDialog` (WF-118), `UnsavedChangesDialog` + `useUnsavedChangesGuard` (WF-119) | sizes 480/640/880, full-screen sheet under 768px; danger tone with typed confirmation | focus trap, Esc, focus returns to the opener, `alertdialog` for confirms, safe action focused first |
+| `Dialog`, `ConfirmDialog` (WF-118), `UnsavedChangesDialog` + `useUnsavedChangesGuard` (WF-119) | sizes 480/640/880; under 768px `mobileSheet="full"` (default, forms and long content) is a full-screen sheet and `mobileSheet="auto"` a bottom sheet only as tall as its content (max 85vh); `ConfirmDialog` and `UnsavedChangesDialog` use `auto`; danger tone with typed confirmation | focus trap, Esc, focus returns to the opener, `alertdialog` for confirms, safe action focused first |
 | `Drawer` (WF-121) | right side, 480/640, full width on mobile | same as dialog |
-| `ToastProvider` / `useToast`, `InlineAlert` (WF-117) | success/error/warning/info; max 3 visible, queue, 5s, pause on hover/focus, action | `aria-live` region; errors `role=alert` |
+| `ToastProvider` / `useToast`, `InlineAlert` (WF-117) | success/error/warning/info; max 3 visible, queue, 5s auto-dismiss, pause on hover/focus, action. Toasts with an `action` or tone `error` default to `duration: 0` (stay until dismissed, WCAG 2.2.1, A11Y-07); pass `duration` only with a good reason | Toasts: one announcement mechanism (A11Y-13): the "Notifications" region is a persistent polite live region from first render; toasts are appended to it and have no live role of their own (no nesting); error toasts carry a visually hidden "Error:" prefix. Never put the only copy of a blocking error in a toast; use `InlineAlert` / `FormField` errors. `InlineAlert`: errors `role=alert`, others `role=status` |
 | `FileUpload`, `AssetList`, `AssetManager` (WF-120) | drag-drop, browse, progress, cancel, retry, reject message | D-25 J5 limits; `onUpload` prop (no network code); status announced |
 | `DataTable` (WF-127) | sortable, column toggle, row selection + bulk bar, sticky header, loading, empty, row actions | `th scope`, `aria-sort`; card list under 768px (title, status, 3 fields, actions) |
 | `Skeleton*`, `LoadingRegion` (WF-128) | text, avatar, card, table, product card, thread, detail page | one polite "Loading" announcement per region |
-| `EmptyState`, `ErrorState`, `PermissionDenied` | | error has Retry + support link + ref; denied has a safe exit |
-| `Stepper` | done/current/upcoming | ordered list, `aria-current="step"`, text status |
+| `EmptyState`, `ErrorState`, `PermissionDenied` | `headingLevel` 1-4 (default 2) | error has Retry + support link + ref; denied has a safe exit. Pass `headingLevel={1}` when the state replaces the page or console content, so the page still has an `h1` (A11Y-10) |
+| `Stepper` | done/current/upcoming | `section aria-label="Progress"` (not `nav`: steps are not links, A11Y-11) + ordered list, `aria-current="step"`, text status; upcoming circle border `ink-subtle` |
 
-`StatusBadge` mapping: `STATUS_MAP` in `packages/ui/src/status.ts` covers order, inquiry, RFQ, quotation, product, verification, document, shipment, payment, settlement, dispute and ticket (labels spec 08, keys spec 09). Not built here: app shells, headers, footers, auth screens, timeline (frontend agent / later).
+`StatusBadge` mapping: `STATUS_MAP` in `packages/ui/src/status.ts` covers order, inquiry, RFQ, quotation, product, verification, document, shipment, payment, settlement, dispute and ticket (labels spec 08, keys spec 09). Machine display names come from `STATUS_DOMAIN_LABELS` (e.g. `rfq` → "RFQ"); never title-case the key. Not built here: app shells, headers, footers, auth screens, timeline (frontend agent / later).
 
 ## Patterns
 - **Tables to cards.** `DataTable` renders a table from 768px and a card list below it (title column, status column, up to three `mobile: "field"` columns, row actions). Tables scroll inside their frame, never the page.
