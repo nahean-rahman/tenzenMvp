@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { initialToastState, makeToast, toastReducer, type ToastState } from "./toast-store";
+import {
+  DEFAULT_TOAST_DURATION,
+  initialToastState,
+  makeToast,
+  toastReducer,
+  type ToastState,
+} from "./toast-store";
 
 const add = (s: ToastState, id: string) =>
   toastReducer(s, { type: "add", toast: makeToast({ title: id }, id) });
@@ -29,6 +35,27 @@ describe("toast queue (WF-117)", () => {
     const t = makeToast({ title: "x" });
     expect(t.tone).toBe("info");
     expect(t.duration).toBe(5000);
+  });
+  it("A11Y-07: error toasts default to no auto-dismiss", () => {
+    expect(makeToast({ title: "x", tone: "error" }).duration).toBe(0);
+  });
+  it("A11Y-07: toasts with an action default to no auto-dismiss, whatever the tone", () => {
+    for (const tone of ["success", "info", "warning", "error"] as const) {
+      const t = makeToast({
+        title: "x",
+        tone,
+        action: { label: "View", onAction: () => undefined },
+      });
+      expect(t.duration).toBe(0);
+    }
+  });
+  it("A11Y-07: plain success/info/warning toasts keep the 5 s default", () => {
+    for (const tone of ["success", "info", "warning"] as const)
+      expect(makeToast({ title: "x", tone }).duration).toBe(DEFAULT_TOAST_DURATION);
+  });
+  it("an explicit duration still wins", () => {
+    expect(makeToast({ title: "x", tone: "error", duration: 8000 }).duration).toBe(8000);
+    expect(makeToast({ title: "x", tone: "info", duration: 0 }).duration).toBe(0);
   });
   it("clear empties everything", () => {
     expect(toastReducer(add(initialToastState, "a"), { type: "clear" })).toEqual(initialToastState);

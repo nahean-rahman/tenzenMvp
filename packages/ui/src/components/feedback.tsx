@@ -53,8 +53,11 @@ export function useToast(): ToastApi {
 }
 
 /**
- * WF-117 toast queue: max 3 visible (extra ones wait), 5 s auto-dismiss, pauses on hover and keyboard focus,
- * bottom-right on desktop and top on mobile. Announced through an aria-live region (errors use role="alert").
+ * WF-117 toast queue: max 3 visible (extra ones wait), 5 s auto-dismiss (action and error toasts stay until
+ * dismissed, A11Y-07), pauses on hover and keyboard focus, bottom-right on desktop and top on mobile.
+ * Announcements (A11Y-13): ONE mechanism. The "Notifications" region is a persistent polite live region that
+ * exists from first render; toasts are appended to it and carry no live role of their own, so nothing is
+ * nested and each toast is announced exactly once when it becomes visible (queued ones when promoted).
  */
 export function ToastProvider({
   children,
@@ -82,6 +85,7 @@ export function ToastProvider({
         aria-label="Notifications"
         aria-live="polite"
         aria-relevant="additions text"
+        aria-atomic="false"
         className="pointer-events-none fixed inset-x-4 top-4 z-[100] flex flex-col gap-2 md:inset-x-auto md:top-auto md:right-6 md:bottom-6 md:w-[380px]"
       >
         {state.visible.map((t) => (
@@ -108,7 +112,7 @@ function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
   const s = toneStyles[toast.tone];
   return (
     <div
-      role={toast.tone === "error" ? "alert" : "status"}
+      data-toast=""
       data-tone={toast.tone}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -121,7 +125,10 @@ function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
     >
       <span className="mt-0.5">{s.icon}</span>
       <div className="min-w-0 flex-1">
-        <p className="t-body-strong text-ink">{toast.title}</p>
+        <p className="t-body-strong text-ink">
+          {toast.tone === "error" ? <span className="sr-only">Error: </span> : null}
+          {toast.title}
+        </p>
         {toast.description ? (
           <p className="t-body mt-0.5 text-ink-muted">{toast.description}</p>
         ) : null}
