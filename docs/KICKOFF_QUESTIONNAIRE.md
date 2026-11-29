@@ -73,6 +73,7 @@ Full reasoning for each item is in `docs/KICKOFF_REPORT.md`. The C-/G- IDs refer
 | F2 | Project dependencies | Allowed **without asking** if every condition holds: from the npm registry; exact pinned version published at least 14 days ago; well-maintained (an official vendor package, or ≥100k weekly downloads, with no open critical advisory); recorded in `pnpm-lock.yaml` and in `docs/TECHNOLOGY_STACK.md`. Anything else becomes a request in `docs/PROGRESS.md`. |
 | F3 | MCP servers | **Vercel (official) and Playwright (`@playwright/mcp`, pinned version) only**; GitHub through the `gh` CLI. Nothing else without approval. |
 | F4 | Claude Code plugins and skills | **None beyond the kit's 4 skills** without approval |
+| F5 | Security scanning in CI. CodeQL and dependency review need paid GitHub Advanced Security on private repos. | **Replace with free tools:** `osv-scanner` (Google, official) + `pnpm audit --audit-level high` + Dependabot alerts; TruffleHog pinned to a release tag. **No** Advanced Security purchase. |
 
 ## G. Git, branches and merges
 | ID | Item | ★ Recommended |

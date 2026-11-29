@@ -160,7 +160,8 @@ Alternatives considered:
 | Repo admin and push | M0–M6 | ✅ admin=true, push=true, private | — |
 | Push branch and open PR | M0–M6 | See `docs/CAPABILITY_VALIDATION.md` § Access checks (throwaway branch + draft PR) | — |
 | **Branch protection / rulesets on a private repo** | M0 | ❌ HTTP 403 "Upgrade to GitHub Pro" | Q-B3: GitHub Pro ($4/mo), or rely on the kit hooks + `merge-milestone.sh` gates |
-| GitHub Actions | M0–M6 | ⏳ Not yet run (no workflows on `main`) | Verified at M0 with the first PR |
+| GitHub Actions | M0–M6 | ✅ Triggered on draft PR #1. `ci`: docs PASS (44), traceability PASS (132); stack steps "not configured" (expected until M0). `secrets` (TruffleHog) ✅ | — |
+| **Dependency review / CodeQL (security.yml)** | M0–M6 | ❌ "Dependency review is not supported … needs Dependency graph + GitHub Advanced Security" (paid for private repos) | Q-F5: replace with free `osv-scanner` + `pnpm audit` + Dependabot alerts; keep TruffleHog (pinned). Also bump actions off the deprecated Node 20 runtime (`actions/checkout@v5`) |
 | Vercel CLI login | M0–M6 | ❌ Logged out | Founder: `vercel login` |
 | Vercel connector (claude.ai) | M0–M6 | ⚠️ Connected; 403 on scope `nahean-rahman-s-projects` | Founder opens the consent link (given in chat) |
 | Vercel plan | M0–M6 | ⚠️ Hobby (personal scope, no team). **Hobby is limited to personal, non-commercial use**, and Tenzen.shop is commercial. Custom environments and multiple daily cron runs also need Pro. | Q-B1: Vercel Pro |
