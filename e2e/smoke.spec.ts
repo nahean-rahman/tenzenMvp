@@ -6,7 +6,10 @@ test("health endpoint reports db ok @smoke", async ({ request }) => {
   const body = await res.json();
   expect(body.status).toBe("ok");
   expect(body.db).toBe("ok");
-  expect(Object.keys(body).sort()).toEqual(["commit", "db", "env", "status"]);
+  // HLTH-01 contract (docs/api/openapi.yaml components.schemas.Health): exactly these keys, nothing else leaks.
+  expect(Object.keys(body).sort()).toEqual(["db", "status", "time", "version"]);
+  expect(Number.isNaN(Date.parse(body.time))).toBe(false);
+  expect(typeof body.version).toBe("string");
 });
 
 test("home renders and the site is noindex @smoke", async ({ page }) => {
