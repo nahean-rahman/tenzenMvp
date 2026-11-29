@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+# Build scripts allowed to run (reviewed): platform PostgreSQL binary hydration, Prisma engines, esbuild binary.
+allowBuilds:
+  "@embedded-postgres/darwin-arm64": true
+  "@embedded-postgres/linux-x64": true
+  "@prisma/engines": true
+  prisma: true
+  esbuild: true

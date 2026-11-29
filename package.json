@@ -1,0 +1,40 @@
+{
+  "name": "tenzen-shop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @tenzen/web dev",
+    "build": "pnpm --filter @tenzen/web build",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck && tsc -p tsconfig.json",
+    "test:unit": "vitest run --project unit",
+    "test:api": "node scripts/with-db.mjs vitest run --project api",
+    "db:generate": "pnpm --filter @tenzen/db db:generate",
+    "db:migrate:deploy": "pnpm --filter @tenzen/db db:migrate:deploy",
+    "db:migrate:check": "node scripts/with-db.mjs --empty node scripts/migrate-check.mjs",
+    "db:seed": "node scripts/with-db.mjs --keep pnpm --filter @tenzen/db db:seed",
+    "db:local": "node scripts/db-local.mjs",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.4",
+    "embedded-postgres": "16.15.0-beta.19",
+    "eslint": "10.15.0",
+    "eslint-config-next": "16.4.6",
+    "pg": "8.23.1",
+    "prettier": "3.10.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  }
+}

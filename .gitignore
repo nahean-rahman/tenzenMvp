@@ -15,3 +15,8 @@ logs/
 *.log
 .DS_Store
 .claude/settings.local.json
+.local/
+*.tsbuildinfo
+uploads/
+next-env.d.ts
+packages/db/src/generated/
