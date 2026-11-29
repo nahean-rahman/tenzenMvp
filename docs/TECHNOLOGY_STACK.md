@@ -60,7 +60,23 @@ Root `package.json` (all dev dependencies)
 | `@types/pg` | 8.23.1 | Typings. |
 | `tsx` | 4.23.15 | Seed runner. |
 
-`packages/shared`: `zod` 4.6.7. `packages/ui`: `clsx` 2.1.1 and `tailwind-merge` 3.7.0 (the `cn` helper), `react` 19.3.1 and `@types/react` 19.3.0.
+`packages/shared`: `zod` 4.6.7.
+
+`packages/ui` (design system, ADR-DS-001). All published before 15 Nov 2026 (checked with `npm view <pkg> time --json`); Radix is the official vendor library, `lucide-react` is the official Lucide package.
+
+| Package | Version | Why |
+|---|---|---|
+| `clsx`, `tailwind-merge` | 2.1.1, 3.7.0 | the `cn` helper |
+| `@radix-ui/react-dialog` | 1.3.1 | Dialog, ConfirmDialog, Drawer (focus trap, Esc) |
+| `@radix-ui/react-tooltip` | 1.4.1 | Tooltip, disabled-with-reason, icon buttons |
+| `@radix-ui/react-dropdown-menu` | 2.2.1 | DropdownMenu, column toggle, row actions |
+| `@radix-ui/react-tabs` | 1.2.1 | Tabs |
+| `@radix-ui/react-checkbox`, `-radio-group`, `-switch`, `-select` | 1.4.1, 1.5.1, 1.4.1, 2.4.1 | form controls |
+| `@radix-ui/react-slot` | 1.5.0 | `asChild` buttons (links) |
+| `lucide-react` | 1.73.0 (also in `apps/web`) | icons (1.84.0 is under 14 days old) |
+| `react-dom` (dev/peer), `@types/react-dom` | 19.3.1, 19.3.0 | peer of Radix |
+
+Root dev dependency: `@axe-core/playwright` 4.14.0 (Deque, official; accessibility scans in the design-system e2e specs; 4.14.1 is under 14 days old). Not added: `jsdom` and Testing Library (component logic is tested as pure functions; behaviour is tested in Playwright).
 
 ## Overrides and exceptions
 - `effect` is overridden to 3.22.4 in `pnpm-workspace.yaml`. Prisma's CLI config package pins `effect` 3.20.0, which has a high advisory (GHSA-7589-6fvf-x4pw, fixed in 3.22.1); 3.22.4 was published on 22 Oct 2026. Remove the override once Prisma ships a fixed pin.

@@ -1,8 +1,94 @@
 # Design system
-<!-- TEMPLATE -->
-Owner: design-system-engineer. Remove the TEMPLATE marker only when this file holds real content (see the docs-sync skill).
+Owner: design-system-engineer. Code: `packages/ui` (components, tokens, theme). Source of truth for values: `design/tokens/tokens.json` (never hand-copied). Live reference: `/__styleguide`, `/__styleguide/components`, `/__styleguide/tables`, `/__styleguide/skeletons` (APP_ENV not production; 404 in production).
 
-## Tokens (from design/tokens)
+## ADR-DS-001: Tokens, theme and component library
+Status: accepted (founder decisions D-15, D-16, D-17; contradiction C-01 in `docs/KICKOFF_REPORT.md`).
+
+### Decisions
+1. **Tokens win where defined (D-16).** Every value in `tokens.json` is used as is (card fill = `surface`, radius md/lg 6/8, h3 18/24, display weight 700, focus ring 2px `brand-orange-deep` with a surface gap, success `#059669`).
+2. **Added from spec 02 (the only extras, listed in `packages/ui/scripts/build-tokens.mjs`):**
+   - `error #d93a3a`, `error-tint #fcebeb`, `error-strong #a12424` (text on tint, 6.5:1);
+   - `slate-teal-700 #4a6f7a` (small teal text, 4.6:1 on `slate-teal-100`, 5.1:1 on `surface`);
+   - motion: `duration-fast 120ms`, `duration-base 200ms`, `duration-slow 280ms`, `ease-enter cubic-bezier(.2,.8,.2,1)`, `ease-exit cubic-bezier(.4,0,1,1)`;
+   - mobile type (below 768px): display 32/40, h1 24/32, h2 20/28;
+   - breakpoints (spec 02 section 6): `md 768`, `lg 1200`, `xl 1440`.
+   Not added: spec `h4` (use `h3` or `body-strong`), spec shadow scale (tokens define card/raised/focus only), spec neutral/orange/blue numeric scales (tokens define named tints instead).
+3. **Display font is Plus Jakarta Sans (D-15)**, body Inter, IDs JetBrains Mono. Fonts are self-hosted woff2 (copied from `design/tokens/fonts` by the generator, `font-display: swap`).
+4. **Tailwind v4, CSS-first.** `pnpm --filter @tenzen/ui build:tokens` generates `packages/ui/src/styles/tokens.css` (plain custom properties, font-faces), `theme.css` (`@theme static`, base styles, typography classes `.t-h1`, `.t-body`, ...) and `src/tokens.generated.ts` (typed data for the style guide). `tokens:check` fails when committed output is stale. The default Tailwind palette, radius, shadow, easing and breakpoints are reset, so only token utilities exist (`bg-brand-orange`, `text-ink-muted`, `rounded-lg`, `shadow-card`, `shadow-focus`). Typography uses plain `.t-*` classes (not `text-*`) so `tailwind-merge` never drops them. Apps import `@tenzen/ui/styles.css` after `@import "tailwindcss"` (done in `apps/web/src/app/globals.css`).
+5. **Radix primitives** (individual `@radix-ui/react-*` packages) for dialog, tooltip, dropdown menu, tabs, checkbox, radio group, switch and select; icons from `lucide-react`. Toasts, combobox, data table, file upload, stepper and pagination are own implementations.
+6. **Logo is a stand-in (D-17)** rebuilt from the design-system bundle (orange disc, white globe, wordmark) until the founder supplies SVGs.
+
+### Usage rules
+- **Orange means action.** At most one primary (orange) button per view region. Orange badges mean "needs your action" only. Everything else is outline, ghost or secondary. Prices and active steps may use orange; orange as small text uses `brand-orange-ink` (links) never `brand-orange`.
+- Text is `ink`; secondary `ink-muted`. Never pure black. Cards share the `surface` fill and separate by `line` border + `shadow-card`; `surface-raised` only for lifted panels (modals, drawers, price tables).
+- Status is never colour alone: badges carry a label and a dot.
+- Buttons are verbs in Title Case: "Reject Order", "Save as Draft". Never "OK" or "Submit". Destructive confirmations name the object and the consequence.
+- Record IDs (`ORD-24018`) are `RecordId` / `.t-mono-id`. Money is minor units + ISO currency via `Money`; dates are `24 Nov 2026` via `DateText`.
+- Every screen needs loading (skeleton), empty, error, permission-denied and success states: use `SkeletonX`, `EmptyState`, `ErrorState`, `PermissionDenied`, `useToast`.
+- Touch targets are at least 44px on mobile; inputs use 16px text on mobile; no horizontal page overflow at 375px; tables become cards under 768px.
+
+### Contrast table (computed from tokens)
+| Pair | Ratio | Use |
+|---|---|---|
+| `ink` on `surface` | 13.3 | all body text |
+| `ink-muted` on `surface` / `neutral-100` | 6.7 / 6.1 | secondary text, neutral badges |
+| `brand-orange-ink` on `surface` / `orange-tint-100` | 7.0 / 7.0 | orange text, links, action badges |
+| `brand-orange-deep` on `surface` | 4.47 | 600 weight or 18px+ only; focus ring |
+| `success-strong` / `caution` / `info` on their tints | 4.57 / 4.58 / 5.49 | success, warning, info badges |
+| `error-strong` on `error-tint` | 6.5 | error badges, alerts, field errors |
+| `slate-teal-700` on `slate-teal-100` | 4.6 | teal chips |
+| white on `brand-orange` | **3.08** | primary buttons only (see open items) |
+| `ink` on `brand-orange` | 4.63 | stepper current step, other orange fills |
+| white on `error` | 4.55 | danger button |
+
+### Open items for the CTO (mismatches between tokens.json and spec 02, not resolved here)
+1. **Primary button contrast.** Spec 02 and tokens say white label on `#ee6c29` (3.08:1), 16px/600; WCAG 2.1 AA needs 4.5:1 for text under 18.66px bold. Implemented as specified; the axe e2e checks exclude `[data-variant="primary"]` from colour-contrast only. Recommended fix: `ink` label on orange (4.63:1) or a darker fill token.
+2. **Orange text.** Spec text link is `orange-700 #B04A15` (5.5:1); tokens define `brand-orange-deep #c34d00` (4.47:1 on `surface`, just under AA). Components use `brand-orange-ink #923800` (7.0:1) for link/text; `brand-orange-deep` stays for hover fills and the focus ring.
+3. **Focus ring.** Spec: 3px orange at 35%. Tokens: 2px `brand-orange-deep` with a gap (`shadow-focus`, used). Components add a transparent outline so it stays visible in forced-colors mode.
+4. **Spec 02 vs wireframes**: WF-127 says tables scroll horizontally on mobile; spec 10 says card list. Spec 10 is implemented.
+5. Success/warning/info base colours (`#059669`, `#d97706`) fail AA as small text on their tints; badges use `success-strong`, `caution`, `info` text pairs instead.
+
+## Tokens
+Generated; browse `/__styleguide` (WF-125).
+- **Colour** (41 tokens): brand (`brand-orange`, `-deep`, `-ink`, `on-brand`), text (`ink`, `ink-muted`, `ink-subtle`), surfaces/lines (`surface`, `surface-raised`, `line`, `line-strong`, `neutral-100`, `field`), warm tints (`orange-tint-100/200/300`), slate-teal (`slate-teal`, `-700`, `-200`, `-100`, `-50`, `-25`), night (`night`, `-raised`, `-active`, `-deep`, `on-night`, `on-night-muted`), status (`success*`, `warning*`, `caution*`, `info*`, `error*`).
+- **Spacing** 4px base: `space-1..16` (Tailwind `p-1` = 4px matches). **Radius** `sm 4, md 6, lg 8, xl 16, pill`. **Shadow** `card`, `raised`, `focus`. **Layout** sidebar 256, top bar 64, control 40, content max 1120.
+- **Motion** durations 120/200/280ms, enter/exit easing; only opacity and transform animate; `prefers-reduced-motion` makes everything instant.
+
 ## Typography
-## Components (variants, states, a11y notes)
-## Patterns (tables → cards on mobile, forms, empty/error/loading states)
+Plus Jakarta Sans (`display 48/52`, `h1 32/40`, `kpi 32/36`, `h2 24/32`, `h3 18/24`, 700, tight tracking); Inter (`body-lg 16/24`, `body 14/20`, `body-strong`, `button`, `small 12/16`, `label-caps`); JetBrains Mono (`mono-id 12/16`, `mono-caps 11/16`). Classes: `.t-display`, `.t-h1`, ... One `h1` per page followed by a `body-lg` `ink-muted` subtitle.
+
+## Components
+All exported from `@tenzen/ui`. Every one is keyboard operable, uses the token focus ring (`focus-visible`), and is covered by the `/__styleguide` pages and the axe e2e scans.
+
+| Component | Variants and states | Accessibility notes |
+|---|---|---|
+| `Button` | `primary, secondary, outline, ghost, danger, info, link`; `sm 32 / md 40 / lg 48`; `loading` (keeps width, spinner, `aria-busy`, blocks clicks); `disabled`; `disabledReason` (stays focusable via `aria-disabled`, tooltip + sr-only text); `asChild` for links | verbs only; 44px on mobile |
+| `IconButton` | ghost/outline/secondary/danger/info | `label` required (aria-label + tooltip) |
+| `FormField` | label, `required` (*), `optional`, hint, error | sets id, `aria-describedby`, `aria-invalid`, `required` on the child control via context; error is `role="alert"` |
+| `Input`, `Textarea` | default, invalid, disabled, prefix/suffix (currency), counter | 16px on mobile |
+| `Select` (Radix) | placeholder, disabled options, form `name` | arrows, type-ahead, Esc |
+| `Combobox` | filter, empty text, hidden form input | ARIA 1.2 combobox, `aria-activedescendant`, arrows/Enter/Esc/Home/End |
+| `Checkbox`, `RadioGroup`, `Switch` | checked, indeterminate, disabled | label click target; roving tabindex; `role=switch` |
+| `DatePicker` | ISO value, min/max, shows `24 Nov 2026` | native input (native pickers on mobile) |
+| `Badge`, `StatusBadge`, `VerificationBadge`, `Chip` | tones `neutral, info, action, warning, success, error, teal` | text always present; removable chip has a labelled button |
+| `Card`, `CardHeader` | default, raised, warm, cool | 24px padding desktop, 16px mobile |
+| `Tabs` (Radix) | underline, orange active | arrows/Home/End; panels focusable |
+| `Breadcrumbs` | `linkComponent` prop for `next/link` | `nav` + `aria-current="page"` |
+| `Pagination`, `CursorPagination` | numbered with ellipsis; cursor prev/next with summary | `aria-current`, labelled buttons |
+| `Avatar`, `Tooltip`, `DropdownMenu*`, `Logo`, `Money`, `DateText`, `RecordId` | | tooltip opens on focus; menus Esc and return focus |
+| `Dialog`, `ConfirmDialog` (WF-118), `UnsavedChangesDialog` + `useUnsavedChangesGuard` (WF-119) | sizes 480/640/880, full-screen sheet under 768px; danger tone with typed confirmation | focus trap, Esc, focus returns to the opener, `alertdialog` for confirms, safe action focused first |
+| `Drawer` (WF-121) | right side, 480/640, full width on mobile | same as dialog |
+| `ToastProvider` / `useToast`, `InlineAlert` (WF-117) | success/error/warning/info; max 3 visible, queue, 5s, pause on hover/focus, action | `aria-live` region; errors `role=alert` |
+| `FileUpload`, `AssetList`, `AssetManager` (WF-120) | drag-drop, browse, progress, cancel, retry, reject message | D-25 J5 limits; `onUpload` prop (no network code); status announced |
+| `DataTable` (WF-127) | sortable, column toggle, row selection + bulk bar, sticky header, loading, empty, row actions | `th scope`, `aria-sort`; card list under 768px (title, status, 3 fields, actions) |
+| `Skeleton*`, `LoadingRegion` (WF-128) | text, avatar, card, table, product card, thread, detail page | one polite "Loading" announcement per region |
+| `EmptyState`, `ErrorState`, `PermissionDenied` | | error has Retry + support link + ref; denied has a safe exit |
+| `Stepper` | done/current/upcoming | ordered list, `aria-current="step"`, text status |
+
+`StatusBadge` mapping: `STATUS_MAP` in `packages/ui/src/status.ts` covers order, inquiry, RFQ, quotation, product, verification, document, shipment, payment, settlement, dispute and ticket (labels spec 08, keys spec 09). Not built here: app shells, headers, footers, auth screens, timeline (frontend agent / later).
+
+## Patterns
+- **Tables to cards.** `DataTable` renders a table from 768px and a card list below it (title column, status column, up to three `mobile: "field"` columns, row actions). Tables scroll inside their frame, never the page.
+- **Forms.** `FormField` + control; errors on blur, cleared on fix; summary at the top on submit (frontend); `useUnsavedChangesGuard` on dirty forms.
+- **Loading.** No loader under 100 ms; inline `Spinner`/`Button loading` up to 1 s; skeletons beyond that.
+- **Empty / error / denied.** One CTA on empty; plain, non-blaming error text with Retry and a reference; permission-denied names the resource and offers a safe exit.
