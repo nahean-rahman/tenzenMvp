@@ -65,40 +65,40 @@ Scope split: in 339, proposed 36, tracking-only 5, manual 7.
 ## Operations
 | API ID | Method | Path | Milestone | Scope | Roles | Ownership rule | WF-IDs | Entities | Idempotent | Audit | Status | Tests |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| HLTH-01 | GET | `/api/health` | M0 | in | public | none (public resource) | WF-123, WF-124 | — | safe | no | todo |  |
-| CFG-01 | GET | `/api/v1/config` | M0 | in | public | none (public resource) | WF-110, WF-120, WF-124 | SystemSetting | safe | no | todo |  |
-| AUTH-01 | POST | `/api/auth/sign-up/email` | M0 | in | public | none (public resource) | WF-132, WF-031 | User, Session | no | yes | todo |  |
-| AUTH-02 | POST | `/api/auth/sign-in/email` | M0 | in | public | none (public resource) | WF-131, WF-056, WF-076 | User, Session | no | yes | todo |  |
-| AUTH-03 | POST | `/api/auth/sign-out` | M0 | in | authenticated | session user only (resource is the caller) | WF-115 | Session | yes | yes | todo |  |
-| AUTH-04 | GET | `/api/auth/get-session` | M0 | in | public | session user only (resource is the caller) | WF-110, WF-115 | Session | safe | no | todo |  |
-| AUTH-05 | POST | `/api/auth/email-otp/send-verification-otp` | M0 | in | public | none (public resource) | WF-132 | User | no | no | todo |  |
-| AUTH-06 | POST | `/api/auth/email-otp/verify-email` | M0 | in | public | none (public resource) | WF-132 | User | no | yes | todo |  |
-| AUTH-07 | POST | `/api/auth/request-password-reset` | M0 | in | public | none (public resource) | WF-131, WF-056 | User | no | yes | todo |  |
-| AUTH-08 | POST | `/api/auth/reset-password` | M0 | in | public | none (public resource) | WF-131, WF-056 | User, Session | no | yes | todo |  |
-| AUTH-09 | POST | `/api/auth/two-factor/enable` | M0 | in | authenticated | session user only (resource is the caller) | WF-057, WF-029 | User | no | yes | todo |  |
-| AUTH-10 | POST | `/api/auth/two-factor/verify-totp` | M0 | in | public | session user only (resource is the caller) | WF-057, WF-131 | User, Session | no | yes | todo |  |
-| AUTH-11 | POST | `/api/auth/two-factor/verify-backup-code` | M0 | in | public | session user only (resource is the caller) | WF-057, WF-131 | User, Session | no | yes | todo |  |
+| HLTH-01 | GET | `/api/health` | M0 | in | public | none (public resource) | WF-123, WF-124 | — | safe | no | done | tests/api/health.api.test.ts |
+| CFG-01 | GET | `/api/v1/config` | M0 | in | public | none (public resource) | WF-110, WF-120, WF-124 | SystemSetting | safe | no | done | tests/api/config-categories.api.test.ts ("CFG-01 public config") |
+| AUTH-01 | POST | `/api/auth/sign-up/email` | M0 | in | public | none (public resource) | WF-132, WF-031 | User, Session | no | yes | done | tests/api/auth.api.test.ts ("sign-up → e-mailed 6-digit code → verify → sign-in") |
+| AUTH-02 | POST | `/api/auth/sign-in/email` | M0 | in | public | none (public resource) | WF-131, WF-056, WF-076 | User, Session | no | yes | done | tests/api/auth.api.test.ts ("sign-in rules"); tests/api/staff-2fa.api.test.ts |
+| AUTH-03 | POST | `/api/auth/sign-out` | M0 | in | authenticated | session user only (resource is the caller) | WF-115 | Session | yes | yes | done | tests/api/auth.api.test.ts ("signs out and audits it") |
+| AUTH-04 | GET | `/api/auth/get-session` | M0 | in | public | session user only (resource is the caller) | WF-110, WF-115 | Session | safe | no | done | tests/api/staff-2fa.api.test.ts ("staff idle timeout") |
+| AUTH-05 | POST | `/api/auth/email-otp/send-verification-otp` | M0 | in | public | none (public resource) | WF-132 | User | no | no | done | tests/api/auth.api.test.ts ("enforces the 60 s resend cooldown") |
+| AUTH-06 | POST | `/api/auth/email-otp/verify-email` | M0 | in | public | none (public resource) | WF-132 | User | no | yes | done | tests/api/auth.api.test.ts ("runs end to end and writes audit rows") |
+| AUTH-07 | POST | `/api/auth/request-password-reset` | M0 | in | public | none (public resource) | WF-131, WF-056 | User | no | yes | done | tests/api/auth.api.test.ts ("password reset") |
+| AUTH-08 | POST | `/api/auth/reset-password` | M0 | in | public | none (public resource) | WF-131, WF-056 | User, Session | no | yes | done | tests/api/auth.api.test.ts ("password reset") |
+| AUTH-09 | POST | `/api/auth/two-factor/enable` | M0 | in | authenticated | session user only (resource is the caller) | WF-057, WF-029 | User | no | yes | done | tests/api/staff-2fa.api.test.ts ("staff 2FA is mandatory") |
+| AUTH-10 | POST | `/api/auth/two-factor/verify-totp` | M0 | in | public | session user only (resource is the caller) | WF-057, WF-131 | User, Session | no | yes | done | tests/api/staff-2fa.api.test.ts ("staff 2FA is mandatory") |
+| AUTH-11 | POST | `/api/auth/two-factor/verify-backup-code` | M0 | in | public | session user only (resource is the caller) | WF-057, WF-131 | User, Session | no | yes | done | tests/api/staff-2fa.api.test.ts ("accepts a single-use backup code") |
 | AUTH-12 | POST | `/api/auth/change-password` | M2 | in | authenticated | session user only (resource is the caller) | WF-029, WF-055 | User, Session | no | yes | todo |  |
 | AUTH-13 | GET | `/api/auth/list-sessions` | M2 | in | authenticated | session user only (resource is the caller) | WF-029 | Session | safe | no | todo |  |
 | AUTH-14 | POST | `/api/auth/revoke-session` | M2 | in | authenticated | session user only (resource is the caller) | WF-029 | Session | yes | yes | todo |  |
 | AUTH-15 | POST | `/api/auth/two-factor/disable` | M2 | in | buyer:owner,manager,viewer; supplier:owner,manager,sales,logistics,finance,viewer | session user only (resource is the caller) | WF-029 | User | no | yes | todo |  |
-| ME-01 | GET | `/api/v1/me` | M0 | in | authenticated | session user only (resource is the caller) | WF-110, WF-111, WF-114, WF-115, WF-131 | User, Membership, StaffRole | safe | no | todo |  |
-| ME-02 | PUT | `/api/v1/me/active-workspace` | M0 | in | authenticated | workspace key must be one of the caller's own workspaces | WF-115 | Session | yes | no | todo |  |
+| ME-01 | GET | `/api/v1/me` | M0 | in | authenticated | session user only (resource is the caller) | WF-110, WF-111, WF-114, WF-115, WF-131 | User, Membership, StaffRole | safe | no | done | tests/api/me-onboarding.api.test.ts ("ME-01 workspaces"); tests/api/staff-2fa.api.test.ts |
+| ME-02 | PUT | `/api/v1/me/active-workspace` | M0 | in | authenticated | workspace key must be one of the caller's own workspaces | WF-115 | Session | yes | no | done | tests/api/me-onboarding.api.test.ts ("switches only between them") |
 | ME-03 | PATCH | `/api/v1/me` | M2 | in | authenticated | session user only (resource is the caller) | WF-029, WF-055 | User | yes | yes | todo |  |
-| ONB-01 | POST | `/api/v1/onboarding/buyer` | M0 | in | authenticated | caller has no buyer membership yet; caller becomes owner | WF-132 | BuyerCompany, Membership | key-optional | yes | todo |  |
-| UPL-01 | POST | `/api/v1/uploads` | M0 | in | authenticated | caller becomes upload owner; purpose must be allowed for caller workspace | WF-120 | Upload | key-optional | no | todo |  |
-| UPL-02 | POST | `/api/v1/uploads/{uploadId}/complete` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company) | WF-120 | Upload | guarded | yes | todo |  |
-| UPL-03 | GET | `/api/v1/uploads` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company) | WF-120 | Upload | safe | no | todo |  |
-| UPL-04 | GET | `/api/v1/uploads/{uploadId}` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company) | WF-120 | Upload | safe | no | todo |  |
-| UPL-05 | GET | `/api/v1/uploads/{uploadId}/content` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to | WF-120 | Upload | safe | yes (access to private purposes) | todo |  |
-| UPL-06 | DELETE | `/api/v1/uploads/{uploadId}` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company); only while not attached | WF-120 | Upload | yes | yes | todo |  |
-| NTF-01 | GET | `/api/v1/notifications` | M0 | in | authenticated | notification.user_id = caller | WF-114, WF-055 | Notification | safe | no | todo |  |
-| NTF-02 | GET | `/api/v1/notifications/unread-count` | M0 | in | authenticated | notification.user_id = caller | WF-110, WF-114 | Notification | safe | no | todo |  |
-| NTF-03 | POST | `/api/v1/notifications/{notificationId}/read` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | todo |  |
-| NTF-04 | POST | `/api/v1/notifications/read-all` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | todo |  |
+| ONB-01 | POST | `/api/v1/onboarding/buyer` | M0 | in | authenticated | caller has no buyer membership yet; caller becomes owner | WF-132 | BuyerCompany, Membership | key-optional | yes | done | tests/api/me-onboarding.api.test.ts ("ONB-01 buyer onboarding") |
+| UPL-01 | POST | `/api/v1/uploads` | M0 | in | authenticated | caller becomes upload owner; purpose must be allowed for caller workspace | WF-120 | Upload | key-optional | no | done | tests/api/uploads.api.test.ts ("upload lifecycle", "rejects oversize") |
+| UPL-02 | POST | `/api/v1/uploads/{uploadId}/complete` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company) | WF-120 | Upload | guarded | yes | done | tests/api/uploads.api.test.ts ("upload lifecycle", "rejects a MIME spoof") |
+| UPL-03 | GET | `/api/v1/uploads` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company) | WF-120 | Upload | safe | no | done | tests/api/uploads.api.test.ts ("upload lifecycle", "cross-tenant access") |
+| UPL-04 | GET | `/api/v1/uploads/{uploadId}` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company) | WF-120 | Upload | safe | no | done | tests/api/uploads.api.test.ts ("cross-tenant access") |
+| UPL-05 | GET | `/api/v1/uploads/{uploadId}/content` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to | WF-120 | Upload | safe | yes (access to private purposes) | done | tests/api/uploads.api.test.ts ("upload lifecycle", "cross-tenant access") |
+| UPL-06 | DELETE | `/api/v1/uploads/{uploadId}` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company); only while not attached | WF-120 | Upload | yes | yes | done | tests/api/uploads.api.test.ts ("upload lifecycle", "cross-tenant access") |
+| NTF-01 | GET | `/api/v1/notifications` | M0 | in | authenticated | notification.user_id = caller | WF-114, WF-055 | Notification | safe | no | done | tests/api/notifications.api.test.ts |
+| NTF-02 | GET | `/api/v1/notifications/unread-count` | M0 | in | authenticated | notification.user_id = caller | WF-110, WF-114 | Notification | safe | no | done | tests/api/notifications.api.test.ts |
+| NTF-03 | POST | `/api/v1/notifications/{notificationId}/read` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | done | tests/api/notifications.api.test.ts ("cannot read or mark another user's notification") |
+| NTF-04 | POST | `/api/v1/notifications/read-all` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | done | tests/api/notifications.api.test.ts |
 | NPREF-01 | GET | `/api/v1/me/notification-preferences` | M2 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | safe | no | todo |  |
 | NPREF-02 | PUT | `/api/v1/me/notification-preferences` | M2 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | yes | yes | todo |  |
-| CAT-01 | GET | `/api/v1/categories` | M0 | in | public | none (public resource) | WF-110, WF-112, WF-001 | Category | safe | no | todo |  |
+| CAT-01 | GET | `/api/v1/categories` | M0 | in | public | none (public resource) | WF-110, WF-112, WF-001 | Category | safe | no | done | tests/api/config-categories.api.test.ts ("CAT-01 category tree") |
 | CAT-02 | GET | `/api/v1/categories/{categoryKey}` | M1 | in | public | none (public resource) | WF-040, WF-041, WF-002 | Category, CategoryAttribute | safe | no | todo |  |
 | SONB-01 | POST | `/api/v1/onboarding/supplier` | M1 | in | authenticated | caller has verified email and no supplier membership; caller becomes owner | WF-031 | SupplierCompany, Membership, VerificationCase | key-optional | yes | todo |  |
 | SONB-02 | GET | `/api/v1/onboarding/supplier` | M1 | in | supplier:owner | caller's supplier company in onboarding | WF-031, WF-032, WF-033 | SupplierCompany | safe | no | todo |  |

@@ -20,7 +20,9 @@ Dependency policy (decision F2): npm only; exact pinned versions (no `^` or `~`)
 | E2E tests | Playwright (chromium, viewports 375, 390, 768, 1280, 1440) | 1.65.1 | ADR-001 | playwright.dev |
 | Lint and format | ESLint flat config, typescript-eslint, eslint-config-next, Prettier | 9.39.5, 8.72.2, 16.4.6, 3.10.1 | ADR-001 | eslint.org, typescript-eslint.io |
 | Local database | `embedded-postgres` (PostgreSQL 16 binaries, no Docker) | 16.15.0-beta.19 | ADR-003 | github.com/leinelissen/embedded-postgres |
-| Auth, Blob, email, cron, monitoring | Better Auth, Vercel Blob, Resend, Vercel Cron, Sentry | not installed yet | ADR-001 | added by the milestone that needs them |
+| Authentication | Better Auth (email + password, emailOTP, twoFactor plugins; Prisma adapter; database rate limiting) | 1.7.25 | ADR-001 | better-auth.com/docs |
+| File storage | Vercel Blob (private store, client tokens, presigned GET) | 2.9.0 | ADR-001, ADR-004 | vercel.com/docs/storage/vercel-blob |
+| Email, cron, monitoring | Resend (HTTP API via `fetch`, no SDK), Vercel Cron, Sentry | not installed (Resend needs no package) | ADR-001 | added by the milestone that needs them |
 
 ## Direct dependencies and why
 
@@ -47,6 +49,8 @@ Root `package.json` (all dev dependencies)
 | `next` | 16.4.6 | Web framework (App Router, route handlers, proxy). |
 | `react`, `react-dom` | 19.3.1 | UI. |
 | `zod` | 4.6.7 | Environment validation and shared schemas. |
+| `better-auth` | 1.7.25 | Auth server (M0). Published 14 Nov 2026 (15 days before the cutoff date); 1.7.26+ are under 14 days old. Same pin as `packages/db` (seed hashing). Telemetry disabled in config. |
+| `@vercel/blob` | 2.9.0 | File storage driver (M0, ADR-004). Official Vercel package, published 9 Nov 2026. |
 | `tailwindcss`, `@tailwindcss/postcss` | 4.3.5 | Tailwind v4 CSS-first styling. |
 | `postcss` | 8.5.33 | Required by Tailwind's PostCSS plugin. |
 | `@types/react`, `@types/react-dom` | 19.3.0 | React typings. |
@@ -60,7 +64,7 @@ Root `package.json` (all dev dependencies)
 | `@types/pg` | 8.23.1 | Typings. |
 | `tsx` | 4.23.15 | Seed runner. |
 
-`packages/shared`: `zod` 4.6.7.
+`packages/shared`: `zod` 4.6.7; dev `@types/node` 24.19.2 (same pin as the root; the package's unit tests read `docs/` with `node:fs`).
 
 `packages/ui` (design system, ADR-DS-001). All published before 15 Nov 2026 (checked with `npm view <pkg> time --json`); Radix is the official vendor library, `lucide-react` is the official Lucide package.
 
