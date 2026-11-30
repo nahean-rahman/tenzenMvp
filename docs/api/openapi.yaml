@@ -19010,6 +19010,24 @@ components:
           items:
             type: string
             enum: [assign, approve, reject, request_info, escalate, note]
+        pendingChanges:
+          description: >-
+            Legal changes held for re-review after approval (BR-VER-08, written by SUP-02). Keys are the changed
+            legal field paths as SUP-02 records them: `legalName`, or `legal.<field>` for a SupplierLegal field
+            (`legal.registrationNumber`, `legal.tradeLicense`, `legal.erc`, `legal.irc`, `legal.tinBin`). `from` is the
+            approved value, `to` the value applied to the live profile by VCASE-07 approve (VCASE-08 reject
+            discards them). Null when nothing is held.
+          type: [object, "null"]
+          additionalProperties:
+            $ref: "#/components/schemas/VerificationPendingChange"
+    VerificationPendingChange:
+      type: object
+      required: [from, to]
+      properties:
+        from:
+          description: Approved value (string for `legalName` / `legal.registrationNumber` / `legal.tinBin`, LicenseInfo object for licences), or null.
+        to:
+          description: Proposed value, same shape as `from`.
     VerificationDashboard:
       type: object
       required: [counts, myAssigned]
