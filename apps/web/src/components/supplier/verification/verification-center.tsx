@@ -171,7 +171,7 @@ export function VerificationCenter({
         </InlineAlert>
       ) : null}
       {inReview ? (
-        <InlineAlert tone="info" title="In review">
+        <InlineAlert tone="info" title="In Review">
           Documents are locked while our team reviews them
           {keepLevel ? `. Your ${keepLevel} badge stays active meanwhile.` : "."}
         </InlineAlert>

@@ -190,7 +190,7 @@ export function VerificationDashboardView() {
               <dl className="m-0 flex flex-col divide-y divide-line" data-testid="queue-overview">
                 {[
                   ["New", res.data.counts.new, "new"],
-                  ["In review", res.data.counts.inReview, "in_review"],
+                  ["In Review", res.data.counts.inReview, "in_review"],
                   ["Info requested", res.data.counts.infoRequested, "info_requested"],
                   ["Escalated", res.data.counts.escalated, "escalated"],
                   ["Completed (30 days)", res.data.counts.completed30d, "completed"],
