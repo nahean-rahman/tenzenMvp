@@ -3,7 +3,8 @@
 // supplier and product links on a page are page requests too, so one view of /suppliers spent 77 units and a buyer
 // opening the directory twice a minute got an error page. Catalog links no longer prefetch (components/link.tsx).
 // Here a guest with its own client IP views a page (load, scroll to the end, hover the first cards, wait 3 s), then
-// the test counts how many API reads that IP still has; the view itself may spend only a few units.
+// the test counts how many API reads that IP still has; the view itself may spend only a few units, images included
+// (UPL-09 file bytes use their own `public-file` class, D-28).
 import { randomInt } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { NEEDS_DB, REMOTE } from "../remote";
@@ -94,12 +95,11 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-008 public-read budget per page view 
       const detail = `page/RSC requests ${seen.pages}, image files ${seen.files}, API ${JSON.stringify(seen.api)}`;
       // Page requests and catalog API reads: one page request per view, no prefetches.
       expect(seen.pages, `${path}: page requests (${detail})`).toBe(1);
-      // Every unit beyond the images the view shows. Public images (UPL-09 /api/v1/files) still cost one unit each;
-      // that route is the backend's (reported with this test): once images stop counting, `spent` itself is bounded.
-      expect(
-        spent - seen.files,
-        `${path}: units spent besides images (${detail})`,
-      ).toBeLessThanOrEqual(MAX_UNITS_PER_VIEW);
+      // Every public-read unit the view spent, images included: public file bytes (UPL-09 /api/v1/files) have their
+      // own `public-file` class since CTO decision D-28, so they no longer spend this budget.
+      expect(spent, `${path}: public-read units spent by one view (${detail})`).toBeLessThanOrEqual(
+        MAX_UNITS_PER_VIEW,
+      );
     });
   }
 
