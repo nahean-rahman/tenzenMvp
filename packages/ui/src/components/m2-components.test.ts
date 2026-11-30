@@ -14,6 +14,7 @@ import {
   ViewToggle,
 } from "./discovery-filters";
 import { HeroSearch, SearchBox, SectionHeader } from "./discovery-home";
+import { Checkbox, Switch } from "./choice";
 import { Pagination } from "./navigation";
 import { ImageGallery, PriceTierTable, StickyActionBar, TrustPanel } from "./product-detail";
 
@@ -414,6 +415,23 @@ describe("product detail components", () => {
     );
     expect(un).toContain('role="note"');
     expect(un).toContain("Tangail Weavers Co-op has not completed verification");
+  });
+});
+
+describe("44 px choice rows on phones (A11Y-04, A11Y-05)", () => {
+  it("checkbox and switch labels cover their row below md; links inside stay clickable", () => {
+    for (const html of [
+      renderToStaticMarkup(h(Checkbox, { label: "Email" })),
+      renderToStaticMarkup(h(Switch, { label: "Alerts" })),
+    ]) {
+      expect(html).toMatch(/^<div class="relative flex [^"]*max-md:min-h-11/);
+      expect(html).toMatch(/<label[^>]*class="[^"]*max-md:after:absolute max-md:after:inset-0/);
+      expect(html).toContain("[&amp;_a]:z-10");
+    }
+  });
+  it("segmented options are 44 px tall on phones", () => {
+    const html = renderToStaticMarkup(h(ViewToggle, { value: "grid", onValueChange: noop }));
+    expect(count(html, /max-md:min-h-11/g)).toBeGreaterThanOrEqual(2);
   });
 });
 

@@ -48,6 +48,10 @@ export interface CheckboxProps {
  * Validation: pass `error` (or `invalid` + your own message id via `aria-describedby`); the box gets
  * aria-invalid="true" and aria-describedby pointing at the hint, the error and any extra ids.
  */
+/** Stretches a choice's label over its row below md so the full row is a 44 px target (A11Y-04/05). */
+const rowHit =
+  "max-md:after:absolute max-md:after:inset-0 max-md:after:content-[''] [&_a]:relative [&_a]:z-10";
+
 export function Checkbox({
   label,
   hint,
@@ -65,7 +69,8 @@ export function Checkbox({
   const hintId = hint ? `${cid}-hint` : undefined;
   const errorId = error ? `${cid}-error` : undefined;
   return (
-    <div className={cn("flex items-start gap-3 max-md:min-h-11", className)}>
+    // A11Y-04: below md the whole 44 px row is the hit area (the label's ::after covers it), not just the 20 px box.
+    <div className={cn("relative flex items-start gap-3 max-md:min-h-11", className)}>
       <CB.Root
         id={cid}
         ref={ref}
@@ -89,7 +94,7 @@ export function Checkbox({
         </CB.Indicator>
       </CB.Root>
       <div className="flex flex-col">
-        <label htmlFor={cid} className="t-body cursor-pointer text-ink">
+        <label htmlFor={cid} className={cn("t-body cursor-pointer text-ink", rowHit)}>
           {label}
         </label>
         {hint ? (
@@ -217,7 +222,8 @@ export function Switch({ label, className, id, ...rest }: SwitchProps) {
   const uid = useId();
   const sid = id ?? `${uid}-sw`;
   return (
-    <div className={cn("flex items-center gap-3 max-md:min-h-11", className)}>
+    // A11Y-05: below md the whole 44 px row toggles the switch.
+    <div className={cn("relative flex items-center gap-3 max-md:min-h-11", className)}>
       <SW.Root
         id={sid}
         {...rest}
@@ -229,7 +235,7 @@ export function Switch({ label, className, id, ...rest }: SwitchProps) {
       >
         <SW.Thumb className="block size-5 translate-x-0.5 rounded-pill bg-surface-raised shadow-card transition-transform duration-(--duration-fast) data-[state=checked]:translate-x-[22px]" />
       </SW.Root>
-      <label htmlFor={sid} className="t-body cursor-pointer text-ink">
+      <label htmlFor={sid} className={cn("t-body cursor-pointer text-ink", rowHit)}>
         {label}
       </label>
     </div>

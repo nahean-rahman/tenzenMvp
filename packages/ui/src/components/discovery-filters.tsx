@@ -103,7 +103,8 @@ export function SegmentedControl({
             className={cn(
               "inline-flex items-center justify-center gap-1.5 rounded-sm px-3 font-semibold text-[14px] leading-5",
               size === "sm" ? "min-h-8" : "min-h-9",
-              "max-md:min-h-10 max-md:min-w-11",
+              // A11Y-05: 44 px targets on phones.
+              "max-md:min-h-11 max-md:min-w-11",
               checked ? "bg-ink text-on-night" : "text-ink hover:bg-neutral-100",
               focusRing,
             )}
