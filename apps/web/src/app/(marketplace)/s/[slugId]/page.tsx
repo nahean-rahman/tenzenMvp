@@ -275,7 +275,6 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                   <h1 className="t-h1 text-ink [overflow-wrap:anywhere]">{p.name}</h1>
                   <div className="flex flex-wrap items-center gap-2">
                     <VerificationBadge level={level} />
-                    {!active ? <Badge tone="neutral">Unverified</Badge> : null}
                     {type ? <Badge tone="neutral">{type}</Badge> : null}
                     <RecordId id={p.id} className="text-ink-muted" />
                   </div>

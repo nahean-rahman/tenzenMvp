@@ -112,7 +112,11 @@ test.describe("@WF-130 contact us", () => {
       }),
     ).toBeVisible();
     const details = contact.getByTestId("contact-details");
-    await expect(details.getByTestId("draft-label")).toBeVisible();
+    // D-18 (UX-15): contact facts carry the placeholder label, not the D-19 legal "DRAFT – not legal advice" one.
+    await expect(details.getByTestId("placeholder-label")).toHaveText(
+      "Placeholder – pending confirmation",
+    );
+    await expect(details.getByTestId("draft-label")).toHaveCount(0);
     await expect(details.getByTestId("contact-placeholder")).toHaveText(
       "Contact details pending confirmation",
     );

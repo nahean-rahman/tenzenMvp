@@ -6,7 +6,7 @@ import { ContactForm } from "@/components/content/contact-form";
 import {
   ContentHero,
   ContentPage,
-  DraftBadge,
+  PlaceholderBadge,
   PendingFact,
   contentLink,
 } from "@/components/content/info-blocks";
@@ -64,7 +64,7 @@ export default async function ContactPage() {
               <h2 id="contact-details-title" className="t-h3 text-ink">
                 Contact details
               </h2>
-              <DraftBadge />
+              <PlaceholderBadge />
             </div>
             <p className="t-body text-ink" data-testid="contact-placeholder">
               Contact details pending confirmation

@@ -649,6 +649,10 @@ test.describe("@WF-009 supplier profile", () => {
     const root = page.getByTestId("supplier-profile");
     await expect(root).toHaveAttribute("data-state", "unverified");
     await expect(page.getByTestId("supplier-unverified-notice")).toContainText("not verified yet");
+    // UX-5 (BR-VER-14, spec 02 §10): no badge for Unverified; the grey notice is the only signal.
+    await expect(root.getByRole("heading", { level: 1 }).locator("..")).not.toContainText(
+      "Unverified",
+    );
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
     await expect(page.getByTestId("jsonld-organization")).toHaveCount(0);
     await expect(root.getByTestId("profile-send-inquiry")).toHaveCount(0);

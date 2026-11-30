@@ -13,6 +13,17 @@ import { DRAFT_LABEL } from "./legal-docs";
 export const contentLink =
   "rounded-sm text-brand-orange-ink underline underline-offset-2 hover:text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent";
 
+/** D-18 label for contact facts awaiting the founder's confirmation (not the D-19 legal DRAFT label). */
+export const PLACEHOLDER_LABEL = "Placeholder – pending confirmation";
+
+export function PlaceholderBadge() {
+  return (
+    <Badge tone="neutral" data-testid="placeholder-label">
+      {PLACEHOLDER_LABEL}
+    </Badge>
+  );
+}
+
 export function DraftBadge() {
   return (
     <Badge tone="warning" data-testid="draft-label">
