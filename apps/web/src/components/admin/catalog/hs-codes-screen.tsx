@@ -529,6 +529,7 @@ function ImportDialog({
         <FormField label="CSV file" optional>
           <input
             type="file"
+            aria-label="CSV file (optional)"
             accept=".csv,text/csv"
             className="t-body block w-full text-ink file:mr-3 file:min-h-10 file:rounded-md file:border file:border-line file:bg-surface file:px-3"
             onChange={async (e) => {

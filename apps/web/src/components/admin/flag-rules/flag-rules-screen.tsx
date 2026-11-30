@@ -424,10 +424,10 @@ function RuleEditor({
 
   const summary = [
     ...(errors.name ? [{ key: "name", label: "Rule name", focus: () => nameRef.current?.focus() }] : []),
-    ...(errors.keywords ? [{ key: "keywords", label: "Keywords", focus: () => document.getElementById("rule-keywords")?.focus() }] : []),
-    ...(errors.fields ? [{ key: "fields", label: "Fields", focus: () => document.querySelector<HTMLElement>("#rule-fields button")?.focus() }] : []),
-    ...(errors.field ? [{ key: "field", label: "Field", focus: () => document.getElementById("rule-field")?.focus() }] : []),
-    ...(errors.min || errors.max ? [{ key: "range", label: "Range", focus: () => document.getElementById("rule-min")?.focus() }] : []),
+    ...(errors.keywords ? [{ key: "keywords", label: "Keywords", focus: () => document.querySelector<HTMLElement>("[data-testid=rule-keywords]")?.focus() }] : []),
+    ...(errors.fields ? [{ key: "fields", label: "Fields", focus: () => document.querySelector<HTMLElement>("[data-testid=rule-fields] button")?.focus() }] : []),
+    ...(errors.field ? [{ key: "field", label: "Field", focus: () => document.querySelector<HTMLElement>("[data-testid=rule-field] button")?.focus() }] : []),
+    ...(errors.min || errors.max ? [{ key: "range", label: "Range", focus: () => document.querySelector<HTMLElement>("[data-testid=rule-min]")?.focus() }] : []),
   ];
 
   return (
@@ -488,7 +488,7 @@ function RuleEditor({
         {d.matchType === "keyword_any" ? (
           <>
             <FormField label="Keywords" required error={errors.keywords} hint="One per line or separated by commas. Matching ignores case.">
-              <Textarea id="rule-keywords" rows={3} value={d.keywords} onChange={(e) => set("keywords", e.target.value)} data-testid="rule-keywords" />
+              <Textarea rows={3} value={d.keywords} onChange={(e) => set("keywords", e.target.value)} data-testid="rule-keywords" />
             </FormField>
             {fieldsFor ? (
               <FieldPicker label="Search in (optional, default: all text fields)" options={fieldsFor.text} value={d.fields} onChange={(v) => set("fields", v)} />
@@ -499,10 +499,9 @@ function RuleEditor({
           <FieldPicker label="Fields that must be filled" options={fieldsFor.presence} value={d.fields} onChange={(v) => set("fields", v)} error={errors.fields} />
         ) : null}
         {d.matchType === "numeric_range" && fieldsFor ? (
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-3" data-testid="rule-field">
             <FormField label="Field" required error={errors.field}>
               <Select
-                id="rule-field"
                 options={fieldsFor.numeric.map((f) => ({ value: f, label: fieldLabel(f) }))}
                 value={d.field}
                 onValueChange={(v) => set("field", v)}
@@ -510,7 +509,7 @@ function RuleEditor({
               />
             </FormField>
             <FormField label="Flag when at least" error={errors.min} hint="Money in major units, e.g. 1.50">
-              <Input id="rule-min" inputMode="decimal" value={d.min} onChange={(e) => set("min", e.target.value)} />
+              <Input inputMode="decimal" value={d.min} onChange={(e) => set("min", e.target.value)} data-testid="rule-min" />
             </FormField>
             <FormField label="Flag when at most" error={errors.max} hint="Leave one side empty for an open range.">
               <Input inputMode="decimal" value={d.max} onChange={(e) => set("max", e.target.value)} />
@@ -590,7 +589,7 @@ function FieldPicker({
   error?: string | undefined;
 }) {
   return (
-    <fieldset id="rule-fields" className="flex flex-col gap-2" data-testid="rule-fields">
+    <fieldset className="flex flex-col gap-2" data-testid="rule-fields">
       <legend className="t-body-strong mb-1 text-ink">{label}</legend>
       <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
         {options.map((f) => (

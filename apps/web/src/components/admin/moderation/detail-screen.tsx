@@ -268,9 +268,10 @@ function Detail({
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card as="section" aria-labelledby="listing-h" className="p-4 md:p-6" data-testid="listing">
-            <h2 id="listing-h" className="t-h3 mb-4 text-ink">
+            <h2 id="listing-h" className="t-h3 text-ink">
               Listing — {productId}
             </h2>
+            <p className="t-body-strong mb-4 mt-1 break-words text-ink">{p.name}</p>
             {p.images.length ? (
               <ul className="mb-4 flex gap-2 overflow-x-auto" aria-label="Product images">
                 {p.images.map((im) => (

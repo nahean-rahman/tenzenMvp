@@ -130,9 +130,9 @@ export function CategoriesScreen({ deleteOn, hsOn }: { deleteOn: boolean; hsOn: 
               {...(selected ? { defaultExpanded: selected.parentId ? [selected.parentId] : [] } : {})}
               onSelect={(id) => setSelectedId(id)}
               onAddChild={async (parentId, label) => {
-                const created = throwIfFailed(await createCategory({ name: label, parentId }));
+                // The tree keeps focus on the parent (now expanded); selecting the new child edits it.
+                throwIfFailed(await createCategory({ name: label, parentId }));
                 await reload({ quiet: true });
-                setSelectedId(created.id);
               }}
               onRename={async (id, label) => {
                 const c = byId.get(id);
@@ -182,7 +182,7 @@ export function CategoriesScreen({ deleteOn, hsOn }: { deleteOn: boolean; hsOn: 
             ) : (
               <EmptyState
                 title="No categories yet"
-                description="Add the first top-level category with Add Category in the tree toolbar."
+                description="Add the first one with Add Top-level Category in the tree toolbar."
               />
             )}
           </div>

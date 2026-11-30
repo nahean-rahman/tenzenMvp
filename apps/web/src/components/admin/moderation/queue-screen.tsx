@@ -208,11 +208,11 @@ function QueuePanel({
         id: "waiting",
         header: "Waiting",
         align: "right",
+        // No sr-only text here: absolutely positioned helpers inside the scrolling table widen the page (spec 10).
         cell: (p) => (
-          <span title={shortDate(p.submittedAt)}>
+          <time dateTime={p.submittedAt} title={`Submitted ${shortDate(p.submittedAt)}`}>
             {ageText(p.ageHours)}
-            <span className="sr-only"> since {shortDate(p.submittedAt)}</span>
-          </span>
+          </time>
         ),
       },
     ],
