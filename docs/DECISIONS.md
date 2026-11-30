@@ -180,7 +180,7 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
      - CATL/SRCH JSON stays `no-store` (the `route()` default). M6 performance may revisit anonymous `s-maxage` if the LCP budget is missed.
   2. **Site URL.** Canonical URLs, `metadataBase`, sitemap and JSON-LD URLs all come from `primaryBaseUrl()` (`apps/web/src/server/base-url.ts`: `APP_BASE_URL`, else the Vercel branch URL, else localhost). They are **never built from the request `Host` header and never hard-code tenzen.shop.**
   3. **Metadata.**
-     - The root layout sets the title template `%s · Tenzen` and `metadataBase`.
+     - Page titles use the format `<page> | Tenzen.shop` (as built; existing tests assert it). The root layout sets no `metadataBase`: with it, Next rewrote the homepage canonical `https://host/` to `https://host`, so canonicals are built explicitly from `primaryBaseUrl()` (amended at T2-26, 56279d2).
      - Every public route exports `generateMetadata` with `title`, `description` (plain text, ≤ 160 characters), `alternates.canonical` and Open Graph title, description, URL and image.
      - No `hreflang` (English only).
   4. **Canonicalisation.**
@@ -208,7 +208,7 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
      - **BreadcrumbList** on category, product, supplier and help-article pages.
      - No `aggregateRating` or `review` while `FF_SUPPLIER_REVIEWS` is off. JSON-LD does not depend on `MARKETING_MODE` and is not a feed.
   7. **Sitemap (option b).**
-     - `app/sitemap.xml/route.ts` returns a `<sitemapindex>`. The segments use Next metadata `sitemap.ts` files under `app/sitemaps/`:
+     - `app/sitemap.xml/route.ts` returns a `<sitemapindex>`. The segments are route handlers under `app/sitemaps/` rather than Next metadata `sitemap.ts` files, so the code controls `Cache-Control` (amended at T2-26, f6310e1):
        - `static` (home, about, contact, how-it-works, trade-assurance, sell, help, legal)
        - `categories`
        - `products` (via `generateSitemaps`, chunks of 10,000 by `id` keyset)
