@@ -108,6 +108,22 @@ describe("SONB-01 start supplier registration", () => {
     expect((await json(res)).warnings[0].code).toBe("duplicate_legal_name");
   });
 
+  it("concurrent registrations with the same brand name all succeed with distinct slugs (no false 409)", async () => {
+    // Regression (verify M1 at 3e95b88): two owners registering the same brand at once both picked the free slug; the
+    // loser hit the unique index and was told "You already belong to a supplier company".
+    const brand = `Race Brand ${randomUUID().slice(0, 6)}`;
+    const owners = await Promise.all(["race1", "race2", "race3", "race4"].map((t) => freshOwner(t)));
+    const results = await Promise.all(
+      owners.map((o) => call(startOnboarding, PATH, { jar: o.jar, body: basics({ brandName: brand }) })),
+    );
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    const ids = await Promise.all(results.map(async (r) => (await json(r)).company.id as string));
+    const slugs = (await db.supplierCompany.findMany({ where: { publicId: { in: ids } }, select: { slug: true } })).map(
+      (c) => c.slug,
+    );
+    expect(new Set(slugs).size).toBe(4);
+  });
+
   it("401 without a session, 403 with an unverified email, 422 on invalid input or unknown category", async () => {
     expect((await call(startOnboarding, PATH, { body: basics() })).status).toBe(401);
     const o = await freshOwner("unv");

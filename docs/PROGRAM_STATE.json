@@ -17,8 +17,8 @@
       "status": "in_progress",
       "attempts": 1,
       "branch": "m1-supply",
-      "updated": "2026-11-30T06:59:05.158Z",
-      "note": "QA done, B1 fixed, review panel running"
+      "updated": "2026-11-30T10:26:46.251Z",
+      "note": "merge blocked: verify.sh M1 failed"
     },
     "M2": {
       "status": "pending",

@@ -538,9 +538,9 @@ function slugify(name: string): string {
   return base || "supplier";
 }
 
-async function uniqueSlug(tx: DbOrTx, name: string): Promise<string> {
+async function uniqueSlug(tx: DbOrTx, name: string, suffixed = false): Promise<string> {
   const base = slugify(name);
-  if ((await tx.supplierCompany.count({ where: { slug: base } })) === 0) return base;
+  if (!suffixed && (await tx.supplierCompany.count({ where: { slug: base } })) === 0) return base;
   for (;;) {
     const candidate = `${base}-${randomUUID().slice(0, 6)}`;
     if ((await tx.supplierCompany.count({ where: { slug: candidate } })) === 0) return candidate;
@@ -567,8 +567,28 @@ export async function startSupplierOnboarding(ctx: SessionContext, input: Suppli
   if (ctx.memberships.some((m) => m.companyKind === "supplier")) {
     throw conflict("already_exists", "You already belong to a supplier company.");
   }
-  try {
-    return await db().$transaction(async (tx) => {
+  // Two registrations with the same brand name at the same moment can both pick the free slug; the loser's insert
+  // hits the unique index (P2002 on slug). Retry with a suffixed slug instead of reporting a false "already belong".
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await createSupplierCompany(ctx, input, meta, attempt > 0);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        if (attempt < 2 && JSON.stringify(e.meta ?? {}).includes("slug")) continue;
+        throw conflict("already_exists", "You already belong to a supplier company.");
+      }
+      throw e;
+    }
+  }
+}
+
+async function createSupplierCompany(
+  ctx: SessionContext,
+  input: SupplierCompanyBasicsInput,
+  meta: RequestMeta,
+  suffixedSlug: boolean,
+) {
+  return await db().$transaction(async (tx) => {
       const categoryIds = await assertCategories(tx, input.mainCategoryIds, "mainCategoryIds");
       // BR-ACC-08: a duplicate legal name is a warning, not a block.
       const duplicates = await tx.supplierCompany.count({
@@ -578,7 +598,7 @@ export async function startSupplierOnboarding(ctx: SessionContext, input: Suppli
         data: {
           ...(basicsData({ ...input, mainCategoryIds: categoryIds }) as Prisma.SupplierCompanyCreateInput),
           id: randomUUID(),
-          slug: await uniqueSlug(tx, input.brandName ?? input.legalName),
+          slug: await uniqueSlug(tx, input.brandName ?? input.legalName, suffixedSlug),
           companyType: input.companyType,
           legalName: input.legalName,
           status: "pending",
@@ -629,12 +649,6 @@ export async function startSupplierOnboarding(ctx: SessionContext, input: Suppli
         warnings: duplicates > 0 ? [{ code: "duplicate_legal_name", message: "Another supplier uses this legal name." }] : [],
       });
     });
-  } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      throw conflict("already_exists", "You already belong to a supplier company.");
-    }
-    throw e;
-  }
 }
 
 // ---- SONB-02 / SONB-03 / SONB-04 ---------------------------------------------------------------------------------
