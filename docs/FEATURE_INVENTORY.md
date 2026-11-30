@@ -73,6 +73,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-VER-02 | Verification resubmission form | supplier | M1 | WF-087 | 05 §4 Resubmit | in | — | todo |
 | F-VER-03 | Document expiry job: 30-day warning, Expired flag, notices | platform | M1 | WF-034, WF-085 | 05 §4, 06 §5 | in | — | todo |
 | F-VER-04 | Auto-downgrade of level after expiry grace period | platform | M1 | WF-034 | 06 §5 (grace value missing, B-21) | proposed | FF_AUTO_DOWNGRADE | todo |
+| F-VER-05 | New verification case after Approved/Rejected (re-apply or request a higher level) | supplier | M1 | WF-034, WF-087 | 08 §G gap (B-49, BR-VER-20) | proposed | FF_VERIFICATION_NEW_CASE | todo |
 | F-PROD-01 | Supplier product list (tabs with counts, filters, bulk archive/submit, inline rejection reason) | supplier | M1 | WF-038 | 05 §5 | in | — | todo |
 | F-PROD-02 | Supplier product detail + moderation history | supplier | M1 | WF-039 | 05 §5 | in | — | todo |
 | F-PROD-03 | Add product multi-step form with live preview | supplier | M1 | WF-040 | 05 §6 | in | — | todo |
@@ -93,6 +94,9 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-ADM-12 | Product moderation detail and action panel (diff for revisions) | admin | M1 | WF-064 | 06 §6 | in | — | todo |
 | F-ADM-13 | Category and taxonomy editor (tree, attributes, merge, archive) | admin | M1 | WF-065 | 06 §7 | in | — | todo |
 | F-ADM-14 | HS code mapping | admin | M1 | WF-066 | D-10 | proposed | FF_HS_CODE_MAPPING | todo |
+| F-ADM-34 | Flag-rule extras: "Warn sender" action and 30-day dry run | admin | M1 | WF-090 | WF only (B-51, BR-PRD-22) | proposed | FF_FLAG_RULE_EXTRAS | todo |
+| F-ADM-35 | Moderation queue priority column and sort | admin | M1 | WF-063 | WF only (B-53, BR-PRD-21) | proposed | FF_MODERATION_PRIORITY | todo |
+| F-ADM-36 | Delete an unused category | admin | M1 | WF-065 | WF only (B-52, BR-CAT-05) | proposed | FF_CATEGORY_DELETE | todo |
 | F-DISC-01 | Homepage (hero search, categories, featured products, verified suppliers, hubs, RFQ band, supplier CTA) | marketplace | M2 | WF-001 | 04 §1 | in | — | todo |
 | F-DISC-02 | Category landing | marketplace | M2 | WF-002 | 04 §2, 03 §A | in | — | todo |
 | F-DISC-03 | Product search results, grid view, filters, sort, pagination | marketplace | M2 | WF-003 | 04 §2 | in | — | todo |
@@ -214,15 +218,15 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | Milestone | in | proposed | deferred | Total |
 |---|---|---|---|---|
 | M0 | 43 | 1 | 0 | 44 |
-| M1 | 27 | 5 | 0 | 32 |
+| M1 | 27 | 9 | 0 | 36 |
 | M2 | 20 | 6 | 0 | 26 |
 | M3 | 16 | 2 | 0 | 18 |
 | M4 | 24 | 2 | 5 | 31 |
 | M5 | 32 | 8 | 1 | 41 |
 | post-V1 (marketing, D-11) | 0 | 0 | 6 | 6 |
-| **Total** | **162** | **24** | **12** | **198** |
+| **Total** | **162** | **28** | **12** | **202** |
 
-Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_INVENTORY.md` (198 rows).
+Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_INVENTORY.md` (202 rows).
 
 ## Coverage notes
 - All 132 WF-IDs appear in at least one row. The 6 deferred screens map to F-DEF-01…06.

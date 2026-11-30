@@ -36,19 +36,19 @@ Owner: product-analyst (link columns), qa/CTO (Status and Evidence, only after t
 | WF-028 |  |  |  |  |  |  | todo |  |
 | WF-029 |  |  |  |  |  |  | todo |  |
 | WF-030 |  |  |  |  |  |  | todo |  |
-| WF-031 |  |  |  |  |  |  | todo |  |
-| WF-032 |  |  |  |  |  |  | todo |  |
-| WF-033 |  |  |  |  |  |  | todo |  |
-| WF-034 |  |  |  |  |  |  | todo |  |
-| WF-035 |  |  |  |  |  |  | todo |  |
-| WF-036 |  |  |  |  |  |  | todo |  |
-| WF-037 |  |  |  |  |  |  | todo |  |
-| WF-038 |  |  |  |  |  |  | todo |  |
-| WF-039 |  |  |  |  |  |  | todo |  |
-| WF-040 |  |  |  |  |  |  | todo |  |
-| WF-041 |  |  |  |  |  |  | todo |  |
-| WF-042 |  |  |  |  |  |  | todo |  |
-| WF-043 |  |  |  |  |  |  | todo |  |
+| WF-031 | F-SUP-01, F-SUP-02 | /auth/sign-up?type=supplier → /auth/verify-email → /onboarding/supplier (step 1) | AUTH-01, AUTH-05, AUTH-06, SONB-01, SONB-02, SONB-03, CAT-01 | User, SupplierCompany, Membership, VerificationCase, AuditLog | public → supplier:owner |  | todo |  |
+| WF-032 | F-SUP-03 | /onboarding/supplier (step 2) | SONB-02, SONB-03, SUP-03, SUP-04, VER-02, UPL-01, UPL-02 | SupplierCompany, SupplierBankAccount, Document, FileObject, AuditLog | supplier:owner (bank account: owner, finance per D-25 J4) |  | todo |  |
+| WF-033 | F-SUP-04 | /onboarding/supplier (step 3) | SONB-02, SONB-03, SONB-04, TEAM-02, UPL-01, UPL-02 | SupplierCompany, TeamInvite, VerificationCase, FileObject, AuditLog | supplier:owner |  | todo |  |
+| WF-034 | F-VER-01, F-VER-03, F-VER-04 | /supplier/verification | VER-01, VER-02, VER-03, VER-04, VER-05, VPOL-01, UPL-01, UPL-02, UPL-05, CRON-01 | VerificationCase, Document, FileObject, Notification, AuditLog | supplier:all (view); owner, manager (documents); owner (submit) |  | todo |  |
+| WF-035 | F-SUP-05, F-MISC-02 | /supplier | SUP-01, SUP-05, NTF-01 | SupplierCompany, Product, VerificationCase, Document, Inquiry, Rfq, Quotation, Order, Shipment, Settlement | supplier:all (finance tiles masked without finance access) |  | todo |  |
+| WF-036 | F-SUP-06 | /supplier/company | SUP-01, SUP-02, VER-02, VER-03, UPL-01, UPL-02, UPL-09 | SupplierCompany, Document, VerificationCase, FileObject, AuditLog | supplier:all (view); owner, manager (edit); owner (legal fields, submit for review) |  | todo |  |
+| WF-037 | F-SUP-07 | /supplier/settings/team | TEAM-01, TEAM-02, TEAM-03, TEAM-04, TEAM-05, TEAM-06 | Membership, TeamInvite, User, AuditLog | supplier:owner; invitee: authenticated |  | todo |  |
+| WF-038 | F-PROD-01 | /supplier/products | PRD-01, PRD-05, PRD-06, PRD-07, PRD-08, PRD-09, PRD-10, PRD-11 | Product, ProductRevision, AuditLog | supplier:all (view); owner, manager, sales (write); owner, manager (archive, delete, bulk) |  | todo |  |
+| WF-039 | F-PROD-02 | /supplier/products/:id | PRD-03, PRD-06, PRD-09, PRD-10 | Product, ProductRevision, ProductImage, AuditLog | supplier:all (view); owner, manager, sales (duplicate); owner, manager (archive) |  | todo |  |
+| WF-040 | F-PROD-03 | /supplier/products/new | CAT-01, CAT-02, PRD-02, PRD-04, PRD-05, HS-06, UPL-01, UPL-02 | Product, ProductImage, Category, CategoryAttribute, HsCode, FileObject, FlagRule, AuditLog | supplier:owner, manager, sales |  | todo |  |
+| WF-041 | F-PROD-04 | /supplier/products/:id/edit | CAT-02, PRD-03, PRD-04, PRD-05, HS-06, UPL-01, UPL-02 | Product, ProductRevision, ProductImage, FileObject, AuditLog | supplier:owner, manager, sales |  | todo |  |
+| WF-042 | F-PROD-05 | /supplier/products/import | PRD-12, PRD-13, PRD-14, PRD-15, UPL-01, UPL-02 | ProductImport, Product, FileObject, AuditLog | supplier:owner, manager (supplier.products.manage); flag FF_PRODUCT_CSV_IMPORT (D-10) |  | todo |  |
+| WF-043 | F-PROD-06 | /supplier/products/:id (appeal) | PRD-03, PRD-10, PRD-16, MOD-08, MOD-09, UPL-01, UPL-02 | ModerationAppeal, Product, ProductRevision, FileObject, AuditLog | supplier:owner, manager, sales (appeal); staff:super_admin, moderator (decide); flag FF_MODERATION_APPEALS (D-10) |  | todo |  |
 | WF-044 |  |  |  |  |  |  | todo |  |
 | WF-045 |  |  |  |  |  |  | todo |  |
 | WF-046 |  |  |  |  |  |  | todo |  |
@@ -64,14 +64,14 @@ Owner: product-analyst (link columns), qa/CTO (Status and Evidence, only after t
 | WF-056 | F-AUTH-05, F-AUTH-08, F-AUTH-09 | /admin/sign-in; /auth/forgot?portal=admin | AUTH-02, AUTH-04, AUTH-07, AUTH-08, ME-01 | User, Session, StaffRoleAssignment, AuditLog | public → staff (all 7 roles); buyer/supplier refused | e2e/auth/staff.spec.ts ("admin sign-in screen", "first staff sign-in enrols TOTP", "a buyer account is refused"); e2e/auth/staff-recovery.spec.ts ("admin: Forgot password → … back to /admin/sign-in", "a buyer gets the generic error, no session cookie …"); e2e/security/console-boundaries.spec.ts ("visitors are sent to each console's own sign-in"); tests/api/permission-boundaries.api.test.ts; e2e/auth/staff-idle-timeout.spec.ts; tests/api/security-staff-2fa.api.test.ts | Done | 9ede5e2 `./scripts/verify.sh M0` PASS 29 Nov 2026 (e2e 617 passed / 0 failed / 33 skipped; api 129; unit 273) |
 | WF-057 | F-AUTH-06, F-AUTH-08 | /admin/sign-in?step=two-factor | AUTH-09, AUTH-10, AUTH-11, ME-01 | User, Session, TwoFactor, AuditLog | staff (all 7 roles) | e2e/auth/staff.spec.ts ("first staff sign-in enrols TOTP", "a later staff sign-in asks for the code"); e2e/security/console-boundaries.spec.ts ("a password-only staff session is held at the 2FA step"); tests/api/staff-2fa.api.test.ts; tests/api/permission-boundaries.api.test.ts ("staff without TOTP in this session"); e2e/auth/staff-idle-timeout.spec.ts; tests/api/security-staff-2fa.api.test.ts | Done | 9ede5e2 `./scripts/verify.sh M0` PASS 29 Nov 2026 (e2e 617 passed / 0 failed / 33 skipped; api 129; unit 273) |
 | WF-058 |  |  |  |  |  |  | todo |  |
-| WF-059 |  |  |  |  |  |  | todo |  |
-| WF-060 |  |  |  |  |  |  | todo |  |
-| WF-061 |  |  |  |  |  |  | todo |  |
-| WF-062 |  |  |  |  |  |  | todo |  |
-| WF-063 |  |  |  |  |  |  | todo |  |
-| WF-064 |  |  |  |  |  |  | todo |  |
-| WF-065 |  |  |  |  |  |  | todo |  |
-| WF-066 |  |  |  |  |  |  | todo |  |
+| WF-059 | F-ADM-01, F-ADM-04 | /admin/users | AUSR-01, AUSR-03, AUSR-07, AUSR-08, AUSR-09, TEAM-06 | User, Membership, StaffRoleAssignment, TeamInvite (staff invite), Session, AuditLog | staff:all 7 (view); super_admin, operations (suspend); super_admin (export, invite staff) |  | todo |  |
+| WF-060 | F-ADM-02, F-ADM-03 | /admin/users/:id | AUSR-02, AUSR-03, AUSR-04, AUSR-05, AUSR-06, IMP-01, IMP-02, IMP-03 | User, Membership, Session, StaffRoleAssignment, ImpersonationSession, AuditLog | staff:all 7 (view); super_admin, operations (suspend, reset); support (reset link only); super_admin (staff roles); super_admin, support (impersonate) |  | todo |  |
+| WF-061 | F-ADM-05 | /admin/suppliers | ASUP-01, ASUP-02, ASUP-03, ASUP-04, ASUP-05, ASUP-06, ASUP-07, ASUP-08, VCASE-06, VCASE-07, VCASE-08 | SupplierCompany, VerificationCase, Product, InternalNote, SupplierFlag, AuditLog | staff:all 7 (view, Moderator per B-27); super_admin, verification (decide) |  | todo |  |
+| WF-062 | F-ADM-07 | /admin/verification/:caseId | VCASE-02, VCASE-03, VCASE-04, VCASE-05, VCASE-06, VCASE-07, VCASE-08, VCASE-09, ASUP-02, UPL-05 | VerificationCase, Document, SupplierCompany, FileObject, AuditLog | staff:super_admin, verification, moderator, operations, disputes, support (view); super_admin, verification (review) |  | todo |  |
+| WF-063 | F-ADM-11, F-ADM-35 | /admin/moderation | MOD-01, MOD-08 | Product, ProductRevision, ModerationAppeal, FlagRule, flag hits (see scope.md schema gaps) | staff:super_admin, verification, moderator, operations, disputes, support (view) |  | todo |  |
+| WF-064 | F-ADM-12 | /admin/moderation/:productId | MOD-02, MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-09, UPL-05 | Product, ProductRevision, Category, ModerationAppeal, FlagRule, AuditLog | staff:view roles as WF-063; super_admin, moderator (decide) |  | todo |  |
+| WF-065 | F-ADM-13, F-ADM-36 | /admin/categories | ACAT-01, ACAT-02, ACAT-03, ACAT-04, ACAT-05, ACAT-06, ACAT-07, CAT-01, UPL-01, UPL-02 | Category, CategoryAttribute, Product, AuditLog | staff:super_admin, moderator |  | todo |  |
+| WF-066 | F-ADM-14 | /admin/categories/hs-codes | HS-01, HS-02, HS-03, HS-04, HS-05, HS-06 | HsCode, CategoryHsCode, Category, AuditLog | staff:super_admin, moderator; flag FF_HS_CODE_MAPPING (D-10) |  | todo |  |
 | WF-067 |  |  |  |  |  |  | todo |  |
 | WF-068 |  |  |  |  |  |  | todo |  |
 | WF-069 |  |  |  |  |  |  | todo |  |
@@ -90,12 +90,12 @@ Owner: product-analyst (link columns), qa/CTO (Status and Evidence, only after t
 | WF-082 |  |  |  |  |  |  | todo |  |
 | WF-083 |  |  |  |  |  |  | todo |  |
 | WF-084 |  |  |  |  |  |  | todo |  |
-| WF-085 |  |  |  |  |  |  | todo |  |
-| WF-086 |  |  |  |  |  |  | todo |  |
-| WF-087 |  |  |  |  |  |  | todo |  |
-| WF-088 |  |  |  |  |  |  | todo |  |
-| WF-089 |  |  |  |  |  |  | todo |  |
-| WF-090 |  |  |  |  |  |  | todo |  |
+| WF-085 | F-ADM-06 | /admin/verification | VCASE-01, VCASE-02, VCASE-12, CRON-01 | VerificationCase, Document, SupplierCompany | staff:super_admin, verification, moderator, operations, disputes, support |  | todo |  |
+| WF-086 | F-ADM-07 | /admin/verification/:caseId (compliance view) | VCASE-03, VCASE-04, VCASE-05, VCASE-06, VCASE-07, VCASE-08, VCASE-09, VCASE-10, ASUP-05, UPL-05 | VerificationCase, Document (review_data), InternalNote, SupplierCompany, AuditLog | staff:view roles as WF-062; super_admin, verification (review) |  | todo |  |
+| WF-087 | F-VER-02 | /supplier/verification (resubmit) | VER-01, VER-03, VER-05, UPL-01, UPL-02 | Document, VerificationCase, FileObject, AuditLog | supplier:owner, manager (documents); owner (resubmit) |  | todo |  |
+| WF-088 | F-ADM-08, F-MISC-01 | /admin/verification/:caseId?tab=history (wireframe also shows a cross-supplier trail, see scope.md) | VCASE-11 | AuditLog, VerificationCase | staff:super_admin, verification, moderator, operations, disputes, support (audit own area) |  | todo |  |
+| WF-089 | F-ADM-09 | /legal/verification-criteria | VPOL-01 | SystemSetting | public |  | todo |  |
+| WF-090 | F-ADM-10, F-ADM-34 | /admin/settings/verification | FLAG-01, FLAG-02, FLAG-03, FLAG-04 | FlagRule, SupplierFlag (flag hits), AuditLog | staff:super_admin, verification, moderator (view); super_admin, verification (edit) |  | todo |  |
 | WF-091 |  |  |  |  |  |  | todo |  |
 | WF-092 |  |  |  |  |  |  | todo |  |
 | WF-093 |  |  |  |  |  |  | todo |  |

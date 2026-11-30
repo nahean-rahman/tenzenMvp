@@ -35,6 +35,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-GEN-19 | Proposed features run behind named flags: D-10 flags default on in staging, all other proposed flags default off | CLAUDE.md, D-10 | approved | server, UI | todo | — |
 | BR-GEN-21 | Exception to BR-GEN-07: marking notifications read (NTF-03, NTF-04) is not audit-logged, because read state is per-user UI state, not a business state change (review M0 N2). Until approved, BR-GEN-07 applies and both write `notification.read` / `notification.read_all` audit rows | Review M0 N2; BR-GEN-07 says "every write action", so the exception needs a ruling | proposed | server | tests/api/notifications-workspace.api.test.ts (audit rows written while proposed) | — (B-47; approved behaviour is the default, so no flag) |
 | BR-GEN-20 | Extra display-ID prefixes VC-, STF-, KB-, EXC-, ADJ-, FR-, AUD- | 11 (VC-), WF-059/074/082/090/098 | proposed | db | todo | — (B-33) |
+| BR-GEN-22 | Status labels that spec 08 does not define: "Under Review" for a verification case (WF-062, WF-086) or a product (WF-063), and an "In review" moderation step (WF-064 history). Use the spec labels `In Review` (case) and `Pending Review` (product) | BR-GEN-01, 08 §F, 08 §G | rejected | — | — | — |
 | BR-AUTH-01 | 2FA (TOTP) is mandatory for every staff account and cannot be disabled | CLAUDE.md, 12 Rules, 06 §1, §14 | approved | server | todo | — |
 | BR-AUTH-02 | Staff sessions time out after 30 min of inactivity; timeout modal, sign in again, return to page | CLAUDE.md, 12 Rules, 06 §1 | approved | server, UI | todo | — |
 | BR-AUTH-03 | Buyer/supplier sessions with "remember me" last 7 days | 12 Rules, 04 §6 | approved | server | todo | — |
@@ -91,6 +92,12 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-VER-16 | Bank certificate is an optional document kind, not required for any level | WF-032, WF-034, WF-089 | proposed | server | todo | FF_BANK_CERT_REQUIRED (B-20) |
 | BR-VER-17 | "Data match" compares supplier-entered values with reviewer-entered document values; no OCR or registry lookup | WF-086, 06 §5 | proposed | UI | todo | — (B-22) |
 | BR-VER-18 | Verification queue shows case age against the 3-business-day turnaround target | 01 Success metrics, 06 §5 | approved | UI | todo | — |
+| BR-VER-19 | Submitting a verification case requires every document required for the requested level and all lower levels (BR-VER-03) to be uploaded (status not `Not Uploaded` or `Rejected`); until then registration can complete and the case stays `Not Started` | 05 §1 steps 6–7 ("upload now or later"); 08 §G gives no submit precondition | proposed | server | todo | FF_VERIFICATION_SUBMIT_CHECK (B-49). Off: Submit is allowed with any documents; approval still needs BR-VER-04 |
+| BR-VER-20 | A supplier whose last case is `Approved` or `Rejected` may open a new case (new VC- ID) to re-apply or to request a higher level; at most one open case per supplier; the current level is kept while the new case is open | 08 §G (no path after `Approved`/`Rejected`); 06 §5 "level requested" | proposed | server | todo | FF_VERIFICATION_NEW_CASE (B-49). Off: a `Rejected` case is final; later level changes go through Change verification level (ASUP-05, 06 §4, BR-VER-22) |
+| BR-VER-21 | "Approve level" may grant a lower level than requested (still subject to BR-VER-04), with a reason shown to the supplier | 06 §5 "Approve level" (level choice not defined) | proposed | server | todo | FF_VERIFICATION_PARTIAL_APPROVE (B-49). Off: Approve grants exactly the requested level |
+| BR-VER-22 | Manual "Change verification level" (06 §4) needs a reason and notifies the supplier; an upgrade only to a level BR-VER-04 satisfies; a downgrade at any time | 06 §4, BR-VER-04; reason/notify by analogy with BR-SUP-05 | proposed | server | todo | — (B-49; strictest reading, no flag, as B-15) |
+| BR-VER-23 | Escalate assigns the case to a Super Admin or Verification user picked by the escalator (spec 12 has no "senior/compliance lead" role); any `admin.verification.review` holder may decide an `Escalated` case | 06 §5, 12 | proposed | server | todo | — (B-49; approved transitions unchanged, only the assignee choice) |
+| BR-VER-24 | WF-089 criteria list: "Bank certificate" required for Verified, and no ownership proof | 05 §4 checklist wins (BR-VER-03, BR-VER-16) | rejected | — | — | — |
 | BR-PRD-01 | Product follows WORKFLOWS §Product moderation | 08 §F | approved | server | todo | — |
 | BR-PRD-02 | Only `Approved` products of `active` suppliers are public (plus BR-VER-15, BR-SUP-01) | 08 §F, 12 Rules | approved | server | todo | — |
 | BR-PRD-03 | Editing an Approved product creates a ProductRevision in Pending Review; the live version stays visible until the revision is approved | 08 §F, 05 §6 | approved | server | todo | — |
@@ -110,10 +117,16 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-PRD-17 | Unverified suppliers may create and submit products and quote on inquiries | WF-089, 05 §2 | proposed | server | todo | FF_UNVERIFIED_SUPPLIER_LISTING (B-09) |
 | BR-PRD-18 | CSV import: ≤ 500 rows; required columns; valid rows create products in Pending Review; invalid rows skipped with error report | WF-042 (D-10) | proposed | server | todo | FF_PRODUCT_CSV_IMPORT |
 | BR-PRD-19 | Appeal of a Rejected product with supporting documents goes back to the moderation queue as "Appeal submitted"; target decision 2 business days | WF-043 (D-10) | proposed | server | todo | FF_MODERATION_APPEALS |
+| BR-PRD-20 | Editing an Approved product while its revision is `Pending Review` updates that open revision (one open revision per product) and restarts its queue age | 05 §6, 08 §F (cover one revision only) | proposed | server | todo | FF_PRODUCT_REVISION_REPLACE (B-50). Off: further edits return 409 until the open revision is decided |
+| BR-PRD-21 | Moderation queue priority: `High` when the product has an open high-severity rule flag, else `Normal`; High sorts first, then age | WF-063 | proposed | server, UI | todo | FF_MODERATION_PRIORITY (B-53). Off: no Priority column; age order (BR-PRD-16) |
+| BR-PRD-22 | Flag-rule extras: "Warn sender" action and "Test on last 30 days" dry run (read-only match count) | WF-090; beyond D-09 / BR-PRD-12 | proposed | server | todo | FF_FLAG_RULE_EXTRAS (B-51). Off: actions Flag and Hold for review only; no dry run |
 | BR-CAT-01 | Category tree with typed attributes (text/number/select/multiselect/unit; required, filterable, shown on card), visibility and status | 06 §7, 09 | approved | server | todo | — |
 | BR-CAT-02 | A category with live products cannot be archived unless they are moved; merge moves products | 06 §7 | approved | server | todo | — |
 | BR-CAT-03 | Launch categories are the 12 in spec 01 | 01, 03 | approved | db (seed) | todo | — |
 | BR-CAT-04 | HS code ↔ category mapping with informational duty notes | WF-066 (D-10) | proposed | server | todo | FF_HS_CODE_MAPPING |
+| BR-CAT-05 | "Delete Category" (WF-065) only for a category with no products in any status and no sub-categories; otherwise Archive | WF-065; 06 §7 lists Archive only | proposed | server | todo | FF_CATEGORY_DELETE (B-52). Off: Archive only |
+| BR-CAT-06 | A Hidden category (and its sub-categories) is also not selectable for new products and RFQs; existing products stay live | 06 §7 (meaning of visibility not defined) | proposed | server | todo | FF_CATEGORY_HIDDEN_RULES (B-52). Off: Hidden only removes the category from public navigation, mega menu and filters |
+| BR-CAT-07 | A category cannot be archived while it has an Active sub-category; a merge target must be Active and not a descendant of the source | 06 §7, BR-CAT-02 | proposed | server | todo | — (B-52; strictest reading, no flag) |
 | BR-INQ-01 | Inquiry follows WORKFLOWS §Inquiry | 08 §C | approved | server | todo | — |
 | BR-INQ-02 | Sending an inquiry creates it as `Sent` and notifies the supplier | 08 §A step 4, §L | approved | server | todo | — |
 | BR-INQ-03 | A supplier reply sets `Replied` and notifies the buyer | 08 §A step 5, §L | approved | server | todo | — |
@@ -310,11 +323,15 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-ADM-08 | Supplier metric formulas (response rate 90 d ≤ 24 h, median response time, on-time delivery 12 mo); no composite trust score | 09 fields (no formula), WF-006, WF-009 | proposed | job | todo | FF_SUPPLIER_METRICS, FF_TRUST_SCORE (B-23) |
 | BR-ADM-09 | Licence/registration numbers 3–50 chars `[A-Za-z0-9 /-]`; phones E.164 | 05 §1 (format unspecified) | proposed | server | todo | — (B-41) |
 | BR-ADM-10 | Official contact details and legal/About text are labelled placeholders ("DRAFT – not legal advice") on staging | D-18, D-19 | approved | UI | todo | — |
+| BR-ADM-11 | Supplier directory CSV export (WF-061 "Export") | WF-061 only | proposed | server | todo | FF_EXTRA_EXPORTS (B-53) |
+| BR-ADM-12 | The verification criteria page is read-only in V1: WF-089 "Edit Policy" is not built; required documents per level are fixed by BR-VER-03; policy text is a DRAFT placeholder (D-19) | WF-089; 06 §14 Verification settings are M5 (F-ADM-33) | proposed | UI | todo | — (B-53; omission is the stricter reading, no flag) |
+| BR-ADM-13 | Staff accounts: Super Admin invites (role named in the invite), assigns roles and deactivates (status `deactivated`: no sign-in, sessions revoked); TOTP enrolment before any console access | 06 §14 Staff accounts, 08 §G, 09 User.status, BR-ADM-03 | approved | server | todo | — |
+| BR-ADM-14 | The last active Super Admin cannot be suspended, deactivated or lose the Super Admin role | — (gap; AUSR-03/AUSR-06 contract text) | proposed | server | todo | — (B-53; safety control, no flag) |
 
 ## Counts
 | Status | Rules |
 |---|---|
-| approved | 235 |
-| proposed | 48 (45 with a BLOCKERS row; 3 are D-10 flagged features) |
-| rejected | 12 |
-| **Total** | **295** |
+| approved | 236 |
+| proposed | 63 (60 with a BLOCKERS row; 3 are D-10 flagged features) |
+| rejected | 14 |
+| **Total** | **313** |
