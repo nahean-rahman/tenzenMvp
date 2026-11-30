@@ -32,6 +32,7 @@ import type { z } from "zod";
 import { actorOf, audit, transition, type RequestMeta } from "../audit";
 import { now } from "../clock";
 import { bumpVersion, versionedUpdate } from "../concurrency";
+import { dispatchRendered } from "../notify/registry";
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, toApiError, validationFailed, type ValidationIssue } from "../http/errors";
@@ -1149,16 +1150,20 @@ export async function submitInTx(tx: DbOrTx, ctx: SessionContext, p: ProductRow,
 /** BR-PRD-22 "Warn sender" (FF_FLAG_RULE_EXTRAS): an in-app notice to the submitter; the item is still reviewed. */
 async function warnSender(tx: DbOrTx, ctx: SessionContext, p: ProductRow, hits: { action: string }[]): Promise<void> {
   if (!hits.some((h) => h.action === "warn")) return;
-  await tx.notification.create({
-    data: {
-      userId: ctx.user.id,
+  // In-app only (as before); the submitter's product.moderation in-app switch applies (BR-NOT-17).
+  await dispatchRendered(
+    tx,
+    {
       type: "product.flag_warning",
       title: "Your listing matched a review rule",
       body: `${p.name} (${p.publicId}) will get a closer look from our moderators.`,
       link: `/supplier/products/${p.publicId}`,
-      data: { workspace: "supplier", category: "products", productId: p.publicId },
+      workspace: "supplier",
+      category: "products",
     },
-  });
+    [{ userId: ctx.user.id, email: ctx.user.email }],
+    { productId: p.publicId },
+  );
 }
 
 export async function submitSupplierProduct(ctx: SessionContext, publicId: string, meta: RequestMeta) {

@@ -12,8 +12,13 @@ import type { NotificationCategory, WorkspaceKind } from "@tenzen/shared";
 import { primaryBaseUrl } from "../base-url";
 import { notificationEmail, sendEmail } from "../email";
 
-/** components/schemas/NotificationEventKey values used by the M2 senders. */
-export type NotificationEventKey = "inquiry.received" | "saved_search.alert" | "ticket.status";
+/** components/schemas/NotificationEventKey values the senders map to (BR-NOT-17 matrix rows, NPREF-01). */
+export type NotificationEventKey =
+  | "inquiry.received"
+  | "saved_search.alert"
+  | "ticket.status"
+  | "product.moderation"
+  | "verification.status";
 
 interface Rendered {
   title: string;
@@ -85,6 +90,53 @@ export const NOTIFICATION_TEMPLATES = {
 } as const;
 
 export type NotificationType = keyof typeof NOTIFICATION_TEMPLATES;
+
+/**
+ * The one table from a notification `type` (notifications.type) to the NPREF event key whose in-app and email switches
+ * govern it (BR-NOT-17). Registry templates contribute their own `event`; the M1 senders (product moderation BR-NOT-11,
+ * verification BR-NOT-10 / BR-SUP-05, document expiry BR-NOT-14, BR-PRD-22 warning) are listed here. `null` marks
+ * account notices that are not in the matrix and are always delivered (NPREF-01: security and account e-mails).
+ * A type missing from the table is a programming error (`eventKeyFor` throws), so a new sender can't bypass NPREF.
+ */
+export const NOTIFICATION_TYPE_EVENTS: Readonly<Record<string, NotificationEventKey | null>> = {
+  ...Object.fromEntries(Object.entries(NOTIFICATION_TEMPLATES).map(([type, def]) => [type, def.event])),
+  // Product moderation outcomes and D-10 appeal decisions (supplier).
+  "product.approved": "product.moderation",
+  "product.rejected": "product.moderation",
+  "product.changes_requested": "product.moderation",
+  "product.revision_approved": "product.moderation",
+  "product.revision_rejected": "product.moderation",
+  "product.revision_changes_requested": "product.moderation",
+  "product.appeal_overturned": "product.moderation",
+  "product.appeal_upheld": "product.moderation",
+  "product.flag_warning": "product.moderation",
+  // Verification decisions, level changes and document expiry (supplier and staff).
+  "verification.approved": "verification.status",
+  "verification.rejected": "verification.status",
+  "verification.re_review_rejected": "verification.status",
+  "verification.info_requested": "verification.status",
+  "verification.level_changed": "verification.status",
+  "document.expiring": "verification.status",
+  "document.expired": "verification.status",
+  "verification.document_renewed": "verification.status",
+  "verification.documents_expiry": "verification.status",
+  "verification.case_assigned": "verification.status",
+  "verification.case_escalated": "verification.status",
+  "verification.case_reopened": "verification.status",
+  "verification.case_submitted": "verification.status",
+  "verification.case_resubmitted": "verification.status",
+  // Account status of the company (BR-SUP-05): an account notice, always sent.
+  "account.supplier_suspended": null,
+  "account.supplier_reactivated": null,
+};
+
+/** NPREF event key for a notification type; null = account notice (always delivered). Unknown types throw. */
+export function eventKeyFor(type: string): NotificationEventKey | null {
+  if (!Object.prototype.hasOwnProperty.call(NOTIFICATION_TYPE_EVENTS, type)) {
+    throw new Error(`notification type ${type} has no NPREF event mapping (notify/registry.ts NOTIFICATION_TYPE_EVENTS)`);
+  }
+  return NOTIFICATION_TYPE_EVENTS[type]!;
+}
 type ParamsOf<T extends NotificationType> = Parameters<
   (typeof NOTIFICATION_TEMPLATES)[T]["render"]
 >[0];
@@ -101,11 +153,57 @@ export interface PendingNotificationEmail {
   url: string;
 }
 
+/** A notice whose text the sender already rendered (M1 senders); `type` must be in NOTIFICATION_TYPE_EVENTS. */
+export interface RenderedNotice {
+  type: string;
+  title: string;
+  body?: string | null;
+  link: string;
+  category: NotificationCategory;
+  workspace: WorkspaceKind;
+}
+
 /**
- * Writes one in-app notification per recipient whose `inAppEnabled` switch for the event is on, and returns the
- * emails for recipients whose `emailEnabled` switch is on (BR-NOT-17; no stored row = both on). Duplicate recipients
- * are notified once. `data` is merged into the row's data (ids only, never free text).
+ * Writes one in-app notification per recipient whose `inAppEnabled` switch for the notice's event is on, and returns
+ * the emails for recipients whose `emailEnabled` switch is on (BR-NOT-17; no stored row = both on; account notices
+ * without an event are always delivered). Duplicate recipients are notified once. `data` is merged into the row's data.
  */
+export async function dispatchRendered(
+  tx: DbOrTx,
+  notice: RenderedNotice,
+  recipients: readonly Recipient[],
+  data: Record<string, unknown> = {},
+): Promise<PendingNotificationEmail[]> {
+  const unique = [...new Map(recipients.map((r) => [r.userId, r])).values()];
+  if (unique.length === 0) return [];
+  const event = eventKeyFor(notice.type);
+  const prefs = event
+    ? await tx.notificationPreference.findMany({
+        where: { userId: { in: unique.map((r) => r.userId) }, eventKey: event },
+        select: { userId: true, inAppEnabled: true, emailEnabled: true },
+      })
+    : [];
+  const pref = new Map(prefs.map((p) => [p.userId, p]));
+  const inApp = unique.filter((r) => pref.get(r.userId)?.inAppEnabled !== false);
+  if (inApp.length) {
+    await tx.notification.createMany({
+      data: inApp.map((r) => ({
+        userId: r.userId,
+        type: notice.type,
+        title: notice.title,
+        body: notice.body ?? null,
+        link: notice.link,
+        data: { workspace: notice.workspace, category: notice.category, ...(event ? { event } : {}), ...data },
+      })),
+    });
+  }
+  const url = `${primaryBaseUrl()}${notice.link}`;
+  return unique
+    .filter((r) => pref.get(r.userId)?.emailEnabled !== false)
+    .map((r) => ({ to: r.email, title: notice.title, body: notice.body ?? null, url }));
+}
+
+/** Registry templates (M2 senders): renders `type` with `params` and delivers it through dispatchRendered. */
 export async function dispatchNotification<T extends NotificationType>(
   tx: DbOrTx,
   type: T,
@@ -113,32 +211,9 @@ export async function dispatchNotification<T extends NotificationType>(
   params: ParamsOf<T>,
   data: Record<string, unknown> = {},
 ): Promise<PendingNotificationEmail[]> {
-  const unique = [...new Map(recipients.map((r) => [r.userId, r])).values()];
-  if (unique.length === 0) return [];
   const def = NOTIFICATION_TEMPLATES[type];
   const rendered = (def.render as (p: ParamsOf<T>) => Rendered)(params);
-  const prefs = await tx.notificationPreference.findMany({
-    where: { userId: { in: unique.map((r) => r.userId) }, eventKey: def.event },
-    select: { userId: true, inAppEnabled: true, emailEnabled: true },
-  });
-  const pref = new Map(prefs.map((p) => [p.userId, p]));
-  const inApp = unique.filter((r) => pref.get(r.userId)?.inAppEnabled !== false);
-  if (inApp.length) {
-    await tx.notification.createMany({
-      data: inApp.map((r) => ({
-        userId: r.userId,
-        type,
-        title: rendered.title,
-        body: rendered.body,
-        link: rendered.link,
-        data: { workspace: def.workspace, category: def.category, event: def.event, ...data },
-      })),
-    });
-  }
-  const url = `${primaryBaseUrl()}${rendered.link}`;
-  return unique
-    .filter((r) => pref.get(r.userId)?.emailEnabled !== false)
-    .map((r) => ({ to: r.email, title: rendered.title, body: rendered.body, url }));
+  return dispatchRendered(tx, { type, ...rendered, category: def.category, workspace: def.workspace }, recipients, data);
 }
 
 /** Sends the emails returned by dispatchNotification, after the transaction committed. Failures are logged only. */
