@@ -48,11 +48,14 @@ describe("staff 2FA is mandatory (BR-AUTH-01)", () => {
     expect(me.status).toBe(403);
     expect((await json(me)).error.details).toMatchObject({ reason: "two_factor_required", twoFactorEnrolled: false });
 
-    // Restricted session: Better Auth endpoints outside enrolment are not reachable (not served at all since the
-    // deny-by-default allowlist, security H-2: 404).
+    // Restricted session: Better Auth endpoints outside enrolment are not reachable. AUTH-13 (list sessions) is served
+    // since M2 and refuses a staff session without 2FA (BR-AUTH-01); unserved endpoints stay 404 (security H-2).
     const other = await authCall("/list-sessions", { method: "GET", jar });
-    expect(other.status).toBe(404);
-    expect((await json(other)).code).toBe("NOT_FOUND");
+    expect(other.status).toBe(403);
+    expect((await json(other)).code).toBe("TWO_FACTOR_REQUIRED");
+    const unserved = await authCall("/list-accounts", { method: "GET", jar });
+    expect(unserved.status).toBe(404);
+    expect((await json(unserved)).code).toBe("NOT_FOUND");
 
     const enable = await authCall("/two-factor/enable", { jar, body: { password: u.password } });
     expect(enable.status).toBe(200);
@@ -91,10 +94,12 @@ describe("staff 2FA is mandatory (BR-AUTH-01)", () => {
     expect(second.status).toBe(200);
     expect((await call(staffOnly, "/api/v1/admin/x", { jar: fresh.jar })).status).toBe(200);
 
-    // AUTH-15 (disable optional 2FA) is an M2 operation and is not served yet (security H-2: 404 for everyone).
+    // AUTH-15 (disable optional 2FA, M2) refuses staff before the password is checked (BR-AUTH-01).
     const disable = await authCall("/two-factor/disable", { jar: fresh.jar, body: { password: s.password } });
-    expect(disable.status).toBe(404);
+    expect(disable.status).toBe(403);
+    expect((await json(disable)).code).toBe("TWO_FACTOR_REQUIRED_FOR_STAFF");
     expect((await db.user.findUniqueOrThrow({ where: { id: s.id } })).twoFactorEnabled).toBe(true);
+    expect(await db.twoFactor.count({ where: { userId: s.id } })).toBe(1);
   });
 
   it("accepts a single-use backup code as the second step (AUTH-11)", async () => {

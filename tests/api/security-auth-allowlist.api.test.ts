@@ -1,6 +1,6 @@
 // Security regressions for /api/auth/* (M0 review: security H-2, M-4, L-3; reviewer B1).
-// - Deny by default: only the documented AUTH-01..11 operations (docs/api/openapi.yaml) are served; every other
-//   Better Auth endpoint answers 404 and has no effect, a known path with the wrong method answers 405.
+// - Deny by default: only the documented AUTH-01..15 operations (docs/api/openapi.yaml; AUTH-12..15 since M2) are
+//   served; every other Better Auth endpoint answers 404 and has no effect, a known path with the wrong method 405.
 // - accountType / country are sign-up-only fields (input:false after sign-up).
 // - Cross-origin POSTs to /api/auth are refused (CSRF), with Better Auth's origin check explicitly on.
 import { afterAll, describe, expect, it } from "vitest";
@@ -12,11 +12,8 @@ afterAll(async () => db.$disconnect());
 /** Better Auth endpoints outside the contract (core, emailOTP and twoFactor plugins) and path variants. */
 const NOT_SERVED: { path: string; method: "GET" | "POST"; body?: Record<string, unknown> }[] = [
   { path: "/update-user", method: "POST", body: { accountType: "supplier", phone: "<script>", name: "X" } },
-  { path: "/change-password", method: "POST", body: { currentPassword: TEST_PASSWORD, newPassword: "Another-Pass-77!" } },
   { path: "/change-email", method: "POST", body: { newEmail: "x@example.test" } },
   { path: "/delete-user", method: "POST", body: { password: TEST_PASSWORD } },
-  { path: "/list-sessions", method: "GET" },
-  { path: "/revoke-session", method: "POST", body: { token: "x" } },
   { path: "/revoke-sessions", method: "POST", body: {} },
   { path: "/revoke-other-sessions", method: "POST", body: {} },
   { path: "/list-accounts", method: "GET" },
@@ -36,7 +33,6 @@ const NOT_SERVED: { path: string; method: "GET" | "POST"; body?: Record<string, 
   { path: "/two-factor/verify-otp", method: "POST", body: { code: "000000" } },
   { path: "/two-factor/generate-backup-codes", method: "POST", body: { password: TEST_PASSWORD } },
   { path: "/two-factor/get-totp-uri", method: "POST", body: { password: TEST_PASSWORD } },
-  { path: "/two-factor/disable", method: "POST", body: { password: TEST_PASSWORD } },
   { path: "/ok", method: "GET" },
   { path: "/error", method: "GET" },
   { path: "/sign-in/email/", method: "POST", body: { email: "x@example.test", password: "wrong" } },
@@ -46,7 +42,7 @@ const NOT_SERVED: { path: string; method: "GET" | "POST"; body?: Record<string, 
 ];
 
 describe("deny-by-default /api/auth allowlist (H-2, B1, M-4)", () => {
-  it("answers 404 for every Better Auth endpoint outside AUTH-01..11, with a signed-in caller", async () => {
+  it("answers 404 for every Better Auth endpoint outside AUTH-01..15, with a signed-in caller", async () => {
     const b = await createBuyer("allowlist");
     for (const p of NOT_SERVED) {
       const res = await authCall(p.path, { jar: b.jar, method: p.method, ...(p.body ? { body: p.body } : {}) });
@@ -62,6 +58,20 @@ describe("deny-by-default /api/auth allowlist (H-2, B1, M-4)", () => {
     const session = await authCall("/get-session", { method: "GET", jar: b.jar });
     expect(session.status).toBe(200);
     expect((await json(session))?.user?.id).toBe(b.id);
+  });
+
+  it("serves AUTH-12..15 (M2) only in their wrapped form: revoke-session takes an id, never a raw token", async () => {
+    const b = await createBuyer("allowlist-m2");
+    const other = await db.session.create({ data: { token: `allowlist-${b.id}`, userId: b.id, expiresAt: new Date(Date.now() + 3_600_000) } });
+    // Better Auth's own body ({ token }) is refused by the wrapper schema, so a token never travels from the browser.
+    const byToken = await authCall("/revoke-session", { jar: b.jar, body: { token: other.token } });
+    expect(byToken.status).toBe(400);
+    expect((await json(byToken)).code).toBe("VALIDATION_ERROR");
+    expect(await db.session.count({ where: { id: other.id } })).toBe(1);
+    // Listing strips tokens.
+    const list = await authCall("/list-sessions", { method: "GET", jar: b.jar });
+    expect(list.status).toBe(200);
+    expect(JSON.stringify(await list.json())).not.toContain(other.token);
   });
 
   it("does not store an email-OTP password-reset code (no brute-forceable OTP, PoC P2)", async () => {
@@ -84,6 +94,10 @@ describe("deny-by-default /api/auth allowlist (H-2, B1, M-4)", () => {
       ["/get-session", "POST"],
       ["/two-factor/enable", "GET"],
       ["/reset-password/sometoken", "POST"],
+      ["/list-sessions", "POST"],
+      ["/change-password", "GET"],
+      ["/revoke-session", "GET"],
+      ["/two-factor/disable", "GET"],
     ];
     for (const [path, method] of cases) {
       const res = await authCall(path, { method, jar: new Jar(), ...(method === "POST" ? { body: {} } : {}) });

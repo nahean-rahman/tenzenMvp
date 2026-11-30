@@ -176,6 +176,8 @@ export function createAuth(policy: AuthPolicy, env: Env = getEnv()) {
         "/reset-password": AUTH_RATE,
         "/reset-password/*": AUTH_RATE,
         "/two-factor/*": AUTH_RATE,
+        "/change-password": AUTH_RATE, // AUTH-12 rate class `auth`
+        "/revoke-session": { window: 60, max: 60 }, // AUTH-14 rate class `write`
         "/get-session": { window: 60, max: 120 },
       },
     },

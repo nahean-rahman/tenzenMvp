@@ -14,15 +14,27 @@
 //   backup codes only after a confirmed TOTP, 5 in-session second-factor attempts (H-1),
 // - staff console sign-in (`portal: "staff"`) refuses non-staff accounts with the generic error (BR-AUTH-14/06),
 // - audit rows for sign-up, sign-in, sign-out, reset and 2FA changes (BR-GEN-07); audit failures are never swallowed,
+// - AUTH-12..15 (M2, WF-029 / WF-055 security tab): change password, list my sessions (served from the database with
+//   the session `token` removed), revoke one of my other sessions by id, and disable optional 2FA (refused for staff,
+//   BR-AUTH-01); sessions Better Auth re-issues keep the caller's workspace and staff 2FA state,
 // - X-Request-Id and Retry-After headers.
 import { createHash, randomBytes } from "node:crypto";
-import { AUTH_BODY_SCHEMAS, MAX_FAILED_SIGN_INS, OTP_RESEND_COOLDOWN_SECONDS } from "@tenzen/shared";
+import {
+  AUTH_BODY_SCHEMAS,
+  MAX_FAILED_SIGN_INS,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  changePasswordSchema,
+  revokeSessionSchema,
+  twoFactorDisableSchema,
+} from "@tenzen/shared";
+import type { z } from "zod";
 import { writeAudit, type AuditEntry } from "@tenzen/db";
 import { getAuth, getAuthPolicy, hasVerifiedTotp, nonStaffAccountId, signUpContext, type Auth } from "./auth";
 import { primaryBaseUrl } from "./base-url";
 import { now, nowMs } from "./clock";
 import { db } from "./db";
 import { accountLockedEmail, sendEmail } from "./email";
+import { consumeRate } from "./http/rate-limit";
 import { clientIp, isSameOrigin, requestIdFrom } from "./http/route";
 import { resolveSession, type SessionContext } from "./session";
 
@@ -52,7 +64,23 @@ const ROUTES: { match: string | RegExp; method: Method }[] = [
   { match: "/two-factor/enable", method: "POST" }, // AUTH-09
   { match: "/two-factor/verify-totp", method: "POST" }, // AUTH-10
   { match: "/two-factor/verify-backup-code", method: "POST" }, // AUTH-11
+  { match: "/change-password", method: "POST" }, // AUTH-12 (M2)
+  { match: "/list-sessions", method: "GET" }, // AUTH-13 (M2, served by the wrapper without tokens)
+  { match: "/revoke-session", method: "POST" }, // AUTH-14 (M2, by session id)
+  { match: "/two-factor/disable", method: "POST" }, // AUTH-15 (M2, buyers and suppliers only)
 ];
+
+/** Bodies of the M2 account-security operations (AUTH-12, AUTH-14, AUTH-15), validated like AUTH_BODY_SCHEMAS. */
+const M2_AUTH_BODY_SCHEMAS: Record<string, z.ZodType> = {
+  "/change-password": changePasswordSchema,
+  "/revoke-session": revokeSessionSchema,
+  "/two-factor/disable": twoFactorDisableSchema,
+};
+
+/** AUTH-12..15 act on the caller's own account and need a session. */
+const ACCOUNT_SECURITY_PATHS = new Set(["/change-password", "/list-sessions", "/revoke-session", "/two-factor/disable"]);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function routeFor(path: string, method: string): { ok: true } | { ok: false; status: 404 } | { ok: false; status: 405; allow: string } {
   const known = ROUTES.filter((r) => (typeof r.match === "string" ? r.match === path : r.match.test(path)));
@@ -228,7 +256,7 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
 
   // 1. Validate documented bodies with the shared schemas.
   const body = await readJson(req);
-  const schema = req.method === "POST" ? AUTH_BODY_SCHEMAS[path] : undefined;
+  const schema = req.method === "POST" ? (AUTH_BODY_SCHEMAS[path] ?? M2_AUTH_BODY_SCHEMAS[path]) : undefined;
   if (schema) {
     const parsed = schema.safeParse(body ?? {});
     if (!parsed.success) {
@@ -262,13 +290,20 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
         requestId,
       );
     }
-    // /two-factor/disable is not served (AUTH-15 is M2, 404 above); when it is added it must refuse staff
-    // (BR-AUTH-01: 403 STAFF_TWO_FACTOR_REQUIRED).
     if (pre?.isStaff && !pre.twoFactorSatisfied && !STAFF_PRE_2FA_PATHS.has(path)) {
       return withHeaders(
         authError(403, "TWO_FACTOR_REQUIRED", "Complete two-factor authentication to continue."),
         requestId,
       );
+    }
+    if (ACCOUNT_SECURITY_PATHS.has(path)) {
+      if (!pre) return withHeaders(authError(401, "UNAUTHORIZED", "Sign in to continue."), requestId);
+      // A read-only "view as" overlay (BR-IMP-02) never changes the staff member's own credentials or sessions.
+      if (res.ctx?.impersonation && req.method === "POST") {
+        return withHeaders(authError(403, "IMPERSONATION_READ_ONLY", "You are viewing as another user. This session is read-only."), requestId);
+      }
+      const early = await accountSecurityPreflight(path, pre, body, meta);
+      if (early) return withHeaders(early, requestId);
     }
   }
 
@@ -348,6 +383,15 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
       select: { value: true },
     });
     resetUserId = v?.value ?? null;
+  }
+
+  // AUTH-14: AUTH-13 never hands out tokens, so the wrapper resolves the (already checked) id to its token.
+  let revokedSessionId: string | null = null;
+  if (path === "/revoke-session" && pre && typeof body?.sessionId === "string") {
+    const target = await db().session.findFirst({ where: { id: body.sessionId, userId: pre.user.id }, select: { id: true, token: true } });
+    if (!target) return withHeaders(authError(404, "SESSION_NOT_FOUND", "Session not found."), requestId);
+    revokedSessionId = target.id;
+    forwarded = withJsonBody(req, { token: target.token });
   }
 
   // 4. Better Auth.
@@ -540,11 +584,134 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
       });
       break;
     }
+    case "/change-password":
+      if (ok && pre) {
+        const revokedOtherSessions = body?.revokeOtherSessions === true;
+        // Better Auth replaces every session when revoking the others; the new one keeps this session's state.
+        if (revokedOtherSessions) await carrySessionState(pre, await sessionTokenSetBy(res, auth));
+        await audit({
+          actor: { id: pre.user.id, role: pre.isStaff ? "staff" : "self" },
+          action: "user.password_changed",
+          entityType: "User",
+          entityId: pre.user.id,
+          metadata: { revokedOtherSessions },
+        });
+      }
+      break;
+    case "/revoke-session":
+      if (ok && pre && revokedSessionId) {
+        await audit({
+          actor: { id: pre.user.id, role: pre.isStaff ? "staff" : "self" },
+          action: "session.revoked",
+          entityType: "Session",
+          entityId: revokedSessionId,
+          metadata: { revokedBy: "owner" },
+        });
+      }
+      break;
+    case "/two-factor/disable":
+      if (ok && pre) {
+        // Better Auth re-issues the session with the new user data; keep the active workspace.
+        await carrySessionState(pre, await sessionTokenSetBy(res, auth));
+        await audit({
+          actor: { id: pre.user.id, role: "self" },
+          action: "user.two_factor_disabled",
+          entityType: "User",
+          entityId: pre.user.id,
+          before: { twoFactorEnabled: true },
+          after: { twoFactorEnabled: false },
+        });
+      }
+      break;
     default:
       break;
   }
 
   return withHeaders(res, requestId, extraCookies);
+}
+
+/**
+ * Checks for AUTH-13..15 that answer before Better Auth runs. AUTH-13 is answered here entirely: the caller's
+ * unexpired sessions, newest first, without the `token` field (session tokens never reach the browser).
+ */
+async function accountSecurityPreflight(
+  path: string,
+  pre: SessionContext,
+  body: Record<string, unknown> | null,
+  meta: { ip: string | null; userAgent: string | null },
+): Promise<Response | null> {
+  switch (path) {
+    case "/list-sessions": {
+      const decision = await consumeRate("read", `u:${pre.user.id}`);
+      if (decision && !decision.allowed) {
+        return authError(429, "TOO_MANY_REQUESTS", "Too many requests. Try again shortly.", undefined, {
+          "Retry-After": String(decision.resetSeconds),
+        });
+      }
+      const rows = await db().session.findMany({
+        where: { userId: pre.user.id, expiresAt: { gt: now() } },
+        select: { id: true, createdAt: true, updatedAt: true, expiresAt: true, ipAddress: true, userAgent: true },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      });
+      const out = rows.map((r) => ({
+        id: r.id,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+        expiresAt: r.expiresAt.toISOString(),
+        ipAddress: r.ipAddress,
+        userAgent: r.userAgent,
+        current: r.id === pre.session.id,
+      }));
+      return new Response(JSON.stringify(out), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    }
+    case "/revoke-session": {
+      const id = typeof body?.sessionId === "string" ? body.sessionId : "";
+      if (id === pre.session.id) {
+        return authError(400, "CANNOT_REVOKE_CURRENT_SESSION", "This is the session you are using. Sign out instead.");
+      }
+      const target = UUID_RE.test(id)
+        ? await db().session.findFirst({ where: { id, userId: pre.user.id, expiresAt: { gt: now() } }, select: { id: true } })
+        : null;
+      if (!target) return authError(404, "SESSION_NOT_FOUND", "Session not found.");
+      return null;
+    }
+    case "/two-factor/disable": {
+      // BR-AUTH-01: staff 2FA is mandatory, also for staff who hold a company membership. Refused before the password
+      // is checked.
+      if (pre.isStaff) {
+        await writeAudit(db(), {
+          actor: { id: pre.user.id, role: "staff" },
+          action: "user.two_factor_disable_refused",
+          entityType: "User",
+          entityId: pre.user.id,
+          metadata: { reason: "staff_two_factor_required" },
+          ...meta,
+        });
+        return authError(403, "TWO_FACTOR_REQUIRED_FOR_STAFF", "Two-factor authentication is mandatory for staff accounts.");
+      }
+      const u = await db().user.findUnique({ where: { id: pre.user.id }, select: { twoFactorEnabled: true } });
+      if (!u?.twoFactorEnabled) return authError(400, "TWO_FACTOR_NOT_ENABLED", "Two-factor authentication is not turned on.");
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Copies the active workspace and the staff 2FA state of `pre`'s session onto the session Better Auth just issued. */
+async function carrySessionState(pre: SessionContext, newToken: string | null): Promise<void> {
+  if (!newToken) return;
+  await db().session.updateMany({
+    where: { token: newToken, userId: pre.user.id },
+    data: {
+      activeWorkspace: pre.session.activeWorkspace,
+      twoFactorVerified: pre.session.twoFactorVerified,
+      lastActiveAt: now(),
+    },
+  });
 }
 
 /**
