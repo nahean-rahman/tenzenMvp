@@ -12,10 +12,15 @@ import {
 } from "react";
 import { Button, type ButtonProps, type CardAction } from "@tenzen/ui";
 import { AuthPrompt } from "./auth-prompt";
-import { InquiryModal, type InquiryTarget } from "./inquiry-modal";
+import dynamic from "next/dynamic";
+import type { InquiryTarget } from "./inquiry-modal";
 import type { InquiryCreated } from "./inquiry-api";
 import { parseResume, signInForResume, withoutResume, type ResumeAction } from "./resume";
 import { INQUIRY_REASONS, type ActionViewer } from "./viewer";
+
+const InquiryModal = dynamic(() => import("./inquiry-modal").then((m) => m.InquiryModal), {
+  ssr: false,
+});
 
 interface InquiryContextValue {
   viewer: ActionViewer;
@@ -135,17 +140,20 @@ export function InquiryProvider({
   return (
     <InquiryContext.Provider value={value}>
       {children}
-      <InquiryModal
-        key={openCount}
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        target={target}
-        workspaceKey={viewer.kind === "allowed" ? viewer.workspaceKey : null}
-        quote={quote}
-        quoteRequestEnabled={quoteRequestEnabled}
-        signInHref={signInHref}
-        {...(onSent ? { onSent } : {})}
-      />
+      {/* PERF S1: the form (uploads, validation) loads on first open, not with every discovery page. */}
+      {openCount > 0 ? (
+        <InquiryModal
+          key={openCount}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          target={target}
+          workspaceKey={viewer.kind === "allowed" ? viewer.workspaceKey : null}
+          quote={quote}
+          quoteRequestEnabled={quoteRequestEnabled}
+          signInHref={signInHref}
+          {...(onSent ? { onSent } : {})}
+        />
+      ) : null}
       <AuthPrompt
         open={auth.open}
         onOpenChange={(o) => setAuth((a) => ({ ...a, open: o }))}

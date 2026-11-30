@@ -12,13 +12,9 @@
 // trigger opens the modal (BR-AUTH-16). Viewer / supplier-only / staff / "view as" users see the action disabled with
 // the reason; the server enforces the same rule.
 export { AuthPrompt, type AuthPromptProps } from "./auth-prompt";
-export {
-  INQUIRY_FILE_RULES,
-  InquiryModal,
-  defaultInquiryMessage,
-  type InquiryModalProps,
-  type InquiryTarget,
-} from "./inquiry-modal";
+// The modal itself is loaded on demand by InquiryProvider (PERF S1): import it from "./inquiry-modal" directly if a
+// screen ever needs it statically; only its types are re-exported here so the barrel does not pull it in.
+export type { InquiryModalProps, InquiryTarget } from "./inquiry-modal";
 export {
   InquiryProvider,
   PRODUCT_CARD_INQUIRY_LABEL,
