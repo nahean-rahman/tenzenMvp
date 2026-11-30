@@ -684,4 +684,41 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     // One orange button in the bar (spec 02 §8).
     expect(await bar.locator('[data-variant="primary"]').count()).toBe(1);
   });
+
+  test("@WF-007 keyboard focus is never hidden under the fixed bars (A11Y-02)", async ({
+    page,
+  }) => {
+    // WCAG 2.4.7 / 2.4.11: Tab forward through the page from the top; every focused control in the page body that
+    // the browser scrolls into view stays above the sticky action bar and the bottom nav, and below the header.
+    const p = (await detail(page, TIERED)).product;
+    await page.goto(pathOf(p));
+    await hydrated(page);
+    const hidden: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press("Tab");
+      const r = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el === document.body) return null;
+        // Controls inside the fixed chrome itself are never covered by it.
+        if (el.closest("header, [data-testid=bottom-nav], [data-testid=sticky-action-bar]"))
+          return null;
+        const box = el.getBoundingClientRect();
+        const tops = [
+          ...document.querySelectorAll<HTMLElement>(
+            "[data-testid=bottom-nav], [data-testid=sticky-action-bar]",
+          ),
+        ]
+          .filter((x) => getComputedStyle(x).display !== "none")
+          .map((x) => x.getBoundingClientRect().top);
+        const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+        const floor = Math.min(window.innerHeight, ...tops);
+        if (box.height === 0) return null;
+        return box.bottom > floor + 1 || box.top < header - 1
+          ? `${el.tagName} ${el.textContent?.trim().slice(0, 40)}`
+          : null;
+      });
+      if (r) hidden.push(r);
+    }
+    expect(hidden).toEqual([]);
+  });
 });

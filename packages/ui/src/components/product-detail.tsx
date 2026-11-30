@@ -466,6 +466,7 @@ export function StickyActionBar({
         className,
       )}
       data-testid="sticky-action-bar"
+      data-sticky-actions={fixed ? "fixed" : undefined}
     >
       {summary ? <div className="t-small min-w-0 text-ink-muted">{summary}</div> : null}
       <div className="flex items-center gap-2">

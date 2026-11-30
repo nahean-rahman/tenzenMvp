@@ -72,6 +72,18 @@
 
 @layer base {
   html { color-scheme: light; -webkit-text-size-adjust: 100%; }
+  /*
+   * A11Y-02 (WCAG 2.4.7 / 2.4.11): keyboard focus scrolled into view must not land under the fixed chrome. Top: the
+   * 64 px sticky header. Below md: the fixed bottom nav (~57 px + safe area), plus the PDP sticky action bar when it
+   * is shown (~93 px, `data-sticky-actions`).
+   */
+  html { scroll-padding-top: 4.5rem; }
+  @media (max-width: 767.98px) {
+    html { scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+    html:has([data-sticky-actions="fixed"]) {
+      scroll-padding-bottom: calc(10.5rem + env(safe-area-inset-bottom));
+    }
+  }
   body {
     background: var(--surface);
     color: var(--ink);
