@@ -10,6 +10,7 @@ import { z } from "zod";
 export const LOCAL_DEV_DATABASE_URL = "postgresql://postgres:postgres@localhost:54329/tenzen_dev";
 export const DEV_ONLY_AUTH_SECRET = "dev-only-auth-secret-not-for-staging-or-production-0000";
 export const DEV_ONLY_CRON_SECRET = "dev-only-cron-secret-not-for-staging-or-production-0000";
+export const DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY = "dev-only-bank-details-key-not-for-staging-or-production-00";
 
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 const optional = z.string().min(1).optional();
@@ -20,6 +21,7 @@ const rawSchema = z.object({
   DATABASE_URL_UNPOOLED: optional,
   AUTH_SECRET: optional,
   CRON_SECRET: optional,
+  BANK_DETAILS_ENCRYPTION_KEY: optional,
   ROBOTS_NOINDEX: bool.optional(),
   MARKETING_MODE: z.enum(["off", "test", "live"]).default("off"),
   EMAIL_PROVIDER_API_KEY: optional,
@@ -38,6 +40,8 @@ export type Env = {
   DATABASE_URL_UNPOOLED: string;
   AUTH_SECRET: string;
   CRON_SECRET: string;
+  /** D-25 J4: key material for supplier bank details at rest (server/bank-crypto.ts). Never logged. */
+  BANK_DETAILS_ENCRYPTION_KEY: string;
   ROBOTS_NOINDEX: boolean;
   MARKETING_MODE: "off" | "test" | "live";
   EMAIL_PROVIDER_API_KEY?: string | undefined;
@@ -88,12 +92,28 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   const DATABASE_URL = need("DATABASE_URL", e.DATABASE_URL, LOCAL_DEV_DATABASE_URL);
   const AUTH_SECRET = need("AUTH_SECRET", e.AUTH_SECRET, DEV_ONLY_AUTH_SECRET);
   const CRON_SECRET = need("CRON_SECRET", e.CRON_SECRET, DEV_ONLY_CRON_SECRET);
+  const BANK_DETAILS_ENCRYPTION_KEY = need(
+    "BANK_DETAILS_ENCRYPTION_KEY",
+    e.BANK_DETAILS_ENCRYPTION_KEY,
+    DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY,
+  );
 
   if (!local) {
-    if (e.AUTH_SECRET === DEV_ONLY_AUTH_SECRET || e.CRON_SECRET === DEV_ONLY_CRON_SECRET) {
+    if (
+      e.AUTH_SECRET === DEV_ONLY_AUTH_SECRET ||
+      e.CRON_SECRET === DEV_ONLY_CRON_SECRET ||
+      e.BANK_DETAILS_ENCRYPTION_KEY === DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY
+    ) {
       throw new Error("Dev-only secrets must not be used in staging or production");
     }
     if (e.AUTH_SECRET && e.AUTH_SECRET.length < 32) missing.push("AUTH_SECRET (min 32 chars)");
+    if (e.BANK_DETAILS_ENCRYPTION_KEY && e.BANK_DETAILS_ENCRYPTION_KEY.length < 32) {
+      missing.push("BANK_DETAILS_ENCRYPTION_KEY (min 32 chars)");
+    }
+    // A dedicated key: re-using the session secret would couple bank data to a secret that rotates for other reasons.
+    if (e.BANK_DETAILS_ENCRYPTION_KEY && e.BANK_DETAILS_ENCRYPTION_KEY === e.AUTH_SECRET) {
+      throw new Error("BANK_DETAILS_ENCRYPTION_KEY must differ from AUTH_SECRET");
+    }
   }
   if (missing.length > 0) {
     throw new Error(
@@ -111,6 +131,7 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     DATABASE_URL_UNPOOLED: e.DATABASE_URL_UNPOOLED ?? DATABASE_URL,
     AUTH_SECRET,
     CRON_SECRET,
+    BANK_DETAILS_ENCRYPTION_KEY,
     ROBOTS_NOINDEX: e.APP_ENV === "production" ? (e.ROBOTS_NOINDEX ?? false) : true, // non-production is always noindex (CLAUDE.md)
   };
 }

@@ -8,6 +8,7 @@ const prod = {
   DATABASE_URL: "postgresql://u:p@h/db",
   AUTH_SECRET: real,
   CRON_SECRET: real,
+  BANK_DETAILS_ENCRYPTION_KEY: "b".repeat(40),
 };
 
 describe("parseEnv", () => {
