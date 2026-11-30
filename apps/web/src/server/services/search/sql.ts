@@ -1,7 +1,7 @@
 // SQL fragments for the FTS + trigram search (ADR-006 §3, §5, §6). Every user value is a bound parameter
 // (`Prisma.sql`), never concatenated; aliases are fixed identifiers checked against a pattern.
 import { Prisma } from "@tenzen/db";
-import { TRIGRAM_MIN_CHARS, type ParsedQuery } from "./query";
+import { TRIGRAM_MIN_CHARS, TRIGRAM_RELAXED_MIN_CHARS, type ParsedQuery } from "./query";
 
 const ALIAS_RE = /^[a-z_][a-z0-9_]{0,30}$/;
 function alias(a: string): Prisma.Sql {
@@ -31,14 +31,45 @@ export function tsQuerySql(parsed: ParsedQuery, opts: { prefix?: boolean } = {})
 export const trigramApplies = (parsed: ParsedQuery) => parsed.q.length >= TRIGRAM_MIN_CHARS;
 
 /**
- * Text match on one row: `<vector> @@ tsq` OR pg_trgm word similarity of q against each name column (`q <% name`,
- * default threshold 0.6, GIN-indexed). `tsq` is the alias of a column holding the tsquery (CTE `sq`).
+ * ADR-006 §5 word-similarity thresholds. pg_trgm's default 0.6 misses the commonest typo class on short words: one
+ * extra, missing or doubled letter in a 4-6 letter word scores 4/7 ≈ 0.571 ("jutte" vs "Jute") or 0.5 ("lether" vs
+ * "Leather"). Queries of 4+ characters therefore use 0.5. A 3-character query has only 4 trigrams, so 0.5 accepts
+ * any word sharing its first two letters ("cat" vs "Carton"); those keep 0.6.
+ */
+export const TRIGRAM_THRESHOLD = 0.5;
+export const TRIGRAM_SHORT_THRESHOLD = 0.6;
+
+/** The word-similarity threshold for this query (see TRIGRAM_THRESHOLD). */
+export const trigramThreshold = (parsed: ParsedQuery): number =>
+  parsed.q.length >= TRIGRAM_RELAXED_MIN_CHARS ? TRIGRAM_THRESHOLD : TRIGRAM_SHORT_THRESHOLD;
+
+/**
+ * Lowers `pg_trgm.word_similarity_threshold` (the `<%` operator's cut-off) to the floor TRIGRAM_THRESHOLD for the
+ * current transaction only (`set_config(..., true)` = SET LOCAL), so a pooled connection never keeps it. Every
+ * search statement runs it first in the same transaction (`timed` in catalog/product-search.ts). Without it the
+ * operator falls back to the pg_trgm default 0.6, which only loses typo recall: `textMatchSql` re-checks the exact
+ * per-query threshold itself.
+ */
+export const trigramThresholdSql = (): Prisma.Sql =>
+  Prisma.sql`SELECT set_config('pg_trgm.word_similarity_threshold', ${String(TRIGRAM_THRESHOLD)}, true)`;
+
+/**
+ * Text match on one row: `<vector> @@ tsq` OR pg_trgm word similarity of q against each name column. The trigram arm
+ * is `q <% name` (GIN-indexed, cut-off = the transaction's `word_similarity_threshold`, see `trigramThresholdSql`)
+ * AND `word_similarity(q, name) >= trigramThreshold(q)` (the exact per-query threshold, independent of session state).
+ * `tsq` is the alias of a column holding the tsquery (CTE `sq`).
  */
 export function textMatchSql(parsed: ParsedQuery, row: string, vector: string, names: readonly string[], tsq = "sq.tsq"): Prisma.Sql {
   const r = alias(row);
   const t = Prisma.raw(tsq.replace(/[^a-z_.]/g, ""));
   const arms: Prisma.Sql[] = [Prisma.sql`${r}.${alias(vector)} @@ ${t}`];
-  if (trigramApplies(parsed)) for (const n of names) arms.push(Prisma.sql`${parsed.q} <% ${r}.${alias(n)}`);
+  if (trigramApplies(parsed)) {
+    const threshold = trigramThreshold(parsed);
+    for (const n of names) {
+      const col = Prisma.sql`${r}.${alias(n)}`;
+      arms.push(Prisma.sql`(${parsed.q} <% ${col} AND word_similarity(${parsed.q}, ${col}) >= ${threshold}::real)`);
+    }
+  }
   return Prisma.sql`(${Prisma.join(arms, " OR ")})`;
 }
 

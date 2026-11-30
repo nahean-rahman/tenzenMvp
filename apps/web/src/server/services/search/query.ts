@@ -16,6 +16,8 @@ export const MAX_ALTERNATIVES = 6;
 export const MAX_NGRAM = 3;
 /** Queries shorter than this skip the trigram arm (ADR-006 §5). */
 export const TRIGRAM_MIN_CHARS = 3;
+/** Queries of at least this many characters use the relaxed word-similarity threshold (ADR-006 §5, search/sql.ts). */
+export const TRIGRAM_RELAXED_MIN_CHARS = 4;
 const SYNONYM_TTL_MS = 60_000;
 
 export interface SynonymRow {

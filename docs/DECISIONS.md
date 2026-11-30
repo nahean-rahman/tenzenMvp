@@ -102,7 +102,8 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
      - Enabled rows are cached in process for 60 s. The cache affects matching only, never visibility.
      - Seed carries the two spec pairs plus launch-category terms for founder review (scope §6.8).
   5. **Typo tolerance.**
-     - A product matches when `search_vector @@ tsq` **or** `$q <% name`. The second test is pg_trgm word similarity at the default `word_similarity_threshold` 0.6, and the GIN index supports it, so Postgres combines the two with a BitmapOr.
+     - A product matches when `search_vector @@ tsq` **or** `$q <% name AND word_similarity($q, name) >= $threshold`. The second test is pg_trgm word similarity; the GIN index supports `<%`, so Postgres combines the two with a BitmapOr.
+     - **Threshold (amended 30 Nov 2026, M2 search bug fix):** 0.5 for normalised queries of 4 or more characters, 0.6 (pg_trgm's default) for 3-character queries. The original 0.6 for every query missed the commonest one-letter typos of short seeded words: a doubled or dropped letter scores 4/7 ≈ 0.571 (`jutte` vs "Jute") or 0.5 (`lether` vs "Leather"). A 3-character query has only 4 trigrams, so 0.5 would accept any word sharing its first two letters (`cat` vs "Carton", `bag` vs "Basket"); those keep 0.6. Every search statement runs in a short transaction that first sets `pg_trgm.word_similarity_threshold` to 0.5 with `set_config(..., true)` (transaction-local, so pooled connections never keep it); the explicit `word_similarity >= $threshold` re-check makes the per-query threshold independent of session state. `help.ts` (HELP search) already uses 0.5.
      - Suppliers use the same pattern on `legal_name` and `brand_name`.
      - Queries shorter than 3 characters skip the trigram arm.
   6. **Ranking ("Relevance" / "Best match").**
