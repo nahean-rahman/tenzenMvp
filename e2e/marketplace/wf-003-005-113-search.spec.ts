@@ -222,10 +222,11 @@ test.describe("@WF-003 search results grid", () => {
     await expect(tote).toContainText("$1.20 – $1.80");
     await expect(tote).toContainText("500 Pieces");
     await expect(tote).toContainText(l.supplier.legalName);
-    await expect(tote.getByRole("link", { name: "Contact Supplier" })).toHaveAttribute(
+    await expect(tote.getByRole("link", { name: l.tote.name })).toHaveAttribute(
       "href",
       new RegExp(`/p/.+-${l.tote.publicId}$`),
     );
+    await expect(tote.getByRole("button", { name: "Contact Supplier" })).toBeVisible();
     // D2: no Request order while FF_RELEASE_M4_ORDERS is off; no Post RFQ while FF_RELEASE_M3_QUOTING is off.
     await expect(list.getByText("Request order")).toHaveCount(0);
     await expect(page.getByTestId("search-post-rfq")).toHaveCount(0);
@@ -241,19 +242,10 @@ test.describe("@WF-003 search results grid", () => {
     expect((await cardNames(page)).sort()).toEqual([l.sack.name, l.tote.name].sort());
     await expect(page.getByTestId("search-synonyms")).toContainText("“jute”");
 
-    // A misspelt word matches by trigram similarity (ADR-006 §5): same total as the API, jute products listed.
-    const api = await page.request.get("/api/v1/catalog/products?q=jutte&pageSize=1&facets=false");
-    expect(api.status()).toBe(200);
-    const total = ((await api.json()) as { total: number }).total;
-    expect(total).toBeGreaterThan(0);
-    await page.goto("/search?q=jutte");
-    await results(page);
-    await expect(
-      page
-        .getByRole("status")
-        .filter({ hasText: new RegExp(`of ${total.toLocaleString("en-US")} products`) }),
-    ).toHaveCount(1);
-    expect((await cardNames(page)).some((n) => /jute/i.test(n))).toBe(true);
+    // A misspelt word matches by trigram similarity (ADR-006 §5): "hesian" finds the Hessian Sack only.
+    await page.goto(`/search?q=${l.tok}+hesian`);
+    await expect.poll(() => cardNames(page)).toEqual([l.sack.name]);
+    await expect(page.getByTestId("search-subline")).toContainText(`“${l.tok} hesian”`);
   });
 
   test("@WF-003 filters live in the URL with chips, stay noindex with the bare canonical, and back/forward restore them", async ({
@@ -298,15 +290,15 @@ test.describe("@WF-003 search results grid", () => {
     await expect.poll(() => cardNames(page)).toEqual([l.tee.name]);
     await expect(page.getByTestId("active-filters")).toContainText("Price: from $10.00");
 
-    // BDT display: the BDT sack shows its own price, USD rows are converted (≈); up to ৳300 drops the polo.
+    // BDT display: the BDT sack shows its own price, USD rows are converted (≈); up to BDT 300 drops the polo.
     await page.goto(`/search?q=${l.tok}&currency=BDT&priceMax=30000&sort=price_asc`);
     await expect.poll(() => cardNames(page)).toEqual([l.sack.name, l.tote.name]);
     const list = await results(page);
     await expect(list.locator("article", { hasText: l.sack.name })).toContainText(
-      "৳60.00 – ৳90.00",
+      "BDT 60.00 – BDT 90.00",
     );
-    await expect(list.locator("article", { hasText: l.tote.name })).toContainText("≈ ৳");
-    await expect(page.getByTestId("active-filters")).toContainText("Price: up to ৳300.00");
+    await expect(list.locator("article", { hasText: l.tote.name })).toContainText("≈ BDT");
+    await expect(page.getByTestId("active-filters")).toContainText("Price: up to BDT 300.00");
 
     // Sort in the UI: high to low puts the polo first and writes `sort` to the URL.
     await page.goto(`/search?q=${l.tok}`);
@@ -348,12 +340,11 @@ test.describe("@WF-003 search results grid", () => {
     page,
   }) => {
     const l = await makeListing();
-    // No match at all: the message names the words; suggestions are links; no Clear Filters.
-    await page.goto(`/search?q=${l.tok}xyzzy`);
+    // No match at all (another random word): the message names it; suggestions are links; no Clear Filters.
+    const none = token();
+    await page.goto(`/search?q=${none}`);
     const empty = page.getByTestId("search-empty");
-    await expect(
-      empty.getByRole("heading", { name: `No products match “${l.tok}xyzzy”` }),
-    ).toBeVisible();
+    await expect(empty.getByRole("heading", { name: `No products match “${none}”` })).toBeVisible();
     await expect(empty.getByRole("button", { name: "Clear Filters" })).toHaveCount(0);
     await expect(
       empty.getByRole("list", { name: "Suggested searches" }).getByRole("link").first(),
@@ -419,7 +410,7 @@ test.describe("@WF-004 search results list", () => {
     const l = await makeListing();
     await page.goto(`/search?q=${l.tok}`);
     await results(page);
-    await page.getByTestId("view-toggle").getByRole("button", { name: "List" }).click();
+    await page.getByTestId("view-toggle").getByRole("radio", { name: "List" }).click();
     await expect(page).toHaveURL(/view=list/);
     const list = await results(page);
     await expect(list).toHaveAttribute("data-view", "list");
@@ -456,14 +447,9 @@ test.describe("@WF-005 product card actions", () => {
     await card.getByRole("button", { name: `Save ${l.tote.name}` }).click();
     const prompt = page.getByRole("dialog", { name: "Sign in to save" });
     await expect(prompt).toBeVisible();
-    await expect(prompt.getByTestId("auth-prompt-sign-in")).toHaveAttribute(
-      "href",
-      new RegExp(
-        `next=${encodeURIComponent(`/search?q=${l.tok}&resume=save.${l.tote.publicId}`)}`.replace(
-          /[.?]/g,
-          "\\$&",
-        ),
-      ),
+    const signIn = await prompt.getByTestId("auth-prompt-sign-in").getAttribute("href");
+    expect(new URL(signIn ?? "", base()).searchParams.get("next")).toBe(
+      `/search?q=${l.tok}&resume=save.${l.tote.publicId}`,
     );
     await expectNoAxeViolations(page);
     await prompt.getByTestId("auth-prompt-sign-in").click();
@@ -490,6 +476,26 @@ test.describe("@WF-005 product card actions", () => {
     await expect
       .poll(() => db.savedItem.count({ where: { userId: buyer.id, itemId: l.tote.id } }))
       .toBe(0);
+  });
+
+  test("@WF-005 Contact Supplier opens the shared inquiry flow: guests are asked to sign in and come back to it", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    await page.goto(`/search?q=${l.tok}`);
+    const card = (await results(page)).locator("article", { hasText: l.sack.name });
+    await card.getByRole("button", { name: "Contact Supplier" }).click();
+    const prompt = page.getByRole("dialog", { name: "Sign in to send an inquiry" });
+    await expect(prompt).toBeVisible();
+    const href = await prompt.getByTestId("auth-prompt-sign-in").getAttribute("href");
+    const next = new URL(href ?? "", base()).searchParams.get("next") ?? "";
+    expect(new URL(next, base()).searchParams.get("resume")).toBe(
+      `inquiry.${l.supplier.publicId}.${l.sack.publicId}`,
+    );
+    await page.keyboard.press("Escape");
+    await expect(prompt).toBeHidden();
+    // Focus returns to the card action (WCAG 2.4.3).
+    await expect(card.getByRole("button", { name: "Contact Supplier" })).toBeFocused();
   });
 
   test("@WF-005 a signed-in user without a buyer role is told saving is for buyers (no write)", async ({

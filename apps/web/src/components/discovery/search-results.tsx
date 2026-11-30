@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTransition } from "react";
+import { useMemo, useTransition } from "react";
 import {
   CardGrid,
   ErrorState,
@@ -10,20 +10,71 @@ import {
   SectionHeader,
   SupplierCard,
   ViewToggle,
+  formatPriceRange,
 } from "@tenzen/ui";
+import { useInquiryAction, type InquiryTarget } from "@/components/inquiry";
 import {
   productCardProps,
-  productHref,
   supplierCardProps,
+  supplierHref,
   type ProductCardDto,
   type SupplierCardDto,
 } from "./catalog-view";
 import { SaveButton } from "./save-actions";
 
+/** Inquiry target of a product card (INQ-01 modal, shared with the product page). */
+function productTarget(p: ProductCardDto, priceText: string | null): InquiryTarget {
+  return {
+    supplier: { id: p.supplier.id, name: p.supplier.name, href: supplierHref(p.supplier) },
+    product: {
+      id: p.id,
+      name: p.name,
+      imageUrl: p.thumbnailUrl,
+      unit: p.unit,
+      moq: p.moq,
+      priceText,
+    },
+  };
+}
+
+function SearchProductCard({
+  p,
+  view,
+  orders,
+}: {
+  p: ProductCardDto;
+  view: "grid" | "list";
+  orders: boolean;
+}) {
+  const props = productCardProps(p);
+  const priceText = props.price
+    ? `${formatPriceRange(props.price)}${props.price.unit ? ` / ${props.price.unit}` : ""}`
+    : null;
+  const target = useMemo(() => productTarget(p, priceText), [p, priceText]);
+  const contact = useInquiryAction(target, { label: "Contact Supplier" });
+  return (
+    <ProductCard
+      {...props}
+      variant={view}
+      linkComponent={Link}
+      saveSlot={<SaveButton type="product" id={p.id} name={p.name} />}
+      primaryAction={contact}
+      {...(orders
+        ? {
+            secondaryAction: {
+              label: "Request order",
+              href: `/buyer/orders/new?${new URLSearchParams({ product: p.id }).toString()}`,
+            },
+          }
+        : {})}
+    />
+  );
+}
+
 /**
  * WF-003 grid / WF-004 list of product cards (WF-005): the save heart (SAVE-01..03 through SavedItemsProvider),
- * "Contact Supplier" (opens the product page, where the inquiry is sent) and "Request order" only while
- * FF_RELEASE_M4_ORDERS is on (D2; its target ships in M4).
+ * "Contact Supplier" (the shared INQ-01 inquiry modal; guests sign in and come back to it, BR-AUTH-16) and
+ * "Request order" only while FF_RELEASE_M4_ORDERS is on (D2; its target ships in M4).
  */
 export function ProductResults({
   items,
@@ -39,33 +90,33 @@ export function ProductResults({
   return (
     <div data-testid="search-results" data-view={view}>
       <CardGrid kind={view === "list" ? "product-list" : "products"} label={label}>
-        {items.map((p) => {
-          const props = productCardProps(p);
-          return (
-            <ProductCard
-              key={p.id}
-              {...props}
-              variant={view}
-              linkComponent={Link}
-              saveSlot={<SaveButton type="product" id={p.id} name={p.name} />}
-              primaryAction={{ label: "Contact Supplier", href: productHref(p) }}
-              {...(orders
-                ? {
-                    secondaryAction: {
-                      label: "Request order",
-                      href: `/buyer/orders/new?${new URLSearchParams({ product: p.id }).toString()}`,
-                    },
-                  }
-                : {})}
-            />
-          );
-        })}
+        {items.map((p) => (
+          <SearchProductCard key={p.id} p={p} view={view} orders={orders} />
+        ))}
       </CardGrid>
     </div>
   );
 }
 
-/** `type=suppliers` results: supplier cards (spec 04 §4) with the save heart and View Profile. */
+function SearchSupplierCard({ s }: { s: SupplierCardDto }) {
+  const props = supplierCardProps(s);
+  const target = useMemo<InquiryTarget>(
+    () => ({ supplier: { id: s.id, name: s.name, href: props.href } }),
+    [s.id, s.name, props.href],
+  );
+  const inquiry = useInquiryAction(target);
+  return (
+    <SupplierCard
+      {...props}
+      linkComponent={Link}
+      saveSlot={<SaveButton type="supplier" id={s.id} name={s.name} />}
+      primaryAction={inquiry}
+      secondaryAction={{ label: "View Profile", href: props.href }}
+    />
+  );
+}
+
+/** `type=suppliers` results: supplier cards (spec 04 §4) with the save heart, Send Inquiry and View Profile. */
 export function SupplierResults({
   items,
   label,
@@ -76,18 +127,9 @@ export function SupplierResults({
   return (
     <div data-testid="search-results" data-view="suppliers">
       <CardGrid kind="suppliers" label={label}>
-        {items.map((s) => {
-          const props = supplierCardProps(s);
-          return (
-            <SupplierCard
-              key={s.id}
-              {...props}
-              linkComponent={Link}
-              saveSlot={<SaveButton type="supplier" id={s.id} name={s.name} />}
-              secondaryAction={{ label: "View Profile", href: props.href }}
-            />
-          );
-        })}
+        {items.map((s) => (
+          <SearchSupplierCard key={s.id} s={s} />
+        ))}
       </CardGrid>
     </div>
   );

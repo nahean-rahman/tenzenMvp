@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   createContext,
@@ -11,7 +10,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Button, Dialog, SaveToggle, useToast } from "@tenzen/ui";
+import { SaveToggle, useToast } from "@tenzen/ui";
+import { AuthPrompt } from "@/components/inquiry";
 
 // Save heart wiring for discovery cards (WF-005 on WF-003/004 and other lists): SAVE-01 `itemIds` for the heart state
 // of the cards on screen, SAVE-02 to save, SAVE-03 to unsave. The server enforces `account.saved.manage` (buyer
@@ -334,36 +334,15 @@ export function SavedItemsProvider({
   return (
     <SavedItemsContext.Provider value={api}>
       {children}
-      <Dialog
+      <AuthPrompt
         open={prompt !== null}
         onOpenChange={(o) => {
           if (!o) setPrompt(null);
         }}
         title={prompt?.title ?? "Sign in"}
-        size="sm"
-        mobileSheet="auto"
-        footer={
-          <>
-            <Button asChild variant="outline">
-              <Link href="/auth/sign-up?type=buyer" data-testid="auth-prompt-sign-up">
-                Create Buyer Account
-              </Link>
-            </Button>
-            <Button asChild variant="primary">
-              <Link
-                href={`/auth/sign-in?${new URLSearchParams({ next: prompt?.next ?? "/" }).toString()}`}
-                data-testid="auth-prompt-sign-in"
-              >
-                Sign In
-              </Link>
-            </Button>
-          </>
-        }
-      >
-        <p className="t-body text-ink" data-testid="auth-prompt">
-          {prompt?.body}
-        </p>
-      </Dialog>
+        description={prompt?.body ?? ""}
+        signInHref={`/auth/sign-in?${new URLSearchParams({ next: prompt?.next ?? "/" }).toString()}`}
+      />
     </SavedItemsContext.Provider>
   );
 }

@@ -12,7 +12,7 @@ import type { FacetValue, ProductFacets } from "./category-data";
 import type { FilterGroupSpec } from "./product-filters";
 import type { CategoryFacetNode, SupplierFacets } from "./search-data";
 
-export const CURRENCY_PREFIX: Record<string, string> = { USD: "$", BDT: "৳" };
+export const CURRENCY_PREFIX: Record<string, string> = { USD: "$", BDT: "BDT" };
 
 const options = (values: readonly FacetValue[]) =>
   values.map((v) => ({ value: v.value, label: v.label ?? v.value, count: v.count }));

@@ -22,6 +22,7 @@ import {
   type SearchParams,
 } from "@/components/discovery/category-data";
 import { LinkPagination } from "@/components/discovery/link-pagination";
+import { InquiryProvider, inquiryViewerOf } from "@/components/inquiry";
 import { FilteredEmpty, ProductFilters } from "@/components/discovery/product-filters";
 import { SavedItemsProvider } from "@/components/discovery/save-actions";
 import { SaveSearchButton } from "@/components/discovery/save-search";
@@ -114,10 +115,11 @@ export default async function SearchPage({ searchParams }: Props) {
     if (v === undefined || ["page", "resume", "save"].includes(k)) continue;
     for (const item of Array.isArray(v) ? v : [v]) urlQs.append(k, item);
   }
-  const [flags, viewer, category] = await Promise.all([
+  const [flags, viewer, category, { session }] = await Promise.all([
     loadSearchFlags(),
     loadSearchViewer(),
     selectedCategory(raw),
+    loadCatalogContext(),
   ]);
   const tabHref = (t: SearchType, withCategory = true) =>
     searchHref(t, {
@@ -134,107 +136,111 @@ export default async function SearchPage({ searchParams }: Props) {
 
   return (
     <SavedItemsProvider viewer={viewer}>
-      <div
-        className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8"
-        data-testid="search-page"
-        data-type={type}
-        data-view={type === "products" ? view : undefined}
-      >
-        <Breadcrumbs items={crumbs} />
-        <header className="flex flex-col gap-4" data-testid="search-header">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-            <div className="flex min-w-0 flex-col gap-1">
-              <h1 className="t-h1 text-ink [overflow-wrap:anywhere]">Sourcing Discovery</h1>
-              <Suspense fallback={<Skeleton className="h-6 w-72 max-w-full" />}>
-                <Subline type={type} qs={qs} q={q} />
-              </Suspense>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {flags.savedSearches ? (
-                <Suspense fallback={null}>
-                  <SaveSearch type={type} qs={qs} q={q} categoryName={category?.name ?? null} />
+      <InquiryProvider viewer={inquiryViewerOf(session)}>
+        <div
+          className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8"
+          data-testid="search-page"
+          data-type={type}
+          data-view={type === "products" ? view : undefined}
+        >
+          <Breadcrumbs items={crumbs} />
+          <header className="flex flex-col gap-4" data-testid="search-header">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div className="flex min-w-0 flex-col gap-1">
+                <h1 className="t-h1 text-ink [overflow-wrap:anywhere]">Sourcing Discovery</h1>
+                <Suspense fallback={<Skeleton className="h-6 w-72 max-w-full" />}>
+                  <Subline type={type} qs={qs} q={q} />
                 </Suspense>
-              ) : null}
-              {type === "products" ? <SearchViewToggle view={view} /> : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {flags.savedSearches ? (
+                  <Suspense fallback={null}>
+                    <SaveSearch type={type} qs={qs} q={q} categoryName={category?.name ?? null} />
+                  </Suspense>
+                ) : null}
+                {type === "products" ? <SearchViewToggle view={view} /> : null}
+              </div>
             </div>
-          </div>
-          <nav aria-label="Search in" data-testid="search-type-tabs">
-            <ul className="flex gap-6 border-b border-line">
-              {(["products", "suppliers"] as const).map((t) => (
-                <li key={t}>
-                  <Link
-                    href={tabHref(t)}
-                    aria-current={t === type ? "page" : undefined}
-                    className={
-                      "t-body-strong -mb-px inline-flex min-h-11 items-center border-b-2 px-1 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent " +
-                      (t === type
-                        ? "border-brand-orange text-ink"
-                        : "border-transparent text-ink-muted hover:text-ink")
-                    }
-                  >
-                    {t === "products" ? "Products" : "Suppliers"}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </header>
+            <nav aria-label="Search in" data-testid="search-type-tabs">
+              <ul className="flex gap-6 border-b border-line">
+                {(["products", "suppliers"] as const).map((t) => (
+                  <li key={t}>
+                    <Link
+                      href={tabHref(t)}
+                      aria-current={t === type ? "page" : undefined}
+                      className={
+                        "t-body-strong -mb-px inline-flex min-h-11 items-center border-b-2 px-1 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent " +
+                        (t === type
+                          ? "border-brand-orange text-ink"
+                          : "border-transparent text-ink-muted hover:text-ink")
+                      }
+                    >
+                      {t === "products" ? "Products" : "Suppliers"}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </header>
 
-        {typed.length > Q_MAX ? (
-          <div data-testid="search-q-too-long">
-            <InlineAlert tone="warning" title="Your search was shortened">
-              Search words are limited to {Q_MAX} characters, so we searched for the first {Q_MAX}.
-            </InlineAlert>
-          </div>
-        ) : null}
-
-        <section aria-labelledby="search-results-heading" className="flex flex-col gap-4">
-          <h2 id="search-results-heading" className="sr-only">
-            {type === "suppliers" ? "Supplier results" : "Product results"}
-          </h2>
-          <Suspense fallback={<ResultsSkeleton type={type} view={view} />}>
-            <Results
-              type={type}
-              view={view}
-              qs={qs}
-              q={q}
-              raw={raw}
-              urlQs={urlQs.toString()}
-              category={category}
-              flags={flags}
-            />
-          </Suspense>
-        </section>
-
-        {flags.rfq ? (
-          <aside
-            aria-labelledby="search-rfq"
-            className="flex flex-col gap-3 rounded-xl bg-slate-teal-100 p-4 md:flex-row md:items-center md:justify-between md:p-6"
-            data-testid="search-post-rfq"
-          >
-            <div className="flex flex-col gap-1">
-              <h2 id="search-rfq" className="t-h3 text-ink">
-                Post an RFQ
-              </h2>
-              <p className="t-body text-ink">
-                Not finding the right supplier? Post an RFQ and let verified suppliers come to you.
-              </p>
+          {typed.length > Q_MAX ? (
+            <div data-testid="search-q-too-long">
+              <InlineAlert tone="warning" title="Your search was shortened">
+                Search words are limited to {Q_MAX} characters, so we searched for the first {Q_MAX}
+                .
+              </InlineAlert>
             </div>
-            <Button asChild variant="secondary">
-              <Link href={q ? `/rfq/new?${new URLSearchParams({ q }).toString()}` : "/rfq/new"}>
-                <FileText aria-hidden="true" size={16} />
-                Post RFQ
-              </Link>
-            </Button>
-          </aside>
-        ) : null}
+          ) : null}
 
-        {viewer.canSave ? (
-          <Suspense fallback={null}>
-            <Recent currency={typeof raw.currency === "string" ? raw.currency : undefined} />
-          </Suspense>
-        ) : null}
-      </div>
+          <section aria-labelledby="search-results-heading" className="flex flex-col gap-4">
+            <h2 id="search-results-heading" className="sr-only">
+              {type === "suppliers" ? "Supplier results" : "Product results"}
+            </h2>
+            <Suspense fallback={<ResultsSkeleton type={type} view={view} />}>
+              <Results
+                type={type}
+                view={view}
+                qs={qs}
+                q={q}
+                raw={raw}
+                urlQs={urlQs.toString()}
+                category={category}
+                flags={flags}
+              />
+            </Suspense>
+          </section>
+
+          {flags.rfq ? (
+            <aside
+              aria-labelledby="search-rfq"
+              className="flex flex-col gap-3 rounded-xl bg-slate-teal-100 p-4 md:flex-row md:items-center md:justify-between md:p-6"
+              data-testid="search-post-rfq"
+            >
+              <div className="flex flex-col gap-1">
+                <h2 id="search-rfq" className="t-h3 text-ink">
+                  Post an RFQ
+                </h2>
+                <p className="t-body text-ink">
+                  Not finding the right supplier? Post an RFQ and let verified suppliers come to
+                  you.
+                </p>
+              </div>
+              <Button asChild variant="secondary">
+                <Link href={q ? `/rfq/new?${new URLSearchParams({ q }).toString()}` : "/rfq/new"}>
+                  <FileText aria-hidden="true" size={16} />
+                  Post RFQ
+                </Link>
+              </Button>
+            </aside>
+          ) : null}
+
+          {viewer.canSave ? (
+            <Suspense fallback={null}>
+              <Recent currency={typeof raw.currency === "string" ? raw.currency : undefined} />
+            </Suspense>
+          ) : null}
+        </div>
+      </InquiryProvider>
     </SavedItemsProvider>
   );
 }
