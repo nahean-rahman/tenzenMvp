@@ -49,8 +49,10 @@ describe("GET /api/health", () => {
       expect(res.status).toBe(503);
       expect(await res.json()).toMatchObject({ status: "degraded", db: "error" });
     } finally {
-      await g.__tenzenPrisma?.$disconnect();
-      await g.__tenzenAppPrisma?.$disconnect();
+      // Read back through a fresh view: TypeScript narrowed both fields to undefined at the `delete` above.
+      const after = globalThis as unknown as { __tenzenPrisma?: Client; __tenzenAppPrisma?: Client };
+      await after.__tenzenPrisma?.$disconnect();
+      await after.__tenzenAppPrisma?.$disconnect();
       g.__tenzenPrisma = saved;
       g.__tenzenAppPrisma = savedApp;
       process.env.DATABASE_URL = original;
