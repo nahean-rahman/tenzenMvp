@@ -34,6 +34,24 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     },
   },
+  {
+    // theme.css defines only the spec 02 §6 breakpoints (md 768, lg 1200, xl 1440): a `sm:` variant generates no CSS
+    // and silently does nothing (UX review M1, UX-2). Object keys like `sm: "…"` (size maps) are not matched.
+    files: ["apps/web/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Literal[value=/(^|[^\\w])sm:[^\\s]/]",
+          message: "`sm:` is not a breakpoint in this design system (md 768 / lg 1200 / xl 1440). Use `md:`.",
+        },
+        {
+          selector: "TemplateElement[value.raw=/(^|[^\\w])sm:[^\\s]/]",
+          message: "`sm:` is not a breakpoint in this design system (md 768 / lg 1200 / xl 1440). Use `md:`.",
+        },
+      ],
+    },
+  },
   // Next.js rules apply to the web app only.
   ...[...nextVitals, ...nextTs].map((c) => ({
     ...c,

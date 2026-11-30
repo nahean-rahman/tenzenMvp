@@ -591,7 +591,7 @@ function FieldPicker({
   return (
     <fieldset className="flex flex-col gap-2" data-testid="rule-fields">
       <legend className="t-body-strong mb-1 text-ink">{label}</legend>
-      <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-1 md:grid-cols-2 lg:grid-cols-3">
         {options.map((f) => (
           <Checkbox
             key={f}
