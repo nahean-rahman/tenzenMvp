@@ -1,5 +1,88 @@
 # M2 performance review
 
+Agent: performance (read-only). First review at `5ef8514` (BLOCKING=2), re-checked at `6134944`, `a2ff242` and `54c1516` on 30 Nov 2026. Same method throughout: detached worktree, `next build` + `next start` on 7431, throwaway embedded PostgreSQL 16 (54472), seed cloned to 5,031 approved products (49,959 for S2), Lighthouse 13.6.0 mobile (375×812, DPR 2, simulated throttling), Playwright layout-shift observer at 375/768 (4× CPU, 150 ms), Server-Timing p50/p95 over 40 calls, `log_statement`, a held table lock for the timeout backstop. Host: Apple-silicon Mac with another agent's e2e run active part of the time (timings noisier). Only own PIDs killed; worktree and DB removed.
+
+Commits measured: B1/B2/CLS at `54c1516` (includes `79ebf8a` and the S7 KNOWN_ISSUES entry); client JS and PDP/profile/collection Lighthouse at `a2ff242` (the `48134ae` revert); server timings, statement counts and the backstop at `6134944`. No timed server code changed between those commits.
+
+## Re-check results
+
+### Lighthouse mobile (5,031 products)
+| Page | First review | a2ff242 | 54c1516 | LCP | CLS |
+|---|---|---|---|---|---|
+| `/search?q=jute` | 81/80/80 | 81/81/81 | **93/87/87** (median 87) | 3.2–4.1 s | 0.001–0.007 |
+| `/search?q=cotton bath towel` | — | 87 | 85/87/84 (median 85) | 4.1–4.5 s | 0.007 |
+| `/suppliers` | 84/83/81 | 83/83/85/87/85 | **85/92/85** (median 85) | 3.4–4.3 s | 0.001 |
+| PDP `…-PRD-5602` | 87/86/86 | 86 (6134944: 86/100/100) | — | 1.2–4.2 s | 0 |
+| `/s/ananta-apparels-SUP-1002` | 86/85/85 | 85 (6134944: 87/92/87) | — | 3.3–4.3 s | 0 |
+| `/collections/eco-jute-essentials` | 86/86/93 | 93 (6134944: 89/89/87) | — | 3.3–4.1 s | 0 |
+
+Accessibility 100 on every run; the LCP-image discoverable / `fetchpriority=high` check passes on every page; unused JS still ~105–122 KB per page.
+
+### CLS (observer, 54c1516)
+| Page | 375 | 768 | Before (a2ff242, 375) |
+|---|---|---|---|
+| `/search?q=jute` | **0.007** | 0.005 | 0.145 |
+| `/search?q=jute&type=suppliers` | 0.032 | 0.028 | 0.033 |
+
+The subline slot (`min-h-18 md:min-h-12`) now holds the 72 px / 48 px subline including the synonym line. The ~0.03 on the Suppliers tab is N8.
+
+### Client JS (gzip, all scripts)
+| Route | First review | 6134944 (sideEffects) | a2ff242 (reverted) |
+|---|---|---|---|
+| `/` | 367 KB | 351 KB | 364 KB |
+| `/search?q=jute` | 370 KB | 353 KB | 365 KB |
+| `/suppliers` | 368 KB | 352 KB | 365 KB |
+| PDP | 365 KB | 350 KB | 363 KB |
+| Profile / collection | — | 349 / 349 KB | 363 / 362 KB |
+| `/c/garments-textiles` | — | 352 KB | 365 KB |
+| Largest shared chunk | 510 raw / 143 gzip | 442 / 132 | 511 / 146 |
+
+### Server timing at 49,959 (p50 / p95 ms, 6134944)
+| Endpoint | Budget | First review | Re-check |
+|---|---|---|---|
+| CATL-02 browse all | 300 | 236 / **373** | 39 / 41 cached; 241–247 on a cache miss (once per 60 s) |
+| CATL-02 `category=garments-textiles` | 300 | 153 / 158 | 63 / 66 |
+| CATL-02 `q=jute` / `jutte` / `cotton bath towel` | 300 | 61/66 · 59/60 · 39/40 | 65/67 · 75/95 · 58/81 |
+| CATL-02 `q=towel&page=40` | 300 | 33 / 34 | 38 / 79 |
+| SRCH-01 `jut` / `cotton to` | 150 | 44/47 · 75/79 | 47–48/51–67 · 123–126/133–167 |
+| CATL-05 · CATL-01 | 300 | 59/62 · 44/46 | 64/69 · 50/52 |
+
+At 5,031 under host load every endpoint was 25–55 ms p50, < 90 ms p95. SSR at 49,959: `/search` (no q) 53/55 ms (was 254/270); `/c/garments-textiles` 199/417 (was 459/553); `/search?q=jute` 74/77; `/` 53/57.
+
+### Statements per request (5,031, warm)
+`/` 53 → 40; `/search?q=jute` 43 → 29; `/c/garments-textiles` 64 → 43; PDP 50; SRCH-01 keystroke 46 → 35–37. Category-count `GROUP BY` once per request (was up to 3).
+
+### Statement-timeout backstop
+With an `ACCESS EXCLUSIVE` lock held on `supplier_companies`, Prisma statements outside `timed()` were cancelled with 57014 (one exactly 5.0 s after it started); the page returned 500 after 13 s (sequential statements each waiting up to the limit). `timed()` sets both settings in one `set_config` round trip. Works on a direct connection; on staging the session `SET` goes through Neon's pooler (PgBouncer, transaction mode) and may not apply — inferred, not tested; logged as Perf S7 in `docs/KNOWN_ISSUES.md` (54c1516).
+
+### Findings: before and after
+| ID | Was | After | Status |
+|---|---|---|---|
+| B1 | blocking | dc6544c: LCP image eager + high priority, 2 lines reserved (still CLS 0.145 with the synonym line). 79ebf8a: `min-h-18 md:min-h-12`; the @WF-003 test also loads `q=jute`. At 54c1516: 93/87/87, CLS 0.007 (375) / 0.005 (768). | **closed** |
+| B2 | blocking | First 3 covers eager + high priority; 54c1516 85/92/85, LCP 3.4–4.3 s. | **closed, at the line** (staging TTFB and S1 could tip it) |
+| S1 | should-fix | Inquiry modal lazy (29649bf); `sideEffects` (48134ae, −15 KB) reverted in a2ff242 (CSP eval). 362–365 KB gzip; Zod and unrelated schemas still in the shared chunk; no CI bundle budget. | **open (partial)** |
+| S2 | should-fix | See server timing. | **closed** |
+| S3 | should-fix | 1× per request; fewer statements. | **closed** |
+| S4 | should-fix | Logged in KNOWN_ISSUES and as T3-PERF-S4 (d0cb482) by CTO decision. | **deferred to M3** |
+| S5 | should-fix | 5 s backstop works locally. | **closed locally** (staging caveat S7) |
+| S6 | should-fix | Priority check passes on PDP, profile, collection. | **closed** |
+| N2 | nit | One `set_config` round trip. | **closed** |
+| N1, N3–N6 | nit | Not in scope of the fix commits. | unchanged |
+
+### New findings
+| ID | Severity | Where | Evidence | Fix |
+|---|---|---|---|---|
+| S7 | should-fix (logged, 54c1516) | `packages/db/src/index.ts` `createDbWithTimeout` | Session `SET` on connect; staging uses Neon's pooled URL (transaction mode). Not testable here. | Before production: role/database-level `statement_timeout` in a migration (migrations on the unpooled URL set their own), or `SET LOCAL` per transaction; verify on staging. |
+| N7 | nit | `services/catalog/suggest.ts` → `productTotalFor` | SRCH-01 `cotton to` at 49,959: 123–126 / 133–167 ms vs 150 ms budget (was 75/79; SQL unchanged, likely host variance). 5,031: ~54/86. | Count-only CTE for totals. |
+| N8 | nit | `search/page.tsx` `SaveSearch` in `Suspense fallback={null}` | Suppliers tab CLS 0.032 (375) / 0.028 (768): tabs move 40–44 px when Save This Search streams in. Under 0.1. | `min-h-11` on the action row or a same-size fallback. |
+
+### Not measured
+Neon staging (pooler behaviour for S7, round trips, cold starts); Lighthouse desktop in the re-check (previously 97–100); dashboards (outside M2).
+
+---
+
+## First review (5ef8514)
+
 Agent: performance (read-only) · Date: 30 Nov 2026 · Commit `5ef8514` (`m2-discovery`), compared with `develop`.
 
 ## Method
@@ -64,5 +147,7 @@ Client JS (gzip): `/` 13 scripts 367 KB (develop 327 KB); `/search` 370 KB; `/su
 ## Not measured
 Neon staging round trips and cold starts (excluded by ADR-006, in KNOWN_ISSUES); Lighthouse on staging (behind Vercel Authentication); buyer/supplier/admin dashboards (outside M2 public scope); supplier search at volume (21 suppliers).
 
-PERF: BLOCKING=2 SHOULD_FIX=6
-BLOCKING=2
+PERF (first review): BLOCKING=2 SHOULD_FIX=6
+
+PERF: BLOCKING=0 SHOULD_FIX=2
+BLOCKING=0
