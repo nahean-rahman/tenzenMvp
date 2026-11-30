@@ -137,6 +137,67 @@ export {
 } from "./components/media-gallery-editor";
 export { TreeEditor, expandedPathTo, type TreeEditorProps } from "./components/tree-editor";
 
+// M2 public discovery components (T2-07, T2-08). Presentational only: props in, callbacks out.
+export { type LinkComponent } from "./components/link";
+export {
+  CardGrid,
+  CategoryTile,
+  ProductCard,
+  SaveToggle,
+  ScrollStrip,
+  SupplierCard,
+  type CardAction,
+  type CardGridProps,
+  type CardImage,
+  type CategoryTileProps,
+  type ProductCardProps,
+  type SaveToggleProps,
+  type SupplierCardProps,
+} from "./components/discovery-cards";
+export {
+  ActiveFilterChips,
+  FacetFilterPanel,
+  FacetPanelSkeleton,
+  FilterSheet,
+  NoResultsState,
+  ResultsSummary,
+  SegmentedControl,
+  SortSelect,
+  ViewToggle,
+  type ActiveFilter,
+  type FacetChange,
+  type FacetFilterPanelProps,
+  type FacetGroup,
+  type FacetOption,
+  type FilterSheetProps,
+  type NoResultsStateProps,
+  type ResultsView,
+  type SegmentedControlProps,
+  type SegmentOption,
+  type SortSelectProps,
+} from "./components/discovery-filters";
+export {
+  ImageGallery,
+  PriceTierTable,
+  StickyActionBar,
+  TrustPanel,
+  type BarAction,
+  type GalleryImage,
+  type ImageGalleryProps,
+  type PriceTierTableProps,
+  type StickyActionBarProps,
+  type TrustPanelProps,
+} from "./components/product-detail";
+export {
+  HeroSearch,
+  SearchBox,
+  SectionHeader,
+  type HeroSearchProps,
+  type SearchBoxProps,
+  type SearchSuggestion,
+  type SectionHeaderProps,
+} from "./components/discovery-home";
+
 // Pure logic (also importable without React).
 export * from "./status";
 export * from "./lib/toast-store";
@@ -147,3 +208,4 @@ export * from "./lib/reorder";
 export * from "./lib/rich-text";
 export * from "./lib/tree";
 export * from "./lib/document-checklist";
+export * from "./lib/discovery";
