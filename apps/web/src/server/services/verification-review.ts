@@ -605,8 +605,15 @@ export async function approveVerificationCase(ctx: SessionContext, caseId: strin
       }
     }
     const at = now();
+    // T1-09 carry-over: approving a re-review applies the held legal changes. A re-review is about those fields only:
+    // the level is kept (BR-VER-09; level changes go through ASUP-05), so it can't silently re-verify a company.
+    // Review M1 NF-5: the kept level is the company's current one (ASUP-05 may have changed it after the original
+    // approval, leaving the case's levelRequested stale), so the document check and the message use it.
+    const reReview = pendingFields(c).length > 0;
+    const company = await supplierOf(tx, c);
+    const keptLevel = company.verificationLevel as VerificationLevelValue;
     const docs = await verificationDocs(tx, c.supplierId);
-    const missingKinds = missingForLevel(body.level, docs, at);
+    const missingKinds = missingForLevel(reReview ? keptLevel : body.level, docs, at);
     if (missingKinds.length) {
       throw conflict("requirements_not_met", "Every required document must be approved and current first.", { missingKinds });
     }
@@ -633,14 +640,17 @@ export async function approveVerificationCase(ctx: SessionContext, caseId: strin
       },
     });
     if (r.count !== 1) throw conflict("stale_version", "This case changed meanwhile. Reload to see the changes.");
-    // T1-09 carry-over: approving a re-review applies the held legal changes. A re-review is about those fields only:
-    // the level is kept (BR-VER-09; level changes go through ASUP-05), so it can't silently re-verify a company.
-    const reReview = pendingFields(c).length > 0;
     await applyPendingChanges(tx, c, ctx.user.id, actor, meta);
-    if (!reReview) {
-      const company = await supplierOf(tx, c);
-      await setCompanyLevel(tx, company, body.level, actor, { reason: body.note ?? null, caseId: c.id }, meta);
+    if (reReview) {
+      return notifySupplierMembers(tx, c.supplierId, {
+        type: "verification.approved",
+        title: "Your legal detail changes were approved",
+        body: body.note ?? `Your legal details are updated. Your company stays ${LEVEL_LABEL[keptLevel]}.`,
+        link: "/supplier/verification",
+        data: { caseId: c.id, level: keptLevel, reReview: true },
+      });
     }
+    await setCompanyLevel(tx, await supplierOf(tx, c), body.level, actor, { reason: body.note ?? null, caseId: c.id }, meta);
     return notifySupplierMembers(tx, c.supplierId, {
       type: "verification.approved",
       title: `Verification approved: ${LEVEL_LABEL[body.level]}`,
@@ -689,7 +699,9 @@ export async function rejectVerificationCase(ctx: SessionContext, caseId: string
           },
     });
     if (r.count !== 1) throw conflict("stale_version", "This case changed meanwhile. Reload to see the changes.");
-    if (restore) {
+    // Review M1 NF-4: rejecting a re-review discards the held legal changes and keeps the level (BR-VER-09) whether
+    // or not the case returns to Approved, so the supplier is told about the changes, not "verification not approved".
+    if (discarded.length > 0) {
       return notifySupplierMembers(tx, c.supplierId, {
         type: "verification.re_review_rejected",
         title: "Your legal detail changes were not approved",

@@ -84,22 +84,8 @@ export function SupplierDashboard({
   const k = d.kpis;
   const registrationOpen = d.todos.some((t) => t.type === "onboarding");
   const clearance = k.pendingClearance;
-  // Required documents still missing are always a task (UX-9), also while the case is under review, where the
-  // server lists no upload task.
-  const missingDocs = d.verification.missingItems;
-  const todos =
-    missingDocs.length && !d.todos.some((t) => t.type === "verification_documents")
-      ? [
-          ...d.todos,
-          {
-            type: "verification_documents",
-            label: `Provide ${missingDocs.length} required verification ${missingDocs.length === 1 ? "document" : "documents"}`,
-            link: "/supplier/verification",
-            priority: 2,
-            dueAt: null,
-          },
-        ].sort((a, b) => a.priority - b.priority)
-      : d.todos;
+  // Tasks come from the server (SUP-05 todos), including missing and expiring required documents (UX-9, NF-6).
+  const todos = d.todos;
 
   return (
     <div className="flex flex-col gap-6" data-testid="supplier-dashboard">

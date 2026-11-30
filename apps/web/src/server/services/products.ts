@@ -309,7 +309,13 @@ async function writeChildren(tx: DbOrTx, productId: string, s: ProductState, use
       },
     });
   }
-  await attachFiles(tx, productId, [...s.images.map((i) => i.uploadId), ...s.documents.map((d) => d.uploadId)]);
+  const used = [...s.images.map((i) => i.uploadId), ...s.documents.map((d) => d.uploadId)];
+  await attachFiles(tx, productId, used);
+  // Review M1 NF-3: a file the state no longer uses is released, so UPL-09 stops serving it with the live product.
+  await tx.fileObject.updateMany({
+    where: { attachedType: ATTACH_TYPE, attachedId: productId, ...(used.length ? { id: { notIn: [...new Set(used)] } } : {}) },
+    data: { attachedType: null, attachedId: null, status: "ready" },
+  });
 }
 
 /** Writes a full state onto the live product (revision approval, MOD-03). */
@@ -1182,7 +1188,12 @@ async function archiveInTx(tx: DbOrTx, ctx: SessionContext, p: ProductRow, reaso
     meta,
   });
   // An unsubmitted (or sent-back) working copy of a live product is discarded with the archive.
-  if (rev) await tx.productRevision.delete({ where: { id: rev.id } });
+  if (rev) {
+    // Review M1 NF-3: files only the discarded working copy used become free again instead of staying attached to a
+    // deleted revision.
+    await releaseRevisionFiles(tx, rev.id);
+    await tx.productRevision.delete({ where: { id: rev.id } });
+  }
   await setStatus(tx, p, { status: "archived", archivedFromStatus: p.status, archivedAt: now(), featured: false });
 }
 

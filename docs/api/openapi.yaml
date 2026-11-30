@@ -1618,7 +1618,7 @@ paths:
       operationId: saveSupplierOnboardingStep
       summary: Save a registration step (company, legal + bank, factory + team)
       tags: [Supplier onboarding]
-      description: "Saves one step; progress is kept per step (BR-ACC-08). Bank account (step legal_bank) is encrypted at rest; responses only ever contain last4 (D-25 J4). Optimistic concurrency (ADR-005): send `version` = `company.version` from the last SONB-01/02/03 response; a stale version returns 409 `stale_version` with details.currentVersion.\n\nPermission: `supplier.company.legal.manage`. Audit: `supplier_company.onboarding_step_saved`, `supplier_bank_account.updated`.\n\nOwnership: caller's supplier company in onboarding."
+      description: "Saves one step; progress is kept per step (BR-ACC-08). Bank account (step legal_bank) is encrypted at rest; responses only ever contain last4 (D-25 J4). Optimistic concurrency (ADR-005): send `version` = `company.version` from the last SONB-01/02/03 response; a stale version returns 409 `stale_version` with details.currentVersion. While the verification case is submitted, in_review, info_requested, resubmitted or escalated, legal changes return 409 `locked`. For a company that was already verified before finishing registration (ASUP-05; review M1 NF-2) legal changes in the company and legal_bank steps are held for re-review exactly as in SUP-02 (BR-VER-08): the live values stay, the case re-enters the queue and the step still counts as saved.\n\nPermission: `supplier.company.legal.manage`. Audit: `supplier_company.onboarding_step_saved`, `supplier_bank_account.updated`, `supplier_company.legal_updated` (held), `verification_case.reopened`, `verification_case.created`.\n\nOwnership: caller's supplier company in onboarding."
       requestBody:
         required: true
         content:
@@ -4908,7 +4908,7 @@ paths:
       operationId: adminApproveVerificationCase
       summary: "Approve level (-> Approved, badge granted)"
       tags: [Verification console]
-      description: "Approve level: in_review or escalated → approved; the company becomes `active` and `verificationLevel` is set. BR-VER-04: every document required for the level and all lower levels must be approved and not expired (409 `requirements_not_met`). `FF_VERIFICATION_PARTIAL_APPROVE` (BR-VER-21, B-49) off → `level` must equal the requested level (422); on → a lower level may be granted and `note` is required as the reason shown to the supplier. Notifies the supplier (BR-NOT-10). Approving a legal-field re-review (the case holds pendingChanges) applies the held changes and keeps the company level (BR-VER-09; level changes go through ASUP-05).\n\nPermission: `admin.verification.review`. Audit: `verification_case.approved`, `supplier_company.level_changed`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "Approve level: in_review or escalated → approved; the company becomes `active` and `verificationLevel` is set. BR-VER-04: every document required for the level and all lower levels must be approved and not expired (409 `requirements_not_met`). `FF_VERIFICATION_PARTIAL_APPROVE` (BR-VER-21, B-49) off → `level` must equal the requested level (422); on → a lower level may be granted and `note` is required as the reason shown to the supplier. Notifies the supplier (BR-NOT-10). Approving a legal-field re-review (the case holds pendingChanges) applies the held changes and keeps the company level (BR-VER-09; level changes go through ASUP-05); its document check and the supplier message use the company's current level (review M1 NF-5). A re-review is opened for the current level (levelRequested).\n\nPermission: `admin.verification.review`. Audit: `verification_case.approved`, `supplier_company.level_changed`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: caseId
           in: path
@@ -4963,7 +4963,7 @@ paths:
       operationId: adminRejectVerificationCase
       summary: Reject case (reason code)
       tags: [Verification console]
-      description: "in_review or escalated → rejected; reason code and comment required. Notifies the supplier (BR-NOT-10). With FF_VERIFICATION_NEW_CASE off a rejected case is final. Rejecting a legal-field re-review discards the held changes (metadata.discardedPendingChanges) and keeps the level; with `FF_VERIFICATION_REREVIEW_RESTORE` (BR-VER-25, proposed, B-56) on, a re-review of a previously approved case returns to approved instead (`reject_re_review`, audit `verification_case.re_review_rejected`, supplier notified `verification.re_review_rejected`). Either way a later legal edit is held again (BR-VER-08).\n\nPermission: `admin.verification.review`. Audit: `verification_case.rejected`, `verification_case.re_review_rejected`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "in_review or escalated → rejected; reason code and comment required. Notifies the supplier (BR-NOT-10). With FF_VERIFICATION_NEW_CASE off a rejected case is final. Rejecting a legal-field re-review discards the held changes (metadata.discardedPendingChanges) and keeps the level; with `FF_VERIFICATION_REREVIEW_RESTORE` (BR-VER-25, proposed, B-56) on, a re-review of a previously approved case returns to approved instead (`reject_re_review`, audit `verification_case.re_review_rejected`, supplier notified `verification.re_review_rejected`). With the flag off the case is rejected and the supplier is still notified `verification.re_review_rejected` (the level is kept; review M1 NF-4). Either way a later legal edit is held again (BR-VER-08).\n\nPermission: `admin.verification.review`. Audit: `verification_case.rejected`, `verification_case.re_review_rejected`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: caseId
           in: path
@@ -18142,7 +18142,8 @@ components:
           type: string
           enum: ["1-50", "51-200", "201-500", "501-1000", "1001-5000", "5000+"]
       additionalProperties: false
-    SupplierCompany:
+    SupplierCompanyCore:
+      description: "Supplier company fields shared by the supplier view (SupplierCompany) and the staff view (StaffSupplierCompany); everything except the payout account"
       type: object
       required:
         - id
@@ -18238,10 +18239,6 @@ components:
           items:
             type: string
           description: "Fields locked while the verification case is in review (spec 05 §3)"
-        bankAccount:
-          anyOf:
-            - $ref: "#/components/schemas/BankAccountMasked"
-            - type: "null"
         metrics:
           type: object
           properties:
@@ -18269,6 +18266,28 @@ components:
         updatedAt:
           type: string
           format: date-time
+    SupplierCompany:
+      description: "SUP-01/SUP-02 supplier view: SupplierCompanyCore plus the masked payout account (only for holders of supplier.bank.manage; null otherwise)"
+      allOf:
+        - $ref: "#/components/schemas/SupplierCompanyCore"
+        - type: object
+          properties:
+            bankAccount:
+              anyOf:
+                - $ref: "#/components/schemas/BankAccountMasked"
+                - type: "null"
+    StaffSupplierCompany:
+      description: "ASUP-02 staff view of a supplier company (review M1 NF-7): SupplierCompanyCore plus StaffBankAccountSummary (BR-FIN-14, security L-2)"
+      allOf:
+        - $ref: "#/components/schemas/SupplierCompanyCore"
+        - type: object
+          required: [bankAccount]
+          properties:
+            bankAccount:
+              anyOf:
+                - $ref: "#/components/schemas/StaffBankAccountSummary"
+                - type: "null"
+              description: "Present only for admin.finance.amounts.view holders (audited); null otherwise"
     SupplierCompanyBasics:
       type: object
       required: [companyType, legalName, address, contactPerson, mainCategoryIds]
@@ -18603,6 +18622,7 @@ components:
                 - type: "null"
         todos:
           type: array
+          description: "Pending tasks, highest priority first. Types: onboarding, verification_info_requested, verification_documents (required documents still missing, in any case status; UX-9), verification_document_expired / verification_document_expiring (a provided required document past or within VERIFICATION_EXPIRY_WARNING_DAYS of its expiry; dueAt = expiry date), inquiries, first_product"
           items:
             type: object
             required: [type, label, link, priority]
@@ -20483,9 +20503,7 @@ components:
       required: [company, owner, team, verificationCase, counts, riskFlags, allowedActions]
       properties:
         company:
-          allOf:
-            - $ref: "#/components/schemas/SupplierCompany"
-          description: "The SupplierCompany view, except company.bankAccount, which for staff is a StaffBankAccountSummary (BR-FIN-14, security L-2) and is present only for admin.finance.amounts.view holders (audited); null otherwise."
+          $ref: "#/components/schemas/StaffSupplierCompany"
         owner:
           $ref: "#/components/schemas/AdminUserSummary"
         team:

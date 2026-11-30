@@ -6,8 +6,10 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
+  DOCUMENT_KIND_LABELS,
   LEGAL_LOCK_CASE_STATUSES,
   PROVIDED_DOCUMENT_STATUSES,
+  VERIFICATION_EXPIRY_WARNING_DAYS,
   SUPPLIER_LEGAL_FIELDS,
   can,
   requiredDocumentKinds,
@@ -654,28 +656,32 @@ export async function saveSupplierOnboardingStep(ctx: SessionContext, input: Sup
     const vcase = await latestCase(tx, c.id);
     let data: Prisma.SupplierCompanyUpdateInput = {};
     let bankSaved: { bankName: string; last4: string } | null = null;
+    // Review M1 NF-2: a company verified before finishing registration (ASUP-05) still completes its steps. Its legal
+    // changes are held for re-review exactly as in the profile (BR-VER-08): the live values stay, the step advances.
+    const held: Record<string, { from: unknown; to: unknown }> = {};
 
     if (input.step === "company") {
       const categoryIds = await assertCategories(tx, input.data.mainCategoryIds, "data.mainCategoryIds");
       if (input.data.legalName !== c.legalName && legalLocked(vcase)) {
         throw conflict("locked", "Legal details are locked while verification is in review.", { fields: ["legalName"] });
       }
-      if (input.data.legalName !== c.legalName && (await everVerified(tx, c))) throw verifiedLegalLock(["legalName"]);
       data = basicsData({ ...input.data, mainCategoryIds: categoryIds });
+      if (input.data.legalName !== c.legalName && (await everVerified(tx, c))) {
+        held.legalName = { from: c.legalName, to: input.data.legalName };
+        delete data.legalName;
+      }
     } else if (input.step === "legal_bank") {
       if (legalLocked(vcase)) {
         throw conflict("locked", "Legal details are locked while verification is in review.", { fields: ["legal"] });
       }
-      if (await everVerified(tx, c)) {
-        // Review M1 R1: a company verified before finishing registration (ASUP-05) changes legal details only through
-        // the profile, where they are held for re-review (BR-VER-08).
-        const before = legalDto(c, await companyDocs(tx, c.id)) as Record<string, unknown>;
-        const fields = Object.entries(input.data.legal)
-          .filter(([k, v]) => JSON.stringify(before[k] ?? null) !== JSON.stringify(v ?? null))
-          .map(([k]) => `legal.${k}`);
-        if (fields.length) throw verifiedLegalLock(fields);
+      const before = legalDto(c, await companyDocs(tx, c.id)) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(input.data.legal)) {
+        if (JSON.stringify(before[k] ?? null) !== JSON.stringify(v ?? null)) held[`legal.${k}`] = { from: before[k] ?? null, to: v };
       }
-      await writeLegal(tx, c.id, vcase?.id ?? null, input.data.legal, ctx.user.id);
+      if (!Object.keys(held).length || !(await everVerified(tx, c))) {
+        for (const k of Object.keys(held)) delete held[k];
+        await writeLegal(tx, c.id, vcase?.id ?? null, input.data.legal, ctx.user.id);
+      }
       if (input.data.bankAccount) {
         if (!holds(ctx, m, "supplier.bank.manage")) throw forbidden("missing_permission");
         bankSaved = await writeBank(tx, c.id, input.data.bankAccount, ctx.user.id);
@@ -718,6 +724,20 @@ export async function saveSupplierOnboardingStep(ctx: SessionContext, input: Sup
         after: bankAuditView(bankSaved),
         meta,
       });
+    }
+    if (Object.keys(held).length) {
+      await audit(tx, {
+        actor,
+        action: "supplier_company.legal_updated",
+        entityType: "SupplierCompany",
+        entityId: c.id,
+        entityPublicId: c.publicId,
+        before: Object.fromEntries(Object.entries(held).map(([k, v]) => [k, v.from])),
+        after: Object.fromEntries(Object.entries(held).map(([k, v]) => [k, v.to])),
+        metadata: { heldForReview: true, step: input.step },
+        meta,
+      });
+      await openReReview(tx, c, vcase, held, actor, m.companyName, meta, input.version + 1);
     }
     return onboardingDto(await companyView(tx, c.id, holds(ctx, m, "supplier.bank.manage")));
   });
@@ -907,9 +927,6 @@ export async function updateSupplierCompany(ctx: SessionContext, input: Supplier
   });
 }
 
-const verifiedLegalLock = (fields: string[]) =>
-  conflict("locked", "Your company is verified: change legal details in the company profile, where they go to re-review.", { fields });
-
 /** True once the company has been verified: a level above Unverified, or any approved verification case (BR-VER-08). */
 async function everVerified(tx: DbOrTx, c: CompanyRow): Promise<boolean> {
   if (c.verificationLevel !== "unverified") return true;
@@ -977,7 +994,8 @@ async function openReReview(
       pendingChanges: pending as Prisma.InputJsonValue,
       assignedToId: null,
       submittedAt: at,
-      ...(from === "not_started" ? { levelRequested: currentLevel } : {}),
+      // Review M1 NF-5: the re-review is for the level the company holds now (ASUP-05 may have changed it since).
+      levelRequested: currentLevel,
     },
   });
   if (r.count !== 1) throw conflict("stale_version", "Verification changed meanwhile. Reload to see the changes.", { currentVersion });
@@ -1046,7 +1064,7 @@ export async function getSupplierDashboard(ctx: SessionContext) {
   const required = requiredDocumentKinds(target === "unverified" ? "verified" : target);
   const docs = await tx.document.findMany({
     where: { ownerType: "supplier_company", ownerId: sid, deletedAt: null, kind: { in: [...required] } },
-    select: { kind: true, status: true, fileObjectId: true },
+    select: { kind: true, status: true, fileObjectId: true, expiresAt: true },
   });
   const provided = new Set(
     docs
@@ -1075,8 +1093,34 @@ export async function getSupplierDashboard(ctx: SessionContext) {
   const todos: { type: string; label: string; link: string; priority: number; dueAt: string | null }[] = [];
   if (!c.onboardingCompletedAt) todos.push({ type: "onboarding", label: "Finish your registration", link: "/onboarding/supplier", priority: 1, dueAt: null });
   if (vcase?.status === "info_requested") todos.push({ type: "verification_info_requested", label: "Verification needs more information", link: "/supplier/verification", priority: 1, dueAt: null });
-  if (missingItems.length && vcase && ["not_started", "info_requested", "rejected"].includes(vcase.status)) {
-    todos.push({ type: "verification_documents", label: `Upload ${missingItems.length} verification document${missingItems.length === 1 ? "" : "s"}`, link: "/supplier/verification", priority: 2, dueAt: null });
+  // Review M1 NF-6 / UX-9: required documents still missing are always a task, also while the case is under review.
+  if (missingItems.length) {
+    todos.push({
+      type: "verification_documents",
+      label: `Provide ${missingItems.length} required verification ${missingItems.length === 1 ? "document" : "documents"}`,
+      link: "/supplier/verification",
+      priority: 2,
+      dueAt: null,
+    });
+  }
+  // A provided required document that is past or near its expiry date (BR-VER-10 warning window) is a task too, with
+  // the expiry date as its due date. A kind with another current file needs nothing.
+  const today = new Date(`${now().toISOString().slice(0, 10)}T00:00:00Z`);
+  const warnUntil = new Date(today.getTime() + VERIFICATION_EXPIRY_WARNING_DAYS * 86_400_000);
+  for (const kind of required) {
+    if (!provided.has(kind)) continue;
+    const mine = docs.filter((d) => d.kind === kind && d.fileObjectId && (PROVIDED_DOCUMENT_STATUSES as readonly string[]).includes(d.status));
+    if (mine.some((d) => !d.expiresAt || d.expiresAt > warnUntil)) continue;
+    const latest = mine.reduce((a, b) => (a.expiresAt! >= b.expiresAt! ? a : b));
+    const label = DOCUMENT_KIND_LABELS[kind] ?? kind;
+    const expired = latest.expiresAt! < today;
+    todos.push({
+      type: expired ? "verification_document_expired" : "verification_document_expiring",
+      label: expired ? `Replace your expired ${label}` : `Renew your ${label}`,
+      link: "/supplier/verification",
+      priority: expired ? 1 : 2,
+      dueAt: latest.expiresAt!.toISOString(),
+    });
   }
   if (newInquiries) todos.push({ type: "inquiries", label: `Reply to ${newInquiries} new inquir${newInquiries === 1 ? "y" : "ies"}`, link: "/supplier/inquiries", priority: 2, dueAt: null });
   if (productsTotal === 0) todos.push({ type: "first_product", label: "Add your first product", link: "/supplier/products/new", priority: 3, dueAt: null });
