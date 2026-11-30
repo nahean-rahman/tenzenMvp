@@ -17,8 +17,8 @@
       "status": "in_progress",
       "attempts": 1,
       "branch": "m1-supply",
-      "updated": "2026-11-30T03:13:42.470Z",
-      "note": "planning"
+      "updated": "2026-11-30T06:59:05.158Z",
+      "note": "QA done, B1 fixed, review panel running"
     },
     "M2": {
       "status": "pending",

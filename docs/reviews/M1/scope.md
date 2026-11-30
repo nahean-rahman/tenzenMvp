@@ -35,7 +35,7 @@ Counts match `WIREFRAME_INVENTORY.md` (M1 = 27). All 27 rows exist in `TRACEABIL
 | WF-087 | Resubmission form | `/supplier/verification` (resubmit) | owner, manager; owner submits | VER-01, VER-03, VER-05, UPL-01/02 | — |
 | WF-088 | Verification audit trail | `/admin/verification/:caseId?tab=history` | view roles | VCASE-11 | **VCASE-13** cross-supplier trail: the wireframe and WF-085's "Audit Trail" link show all suppliers, not one case. CTO: add route `/admin/verification/history` (inventory route change) or keep it per case only. Export CSV stays behind `FF_EXTRA_EXPORTS` (B-38) |
 | WF-089 | Verification criteria (public) | `/legal/verification-criteria` | public | VPOL-01 | none ("Edit Policy" not built, BR-ADM-12) |
-| WF-090 | Flagging rules editor | `/admin/settings/verification` | SA/verification edit; moderator view | FLAG-01..04 | **FLAG-05** dry run (proposed, `FF_FLAG_RULE_EXTRAS`, B-51) |
+| WF-090 | Flagging rules editor | `/admin/settings/verification` | SA/verification view and edit (moderator denied: `admin.settings.verification`, spec 12; corrected after QA N1) | FLAG-01..04 | **FLAG-05** dry run (proposed, `FF_FLAG_RULE_EXTRAS`, B-51) |
 
 ### API totals
 - API_INVENTORY has **97** M1 rows: 94 counted, plus IMP-01..03, which moved to M1 and are not in the counts table. api-architect should fix the Counts table. The gate counts `proposed` rows as in scope, so PRD-12..16, HS-01..06 and MOD-08/09 must be Done in M1 behind their D-10 flags.
