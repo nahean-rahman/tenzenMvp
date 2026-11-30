@@ -1,6 +1,6 @@
 "use client";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useMemo, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import {
   ActiveFilterChips,
@@ -132,13 +132,18 @@ export function ProductFilters({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [staged, setStaged] = useState<URLSearchParams | null>(null);
 
-  const current = useMemo(() => new URLSearchParams(searchParams.toString()), [searchParams]);
+  // The controls show the requested filters at once (optimistic) while the server renders the new results.
+  const [shown, setShown] = useOptimistic(searchParams.toString());
+  const current = useMemo(() => new URLSearchParams(shown), [shown]);
   const params = filterParams(groups);
 
   const navigate = (sp: URLSearchParams) => {
     sp.delete("page");
     const qs = sp.toString();
-    startTransition(() => router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+    startTransition(() => {
+      setShown(qs);
+      router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    });
   };
   const mutate = (fn: (sp: URLSearchParams) => void) => {
     const sp = new URLSearchParams(current.toString());
