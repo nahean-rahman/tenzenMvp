@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { formatUntil, safeInternalPath, timeAgo } from "./format";
-import { SIDEBARS, accountLinks, activeHref, kindOfPath, notificationsHref } from "./nav-config";
+import {
+  SIDEBARS,
+  accountLinks,
+  activeHref,
+  footerColumns,
+  kindOfPath,
+  marketplaceGates,
+  notificationsHref,
+} from "./nav-config";
 import { RECENT_MAX, addRecent, parseRecent, searchHref } from "./recent-searches";
 
 describe("recent searches", () => {
@@ -44,6 +52,27 @@ describe("nav", () => {
     expect(kindOfPath("/search")).toBeNull();
     expect(notificationsHref("admin")).toBeNull();
     expect(notificationsHref(null)).toBe("/buyer/notifications");
+  });
+});
+
+describe("footer gates (D2, D-10)", () => {
+  const hrefs = (g?: Parameters<typeof footerColumns>[0]) =>
+    footerColumns(g).flatMap((c) => c.links.map((l) => l.href));
+  it("hides Post an RFQ and Featured suppliers unless their gate is on", () => {
+    expect(hrefs()).not.toContain("/rfq/new");
+    expect(hrefs()).not.toContain("/suppliers/featured");
+    expect(hrefs({ rfq: true })).toContain("/rfq/new");
+    expect(hrefs({ featuredHub: true })).toContain("/suppliers/featured");
+  });
+  it("links Contact to /contact (WF-130)", () => {
+    const company = footerColumns().find((c) => c.title === "Company")!;
+    expect(company.links.find((l) => l.label === "Contact")?.href).toBe("/contact");
+  });
+  it("reads the gates from CFG-01 features, off when missing", () => {
+    expect(marketplaceGates(null)).toEqual({ rfq: false, featuredHub: false });
+    expect(
+      marketplaceGates({ FF_RELEASE_M3_QUOTING: true, FF_FEATURED_SUPPLIERS_HUB: false }),
+    ).toEqual({ rfq: true, featuredHub: false });
   });
 });
 

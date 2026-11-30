@@ -7,13 +7,21 @@ import { BottomNav } from "./bottom-nav";
 import { SiteFooter } from "./footer";
 import { MaintenanceBanner } from "./maintenance";
 import { MarketplaceHeader } from "./marketplace-header";
-import { APP_LABEL, PORTAL_SEARCH, SIDEBARS, navFor, type NavGroup } from "./nav-config";
+import {
+  APP_LABEL,
+  PORTAL_SEARCH,
+  SIDEBARS,
+  marketplaceGates,
+  navFor,
+  type NavGroup,
+} from "./nav-config";
 import { NotificationsButton } from "./notifications";
 import { RegionMenu } from "./region-menu";
 import { SearchProvider } from "./search";
 import {
   currentPath,
   getCategories,
+  getCollectionLinks,
   getOptionalMe,
   getPublicConfig,
   signInPath,
@@ -67,6 +75,9 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
     currentPath("/"),
   ]);
   const config = cfg.ok ? cfg.data : null;
+  // D2 release switch and D-10 flags from CFG-01: off when the config read failed.
+  const gates = marketplaceGates(config?.features);
+  const collections = await getCollectionLinks(config?.features.FF_COLLECTIONS === true);
   return (
     <ToastProvider>
       <SearchProvider>
@@ -79,11 +90,13 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
           currencies={config?.currencies ?? ["USD", "BDT"]}
           defaultCurrency={config?.defaultCurrency ?? "USD"}
           signInHref={signInPath("buyer", path)}
+          gates={gates}
+          collections={collections}
         />
         <main id="main" tabIndex={-1} className="min-h-[60vh] outline-none">
           {children}
         </main>
-        <SiteFooter />
+        <SiteFooter gates={gates} />
         {/* Room for the fixed bottom nav on phones. */}
         <div aria-hidden="true" className="h-16 bg-night-deep md:hidden" />
         <BottomNav signedIn={me !== null} />

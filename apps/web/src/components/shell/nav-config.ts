@@ -337,13 +337,25 @@ export const BOTTOM_NAV = [
   { key: "account", label: "Account", href: "/buyer/settings/profile", icon: "user" },
 ] as const satisfies readonly { key: string; label: string; href: string; icon: NavIcon }[];
 
-export const FOOTER_COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
+/**
+ * A footer link that only shows while its gate is on: `rfq` = the M3 release switch FF_RELEASE_M3_QUOTING (D2: no
+ * link to a page that is not built yet), `featuredHub` = FF_FEATURED_SUPPLIERS_HUB (WF-011, D-10).
+ */
+export type FooterGate = "rfq" | "featuredHub";
+export interface FooterLink {
+  label: string;
+  href: string;
+  gate?: FooterGate;
+}
+
+export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
     title: "Marketplace",
     links: [
       { label: "Browse products", href: "/search?type=products" },
       { label: "Supplier directory", href: "/suppliers" },
-      { label: "Post an RFQ", href: "/rfq/new" },
+      { label: "Featured suppliers", href: "/suppliers/featured", gate: "featuredHub" },
+      { label: "Post an RFQ", href: "/rfq/new", gate: "rfq" },
       { label: "Categories", href: "/#categories" },
       { label: "Buyer guides", href: "/help" },
     ],
@@ -362,7 +374,7 @@ export const FOOTER_COLUMNS: { title: string; links: { label: string; href: stri
       { label: "About", href: "/about" },
       { label: "Careers", href: "/about#careers" },
       { label: "Press", href: "/about#press" },
-      { label: "Contact", href: "/help#contact" },
+      { label: "Contact", href: "/contact" },
     ],
   },
   {
@@ -384,6 +396,29 @@ export const FOOTER_COLUMNS: { title: string; links: { label: string; href: stri
     ],
   },
 ];
+
+/** The footer columns with gated links removed while their gate is off (every gate defaults to off). */
+export function footerColumns(gates: Partial<Record<FooterGate, boolean>> = {}) {
+  return FOOTER_COLUMNS.map((col) => ({
+    title: col.title,
+    links: col.links.filter((l) => !l.gate || gates[l.gate] === true),
+  }));
+}
+
+/** Marketplace gates the public shell reads from CFG-01 flags (D2 release switch, D-10 discovery flags). */
+export interface MarketplaceGates {
+  /** FF_RELEASE_M3_QUOTING: "Post RFQ" entry points (D2). */
+  rfq: boolean;
+  /** FF_FEATURED_SUPPLIERS_HUB: `/suppliers/featured` (WF-011). */
+  featuredHub: boolean;
+}
+
+export function marketplaceGates(features: Record<string, boolean> | null | undefined): MarketplaceGates {
+  return {
+    rfq: features?.FF_RELEASE_M3_QUOTING === true,
+    featuredHub: features?.FF_FEATURED_SUPPLIERS_HUB === true,
+  };
+}
 
 /** Trust programmes shown in the footer (WF-116). Names only: partner logos wait for agreements and artwork. */
 export const TRUST_BADGES = [

@@ -11,7 +11,7 @@ import {
 const wide = (w: number | undefined) => (w ?? 1280) >= 1200;
 
 test.describe("@WF-110 marketplace header", () => {
-  test("@WF-110 visitor header: logo, categories, scoped search, Post RFQ, EN · USD, sign in and join", async ({
+  test("@WF-110 visitor header: logo, categories, scoped search, no Post RFQ (D2), EN · USD, sign in and join", async ({
     page,
   }) => {
     await page.goto("/");
@@ -33,11 +33,10 @@ test.describe("@WF-110 marketplace header", () => {
     await expect(scope.locator("option")).toHaveText(["Products", "Suppliers"]);
     await expect(page.getByTestId("header-sign-in")).toHaveAttribute("href", "/auth/sign-in");
     await expect(page.getByTestId("header-join")).toHaveAttribute("href", "/auth/sign-up");
+    // D2: "Post RFQ" targets /rfq/new (M3), so it stays hidden while FF_RELEASE_M3_QUOTING is off.
+    await expect(header.getByRole("link", { name: "Post RFQ" })).toHaveCount(0);
+    await expect(header.locator('a[href^="/rfq/new"]')).toHaveCount(0);
     if (wide(page.viewportSize()?.width)) {
-      await expect(header.getByRole("link", { name: "Post RFQ" })).toHaveAttribute(
-        "href",
-        "/rfq/new",
-      );
       const region = page.getByTestId("region-menu-trigger");
       await expect(region).toContainText("EN · USD");
       await region.click();

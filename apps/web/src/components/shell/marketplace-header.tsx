@@ -2,11 +2,13 @@ import { MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { Button, Logo } from "@tenzen/ui";
 import { AccountMenu } from "./account-menu";
+import { CollectionsMenu, type CollectionLink } from "./collections-menu";
 import { MarketplaceMenu } from "./marketplace-menu";
 import { CategoryStrip, MegaMenu } from "./mega-menu";
 import { NotificationsButton } from "./notifications";
 import { RegionMenu } from "./region-menu";
 import { HeaderSearchForm, SearchIconButton } from "./search";
+import type { MarketplaceGates } from "./nav-config";
 import type { CategoryNode, CurrencyCode, Me } from "./types";
 
 const iconLink =
@@ -14,7 +16,9 @@ const iconLink =
 
 /**
  * WF-110 (desktop) + WF-111 (mobile) marketplace header. Pure view: data comes from the marketplace layout
- * (ME-01 for the signed-in variant, CAT-01 for the mega menu, CFG-01 for currencies).
+ * (ME-01 for the signed-in variant, CAT-01 for the mega menu, CFG-01 for currencies and flags, CATL-10 for the
+ * Collections menu). "Post RFQ" only shows while FF_RELEASE_M3_QUOTING is on (D2); "Collections" only when
+ * FF_COLLECTIONS is on and at least one collection is live (the layout passes an empty list otherwise).
  */
 export function MarketplaceHeader({
   me,
@@ -22,12 +26,16 @@ export function MarketplaceHeader({
   currencies,
   defaultCurrency,
   signInHref,
+  gates,
+  collections = [],
 }: {
   me: Me | null;
   categories: CategoryNode[] | null;
   currencies: CurrencyCode[];
   defaultCurrency: CurrencyCode;
   signInHref: string;
+  gates: MarketplaceGates;
+  collections?: CollectionLink[];
 }) {
   const currency = me?.user.currency ?? defaultCurrency;
   return (
@@ -37,7 +45,12 @@ export function MarketplaceHeader({
     >
       <div className="mx-auto flex h-16 max-w-[1280px] items-center gap-2 px-2 md:gap-4 md:px-8">
         <span className="md:hidden">
-          <MarketplaceMenu categories={categories} signedIn={me !== null} />
+          <MarketplaceMenu
+            categories={categories}
+            signedIn={me !== null}
+            gates={gates}
+            collections={collections}
+          />
         </span>
         <Link
           href="/"
@@ -56,12 +69,20 @@ export function MarketplaceHeader({
           <span className="md:hidden">
             <SearchIconButton />
           </span>
-          <Link
-            href="/rfq/new"
-            className="t-body-strong inline-flex h-10 items-center rounded-md px-3 whitespace-nowrap text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-lg:hidden"
-          >
-            Post RFQ
-          </Link>
+          {collections.length ? (
+            <span className="max-lg:hidden">
+              <CollectionsMenu collections={collections} />
+            </span>
+          ) : null}
+          {gates.rfq ? (
+            <Link
+              href="/rfq/new"
+              data-testid="header-post-rfq"
+              className="t-body-strong inline-flex h-10 items-center rounded-md px-3 whitespace-nowrap text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-lg:hidden"
+            >
+              Post RFQ
+            </Link>
+          ) : null}
           <span className="max-lg:hidden">
             <RegionMenu currency={currency} currencies={currencies} signedIn={me !== null} />
           </span>

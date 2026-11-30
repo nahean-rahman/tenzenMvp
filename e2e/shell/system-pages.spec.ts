@@ -13,9 +13,12 @@ test.describe("@WF-116 footer", () => {
     for (const col of ["Marketplace", "For Suppliers", "Company", "Support", "Policies"]) {
       await expect(footer.getByRole("navigation", { name: col })).toBeVisible();
     }
-    await expect(footer.getByRole("link", { name: "Post an RFQ" })).toHaveAttribute(
+    // D2: no link to /rfq/new (M3) while FF_RELEASE_M3_QUOTING is off.
+    await expect(footer.getByRole("link", { name: "Post an RFQ" })).toHaveCount(0);
+    await expect(footer.locator('a[href^="/rfq/new"]')).toHaveCount(0);
+    await expect(footer.getByRole("link", { name: "Contact", exact: true })).toHaveAttribute(
       "href",
-      "/rfq/new",
+      "/contact",
     );
     await expect(footer.getByRole("link", { name: "Terms" })).toHaveAttribute(
       "href",
