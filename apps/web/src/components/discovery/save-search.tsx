@@ -3,7 +3,16 @@ import { BookmarkPlus } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import type { SearchQueryInput } from "@tenzen/shared";
-import { Button, Dialog, FormField, Input, InlineAlert, Switch, useToast } from "@tenzen/ui";
+import {
+  Button,
+  Dialog,
+  FormField,
+  Input,
+  InlineAlert,
+  RadioGroup,
+  Switch,
+  useToast,
+} from "@tenzen/ui";
 import { useSavedItems } from "./save-actions";
 
 /**
@@ -11,6 +20,8 @@ import { useSavedItems } from "./save-actions";
  * filters and sort of the current URL as a `search` saved search, with optional new-match alerts (product searches
  * only, BR-DISC-17). Guests get the sign-in prompt and return with `save=1`, which reopens this dialog (BR-AUTH-16);
  * signed-in users without a buyer role get an explanation. The server re-validates the stored query.
+ * "Save as" offers a `filter_set` too (WF-013 Saved Filter Sets, D-10; review R-2/UX-8): the same filters and sort
+ * without the search words, which the server refuses on a filter set; alerts are for product searches only.
  */
 export function SaveSearchButton({
   query,
@@ -28,12 +39,15 @@ export function SaveSearchButton({
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(defaultName);
   const [alerts, setAlerts] = useState(false);
+  const [kind, setKind] = useState<"search" | "filter_set">("search");
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const formId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const products = query.type === "products";
+  const filterSet = kind === "filter_set";
 
   const urlWithout = (key: string, extra?: Record<string, string>) => {
     const sp = new URLSearchParams(searchParams.toString());
@@ -64,6 +78,7 @@ export function SaveSearchButton({
     }
     setName(defaultName);
     setAlerts(false);
+    setKind("search");
     setError(null);
     setFailure(null);
     setOpen(true);
@@ -75,6 +90,9 @@ export function SaveSearchButton({
     if (opened.current || searchParams.get("save") !== "1") return;
     opened.current = true;
     router.replace(urlWithout("save"), { scroll: false });
+    // A11Y-03: opened without a click, so focus starts on <body>. Focus the page's button first: the dialog returns
+    // focus to it on close (Esc, Cancel, Save) instead of losing it.
+    buttonRef.current?.focus({ preventScroll: true });
     start();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the `save=1` entry.
   }, [searchParams]);
@@ -106,9 +124,10 @@ export function SaveSearchButton({
         },
         body: JSON.stringify({
           name: clean,
-          kind: "search",
-          query,
-          alertsEnabled: products && alerts,
+          kind,
+          // A filter set keeps the filters and sort only (no search words; SAVE-05 refuses `q` on it).
+          query: filterSet ? withoutWords(query) : query,
+          alertsEnabled: products && !filterSet && alerts,
         }),
       });
     } catch {
@@ -119,8 +138,10 @@ export function SaveSearchButton({
       setOpen(false);
       toast({
         tone: "success",
-        title: `Saved search “${clean}”`,
-        description: "Run it again from Saved searches in your buyer account.",
+        title: filterSet ? `Saved filter set “${clean}”` : `Saved search “${clean}”`,
+        description: filterSet
+          ? "Apply it from Saved filter sets in your buyer account."
+          : "Run it again from Saved searches in your buyer account.",
       });
       return;
     }
@@ -155,6 +176,7 @@ export function SaveSearchButton({
   return (
     <>
       <Button
+        ref={buttonRef}
         variant="outline"
         iconLeft={<BookmarkPlus aria-hidden="true" size={16} />}
         onClick={start}
@@ -214,7 +236,29 @@ export function SaveSearchButton({
               data-testid="save-search-name"
             />
           </FormField>
-          {products ? (
+          <div data-testid="save-search-kind">
+            <FormField label="Save as">
+              <RadioGroup
+                value={kind}
+                onValueChange={(v) => setKind(v === "filter_set" ? "filter_set" : "search")}
+                options={[
+                  {
+                    value: "search",
+                    label: "Search",
+                    hint: query.q
+                      ? `The search words “${query.q}” with these filters and sort.`
+                      : "These filters and sort.",
+                  },
+                  {
+                    value: "filter_set",
+                    label: "Filter set",
+                    hint: "These filters and sort without search words, to apply to any search.",
+                  },
+                ]}
+              />
+            </FormField>
+          </div>
+          {products && !filterSet ? (
             <Switch
               label="Email me when new products match"
               checked={alerts}
@@ -225,4 +269,11 @@ export function SaveSearchButton({
       </Dialog>
     </>
   );
+}
+
+/** The query without its search words: what a filter set stores. */
+function withoutWords(query: SearchQueryInput): SearchQueryInput {
+  const rest = { ...query };
+  delete rest.q;
+  return rest;
 }

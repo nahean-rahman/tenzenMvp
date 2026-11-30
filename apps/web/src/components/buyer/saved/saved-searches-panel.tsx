@@ -615,15 +615,23 @@ export function SavedSearchesPanel({
             </p>
           </div>
           {sets.items.length === 0 ? (
-            <p
-              tabIndex={-1}
-              data-focus-empty
-              data-item-id="empty-sets"
-              className="t-body rounded-sm text-ink-muted outline-none focus-visible:shadow-focus"
-              data-testid="filter-sets-empty"
-            >
-              No saved filter sets yet.
-            </p>
+            <div className="flex flex-col items-start gap-3" data-testid="filter-sets-empty">
+              <p
+                tabIndex={-1}
+                data-focus-empty
+                data-item-id="empty-sets"
+                className="t-body rounded-sm text-ink-muted outline-none focus-visible:shadow-focus"
+              >
+                No saved filter sets yet. Filter a search, choose Save This Search, then save it as
+                a filter set.
+              </p>
+              {/* Spec 10: an empty state offers one next step (review R-2 / UX-8). */}
+              <Button asChild variant="outline" size="sm">
+                <Link href="/search?type=products" data-testid="filter-sets-empty-cta">
+                  Filter Products
+                </Link>
+              </Button>
+            </div>
           ) : (
             <ul className="grid grid-cols-1 gap-6 md:grid-cols-2" aria-label="Saved filter sets">
               {sets.items.map((s) => (

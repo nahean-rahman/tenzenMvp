@@ -284,6 +284,11 @@ test.describe("@WF-012 @WF-013 empty states", () => {
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: "No saved searches yet" })).toBeVisible();
     await expect(page.getByTestId("filter-sets-empty")).toBeVisible();
+    // Spec 10 / R-2: the empty filter sets section offers the next step.
+    await expect(page.getByTestId("filter-sets-empty-cta")).toHaveAttribute(
+      "href",
+      "/search?type=products",
+    );
     await expect(page.getByTestId("saved-search-new-link")).toHaveAttribute(
       "href",
       "/search?type=products",

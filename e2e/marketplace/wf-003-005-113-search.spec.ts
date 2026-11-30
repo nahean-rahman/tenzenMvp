@@ -631,6 +631,41 @@ test.describe("@WF-005 product card actions", () => {
     });
   });
 
+  test("@WF-003 @WF-013 the auto-opened dialog returns focus on close; Save as filter set drops the words (A11Y-03, R-2)", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    const buyer = await createUser({ tag: "wf003-filterset", buyerCompany: true });
+    await signInFresh(page, buyer.email);
+    // `save=1` (WF-113 "Save this search", or the sign-in return) opens the dialog without a click.
+    await page.goto(`/search?q=${l.tok}&availability=made_to_order&save=1`);
+    const dlg = page.getByRole("dialog", { name: "Save this search" });
+    await expect(dlg).toBeVisible();
+    await expect(dlg.getByTestId("save-search-name")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dlg).toBeHidden();
+    // A11Y-03: focus goes to the page's Save This Search button, not <body>.
+    await expect(page.getByTestId("search-header").getByTestId("save-search")).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("radio", { name: /^Filter set/ }).click();
+    // Alerts are for product searches only (not filter sets).
+    await expect(dlg.getByRole("switch", { name: "Email me when new products match" })).toHaveCount(
+      0,
+    );
+    await dlg.getByTestId("save-search-name").fill(`Made to order set ${l.tok}`);
+    await dlg.getByTestId("save-search-submit").click();
+    await expect(dlg).toBeHidden();
+    await expect(page.getByText(`Saved filter set “Made to order set ${l.tok}”`)).toBeVisible();
+    await expect(page.getByTestId("search-header").getByTestId("save-search")).toBeFocused();
+    const row = await db.savedSearch.findFirst({ where: { userId: buyer.id, deletedAt: null } });
+    expect(row?.kind).toBe("filter_set");
+    expect(row?.alertsEnabled).toBe(false);
+    expect(row?.query).toMatchObject({ type: "products", availability: ["made_to_order"] });
+    expect(row?.query).not.toHaveProperty("q");
+  });
+
   test("@WF-005 a guest's Save This Search asks to sign in and returns with the dialog", async ({
     page,
   }) => {
