@@ -8,20 +8,20 @@ Owner: api-architect. One row per operation for all of V1 (M0–M5). The contrac
 - **Idempotent**: `safe` (read), `yes` (naturally idempotent PUT/DELETE or set-style POST), `key-required` (`Idempotency-Key` header mandatory: orders, quotations, settlements, invoices, refunds, shipments), `key-optional`, `guarded` (state transition; a repeat returns 409 `invalid_state_transition`), `no`.
 - **Audit**: `yes` = writes an AuditLog row (every state change); `yes (access)` / `yes (export)` = the read itself is logged; `no` = read or a per-user preference/read-receipt.
 - **Status**: `todo` → `contract` (detailed in OpenAPI) → `in-progress` → `done` (implemented, API test passing in this session; Tests lists the test file and name).
-- **Detail level**: M0 and M1 operations are fully specified in OpenAPI now; M2–M5 operations are outlines that are detailed at the start of their milestone, before implementation.
+- **Detail level**: M0, M1 and M2 operations are fully specified in OpenAPI now; M3–M5 operations are outlines that are detailed at the start of their milestone, before implementation.
 
 ## Counts
 | Milestone | Operations |
 |---|---|
 | M0 | 30 |
 | M1 | 116 |
-| M2 | 45 |
-| M3 | 63 |
+| M2 | 49 |
+| M3 | 62 |
 | M4 | 56 |
 | M5 | 99 |
-| **Total** | **409** |
+| **Total** | **412** |
 
-Scope split: in 351, proposed 41, test-only 5, tracking-only 5, manual 7. M1 = 97 rows at milestone start (94 + IMP-01..03, moved from M5) + 19 added on 30 Nov 2026 (TEAM-07..09, AUSR-10..13, ASUP-09, VCASE-13/14, FLAG-05/06, ACAT-08, HS-07, TSUP-01..05). M2 and M5 reflect the 29 Nov moves (NPREF-01/02, RTKT-01..04 → M2; IMP-01..03 → M1).
+Scope split: in 351, proposed 44, test-only 5, tracking-only 5, manual 7. M1 = 97 rows at milestone start (94 + IMP-01..03, moved from M5) + 19 added on 30 Nov 2026 (TEAM-07..09, AUSR-10..13, ASUP-09, VCASE-13/14, FLAG-05/06, ACAT-08, HS-07, TSUP-01..05). M2 and M5 reflect the 29 Nov moves (NPREF-01/02, RTKT-01..04 → M2; IMP-01..03 → M1). M2 = 45 rows at milestone start + INQ-01 (moved from M3, CTO decision D1) + BTEAM-06, CATL-10, CRON-09 (added 30 Nov 2026, CTO decision D9); CONT-01 became `proposed` (D4, B-35).
 
 ## Domains (row order of the table)
 | Domain (OpenAPI tag) | API ID prefixes | Milestones | Operations |
@@ -44,12 +44,12 @@ Scope split: in 351, proposed 41, test-only 5, tracking-only 5, manual 7. M1 = 9
 | Verification console | VCASE, FLAG | M1 | 20 |
 | Moderation | MOD | M1 | 9 |
 | Category admin | ACAT | M1 | 8 |
-| Cron | CRON | M1, M3, M4, M5 | 8 |
-| Catalog | CATL, SRCH, FX | M2 | 11 |
+| Cron | CRON | M1, M2, M3, M4, M5 | 9 |
+| Catalog | CATL, SRCH, FX | M2 | 12 |
 | Saved and recent | SAVE, RECV | M2 | 9 |
-| Buyer account | BUY, BTEAM | M2 | 11 |
+| Buyer account | BUY, BTEAM | M2 | 12 |
 | Help and contact | HELP, CONT | M2 | 3 |
-| Inquiries | INQ, SINQ | M3, M4 | 18 |
+| Inquiries | INQ, SINQ | M2, M3, M4 | 18 |
 | RFQs | RFQ, SRFQ | M3 | 15 |
 | Quotations | BQT, SQT | M3 | 18 |
 | Trade monitoring | ATRD | M3 | 11 |
@@ -79,13 +79,13 @@ Scope split: in 351, proposed 41, test-only 5, tracking-only 5, manual 7. M1 = 9
 | AUTH-09 | POST | `/api/auth/two-factor/enable` | M0 | in | authenticated | session user only (resource is the caller) | WF-057, WF-029 | User | no | yes | done | tests/api/staff-2fa.api.test.ts ("staff 2FA is mandatory") |
 | AUTH-10 | POST | `/api/auth/two-factor/verify-totp` | M0 | in | public | session user only (resource is the caller) | WF-057, WF-131 | User, Session | no | yes | done | tests/api/staff-2fa.api.test.ts ("staff 2FA is mandatory") |
 | AUTH-11 | POST | `/api/auth/two-factor/verify-backup-code` | M0 | in | public | session user only (resource is the caller) | WF-057, WF-131 | User, Session | no | yes | done | tests/api/staff-2fa.api.test.ts ("accepts a single-use backup code") |
-| AUTH-12 | POST | `/api/auth/change-password` | M2 | in | authenticated | session user only (resource is the caller) | WF-029, WF-055 | User, Session | no | yes | todo |  |
-| AUTH-13 | GET | `/api/auth/list-sessions` | M2 | in | authenticated | session user only (resource is the caller) | WF-029 | Session | safe | no | todo |  |
-| AUTH-14 | POST | `/api/auth/revoke-session` | M2 | in | authenticated | session user only (resource is the caller) | WF-029 | Session | yes | yes | todo |  |
-| AUTH-15 | POST | `/api/auth/two-factor/disable` | M2 | in | buyer:owner,manager,viewer; supplier:owner,manager,sales,logistics,finance,viewer | session user only (resource is the caller) | WF-029 | User | no | yes | todo |  |
+| AUTH-12 | POST | `/api/auth/change-password` | M2 | in | authenticated | session user only (resource is the caller) | WF-029, WF-055 | User, Session | no | yes | contract |  |
+| AUTH-13 | GET | `/api/auth/list-sessions` | M2 | in | authenticated | session user only (resource is the caller) | WF-029, WF-055 | Session | safe | no | contract |  |
+| AUTH-14 | POST | `/api/auth/revoke-session` | M2 | in | authenticated | session.user_id = caller; not the current session | WF-029, WF-055 | Session | yes | yes | contract |  |
+| AUTH-15 | POST | `/api/auth/two-factor/disable` | M2 | in | buyer:owner,manager,viewer; supplier:owner,manager,sales,logistics,finance,viewer | session user only (resource is the caller); never a staff account | WF-029, WF-055 | User, TwoFactor | no | yes | contract |  |
 | ME-01 | GET | `/api/v1/me` | M0 | in | authenticated | session user only (resource is the caller) | WF-110, WF-111, WF-114, WF-115, WF-131 | User, Membership, StaffRole | safe | no | done | tests/api/me-onboarding.api.test.ts ("ME-01 workspaces"); tests/api/staff-2fa.api.test.ts |
 | ME-02 | PUT | `/api/v1/me/active-workspace` | M0 | in | authenticated | workspace key must be one of the caller's own workspaces | WF-115 | Session | yes | yes | done | tests/api/me-onboarding.api.test.ts ("switches only between them") |
-| ME-03 | PATCH | `/api/v1/me` | M2 | in | authenticated | session user only (resource is the caller) | WF-029, WF-055 | User | yes | yes | todo |  |
+| ME-03 | PATCH | `/api/v1/me` | M2 | in | authenticated | session user only (resource is the caller) | WF-029, WF-055 | User | yes | yes | contract |  |
 | ONB-01 | POST | `/api/v1/onboarding/buyer` | M0 | in | authenticated | caller has no buyer membership yet; caller becomes owner | WF-132 | BuyerCompany, Membership | key-optional | yes | done | tests/api/me-onboarding.api.test.ts ("ONB-01 buyer onboarding") |
 | UPL-01 | POST | `/api/v1/uploads` | M0 | in | authenticated | caller becomes upload owner; purpose must be allowed for caller workspace | WF-120 | Upload | key-optional | no | done | tests/api/uploads.api.test.ts ("upload lifecycle", "rejects oversize") |
 | UPL-02 | POST | `/api/v1/uploads/{uploadId}/complete` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company) | WF-120 | Upload | guarded | yes | done | tests/api/uploads.api.test.ts ("upload lifecycle", "rejects a MIME spoof"); tests/api/uploads-l2.api.test.ts ("strips EXIF from a JPEG…", "drops a payload appended after the image…") (L-2, T1-19) |
@@ -95,13 +95,13 @@ Scope split: in 351, proposed 41, test-only 5, tracking-only 5, manual 7. M1 = 9
 | UPL-06 | DELETE | `/api/v1/uploads/{uploadId}` | M0 | in | authenticated | upload.owner_user_id = caller (or upload.company_id = caller active company); only while not attached | WF-120 | Upload | yes | yes | done | tests/api/uploads.api.test.ts ("upload lifecycle", "cross-tenant access") |
 | UPL-07 | PUT | `/api/v1/uploads/{uploadId}/local-content` | M0 | in | public | signed client token bound to this upload (issued to its owner by UPL-01); development and test only (404 in production) | WF-120 | Upload | yes | no | done | tests/api/uploads.api.test.ts ("PUT needs this upload's client token", "upload lifecycle") |
 | UPL-08 | GET | `/api/v1/uploads/{uploadId}/local-content` | M0 | in | public | signed token bound to this upload (issued by UPL-05 after its ownership check); development and test only (404 in production) | WF-120 | Upload | safe | no | done | tests/api/uploads.api.test.ts ("GET serves bytes only for a valid, unexpired token", "upload lifecycle") |
-| UPL-09 | GET | `/api/v1/files/{uploadId}` | M0 | in | public | none (public resource; only ready files with public visibility) | WF-120 | Upload | safe | no | done | tests/api/uploads.api.test.ts ("serves only ready public files", "cross-tenant access"); tests/api/uploads-l2.api.test.ts ("product images: approved only…", "company assets need an active supplier…") |
+| UPL-09 | GET | `/api/v1/files/{uploadId}` | M0 | in | public | none (public resource; only attached files with public visibility; M2: public Document kinds per BR-DISC-05) | WF-120, WF-006, WF-009 | Upload, Document | safe | no | done | tests/api/uploads.api.test.ts ("serves only ready public files", "cross-tenant access"); tests/api/uploads-l2.api.test.ts ("product images: approved only…", "company assets need an active supplier…") |
 | NTF-01 | GET | `/api/v1/notifications` | M0 | in | authenticated | notification.user_id = caller | WF-114, WF-055 | Notification | safe | no | done | tests/api/notifications.api.test.ts |
 | NTF-02 | GET | `/api/v1/notifications/unread-count` | M0 | in | authenticated | notification.user_id = caller | WF-110, WF-114 | Notification | safe | no | done | tests/api/notifications.api.test.ts |
 | NTF-03 | POST | `/api/v1/notifications/{notificationId}/read` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | done | tests/api/notifications.api.test.ts ("cannot read or mark another user's notification") |
 | NTF-04 | POST | `/api/v1/notifications/read-all` | M0 | in | authenticated | notification.user_id = caller | WF-114 | Notification | yes | no | done | tests/api/notifications.api.test.ts |
-| NPREF-01 | GET | `/api/v1/me/notification-preferences` | M2 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | safe | no | todo |  |
-| NPREF-02 | PUT | `/api/v1/me/notification-preferences` | M2 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | yes | yes | todo |  |
+| NPREF-01 | GET | `/api/v1/me/notification-preferences` | M2 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | safe | no | contract |  |
+| NPREF-02 | PUT | `/api/v1/me/notification-preferences` | M2 | in | authenticated | session user only (resource is the caller) | WF-055, WF-029 | NotificationPreference | yes | yes | contract |  |
 | CAT-01 | GET | `/api/v1/categories` | M0 | in | public | none (public resource) | WF-110, WF-112, WF-001 | Category | safe | no | done | tests/api/config-categories.api.test.ts ("CAT-01 category tree") |
 | CAT-02 | GET | `/api/v1/categories/{categoryKey}` | M1 | in | public | none (public resource) | WF-040, WF-041, WF-002 | Category, CategoryAttribute | safe | no | done | tests/api/verification-criteria-category.api.test.ts ("CAT-02 category detail") |
 | SONB-01 | POST | `/api/v1/onboarding/supplier` | M1 | in | authenticated | caller has verified email and no supplier membership; caller becomes owner | WF-031 | SupplierCompany, Membership, VerificationCase | key-optional | yes | done | tests/api/supplier-onboarding.api.test.ts ("SONB-01 start supplier registration") |
@@ -218,41 +218,44 @@ Scope split: in 351, proposed 41, test-only 5, tracking-only 5, manual 7. M1 = 9
 | CRON-06 | GET | `/api/cron/clearance-eligibility` | M5 | in | cron | Authorization: Bearer CRON_SECRET; no user context | WF-071, WF-053 | Payment, Order | yes | yes | todo |  |
 | CRON-07 | GET | `/api/cron/ticket-sla` | M5 | in | cron | Authorization: Bearer CRON_SECRET; no user context | WF-078, WF-081 | Ticket | yes | yes | todo |  |
 | CRON-08 | GET | `/api/cron/disputes-auto-close` | M5 | in | cron | Authorization: Bearer CRON_SECRET; no user context | WF-073 | Dispute | yes | yes | todo |  |
-| CATL-01 | GET | `/api/v1/catalog/home` | M2 | in | public | none (public resource) | WF-001 | Category, Product, SupplierCompany | safe | no | todo |  |
-| CATL-02 | GET | `/api/v1/catalog/products` | M2 | in | public | none (public resource); approved products of active suppliers only | WF-002, WF-003, WF-004, WF-005 | Product | safe | no | todo |  |
-| CATL-03 | GET | `/api/v1/catalog/products/{productId}` | M2 | in | public | none (public resource) | WF-006, WF-007 | Product, SupplierCompany | safe | no | todo |  |
-| CATL-04 | GET | `/api/v1/catalog/products/{productId}/related` | M2 | in | public | none (public resource) | WF-006 | Product | safe | no | todo |  |
-| CATL-05 | GET | `/api/v1/catalog/suppliers` | M2 | in | public | none (public resource) | WF-008 | SupplierCompany | safe | no | todo |  |
-| CATL-06 | GET | `/api/v1/catalog/suppliers/{supplierId}` | M2 | in | public | none (public resource); contact info only per contact_visibility | WF-009 | SupplierCompany, Document | safe | no | todo |  |
-| CATL-07 | GET | `/api/v1/catalog/suppliers/{supplierId}/products` | M2 | in | public | none (public resource) | WF-009 | Product | safe | no | todo |  |
-| CATL-08 | GET | `/api/v1/catalog/collections/{slug}` | M2 | proposed | public | none (public resource) | WF-010 | Collection, Product | safe | no | todo |  |
-| CATL-09 | GET | `/api/v1/catalog/featured-suppliers` | M2 | proposed | public | none (public resource) | WF-011 | SupplierCompany | safe | no | todo |  |
-| SRCH-01 | GET | `/api/v1/search/suggest` | M2 | in | public | none (public resource) | WF-113, WF-110 | Product, SupplierCompany, Category | safe | no | todo |  |
-| FX-01 | GET | `/api/v1/fx-rates` | M2 | in | public | none (public resource) | WF-110, WF-006, WF-029 | FxRate | safe | no | todo |  |
-| SAVE-01 | GET | `/api/v1/me/saved-items` | M2 | in | authenticated | saved_item.user_id = caller | WF-012, WF-029 | SavedItem | safe | no | todo |  |
-| SAVE-02 | POST | `/api/v1/me/saved-items` | M2 | in | authenticated | saved_item.user_id := caller | WF-012, WF-005, WF-006, WF-009 | SavedItem | yes | no | todo |  |
-| SAVE-03 | DELETE | `/api/v1/me/saved-items/{savedItemId}` | M2 | in | authenticated | saved_item.user_id = caller | WF-012 | SavedItem | yes | no | todo |  |
-| SAVE-04 | GET | `/api/v1/me/saved-searches` | M2 | proposed | authenticated | saved_search.user_id = caller | WF-013 | SavedSearch | safe | no | todo |  |
-| SAVE-05 | POST | `/api/v1/me/saved-searches` | M2 | proposed | authenticated | saved_search.user_id := caller | WF-013, WF-003 | SavedSearch | key-optional | no | todo |  |
-| SAVE-06 | PATCH | `/api/v1/me/saved-searches/{savedSearchId}` | M2 | proposed | authenticated | saved_search.user_id = caller | WF-013 | SavedSearch | yes | no | todo |  |
-| SAVE-07 | DELETE | `/api/v1/me/saved-searches/{savedSearchId}` | M2 | proposed | authenticated | saved_search.user_id = caller | WF-013 | SavedSearch | yes | no | todo |  |
-| RECV-01 | GET | `/api/v1/me/recently-viewed` | M2 | in | authenticated | recent_view.user_id = caller | WF-003, WF-004, WF-029 | RecentView | safe | no | todo |  |
-| RECV-02 | POST | `/api/v1/me/recently-viewed` | M2 | in | authenticated | recent_view.user_id := caller | WF-006 | RecentView | yes | no | todo |  |
-| BUY-01 | GET | `/api/v1/buyer/company` | M2 | in | buyer:owner,manager,viewer | caller's active buyer membership company = target buyer company | WF-029 | BuyerCompany | safe | no | todo |  |
-| BUY-02 | PATCH | `/api/v1/buyer/company` | M2 | in | buyer:owner | caller's active buyer membership company = target buyer company | WF-029 | BuyerCompany | yes | yes | todo |  |
-| BUY-03 | GET | `/api/v1/buyer/addresses` | M2 | in | buyer:owner,manager,viewer | address.buyer_company_id = caller's active buyer company | WF-029, WF-021 | Address | safe | no | todo |  |
-| BUY-04 | POST | `/api/v1/buyer/addresses` | M2 | in | buyer:owner,manager | address.buyer_company_id := caller's active buyer company | WF-029 | Address | key-optional | yes | todo |  |
-| BUY-05 | PATCH | `/api/v1/buyer/addresses/{addressId}` | M2 | in | buyer:owner,manager | address.buyer_company_id = caller's active buyer company | WF-029 | Address | yes | yes | todo |  |
-| BUY-06 | DELETE | `/api/v1/buyer/addresses/{addressId}` | M2 | in | buyer:owner,manager | address.buyer_company_id = caller's active buyer company | WF-029 | Address | yes | yes | todo |  |
-| BTEAM-01 | GET | `/api/v1/buyer/team` | M2 | in | buyer:owner,manager,viewer | caller's active buyer membership company = target buyer company | WF-029 | Membership, Invitation | safe | no | todo |  |
-| BTEAM-02 | POST | `/api/v1/buyer/team/invitations` | M2 | in | buyer:owner | membership.company_id = caller's active buyer company; caller is owner | WF-029 | Invitation | key-optional | yes | todo |  |
-| BTEAM-03 | PATCH | `/api/v1/buyer/team/members/{membershipId}` | M2 | in | buyer:owner | membership.company_id = caller's active buyer company; caller is owner | WF-029 | Membership | yes | yes | todo |  |
-| BTEAM-04 | DELETE | `/api/v1/buyer/team/members/{membershipId}` | M2 | in | buyer:owner | membership.company_id = caller's active buyer company; caller is owner; last owner cannot be removed | WF-029 | Membership | yes | yes | todo |  |
-| BTEAM-05 | DELETE | `/api/v1/buyer/team/invitations/{invitationId}` | M2 | in | buyer:owner | invitation.company_id = caller's active buyer company | WF-029 | Invitation | yes | yes | todo |  |
-| HELP-01 | GET | `/api/v1/help/articles` | M2 | in | public | none (public resource); published articles only | WF-030 | KbArticle | safe | no | todo |  |
-| HELP-02 | GET | `/api/v1/help/articles/{slug}` | M2 | in | public | none (public resource); published articles only | WF-030 | KbArticle | safe | no | todo |  |
-| CONT-01 | POST | `/api/v1/contact-requests` | M2 | in | public | none (public resource) | WF-130, WF-030 | ContactRequest | key-optional | yes | todo |  |
-| INQ-01 | POST | `/api/v1/buyer/inquiries` | M3 | in | buyer:owner,manager | inquiry.buyer_company_id := caller's active buyer company; supplier active | WF-006, WF-007, WF-009, WF-019 | Inquiry, Message | key-optional | yes | todo |  |
+| CRON-09 | GET | `/api/cron/saved-search-alerts` | M2 | proposed | cron | Authorization: Bearer CRON_SECRET; no user context | WF-013 | SavedSearch, Product, Notification | yes | yes | contract |  |
+| CATL-01 | GET | `/api/v1/catalog/home` | M2 | in | public | none (public resource) | WF-001 | Category, Product, SupplierCompany, BuyerCompany | safe | no | contract |  |
+| CATL-02 | GET | `/api/v1/catalog/products` | M2 | in | public | none (public resource); BR-DISC-05 public products only | WF-002, WF-003, WF-004, WF-005, WF-113 | Product, SupplierCompany, Category, FxRate | safe | no | contract |  |
+| CATL-03 | GET | `/api/v1/catalog/products/{productId}` | M2 | in | public | none (public resource); BR-DISC-05 predicate, plus the BR-SUP-01 notice state | WF-006, WF-007 | Product, SupplierCompany, Category, Document, FxRate, KbArticle | safe | no | contract |  |
+| CATL-04 | GET | `/api/v1/catalog/products/{productId}/related` | M2 | in | public | none (public resource); BR-DISC-05 public products and suppliers only | WF-006 | Product, SupplierCompany | safe | no | contract |  |
+| CATL-05 | GET | `/api/v1/catalog/suppliers` | M2 | in | public | none (public resource); BR-DISC-05 public suppliers only | WF-008, WF-003, WF-113 | SupplierCompany, Product, Category | safe | no | contract |  |
+| CATL-06 | GET | `/api/v1/catalog/suppliers/{supplierId}` | M2 | in | public | none (public resource); contact details only per BR-ACC-10 (signed-in buyer, contact_visibility not hidden) | WF-009 | SupplierCompany, Document, VerificationCase, Membership | safe | no | contract |  |
+| CATL-07 | GET | `/api/v1/catalog/suppliers/{supplierId}/products` | M2 | in | public | none (public resource); BR-DISC-05 public products of this supplier only | WF-009 | Product, Category | safe | no | contract |  |
+| CATL-08 | GET | `/api/v1/catalog/collections/{slug}` | M2 | proposed | public | none (public resource); published, in-window collections; BR-DISC-05 products only | WF-010 | Collection, CollectionItem, Product | safe | no | contract |  |
+| CATL-10 | GET | `/api/v1/catalog/collections` | M2 | proposed | public | none (public resource); published, in-window collections only | WF-010, WF-110 | Collection, CollectionItem | safe | no | contract |  |
+| CATL-09 | GET | `/api/v1/catalog/featured-suppliers` | M2 | proposed | public | none (public resource); BR-DISC-05 public suppliers only | WF-011 | SupplierCompany, Inquiry | safe | no | contract |  |
+| SRCH-01 | GET | `/api/v1/search/suggest` | M2 | in | public | none (public resource); BR-DISC-05 public records only | WF-113, WF-110, WF-001 | Product, SupplierCompany, Category | safe | no | contract |  |
+| FX-01 | GET | `/api/v1/fx-rates` | M2 | in | public | none (public resource) | WF-110, WF-006, WF-029 | FxRate | safe | no | contract |  |
+| SAVE-01 | GET | `/api/v1/me/saved-items` | M2 | in | buyer:owner,manager,viewer | saved_item.user_id = caller | WF-012, WF-005, WF-006, WF-009, WF-029 | SavedItem, Product, SupplierCompany | safe | no | contract |  |
+| SAVE-02 | POST | `/api/v1/me/saved-items` | M2 | in | buyer:owner,manager,viewer | saved_item.user_id := caller | WF-012, WF-005, WF-006, WF-009 | SavedItem | yes | yes | contract |  |
+| SAVE-03 | DELETE | `/api/v1/me/saved-items/{savedItemId}` | M2 | in | buyer:owner,manager,viewer | saved_item.user_id = caller | WF-012, WF-005, WF-006, WF-009 | SavedItem | yes | yes | contract |  |
+| SAVE-04 | GET | `/api/v1/me/saved-searches` | M2 | proposed | buyer:owner,manager,viewer | saved_search.user_id = caller | WF-013 | SavedSearch | safe | no | contract |  |
+| SAVE-05 | POST | `/api/v1/me/saved-searches` | M2 | proposed | buyer:owner,manager,viewer | saved_search.user_id := caller | WF-013, WF-003, WF-113 | SavedSearch | key-optional | yes | contract |  |
+| SAVE-06 | PATCH | `/api/v1/me/saved-searches/{savedSearchId}` | M2 | proposed | buyer:owner,manager,viewer | saved_search.user_id = caller | WF-013 | SavedSearch | yes | yes | contract |  |
+| SAVE-07 | DELETE | `/api/v1/me/saved-searches/{savedSearchId}` | M2 | proposed | buyer:owner,manager,viewer | saved_search.user_id = caller | WF-013 | SavedSearch | yes | yes | contract |  |
+| RECV-01 | GET | `/api/v1/me/recently-viewed` | M2 | in | buyer:owner,manager,viewer | recent_view.user_id = caller | WF-003, WF-004, WF-029 | RecentView, Product | safe | no | contract |  |
+| RECV-02 | POST | `/api/v1/me/recently-viewed` | M2 | in | buyer:owner,manager,viewer | recent_view.user_id := caller | WF-006 | RecentView | yes | yes | contract |  |
+| BUY-01 | GET | `/api/v1/buyer/company` | M2 | in | buyer:owner,manager,viewer | caller's active buyer membership company = target buyer company | WF-029 | BuyerCompany | safe | no | contract |  |
+| BUY-02 | PATCH | `/api/v1/buyer/company` | M2 | in | buyer:owner | caller's active buyer membership company = target buyer company | WF-029 | BuyerCompany | yes | yes | contract |  |
+| BUY-03 | GET | `/api/v1/buyer/addresses` | M2 | in | buyer:owner,manager,viewer | address.buyer_company_id = caller's active buyer company | WF-029, WF-021 | Address | safe | no | contract |  |
+| BUY-04 | POST | `/api/v1/buyer/addresses` | M2 | in | buyer:owner | address.buyer_company_id := caller's active buyer company | WF-029 | Address | key-optional | yes | contract |  |
+| BUY-05 | PATCH | `/api/v1/buyer/addresses/{addressId}` | M2 | in | buyer:owner | address.buyer_company_id = caller's active buyer company | WF-029 | Address | yes | yes | contract |  |
+| BUY-06 | DELETE | `/api/v1/buyer/addresses/{addressId}` | M2 | in | buyer:owner | address.buyer_company_id = caller's active buyer company | WF-029 | Address | yes | yes | contract |  |
+| BTEAM-01 | GET | `/api/v1/buyer/team` | M2 | in | buyer:owner,manager,viewer | caller's active buyer membership company = target buyer company | WF-029 | Membership, Invitation | safe | no | contract |  |
+| BTEAM-02 | POST | `/api/v1/buyer/team/invitations` | M2 | in | buyer:owner | membership.company_id = caller's active buyer company; caller is owner | WF-029 | Invitation | key-optional | yes | contract |  |
+| BTEAM-03 | PATCH | `/api/v1/buyer/team/members/{membershipId}` | M2 | in | buyer:owner | membership.company_id = caller's active buyer company; caller is owner | WF-029 | Membership | yes | yes | contract |  |
+| BTEAM-04 | DELETE | `/api/v1/buyer/team/members/{membershipId}` | M2 | in | buyer:owner | membership.company_id = caller's active buyer company; caller is owner; last owner cannot be removed | WF-029 | Membership | yes | yes | contract |  |
+| BTEAM-05 | DELETE | `/api/v1/buyer/team/invitations/{invitationId}` | M2 | in | buyer:owner | invitation.company_id = caller's active buyer company | WF-029 | Invitation | yes | yes | contract |  |
+| BTEAM-06 | POST | `/api/v1/buyer/team/invitations/{invitationId}/resend` | M2 | in | buyer:owner | invitation.company_id = caller's active buyer company | WF-029 | Invitation | no | yes | contract |  |
+| HELP-01 | GET | `/api/v1/help/articles` | M2 | in | public | none (public resource); published articles only | WF-030 | KbArticle | safe | no | contract |  |
+| HELP-02 | GET | `/api/v1/help/articles/{slug}` | M2 | in | public | none (public resource); published articles only | WF-030 | KbArticle | safe | no | contract |  |
+| CONT-01 | POST | `/api/v1/contact-requests` | M2 | proposed | public | none (public resource) | WF-130, WF-030 | ContactMessage, Ticket | key-optional | yes | contract |  |
+| INQ-01 | POST | `/api/v1/buyer/inquiries` | M2 | in | buyer:owner,manager | inquiry.buyer_company_id := caller's active buyer company; supplier listable; product public and owned by that supplier | WF-001, WF-005, WF-006, WF-007, WF-008, WF-009, WF-019 | Inquiry, Message, Upload, Notification | key-optional | yes | contract |  |
 | INQ-02 | GET | `/api/v1/buyer/inquiries` | M3 | in | buyer:owner,manager,viewer | inquiry.buyer_company_id = caller's active buyer company | WF-019 | Inquiry | safe | no | todo |  |
 | INQ-03 | GET | `/api/v1/buyer/inquiries/{inquiryId}` | M3 | in | buyer:owner,manager,viewer | inquiry.buyer_company_id = caller's active buyer company | WF-019 | Inquiry | safe | no | todo |  |
 | INQ-04 | GET | `/api/v1/buyer/inquiries/{inquiryId}/messages` | M3 | in | buyer:owner,manager,viewer | inquiry.buyer_company_id = caller's active buyer company; internal notes never returned | WF-019 | Message | safe | no | todo |  |
@@ -435,10 +438,10 @@ Scope split: in 351, proposed 41, test-only 5, tracking-only 5, manual 7. M1 = 9
 | TKT-12 | POST | `/api/v1/support/tickets/{ticketId}/reopen` | M5 | in | staff:super_admin,verification,moderator,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-079 | Ticket | guarded | yes | todo |  |
 | TKT-13 | POST | `/api/v1/support/tickets/bulk` | M5 | in | staff:super_admin,support | staff role check only (cross-tenant console) | WF-078, WF-080 | Ticket | guarded | yes | todo |  |
 | TKT-14 | GET | `/api/v1/support/lookup` | M5 | in | staff:super_admin,support | staff role check only (cross-tenant console) | WF-079, WF-078 | User, BuyerCompany, SupplierCompany, Order, RFQ, Inquiry, Shipment, Ticket | safe | no | todo |  |
-| RTKT-01 | GET | `/api/v1/me/tickets` | M2 | in | authenticated | ticket.requester_user_id = caller | WF-030, WF-055 | Ticket | safe | no | todo |  |
-| RTKT-02 | POST | `/api/v1/me/tickets` | M2 | in | authenticated | ticket.requester_user_id := caller; related order must be readable by caller | WF-030 | Ticket | key-optional | yes | todo |  |
-| RTKT-03 | GET | `/api/v1/me/tickets/{ticketId}` | M2 | in | authenticated | ticket.requester_user_id = caller; internal notes never returned | WF-030 | Ticket, TicketMessage | safe | no | todo |  |
-| RTKT-04 | POST | `/api/v1/me/tickets/{ticketId}/messages` | M2 | in | authenticated | ticket.requester_user_id = caller | WF-030 | TicketMessage, Ticket | key-optional | yes | todo |  |
+| RTKT-01 | GET | `/api/v1/me/tickets` | M2 | in | buyer:owner,manager,viewer; supplier:owner,manager,sales,logistics,finance,viewer | ticket.requester_user_id = caller | WF-030, WF-055 | Ticket | safe | no | contract |  |
+| RTKT-02 | POST | `/api/v1/me/tickets` | M2 | in | buyer:owner,manager,viewer; supplier:owner,manager,sales,logistics,finance,viewer | ticket.requester_user_id := caller; related order must be readable by caller | WF-030 | Ticket, TicketMessage, Upload | key-optional | yes | contract |  |
+| RTKT-03 | GET | `/api/v1/me/tickets/{ticketId}` | M2 | in | buyer:owner,manager,viewer; supplier:owner,manager,sales,logistics,finance,viewer | ticket.requester_user_id = caller; internal notes never returned | WF-030 | Ticket, TicketMessage | safe | no | contract |  |
+| RTKT-04 | POST | `/api/v1/me/tickets/{ticketId}/messages` | M2 | in | buyer:owner,manager,viewer; supplier:owner,manager,sales,logistics,finance,viewer | ticket.requester_user_id = caller | WF-030 | TicketMessage, Ticket, Upload, Notification | key-optional | yes | contract |  |
 | SLA-01 | GET | `/api/v1/support/sla/dashboard` | M5 | proposed | staff:super_admin,support | staff role check only (cross-tenant console) | WF-081 | Ticket, SlaPolicy | safe | no | todo |  |
 | SLA-02 | GET | `/api/v1/support/sla/policies` | M5 | in | staff:super_admin,support | staff role check only (cross-tenant console) | WF-081, WF-079 | SlaPolicy | safe | no | todo |  |
 | SLA-03 | PUT | `/api/v1/support/sla/policies/{priority}` | M5 | proposed | staff:super_admin | staff role check only (cross-tenant console) | WF-081 | SlaPolicy | yes | yes | todo |  |
@@ -477,7 +480,7 @@ Scope split: in 351, proposed 41, test-only 5, tracking-only 5, manual 7. M1 = 9
 | TSUP-05 | POST | `/api/test-support/staff-totp` | M1 | test-only | test-support | X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV ∈ {test, staging}, else 404 (never in production); target is a staff user with an example.test address | — (T1-01) | User, TwoFactor | no | yes | done | tests/api/test-support.api.test.ts ("enrols a fixture staff user so a remote run can complete AUTH-10…") |
 
 ## Entities referenced that are not in spec 09 (for database-engineer)
-Upload, Invitation, SupplierBankAccount (encrypted, D-25 J4), FlagRule (D-09), InternalNote, ProductImport (D-10), ModerationAppeal (D-10), HsCode (D-10), SavedSearch (D-10), Collection (D-10), Address, KbArticle, ContactRequest, FxRate (D-07), QuotationTemplate, TradeFlag, Carrier (D-02), ShipmentException, SettlementApproval, NotificationPreference, NotificationTemplate, SlaPolicy, EscalationRule (D-10), CannedResponse, SupportAgentProfile (D-10), SystemSetting, ImpersonationSession. Session is owned by Better Auth.
+Upload, Invitation, SupplierBankAccount (encrypted, D-25 J4), FlagRule (D-09), InternalNote, ProductImport (D-10), ModerationAppeal (D-10), HsCode (D-10), SavedSearch (D-10), Collection (D-10), Address, KbArticle, ContactMessage, SearchSynonym (ADR-006), FxRate (D-07), QuotationTemplate, TradeFlag, Carrier (D-02), ShipmentException, SettlementApproval, NotificationPreference, NotificationTemplate, SlaPolicy, EscalationRule (D-10), CannedResponse, SupportAgentProfile (D-10), SystemSetting, ImpersonationSession. Session is owned by Better Auth.
 
 
 **Milestone moves (CTO, 29 Nov 2026):** IMP-01..03 → M1 (WF-060 needs impersonation); NPREF-01/02 and RTKT-01..04 → M2 (WF-029 notifications tab and WF-030 `/buyer/support`). The ticket entity and requester-side ticket flow therefore ship in M2; the support-agent console stays M5. HELP-01/02 (M2) read published `KbArticle` rows seeded in M2.
@@ -501,3 +504,17 @@ Upload, Invitation, SupplierBankAccount (encrypted, D-25 J4), FlagRule (D-09), I
 - **TSUP-01..05 (T1-01)** live outside `/api/v1` under `/api/test-support/*`. They are tagged `x-internal` and `x-non-production`, and they act only on `example.test` addresses. They answer 404 unless `APP_ENV` is test or staging **and** `X-Test-Support-Secret` matches `TEST_SUPPORT_SECRET`. A wrong secret also gets 404, never 401 or 403. They are never available in production.
 - **T1-09 implementation notes (backend, 30 Nov 2026).** SONB-01 returns non-blocking `warnings` (`duplicate_legal_name`); the schema now lists the field. "Caller's supplier company" is the caller's single supplier membership (unique per user and kind), so SONB/SUP/TEAM never take a company id. Legal licence numbers, issuers and expiry dates (`legal.tradeLicense`, `erc`, `irc`, `tinBin`) are stored on the company's verification documents of that kind (status `not_uploaded` until VER-02 attaches a file); VER-02 should update that row rather than insert a second one. Profile certifications keep their names in `supplier_companies.certifications` and their details on `certification` documents marked `review_data.source = company_profile`; catalogs are `catalog` documents. SONB-02 on a completed registration answers 200 with `nextStep: null`. TEAM-05 revokes only invitations that are still pending and not past expiry. Schema gaps (database-engineer): `factory.qcProcess` and photo `caption` / `kind` have no column yet and are not persisted.
 - **T1-10..12 implementation notes (backend, 30 Nov 2026).** The T1-09 gaps are closed: `factory.qcProcess` → `supplier_companies.qc_process`, photo caption/kind → `photo_details` (migration `20261130000000_m1_supply_fields`; tests/api/supplier-company-fields.api.test.ts); VER-02 attaches the file to the legal block's `not_uploaded` licence row; VCASE-07 on a re-review applies `pending_changes` to the profile (`supplier_company.legal_updated`, metadata `appliedFromReview`); bank details use the dedicated `BANK_DETAILS_ENCRYPTION_KEY` (key version 2). VER-02 accepts only verification kinds (trade_license, tin_bin, ownership, factory_evidence, erc, irc, certification, audit_report, other; others 422) and an upload that is attached elsewhere is 409 `upload_in_use`; an unusable or foreign upload is 422 `invalid_upload` on `uploadId`. VER-03 on a `pending_review` document swaps the file without a status change (still audited `verification_document.replaced`). VER-04 of a licence keeps its typed number on a fresh `not_uploaded` row. VER-05 on a resubmission keeps the case's level (422 `level_locked` otherwise). VCASE-02 / ASUP-01 / VCASE-12 use an offset cursor (several sort orders). ASUP-05 with the current level is 422 `unchanged`. VCASE-08 discards held `pending_changes` (audit metadata `discardedPendingChanges`); the level is kept. Suspension (ASUP-03) changes status and notifies every member; hiding products and withdrawing quotations is enforced by the catalogue and M3 queries (BR-SUP-01/03), not by this endpoint. UPL-05 now lets `admin.verification.view` holders and members of the owning supplier read attached verification files. CRON-01 notifies the supplier (in-app + e-mail) per document and Verification / Super Admin once per run; `affectedIds` also lists suppliers downgraded under FF_AUTO_DOWNGRADE.
+
+## Contract notes (M2, 30 Nov 2026)
+- **Detail.** All 49 M2 operations are `x-detail: full` in OpenAPI (`info.version` 1.0.0-m2); status `contract` until the backend tests pass.
+- **Moves and additions (CTO decisions D1, D4, D9).** INQ-01 moved M3 → M2: it creates the inquiry in `Sent`, its first message and the BR-NOT-01 notification; supplier-side inquiry screens stay M3. New: BTEAM-06 (resend, mirrors TEAM-07), CATL-10 (served collections list, FF_COLLECTIONS), CRON-09 (`/api/cron/saved-search-alerts`, daily, FF_SAVED_SEARCHES). CONT-01 is `proposed` behind FF_CONTACT_FORM_TICKETS (404 while off; B-35 default creates a Ticket and stores a ContactMessage).
+- **Permission fixes (scope §1, ROLES_AND_PERMISSIONS "M2 endpoint keys").** SAVE-01..07 and RECV-01/02 → `account.saved.manage` (buyer owner, manager, viewer; supplier-only and staff 403). BUY-04/05/06 → `buyer.company.manage` (Owner only, like BUY-02). RTKT-01..04 → `support.tickets.own` (buyer and supplier roles; staff 403). BUY-01/03 and BTEAM-01 → `buyer.company.view`; BTEAM-02..06 → `buyer.team.manage`; INQ-01 → `buyer.inquiries.write`.
+- **Audit fix.** SAVE-02/03/05/06/07 and RECV-02 write audit rows (BR-GEN-07 approved; the exemption BR-GEN-23 / B-65 is open): `saved_item.created`, `saved_item.deleted`, `saved_search.created|updated|deleted`, `recent_view.recorded`.
+- **Public visibility (BR-DISC-05, ADR-006 §9).** Every public discovery operation carries `x-public-visibility: BR-DISC-05` and uses the one predicate module. CATL-03 states: `available`, `supplier_suspended` (BR-SUP-01 notice, stub product, alternatives), `supplier_unverified` (only with FF_UNVERIFIED_PRODUCT_PAGE); everything else 404 `product_unavailable`. CATL-06: suspended → 404, unverified → 200 with notice; contact details only for signed-in buyers when `contact_visibility` is not `hidden` (BR-ACC-10).
+- **Pagination (ADR-006 §8).** CATL-02, CATL-05, CATL-07 and CATL-08 use `page` (1..100) / `pageSize` (default 24, max 48) with `total`; a page past the end returns empty `items`. Per-user and console lists keep `cursor` / `limit`.
+- **Caching (ADR-007).** Catalog, search and help JSON answers `Cache-Control: no-store`; UPL-09 keeps its public file cache.
+- **Behaviour flags and release switches.** CATL-01 (FF_DISCOVERY_PERSONALIZATION, FF_SUPPLIER_METRICS), CATL-02/05 (FF_SUPPLIER_TYPE_BUCKETS, FF_SUPPLIER_METRICS, FF_SEARCH_RANKING_BOOSTS), CATL-03 (FF_UNVERIFIED_PRODUCT_PAGE, FF_PUBLIC_CERTIFICATE_DOWNLOAD, FF_PRODUCT_ORDER_COUNT, FF_PRODUCT_FAQ, FF_SUPPLIER_METRICS, FF_RELEASE_M3_QUOTING, FF_RELEASE_M4_ORDERS), CATL-06 (FF_UNVERIFIED_PROFILE_MEDIA, FF_PUBLIC_CERTIFICATE_DOWNLOAD, FF_PRODUCT_ORDER_COUNT, FF_SUPPLIER_METRICS, FF_RELEASE_M3_QUOTING), RECV-01/02 (FF_GUEST_RECENTLY_VIEWED), ME-03 (FF_UNIT_PREFERENCE), INQ-01 (FF_PDP_REQUEST_QUOTE), RTKT-03/04 (FF_TICKET_CUSTOMER_REOPEN), NPREF-01/02 (FF_SAVED_SEARCHES), UPL-09 (FF_PUBLIC_CERTIFICATE_DOWNLOAD, FF_UNVERIFIED_PROFILE_MEDIA). All proposed flags are off; the D-10 flags are on in staging.
+- **Changed done operations.** UPL-09 also serves public Document files (catalog, brochure, spec_sheet, test_report; certification only with FF_PUBLIC_CERTIFICATE_DOWNLOAD); its status stays `done` for the M0 behaviour and the extension is tracked as an M2 backend task. CAT-01/CAT-02 counts are BR-DISC-05 public counts and hidden parents hide subtrees (contract note; M1 tests unchanged).
+- **Export markets (CTO decision D10).** Every `exportMarkets` field (SONB-01, SUP-01/02, PRD-02/04, the CATL responses and filters, saved queries) uses the region codes `US`, `EU`, `UK`, `CA`, `JP`, `AU`, `ME` (`components/schemas/ExportMarket`) instead of ISO country codes. This changes the M1 request schemas; backend T2-09 owns the shared list, the forms and the data repair.
+- **Auth wrapper (AUTH-12..15).** AUTH-13 strips session tokens and marks `current`; AUTH-14 takes `{ sessionId }` (not a token) and refuses the current session; AUTH-15 refuses staff with `TWO_FACTOR_REQUIRED_FOR_STAFF`.
+

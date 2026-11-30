@@ -9,8 +9,8 @@ Owner: api-architect / tech-writer.
 - **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining 12 warnings are expected: shared status enums and `InternalError` are reserved for M2–M5 outlines, and `UPL-05` responds with a 302.
 
 ## Detail level per milestone
-- **M0 and M1** operations are fully specified in the contract: parameters, request and response schemas, errors, roles, ownership, audit and rate-limit class.
-- **M2 to M5** operations are outlines. Each one has a path, operationId, summary, path parameters, `x-roles`, `x-milestone`, `x-wf-ids`, `x-ownership` and `x-audit`.
+- **M0, M1 and M2** operations are fully specified in the contract: parameters, request and response schemas, errors, roles, ownership, audit and rate-limit class.
+- **M3 to M5** operations are outlines. Each one has a path, operationId, summary, path parameters, `x-roles`, `x-milestone`, `x-wf-ids`, `x-ownership` and `x-audit`.
 - The api-architect fills in request and response schemas at the start of each milestone, before any implementation. An operation's `x-detail` value is `full` or `outline`.
 
 ## Versioning
@@ -21,7 +21,7 @@ Owner: api-architect / tech-writer.
   - `/api/cron/*`: Vercel Cron jobs.
   - `/api/health`: liveness and DB check.
   - `/api/test-support/*`: the NON-PRODUCTION e2e harness (see "Test-support API" below).
-- `info.version` in the spec tracks the contract (`1.0.0-m0`, `1.0.0-m1`, …). It is `1.0.0-m1` now.
+- `info.version` in the spec tracks the contract (`1.0.0-m0`, `1.0.0-m1`, …). It is `1.0.0-m2` now.
 
 ## Authentication and authorization
 - **Session.** A Better Auth session cookie (`better-auth.session_token`, with a `__Secure-` prefix over HTTPS) that is HttpOnly and SameSite=Lax. Google sign-in is off (ADR-001). The "Google Workspace SSO" button on WF-076 is not built.
@@ -43,7 +43,8 @@ Owner: api-architect / tech-writer.
   - Masked finance fields (spec 12 "M") come back as `MaskedMoney` instead of a 403.
 - **CSRF.** Mutating `/api/v1` requests must carry a same-origin `Origin` header. Better Auth applies its own origin checks to `/api/auth/*`.
 - **Impersonation (IMP-01..03, built in M1).** Only Super Admin and Support (`admin.users.impersonate`) can impersonate. The session is read-only: any mutating call returns `403` with `details.reason = impersonation_read_only`. Impersonation is always audit-logged and the UI shows a banner.
-- **Cron.** `/api/cron/*` requires `Authorization: Bearer $CRON_SECRET`. In `APP_ENV=local|test` only, the `now` query parameter injects the clock for tests. M1 ships CRON-01 (`/api/cron/documents-expiry`). Vercel Cron only invokes production deployments, so on staging the GitHub Actions workflow `.github/workflows/staging-cron.yml` calls it daily with the `STAGING_CRON_SECRET` copy of `CRON_SECRET` (see `docs/DEPLOYMENT_GUIDE.md`).
+- **Account security (M2).** AUTH-12 changes the password. AUTH-13 lists the caller's sessions **without tokens** (`current` marks this one). AUTH-14 revokes another session by `sessionId`. AUTH-15 disables optional 2FA and is refused for staff (`TWO_FACTOR_REQUIRED_FOR_STAFF`).
+- **Cron.** `/api/cron/*` requires `Authorization: Bearer $CRON_SECRET`. In `APP_ENV=local|test` only, the `now` query parameter injects the clock for tests. M1 ships CRON-01 (`/api/cron/documents-expiry`). M2 adds CRON-09 (`/api/cron/saved-search-alerts`, daily, 404 while `FF_SAVED_SEARCHES` is off). Vercel Cron only invokes production deployments, so on staging the GitHub Actions workflow `.github/workflows/staging-cron.yml` calls it daily with the `STAGING_CRON_SECRET` copy of `CRON_SECRET` (see `docs/DEPLOYMENT_GUIDE.md`).
 
 ## Errors
 Every `/api/v1` error uses one shape (`components/schemas/Error`):
@@ -60,6 +61,7 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
 | `VALIDATION_FAILED` | 422 | Zod schema or business validation fails. `details.issues[]` holds `{ path, code, message }` and drives field-level errors and the error summary in the UI |
 | `CONFLICT` | 409 | Invalid state transition (`invalid_state_transition`), duplicate (`already_exists`), locked field (`locked`), entity still in use (`in_use`), last owner or last active super admin (`last_owner`), action on yourself (`self_action`), stale edit (`stale_version`, with `details.currentVersion`, ADR-005), open product revision (`revision_pending`), level requirements not met (`requirements_not_met`), invitation states (`invitation_expired`, `invitation_revoked`, `invitation_accepted`, `account_exists`), reused idempotency key (`idempotency_key_reused`, `idempotency_in_progress`) |
 | `RATE_LIMITED` | 429 | Rate limit exceeded. Sent with `Retry-After` |
+| `NOT_FOUND` (M2 reasons) | 404 | `product_unavailable` (CATL-03, every non-public product), `supplier_unavailable` (CATL-06/07, suspended or deleted suppliers) |
 | `INTERNAL_ERROR` | 500 | Unexpected error. The message is generic; `requestId` is the "error ref" shown to the user (spec 10) |
 
 - Every response carries `X-Request-Id`.
@@ -69,7 +71,22 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
 ## Pagination, filtering, sorting
 - Collections use **cursor pagination**: `?cursor=<opaque>&limit=<1..100, default 20>` returns `{ "items": [...], "nextCursor": "…" | null }`. Some list responses add fields alongside `items`, for example `counts` for tab badges and `unreadCount`.
 - Filters are named query parameters per operation. Free text uses `q`. Sorting uses `sort=<field>_<asc|desc>` from an enum per operation.
-- Public product and supplier search (`CATL-02`, `CATL-05`, M2) needs result counts and numbered pages for SEO. It will be specified at the start of M2 as a documented exception (`page` plus `total`).
+- **Exception: numbered pages for public result lists (ADR-006 §8).** `CATL-02` (product search and category pages), `CATL-05` (supplier discovery), `CATL-07` (supplier catalogue tab) and `CATL-08` (collection products) take `?page=<1..100, default 1>&pageSize=<1..48, default 24>` and return `{ "items": [...], "page", "pageSize", "total", "totalPages" }` with the exact `total`. A page past the end returns empty `items` with the real `total`; `page` above 100 is 422. Per-user lists (SAVE, RECV, saved searches, tickets) and console lists keep cursors.
+- Public result lists also return `facets` (disjunctive counts: each group is counted with every other filter applied, ADR-006 §7; `facets=false` skips them) and echo the normalised query with the synonyms applied (`query.synonymsApplied`, BR-GEN-17). Array filters repeat the parameter (`certifications=GOTS&certifications=BSCI`). Values inside one filter are OR-ed; different filters are AND-ed.
+- Search text: `q` is trimmed, lower-cased, at most 100 characters and 8 tokens, and never reaches `to_tsquery` syntax. Ranking is text-only (ADR-006 §6); verification and freshness boosts run only behind `FF_SEARCH_RANKING_BOOSTS` (BR-DISC-20, off).
+
+## Public visibility (BR-DISC-05, ADR-006 §9)
+- One predicate decides what every public surface shows: homepage, category pages, search, suggest, collections, featured hub, related lists, supplier catalogue, saved and recent lists, sitemap, JSON-LD and UPL-09. Operations that apply it carry `x-public-visibility: BR-DISC-05`.
+- A product is public when it is `approved`, not archived or deleted, its supplier is listable, and its category and parent category are active and visible. Public reads show the live row, never an open revision (BR-PRD-03).
+- A supplier is listable when it is `active`, not deleted and above Unverified. A profile is reachable when it is not deleted and not suspended. Reachable-but-not-listable profiles open with the grey notice (BR-VER-15); suspended ones are 404 (BR-SUP-02).
+- Product page states (CATL-03): `available`; `supplier_suspended` (BR-SUP-01 notice, actions hidden, alternatives); `supplier_unverified` (only while `FF_UNVERIFIED_PRODUCT_PAGE` is on, B-61). Every other case answers the same 404 `product_unavailable`, so existence is not revealed (BR-DISC-04).
+- Supplier contact details (CATL-06) go only to a signed-in caller with a buyer membership when `contact_visibility` is not `hidden` (BR-ACC-10). Everyone else gets "Contact via Tenzen".
+- Public files: UPL-09 serves product, company and category images and, from M2, public `catalog`, `brochure`, `spec_sheet` and `test_report` documents of public owners. It serves `certification` files only while `FF_PUBLIC_CERTIFICATE_DOWNLOAD` is on (BR-FILE-07, BR-FILE-09). Private document kinds are never served by UPL-09.
+
+## Caching (ADR-007)
+- Catalog, search and help JSON (`CATL-*`, `SRCH-01`, `FX-01`, `HELP-*`) answers `Cache-Control: no-store`, so suspensions and hiding apply on the next request. Pages render per request with the same service functions.
+- Cached: static assets, UPL-09 public files (ADR-004) and the sitemap (`public, s-maxage=3600`).
+- Search responses report server time in `Server-Timing`. Budgets (ADR-006 §10): SRCH-01 p95 ≤ 150 ms; CATL-02/05 with facets p95 ≤ 300 ms; CATL-03/06 p95 ≤ 200 ms.
 
 ## Idempotency
 - Send the `Idempotency-Key` header (8–64 characters, `[A-Za-z0-9_-]`; a UUID v4 is recommended).
@@ -99,7 +116,7 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
 ## Invitations (team and staff)
 All invitations share one flow. This covers supplier team invitations (TEAM-02), buyer team invitations (BTEAM-02, M2) and staff invitations (AUSR-09, review M-8).
 - The email links to `/auth/invite/[token]`. That page has no wireframe and is built from the WF-131/132 auth layout.
-- Tokens are random (at least 32 bytes), stored only as a hash, single-use, and expire after 7 days (BR-ACC-06). Resending (TEAM-07, AUSR-13) rotates the token and resets the expiry.
+- Tokens are random (at least 32 bytes), stored only as a hash, single-use, and expire after 7 days (BR-ACC-06). Resending (TEAM-07, BTEAM-06, AUSR-13) rotates the token and resets the expiry.
 - The page sends the token in a POST body, never in an API URL:
   1. `TEAM-08` `POST /api/v1/invitations/lookup` (public) returns the kind, company, role(s), status and `accountExists`. An unknown token gets 404. Expired, revoked and accepted invitations still return 200 with that `status`, so the page can show each state.
   2. For a new account, `TEAM-09` `POST /api/v1/invitations/register` (public) creates the user for the invitation email with a verified email, then accepts. It does not create a session: the page signs in next with `AUTH-02`.
@@ -205,10 +222,17 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
   - `FF_SLA_ESCALATION_RULES` (WF-081)
   - `FF_KB_EDITOR` (WF-083)
   - `FF_SUPPORT_SETTINGS` (WF-084)
-- Proposed business-rule flags that gate whole M1 endpoints stay **off** until the founder approves the rule:
+- Proposed business-rule flags that gate whole endpoints stay **off** until the founder approves the rule:
   - `FF_EXTRA_EXPORTS` (ASUP-09, VCASE-14)
   - `FF_FLAG_RULE_EXTRAS` (FLAG-05; also allows the `warn` rule action)
   - `FF_CATEGORY_DELETE` (ACAT-08)
+  - `FF_CONTACT_FORM_TICKETS` (CONT-01, B-35)
+- M2 behaviour flags (all off, B-60…B-64, B-66): `FF_DISCOVERY_PERSONALIZATION`, `FF_PRODUCT_ORDER_COUNT`, `FF_PRODUCT_FAQ`, `FF_UNVERIFIED_PRODUCT_PAGE`, `FF_UNVERIFIED_PROFILE_MEDIA`, `FF_PUBLIC_CERTIFICATE_DOWNLOAD`, `FF_SUPPLIER_TYPE_BUCKETS`, `FF_GUEST_RECENTLY_VIEWED`, `FF_UNIT_PREFERENCE`, `FF_TICKET_CUSTOMER_REOPEN` and `FF_SEARCH_RANKING_BOOSTS`, plus the existing `FF_SUPPLIER_METRICS` and `FF_PDP_REQUEST_QUOTE`. `FF_HOME_TESTIMONIALS` is UI-only (no data source). Each operation lists the flags it reads in `x-behaviour-flags`.
+
+## Release switches (CTO decision D2)
+- `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` are release toggles, not business rules. They stay off until the target milestone ships and re-tests the M2 screens.
+- They change responses only through server-computed action flags: CATL-03 `actions.requestQuote` / `actions.requestOrder` and CATL-06 `actions.requestQuote`. No M2 screen links to a route that does not exist yet.
+- They are exposed in `CFG-01` / `ME-01` `features`. The RFQ, quotation and order endpoints check their own permission keys when they ship.
 - When a flag is off, its endpoints return 404. Flags are exposed to clients in `GET /api/v1/config` and `GET /api/v1/me`. Flags that only change behaviour are listed per operation in `x-behaviour-flags` (see above).
 
 ## Domain index
@@ -234,12 +258,12 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | Verification console | VCASE, FLAG | M1 | 20 | WF-062, WF-064, WF-085, WF-086, WF-088, WF-090 |
 | Moderation | MOD | M1 | 9 | WF-063, WF-064 |
 | Category admin | ACAT | M1 | 8 | WF-065 |
-| Cron | CRON | M1, M3, M4, M5 | 8 | scheduled jobs |
-| Catalog | CATL, SRCH, FX | M2 | 11 | WF-001–011, WF-113 |
+| Cron | CRON | M1, M2, M3, M4, M5 | 9 | scheduled jobs |
+| Catalog | CATL, SRCH, FX | M2 | 12 | WF-001–011, WF-113 |
 | Saved and recent | SAVE, RECV | M2 | 9 | WF-012, WF-013 |
-| Buyer account | BUY, BTEAM | M2 | 11 | WF-029 |
+| Buyer account | BUY, BTEAM | M2 | 12 | WF-029 |
 | Help and contact | HELP, CONT | M2 | 3 | WF-030, WF-130 |
-| Inquiries | INQ, SINQ | M3, M4 | 18 | WF-019, WF-044, WF-045 |
+| Inquiries | INQ, SINQ | M2 (INQ-01), M3, M4 | 18 | WF-019, WF-044, WF-045 |
 | RFQs | RFQ, SRFQ | M3 | 15 | WF-014–018, WF-046 |
 | Quotations | BQT, SQT | M3 | 18 | WF-017–019, WF-047, WF-048 |
 | Trade monitoring | ATRD | M3 | 11 | WF-067 |
@@ -253,4 +277,4 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | Admin system | ADASH, AUD, SET, IMP | M1 (IMP), M5 | 9 | WF-058, WF-060, WF-074, WF-075 |
 | Test support (non-production) | TSUP | M1 | 5 | none (T1-01 e2e harness) |
 
-Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 45 · M3 63 · M4 56 · M5 99 = **409** operations.
+Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 62 · M4 56 · M5 99 = **412** operations.
