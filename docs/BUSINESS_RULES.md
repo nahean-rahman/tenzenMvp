@@ -10,6 +10,8 @@ Only `approved` rules may be enforced in code. A rule is `approved` only when it
 - `db` means a constraint.
 - `UI` means presentation only, and is never the only enforcement.
 
+**Release switches are not business rules.** `FF_RELEASE_M3_QUOTING` (Post RFQ, Request quote, Request custom RFQ) and `FF_RELEASE_M4_ORDERS` (Request order) hide entry points on M2 screens whose targets ship in M3 / M4 (CTO decision D2, 30 Nov 2026, `docs/reviews/M2/scope.md`; ADR-007 §8). They are a separate `release` kind in the flag registry, off in every environment, ignore database overrides, and are flipped in code by the milestone that ships the target. They have no BR-ID and no BLOCKERS row. The target routes enforce their own permissions and rules; the switch is never the enforcement. They are removed after M4.
+
 State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules below reference them rather than repeat them.
 
 | BR-ID | Rule | Source | Status (approved/proposed/rejected) | Enforced in | Tests | Flag |
@@ -36,7 +38,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-GEN-21 | Exception to BR-GEN-07: marking notifications read (NTF-03, NTF-04) is not audit-logged, because read state is per-user UI state, not a business state change (review M0 N2). Until approved, BR-GEN-07 applies and both write `notification.read` / `notification.read_all` audit rows | Review M0 N2; BR-GEN-07 says "every write action", so the exception needs a ruling | proposed | server | tests/api/notifications-workspace.api.test.ts (audit rows written while proposed) | — (B-47; approved behaviour is the default, so no flag) |
 | BR-GEN-20 | Extra display-ID prefixes VC-, STF-, KB-, EXC-, ADJ-, FR-, AUD- | 11 (VC-), WF-059/074/082/090/098 | proposed | db | todo | — (B-33) |
 | BR-GEN-22 | Status labels that spec 08 does not define: "Under Review" for a verification case (WF-062, WF-086) or a product (WF-063), and an "In review" moderation step (WF-064 history). Use the spec labels `In Review` (case) and `Pending Review` (product) | BR-GEN-01, 08 §F, 08 §G | rejected | — | — | — |
-| BR-GEN-23 | Exception to BR-GEN-07: per-user discovery state (save/unsave a product or supplier SAVE-02/03, saved searches SAVE-05…07, recently viewed RECV-02) writes no audit row. Until approved, BR-GEN-07 applies and these endpoints write audit rows | BR-GEN-07 says "every write action"; same question as B-47 (BR-GEN-21) | proposed | server | todo | — (B-65; approved behaviour is the default, so no flag) |
+| BR-GEN-23 | Exception to BR-GEN-07: per-user discovery state (save/unsave a product or supplier SAVE-02/03, saved searches SAVE-05…07, recently viewed RECV-02) writes no audit row. Until approved, BR-GEN-07 applies and these endpoints write audit rows | BR-GEN-07 says "every write action"; same question as B-47 (BR-GEN-21) | proposed | server | todo | — (B-65; approved behaviour is the default, so no flag. CTO decision D9, 30 Nov 2026: SAVE-02/03/05…07 and RECV-02 write audit rows until the founder rules on B-65 or B-47) |
 | BR-AUTH-01 | 2FA (TOTP) is mandatory for every staff account and cannot be disabled | CLAUDE.md, 12 Rules, 06 §1, §14 | approved | server | todo | — |
 | BR-AUTH-02 | Staff sessions time out after 30 min of inactivity; timeout modal, sign in again, return to page | CLAUDE.md, 12 Rules, 06 §1 | approved | server, UI | todo | — |
 | BR-AUTH-03 | Buyer/supplier sessions with "remember me" last 7 days | 12 Rules, 04 §6 | approved | server | todo | — |
@@ -302,7 +304,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-TKT-14 | Medium resolution 48 h (WF-081); spec 07 is 3 business days | 07, D-25 J3 | rejected | — | — | — |
 | BR-TKT-15 | Bulk assign, change priority, merge, close | 07 Ticket list | approved | server | todo | — |
 | BR-TKT-16 | Automatic routing (round-robin, skills, max load) | WF-080 | proposed | server | todo | FF_TICKET_AUTO_ROUTING (B-30) |
-| BR-TKT-17 | Tickets a customer creates in `/buyer/support` or `/supplier/support` have channel `Web` | 07 (channels listed for agent-created tickets only), BR-TKT-12 | proposed | server | todo | — (B-64; settle before M5: M2 never shows or filters by channel and stores the schema default `web`; CTO decision D6 in docs/reviews/M2/scope.md) |
+| BR-TKT-17 | Tickets a customer creates in `/buyer/support` or `/supplier/support` (RTKT-02) are stored with channel `web` | 07 (channels listed for agent-created tickets only), BR-TKT-12 | proposed | server | todo | — (B-64; settle before M5: M2 never shows or filters by channel and stores the schema default `web`; CTO decision D6 in docs/reviews/M2/scope.md, 30 Nov 2026: store `web` now, settle the channel list with schema note S7) |
 | BR-TKT-18 | A customer reply within 30 days of closing reopens the ticket to `Assigned`; later replies start a new ticket linked to the old one | BR-TKT-06 (actor not stated) | proposed | server | todo | FF_TICKET_CUSTOMER_REOPEN (B-64). Off: Closed tickets are read-only to the customer with "Create a new ticket" |
 | BR-NOT-01 | New inquiry → supplier | 08 §L | approved | server | todo | — |
 | BR-NOT-02 | Inquiry reply → buyer | 08 §L | approved | server | todo | — |

@@ -109,7 +109,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-DISC-04 | Product search list view | marketplace | M2 | WF-004 | 04 §2 | in | — | todo |
 | F-DISC-05 | Product card (states, save, quick view, contact supplier) | marketplace | M2 | WF-005 | 04 §2, 02 §8 | in | — | todo |
 | F-DISC-06 | Product detail (gallery, buy box, tiered pricing, tabs, supplier rail, related) | marketplace | M2 | WF-006 | 04 §3 | in | — | todo |
-| F-DISC-07 | Product detail mobile sticky action bar ("Request order / Send inquiry", D-01) | marketplace | M2 | WF-007 | 04 §3, 10 §2, D-01 | in | — | todo |
+| F-DISC-07 | Product detail mobile sticky action bar: [Save] [Send inquiry] [Request quote] in M2 (Request quote behind release switch FF_RELEASE_M3_QUOTING); "Request order" (D-01) added in M4 behind FF_RELEASE_M4_ORDERS | marketplace | M2 | WF-007 | 04 §3, 10 §2, D-01, CTO D3 (M2 scope) | in | — | todo |
 | F-DISC-08 | Supplier discovery (filters, sort, cards) | marketplace | M2 | WF-008 | 04 §4 | in | — | todo |
 | F-DISC-09 | Supplier public profile (tabs, trust panel, certifications, contact visibility) | marketplace | M2 | WF-009 | 04 §5 | in | — | todo |
 | F-DISC-10 | Featured collections / promotional landing | marketplace | M2 | WF-010 | D-10 | proposed | FF_COLLECTIONS | todo |
@@ -123,12 +123,12 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-DISC-18 | Personalised recommended categories and popular-search chips (homepage) | marketplace | M2 | WF-001 | 04 §1 (rule undefined, B-60) | proposed | FF_DISCOVERY_PERSONALIZATION | todo |
 | F-DISC-19 | Homepage buyer testimonials | marketplace | M2 | WF-001 | 04 §1 item 11 (no content source, B-60) | proposed | FF_HOME_TESTIMONIALS | todo |
 | F-DISC-20 | Product page FAQ from Help Center articles tagged `product-faq` | marketplace | M2 | WF-006 | 04 §3 (no data model, B-60) | proposed | FF_PRODUCT_FAQ | todo |
-| F-INQ-01 | Send inquiry modal (product/supplier, qty, message, attachments, business card toggle) | marketplace | M2 | WF-006, WF-009 | 04 §3, 13 Phase 2 | in | — | todo |
-| F-BUY-01 | Buyer profile & account settings (personal, company, addresses, team, security, notifications, region) | buyer | M2 | WF-029 | 04 §13, 12 Buyer | in | — | todo |
-| F-BUY-02 | Help center + knowledge base articles + contact support + my tickets | buyer | M2 | WF-030 | 03 §A, §C, 07 | in | — | todo |
+| F-INQ-01 | Send inquiry modal (product/supplier, qty, message, attachments, business card toggle); creates the inquiry in `Sent` via INQ-01 (moved M3 → M2) and notifies the supplier (BR-NOT-01); supplier inbox stays M3 | marketplace | M2 | WF-001, WF-005, WF-006, WF-007, WF-008, WF-009 | 04 §3, 13 Phase 2, CTO D1 (M2 scope) | in | — | todo |
+| F-BUY-01 | Buyer profile & account settings (personal, company, addresses, team, security, notifications, region); team tab `/buyer/settings/team` with BTEAM-01…06 (invite, role, remove, revoke, resend) | buyer | M2 | WF-029 | 04 §13, 12 Buyer, CTO D5 (M2 scope) | in | — | todo |
+| F-BUY-02 | Help center + knowledge base articles + contact support + my tickets (customer tickets store channel `web`, BR-TKT-17 proposed, B-64) | buyer | M2 | WF-030 | 03 §A, §C, 07, CTO D6 (M2 scope) | in | — | todo |
 | F-CONT-01 | About Us (DRAFT content) | marketplace | M2 | WF-129 | 03 §A, D-19 | in | — | todo |
 | F-CONT-02 | Contact Us (labelled placeholder details) | marketplace | M2 | WF-130 | 03 §A, D-18 | in | — | todo |
-| F-CONT-03 | Contact form that creates a support ticket | marketplace | M2 | WF-130 | WF only (B-35) | proposed | FF_CONTACT_FORM_TICKETS | todo |
+| F-CONT-03 | Contact form that creates a support ticket (CONT-01) | marketplace | M2 | WF-130 | WF only (B-35), CTO D4 (M2 scope): stays off | proposed | FF_CONTACT_FORM_TICKETS | todo |
 | F-CONT-04 | Info pages: how it works, trade assurance, sell on Tenzen (DRAFT content) | marketplace | M2 | — (spec-only) | 03 §A, B-35 | in | — | todo |
 | F-CONT-05 | Legal / policy pages `/legal/:doc` (Terms, Privacy, Shipping, Refund & dispute, Prohibited items), DRAFT | marketplace | M2 | — (spec-only) | 03 §A Footer, D-19 | in | — | todo |
 | F-SEO-01 | SEO metadata, canonical URLs, Product/Organization structured data, sitemap, staging noindex | marketplace | M2 | WF-001–WF-009 | GOALS M2, CLAUDE.md | in | — | todo |
@@ -241,4 +241,8 @@ Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_I
 - All 132 WF-IDs appear in at least one row. The 6 deferred screens map to F-DEF-01…06.
 - The D-10 screens are F-DISC-10, F-DISC-11, F-DISC-14, F-PROD-05, F-PROD-06, F-ADM-14, F-SUPP-06, F-SUPP-08 and F-SUPP-09. Their flags default on in staging.
 - Marketing integrations F-MKT-02…07 are deferred by D-11. F-MKT-01 (PostHog) is in scope by D-12.
+- **M2 CTO decisions (30 Nov 2026, `docs/reviews/M2/scope.md` "CTO decisions", cited as "CTO D<n> (M2 scope)"):**
+  - D1: F-INQ-01 ships in M2 with INQ-01 on WF-001, 005, 006, 007, 008 and 009.
+  - D2: RFQ and order-request entry points on M2 screens sit behind two **release switches** (ADR-007 §8), not business-rule flags, off in every environment until the target milestone ships and re-tests the M2 screens. `FF_RELEASE_M3_QUOTING`: header "Post RFQ", WF-001 RFQ band, WF-002 "Post RFQ in …", filtered-empty "Post RFQ" (WF-003/004), WF-006/007 "Request quote", WF-009 "Request Custom RFQ", WF-012 "Post RFQ" (targets F-RFQ-01…, M3). `FF_RELEASE_M4_ORDERS`: WF-004/006/007 "Request order" (D-01, target WF-020, M4). These buttons belong to the M3/M4 features; no M2 row is added and no button links to a 404.
+  - D3: F-DISC-07 bar wording. D4: F-CONT-03 stays off (B-35). D5: F-BUY-01 team tab. D6: F-BUY-02 ticket channel `web`. D9: saves and recent views are audited (BR-GEN-23 proposed, B-65).
 - The "Buy Now / Add to Cart" labels on WF-004, 006, 007, 019 and 132 become "Request order / Send inquiry" (D-01). "Request Return / Refund" buttons (WF-026, WF-095, WF-105) are hidden (D-06). "Request Payout" (WF-053, WF-054) is removed (D-03). "Create AWB" (WF-050, WF-051) becomes "Create shipment" with manual tracking (D-02).
