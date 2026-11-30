@@ -46,6 +46,8 @@ export interface SavedSearchMatchesParams {
   savedSearchId: string;
   searchName: string;
   newMatches: number;
+  /** The run hit ALERT_MAX_MATCHES_PER_RUN, so there may be more: shown as "240+" (reviewer R-8). */
+  capped?: boolean;
 }
 export interface TicketReplyParams {
   ticketPublicId: string;
@@ -100,7 +102,7 @@ export const NOTIFICATION_TEMPLATES = {
     category: "products",
     workspace: "buyer",
     render: (p: SavedSearchMatchesParams) => ({
-      title: `${p.newMatches} new ${p.newMatches === 1 ? "product matches" : "products match"} your saved search`,
+      title: `${p.newMatches}${p.capped ? "+" : ""} new ${p.newMatches === 1 && !p.capped ? "product matches" : "products match"} your saved search`,
       body: labelledLines([["Saved search", p.searchName]]),
       link: `/buyer/saved?tab=searches&search=${encodeURIComponent(p.savedSearchId)}`,
     }),

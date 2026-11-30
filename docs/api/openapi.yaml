@@ -7210,7 +7210,7 @@ paths:
       operationId: cronSavedSearchAlerts
       summary: Daily saved-search alerts (D-10, flag FF_SAVED_SEARCHES)
       tags: [Cron]
-      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nBR-DISC-17 (proposed, B-62). Invoked daily (Vercel Cron; on staging the GitHub Actions workflow, D-26) with `Authorization: Bearer $CRON_SECRET`; wrong or missing secret → 401. For each non-deleted saved search with `alertsEnabled`, `kind = search` and `type = products` whose owner still holds `account.saved.manage`: count products that pass BR-DISC-05, match the stored query and have `publishedAt` after `lastRunAt` (or after the search's creation on the first run). When the count is above 0, add it to `newMatchCount` and send one in-app notification (type `saved_search.new_matches`, buyer workspace) plus email when the user's `saved_search.alert` email switch is on (BR-NOT-17; sandboxed on staging, BR-NOT-18). Then set `lastRunAt` to the run time. Idempotent: a re-run for the same window finds nothing new. `CronNow` injects the clock in local/test.\n\nPermission: `none (cron secret)`. Audit: `saved_search.alerted` (actor kind system, one row per notified search).\n\nOwnership: Authorization: Bearer CRON_SECRET; no user context."
+      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nBR-DISC-17 (proposed, B-62). Invoked daily (Vercel Cron; on staging the GitHub Actions workflow, D-26) with `Authorization: Bearer $CRON_SECRET`; wrong or missing secret → 401. For each non-deleted saved search with `alertsEnabled`, `kind = search` and `type = products` whose owner still holds `account.saved.manage`: count products that pass BR-DISC-05, match the stored query and have `publishedAt` after `lastRunAt` (or after the search's creation on the first run). When the count is above 0, add it to `newMatchCount` and send one in-app notification (type `saved_search.new_matches`, buyer workspace) plus email when the user's `saved_search.alert` email switch is on (BR-NOT-17; sandboxed on staging, BR-NOT-18). Then set `lastRunAt` to the run time. One run counts at most 240 new matches per saved search (5 CATL-02 pages of 48, security review M2 L-6); a run that reaches 240 may have missed more, so its notification says \"240+\" and its audit row carries `capped: true` (reviewer R-8). Idempotent: a re-run for the same window finds nothing new. `CronNow` injects the clock in local/test.\n\nPermission: `none (cron secret)`. Audit: `saved_search.alerted` (actor kind system, one row per notified search).\n\nOwnership: Authorization: Bearer CRON_SECRET; no user context."
       security:
         - cronSecret: []
       parameters:
@@ -23357,6 +23357,7 @@ components:
           type: boolean
         newMatchCount:
           type: integer
+          description: "New matches since the user last opened the search (CRON-09 adds each run's count; one run counts at most 240, so a total built from a capped run is a lower bound)."
         lastRunAt:
           type: [string, "null"]
           format: date-time

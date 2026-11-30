@@ -29,6 +29,11 @@ export const SAVED_SEARCH_ALERTS_JOB = "saved-search-alerts";
 const PAGE_SIZE = 48;
 /** CATL-02 pages read per saved search per run (security review M2 L-6; was 100). */
 export const ALERT_MAX_PAGES = 5;
+/**
+ * The most new matches one run counts per saved search (ALERT_MAX_PAGES × 48 = 240; reviewer R-8). A run that reaches
+ * it may have missed more, so the notification says "240+" and the audit row carries `capped: true`.
+ */
+export const ALERT_MAX_MATCHES_PER_RUN = ALERT_MAX_PAGES * PAGE_SIZE;
 /** Saved searches handled per run; the rest wait for the next run (least recently run first). */
 export const ALERT_RUN_MAX_SEARCHES = 200;
 /** No new search is started after this much wall time in one run (the serverless function limit is higher). */
@@ -124,21 +129,22 @@ export async function runSavedSearchAlerts(at: Date, budget: AlertRunBudget = {}
       });
       if (r.count !== 1 || found === 0) return null; // another run took it, or nothing new
       const total = s.newMatchCount + found;
+      const capped = found >= ALERT_MAX_MATCHES_PER_RUN;
       await audit(tx, {
         actor: SYSTEM_ACTOR,
         action: "saved_search.alerted",
         entityType: "SavedSearch",
         entityId: s.id,
         before: { newMatchCount: s.newMatchCount, lastRunAt: s.lastRunAt?.toISOString() ?? null },
-        after: { newMatchCount: total, lastRunAt: at.toISOString(), newMatches: found },
+        after: { newMatchCount: total, lastRunAt: at.toISOString(), newMatches: found, capped },
         metadata: { job: SAVED_SEARCH_ALERTS_JOB, userId: s.userId },
       });
       return dispatchNotification(
         tx,
         "saved_search.new_matches",
         [{ userId: s.user.id, email: s.user.email }],
-        { savedSearchId: s.id, searchName: s.name, newMatches: found },
-        { savedSearchId: s.id, newMatches: found },
+        { savedSearchId: s.id, searchName: s.name, newMatches: found, capped },
+        { savedSearchId: s.id, newMatches: found, capped },
       );
     });
     if (sent) {

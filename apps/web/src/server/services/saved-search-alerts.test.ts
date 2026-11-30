@@ -11,7 +11,8 @@ vi.mock("./catalog/product-search", () => ({
   },
 }));
 
-const { ALERT_MAX_PAGES, countNewMatches } = await import("./saved-search-alerts");
+const { ALERT_MAX_MATCHES_PER_RUN, ALERT_MAX_PAGES, countNewMatches } = await import("./saved-search-alerts");
+const { NOTIFICATION_TEMPLATES } = await import("../notify/registry");
 
 beforeEach(() => {
   search.calls = 0;
@@ -28,5 +29,15 @@ describe("countNewMatches page cap", () => {
     );
     expect(search.calls).toBe(ALERT_MAX_PAGES);
     expect(n).toBe(ALERT_MAX_PAGES * 48);
+    expect(n).toBe(ALERT_MAX_MATCHES_PER_RUN);
+  });
+
+  it("a capped run is announced as \"240+\" (reviewer R-8)", () => {
+    const t = NOTIFICATION_TEMPLATES["saved_search.new_matches"];
+    const base = { savedSearchId: "s1", searchName: "Jute" };
+    expect(t.render({ ...base, newMatches: ALERT_MAX_MATCHES_PER_RUN, capped: true }).title).toBe(
+      `${ALERT_MAX_MATCHES_PER_RUN}+ new products match your saved search`,
+    );
+    expect(t.render({ ...base, newMatches: 1 }).title).toBe("1 new product matches your saved search");
   });
 });
