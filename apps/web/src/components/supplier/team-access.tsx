@@ -155,7 +155,7 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
       <Card className="flex flex-col gap-4 overflow-hidden p-0 md:p-0">
         <table className="w-full border-collapse text-left" data-testid="team-table">
           <caption className="sr-only">Team members and pending invitations</caption>
-          <thead className="bg-slate-teal-25 max-md:sr-only">
+          <thead className="bg-slate-teal-25 max-lg:sr-only">
             <tr>
               <th scope="col" className="t-label-caps px-4 py-3 text-ink-muted">
                 Member
@@ -182,23 +182,23 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
                   key={m.membershipId}
                   data-testid="team-member"
                   data-email={m.email}
-                  className="border-t border-line max-md:flex max-md:flex-col max-md:gap-2 max-md:px-4 max-md:py-3"
+                  className="border-t border-line max-lg:flex max-lg:flex-col max-lg:gap-2 max-lg:px-4 max-lg:py-3"
                 >
-                  <td className="px-4 py-3 align-middle max-md:p-0">
+                  <td className="px-4 py-3 align-middle max-lg:p-0">
                     <span className="t-body-strong block text-ink">
                       {m.name}
                       {self ? <span className="t-small text-ink-muted"> (you)</span> : null}
                     </span>
                     <span className="t-small block break-all text-ink-muted">{m.email}</span>
                   </td>
-                  <td className="px-4 py-3 align-middle max-md:p-0">
+                  <td className="px-4 py-3 align-middle max-lg:p-0">
                     {self ? (
                       <span className="t-body text-ink" data-testid="team-role">
-                        <span className="md:sr-only">Role: </span>
+                        <span className="lg:sr-only">Role: </span>
                         {roleLabel(m.role)}
                       </span>
                     ) : (
-                      <div className="w-full md:w-44">
+                      <div className="w-full lg:w-44">
                         <Select
                           name={`role-${m.membershipId}`}
                           aria-label={`Role for ${m.name}`}
@@ -212,14 +212,14 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
                       </div>
                     )}
                   </td>
-                  <td className="t-body px-4 py-3 align-middle text-ink max-md:p-0">
-                    <span className="t-small text-ink-muted md:sr-only">Last active: </span>
+                  <td className="t-body px-4 py-3 align-middle text-ink max-lg:p-0">
+                    <span className="t-small text-ink-muted lg:sr-only">Last active: </span>
                     {m.lastActiveAt ? <DateText value={m.lastActiveAt} /> : "Not yet"}
                   </td>
-                  <td className="px-4 py-3 align-middle max-md:p-0">
+                  <td className="px-4 py-3 align-middle max-lg:p-0">
                     <Badge tone="success">Active</Badge>
                   </td>
-                  <td className="px-4 py-3 text-right align-middle max-md:p-0 max-md:text-left">
+                  <td className="px-4 py-3 text-right align-middle max-lg:p-0 max-lg:text-left">
                     {self ? null : (
                       <Button
                         variant="ghost"
@@ -240,9 +240,9 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
                 key={i.id}
                 data-testid="team-invitation"
                 data-email={i.email}
-                className="border-t border-line max-md:flex max-md:flex-col max-md:gap-2 max-md:px-4 max-md:py-3"
+                className="border-t border-line max-lg:flex max-lg:flex-col max-lg:gap-2 max-lg:px-4 max-lg:py-3"
               >
-                <td className="px-4 py-3 align-middle max-md:p-0">
+                <td className="px-4 py-3 align-middle max-lg:p-0">
                   <span className="t-body-strong flex items-center gap-2 text-ink">
                     <Mail aria-hidden="true" size={16} className="text-ink-muted" />
                     <span className="break-all">{i.email}</span>
@@ -252,23 +252,23 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
                     <DateText value={i.expiresAt} />
                   </span>
                 </td>
-                <td className="t-body px-4 py-3 align-middle text-ink max-md:p-0">
-                  <span className="md:sr-only">Role: </span>
+                <td className="t-body px-4 py-3 align-middle text-ink max-lg:p-0">
+                  <span className="lg:sr-only">Role: </span>
                   {roleLabel(i.role ?? "viewer")}
                 </td>
-                <td className="t-body px-4 py-3 align-middle text-ink-muted max-md:hidden">
+                <td className="t-body px-4 py-3 align-middle text-ink-muted max-lg:hidden">
                   <span aria-hidden="true">—</span>
                   <span className="sr-only">Not joined yet</span>
                 </td>
-                <td className="px-4 py-3 align-middle max-md:p-0">
+                <td className="px-4 py-3 align-middle max-lg:p-0">
                   {i.status === "expired" ? (
                     <Badge tone="warning">Invitation Expired</Badge>
                   ) : (
                     <Badge tone="info">Invited</Badge>
                   )}
                 </td>
-                <td className="px-4 py-3 text-right align-middle max-md:p-0 max-md:text-left">
-                  <div className="flex flex-wrap gap-1 md:justify-end">
+                <td className="px-4 py-3 text-right align-middle max-lg:p-0 max-lg:text-left">
+                  <div className="flex flex-wrap gap-1 lg:justify-end">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -308,7 +308,12 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
 
       <Card className="flex flex-col gap-4" data-testid="role-matrix">
         <h2 className="t-h3 text-ink">Role Permissions</h2>
-        <div className="overflow-x-auto">
+        <div
+          className="relative overflow-x-auto rounded-sm focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+          tabIndex={0}
+          role="region"
+          aria-label="Role permissions table"
+        >
           <table className="w-full min-w-[640px] border-collapse text-left">
             <caption className="sr-only">What each role can do</caption>
             <thead>
@@ -468,7 +473,7 @@ function InviteForm({ onInvited, onExpired }: { onInvited: () => void; onExpired
             loading={busy}
             iconLeft={<Send aria-hidden="true" size={16} />}
             data-testid="team-invite-send"
-            className="max-md:w-full"
+            className="max-lg:w-full"
           >
             Send Invite
           </Button>

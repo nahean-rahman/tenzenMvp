@@ -192,7 +192,7 @@ function Locked({ product }: { product: Product }) {
 /** A field wrapper the error summary can focus and scroll to. */
 function F({ k, children, className }: { k: string; children: ReactNode; className?: string }) {
   return (
-    <div data-field={k} className={className}>
+    <div data-pf={k} className={className}>
       {children}
     </div>
   );
@@ -291,8 +291,8 @@ function FormBody({
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const box =
-          formRef.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(key)}"]`) ??
-          formRef.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(key.split(".")[0]!)}"]`);
+          formRef.current?.querySelector<HTMLElement>(`[data-pf="${CSS.escape(key)}"]`) ??
+          formRef.current?.querySelector<HTMLElement>(`[data-pf="${CSS.escape(key.split(".")[0]!)}"]`);
         const label = box?.querySelector<HTMLLabelElement>("label[for]");
         const target =
           (label ? document.getElementById(label.htmlFor) : null) ??
@@ -609,7 +609,7 @@ function FormBody({
                 <fieldset className="flex flex-col gap-3">
                   <legend className="t-body-strong mb-2 text-ink">Custom specifications</legend>
                   {v.customSpecs.map((c, i) => (
-                    <div key={c.key} data-field={`customSpecs.${i}`} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
+                    <div key={c.key} data-pf={`customSpecs.${i}`} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
                       <Input
                         aria-label={`Specification ${i + 1} name`}
                         placeholder="e.g. Stitching"

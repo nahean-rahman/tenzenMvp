@@ -294,7 +294,12 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
                     </InlineAlert>
                   ))}
                   {rowErrors.length ? (
-                    <div className="overflow-x-auto">
+                    <div
+                      className="relative overflow-x-auto rounded-sm focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Rows with errors"
+                    >
                       <table className="w-full min-w-[480px] border-collapse text-left" data-testid="import-errors">
                         <caption className="sr-only">Rows with errors</caption>
                         <thead className="bg-slate-teal-25">

@@ -454,6 +454,9 @@ export function ProductList({
           </form>
 
           <DataTable
+            // Positioned cells keep the visually hidden labels inside the table's scroll area (they would otherwise
+            // widen the page at 768 px; DataTable's scroll wrapper isn't a containing block).
+            className="[&_td]:relative [&_th]:relative"
             label="Products"
             columns={columns}
             rows={items}
