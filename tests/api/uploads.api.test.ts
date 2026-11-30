@@ -299,7 +299,7 @@ describe("public file route (UPL-09)", () => {
     expect(res.headers.get("cache-control")).toBe("public, max-age=300, s-maxage=3600");
     expect(res.headers.get("etag")).toBe(`"${row.sha256}"`);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    // Perf N5: one CDN cache entry per file, not one per Next router-header combination.
+    // Perf N5: the route's own Vary is Accept-Encoding only (Next appends its router Vary when served; KNOWN_ISSUES).
     expect(res.headers.get("vary")).toBe("Accept-Encoding");
     expect(res.headers.get("content-disposition")).toBe(`inline; filename="tote.png"; filename*=UTF-8''tote.png`);
     // UPL-02 re-encoded the image (security L-2): the served bytes are the stored, re-encoded PNG (ETag = its sha256).

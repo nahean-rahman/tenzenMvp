@@ -491,7 +491,7 @@ Upload, Invitation, SupplierBankAccount (encrypted, D-25 J4), FlagRule (D-09), I
 - **AUTH-07**: `redirectTo` is whitelisted to `/auth/reset` or `/auth/reset?portal=admin|support`; the portal is carried through the e-mailed link so staff return to their console sign-in.
 - **ME-02**: audited (`session.workspace_switched`).
 - **CFG-01**: `auth.passwordMinLength` and `auth.otpExpiryMinutes` expose the active policy to the auth screens.
-- **UPL-07 / UPL-08**: local storage driver only (development and test; 404 in production), authorised by HMAC tokens, not cookies. **UPL-09**: public files only, cached for an hour at the edge (`s-maxage=3600`), `Vary: Accept-Encoding`, own rate class `public-file` (600/min per IP, D-28).
+- **UPL-07 / UPL-08**: local storage driver only (development and test; 404 in production), authorised by HMAC tokens, not cookies. **UPL-09**: public files only, cached for an hour at the edge (`s-maxage=3600`), `Vary: Accept-Encoding` (plus Next's router `Vary`, KNOWN_ISSUES perf N5), own rate class `public-file` (600/min per IP, D-28).
 
 ## Contract notes (M1, 30 Nov 2026)
 - **SUP-06 is not an endpoint** (CTO decision 2). WF-036 "Submit profile for review" calls **VER-05**, which is Owner only (`supplier.verification.submit`).

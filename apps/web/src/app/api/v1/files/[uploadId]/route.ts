@@ -38,7 +38,8 @@ export async function GET(req: Request, ctx?: NextRouteContext) {
         "Content-Security-Policy": FILE_CSP,
         "Cache-Control": "public, max-age=300, s-maxage=3600",
         ...(f.sha256 ? { ETag: `"${f.sha256}"` } : {}),
-        // Perf N5: the bytes do not depend on Next's router headers; one CDN cache entry per file.
+        // Perf N5: the bytes vary only by encoding. Next 16 still adds its own router `Vary` line for every app route
+        // (base-server setVaryHeader, before the handler runs) and a handler cannot remove it: KNOWN_ISSUES.
         Vary: "Accept-Encoding",
         "X-Request-Id": requestId,
       },
