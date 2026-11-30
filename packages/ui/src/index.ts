@@ -107,6 +107,35 @@ export {
   type StateHeadingLevel,
 } from "./components/states";
 export { Stepper, type StepperStep } from "./components/stepper";
+export {
+  StatusTimeline,
+  type StatusTimelineProps,
+  type TimelineEntry,
+} from "./components/timeline";
+export { ConflictBanner, type ConflictBannerProps } from "./components/conflict-banner";
+export {
+  DocumentChecklist,
+  type DocumentChecklistItem,
+  type DocumentChecklistProps,
+} from "./components/document-checklist";
+export {
+  FieldDiff,
+  FieldDiffList,
+  valuesDiffer,
+  type FieldDiffProps,
+} from "./components/field-diff";
+export {
+  RichTextEditor,
+  sanitiseRichTextHtml,
+  type RichTextEditorHandle,
+  type RichTextEditorProps,
+} from "./components/rich-text-editor";
+export {
+  MediaGalleryEditor,
+  type MediaGalleryEditorProps,
+  type MediaItem,
+} from "./components/media-gallery-editor";
+export { TreeEditor, expandedPathTo, type TreeEditorProps } from "./components/tree-editor";
 
 // Pure logic (also importable without React).
 export * from "./status";
@@ -114,3 +143,7 @@ export * from "./lib/toast-store";
 export * from "./lib/file-validation";
 export * from "./lib/pagination";
 export * from "./lib/sort";
+export * from "./lib/reorder";
+export * from "./lib/rich-text";
+export * from "./lib/tree";
+export * from "./lib/document-checklist";
