@@ -38,13 +38,29 @@ function checklistRows(v: SupplierVerification) {
 }
 
 export function timelineEntries(v: SupplierVerification): TimelineEntry[] {
-  return v.timeline.map((t, i) => ({
+  const events = [...v.timeline];
+  // Cases imported without audit history still show when they were submitted and decided (VER-01 dates).
+  if (v.submittedAt && !events.some((t) => t.type === "submitted" || t.type === "resubmitted")) {
+    events.push({
+      at: v.submittedAt,
+      type: "submitted",
+      actorLabel: "Your company",
+      comment: null,
+    });
+  }
+  if (v.decidedAt && !events.some((t) => t.type === "approved" || t.type === "rejected")) {
+    const type = v.status === "rejected" ? "rejected" : v.status === "approved" ? "approved" : null;
+    if (type)
+      events.push({ at: v.decidedAt, type, actorLabel: "Tenzen Verification", comment: null });
+  }
+  events.sort((a, b) => a.at.localeCompare(b.at));
+  return events.map((t, i) => ({
     id: `${t.at}-${i}`,
     action: timelineAction(t.type),
     actor: t.actorLabel,
     at: t.at,
     ...(t.comment ? { note: t.comment } : {}),
-    ...(i === v.timeline.length - 1 ? { current: true } : {}),
+    ...(i === events.length - 1 ? { current: true } : {}),
   }));
 }
 

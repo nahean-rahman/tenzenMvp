@@ -159,7 +159,8 @@ export function VerificationDocuments({
   label: string;
   canWrite: boolean;
   workspaceKey: string | null;
-  onChanged: () => void;
+  /** Called after a successful upload with the saved document. */
+  onChanged: (doc?: VerificationDocument) => void;
   loading?: boolean;
   error?: string;
   onRetry?: () => void;

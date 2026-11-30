@@ -30,18 +30,23 @@ import { LoadFailure, PageSkeleton, SessionExpired, useResource } from "../state
 const NEXT = "/supplier/verification/resubmit";
 const NEEDS_ACTION = new Set(["rejected", "info_requested", "expired", "expiring"]);
 
-function rowsToFix(v: SupplierVerification) {
+/**
+ * Documents to fix: the ones the team sent back (lastInfoRequest / statuses needing action), plus any the supplier
+ * replaced on this page (they stay listed after the upload). When nothing specific was sent back, the required
+ * documents still missing are offered instead.
+ */
+function rowsToFix(v: SupplierVerification, replaced: readonly string[]) {
   const asked = new Set(v.lastInfoRequest?.documentIds ?? []);
   const docs = v.documents.filter((d) => asked.has(d.id) || NEEDS_ACTION.has(d.status));
-  const kinds = [...new Set(docs.map((d) => d.kind))];
-  // The request may concern a document that was never uploaded: offer the missing required ones too.
-  for (const c of v.checklist) {
-    if (
-      c.requiredFor !== "optional" &&
-      (c.status === "not_uploaded" || c.status === "rejected") &&
-      !kinds.includes(c.kind)
-    ) {
-      kinds.push(c.kind);
+  const kinds = [...new Set([...docs.map((d) => d.kind), ...replaced])];
+  if (kinds.length === 0) {
+    for (const c of v.checklist) {
+      if (
+        c.requiredFor !== "optional" &&
+        (c.status === "not_uploaded" || c.status === "rejected")
+      ) {
+        kinds.push(c.kind);
+      }
     }
   }
   return kinds.map((kind) => ({
@@ -68,10 +73,10 @@ export function ResubmitForm({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const [touchedDocs, setTouchedDocs] = useState(false);
+  const [replaced, setReplaced] = useState<string[]>([]);
   const banner = useRef<HTMLDivElement>(null);
   const { dialogProps, requestLeave } = useUnsavedChangesGuard(
-    (note.trim() !== "" || touchedDocs) && !busy,
+    (note.trim() !== "" || replaced.length > 0) && !busy,
   );
   useEffect(() => {
     if (failure?.status === 409) banner.current?.focus();
@@ -120,7 +125,7 @@ export function ResubmitForm({
     );
   }
 
-  const rows = rowsToFix(v);
+  const rows = rowsToFix(v, replaced);
   const noteError = note.length > 1000 ? "Use at most 1,000 characters." : undefined;
   const stillOpen = rows.filter((r) => {
     const d = v.documents.filter((x) => x.kind === r.kind).at(-1);
@@ -193,8 +198,9 @@ export function ResubmitForm({
               rows={rows}
               canWrite={canWrite}
               workspaceKey={workspaceKey}
-              onChanged={() => {
-                setTouchedDocs(true);
+              onChanged={(doc) => {
+                if (doc)
+                  setReplaced((prev) => (prev.includes(doc.kind) ? prev : [...prev, doc.kind]));
                 void reload({ quiet: true });
               }}
               showSummary={false}

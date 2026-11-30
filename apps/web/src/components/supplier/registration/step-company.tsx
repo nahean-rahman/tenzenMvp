@@ -74,7 +74,7 @@ const LABELS: Record<Key, string> = {
   "address.division": "Division",
   "address.district": "District",
   "address.area": "Area or upazila",
-  "address.addressLine": "Registered address",
+  "address.addressLine": "Street address",
   "address.postcode": "Postcode",
   "contactPerson.name": "Contact person",
   "contactPerson.designation": "Designation",
@@ -471,7 +471,7 @@ export function StepCompany({
           />
         </FormField>
         <FormField
-          label="Registered address"
+          label="Street address"
           optional
           error={form.error("address.addressLine")}
           className="md:col-span-2"
@@ -481,7 +481,7 @@ export function StepCompany({
       </fieldset>
 
       <fieldset className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        <legend className="t-h3 mb-4 text-ink">Contact person</legend>
+        <legend className="t-h3 mb-4 text-ink">Contact</legend>
         <FormField label="Contact person" error={form.error("contactPerson.name")} required>
           <Input autoComplete="name" {...field("contactPerson.name")} />
         </FormField>
