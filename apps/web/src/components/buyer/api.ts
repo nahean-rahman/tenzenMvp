@@ -8,6 +8,7 @@ import type {
   AddressCreateInput,
   AddressUpdateInput,
   BuyerCompanyUpdateInput,
+  ContactRequestCreateInput,
   MeUpdateInput,
   MyTicketCreateInput,
   MyTicketReplyInput,
@@ -375,3 +376,7 @@ export const replyMyTicket = (id: string, body: MyTicketReplyInput) =>
     body,
     idempotent: true,
   });
+
+/** CONT-01 Contact Us form (served only while FF_CONTACT_FORM_TICKETS is on; 404 otherwise). */
+export const sendContactRequest = (body: ContactRequestCreateInput) =>
+  request<{ received: true; ticketId: string | null }>("/api/v1/contact-requests", { body });
