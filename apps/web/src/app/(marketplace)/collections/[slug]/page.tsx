@@ -50,8 +50,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const c = load.collection;
   const path = `/collections/${slug}`;
   const n = page && /^\d+$/.test(page) ? Number(page) : 1;
-  // SEO-04: a page past the last product is `noindex, follow` with the bare canonical, not an indexable soft 404.
-  const pastEnd = c.items.length === 0 && c.total > 0;
+  // SEO-04: a page past the last product (empty, or an out-of-range number served as page 1) is `noindex, follow` with
+  // the bare canonical, not an indexable soft 404 or a duplicate of page 1.
+  const pastEnd = (c.items.length === 0 && c.total > 0) || c.page !== n;
   return publicMetadata({
     title: c.title,
     description:

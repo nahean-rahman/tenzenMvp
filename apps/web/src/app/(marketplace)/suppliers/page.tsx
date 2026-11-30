@@ -58,7 +58,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   let page = listingPage(raw);
   if (!c.noindexFollow && page > 1) {
     const load = await loadDirectory(queryString(raw));
-    if (load.ok && load.suppliers.items.length === 0) {
+    // Empty, or refused by CATL-05 so page 1 is shown: either way not this page's own content.
+    if (load.ok && (load.invalidFilters || load.suppliers.items.length === 0)) {
       c.canonicalPath = PATH;
       c.noindexFollow = true;
       page = 1;

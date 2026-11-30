@@ -75,10 +75,11 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const n = r.node.count;
   // SEO-05: a category with no public product is a thin page: `noindex, follow` (and not in the sitemap).
   if (n === 0) c.noindexFollow = true;
-  // SEO-04: a page past the last product is `noindex, follow` with the bare canonical, not an indexable soft 404.
+  // SEO-04: a page past the last product (empty, or refused by CATL-02 so page 1 is shown) is `noindex, follow` with
+  // the bare canonical, not an indexable soft 404 or a duplicate of page 1.
   if (!c.noindexFollow && page > 1) {
     const listing = await loadCategoryListing(r.node.id, queryString(raw));
-    if (listing.ok && listing.products.items.length === 0) {
+    if (listing.ok && (listing.invalidFilters || listing.products.items.length === 0)) {
       c.canonicalPath = r.canonicalPath;
       c.noindexFollow = true;
       page = 1;
