@@ -652,6 +652,7 @@ export async function seedSupply(db: Db): Promise<void> {
       id: uid(`invite:${i.key}`),
       email: i.email,
       staffRole: i.staffRole,
+      staffRoles: [i.staffRole],
       tokenHash: unusableTokenHash(),
       status: i.status,
       invitedById: superAdmin,

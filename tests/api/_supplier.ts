@@ -62,6 +62,8 @@ export const sha256 = (s: string) => createHash("sha256").update(s, "utf8").dige
 export async function makeInvite(over: {
   supplierCompanyId?: string;
   staffRole?: "verification" | "support";
+  /** Staff invites: every invited role (defaults to [staffRole]); the first must equal staffRole. */
+  staffRoles?: ("verification" | "support" | "moderator" | "finance")[];
   email?: string;
   role?: MembershipRole;
   invitedById: string;
@@ -73,7 +75,7 @@ export async function makeInvite(over: {
     data: {
       id: randomUUID(),
       ...(over.staffRole
-        ? { companyKind: null, staffRole: over.staffRole }
+        ? { companyKind: null, staffRole: over.staffRole, staffRoles: over.staffRoles ?? [over.staffRole] }
         : { companyKind: "supplier", supplierCompanyId: over.supplierCompanyId!, role: over.role ?? "sales" }),
       email: (over.email ?? uniqueEmail("invitee")).toLowerCase(),
       tokenHash: sha256(token),

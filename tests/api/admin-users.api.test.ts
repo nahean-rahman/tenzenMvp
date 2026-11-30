@@ -326,6 +326,11 @@ describe("AUSR-09 / 11 / 12 / 13 staff invitations and acceptance (M-8, T1-18)",
     expect(r.status).toBe(201);
     const inv = await json(r);
     expect(inv).toMatchObject({ email, kind: "staff", role: null, staffRoles: ["verification", "support"], status: "pending" });
+    // Stored on the invitation itself (team_invites.staff_roles), first role mirrored in staff_role.
+    expect(await db.teamInvite.findUniqueOrThrow({ where: { id: inv.id }, select: { staffRole: true, staffRoles: true } })).toEqual({
+      staffRole: "verification",
+      staffRoles: ["verification", "support"],
+    });
     const dup = await call(inviteStaff, "/x", { jar: sa.jar, body });
     expect(dup.status).toBe(409);
     expect((await json(dup)).error.details.reason).toBe("already_exists");

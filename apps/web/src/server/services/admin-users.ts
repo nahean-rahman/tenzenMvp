@@ -25,7 +25,7 @@ import { invitationEmail, sendEmail } from "../email";
 import { conflict, forbidden, notFound, toApiError, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { decodeCursor, encodeCursor } from "./uploads";
-import { INVITATION_TTL_DAYS, invitationDto, newInvitationToken, staffInviteUrl, staffRolesOfInvites } from "./team";
+import { INVITATION_TTL_DAYS, invitationDto, newInvitationToken, staffInviteUrl, staffRolesOf } from "./team";
 
 const DAY_MS = 86_400_000;
 export const USER_EXPORT_MAX_ROWS = 50_000;
@@ -599,6 +599,7 @@ async function sendStaffInvitationEmail(email: string, roles: StaffRole[], token
 
 export async function inviteStaff(ctx: SessionContext, input: { email: string; name: string; roles: StaffRole[] }, meta: RequestMeta) {
   const email = input.email.toLowerCase();
+  const roles = [...new Set(input.roles)];
   const { token, tokenHash } = newInvitationToken();
   const row = await db().$transaction(async (tx) => {
     // Serialise invitations for one address (no unique index covers "one pending staff invite per email").
@@ -616,7 +617,9 @@ export async function inviteStaff(ctx: SessionContext, input: { email: string; n
         id: randomUUID(),
         companyKind: null,
         email,
-        staffRole: input.roles[0]!,
+        // Every invited role (TEAM-09 grants them all); `staff_role` keeps the first for compatibility.
+        staffRole: roles[0]!,
+        staffRoles: roles,
         tokenHash,
         status: "pending",
         invitedById: ctx.user.id,
@@ -631,14 +634,13 @@ export async function inviteStaff(ctx: SessionContext, input: { email: string; n
       action: "invitation.created",
       entityType: "Invitation",
       entityId: created.id,
-      // `staffRoles` here is also the record of every invited role (see staffRolesOfInvites in team.ts).
-      after: { email, name: input.name, kind: "staff", staffRoles: input.roles, expiresAt: created.expiresAt.toISOString() },
+      after: { email, name: input.name, kind: "staff", staffRoles: roles, expiresAt: created.expiresAt.toISOString() },
       meta,
     });
     return created;
   });
-  await sendStaffInvitationEmail(email, input.roles, token, ctx.user.name);
-  return invitationDto(row, input.roles);
+  await sendStaffInvitationEmail(email, roles, token, ctx.user.name);
+  return invitationDto(row);
 }
 
 export async function listStaffInvitations(q: { status: "pending" | "accepted" | "revoked" | "expired"; q?: string; cursor?: string; limit: number }) {
@@ -660,10 +662,9 @@ export async function listStaffInvitations(q: { status: "pending" | "accepted" |
     take: q.limit + 1,
   });
   const page = rows.slice(0, q.limit);
-  const roles = await staffRolesOfInvites(db(), page);
   const last = page[page.length - 1];
   return {
-    items: page.map((r) => invitationDto(r, roles.get(r.id))),
+    items: page.map((r) => invitationDto(r)),
     nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
   };
 }
@@ -730,10 +731,10 @@ export async function resendStaffInvitation(ctx: SessionContext, invitationId: s
     });
     if (r.count !== 1) throw conflict("invalid_state_transition", "This invitation changed meanwhile.", { currentStatus: from, attemptedAction: "resend" });
     const updated = await tx.teamInvite.findUniqueOrThrow({ where: { id: inv.id }, include: staffInviteInclude });
-    return { row: updated, roles: (await staffRolesOfInvites(tx, [updated])).get(updated.id) ?? [] };
+    return { row: updated, roles: staffRolesOf(updated) };
   });
   await sendStaffInvitationEmail(row.email, roles, token, ctx.user.name);
-  return invitationDto(row, roles);
+  return invitationDto(row);
 }
 
 /** Exposed for unit tests. */

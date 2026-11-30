@@ -170,4 +170,29 @@ describe("TEAM-06 accept with an existing account", () => {
     expect(me.status).toBe(403);
     expect((await json(me)).error.details.reason).toBe("two_factor_required");
   });
+
+  it("a multi-role staff invitation previews and grants every role from team_invites.staff_roles (no audit row needed)", async () => {
+    const { owner } = await companyWithOwner();
+    const u = await createUser({ email: uniqueEmail("multistaff") });
+    const { jar } = await signIn(u.email, undefined, new Jar(freshIp()));
+    // Written directly (no invitation.created audit row): the roles come from the column alone.
+    const { token, row } = await makeInvite({ staffRole: "support", staffRoles: ["support", "finance"], invitedById: owner.id, email: u.email });
+    expect(await db.auditLog.count({ where: { entityId: row.id } })).toBe(0);
+    expect((await json(await doLookup(token))).staffRoles).toEqual(["support", "finance"]);
+    const res = await call(accept, "/api/v1/invitations/accept", { jar, body: { token } });
+    expect(res.status).toBe(200);
+    expect((await json(res)).staffRoles.sort()).toEqual(["finance", "support"]);
+    const granted = await db.staffRoleAssignment.findMany({ where: { userId: u.id }, select: { role: true } });
+    expect(granted.map((g) => g.role).sort()).toEqual(["finance", "support"]);
+  });
+
+  it("the database keeps staff_role as the first of staff_roles; company invites hold none", async () => {
+    const { owner, company } = await companyWithOwner();
+    await expect(makeInvite({ staffRole: "support", staffRoles: ["finance", "support"], invitedById: owner.id })).rejects.toThrow(/team_invites_staff_roles_ck/);
+    await expect(
+      db.teamInvite.create({
+        data: { companyKind: "supplier", supplierCompanyId: company.id, role: "sales", staffRoles: ["support"], email: uniqueEmail("ck"), tokenHash: `h${Date.now()}`, invitedById: owner.id, expiresAt: new Date(Date.now() + 86_400_000) },
+      }),
+    ).rejects.toThrow(/team_invites_staff_roles_ck/);
+  });
 });

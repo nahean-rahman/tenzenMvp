@@ -898,7 +898,10 @@ model TeamInvite {
   supplierCompany   SupplierCompany? @relation("TeamInvite_supplierCompany", fields: [supplierCompanyId], references: [id], onDelete: Cascade)
   email             String
   role              MembershipRole?
+  // Staff invites: every invited role (AUSR-09 may invite with several). `staff_role` stays as the first role for
+  // compatibility (team_invites_kind_ck keys the invite shape on it); company invites hold an empty array.
   staffRole         StaffRole?       @map("staff_role")
+  staffRoles        StaffRole[]      @default([]) @map("staff_roles")
   tokenHash         String           @unique @map("token_hash")
   status            InviteStatus     @default(pending)
   invitedById       String           @map("invited_by_id") @db.Uuid
@@ -924,21 +927,25 @@ model TeamInvite {
 }
 
 model Category {
-  id          String             @id @default(uuid(7)) @db.Uuid
-  name        String
-  slug        String             @unique
-  parentId    String?            @map("parent_id") @db.Uuid
-  parent      Category?          @relation("Category_parent", fields: [parentId], references: [id], onDelete: SetNull)
-  position    Int                @default(0)
-  icon        String?
-  description String?
-  visibility  CategoryVisibility @default(public)
-  status      CategoryStatus     @default(active)
-  hsHint      String?            @map("hs_hint")
-  archivedAt  DateTime?          @map("archived_at") @db.Timestamptz(3)
-  version     Int                @default(1)
-  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String             @id @default(uuid(7)) @db.Uuid
+  name          String
+  slug          String             @unique
+  parentId      String?            @map("parent_id") @db.Uuid
+  parent        Category?          @relation("Category_parent", fields: [parentId], references: [id], onDelete: SetNull)
+  position      Int                @default(0)
+  icon          String?
+  // Category image (ACAT-02/03): an uploads row (purpose category_image), served by the public file route only while
+  // the category is active and public.
+  imageUploadId String?            @map("image_upload_id") @db.Uuid
+  imageUpload   FileObject?        @relation("Category_imageUpload", fields: [imageUploadId], references: [id], onDelete: SetNull)
+  description   String?
+  visibility    CategoryVisibility @default(public)
+  status        CategoryStatus     @default(active)
+  hsHint        String?            @map("hs_hint")
+  archivedAt    DateTime?          @map("archived_at") @db.Timestamptz(3)
+  version       Int                @default(1)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   children   Category[]          @relation("Category_parent")
   attributes CategoryAttribute[] @relation("CategoryAttribute_category")
@@ -948,6 +955,7 @@ model Category {
 
   @@index([parentId, position])
   @@index([status])
+  @@index([imageUploadId])
   @@map("categories")
 }
 
@@ -2223,6 +2231,7 @@ model FileObject {
   documents      Document[]      @relation("Document_fileObject")
   evidence       Evidence[]      @relation("Evidence_fileObject")
   productImports ProductImport[] @relation("ProductImport_fileObject")
+  categoryImages Category[]      @relation("Category_imageUpload")
 
   @@index([sha256])
   @@index([ownerId])
