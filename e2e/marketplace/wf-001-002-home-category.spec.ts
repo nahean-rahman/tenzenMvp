@@ -5,6 +5,7 @@
 // and hidden-category (404) states, overflow at every width and axe.
 import { randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   BUYER_OWNER,
@@ -32,6 +33,12 @@ interface Home {
 }
 
 const WIDE = "chromium-1280";
+
+// Own client IP per test (as the other suites do): the public-read limit is per IP and the hero type-ahead, the
+// header and these checks all count against it.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 // The public API is rate limited per IP (public-read, 120/min) and every worker shares one IP, so the read-only
 // reference data is fetched once per worker.
