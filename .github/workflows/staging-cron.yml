@@ -1,0 +1,32 @@
+name: staging-cron
+# Vercel Cron only invokes production deployments, and staging is the Preview branch URL of `develop` (ADR-002, D-26).
+# This workflow calls the staging cron routes on a schedule instead. Secrets are step-scoped and never printed; the
+# URL is the fixed staging URL. Skips cleanly until the founder has run scripts/ops/staging-secrets.sh.
+on:
+  schedule:
+    - cron: "17 3 * * *" # CRON-01 document expiry, daily 03:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cron:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call staging cron routes
+        env:
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          CRON_SECRET: ${{ secrets.STAGING_CRON_SECRET }}
+          STAGING_URL: https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app
+        run: |
+          if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
+            echo "STAGING_CRON_SECRET or VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0
+          fi
+          fail=0
+          for route in documents-expiry; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 \
+              -H "x-vercel-protection-bypass: $BYPASS" -H "Authorization: Bearer $CRON_SECRET" \
+              "$STAGING_URL/api/cron/$route")
+            echo "$route -> HTTP $code"
+            [ "$code" = 200 ] || fail=1
+          done
+          exit $fail

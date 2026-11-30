@@ -56,6 +56,7 @@ jobs:
         env:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
+          TEST_SUPPORT_SECRET: ${{ secrets.STAGING_TEST_SUPPORT_SECRET }}
         run: |
           M=$(node -e 'const s=require("./docs/PROGRAM_STATE.json").milestones;const v=Object.keys(s).filter(k=>s[k].status==="verified");console.log(v.length?v[v.length-1]:"M0")')
           ./scripts/verify.sh "$M" --base-url "$BASE_URL"
