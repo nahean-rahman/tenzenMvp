@@ -694,8 +694,32 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     await page.goto(pathOf(p));
     await hydrated(page);
     const hidden: string[] = [];
-    for (let i = 0; i < 40; i++) {
+    // Tab until the last footer link has had focus (not a fixed count): the end of the page is where fixed chrome can
+    // cover a control that scroll-padding cannot lift any further (gate run at 42c0360 caught the footer case).
+    const lastFooterLink = page.getByRole("contentinfo").getByRole("link").last();
+    let reachedFooterEnd = false;
+    for (let i = 0; i < 400; i++) {
       await page.keyboard.press("Tab");
+      if (await lastFooterLink.evaluate((el) => el === document.activeElement)) {
+        const r = await lastFooterLink.evaluate((el) => {
+          const floor = Math.min(
+            window.innerHeight,
+            ...[
+              ...document.querySelectorAll<HTMLElement>(
+                "[data-testid=bottom-nav], [data-testid=sticky-action-bar]",
+              ),
+            ]
+              .filter((x) => getComputedStyle(x).display !== "none")
+              .map((x) => x.getBoundingClientRect().top),
+          );
+          return el.getBoundingClientRect().bottom > floor + 1
+            ? `A ${el.textContent?.trim().slice(0, 40)}`
+            : null;
+        });
+        if (r) hidden.push(r);
+        reachedFooterEnd = true;
+        break;
+      }
       const r = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el || el === document.body) return null;
@@ -722,6 +746,7 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
       });
       if (r) hidden.push(r);
     }
+    expect(reachedFooterEnd, "Tab reached the last footer link").toBe(true);
     expect(hidden).toEqual([]);
   });
 });
