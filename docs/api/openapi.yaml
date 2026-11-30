@@ -1053,7 +1053,7 @@ paths:
       operationId: getUploadContent
       summary: Authorized download (302 to short-lived URL)
       tags: [Uploads]
-      description: "For private purposes (verification_document, order_document, shipment_document, dispute_evidence, ticket_attachment) access is audit-logged. Staff access is granted when the caller holds a role that can read the attached entity.\n\nOwnership: upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to."
+      description: "For private purposes (verification_document, order_document, shipment_document, dispute_evidence, ticket_attachment) access is audit-logged. Staff access is granted when the caller holds a role that can read the attached entity. Attached entities (review M1 R2, S3; security M-1): verification Document (supplier.verification.view of the owning company; staff admin.verification.view), Product and ProductRevision (supplier.products.view of the owning company; staff admin.moderation.view), ModerationAppeal (same as Product), SupplierCompany (supplier.company.view of the company; staff admin.suppliers.view or admin.verification.view). During a \"view as\" overlay no staff key holds and the audit row names the staff member (actor, impersonatorId, metadata.impersonationId; BR-IMP-04, review M1 S5).\n\nOwnership: upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to."
       parameters:
         - name: uploadId
           in: path
@@ -1747,7 +1747,7 @@ paths:
       operationId: updateSupplierCompany
       summary: Update company profile
       tags: [Supplier company]
-      description: "Edits the company profile (WF-036). Field-level permission (spec 12): legal fields (`legalName`, `legal.*`) need `supplier.company.legal.manage`, which only the Owner holds; a Manager sending any legal field gets 403 `missing_permission` with details.fields and nothing is saved. While the verification case is submitted, in_review, info_requested, resubmitted or escalated, legal fields are locked (409 `locked`, BR-VER-08). After approval a legal-field change reopens review for the affected fields only (case → in_review, audit `verification_case.reopened`); the current level is kept meanwhile (BR-VER-09, proposed default B-21). Optimistic concurrency (ADR-005): `version` is required; stale → 409 `stale_version` with details.currentVersion. \"Submit profile for review\" (spec 05 §3) is VER-05; there is no SUP-06.\n\nPermission: `supplier.company.edit (+ supplier.company.legal.manage for legal fields)`. Audit: `supplier_company.updated`, `supplier_company.legal_updated`, `verification_case.reopened`.\n\nOwnership: caller's active supplier membership company = target supplier company; legal fields locked while case in review."
+      description: "Edits the company profile (WF-036). Field-level permission (spec 12): legal fields (`legalName`, `legal.*`) need `supplier.company.legal.manage`, which only the Owner holds; a Manager sending any legal field gets 403 `missing_permission` with details.fields and nothing is saved. While the verification case is submitted, in_review, info_requested, resubmitted or escalated, legal fields are locked (409 `locked`, BR-VER-08). Once the company has been verified (level above Unverified, or any approved case; review M1 R1) a legal-field change is held and sends the affected fields only to re-review: an Approved latest case is reopened (approved → in_review), a Not Started one (e.g. after an ASUP-05 manual level) is used (not_started → in_review), and after a Rejected one a new case is opened (audit `verification_case.created`); the case re-enters the queue unassigned with submittedAt = now and Verification is notified (`verification.case_reopened`, BR-NOT-10, review M1 S2). The live profile and the current level are kept meanwhile (BR-VER-09, proposed default B-21). Optimistic concurrency (ADR-005): `version` is required; stale → 409 `stale_version` with details.currentVersion. \"Submit profile for review\" (spec 05 §3) is VER-05; there is no SUP-06.\n\nPermission: `supplier.company.edit (+ supplier.company.legal.manage for legal fields)`. Audit: `supplier_company.updated`, `supplier_company.legal_updated`, `verification_case.reopened`, `verification_case.created`.\n\nOwnership: caller's active supplier membership company = target supplier company; legal fields locked while case in review."
       requestBody:
         required: true
         content:
@@ -2386,7 +2386,7 @@ paths:
       operationId: replaceVerificationDocument
       summary: Replace / resubmit a document (back to Pending review)
       tags: [Supplier verification]
-      description: "Re-upload returns the document to pending_review (spec 08 §G).\n\nPermission: `supplier.verification.documents.write`. Audit: `verification_document.replaced`.\n\nOwnership: document.owner = caller's active supplier company."
+      description: "Re-upload returns the document to pending_review (spec 08 §G). Security M-3: refused with 409 `case_in_review` while the case is submitted, in_review, resubmitted or escalated (the reviewer owns the document set). `FF_VERIFICATION_DOCUMENT_RENEWAL` (BR-VER-26, proposed, B-57) on and the case Approved: replacing an approved / expiring / expired document creates a separate renewal document (`renewalOf`, pending_review) and notifies Verification (`verification.document_renewed`); the renewed document keeps its status until a reviewer approves the renewal (VCASE-05); a second renewal of the same document is 409 `renewal_pending`. Off: the document itself returns to pending_review.\n\nPermission: `supplier.verification.documents.write`. Audit: `verification_document.replaced`, `verification_document.uploaded` (renewal).\n\nOwnership: document.owner = caller's active supplier company."
       parameters:
         - name: documentId
           in: path
@@ -2413,7 +2413,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: Document approved and not expiring/expired"
+          description: "Conflict: document approved and not expiring/expired (invalid_state_transition); case in review (case_in_review); a renewal of this document is already pending (renewal_pending)"
           content:
             application/json:
               schema:
@@ -2423,6 +2423,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: VER-03
+      x-behaviour-flags: [FF_VERIFICATION_DOCUMENT_RENEWAL]
       x-milestone: M1
       x-scope: in
       x-detail: full
@@ -2433,7 +2434,7 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
-      x-audit-event: [verification_document.replaced]
+      x-audit-event: [verification_document.replaced, verification_document.uploaded]
       x-permission: supplier.verification.documents.write
     delete:
       operationId: deleteVerificationDocument
@@ -3274,7 +3275,7 @@ paths:
       operationId: createModerationAppeal
       summary: Appeal a moderation rejection (D-10, flag FF_MODERATION_APPEALS)
       tags: [Supplier products]
-      description: "D-10 proposed screen: served only while feature flag `FF_MODERATION_APPEALS` is on; otherwise 404 NOT_FOUND.\n\nPermission: `supplier.products.write`. Audit: `moderation_appeal.created`.\n\nOwnership: caller's active supplier membership owns product.supplier_id; product rejected."
+      description: "D-10 proposed screen: served only while feature flag `FF_MODERATION_APPEALS` is on; otherwise 404 NOT_FOUND.\n\nA suspended supplier (or, with FF_UNVERIFIED_SUPPLIER_LISTING off, an unverified one) can't appeal: 403 `supplier_suspended` / `supplier_not_verified` (same rule as PRD-05, review M1 S4). `uploadIds` are attached to the appeal and returned in `attachments` (review M1 S3).\n\nPermission: `supplier.products.write`. Audit: `moderation_appeal.created`.\n\nOwnership: caller's active supplier membership owns product.supplier_id; product rejected."
       parameters:
         - name: productId
           in: path
@@ -4793,7 +4794,7 @@ paths:
       operationId: adminDecideVerificationDocument
       summary: Approve / reject (reason code) / request info on a document
       tags: [Verification console]
-      description: "Permission: `admin.verification.review`. Audit: `verification_document.approved`, `verification_document.rejected`, `verification_document.info_requested`.\n\nOwnership: staff role check only (cross-tenant console); document belongs to case supplier."
+      description: "Decided while the case is in_review or escalated. Security M-3: `uploadId` (optional) is the file the reviewer viewed; a different current file → 409 `stale_version`. `FF_VERIFICATION_DOCUMENT_RENEWAL` (BR-VER-26, proposed, B-57) on: a renewal document (`renewalOf`) can also be decided while its case is Approved; approving it supersedes the renewed document (soft-deleted, audit `verification_document.superseded`).\n\nPermission: `admin.verification.review`. Audit: `verification_document.approved`, `verification_document.rejected`, `verification_document.info_requested`, `verification_document.superseded`.\n\nOwnership: staff role check only (cross-tenant console); document belongs to case supplier."
       parameters:
         - name: caseId
           in: path
@@ -4825,7 +4826,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: Case not in review / escalated"
+          description: "Conflict: case not in review / escalated (invalid_state_transition), or the viewed uploadId is no longer the document's file (stale_version)"
           content:
             application/json:
               schema:
@@ -4835,6 +4836,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: VCASE-05
+      x-behaviour-flags: [FF_VERIFICATION_DOCUMENT_RENEWAL]
       x-milestone: M1
       x-scope: in
       x-detail: full
@@ -4845,7 +4847,7 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
-      x-audit-event: [verification_document.approved, verification_document.rejected, verification_document.info_requested]
+      x-audit-event: [verification_document.approved, verification_document.rejected, verification_document.info_requested, verification_document.superseded]
       x-permission: admin.verification.review
   /api/v1/admin/verification/cases/{caseId}/request-info:
     post:
@@ -4906,7 +4908,7 @@ paths:
       operationId: adminApproveVerificationCase
       summary: "Approve level (-> Approved, badge granted)"
       tags: [Verification console]
-      description: "Approve level: in_review or escalated → approved; the company becomes `active` and `verificationLevel` is set. BR-VER-04: every document required for the level and all lower levels must be approved and not expired (409 `requirements_not_met`). `FF_VERIFICATION_PARTIAL_APPROVE` (BR-VER-21, B-49) off → `level` must equal the requested level (422); on → a lower level may be granted and `note` is required as the reason shown to the supplier. Notifies the supplier (BR-NOT-10).\n\nPermission: `admin.verification.review`. Audit: `verification_case.approved`, `supplier_company.level_changed`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "Approve level: in_review or escalated → approved; the company becomes `active` and `verificationLevel` is set. BR-VER-04: every document required for the level and all lower levels must be approved and not expired (409 `requirements_not_met`). `FF_VERIFICATION_PARTIAL_APPROVE` (BR-VER-21, B-49) off → `level` must equal the requested level (422); on → a lower level may be granted and `note` is required as the reason shown to the supplier. Notifies the supplier (BR-NOT-10). Approving a legal-field re-review (the case holds pendingChanges) applies the held changes and keeps the company level (BR-VER-09; level changes go through ASUP-05).\n\nPermission: `admin.verification.review`. Audit: `verification_case.approved`, `supplier_company.level_changed`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: caseId
           in: path
@@ -4961,7 +4963,7 @@ paths:
       operationId: adminRejectVerificationCase
       summary: Reject case (reason code)
       tags: [Verification console]
-      description: "in_review or escalated → rejected; reason code and comment required. Notifies the supplier (BR-NOT-10). With FF_VERIFICATION_NEW_CASE off a rejected case is final.\n\nPermission: `admin.verification.review`. Audit: `verification_case.rejected`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "in_review or escalated → rejected; reason code and comment required. Notifies the supplier (BR-NOT-10). With FF_VERIFICATION_NEW_CASE off a rejected case is final. Rejecting a legal-field re-review discards the held changes (metadata.discardedPendingChanges) and keeps the level; with `FF_VERIFICATION_REREVIEW_RESTORE` (BR-VER-25, proposed, B-56) on, a re-review of a previously approved case returns to approved instead (`reject_re_review`, audit `verification_case.re_review_rejected`, supplier notified `verification.re_review_rejected`). Either way a later legal edit is held again (BR-VER-08).\n\nPermission: `admin.verification.review`. Audit: `verification_case.rejected`, `verification_case.re_review_rejected`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: caseId
           in: path
@@ -4998,6 +5000,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: VCASE-08
+      x-behaviour-flags: [FF_VERIFICATION_REREVIEW_RESTORE]
       x-milestone: M1
       x-scope: in
       x-detail: full
@@ -5008,7 +5011,7 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
-      x-audit-event: [verification_case.rejected]
+      x-audit-event: [verification_case.rejected, verification_case.re_review_rejected]
       x-permission: admin.verification.review
   /api/v1/admin/verification/cases/{caseId}/escalate:
     post:
@@ -16590,6 +16593,11 @@ components:
       type: string
       format: uri
       maxLength: 2048
+    FileDisplayUrl:
+      type: string
+      format: uri-reference
+      maxLength: 2048
+      description: "How to show an uploaded file (review M1 R2). The absolute public UPL-09 URL (`…/api/v1/files/{uploadId}`) only while UPL-09 would serve it (public file, attached, owner public: an approved live product of an active supplier, an active company, an active visible category). Otherwise the relative authorised UPL-05 path `/api/v1/uploads/{uploadId}/content` (session cookie; 302 to a short-lived URL), e.g. drafts, pending / rejected / archived products, open revisions (security M-1), pending or suspended companies and appeal attachments."
     ErrorCode:
       type: string
       enum:
@@ -18089,7 +18097,7 @@ components:
         uploadId:
           $ref: "#/components/schemas/Uuid"
         url:
-          $ref: "#/components/schemas/Url"
+          $ref: "#/components/schemas/FileDisplayUrl"
         caption:
           type: string
           maxLength: 160
@@ -18195,11 +18203,11 @@ components:
           type: [string, "null"]
         logoUrl:
           anyOf:
-            - $ref: "#/components/schemas/Url"
+            - $ref: "#/components/schemas/FileDisplayUrl"
             - type: "null"
         coverUrl:
           anyOf:
-            - $ref: "#/components/schemas/Url"
+            - $ref: "#/components/schemas/FileDisplayUrl"
             - type: "null"
         photos:
           type: array
@@ -18422,6 +18430,20 @@ components:
           type: string
           pattern: "^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$"
       additionalProperties: false
+    StaffBankAccountSummary:
+      type: object
+      required: [bankName, last4, updatedAt]
+      properties:
+        bankName:
+          type: string
+        last4:
+          type: string
+          pattern: "^[0-9A-Z]{4}$"
+        updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      description: "BR-FIN-14 (security L-2): what staff see of a supplier payout account; never the holder name, branch or SWIFT"
     BankAccountMasked:
       type: object
       required: [accountName, bankName, branchName, last4, updatedAt]
@@ -18780,6 +18802,11 @@ components:
         reviewedAt:
           type: [string, "null"]
           format: date-time
+        renewalOf:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: "BR-VER-26 (proposed, FF_VERIFICATION_DOCUMENT_RENEWAL, B-57): the approved / expiring / expired document this renewal replaces once a reviewer approves it; null otherwise"
     CaseTimelineEvent:
       type: object
       required: [at, type, actorLabel]
@@ -19075,6 +19102,9 @@ components:
         comment:
           type: string
           maxLength: 2000
+        uploadId:
+          $ref: "#/components/schemas/Uuid"
+          description: "Security M-3: the upload the reviewer viewed (VerificationDocument.uploadId). When it differs from the document's current file the decision is refused with 409 stale_version. WF-086 always sends it."
       additionalProperties: false
       description: "reasonCode is required when decision = reject; comment is required when decision = request_info or reasonCode = other"
     RequestInfoRequest:
@@ -19339,7 +19369,7 @@ components:
         uploadId:
           $ref: "#/components/schemas/Uuid"
         url:
-          $ref: "#/components/schemas/Url"
+          $ref: "#/components/schemas/FileDisplayUrl"
         alt:
           type: [string, "null"]
         position:
@@ -19523,7 +19553,7 @@ components:
               type: string
         thumbnailUrl:
           anyOf:
-            - $ref: "#/components/schemas/Url"
+            - $ref: "#/components/schemas/FileDisplayUrl"
             - type: "null"
         priceMin:
           anyOf:
@@ -19652,7 +19682,7 @@ components:
               kind:
                 type: string
               contentUrl:
-                type: string
+                $ref: "#/components/schemas/FileDisplayUrl"
         attributes:
           type: object
           properties: {}
@@ -19962,6 +19992,23 @@ components:
           anyOf:
             - $ref: "#/components/schemas/ModerationReason"
             - type: "null"
+        attachments:
+          type: array
+          description: "Review M1 S3: files sent with the appeal (attached to the appeal; UPL-05 for moderators and the appealing supplier)"
+          items:
+            type: object
+            required: [uploadId, fileName, contentType, sizeBytes, url]
+            properties:
+              uploadId:
+                $ref: "#/components/schemas/Uuid"
+              fileName:
+                type: string
+              contentType:
+                type: string
+              sizeBytes:
+                type: integer
+              url:
+                $ref: "#/components/schemas/FileDisplayUrl"
         decisionNote:
           type: [string, "null"]
         createdAt:
@@ -20023,7 +20070,7 @@ components:
           type: integer
         thumbnailUrl:
           anyOf:
-            - $ref: "#/components/schemas/Url"
+            - $ref: "#/components/schemas/FileDisplayUrl"
             - type: "null"
         flags:
           type: array
@@ -20436,7 +20483,9 @@ components:
       required: [company, owner, team, verificationCase, counts, riskFlags, allowedActions]
       properties:
         company:
-          $ref: "#/components/schemas/SupplierCompany"
+          allOf:
+            - $ref: "#/components/schemas/SupplierCompany"
+          description: "The SupplierCompany view, except company.bankAccount, which for staff is a StaffBankAccountSummary (BR-FIN-14, security L-2) and is present only for admin.finance.amounts.view holders (audited); null otherwise."
         owner:
           $ref: "#/components/schemas/AdminUserSummary"
         team:
@@ -20917,8 +20966,8 @@ components:
           enum: [buyer, supplier_owner, supplier_verified, supplier_team, staff]
         namespace:
           type: string
-          pattern: "^[a-z0-9][a-z0-9-]{2,39}$"
-          description: Per-run namespace, e.g. the CI run id
+          pattern: "^ns-[a-z0-9][a-z0-9-]{1,36}$"
+          description: "Per-run namespace, e.g. ns-<CI run id>. Reserved ns- prefix (security M-4): fixture addresses are <role>.<namespace>@example.test and never overlap seed accounts; TSUP-01/02/05 serve only such addresses (404 otherwise) and TSUP-04 deletes only them, then removes their stored objects (L-6b)."
         password:
           type: string
           minLength: 10
@@ -20976,7 +21025,7 @@ components:
       properties:
         namespace:
           type: string
-          pattern: "^[a-z0-9][a-z0-9-]{2,39}$"
+          pattern: "^ns-[a-z0-9][a-z0-9-]{1,36}$"
       additionalProperties: false
     TestSupportResetResult:
       type: object

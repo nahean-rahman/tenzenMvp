@@ -74,6 +74,8 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-VER-03 | Document expiry job: 30-day warning, Expired flag, notices | platform | M1 | WF-034, WF-085 | 05 §4, 06 §5 | in | — | todo |
 | F-VER-04 | Auto-downgrade of level after expiry grace period | platform | M1 | WF-034 | 06 §5 (grace value missing, B-21) | proposed | FF_AUTO_DOWNGRADE | todo |
 | F-VER-05 | New verification case after Approved/Rejected (re-apply or request a higher level) | supplier | M1 | WF-034, WF-087 | 08 §G gap (B-49, BR-VER-20) | proposed | FF_VERIFICATION_NEW_CASE | todo |
+| F-VER-06 | Rejecting a legal-field re-review returns the case to Approved (held change discarded, level kept) | staff | M1 | WF-062, WF-036 | 05 §3 gap (B-56, BR-VER-25) | proposed | FF_VERIFICATION_REREVIEW_RESTORE | done (API) |
+| F-VER-07 | Document renewal on an approved case: old document valid until a document-only review decides the renewal | supplier, staff | M1 | WF-034, WF-087, WF-086 | 05 §4 / 08 §G gap (B-57, BR-VER-26) | proposed | FF_VERIFICATION_DOCUMENT_RENEWAL | done (API) |
 | F-PROD-01 | Supplier product list (tabs with counts, filters, bulk archive/submit, inline rejection reason) | supplier | M1 | WF-038 | 05 §5 | in | — | todo |
 | F-PROD-02 | Supplier product detail + moderation history | supplier | M1 | WF-039 | 05 §5 | in | — | todo |
 | F-PROD-03 | Add product multi-step form with live preview | supplier | M1 | WF-040 | 05 §6 | in | — | todo |
