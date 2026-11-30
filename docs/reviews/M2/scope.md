@@ -263,3 +263,8 @@ To add:
 7. **D7, homepage:** spec 04 §1 content and section order, in the wireframe's visual style. Sections that need proposed data (B-60) stay off.
 8. **D8, seed data:** add product lines from spec 11's "Main products" column (36 or more live products), fictional, so pagination is tested on real seed data.
 9. **D9, API fixes:** the five permission and audit mismatches in §API go to api-architect. Saves and recent views are audited under the approved rule, unless B-65 or B-47 rules otherwise.
+10. **D10, export markets:** spec 04 lists them as regions: USA, EU, UK, Canada, Japan, Australia, Middle East. The seed already uses these labels. M1's forms and API accept 2-letter ISO codes (`countryCodeSchema` in `packages/shared/src/schemas/m1.ts`).
+    - Decision: one shared `EXPORT_MARKETS` list of region codes, `US`, `EU`, `UK`, `CA`, `JP`, `AU` and `ME`, each with its spec label.
+    - The supplier and product forms, the import, the filters and the seed all use that list.
+    - A migration or repair maps any stored ISO or label values onto it.
+    - Backend owns this in T2-09.
