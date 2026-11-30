@@ -22,6 +22,7 @@ import {
 } from "./api";
 import { PanelLoadFailure, PanelSkeleton, SessionExpired, useResource } from "./states";
 import { UnsavedBar } from "./unsaved-bar";
+import { unitsControlShown } from "./region-units";
 
 const NEXT = "/buyer/settings/region";
 const CURRENCY_LABELS: Record<(typeof CURRENCIES)[number], string> = {
@@ -48,7 +49,8 @@ function timeZoneOptions(current: string) {
 
 /**
  * WF-029 "Language & Region" (spec 04 §13): language (English only, D-04 / BR-GEN-16), display currency (BR-GEN-04),
- * time zone, and units only while FF_UNIT_PREFERENCE is on (BR-ACC-16, B-64). ME-03 saves.
+ * time zone, and units only while FF_UNIT_PREFERENCE is on and ME-03 can store them (BR-ACC-16, B-64, R-6). ME-03
+ * saves.
  */
 export function RegionSettings() {
   const me = useResource(getMe);
@@ -77,7 +79,8 @@ export function RegionSettings() {
 function RegionForm({ me, onSaved }: { me: MeContext; onSaved: (u: MeContext["user"]) => void }) {
   const toast = useToast();
   const user = me.user;
-  const unitsOn = me.features.FF_UNIT_PREFERENCE === true;
+  // R-6: hidden even with FF_UNIT_PREFERENCE on until ME-03 can store units.
+  const unitsOn = unitsControlShown(me.features);
   const initial = {
     currency: user.currency,
     timezone: user.timezone,
