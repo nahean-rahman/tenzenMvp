@@ -88,6 +88,34 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       await expect(page.getByTestId("bottom-nav")).toBeHidden();
       await expect(page.getByTestId("portal-sidebar")).toBeVisible();
     }
+    // D2 (review UX-6): no sidebar, drawer, bottom-nav or avatar-menu link to a page that ships in M3 / M4 / M5.
+    const unbuilt = [
+      "/buyer/inquiries",
+      "/buyer/rfqs",
+      "/buyer/quotations",
+      "/buyer/orders",
+      "/buyer/shipments",
+    ];
+    const selector = unbuilt.map((h) => `a[href^="${h}"]`).join(", ");
+    await expect(page.locator(selector)).toHaveCount(0);
+    if (!isMobile(page)) {
+      await expect(
+        page.getByTestId("portal-sidebar").locator('a[href="/buyer/notifications"]'),
+      ).toHaveCount(0);
+      await expect(page.getByTestId("portal-sidebar").getByRole("link")).toContainText([
+        "Dashboard",
+        "Saved",
+        "Recently viewed",
+        "Settings",
+        "Support",
+      ]);
+    }
+    await page.getByTestId("account-menu-trigger").click();
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Saved" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Orders" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "RFQs" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expectNoHorizontalOverflow(page);
   });
 

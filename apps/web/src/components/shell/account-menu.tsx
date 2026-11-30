@@ -15,7 +15,7 @@ import {
   useToast,
 } from "@tenzen/ui";
 import { isSessionProblem, setActiveWorkspace, signOut } from "./client-api";
-import { accountLinks, kindOfPath } from "./nav-config";
+import { accountLinks, kindOfPath, type MarketplaceGates } from "./nav-config";
 import { setSlashPref, useSlashPref } from "./shortcuts";
 import type { Me, Workspace } from "./types";
 
@@ -35,7 +35,16 @@ const initial = (label: string) => label.trim().charAt(0).toUpperCase() || "?";
  * WF-115 account menu with the role-aware workspace switcher (D-13): it lists ONLY the workspaces ME-01 returns
  * for this user. Choosing one calls ME-02 and then opens that workspace's home.
  */
-export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) {
+export function AccountMenu({
+  me,
+  signInHref,
+  gates,
+}: {
+  me: Me;
+  signInHref: string;
+  /** D2 release switches (Orders / RFQs links hidden while off). */
+  gates?: Partial<MarketplaceGates>;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
@@ -45,8 +54,11 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
   const linkKind = current?.kind ?? me.workspaces[0]?.kind ?? "buyer";
   // T1-00: a staff console's dashboard link becomes its role-specific home when the role can't see the dashboard.
   const home = me.workspaces.find((w) => w.kind === linkKind)?.homePath;
-  const links = accountLinks(linkKind).map((l) =>
-    (linkKind === "admin" || linkKind === "support") && l.href === `/${linkKind}` && home && home !== l.href
+  const links = accountLinks(linkKind, gates).map((l) =>
+    (linkKind === "admin" || linkKind === "support") &&
+    l.href === `/${linkKind}` &&
+    home &&
+    home !== l.href
       ? { label: `${linkKind === "admin" ? "Admin" : "Support"} console home`, href: home }
       : l,
   );

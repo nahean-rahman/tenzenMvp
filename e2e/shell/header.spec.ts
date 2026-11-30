@@ -74,9 +74,10 @@ test.describe("@WF-110 marketplace header", () => {
     await expect(header.getByTestId("account-menu-trigger")).toBeVisible();
     await expect(page.getByTestId("header-sign-in")).toHaveCount(0);
     await expect(page.getByTestId("header-join")).toHaveCount(0);
-    if (!isMobile(page)) {
-      await expect(header.getByRole("link", { name: "Messages" })).toBeVisible();
-    }
+    // D2 (review UX-6): Messages opens the buyer inquiry inbox, which ships in M3 behind FF_RELEASE_M3_QUOTING
+    // (off in every environment until then), so the header has no link to it yet.
+    await expect(header.getByRole("link", { name: "Messages" })).toHaveCount(0);
+    await expect(header.locator('a[href^="/buyer/inquiries"]')).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page, "[data-testid=marketplace-header]");
   });

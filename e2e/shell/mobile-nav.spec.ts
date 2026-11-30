@@ -24,24 +24,28 @@ test.describe("@WF-111 mobile header and buyer bottom nav", () => {
       return;
     }
     await expect(nav).toBeVisible();
+    // D2 (review UX-6): RFQs and Orders ship in M3 / M4 behind FF_RELEASE_M3_QUOTING / FF_RELEASE_M4_ORDERS (off
+    // in every environment until then), so their slots hold built destinations: Saved and Support.
     await expect(nav.getByRole("listitem")).toHaveText([
       "Home",
       "Search",
-      "RFQs",
-      "Orders",
+      "Saved",
+      "Support",
       "Account",
     ]);
     await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
-    await expect(nav.getByRole("link", { name: "RFQs" })).toHaveAttribute("href", "/buyer/rfqs");
-    await expect(nav.getByRole("link", { name: "Orders" })).toHaveAttribute(
-      "href",
-      "/buyer/orders",
-    );
-    // Visitors are sent to sign-in from Account.
-    await expect(nav.getByRole("link", { name: "Account" })).toHaveAttribute(
-      "href",
-      /^\/auth\/sign-in\?next=/,
-    );
+    await expect(nav.locator('a[href*="/buyer/rfqs"], a[href*="/buyer/orders"]')).toHaveCount(0);
+    // Visitors are sent to sign-in from Saved, Support and Account, and come back there.
+    for (const [name, target] of [
+      ["Saved", "/buyer/saved"],
+      ["Support", "/buyer/support"],
+      ["Account", "/buyer/settings/profile"],
+    ] as const) {
+      await expect(nav.getByRole("link", { name })).toHaveAttribute(
+        "href",
+        `/auth/sign-in?next=${encodeURIComponent(target)}`,
+      );
+    }
     // Search opens the full-screen overlay.
     await nav.getByRole("button", { name: "Search" }).click();
     const dlg = page.getByRole("dialog", { name: "Search Tenzen" });

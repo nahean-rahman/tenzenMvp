@@ -4,7 +4,9 @@ import {
   SIDEBARS,
   accountLinks,
   activeHref,
+  bottomNav,
   footerColumns,
+  gatedNav,
   kindOfPath,
   marketplaceGates,
   notificationsHref,
@@ -55,6 +57,73 @@ describe("nav", () => {
   });
 });
 
+describe("release gates on shell links (D2, review UX-6)", () => {
+  const BUILT_BUYER = [
+    "/buyer",
+    "/buyer/saved",
+    "/buyer/recent",
+    "/buyer/settings/profile",
+    "/buyer/support",
+  ];
+  const hrefsOf = (g: Parameters<typeof gatedNav>[1]) =>
+    gatedNav(SIDEBARS.buyer, g).flatMap((x) => x.items.map((i) => i.href));
+  it("the buyer sidebar links only to built pages while both switches are off", () => {
+    expect(hrefsOf({})).toEqual(BUILT_BUYER);
+    expect(gatedNav(SIDEBARS.buyer).map((g) => g.label)).toEqual(["Overview", "Saved", "Account"]);
+  });
+  it("M3 adds inquiries, RFQs and quotations; M4 adds orders and shipments", () => {
+    expect(hrefsOf({ rfq: true })).toEqual(
+      expect.arrayContaining(["/buyer/inquiries", "/buyer/rfqs", "/buyer/quotations"]),
+    );
+    expect(hrefsOf({ rfq: true })).not.toContain("/buyer/orders");
+    expect(hrefsOf({ orders: true })).toEqual(
+      expect.arrayContaining(["/buyer/orders", "/buyer/shipments"]),
+    );
+    expect(hrefsOf({ orders: true })).not.toContain("/buyer/rfqs");
+  });
+  it("the bottom nav fills RFQs / Orders slots with Saved / Support until they ship", () => {
+    expect(bottomNav().map((i) => i.label)).toEqual([
+      "Home",
+      "Search",
+      "Saved",
+      "Support",
+      "Account",
+    ]);
+    expect(bottomNav().map((i) => i.href)).toEqual([
+      "/",
+      "/search",
+      "/buyer/saved",
+      "/buyer/support",
+      "/buyer/settings/profile",
+    ]);
+    expect(bottomNav({ rfq: true, orders: true }).map((i) => i.label)).toEqual([
+      "Home",
+      "Search",
+      "RFQs",
+      "Orders",
+      "Account",
+    ]);
+  });
+  it("the avatar menu hides Orders and RFQs while off", () => {
+    expect(accountLinks("buyer").map((l) => l.label)).toEqual([
+      "Buyer dashboard",
+      "Saved",
+      "Settings",
+    ]);
+    expect(accountLinks("buyer", { rfq: true, orders: true }).map((l) => l.label)).toEqual([
+      "Buyer dashboard",
+      "Orders",
+      "RFQs",
+      "Saved",
+      "Settings",
+    ]);
+    expect(accountLinks("supplier").map((l) => l.href)).not.toContain("/supplier/orders");
+    expect(accountLinks("supplier", { orders: true }).map((l) => l.href)).toContain(
+      "/supplier/orders",
+    );
+  });
+});
+
 describe("footer gates (D2, D-10)", () => {
   const hrefs = (g?: Parameters<typeof footerColumns>[0]) =>
     footerColumns(g).flatMap((c) => c.links.map((l) => l.href));
@@ -69,10 +138,11 @@ describe("footer gates (D2, D-10)", () => {
     expect(company.links.find((l) => l.label === "Contact")?.href).toBe("/contact");
   });
   it("reads the gates from CFG-01 features, off when missing", () => {
-    expect(marketplaceGates(null)).toEqual({ rfq: false, featuredHub: false });
+    expect(marketplaceGates(null)).toEqual({ rfq: false, orders: false, featuredHub: false });
     expect(
       marketplaceGates({ FF_RELEASE_M3_QUOTING: true, FF_FEATURED_SUPPLIERS_HUB: false }),
-    ).toEqual({ rfq: true, featuredHub: false });
+    ).toEqual({ rfq: true, orders: false, featuredHub: false });
+    expect(marketplaceGates({ FF_RELEASE_M4_ORDERS: true }).orders).toBe(true);
   });
 });
 

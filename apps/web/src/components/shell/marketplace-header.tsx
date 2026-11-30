@@ -89,14 +89,17 @@ export function MarketplaceHeader({
           {me ? (
             <>
               <NotificationsButton signInHref={signInHref} />
-              <Link
-                href="/buyer/inquiries"
-                aria-label="Messages"
-                className={`${iconLink} max-md:hidden`}
-              >
-                <MessageSquare aria-hidden="true" size={20} />
-              </Link>
-              <AccountMenu me={me} signInHref={signInHref} />
+              {/* D2: the buyer inquiry inbox ships with M3 (FF_RELEASE_M3_QUOTING); no link to it before then. */}
+              {gates.rfq ? (
+                <Link
+                  href="/buyer/inquiries"
+                  aria-label="Messages"
+                  className={`${iconLink} max-md:hidden`}
+                >
+                  <MessageSquare aria-hidden="true" size={20} />
+                </Link>
+              ) : null}
+              <AccountMenu me={me} signInHref={signInHref} gates={gates} />
             </>
           ) : (
             <>

@@ -11,8 +11,10 @@ import {
   APP_LABEL,
   PORTAL_SEARCH,
   SIDEBARS,
+  gatedNav,
   marketplaceGates,
   navFor,
+  type MarketplaceGates,
   type NavGroup,
 } from "./nav-config";
 import { NotificationsButton } from "./notifications";
@@ -99,7 +101,7 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
         <SiteFooter gates={gates} />
         {/* Room for the fixed bottom nav on phones. */}
         <div aria-hidden="true" className="h-16 bg-night-deep md:hidden" />
-        <BottomNav signedIn={me !== null} />
+        <BottomNav signedIn={me !== null} gates={gates} />
       </SearchProvider>
     </ToastProvider>
   );
@@ -118,11 +120,14 @@ function PortalTopBar({
   config,
   signInHref,
   nav,
+  gates,
 }: {
   kind: WorkspaceKind;
   me: Me;
   config: PublicConfig | null;
   signInHref: string;
+  /** D2 release switches: the avatar menu hides Orders / RFQs while they are off. */
+  gates: MarketplaceGates;
   /**
    * The caller's sidebar groups, or null when the guard denied the whole workspace: then the bar is minimal (logo,
    * help, account menu to switch or sign out) with no app chip, search or menu, so nothing of the area shows.
@@ -184,7 +189,7 @@ function PortalTopBar({
           >
             <CircleHelp aria-hidden="true" size={20} />
           </Link>
-          <AccountMenu me={me} signInHref={signInHref} />
+          <AccountMenu me={me} signInHref={signInHref} gates={gates} />
         </div>
       </div>
     </header>
@@ -209,8 +214,10 @@ export async function PortalShell({
   const me = access.me;
   const allowed = access.status === "ok";
   const signInHref = signInPath(kind, path);
+  // D2 (review UX-6): links to pages behind an off release switch are hidden, as in the marketplace header and footer.
+  const gates = marketplaceGates(config?.features);
   // Spec 12: staff see only the console areas their role holds (shared can(), the same rule the server enforces).
-  const nav = allowed ? navFor(SIDEBARS[kind], access.principal) : null;
+  const nav = allowed ? navFor(gatedNav(SIDEBARS[kind], gates), access.principal) : null;
   return (
     <ToastProvider>
       <SearchProvider>
@@ -223,6 +230,7 @@ export async function PortalShell({
           config={config}
           signInHref={signInHref}
           nav={nav}
+          gates={gates}
         />
         <div className="flex min-h-[calc(100dvh-64px)]">
           {nav ? <Sidebar groups={nav} appLabel={APP_LABEL[kind]} /> : null}
@@ -266,7 +274,7 @@ export async function PortalShell({
         {kind === "buyer" && allowed ? (
           <>
             <div aria-hidden="true" className="h-16 md:hidden" />
-            <BottomNav signedIn />
+            <BottomNav signedIn gates={gates} />
           </>
         ) : null}
       </SearchProvider>
