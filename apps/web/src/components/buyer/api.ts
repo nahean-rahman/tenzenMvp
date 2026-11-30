@@ -1,7 +1,7 @@
 "use client";
-// Typed browser client for the buyer settings (WF-029) and requester ticket (WF-030) screens. Mirrors the documented
-// contract in docs/api/openapi.yaml (x-api-id ME-01, ME-03, NPREF-01/02, BUY-01..06, BTEAM-01..06, AUTH-09/10,
-// AUTH-12..15, RTKT-01..04, UPL-01/02); request bodies use the same Zod-inferred types as the server (@tenzen/shared).
+// Typed browser client for the buyer settings (WF-029), requester ticket (WF-030), saved (WF-012, WF-013) and recently
+// viewed screens. Mirrors the documented contract in docs/api/openapi.yaml (x-api-id ME-01, ME-03, NPREF-01/02,
+// BUY-01..06, BTEAM-01..06, AUTH-09/10, AUTH-12..15, RTKT-01..04, UPL-01/02, SAVE-01..07, RECV-01); request bodies use the same Zod-inferred types as the server (@tenzen/shared).
 // Same-origin, cookie session. Never throws: callers render loading / error / conflict / permission / session-expired
 // states from the result. The failure shape, copy and upload helper are the shared portal ones (supplier/api.ts).
 import type {
@@ -13,7 +13,10 @@ import type {
   MyTicketCreateInput,
   MyTicketReplyInput,
   NotificationPreferencesUpdateInput,
+  SavedSearchUpdateInput,
+  SearchQueryInput,
 } from "@tenzen/shared";
+import type { ProductCardDto, SupplierCardDto } from "@/components/discovery/catalog-view";
 import { SESSION_EXPIRED_EVENT } from "@/components/shell/client-api";
 import type { ApiFailure, ApiResult, FieldIssue } from "@/components/supplier/api";
 
@@ -380,3 +383,92 @@ export const replyMyTicket = (id: string, body: MyTicketReplyInput) =>
 /** CONT-01 Contact Us form (served only while FF_CONTACT_FORM_TICKETS is on; 404 otherwise). */
 export const sendContactRequest = (body: ContactRequestCreateInput) =>
   request<{ received: true; ticketId: string | null }>("/api/v1/contact-requests", { body });
+
+// ---- Saved items, saved searches, recently viewed (SAVE-01..07, RECV-01; WF-012, WF-013, /buyer/recent) ---------
+
+export type SavedItemType = "product" | "supplier";
+/** components/schemas/SavedItem: the card is the public catalog card (null if the item changed meanwhile). */
+export interface SavedItem {
+  id: string;
+  itemType: SavedItemType;
+  itemId: string;
+  savedAt: string;
+  product: ProductCardDto | null;
+  supplier: SupplierCardDto | null;
+}
+export interface SavedItemPage {
+  items: SavedItem[];
+  nextCursor: string | null;
+  /** Saved items of each type that pass BR-DISC-05 now. */
+  counts: { products: number; suppliers: number };
+}
+export type SavedSearchKind = "search" | "filter_set";
+/** components/schemas/SavedSearch */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  kind: SavedSearchKind;
+  query: SearchQueryInput;
+  alertsEnabled: boolean;
+  newMatchCount: number;
+  lastRunAt: string | null;
+  lastSeenAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface SavedSearchPage {
+  items: SavedSearch[];
+  nextCursor: string | null;
+}
+/** components/schemas/RecentView */
+export interface RecentView {
+  productId: string;
+  viewedAt: string;
+  product: ProductCardDto;
+}
+export interface RecentViewPage {
+  items: RecentView[];
+  nextCursor: string | null;
+}
+
+export function listSavedItems(q: {
+  itemType: SavedItemType;
+  cursor?: string | null;
+  limit?: number;
+  currency?: string | null;
+}) {
+  const p = new URLSearchParams({ itemType: q.itemType, limit: String(q.limit ?? 24) });
+  if (q.cursor) p.set("cursor", q.cursor);
+  if (q.currency) p.set("currency", q.currency);
+  return request<SavedItemPage>(`/api/v1/me/saved-items?${p.toString()}`);
+}
+export const saveItem = (itemType: SavedItemType, itemId: string) =>
+  request<SavedItem>("/api/v1/me/saved-items", { body: { itemType, itemId } });
+export const unsaveItem = (savedItemId: string) =>
+  request<null>(`/api/v1/me/saved-items/${enc(savedItemId)}`, { method: "DELETE" });
+
+export function listSavedSearches(q: {
+  kind?: SavedSearchKind;
+  cursor?: string | null;
+  limit?: number;
+}) {
+  const p = new URLSearchParams({ limit: String(q.limit ?? 50) });
+  if (q.kind) p.set("kind", q.kind);
+  if (q.cursor) p.set("cursor", q.cursor);
+  return request<SavedSearchPage>(`/api/v1/me/saved-searches?${p.toString()}`);
+}
+export const updateSavedSearch = (id: string, body: SavedSearchUpdateInput) =>
+  request<SavedSearch>(`/api/v1/me/saved-searches/${enc(id)}`, { method: "PATCH", body });
+export const deleteSavedSearch = (id: string) =>
+  request<null>(`/api/v1/me/saved-searches/${enc(id)}`, { method: "DELETE" });
+
+export function listRecentlyViewed(q: {
+  cursor?: string | null;
+  limit?: number;
+  currency?: string | null;
+}) {
+  const p = new URLSearchParams({ limit: String(q.limit ?? 24) });
+  if (q.cursor) p.set("cursor", q.cursor);
+  if (q.currency) p.set("currency", q.currency);
+  return request<RecentViewPage>(`/api/v1/me/recently-viewed?${p.toString()}`);
+}
