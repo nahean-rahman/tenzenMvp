@@ -33,10 +33,20 @@ interface Home {
 
 const WIDE = "chromium-1280";
 
-async function home(page: Page): Promise<Home> {
-  const res = await page.request.get("/api/v1/catalog/home");
-  expect(res.status()).toBe(200);
-  return (await res.json()) as Home;
+// The public API is rate limited per IP (public-read, 120/min) and every worker shares one IP, so the read-only
+// reference data is fetched once per worker.
+let homeMemo: Promise<Home> | null = null;
+let treeMemo: Promise<CategoryNode[]> | null = null;
+
+async function getJson<T>(page: Page, path: string): Promise<T> {
+  const res = await page.request.get(path);
+  expect(res.status(), path).toBe(200);
+  return (await res.json()) as T;
+}
+
+function home(page: Page): Promise<Home> {
+  homeMemo ??= getJson<Home>(page, "/api/v1/catalog/home");
+  return homeMemo;
 }
 
 function base() {
@@ -54,8 +64,10 @@ async function canonical(page: Page) {
 
 /** Root category used by the category tests: has products and sub-categories (not Furniture, used for the empty case). */
 async function richRoot(page: Page): Promise<CategoryNode> {
-  const res = await page.request.get("/api/v1/categories?depth=2");
-  const { items } = (await res.json()) as { items: CategoryNode[] };
+  treeMemo ??= getJson<{ items: CategoryNode[] }>(page, "/api/v1/categories?depth=2").then(
+    (r) => r.items,
+  );
+  const items = await treeMemo;
   const root = items.find(
     (c) =>
       c.slug !== "furniture" &&
@@ -96,7 +108,8 @@ test.describe("@WF-001 homepage", () => {
     );
     await expect(root.getByTestId("home-welcome")).toHaveCount(0);
 
-    // Sections in spec order.
+    // Sections in spec order (the data sections stream in behind a skeleton).
+    await expect(root.getByTestId("home-categories")).toBeVisible();
     const order = await root
       .locator("[data-testid^=home-]")
       .evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
@@ -224,8 +237,10 @@ test.describe("@WF-002 category landing", () => {
     page,
   }) => {
     const cat = await richRoot(page);
-    const api = await page.request.get(`/api/v1/catalog/products?category=${cat.slug}&pageSize=24`);
-    const list = (await api.json()) as { total: number; items: { name: string }[] };
+    const list = await getJson<{ total: number; items: { name: string }[] }>(
+      page,
+      `/api/v1/catalog/products?category=${cat.slug}&pageSize=24&facets=false`,
+    );
     const res = await page.goto(`/c/${cat.slug}`);
     expect(res?.status()).toBe(200);
     expect(res?.headers()["x-robots-tag"]).toContain("noindex");
@@ -286,10 +301,10 @@ test.describe("@WF-002 category landing", () => {
         .click();
     await expect(page).toHaveURL(/verification=/);
     const value = new URL(page.url()).searchParams.get("verification")!;
-    const api = await page.request.get(
-      `/api/v1/catalog/products?category=${cat.slug}&verification=${value}`,
+    const filtered = await getJson<{ total: number }>(
+      page,
+      `/api/v1/catalog/products?category=${cat.slug}&verification=${value}&pageSize=1&facets=false`,
     );
-    const filtered = (await api.json()) as { total: number };
     await expect(root.getByRole("status").filter({ hasText: "Showing" })).toContainText(
       `of ${filtered.total}`,
     );

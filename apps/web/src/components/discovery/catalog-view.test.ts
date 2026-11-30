@@ -54,10 +54,10 @@ const product = {
 } as unknown as ProductCardDto;
 
 describe("productCardProps", () => {
-  it("links to /p/:slug-:id and the supplier to /s/:slug-:id", () => {
+  it("links to /p/:slug-:id (no supplier link inside the card, see catalog-view.ts)", () => {
     const p = productCardProps(product);
     expect(p.href).toBe("/p/natural-jute-shopping-bag-PRD-5101");
-    expect(p.supplier.href).toBe("/s/rupsha-jute-mills-SUP-1001");
+    expect(p.supplier.href).toBeUndefined();
     expect(p.supplier.location).toBe("Khulna");
     expect(p.supplier.verificationLevel).toBe("verified_exporter");
   });
