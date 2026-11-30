@@ -68,6 +68,16 @@ describe("robotsHeader (ADR-007 §4–§5)", () => {
       expect(robotsHeader(path, prod)).toBe("noindex, nofollow");
     }
   });
+  it("public files under /api stay indexable in production (SEO-01), the rest of /api does not", () => {
+    const prod = { APP_ENV: "production" };
+    expect(robotsHeader("/api/v1/files/0b7c1e4a-2f00-4c51-9d55-111111111111", prod)).toBeNull();
+    expect(isPrivatePath("/api/v1/files/abc")).toBe(false);
+    // Only the file route itself: the bare prefix, look-alike prefixes and other API routes stay private.
+    expect(isPrivatePath("/api/v1/files")).toBe(true);
+    expect(isPrivatePath("/api/v1/filesx/abc")).toBe(true);
+    expect(isPrivatePath("/api/v1/uploads/abc")).toBe(true);
+    expect(robotsHeader("/api/v1/files/abc", { APP_ENV: "staging" })).toBe("noindex, nofollow");
+  });
   it("prefixes match whole segments only", () => {
     expect(isPrivatePath("/suppliers")).toBe(false);
     expect(isPrivatePath("/supplierx")).toBe(false);

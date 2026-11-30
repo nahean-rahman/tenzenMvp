@@ -35,8 +35,9 @@ describe("robots.txt", () => {
     resetEnvCache();
     const r = robots();
     expect(r.sitemap).toBe("https://site.example.test/sitemap.xml");
-    const rules = r.rules as { userAgent: string; allow: string; disallow: string[] };
-    expect(rules.allow).toBe("/");
+    const rules = r.rules as { userAgent: string; allow: string[]; disallow: string[] };
+    // SEO-01: public files (Product JSON-LD and og:image URLs) are crawlable; the longer Allow beats Disallow: /api/.
+    expect(rules.allow).toEqual(["/", "/api/v1/files/"]);
     expect(rules.disallow).toEqual(
       expect.arrayContaining(["/buyer/", "/supplier/", "/admin/", "/support/", "/auth/", "/api/"]),
     );
