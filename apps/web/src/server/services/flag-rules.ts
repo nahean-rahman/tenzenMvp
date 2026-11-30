@@ -335,18 +335,9 @@ async function assertActionAllowed(action: string | undefined) {
   }
 }
 
-/** FLAG-01 filter: `inquiry` rules are stored on the `message` enum value and tagged with apiTarget. */
+/** FLAG-01 filter: the API target is the DB `flag_target` value (incl. `inquiry`, migration 20261130000100). */
 function targetWhere(target: string): Prisma.FlagRuleWhereInput {
-  const inquiryTag = { conditions: { path: ["apiTarget"], equals: "inquiry" } };
-  if (target === "inquiry") return { target: "message", ...inquiryTag };
-  if (target === "message") return { target: "message", NOT: inquiryTag };
   return { target: target as RuleRow["target"] };
-}
-
-/** Rule target enum: `inquiry` exists in the API but not in the DB enum (buyer, rfq, message do). */
-function dbTarget(target: string): RuleRow["target"] {
-  if (target === "inquiry") return "message";
-  return target as RuleRow["target"];
 }
 
 export async function createFlagRule(ctx: SessionContext, input: z.infer<typeof flagRuleCreateSchema>, meta: RequestMeta) {
@@ -358,8 +349,8 @@ export async function createFlagRule(ctx: SessionContext, input: z.infer<typeof 
       data: {
         name: input.name,
         description: input.description ?? null,
-        target: dbTarget(input.target),
-        conditions: { ...def, apiTarget: input.target } as unknown as Prisma.InputJsonValue,
+        target: input.target as RuleRow["target"],
+        conditions: def as unknown as Prisma.InputJsonValue,
         action: input.action,
         severity: input.severity,
         enabled: input.enabled ?? true,
@@ -380,11 +371,8 @@ export async function createFlagRule(ctx: SessionContext, input: z.infer<typeof 
   return apiRule(row, { hits30d: 0, open: 0 });
 }
 
-/** The API target (an `inquiry` rule is stored on the `message` enum value with apiTarget kept in conditions). */
 function apiRule(r: RuleRow, counts: { hits30d: number; open: number }) {
-  const dto = ruleDto(r, counts);
-  const apiTarget = (r.conditions as { apiTarget?: string } | null)?.apiTarget;
-  return { ...dto, target: apiTarget ?? dto.target };
+  return ruleDto(r, counts);
 }
 
 export async function updateFlagRule(
@@ -398,13 +386,13 @@ export async function updateFlagRule(
     const r = await tx.flagRule.findUnique({ where: { id: ruleId } });
     if (!r) throw notFound("Flag rule");
     const before = definitionOf(r);
-    const apiTarget = (r.conditions as { apiTarget?: string } | null)?.apiTarget ?? r.target;
+    const apiTarget = r.target;
     const def: RuleDefinition = { matchType: before.matchType, config: input.config ?? before.config };
     if (input.config) assertRuleDefinition(apiTarget, def);
     const data: Prisma.FlagRuleUpdateInput = { version: { increment: 1 } };
     if (input.name !== undefined) data.name = input.name;
     if (input.description !== undefined) data.description = input.description;
-    if (input.config !== undefined) data.conditions = { ...def, apiTarget } as unknown as Prisma.InputJsonValue;
+    if (input.config !== undefined) data.conditions = def as unknown as Prisma.InputJsonValue;
     if (input.severity !== undefined) data.severity = input.severity;
     if (input.action !== undefined) data.action = input.action;
     if (input.enabled !== undefined) data.enabled = input.enabled;

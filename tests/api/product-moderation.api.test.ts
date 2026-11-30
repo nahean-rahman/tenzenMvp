@@ -292,6 +292,17 @@ describe("FLAG-01..06 rule-based flags (D-09)", () => {
     });
   });
 
+  it("an inquiry rule is stored on the inquiry flag_target value and the target filter finds it", async () => {
+    const created = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry" }) }));
+    expect(created.target).toBe("inquiry");
+    const row = await db.flagRule.findUniqueOrThrow({ where: { id: created.id } });
+    expect(row.target).toBe("inquiry");
+    const inq = await json(await call(listRules, `${R}?target=inquiry&limit=100`, { jar: verifier.jar }));
+    expect(inq.items.map((r: Json) => r.id)).toContain(created.id);
+    const msg = await json(await call(listRules, `${R}?target=message&limit=100`, { jar: verifier.jar }));
+    expect(msg.items.map((r: Json) => r.id)).not.toContain(created.id);
+  });
+
   it("a matching submission records an open hit shown in the queue (flagged filter) and the rule counts it", async () => {
     const r = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ config: { keywords: ["counterfeit"] } }) }));
     const p = await pending({ name: "Counterfeit-free Polo Shirt" });

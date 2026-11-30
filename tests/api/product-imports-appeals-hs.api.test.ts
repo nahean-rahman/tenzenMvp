@@ -270,12 +270,12 @@ describe("HS-01..07 HS code mapping", () => {
   it("HS-02 creates (201), a duplicate is 409, a bad code 422; suppliers and staff without 2FA 403; 401", async () => {
     const res = await call(createHs, H, {
       jar: moderator.jar,
-      body: { code: `${code}.10`, description: "T-shirts, singlets, knitted, of cotton", dutyNotes: { eu: "12%", us: "16.5%" }, categoryIds: [category.id] },
+      body: { code: `${code}.10`, description: "T-shirts, singlets, knitted, of cotton", notes: "Informational only", dutyNotes: { eu: "12%", us: "16.5%" }, categoryIds: [category.id] },
     });
     expect(res.status).toBe(201);
     const h = await json(res);
     hsId = h.id;
-    expect(h).toMatchObject({ code: `${code}.10`, categoryIds: [category.id], dutyNotes: { eu: "12%", us: "16.5%" } });
+    expect(h).toMatchObject({ code: `${code}.10`, notes: "Informational only", categoryIds: [category.id], dutyNotes: { eu: "12%", us: "16.5%" } });
     expect((await call(createHs, H, { jar: moderator.jar, body: { code: `${code}10`, description: "Same digits" } })).status).toBe(409);
     expect((await call(createHs, H, { jar: moderator.jar, body: { code: "61", description: "Too short" } })).status).toBe(422);
     expect((await call(createHs, H, { jar: A.owner.jar, body: { code: "6201", description: "Supplier" } })).status).toBe(403);
@@ -301,9 +301,9 @@ describe("HS-01..07 HS code mapping", () => {
   });
 
   it("HS-03 updates; HS-05 replaces a category mapping and returns the category; 404 unknown", async () => {
-    const upd = await call(patchHs, `${H}/${hsId}`, { method: "PATCH", jar: moderator.jar, params: { hsCodeId: hsId }, body: { description: "Knitted cotton T-shirts", dutyNotes: { eu: null } } });
+    const upd = await call(patchHs, `${H}/${hsId}`, { method: "PATCH", jar: moderator.jar, params: { hsCodeId: hsId }, body: { description: "Knitted cotton T-shirts", notes: null, dutyNotes: { eu: null } } });
     expect(upd.status).toBe(200);
-    expect(await json(upd)).toMatchObject({ description: "Knitted cotton T-shirts", dutyNotes: { eu: null, us: "16.5%" } });
+    expect(await json(upd)).toMatchObject({ description: "Knitted cotton T-shirts", notes: null, dutyNotes: { eu: null, us: "16.5%" } });
     expect((await call(patchHs, `${H}/${hsId}`, { method: "PATCH", jar: moderator.jar, params: { hsCodeId: hsId }, body: {} })).status).toBe(422);
     const unknown = randomUUID();
     expect((await call(patchHs, `${H}/${unknown}`, { method: "PATCH", jar: moderator.jar, params: { hsCodeId: unknown }, body: { description: "Nope" } })).status).toBe(404);

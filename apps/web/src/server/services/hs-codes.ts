@@ -1,6 +1,5 @@
 // HS-01..07 (WF-066 HS code mapping, D-10 FF_HS_CODE_MAPPING; BR-CAT-04 proposed: informational duty notes, not
 // tariff advice) and HS-06 suggestions for the product form (WF-040/041). The flag gate lives in the routes.
-// `notes` (HsCode / HsCodeCreate) has no column yet (schema gap reported); it is accepted and returned as null.
 import { type Prisma, type DbOrTx } from "@tenzen/db";
 import { hsCodeImportRowSchema, type categoryHsCodesSchema, type hsCodeCreateSchema, type hsCodeImportSchema, type hsCodeUpdateSchema } from "@tenzen/shared";
 import type { z } from "zod";
@@ -21,7 +20,7 @@ export function hsCodeDto(h: HsRow) {
     id: h.id,
     code: h.code,
     description: h.description,
-    notes: null,
+    notes: h.notes,
     dutyNotes: { eu: h.dutyNotesEu, us: h.dutyNotesUs },
     categoryIds: h.categories.map((c) => c.categoryId),
     createdAt: h.createdAt.toISOString(),
@@ -92,6 +91,7 @@ export async function createHsCode(ctx: SessionContext, input: z.infer<typeof hs
         code: input.code,
         level: levelOf(input.code),
         description: input.description,
+        notes: input.notes ?? null,
         dutyNotesEu: input.dutyNotes?.eu ?? null,
         dutyNotesUs: input.dutyNotes?.us ?? null,
         parentId: await parentIdFor(tx, input.code),
@@ -118,6 +118,7 @@ export async function updateHsCode(ctx: SessionContext, id: string, input: z.inf
     if (input.categoryIds) await assertCategories(tx, input.categoryIds);
     const data: Prisma.HsCodeUpdateInput = {};
     if (input.description !== undefined) data.description = input.description;
+    if (input.notes !== undefined) data.notes = input.notes;
     if (input.dutyNotes?.eu !== undefined) data.dutyNotesEu = input.dutyNotes.eu;
     if (input.dutyNotes?.us !== undefined) data.dutyNotesUs = input.dutyNotes.us;
     await tx.hsCode.update({ where: { id }, data });
@@ -293,6 +294,7 @@ export async function importHsCodes(ctx: SessionContext, input: HsImportInput, m
           where: { id: existing },
           data: {
             description: r.description,
+            ...(r.notes !== undefined ? { notes: r.notes } : {}),
             ...(r.dutyNotes?.eu !== undefined ? { dutyNotesEu: r.dutyNotes.eu } : {}),
             ...(r.dutyNotes?.us !== undefined ? { dutyNotesUs: r.dutyNotes.us } : {}),
           },
@@ -307,6 +309,7 @@ export async function importHsCodes(ctx: SessionContext, input: HsImportInput, m
             code: r.code,
             level: levelOf(r.code),
             description: r.description,
+            notes: r.notes ?? null,
             dutyNotesEu: r.dutyNotes?.eu ?? null,
             dutyNotesUs: r.dutyNotes?.us ?? null,
             parentId: await parentIdFor(tx, r.code),
