@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { getDb } from "@tenzen/db";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, hydrated } from "./helpers";
+import { isolateClient } from "../auth/helpers";
+
+// Each test gets its own client IP (public-read rate class; parallel tests share one IP otherwise).
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-116 footer", () => {
   test("@WF-116 spec 03 columns, trust badges, contact placeholder, current year and registration", async ({
@@ -104,7 +110,7 @@ test.describe("@WF-124 maintenance", () => {
         create: { key, value: { enabled: true, message: "Tenzen.shop is being upgraded.", until } },
         update: { value: { enabled: true, message: "Tenzen.shop is being upgraded.", until } },
       });
-      const cfg = (await (await request.get("/api/v1/config")).json()) as {
+      const cfg = (await (await request.get("/api/v1/config", { headers: { "x-forwarded-for": `10.9.${Date.now() % 250}.7` } })).json()) as {
         maintenance: { enabled: boolean };
       };
       expect(cfg.maintenance.enabled).toBe(true);

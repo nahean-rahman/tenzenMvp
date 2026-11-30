@@ -6,6 +6,13 @@ import {
   isMobile,
   hydrated,
 } from "./helpers";
+import { isolateClient } from "../auth/helpers";
+
+// Each test gets its own client IP: the M2 public pages (home, mega menu) use the public-read rate class, and
+// parallel tests from one IP hit 429.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-111 mobile header and buyer bottom nav", () => {
   test("@WF-111 bottom nav shows below 768px and is hidden on desktop", async ({ page }) => {

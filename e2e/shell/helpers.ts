@@ -127,7 +127,9 @@ export interface CategoryNode {
 
 /** CAT-01 (public). */
 export async function getCategories(request: APIRequestContext): Promise<CategoryNode[]> {
-  const res = await request.get("/api/v1/categories?depth=2");
+  // Own client IP per call: CAT-01 is in the public-read rate class and parallel tests share one IP otherwise.
+  const ip = `10.${1 + Math.floor(Math.random() * 254)}.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
+  const res = await request.get("/api/v1/categories?depth=2", { headers: { "x-forwarded-for": ip } });
   expect(res.status()).toBe(200);
   return ((await res.json()) as { items: CategoryNode[] }).items;
 }
