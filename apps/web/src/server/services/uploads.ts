@@ -22,6 +22,7 @@ import {
   uploadPermissionFor,
 } from "@tenzen/shared";
 import { primaryBaseUrl } from "../base-url";
+import { isCategoryIdPublicNow, isProductIdPublic, isSupplierIdListable } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
@@ -468,9 +469,11 @@ export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta):
 
 /**
  * Public-file route (UPL-09): only files with visibility=public that an entity has attached (review M0 S5, L-1), and
- * only while that entity is itself public (security L-2 follow-up): a product image needs an approved, not archived,
- * not deleted product of an active supplier; a company asset an active supplier company; a category image an active,
- * visible category. Any other owner type, or a draft / pending / rejected / archived owner, is 404.
+ * only while that entity is itself public (security L-2 follow-up). Since M2 the owner test is the single BR-DISC-05
+ * predicate (ADR-006 §9, CTO decision D11a): a product image needs a public product (approved, live, supplier active
+ * and not Unverified, category and its ancestors active + public); a company asset a listable supplier (active, not
+ * Unverified; BR-DISC-14 is proposed and off, so Unverified profiles show no media); a category image a public
+ * category. Any other owner type is 404. Public `Document` kinds are added by T2-12.
  */
 export async function findPublicFile(id: string): Promise<FileRow | null> {
   const f = await db().fileObject.findFirst({
@@ -480,20 +483,14 @@ export async function findPublicFile(id: string): Promise<FileRow | null> {
   return (await isPubliclyVisible(f.attachedType, f.attachedId)) ? f : null;
 }
 
-const activeSupplier = { status: "active", deletedAt: null } as const;
-
 async function isPubliclyVisible(type: string | null, entityId: string, client: DbOrTx = db()): Promise<boolean> {
   switch (type) {
     case "Product":
-      return (
-        (await client.product.count({
-          where: { id: entityId, status: "approved", archivedAt: null, deletedAt: null, supplier: activeSupplier },
-        })) === 1
-      );
+      return isProductIdPublic(entityId, client);
     case "SupplierCompany":
-      return (await client.supplierCompany.count({ where: { id: entityId, ...activeSupplier } })) === 1;
+      return isSupplierIdListable(entityId, client);
     case "Category":
-      return (await client.category.count({ where: { id: entityId, status: "active", visibility: "public" } })) === 1;
+      return isCategoryIdPublicNow(entityId, client);
     default:
       return false;
   }

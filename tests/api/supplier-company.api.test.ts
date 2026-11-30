@@ -140,9 +140,13 @@ describe("SUP-02 update company profile", () => {
     // Review M1 R2: a pending (not public) company's logo is shown through the authorised UPL-05 path; once the
     // company is public the cacheable UPL-09 URL is returned.
     expect((await json(res)).logoUrl).toBe(`/api/v1/uploads/${logo.id}/content`);
+    // M2 (BR-DISC-05, CTO decision D11a): "public" now also needs a verification level above Unverified (BR-VER-15),
+    // so an active but Unverified company keeps the authorised path; a verified active one gets the UPL-09 URL.
     await db.supplierCompany.update({ where: { id: a.company.id }, data: { status: "active" } });
+    expect((await json(await call(getCompany, C, { jar: ownerA.jar }))).logoUrl).toBe(`/api/v1/uploads/${logo.id}/content`);
+    await db.supplierCompany.update({ where: { id: a.company.id }, data: { verificationLevel: "verified" } });
     expect((await json(await call(getCompany, C, { jar: ownerA.jar }))).logoUrl).toMatch(new RegExp(`^https?://[^/]+/api/v1/files/${logo.id}$`));
-    await db.supplierCompany.update({ where: { id: a.company.id }, data: { status: "pending" } });
+    await db.supplierCompany.update({ where: { id: a.company.id }, data: { status: "pending", verificationLevel: "unverified" } });
     expect(await db.fileObject.findUniqueOrThrow({ where: { id: logo.id } })).toMatchObject({
       status: "attached",
       attachedType: "SupplierCompany",

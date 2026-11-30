@@ -124,6 +124,19 @@ async function readJson(req: Request): Promise<unknown> {
   }
 }
 
+/**
+ * Query string → object for schema validation. A key given once is a string; a repeated key (OpenAPI `style: form,
+ * explode: true` arrays, M2 catalog filters) is an array of its values, which a scalar schema rejects with 422.
+ */
+export function searchParamsObject(sp: URLSearchParams): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const key of new Set(sp.keys())) {
+    const all = sp.getAll(key);
+    out[key] = all.length === 1 ? all[0]! : all;
+  }
+  return out;
+}
+
 function parseWith<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value);
   if (!r.success) throw validationFailed(zodIssues(r.error));
@@ -212,7 +225,7 @@ export function route<B, Q>(
       const params: Record<string, string> = {};
       for (const [k, v] of Object.entries(rawParams)) if (typeof v === "string") params[k] = v;
 
-      const query = (opts.query ? parseWith(opts.query, Object.fromEntries(url.searchParams)) : undefined) as Q;
+      const query = (opts.query ? parseWith(opts.query, searchParamsObject(url.searchParams)) : undefined) as Q;
       let body = undefined as B;
       let rawBody: unknown;
       if (opts.body) {
