@@ -11,7 +11,7 @@
 //   BreadcrumbList positions), no rating or review (FF_SUPPLIER_REVIEWS off);
 // - no GA4 / Meta Pixel / feeds (D-11).
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { db, jutebagsCategory } from "../supplier/helpers";
@@ -29,7 +29,10 @@ test.beforeEach(async ({ page }) => {
   await isolateClient(page);
 });
 
-function expectNoindexHeader(res: APIResponse | null | undefined, what: string) {
+function expectNoindexHeader(
+  res: { headers(): Record<string, string> } | null | undefined,
+  what: string,
+) {
   expect(res, what).toBeTruthy();
   expect(res!.headers()["x-robots-tag"], what).toBe("noindex, nofollow");
 }
