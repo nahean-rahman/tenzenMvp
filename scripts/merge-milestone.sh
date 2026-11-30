@@ -38,6 +38,13 @@ fi
 # All gates passed: record 'verified' on the branch so it lands in develop with the merge.
 node scripts/program.mjs set "$M" verified "merged PR #$PR into develop" --branch "$BRANCH" --pr "$PR" >/dev/null
 commit_state verified || fail "could not push state"
+# Right after a push GitHub has not registered any checks on the new head yet, and `gh pr checks --watch` exits
+# non-zero with "no checks reported". Wait (up to 5 min) until checks exist on the pushed commit, then watch them all.
+HEAD_SHA="$(git rev-parse HEAD)"
+for _ in $(seq 1 30); do
+  [ "$(gh api "repos/{owner}/{repo}/commits/$HEAD_SHA/check-runs" --jq '.total_count')" -gt 0 ] && break
+  sleep 10
+done
 gh pr checks "$PR" --watch --interval 30 || fail "CI failing after state commit"
 if ! gh pr merge "$PR" --squash --delete-branch; then
   node scripts/program.mjs set "$M" pr-open "auto-merge failed; PR #$PR left open" >/dev/null; commit_state pr-open
