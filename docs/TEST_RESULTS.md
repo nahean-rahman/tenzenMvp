@@ -43,3 +43,6 @@ Only record runs that actually happened.
 | 2026-11-30 | f34628f | local (CTO) | `./scripts/verify.sh M1` | unit 421 / api 392 / e2e 1409 | 5 | 156 | FAIL: WF-041 images at 5 widths (e2e server APP_BASE_URL pointed at :3000; fixed 15fcecf); traceability 49/50 |
 | 2026-11-30 | c6be7c3 | local (CTO) | `./scripts/verify.sh M1` (lint, typecheck, unit, migrations, api, e2e, traceability, docs) | unit 421 / api 395 / e2e 1420 | 0 | 180 | **VERIFY M1: PASS (8 checks, commit c6be7c3)**; TRACE M1 50/50 screens, 146/146 APIs |
 | 2026-11-30 | 42860cc | local (CTO) | `./scripts/verify.sh M1` (lint, typecheck, unit, migrations, api, e2e, traceability, docs) | unit 423 / api 398 / e2e 1435 | 0 | 195 | **VERIFY M1: PASS (8 checks, commit 42860cc)**; TRACE M1 50/50 screens, 146/146 APIs; final gate before PR |
+| 2026-11-30 | 58bfe5b | local (QA worktree) | lint / typecheck (re-check M2 B3) | pass | 0 | — | docs/reviews/M2/qa.md |
+| 2026-11-30 | 58bfe5b + 6262857 | local (QA worktree) | e2e/security/csp-nonce.spec.ts (+ JSON-LD pages) + e2e/marketplace/seo.spec.ts, 5 widths (re-check M2 B1, B4) | 36 | 0 | 44 | docs/reviews/M2/qa.md |
+| 2026-11-30 | 58bfe5b + 222af45 | local (QA worktree) | e2e/journeys (M1 J3/J4 + M2 J1, T2-30), --repeat-each=2 | 12 | 0 | 8 | docs/reviews/M2/qa.md |
