@@ -24,8 +24,10 @@ import { now } from "../clock";
 import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
+import { ImageDecodeError, REENCODABLE, reencodeImage, type ReencodableImage } from "../images/reencode";
 import {
   DOWNLOAD_URL_TTL_MS,
+  dispositionFor,
   UPLOAD_TOKEN_TTL_MS,
   driverByName,
   selectStorage,
@@ -218,7 +220,8 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
     });
   if (f.status !== "pending") throw alreadyDone();
   const storage = driverByName(f.driver);
-  const bytes = await storage.read(refOf(f));
+  const stored = await storage.read(refOf(f));
+  let bytes = stored;
   if (!bytes) {
     throw validationFailed([{ path: "", code: "not_uploaded", message: "The file has not been uploaded yet." }]);
   }
@@ -237,6 +240,17 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
       code: "content_mismatch",
       message: "The file content doesn't match its type. Upload a real JPG, PNG, WEBP or PDF file.",
     });
+  }
+  // Security L-2: images are re-encoded (metadata and polyglot payloads removed) before they become `ready`.
+  let reencoded = false;
+  if (issues.length === 0 && REENCODABLE.has(f.mime)) {
+    try {
+      bytes = await reencodeImage(bytes, f.mime as ReencodableImage);
+      reencoded = true;
+    } catch (e) {
+      if (!(e instanceof ImageDecodeError)) throw e;
+      issues.push({ path: "contentType", code: "content_mismatch", message: "The image could not be read. Upload a real JPG, PNG or WEBP file." });
+    }
   }
   const actor = { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" } as const;
   if (issues.length > 0) {
@@ -264,6 +278,7 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
     await storage.remove(refOf(f)).catch(() => undefined);
     throw validationFailed(issues, "The uploaded file was rejected.");
   }
+  if (reencoded) await storage.overwrite(refOf(f), bytes, f.mime);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   // S9: only the request that moves the row out of `pending` wins; the others get 409 and write no audit row.
   const updated = await db().$transaction(async (tx) => {
@@ -278,7 +293,7 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
       entityType: "Upload",
       entityId: f.id,
       before: { status: "pending" },
-      after: { status: "ready", purpose: f.purpose, contentType: f.mime, sizeBytes: bytes.byteLength, sha256 },
+      after: { status: "ready", purpose: f.purpose, contentType: f.mime, sizeBytes: bytes.byteLength, sha256, reencoded },
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
@@ -341,7 +356,7 @@ export async function uploadContentLocation(ctx: SessionContext, id: string, met
       userAgent: meta.userAgent,
     });
   }
-  return driverByName(f.driver).downloadUrl(refOf(f), DOWNLOAD_URL_TTL_MS, f.originalName ?? "file");
+  return driverByName(f.driver).downloadUrl(refOf(f), DOWNLOAD_URL_TTL_MS, f.originalName ?? "file", dispositionFor(f.mime));
 }
 
 /** UPL-06: only while not attached; soft delete + storage delete + audit. */

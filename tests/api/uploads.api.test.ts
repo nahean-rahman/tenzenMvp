@@ -11,12 +11,13 @@ import { GET as content } from "../../apps/web/src/app/api/v1/uploads/[uploadId]
 import { GET as localGet, PUT as localPut } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/local-content/route";
 import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
 import { call, createBuyer, createSupplier, createUser, db, json, signIn, uniqueEmail, type Jar } from "./_helpers";
+import { PNG } from "./_images";
 
 afterEach(() => resetClock());
 afterAll(async () => db.$disconnect());
 
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+// A real PNG: UPL-02 re-encodes images (security L-2), so magic bytes followed by junk no longer pass.
 
 /** Stand-in for M1 attachment (products/companies attach their images then): marks the upload attached. */
 async function attach(id: string) {
@@ -282,7 +283,10 @@ describe("public file route (UPL-09)", () => {
     expect(res.headers.get("etag")).toBe(`"${row.sha256}"`);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("content-disposition")).toBe(`inline; filename="tote.png"; filename*=UTF-8''tote.png`);
-    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
+    // UPL-02 re-encoded the image (security L-2): the served bytes are the stored, re-encoded PNG (ETag = its sha256).
+    const served = Buffer.from(await res.arrayBuffer());
+    expect(served.subarray(0, 8).equals(PNG.subarray(0, 8))).toBe(true);
+    expect(served.byteLength).toBe(row.sizeBytes);
 
     // PDFs download as attachments under their own (sanitised) name, not a hardcoded file.pdf.
     const d = await upload(s.jar, "product_document", "application/pdf", PDF, "Spec sheet (v2) ü.pdf");
