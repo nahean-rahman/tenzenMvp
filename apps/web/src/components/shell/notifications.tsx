@@ -1,6 +1,6 @@
 "use client";
 import { Bell, BellOff } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Drawer, IconButton, SkeletonText, Tabs, cn, useToast } from "@tenzen/ui";

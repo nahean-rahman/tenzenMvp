@@ -1,6 +1,6 @@
 import { BadgeCheck, CircleDashed, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { formatDate } from "@tenzen/shared";
 import { Badge, Breadcrumbs, Card, ErrorState, InlineAlert } from "@tenzen/ui";
 import { DRAFT_LABEL } from "@/components/content/legal-docs";

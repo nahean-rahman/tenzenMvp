@@ -1,6 +1,6 @@
 import { Building2, LifeBuoy, Mail, MapPin, Phone, Share2 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Breadcrumbs, Button, Card } from "@tenzen/ui";
 import { ContactForm } from "@/components/content/contact-form";
 import {

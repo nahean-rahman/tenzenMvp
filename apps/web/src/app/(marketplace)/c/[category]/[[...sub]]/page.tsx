@@ -1,6 +1,6 @@
 import { FileText, Search as SearchIcon } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
 import { formatMoney, type Currency } from "@tenzen/shared";
@@ -67,6 +67,7 @@ function categoryOgImage(node: { name: string; imageUploadId: string | null }) {
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { category, sub } = await params;
   const r = await resolveCategory(category, sub);
+  if (r.kind === "error") return { title: "Category", robots: { index: false, follow: true } };
   if (r.kind !== "ok") return notFoundMetadata();
   const raw = listingQuery(await searchParams);
   const c = listingCanonical(r.canonicalPath, raw);
@@ -224,6 +225,23 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const { category, sub } = await params;
   const r = await resolveCategory(category, sub);
   if (r.kind === "not_found") notFound();
+  if (r.kind === "error") {
+    // Over the public-read budget or a service failure: the page's own error state (M-2), like the listing below.
+    return (
+      <div
+        className="mx-auto flex w-full max-w-[1280px] flex-col gap-8 px-4 py-6 md:px-8 md:py-10"
+        data-testid="category-error"
+      >
+        <ErrorState
+          title="We couldn't load this category"
+          message="Something went wrong on our side, or too many pages were opened at once. Reload the page in a moment."
+          errorRef={r.ref}
+          supportHref="/help"
+          headingLevel={1}
+        />
+      </div>
+    );
+  }
   const raw = listingQuery(await searchParams);
   if (r.kind === "redirect") {
     const q = queryString(raw);

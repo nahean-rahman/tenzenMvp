@@ -1,6 +1,7 @@
+import { getCurrentUser } from "@/server/guards";
 import { FileText } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Suspense } from "react";
 import {
   Breadcrumbs,
@@ -88,9 +89,14 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 async function selectedCategory(raw: Record<string, string | string[]>) {
   const key = typeof raw.category === "string" ? raw.category : null;
   if (!key) return null;
-  const { deps } = await loadCatalogContext();
-  const c = findPublicCategory(deps.tree, key);
-  return c ? { slug: c.slug, name: c.name, path: c.path } : null;
+  try {
+    const { deps } = await loadCatalogContext();
+    const c = findPublicCategory(deps.tree, key);
+    return c ? { slug: c.slug, name: c.name, path: c.path } : null;
+  } catch {
+    // Over the public-read budget (or the tree failed): the results area shows the error state with its reference.
+    return null;
+  }
 }
 
 /**
@@ -115,11 +121,11 @@ export default async function SearchPage({ searchParams }: Props) {
     if (v === undefined || ["page", "resume", "save"].includes(k)) continue;
     for (const item of Array.isArray(v) ? v : [v]) urlQs.append(k, item);
   }
-  const [flags, viewer, category, { session }] = await Promise.all([
+  const [flags, viewer, category, session] = await Promise.all([
     loadSearchFlags(),
     loadSearchViewer(),
     selectedCategory(raw),
-    loadCatalogContext(),
+    getCurrentUser(),
   ]);
   const tabHref = (t: SearchType, withCategory = true) =>
     searchHref(t, {

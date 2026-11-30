@@ -1,3 +1,4 @@
+import { getCurrentUser } from "@/server/guards";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { loaderErrorRef } from "@/server/http/page-rate-limit";
@@ -244,7 +245,9 @@ export const loadDiscoveryViewers = cache(
     buyer: boolean;
     signedIn: boolean;
   }> => {
-    const { session } = await loadCatalogContext();
+    // Only the session: never the rate-limited catalog context, so an over-budget request still renders the
+    // page's own error state instead of failing here (M-2 follow-up).
+    const session = await getCurrentUser();
     if (!session) {
       return {
         inquiry: inquiryViewerOf(null),

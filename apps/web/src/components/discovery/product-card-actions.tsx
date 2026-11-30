@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo } from "react";
 import { CardGrid, ProductCard } from "@tenzen/ui";
 import {

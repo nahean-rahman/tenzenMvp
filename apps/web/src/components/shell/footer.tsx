@@ -1,5 +1,5 @@
 import { BadgeCheck, Building2, CircleHelp, ShieldCheck, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Logo } from "@tenzen/ui";
 import { TRUST_BADGES, footerColumns, type MarketplaceGates } from "./nav-config";
 

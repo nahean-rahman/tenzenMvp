@@ -9,7 +9,7 @@ import {
   Search as SearchIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
 import { exportMarketLabel } from "@tenzen/shared";

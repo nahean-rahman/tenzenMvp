@@ -8,7 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, Breadcrumbs, Button, Card, EmptyState, Input } from "@tenzen/ui";
 import { ContactCard } from "@/components/help/contact-card";
 import { loadArticles } from "@/components/help/help-data";

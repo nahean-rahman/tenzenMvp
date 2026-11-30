@@ -1,3 +1,4 @@
+import { getCurrentUser } from "@/server/guards";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { loaderErrorRef } from "@/server/http/page-rate-limit";
@@ -179,7 +180,8 @@ export interface SearchViewer {
 
 /** The viewer's relation to the save actions (the server re-checks on every call). */
 export const loadSearchViewer = cache(async (): Promise<SearchViewer> => {
-  const { session } = await loadCatalogContext();
+  // Session only (see loadDiscoveryViewers): an over-budget request keeps the page's own error state.
+  const session = await getCurrentUser();
   if (!session) return { signedIn: false, canSave: false, readOnly: false };
   const readOnly = !!session.principal.impersonation;
   return {
@@ -214,7 +216,7 @@ export interface RecentItem {
 export async function loadRecentlyViewed(currency?: string): Promise<RecentItem[] | null> {
   const viewer = await loadSearchViewer();
   if (!viewer.canSave) return null;
-  const { session } = await loadCatalogContext();
+  const session = await getCurrentUser();
   if (!session) return null;
   try {
     const r = (await listRecentlyViewed(session, {

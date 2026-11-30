@@ -1,6 +1,6 @@
 "use client";
 import { LogIn, UserPlus } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Button, Dialog } from "@tenzen/ui";
 
 export interface AuthPromptProps {

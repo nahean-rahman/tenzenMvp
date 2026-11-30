@@ -87,7 +87,9 @@ export const loadCatalogContext = cache(async (currency?: string) => {
 export type CategoryResolution =
   | { kind: "ok"; root: PublicCategory; node: PublicCategory; canonicalPath: string }
   | { kind: "redirect"; to: string }
-  | { kind: "not_found" };
+  | { kind: "not_found" }
+  /** The tree could not be read (over the public-read budget, or a service failure): the page's error state. */
+  | { kind: "error"; ref: string };
 
 /**
  * `/c/:category/:sub?`: `category` must be a public top-level category and `sub` one of its public descendants. A
@@ -98,7 +100,15 @@ export async function resolveCategory(
   sub: readonly string[] | undefined,
 ): Promise<CategoryResolution> {
   if ((sub?.length ?? 0) > 1) return { kind: "not_found" };
-  const { deps } = await loadCatalogContext();
+  let deps: Awaited<ReturnType<typeof loadCatalogContext>>["deps"];
+  try {
+    ({ deps } = await loadCatalogContext());
+  } catch (e) {
+    return {
+      kind: "error",
+      ref: loaderErrorRef("category", e, () => `ERR-${randomUUID().slice(0, 8).toUpperCase()}`),
+    };
+  }
   const first = findPublicCategory(deps.tree, category);
   if (!first) return { kind: "not_found" };
   const leaf = sub?.[0] ? findPublicCategory(deps.tree, sub[0]) : first;

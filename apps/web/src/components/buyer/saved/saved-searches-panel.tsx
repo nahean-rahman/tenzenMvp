@@ -1,6 +1,6 @@
 "use client";
 import { BellRing, Plus, Search } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   Badge,

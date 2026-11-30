@@ -1,7 +1,7 @@
 "use client";
 import { Share2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { Button, CardGrid, Pagination, ProductCard, SortSelect, Tabs, useToast } from "@tenzen/ui";
 import { SendInquiryButton, useInquiryAction, type InquiryTarget } from "@/components/inquiry";

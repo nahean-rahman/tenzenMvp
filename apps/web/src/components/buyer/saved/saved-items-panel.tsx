@@ -1,6 +1,6 @@
 "use client";
 import { Building2, Heart } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,

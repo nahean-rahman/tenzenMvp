@@ -1,6 +1,6 @@
 "use client";
 import { ChevronDown } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import {
   DropdownMenu,
   DropdownMenuContent,

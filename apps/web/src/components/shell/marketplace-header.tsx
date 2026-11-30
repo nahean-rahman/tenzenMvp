@@ -1,5 +1,5 @@
 import { MessageSquare } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Button, Logo } from "@tenzen/ui";
 import { AccountMenu } from "./account-menu";
 import { CollectionsMenu, type CollectionLink } from "./collections-menu";

@@ -1,7 +1,7 @@
 "use client";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useOptimistic, useState, useTransition, type ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import {
   ActiveFilterChips,
   FacetFilterPanel,

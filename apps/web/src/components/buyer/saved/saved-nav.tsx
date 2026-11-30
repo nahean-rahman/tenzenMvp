@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { cn } from "@tenzen/ui";
 import type { SavedTab } from "./saved-search-view";
 

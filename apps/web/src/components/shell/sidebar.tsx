@@ -1,6 +1,6 @@
 "use client";
 import { Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   useEffect,

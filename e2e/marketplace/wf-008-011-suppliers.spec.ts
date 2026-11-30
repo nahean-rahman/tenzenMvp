@@ -997,7 +997,14 @@ test.describe("@WF-011 trending and featured suppliers", () => {
       "href",
       f.path,
     );
-    await expect(page.getByTestId("trending-row")).toHaveCount(hub.trending.length);
+    // Same list as CATL-09 read right after the page rendered: other tests in this run add suppliers with
+    // inquiries in this category in parallel, so a read taken before the navigation can be a different snapshot.
+    // (Catalog links no longer prefetch, so the page now renders on click, later than the first API read.)
+    const after = await getJson<Hub>(
+      page,
+      `/api/v1/catalog/featured-suppliers?category=${top.slug}`,
+    );
+    await expect(page.getByTestId("trending-row")).toHaveCount(after.trending.length);
     await expectNoAxeViolations(page);
 
     // An unknown category is dropped with a warning.

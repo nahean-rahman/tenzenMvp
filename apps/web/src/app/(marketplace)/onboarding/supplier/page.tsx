@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { can } from "@tenzen/shared";
 import { Breadcrumbs, Button, InlineAlert, PermissionDenied } from "@tenzen/ui";
 import { HydrationMarker } from "@/components/auth/hydration-marker";

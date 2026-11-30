@@ -1,6 +1,6 @@
 import { Globe2, ShieldCheck, Truck, Wallet } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Breadcrumbs, Button, Card } from "@tenzen/ui";
 import {
   ContentHero,

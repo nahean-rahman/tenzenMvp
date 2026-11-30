@@ -1,7 +1,7 @@
 // 404 bodies for the product and supplier pages (BR-DISC-04, BR-SUP-02, WF-122). Rendered by the segments'
 // not-found.tsx (client navigations) and by app/not-found.tsx when the proxy rewrites a document request (SEO-02).
 import { PackageX, Search as SearchIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 import { Button, FormField, Input } from "@tenzen/ui";
 import { SystemMessage } from "@/components/shell/system-pages";

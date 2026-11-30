@@ -1,6 +1,6 @@
 "use client";
 import { CheckCircle2, Send } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Button,

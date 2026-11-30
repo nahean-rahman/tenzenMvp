@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { CardGrid, RecordId, SupplierCard, VerificationBadge, metricText } from "@tenzen/ui";
 import { SendInquiryButton, useInquiryAction, type InquiryTarget } from "@/components/inquiry";
 import { SaveButton } from "./save-actions";

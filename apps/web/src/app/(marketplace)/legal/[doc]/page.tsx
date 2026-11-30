@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Badge, Breadcrumbs, InlineAlert } from "@tenzen/ui";
 import { DRAFT_LABEL, LEGAL_DOCS, legalDoc } from "@/components/content/legal-docs";
