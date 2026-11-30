@@ -36,6 +36,7 @@ import {
   type SearchParams,
 } from "@/components/discovery/category-data";
 import { LinkPagination } from "@/components/discovery/link-pagination";
+import { CURRENCY_PREFIX } from "@/components/discovery/search-filters";
 import {
   FilteredEmpty,
   ProductFilters,
@@ -51,7 +52,6 @@ type Props = {
   searchParams: Promise<SearchParams>;
 };
 
-const CURRENCY_PREFIX: Record<string, string> = { USD: "$", BDT: "৳" };
 
 /** ADR-007 §4: bare path (plus `?page=N`, N > 1) is canonical; any other parameter is `noindex, follow`. */
 function canonicalFor(path: string, q: Record<string, string | string[]>) {

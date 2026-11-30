@@ -364,6 +364,7 @@ async function Directory({
     ) : suppliers.total === 0 ? (
       <FilteredEmpty
         noun="suppliers"
+        {...(q ? { query: q } : {})}
         params={[...SUPPLIER_FILTER_PARAMS, "q"]}
         suggestions={(suppliers.suggestions?.categories ?? []).map((c) => ({
           label: c.name,

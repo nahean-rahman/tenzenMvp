@@ -268,17 +268,20 @@ export function ProductFilters({
   );
 }
 
-/** Filtered empty state (spec 04 §2): Clear Filters removes every filter parameter and keeps the rest. */
+/** Filtered empty state (spec 04 §2): names the search words, and Clear Filters removes every filter parameter. */
 export function FilteredEmpty({
   params,
   suggestions,
   alternative,
   noun = "products",
+  query,
 }: {
   params: readonly string[];
   suggestions?: readonly { label: string; href: string }[];
   alternative?: ReactNode;
   noun?: string;
+  /** The search words, so the title reads "No products match “…” with these filters". */
+  query?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -286,6 +289,7 @@ export function FilteredEmpty({
   const [, startTransition] = useTransition();
   return (
     <NoResultsState
+      {...(query ? { query } : {})}
       noun={noun}
       hasFilters
       onClearFilters={() => {

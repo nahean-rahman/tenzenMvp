@@ -445,6 +445,7 @@ function ResultsBody({
           params={filterParams}
           suggestions={suggestions}
           noun={noun}
+          {...(q ? { query: q } : {})}
           {...(rfqAlternative ? { alternative: rfqAlternative } : {})}
         />
       </div>

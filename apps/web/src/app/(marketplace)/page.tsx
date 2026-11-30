@@ -20,19 +20,20 @@ import {
   ErrorState,
   FormField,
   Input,
-  ProductCard,
   SectionHeader,
   Skeleton,
-  SupplierCard,
   formatCount,
 } from "@tenzen/ui";
 import { FeatureCard, StepCard } from "@/components/content/info-blocks";
 import {
   categoryHref,
   categoryTileProps,
-  productCardProps,
-  supplierCardProps,
 } from "@/components/discovery/catalog-view";
+import { ActionProductGrid } from "@/components/discovery/product-card-actions";
+import { SavedItemsProvider } from "@/components/discovery/save-actions";
+import { loadDiscoveryViewers, loadSupplierFlags } from "@/components/discovery/supplier-data";
+import { SupplierCardGrid } from "@/components/discovery/supplier-results";
+import { InquiryProvider } from "@/components/inquiry";
 import { HomeHero } from "@/components/home/home-hero";
 import { loadHome, loadHomeFlags, type CatalogHome } from "@/components/home/home-data";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -78,166 +79,176 @@ const HOW_STEPS = [
 export default async function HomePage() {
   const ctx = await getCurrentUser();
   const buyer = ctx?.memberships.find((m) => m.companyKind === "buyer") ?? null;
+  // Save hearts (SAVE-01..03) and Send Inquiry (INQ-01, D1) on the featured product and supplier cards.
+  const [viewers, flags] = await Promise.all([loadDiscoveryViewers(), loadSupplierFlags()]);
   return (
-    <div
-      className="mx-auto flex w-full max-w-[1280px] flex-col gap-10 px-4 py-6 md:gap-14 md:px-8 md:py-10"
-      data-testid="home-page"
-    >
-      <JsonLd
-        id="jsonld-organization"
-        data={{
-          "@context": "https://schema.org",
-          "@type": "Organization",
-          name: "Tenzen.shop",
-          url: absoluteUrl("/"),
-        }}
-      />
-      {ctx ? (
-        <section
-          aria-label="Your account"
-          className="flex flex-col gap-3 rounded-lg border border-line bg-slate-teal-25 px-4 py-3 md:flex-row md:items-center md:justify-between"
-          data-testid="home-welcome"
+    <SavedItemsProvider viewer={viewers.save}>
+      <InquiryProvider viewer={viewers.inquiry} quoteRequestEnabled={flags.quoteRequest}>
+        <div
+          className="mx-auto flex w-full max-w-[1280px] flex-col gap-10 px-4 py-6 md:gap-14 md:px-8 md:py-10"
+          data-testid="home-page"
         >
-          <p className="t-body-strong text-ink">
-            Welcome back, {ctx.user.name.split(" ")[0] || ctx.user.name}
-            {buyer ? (
-              <span className="font-normal text-ink-muted"> · {buyer.companyName}</span>
-            ) : null}
-          </p>
-          <ul className="t-body flex flex-wrap gap-x-4 gap-y-1">
-            {buyer ? (
-              <>
-                <li>
-                  <Link href="/buyer" className={`${textLink} text-ink`}>
-                    Buyer dashboard
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/buyer/saved" className={`${textLink} text-ink`}>
-                    Saved
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/buyer/recent" className={`${textLink} text-ink`}>
-                    Recently viewed
-                  </Link>
-                </li>
-              </>
-            ) : (
-              <li>
-                <Link href="/onboarding/buyer" className={`${textLink} text-ink`}>
-                  Set up a buyer account to send inquiries
-                </Link>
-              </li>
-            )}
-          </ul>
-        </section>
-      ) : null}
+          <JsonLd
+            id="jsonld-organization"
+            data={{
+              "@context": "https://schema.org",
+              "@type": "Organization",
+              name: "Tenzen.shop",
+              url: absoluteUrl("/"),
+            }}
+          />
+          {ctx ? (
+            <section
+              aria-label="Your account"
+              className="flex flex-col gap-3 rounded-lg border border-line bg-slate-teal-25 px-4 py-3 md:flex-row md:items-center md:justify-between"
+              data-testid="home-welcome"
+            >
+              <p className="t-body-strong text-ink">
+                Welcome back, {ctx.user.name.split(" ")[0] || ctx.user.name}
+                {buyer ? (
+                  <span className="font-normal text-ink-muted"> · {buyer.companyName}</span>
+                ) : null}
+              </p>
+              <ul className="t-body flex flex-wrap gap-x-4 gap-y-1">
+                {buyer ? (
+                  <>
+                    <li>
+                      <Link href="/buyer" className={`${textLink} text-ink`}>
+                        Buyer dashboard
+                      </Link>
+                    </li>
+                    <li>
+                      <Link href="/buyer/saved" className={`${textLink} text-ink`}>
+                        Saved
+                      </Link>
+                    </li>
+                    <li>
+                      <Link href="/buyer/recent" className={`${textLink} text-ink`}>
+                        Recently viewed
+                      </Link>
+                    </li>
+                  </>
+                ) : (
+                  <li>
+                    <Link href="/onboarding/buyer" className={`${textLink} text-ink`}>
+                      Set up a buyer account to send inquiries
+                    </Link>
+                  </li>
+                )}
+              </ul>
+            </section>
+          ) : null}
 
-      <HomeHero
-        popular={[]}
-        trustLine={
-          <Suspense fallback={<span className="inline-block h-4 w-64 max-w-full" />}>
-            <TrustLine />
+          <HomeHero
+            popular={[]}
+            trustLine={
+              <Suspense fallback={<span className="inline-block h-4 w-64 max-w-full" />}>
+                <TrustLine />
+              </Suspense>
+            }
+            footer={
+              ctx ? undefined : (
+                <span>
+                  New to Tenzen?{" "}
+                  <Link href="/auth/sign-up?type=buyer" className={`${textLink} text-on-night`}>
+                    Create a buyer account
+                  </Link>{" "}
+                  ·{" "}
+                  <Link href="/auth/sign-in" className={`${textLink} text-on-night`}>
+                    Sign in
+                  </Link>
+                </span>
+              )
+            }
+          />
+
+          <Suspense fallback={<HomeSectionsSkeleton />}>
+            <HomeSections />
           </Suspense>
-        }
-        footer={
-          ctx ? undefined : (
-            <span>
-              New to Tenzen?{" "}
-              <Link href="/auth/sign-up?type=buyer" className={`${textLink} text-on-night`}>
-                Create a buyer account
-              </Link>{" "}
-              ·{" "}
-              <Link href="/auth/sign-in" className={`${textLink} text-on-night`}>
-                Sign in
+
+          <section
+            aria-labelledby="home-how"
+            className="flex flex-col gap-4"
+            data-testid="home-how"
+          >
+            <SectionHeader
+              id="home-how"
+              title="How Tenzen works"
+              action={{ label: "Learn more", href: "/how-it-works" }}
+            />
+            <ol className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+              {HOW_STEPS.map((s, i) => (
+                <li key={s.title} className="min-w-0">
+                  <StepCard n={i + 1} title={s.title}>
+                    {s.text}
+                  </StepCard>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section
+            aria-labelledby="home-trust"
+            className="flex flex-col gap-4"
+            data-testid="home-trust"
+          >
+            <SectionHeader
+              id="home-trust"
+              title="Buyer trust & verification"
+              action={{ label: "Trade assurance", href: "/trade-assurance" }}
+            />
+            <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+              <li className="min-w-0">
+                <FeatureCard icon={BadgeCheck} title="Verification levels">
+                  Verified, Verified Exporter and Audited Factory badges show what we checked.
+                </FeatureCard>
+              </li>
+              <li className="min-w-0">
+                <FeatureCard icon={FileSearch} title="Document checks">
+                  Our team reviews each supplier&apos;s documents before a badge is given.
+                </FeatureCard>
+              </li>
+              <li className="min-w-0">
+                <FeatureCard icon={Scale} title="Dispute resolution">
+                  Tenzen staff review disputes with both sides of the order.
+                </FeatureCard>
+              </li>
+              <li className="min-w-0">
+                <FeatureCard icon={Wallet} title="Payment clearance on delivery">
+                  Clearance is tracked after you confirm delivery and held while a dispute is open.
+                </FeatureCard>
+              </li>
+            </ul>
+          </section>
+
+          <Suspense fallback={null}>
+            <RfqBand />
+          </Suspense>
+
+          <section
+            aria-labelledby="home-sell"
+            className="flex flex-col gap-4 rounded-xl border border-line bg-orange-tint-200 p-4 md:flex-row md:items-center md:justify-between md:p-8"
+            data-testid="home-sell"
+          >
+            <div className="flex max-w-2xl flex-col gap-2">
+              <h2 id="home-sell" className="t-h2 text-ink">
+                Are you a Bangladeshi manufacturer?
+              </h2>
+              <p className="t-body text-ink">
+                Register your company, complete verification and reach buyers in the USA, EU and
+                Bangladesh.
+              </p>
+            </div>
+            <Button asChild variant="primary">
+              <Link href="/sell" data-testid="home-sell-cta">
+                <Store aria-hidden="true" size={16} />
+                Become a Supplier
               </Link>
-            </span>
-          )
-        }
-      />
-
-      <Suspense fallback={<HomeSectionsSkeleton />}>
-        <HomeSections />
-      </Suspense>
-
-      <section aria-labelledby="home-how" className="flex flex-col gap-4" data-testid="home-how">
-        <SectionHeader
-          id="home-how"
-          title="How Tenzen works"
-          action={{ label: "Learn more", href: "/how-it-works" }}
-        />
-        <ol className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {HOW_STEPS.map((s, i) => (
-            <li key={s.title} className="min-w-0">
-              <StepCard n={i + 1} title={s.title}>
-                {s.text}
-              </StepCard>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section
-        aria-labelledby="home-trust"
-        className="flex flex-col gap-4"
-        data-testid="home-trust"
-      >
-        <SectionHeader
-          id="home-trust"
-          title="Buyer trust & verification"
-          action={{ label: "Trade assurance", href: "/trade-assurance" }}
-        />
-        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <li className="min-w-0">
-            <FeatureCard icon={BadgeCheck} title="Verification levels">
-              Verified, Verified Exporter and Audited Factory badges show what we checked.
-            </FeatureCard>
-          </li>
-          <li className="min-w-0">
-            <FeatureCard icon={FileSearch} title="Document checks">
-              Our team reviews each supplier&apos;s documents before a badge is given.
-            </FeatureCard>
-          </li>
-          <li className="min-w-0">
-            <FeatureCard icon={Scale} title="Dispute resolution">
-              Tenzen staff review disputes with both sides of the order.
-            </FeatureCard>
-          </li>
-          <li className="min-w-0">
-            <FeatureCard icon={Wallet} title="Payment clearance on delivery">
-              Clearance is tracked after you confirm delivery and held while a dispute is open.
-            </FeatureCard>
-          </li>
-        </ul>
-      </section>
-
-      <Suspense fallback={null}>
-        <RfqBand />
-      </Suspense>
-
-      <section
-        aria-labelledby="home-sell"
-        className="flex flex-col gap-4 rounded-xl border border-line bg-orange-tint-200 p-4 md:flex-row md:items-center md:justify-between md:p-8"
-        data-testid="home-sell"
-      >
-        <div className="flex max-w-2xl flex-col gap-2">
-          <h2 id="home-sell" className="t-h2 text-ink">
-            Are you a Bangladeshi manufacturer?
-          </h2>
-          <p className="t-body text-ink">
-            Register your company, complete verification and reach buyers in the USA, EU and
-            Bangladesh.
-          </p>
+            </Button>
+          </section>
         </div>
-        <Button asChild variant="primary">
-          <Link href="/sell" data-testid="home-sell-cta">
-            <Store aria-hidden="true" size={16} />
-            Become a Supplier
-          </Link>
-        </Button>
-      </section>
-    </div>
+      </InquiryProvider>
+    </SavedItemsProvider>
   );
 }
 
@@ -350,11 +361,7 @@ function Sections({ data }: { data: CatalogHome }) {
             />
           </div>
         ) : (
-          <CardGrid kind="products" label="Featured products">
-            {data.featuredProducts.map((p) => (
-              <ProductCard key={p.id} {...productCardProps(p)} />
-            ))}
-          </CardGrid>
+          <ActionProductGrid items={data.featuredProducts} label="Featured products" />
         )}
       </section>
 
@@ -378,15 +385,11 @@ function Sections({ data }: { data: CatalogHome }) {
             />
           </div>
         ) : (
-          <CardGrid kind="suppliers" label="Verified suppliers">
-            {data.verifiedSuppliers.map((s) => (
-              <SupplierCard
-                key={s.id}
-                {...supplierCardProps(s)}
-                secondaryAction={{ label: "View Profile", href: supplierCardProps(s).href }}
-              />
-            ))}
-          </CardGrid>
+          <SupplierCardGrid
+            items={data.verifiedSuppliers}
+            label="Verified suppliers"
+            testId="home-suppliers-list"
+          />
         )}
       </section>
 

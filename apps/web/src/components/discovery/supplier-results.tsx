@@ -75,7 +75,7 @@ export function SupplierTable({
       role="region"
       aria-label={label}
       tabIndex={0}
-      className="overflow-x-auto rounded-lg border border-line bg-surface focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+      className="relative overflow-x-auto rounded-lg border border-line bg-surface focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
       data-testid="supplier-results"
       data-view="list"
     >

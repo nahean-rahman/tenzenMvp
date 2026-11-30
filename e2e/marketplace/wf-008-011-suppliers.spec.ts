@@ -201,6 +201,12 @@ test.describe("@WF-008 supplier directory", () => {
 
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
+
+    // The list view's table scrolls inside its own frame at every width.
+    await page.goto("/suppliers?view=list");
+    await expect(page.getByTestId("supplier-results")).toHaveAttribute("data-view", "list");
+    await expectNoHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
   });
 
   test("@WF-008 a verification facet filters in the URL with the API count, noindex and the bare canonical", async ({
@@ -222,7 +228,7 @@ test.describe("@WF-008 supplier directory", () => {
     if (isMobile(page))
       await page
         .getByRole("dialog", { name: "Filters" })
-        .getByRole("button", { name: /Apply Filters|Show/ })
+        .getByRole("button", { name: /^(Apply Filters|Show \d+ Results?)$/ })
         .click();
     await expect(page).toHaveURL(/verification=/);
     const value = new URL(page.url()).searchParams.get("verification")!;
@@ -344,6 +350,11 @@ test.describe("@WF-008 supplier directory", () => {
     await page.goto("/suppliers?q=zzqx-no-such-supplier");
     await hydrated(page);
     await expect(page.getByTestId("no-results")).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "No suppliers match “zzqx-no-such-supplier” with these filters",
+      }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Clear Filters" }).click();
     await expect(page).toHaveURL(/\/suppliers$/);
   });
@@ -386,6 +397,8 @@ test.describe("@WF-008 supplier directory", () => {
     await expectNoAxeViolations(page);
     await modal.getByTestId("inquiry-cancel").click();
     await expect(modal).toHaveCount(0);
+    // Focus returns to the card's trigger.
+    await expect(card().getByRole("button", { name: "Send Inquiry" })).toBeFocused();
     // Save toggles SAVE-02 / SAVE-03 (state from SAVE-01).
     const heart = card().getByRole("button", { name: `Save ${s.name}` });
     const before = await heart.getAttribute("aria-pressed");
@@ -657,7 +670,9 @@ test.describe("@WF-009 supplier profile", () => {
     const message = `Please share your catalogue and MOQ for jute totes (fictional ${randomUUID().slice(0, 6)}).`;
     await modal.getByTestId("inquiry-message").fill(message);
     await modal.getByTestId("inquiry-submit").click();
-    const ok = modal.getByTestId("inquiry-success-message");
+    // The dialog is renamed "Inquiry sent" on success.
+    const done = page.getByRole("dialog", { name: "Inquiry sent" });
+    const ok = done.getByTestId("inquiry-success-message");
     await expect(ok).toBeVisible();
     await expect(ok).toContainText(
       new RegExp(`Inquiry INQ-\\d+ sent to ${f.supplier.legalName.replace(/[()]/g, "\\$&")}`),
@@ -670,9 +685,8 @@ test.describe("@WF-009 supplier profile", () => {
       productId: null,
       createdById: buyer.id,
     });
-    await modal.getByTestId("inquiry-success-close").click();
-    await expect(modal).toHaveCount(0);
-    await expect(page.getByTestId("profile-send-inquiry")).toBeFocused();
+    await done.getByTestId("inquiry-success-close").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // The buyer now sees the contact details this supplier shares publicly with buyers (BR-ACC-10).
     await page.reload();

@@ -353,7 +353,6 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                 verifiedDocuments={p.companyDocumentBadges.map((d) => d.label)}
                 timeline={timelineEntries(p.verificationTimeline)}
                 criteriaHref="/legal/verification-criteria"
-                linkComponent={Link}
               />
               <ContactCard
                 p={p}

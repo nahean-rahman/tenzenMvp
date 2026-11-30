@@ -366,12 +366,13 @@ test.describe("@WF-003 search results grid", () => {
     await expect(page.getByRole("status").filter({ hasText: /^No products/ })).toHaveCount(1);
     await expectNoAxeViolations(page);
 
-    // Filtered to nothing: Clear Filters keeps the words and drops the filters.
+    // Filtered to nothing: the title names the words (CTO, T2-20 follow-up); Clear Filters keeps the words and drops
+    // the filters.
     await page.goto(`/search?q=${l.tok}&certifications=OEKO-TEX&availability=in_stock`);
     await expect(
       page
         .getByTestId("search-empty")
-        .getByRole("heading", { name: "No products match these filters" }),
+        .getByRole("heading", { name: `No products match “${l.tok}” with these filters` }),
     ).toBeVisible();
     await page.getByTestId("search-empty").getByRole("button", { name: "Clear Filters" }).click();
     await expect(page).toHaveURL(new RegExp(`/search\\?q=${l.tok}$`));

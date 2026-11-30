@@ -276,7 +276,7 @@ function Trending({ hub, filtered }: { hub: HubDto; filtered: boolean }) {
           role="region"
           aria-label="Trending suppliers"
           tabIndex={0}
-          className="overflow-x-auto rounded-lg border border-line bg-surface focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+          className="relative overflow-x-auto rounded-lg border border-line bg-surface focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
           data-testid="hub-trending-table"
         >
           <table className="w-full min-w-[720px] border-collapse">
