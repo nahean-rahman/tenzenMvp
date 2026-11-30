@@ -305,7 +305,8 @@ export function AssignPanel({
       </p>
       {canAssign ? (
         <>
-          {!mine ? (
+          {/* B1 (QA M1): a resubmitted case stays assigned to its reviewer, who must be able to start the review again. */}
+          {!mine || isNew ? (
             <Button
               variant={isNew ? "primary" : "outline"}
               size="sm"
