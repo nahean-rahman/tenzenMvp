@@ -47,7 +47,8 @@ async function rawHtml(request: APIRequestContext, path: string) {
 
 function expectServerRendered404(html: string, path: string, title: string) {
   expect(html, path).not.toContain('id="__next_error__"');
-  expect(html, path).toMatch(/<html lang="en"/);
+  // Any attribute order on <html>: Vercel deployments add `data-dpl-id` before `lang` (CI e2e on PR #9).
+  expect(html, path).toMatch(/<html\b[^>]*\slang="en"/);
   expect(h1s(html), `${path}: one h1 in the server HTML`).toBe(1);
   expect(html, `${path}: marketplace header`).toContain('data-testid="marketplace-header"');
   expect(html, `${path}: a search form`).toMatch(/role="search"/);
