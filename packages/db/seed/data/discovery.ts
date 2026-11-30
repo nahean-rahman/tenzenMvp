@@ -787,6 +787,17 @@ export const SAVED_SEARCHES: {
     seenDaysAgo: 1,
   },
   {
+    // WF-013 "Saved Filter Sets" (review R-2 / UX-8): a filter set carries no `q` (SAVE-05), alerts off.
+    key: "emma:home-textiles-fs",
+    user: "emma.schneider",
+    name: "Home textiles, OEKO-TEX, MOQ up to 1,000",
+    kind: "filter_set",
+    query: { type: "products", category: "home-textiles", certifications: ["OEKO-TEX"], moqMax: 1000 },
+    alerts: false,
+    newMatches: 0,
+    seenDaysAgo: 3,
+  },
+  {
     key: "sophie:handicrafts",
     user: "sophie.laurent",
     name: "Handwoven decor under 500 pcs MOQ",

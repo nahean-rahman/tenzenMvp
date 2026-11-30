@@ -11,6 +11,7 @@ import { buyerTeam } from "./_buyer";
 import { staffWith2fa } from "./_staff";
 import { withFlag } from "./_products";
 import { makeCategory } from "./_supplier";
+import { SAVED_SEARCHES } from "../../packages/db/seed/data/discovery";
 
 afterAll(async () => db.$disconnect());
 
@@ -64,6 +65,21 @@ describe("SAVE-05 create", () => {
     expect(fs).toMatchObject({ kind: "filter_set", alertsEnabled: false, query: { type: "products", leadTimeMax: 30 } });
     const sup = await make(b.jar, { name: "Big factories", query: { type: "suppliers", q: "knit", yearsInBusiness: ["10+"], employeeRange: ["501-1000"] } });
     expect(sup.query).toEqual({ type: "suppliers", q: "knit", yearsInBusiness: ["10+"], employeeRange: ["501-1000"] });
+  });
+
+  it("every seeded saved search and filter set (incl. Emma's filter set without q, review R-2) is accepted by SAVE-05", async () => {
+    const b = await createBuyer("ss-seed");
+    expect(SAVED_SEARCHES.some((s) => s.user === "emma.schneider" && s.kind === "filter_set" && !("q" in s.query))).toBe(true);
+    // The API test database is not seeded: make the seeded category slugs exist (public, active roots).
+    for (const slug of new Set(SAVED_SEARCHES.flatMap((s) => (typeof s.query.category === "string" ? [s.query.category] : [])))) {
+      if (!(await db.category.findFirst({ where: { slug } }))) {
+        await db.category.create({ data: { id: randomUUID(), name: `Seed ${slug}`, slug, status: "active", visibility: "public" } });
+      }
+    }
+    for (const s of SAVED_SEARCHES) {
+      const res = await call(create, P, { jar: b.jar, body: { name: s.name, kind: s.kind, query: s.query, alertsEnabled: s.alerts } });
+      expect(res.status, `${s.key}: ${JSON.stringify(await res.clone().json())}`).toBe(201);
+    }
   });
 
   it("422 for invalid bodies and queries that would not replay", async () => {

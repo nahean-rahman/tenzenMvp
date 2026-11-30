@@ -2,7 +2,7 @@
 // NOTHING), so an existing database (staging) keeps old rows. Each repair touches a seeded row only while it still
 // holds the exact old seed value, so edits made through the app are never overwritten.
 import { M1_SUPPLIERS } from "./data/supply";
-import { SUPPLIERS } from "./data/parties";
+import { BUYERS, SUPPLIERS, buyerContactOf } from "./data/parties";
 import { categoryIdsFor, employeeRangeFor, log, uid, type Db } from "./helpers";
 
 const OLD_EMPLOYEE_RANGES = ["11-50", "51-250", "251-1000", "1000+"];
@@ -81,4 +81,23 @@ export async function repairSeedFlagHits(db: Db): Promise<void> {
     })
   ).count;
   log("seed repairs (flag hits)", fixed);
+}
+
+/**
+ * UX review M2 UX-9: seeded buyer companies had an empty contact block, so the Owner could not save a one-field change
+ * on WF-029 Company. Fill each contact field from the owner only while it is still empty (app edits are never
+ * overwritten).
+ */
+export async function repairSeedBuyerContacts(db: Db): Promise<void> {
+  let fixed = 0;
+  for (const b of BUYERS) {
+    const id = uid(b.id);
+    const c = buyerContactOf(b);
+    for (const v of [null, ""] as const) {
+      fixed += (await db.buyerCompany.updateMany({ where: { id, contactName: v }, data: { contactName: c.contactName } })).count;
+      fixed += (await db.buyerCompany.updateMany({ where: { id, contactPhone: v }, data: { contactPhone: c.contactPhone } })).count;
+      fixed += (await db.buyerCompany.updateMany({ where: { id, contactEmail: v }, data: { contactEmail: c.contactEmail } })).count;
+    }
+  }
+  log("seed repairs (buyer company contacts)", fixed);
 }

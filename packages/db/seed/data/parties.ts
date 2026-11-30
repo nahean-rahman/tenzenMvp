@@ -309,6 +309,20 @@ export interface BuyerDef {
   tz: string;
   owner: { name: string; email: string };
 }
+/** E.164 calling codes of the seeded buyer countries (for the fictional contact phones below). */
+const CALLING_CODE: Record<string, string> = { DE: "49", US: "1", FR: "33", GB: "44", IT: "39", DK: "45", BD: "880", JP: "81" };
+
+/**
+ * Company contact block (BUY-01/02, WF-029; UX review M2 UX-9): the owner is the contact. Phones are fictional
+ * (`<calling code>5550100 + n`, the 555-01xx pattern reserved for fiction), emails `@example.test`.
+ */
+export function buyerContactOf(b: BuyerDef): { contactName: string; contactPhone: string; contactEmail: string } {
+  const code = CALLING_CODE[b.country];
+  if (!code) throw new Error(`seed: no calling code for buyer country ${b.country}`);
+  const n = Number(b.id.slice(-2));
+  return { contactName: b.owner.name, contactPhone: `+${code}5550${100 + n}`, contactEmail: b.owner.email };
+}
+
 export const BUYERS: BuyerDef[] = [
   {
     id: "BUY-2001",
