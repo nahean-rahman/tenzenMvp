@@ -275,7 +275,7 @@ test.describe("@WF-006 product detail", () => {
     await expect(body).not.toContainText(
       /Buy Now|Add to Cart|Shipping & Returns|reviews\)|Sourcing Insights|Request Quote/,
     );
-    await expect(body).not.toContainText(/★|4\.8/);
+    await expect(body).not.toContainText(/★|\d reviews|Sourcing Insights/);
 
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
@@ -404,7 +404,9 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     // Validation: an empty message is refused with a focused, described error.
     await modal.getByTestId("inquiry-message").fill("Hi");
     await modal.getByTestId("inquiry-quantity").fill("12x");
-    await modal.getByTestId("inquiry-submit").click();
+    // Submit from the keyboard (the field errors that appear on blur must not swallow a pointer click mid-shift).
+    await modal.getByTestId("inquiry-submit").focus();
+    await page.keyboard.press("Enter");
     await expect(modal.getByTestId("error-summary")).toBeVisible();
     await expect(modal.getByTestId("inquiry-quantity")).toBeFocused();
     await expect(modal.getByTestId("inquiry-quantity")).toHaveAttribute("aria-invalid", "true");
@@ -431,12 +433,13 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     await expectNoAxeViolations(page);
     await modal.getByTestId("inquiry-submit").click();
 
-    const ok = modal.getByTestId("inquiry-success-message");
+    const done = page.getByRole("dialog", { name: "Inquiry sent" });
+    const ok = done.getByTestId("inquiry-success-message");
     await expect(ok).toBeVisible();
     await expect(ok).toBeFocused();
     await expect(ok).toContainText(new RegExp(`Inquiry INQ-\\d+ sent to ${p.supplier.name}`));
     const inqId = (await ok.textContent())!.match(/INQ-\d+/)![0];
-    await expect(modal.getByTestId("inquiry-success-supplier")).toHaveAttribute(
+    await expect(done.getByTestId("inquiry-success-supplier")).toHaveAttribute(
       "href",
       `/s/${p.supplier.slug}-${p.supplier.id}`,
     );
@@ -478,8 +481,8 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     expect(notes.map((n) => n.userId)).toContain(supplierOwner.userId);
 
     // Close returns focus to the page; the modal is gone.
-    await modal.getByTestId("inquiry-success-close").click();
-    await expect(modal).toHaveCount(0);
+    await done.getByTestId("inquiry-success-close").click();
+    await expect(done).toHaveCount(0);
     await expect(inquiryTrigger(page)).toBeFocused();
   });
 

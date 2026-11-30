@@ -270,7 +270,14 @@ async function SuspendedProduct({
 function cardTarget(p: ProductCardDto): InquiryTarget {
   return {
     supplier: { id: p.supplier.id, name: p.supplier.name, href: supplierHref(p.supplier) },
-    product: { id: p.id, name: p.name, imageUrl: p.thumbnailUrl, unit: p.unit, moq: p.moq },
+    product: {
+      id: p.id,
+      name: p.name,
+      imageUrl: p.thumbnailUrl,
+      unit: unitWord(unitLabel(p.unit)),
+      moq: p.moq,
+      moqText: p.moq ? formatQuantity(p.moq, unitLabel(p.unit)) : null,
+    },
   };
 }
 
@@ -288,6 +295,9 @@ const levelOf = (v: string): VerificationLevel =>
   (LEVELS as readonly string[]).includes(v) ? (v as VerificationLevel) : "unverified";
 const isCurrency = (c: string): c is Currency => (CURRENCIES as readonly string[]).includes(c);
 const unitOne = (u: UnitLabel | string) => (typeof u === "string" ? u : u.one);
+/** Pre-fill for the inquiry "Unit" field, e.g. "pieces" (≤ 20 characters, INQ-01). */
+const unitWord = (u: UnitLabel | string) =>
+  (typeof u === "string" ? u : u.other.toLowerCase()).slice(0, 20);
 
 /** Tier unit prices in the display currency (the same FX-01 rate as the headline range). */
 function displayTiers(detail: AvailableDetail, deps: Deps) {
@@ -390,8 +400,9 @@ async function ProductView({
       id: p.id,
       name: p.name,
       imageUrl: p.images[0]?.url ?? p.thumbnailUrl,
-      unit: p.unit,
+      unit: unitWord(unit),
       moq: p.moq,
+      moqText: p.moq ? formatQuantity(p.moq, unit) : null,
       priceText: priceLine,
     },
   } satisfies InquiryTarget;

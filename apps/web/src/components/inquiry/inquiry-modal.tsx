@@ -48,6 +48,8 @@ export interface InquiryTarget {
     /** Stored unit, e.g. "pieces" (pre-fills the unit field). */
     unit?: string | null;
     moq?: number | null;
+    /** Display MOQ, e.g. "1,000 Pieces" (else the number and the stored unit). */
+    moqText?: string | null;
     /** Display price line, e.g. "$1.20 – $1.65 / Piece". */
     priceText?: string | null;
   } | null;
@@ -108,7 +110,7 @@ export function InquiryModal(props: InquiryModalProps) {
 
   const requestClose = (next: boolean) => {
     if (next) return onOpenChange(true);
-    if (busy) return;
+    if (busy || confirmClose) return;
     if (dirty && !sent) {
       setConfirmClose(true);
       return;
@@ -123,31 +125,30 @@ export function InquiryModal(props: InquiryModalProps) {
       ? "Request a quote"
       : "Send inquiry";
   return (
-    <>
-      <Dialog
-        open={open}
-        onOpenChange={requestClose}
-        title={title}
-        description={sent ? undefined : `To ${target.supplier.name}`}
-        size="md"
-      >
-        {sent ? (
-          <InquirySuccess created={sent} target={target} onClose={() => onOpenChange(false)} />
-        ) : (
-          <InquiryForm
-            {...props}
-            target={target}
-            onDirtyChange={setDirty}
-            onBusyChange={setBusy}
-            onCancel={() => requestClose(false)}
-            onSent={(c) => {
-              setSent(c);
-              setDirty(false);
-              props.onSent?.(c);
-            }}
-          />
-        )}
-      </Dialog>
+    <Dialog
+      open={open}
+      onOpenChange={requestClose}
+      title={title}
+      description={sent ? undefined : `To ${target.supplier.name}`}
+      size="md"
+    >
+      {sent ? (
+        <InquirySuccess created={sent} target={target} onClose={() => onOpenChange(false)} />
+      ) : (
+        <InquiryForm
+          {...props}
+          target={target}
+          onDirtyChange={setDirty}
+          onBusyChange={setBusy}
+          onCancel={() => requestClose(false)}
+          onSent={(c) => {
+            setSent(c);
+            setDirty(false);
+            props.onSent?.(c);
+          }}
+        />
+      )}
+      {/* Nested in the dialog's content so Radix stacks it as a child layer (focus and dismissal stay with it). */}
       <UnsavedChangesDialog
         open={confirmClose}
         formName="Send inquiry"
@@ -158,7 +159,7 @@ export function InquiryModal(props: InquiryModalProps) {
           onOpenChange(false);
         }}
       />
-    </>
+    </Dialog>
   );
 }
 
@@ -388,9 +389,11 @@ function InquiryForm({
             <p className="t-body-strong text-ink [overflow-wrap:anywhere]">{product.name}</p>
             <p className="t-small text-ink-muted">
               <RecordId id={product.id} />
-              {product.moq
-                ? ` · MOQ ${formatCount(product.moq)}${product.unit ? ` ${product.unit}` : ""}`
-                : null}
+              {product.moqText
+                ? ` · MOQ ${product.moqText}`
+                : product.moq
+                  ? ` · MOQ ${formatCount(product.moq)}${product.unit ? ` ${product.unit}` : ""}`
+                  : null}
             </p>
             {product.priceText ? <p className="t-small text-ink">{product.priceText}</p> : null}
           </div>
