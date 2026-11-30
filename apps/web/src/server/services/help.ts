@@ -1,10 +1,11 @@
 // HELP-01 / HELP-02 (WF-030 `/help`, `/help/:article`): published, non-deleted KbArticle rows only; drafts and archived
 // articles never appear (404 by slug). Public resource, no audit. Bodies go out through the shared rich-text
 // allow-list; the article text is seeded DRAFT content (D-19).
-import type { Prisma } from "@tenzen/db";
+import { Prisma } from "@tenzen/db";
 import { richTextPlain, sanitizeRichText } from "@tenzen/shared";
 import { db } from "../db";
 import { notFound } from "../http/errors";
+import { timed } from "./catalog/timed";
 import { offsetCursor, readOffset } from "./paging";
 
 const PUBLISHED = { status: "published", deletedAt: null, publishedAt: { not: null } } as const satisfies Prisma.KbArticleWhereInput;
@@ -39,10 +40,11 @@ const likeEscape = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
  */
 async function idsMatching(q: string): Promise<string[]> {
   const like = `%${likeEscape(q)}%`;
-  const rows = await db().$queryRaw<{ id: string }[]>`
+  // Security review M2 L-1: a public, unauthenticated scan of article bodies runs under the 2 s statement timeout.
+  const rows = await timed<{ id: string }[]>(Prisma.sql`
     SELECT id FROM kb_articles
     WHERE status = 'published' AND deleted_at IS NULL AND published_at IS NOT NULL
-      AND (title ILIKE ${like} OR body ILIKE ${like} OR word_similarity(${q}, title) >= 0.5)`;
+      AND (title ILIKE ${like} OR body ILIKE ${like} OR word_similarity(${q}, title) >= 0.5)`);
   return rows.map((r) => r.id);
 }
 

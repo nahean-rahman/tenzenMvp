@@ -15,29 +15,19 @@ import {
   type FxTable,
 } from "@tenzen/shared";
 import { db } from "../../db";
+import { nowMs } from "../../clock";
 import { validationFailed } from "../../http/errors";
 import { publicProductSql, type VisibilityContext } from "../../catalog/visibility";
 import { convertedMaxPriceSql, convertedMinPriceSql, priceFilterSql } from "../../catalog/fx";
 import { parseQuery, type ParsedQuery, type SynonymIndex } from "../search/query";
-import { rankSql, textMatchSql, trigramThresholdSql, tsQuerySql } from "../search/sql";
+import { rankSql, textMatchSql, tsQuerySql } from "../search/sql";
 import { productCards } from "./cards";
 import { categoryRef, resolveCategoryFilter, subtreeIds, type PublicCategory, type PublicCategoryTree } from "./categories";
+import { timed } from "./timed";
 
 type Flags = Record<FlagKey, boolean>;
 
-/**
- * Runs one read statement in its own short transaction with the ADR-006 §10 statement timeout (2 s) and the ADR-006 §5
- * trigram threshold (both transaction-local, so nothing leaks to the pooled connection).
- */
-export async function timed<T>(sql: Prisma.Sql): Promise<T> {
-  const client = db();
-  const [, , rows] = await client.$transaction([
-    client.$executeRaw(Prisma.sql`SET LOCAL statement_timeout = '2s'`),
-    client.$queryRaw(trigramThresholdSql()),
-    client.$queryRaw<T>(sql),
-  ]);
-  return rows as T;
-}
+export { timed };
 
 // ---- labels -----------------------------------------------------------------------------------------------------
 
@@ -329,7 +319,7 @@ export async function searchProducts(q: ProductSearchInput, deps: ProductSearchD
     query: { q: built.parsed?.q || null, synonymsApplied: built.parsed?.synonymsApplied ?? [] },
   };
   if (facetRows) result.facets = productFacets(facetRows, q, category, deps, typeArms);
-  if (total === 0) result.suggestions = await zeroResultSuggestions(built.parsed, deps, client);
+  if (total === 0) result.suggestions = await zeroResultSuggestions(built.parsed, deps);
   return result;
 }
 
@@ -373,25 +363,60 @@ function productFacets(
   };
 }
 
+/** How long the public keyword vocabulary for zero-result spellings is reused (security review M2 L-1). */
+export const SPELLING_VOCABULARY_TTL_MS = 60_000;
+/** At most this many distinct public keywords are considered for spellings. */
+const SPELLING_VOCABULARY_MAX = 20_000;
+
+let spellingVocabulary: { at: number; key: string; words: string[] } | undefined;
+
+/** Drops the spelling vocabulary cache (tests). */
+export function resetSpellingVocabulary(): void {
+  spellingVocabulary = undefined;
+}
+
+/**
+ * Distinct lower-cased keywords of public products (BR-DISC-05), cached for SPELLING_VOCABULARY_TTL_MS per visibility
+ * state (the set of non-public categories), read under the statement timeout.
+ */
+async function publicKeywordVocabulary(ctx: VisibilityContext): Promise<string[]> {
+  const key = ctx.nonPublicCategoryIds.join(",");
+  const t = nowMs();
+  if (spellingVocabulary && spellingVocabulary.key === key && t - spellingVocabulary.at < SPELLING_VOCABULARY_TTL_MS) {
+    return spellingVocabulary.words;
+  }
+  const rows = await timed<{ w: string }[]>(Prisma.sql`
+    SELECT DISTINCT lower(k) AS w FROM products p CROSS JOIN LATERAL unnest(p.keywords) k
+    WHERE ${publicProductSql(ctx, "p")} LIMIT ${SPELLING_VOCABULARY_MAX}`);
+  const words = rows.map((r) => r.w);
+  spellingVocabulary = { at: t, key, words };
+  return words;
+}
+
 /**
  * Zero results: up to 3 closest spellings (trigram similarity against public product keywords, public category names
- * and the synonym list) and up to 4 top-level categories with public products.
+ * and the synonym list) and up to 4 top-level categories with public products. Security review M2 L-1: the keyword
+ * vocabulary is cached briefly and the similarity statement runs under the 2 s statement timeout (`timed`).
  */
-export async function zeroResultSuggestions(parsed: ParsedQuery | null, deps: ProductSearchDeps, client: DbOrTx = db()) {
+export async function zeroResultSuggestions(parsed: ParsedQuery | null, deps: ProductSearchDeps) {
   const categories = [...deps.tree.roots]
     .filter((c) => c.count > 0)
     .sort((a, b) => b.count - a.count || a.position - b.position)
     .slice(0, 4)
     .map(categoryRef);
   if (!parsed || !parsed.q) return { spellings: [], categories };
-  const vocabulary = [...new Set([...deps.synonyms.keys(), ...[...deps.tree.byId.values()].map((c) => c.name.toLowerCase())])];
-  const rows = await client.$queryRaw<{ w: string }[]>`
-    WITH words AS (
-      SELECT DISTINCT lower(k) AS w FROM products p CROSS JOIN LATERAL unnest(p.keywords) k WHERE ${publicProductSql(deps.ctx, "p")}
-      UNION SELECT unnest(${vocabulary}::text[])
-    )
-    SELECT w FROM words WHERE w <> ${parsed.q} AND similarity(w, ${parsed.q}) >= 0.3
-    ORDER BY similarity(w, ${parsed.q}) DESC, w LIMIT 3`;
+  const words = [
+    ...new Set([
+      ...(await publicKeywordVocabulary(deps.ctx)),
+      ...deps.synonyms.keys(),
+      ...[...deps.tree.byId.values()].map((c) => c.name.toLowerCase()),
+    ]),
+  ];
+  if (words.length === 0) return { spellings: [], categories };
+  const rows = await timed<{ w: string }[]>(Prisma.sql`
+    SELECT w FROM unnest(${words}::text[]) AS w
+    WHERE w <> ${parsed.q} AND similarity(w, ${parsed.q}) >= 0.3
+    ORDER BY similarity(w, ${parsed.q}) DESC, w LIMIT 3`);
   return { spellings: rows.map((r) => r.w), categories };
 }
 

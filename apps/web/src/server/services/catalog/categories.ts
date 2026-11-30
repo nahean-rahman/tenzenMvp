@@ -1,10 +1,11 @@
 // The public category tree with BR-DISC-05 product counts (ADR-006 §7, §9). One source for CAT-01 / CAT-02 counts and
 // children, the CATL-02 / CATL-05 category filter and facet, CATL-01 launch categories and SRCH-01 category
 // suggestions. Hidden or archived categories (and their subtrees) are absent (BR-CAT-06 off-behaviour, scope C8).
-import type { DbOrTx } from "@tenzen/db";
+import { Prisma, type DbOrTx } from "@tenzen/db";
 import { db } from "../../db";
 import { validationFailed } from "../../http/errors";
 import { publicCategoryWhere, publicProductSql, type VisibilityContext } from "../../catalog/visibility";
+import { timed } from "./timed";
 
 export interface PublicCategory {
   id: string;
@@ -32,6 +33,27 @@ export interface PublicCategoryTree {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+type CategoryCountRow = { category_id: string; n: number };
+
+/** Count reads in flight, by visibility state: concurrent requests share one statement (security review M2 L-1). */
+const countsInFlight = new Map<string, Promise<CategoryCountRow[]>>();
+
+/**
+ * Public products per category (BR-DISC-05). Security review M2 L-1: on the shared client the aggregate runs under the
+ * 2 s statement timeout (`timed`), and requests arriving while it runs share it instead of starting their own. Nothing
+ * is kept once it settles, so a visibility change still shows on the next request (ADR-007 §1).
+ */
+function publicCountsByCategory(ctx: VisibilityContext, client: DbOrTx): Promise<CategoryCountRow[]> {
+  const sql = Prisma.sql`SELECT p.category_id, count(*)::int AS n FROM products p WHERE ${publicProductSql(ctx, "p")} GROUP BY p.category_id`;
+  if (client !== db()) return client.$queryRaw<CategoryCountRow[]>(sql);
+  const key = ctx.nonPublicCategoryIds.join(",");
+  const pending = countsInFlight.get(key);
+  if (pending) return pending;
+  const run = timed<CategoryCountRow[]>(sql).finally(() => countsInFlight.delete(key));
+  countsInFlight.set(key, run);
+  return run;
+}
+
 /** Public categories (each with every ancestor active + public) with subtree counts of public products. */
 export async function loadPublicCategoryTree(ctx: VisibilityContext, client: DbOrTx = db()): Promise<PublicCategoryTree> {
   const [cats, counts] = await Promise.all([
@@ -40,8 +62,7 @@ export async function loadPublicCategoryTree(ctx: VisibilityContext, client: DbO
       select: { id: true, slug: true, name: true, icon: true, imageUploadId: true, parentId: true, position: true, updatedAt: true },
       orderBy: [{ position: "asc" }, { name: "asc" }, { id: "asc" }],
     }),
-    client.$queryRaw<{ category_id: string; n: number }[]>`
-      SELECT p.category_id, count(*)::int AS n FROM products p WHERE ${publicProductSql(ctx, "p")} GROUP BY p.category_id`,
+    publicCountsByCategory(ctx, client),
   ]);
   const own = new Map(counts.map((c) => [c.category_id, c.n]));
   const byId = new Map<string, PublicCategory>();
