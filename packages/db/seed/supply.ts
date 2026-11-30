@@ -18,7 +18,7 @@ import {
   STATE_CATEGORIES,
   SUPPLIER_TEAM_INVITES,
 } from "./data/supply";
-import { addDays, insertMany, log, NOW, slugify, uid, type Db } from "./helpers";
+import { addDays, categoryIdsFor, employeeRangeFor, insertMany, log, NOW, slugify, uid, type Db } from "./helpers";
 import { userId } from "./identity";
 import { supplierUser } from "./trade";
 
@@ -167,7 +167,7 @@ export async function seedSupply(db: Db): Promise<void> {
         companyType: s.type,
         establishedYear: s.since,
         employeeCount: s.staff,
-        employeeRange: s.staff < 50 ? "11-50" : s.staff < 250 ? "51-250" : "251-1000",
+        employeeRange: employeeRangeFor(s.staff),
         country: "BD",
         division: s.division,
         district: s.district,
@@ -175,7 +175,7 @@ export async function seedSupply(db: Db): Promise<void> {
         postcode: s.postcode,
         address: `${s.area}, ${s.district}`,
         registrationNo: s.onboardingDone ? `C-${118000 + Number(s.id.slice(4))}` : null,
-        mainCategories: s.categories,
+        mainCategories: categoryIdsFor(s.categories),
         mainProducts: s.products,
         exportMarkets: s.markets,
         certifications: [],

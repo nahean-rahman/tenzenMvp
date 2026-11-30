@@ -6,6 +6,7 @@ import { seedCatalog } from "./catalog";
 import { seedDocumentFiles } from "./files";
 import { log, type Db } from "./helpers";
 import { resolveSeedPassword, seedIdentity } from "./identity";
+import { repairSeedCompanies } from "./repair";
 import { seedOps } from "./ops";
 import { seedSupply } from "./supply";
 import { seedTrade } from "./trade";
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
     await seedOps(db);
     await seedSupply(db); // M1 supply side: verification states, moderation states, invites
     await seedDocumentFiles(db); // stored bytes for every seeded verification document (UPL-05, WF-086)
+    await repairSeedCompanies(db);
     await raiseCounters(db);
     log("done", 0);
   } finally {

@@ -47,3 +47,19 @@ export async function insertMany<T>(
   for (let i = 0; i < rows.length; i += size) await fn(rows.slice(i, i + size));
   log(label, rows.length);
 }
+
+/**
+ * Employee range from a headcount, using the app's `EMPLOYEE_RANGES` buckets (packages/shared schemas/m1.ts).
+ * Earlier seeds wrote ranges outside that list, so the company form showed the field blank (UX review M1 UX-5).
+ */
+export function employeeRangeFor(staff: number): string {
+  if (staff <= 50) return "1-50";
+  if (staff <= 200) return "51-200";
+  if (staff <= 500) return "201-500";
+  if (staff <= 1000) return "501-1000";
+  if (staff <= 5000) return "1001-5000";
+  return "5000+";
+}
+
+/** Seeded category ids from slugs. `mainCategories` stores category ids (SUP-02 `mainCategoryIds`), not slugs. */
+export const categoryIdsFor = (slugs: readonly string[]): string[] => slugs.map((slug) => uid(`cat:${slug}`));

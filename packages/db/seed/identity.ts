@@ -1,7 +1,7 @@
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { BUY2001_TEAM, BUYERS, STAFF, SUP1001_TEAM, SUPPLIERS } from "./data/parties";
 import { M1_SUPPLIERS, OWNER_DESIGNATION } from "./data/supply";
-import { addDays, insertMany, NOW, uid, type Db } from "./helpers";
+import { addDays, categoryIdsFor, employeeRangeFor, insertMany, NOW, uid, type Db } from "./helpers";
 
 /** Documented development-only password. Never used on staging (the seed refuses to run there without SEED_USER_PASSWORD). */
 export const DEV_ONLY_PASSWORD = "Tenzen-Dev-Only-2026!";
@@ -167,13 +167,12 @@ export async function seedIdentity(db: Db): Promise<void> {
         companyType: s.type,
         establishedYear: s.since,
         employeeCount: s.staff,
-        employeeRange:
-          s.staff < 50 ? "11-50" : s.staff < 250 ? "51-250" : s.staff < 1000 ? "251-1000" : "1000+",
+        employeeRange: employeeRangeFor(s.staff),
         country: "BD",
         division: s.division,
         district: s.district,
         address: s.area ? `${s.area}, ${s.district}` : s.district,
-        mainCategories: s.topCategories,
+        mainCategories: categoryIdsFor(s.topCategories),
         exportMarkets: s.markets,
         certifications: s.certs,
         about: `${s.legalName} (fictional sample company) produces ${s.products.join(", ").toLowerCase()} in ${s.district}, Bangladesh.`,
