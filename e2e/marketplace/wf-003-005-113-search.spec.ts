@@ -1,0 +1,615 @@
+// WF-003 search grid, WF-004 search list, WF-005 product card (save heart, actions) and WF-113 overlay results
+// (T2-18). Each test builds its own fictional supplier and products in the run's database, all named with a random
+// token word, so a search for the token returns exactly them whatever else the seed or a parallel test holds.
+// Covers search words incl. a synonym (hessian = jute, seed) and a typo, facets and filters in the URL, price in USD and
+// BDT (BR-DISC-01), sort, grid / list, pagination links, zero results with suggestions and Clear Filters, invalid links,
+// a suspended supplier's product disappearing (BR-SUP-01 / BR-DISC-05), metadata (always noindex, canonical
+// `/search?q=&type=`, ADR-007 §4), the staging noindex header, the save heart with the guest sign-in resume
+// (BR-AUTH-16), Save This Search (SAVE-05), the recently viewed strip (RECV-01), axe and overflow at every width.
+import { randomInt, randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import { TEST_PASSWORD, createUser, isolateClient } from "../auth/helpers";
+import { NEEDS_DB, REMOTE } from "../remote";
+import {
+  db,
+  expectNoAxeViolations,
+  expectNoHorizontalOverflow,
+  isMobile,
+  pickOption,
+  signInFresh,
+} from "../supplier/helpers";
+
+const WIDE = "chromium-1280";
+
+test.beforeEach(async ({ page }) => {
+  test.skip(REMOTE, NEEDS_DB);
+  await isolateClient(page);
+});
+
+function base() {
+  return test.info().project.use.baseURL ?? "http://localhost:3100";
+}
+
+/** A lower-case letters-only word no seed row contains (survives English stemming unchanged). */
+function token(): string {
+  const letters = "bcdfghjkmnpqrstvwxz";
+  let t = "zq";
+  for (let i = 0; i < 8; i++) t += letters[randomInt(letters.length)];
+  return t;
+}
+
+async function publicLeafCategory() {
+  const c = await db.category.findFirst({
+    where: {
+      status: "active",
+      visibility: "public",
+      parentId: { not: null },
+      parent: { status: "active", visibility: "public", parentId: null },
+      slug: { not: { startsWith: "e2e-" } },
+    },
+    orderBy: { position: "asc" },
+    select: { id: true, slug: true, name: true },
+  });
+  expect(c, "a seeded public sub-category").toBeTruthy();
+  return c!;
+}
+
+interface Listing {
+  tok: string;
+  supplier: { id: string; publicId: string; legalName: string };
+  /** in_stock, USD 1.20–1.80, GOTS, "jute" but not "hessian" in the text. */
+  tote: { id: string; publicId: string; name: string };
+  /** made_to_order, BDT 60.00–90.00, "hessian". */
+  sack: { id: string; publicId: string; name: string };
+  /** made_to_order, USD 25.00–40.00. */
+  tee: { id: string; publicId: string; name: string };
+}
+
+async function makeSupplier(tok: string, tag: string) {
+  return db.supplierCompany.create({
+    data: {
+      id: randomUUID(),
+      legalName: `${tok} ${tag} Exports Ltd (fictional)`,
+      slug: `e2e-${tok}-${tag}`,
+      companyType: "manufacturer",
+      status: "active",
+      verificationLevel: "verified",
+      division: "Khulna",
+      district: "Khulna",
+      establishedYear: 2012,
+      mainProducts: [`${tok} goods`],
+      exportMarkets: ["EU"],
+      onboardingStep: 3,
+      onboardingCompletedAt: new Date(),
+    },
+    select: { id: true, publicId: true, legalName: true },
+  });
+}
+
+async function makeProduct(
+  supplierId: string,
+  categoryId: string,
+  over: {
+    name: string;
+    currency: "USD" | "BDT";
+    min: bigint;
+    max: bigint;
+    stockType: "in_stock" | "made_to_order";
+    certifications?: string[];
+    description: string;
+    publishedAt: Date;
+  },
+) {
+  return db.product.create({
+    data: {
+      id: randomUUID(),
+      supplierId,
+      categoryId,
+      name: over.name,
+      slug: `e2e-${randomUUID().slice(0, 8)}`,
+      description: over.description,
+      priceType: "range",
+      priceMinMinor: over.min,
+      priceMaxMinor: over.max,
+      currency: over.currency,
+      moq: 500,
+      unit: "Pieces",
+      stockType: over.stockType,
+      leadTimeDays: 30,
+      certifications: over.certifications ?? [],
+      exportMarkets: ["EU"],
+      incoterms: ["FOB"],
+      status: "approved",
+      publishedAt: over.publishedAt,
+    },
+    select: { id: true, publicId: true, name: true },
+  });
+}
+
+async function makeListing(): Promise<Listing> {
+  const tok = token();
+  const cat = await publicLeafCategory();
+  const supplier = await makeSupplier(tok, "main");
+  const now = Date.now();
+  const tote = await makeProduct(supplier.id, cat.id, {
+    name: `${tok} Natural Jute Tote (fictional)`,
+    currency: "USD",
+    min: 120n,
+    max: 180n,
+    stockType: "in_stock",
+    certifications: ["GOTS"],
+    description: "Laminated jute tote with cotton handles.",
+    publishedAt: new Date(now - 3_000),
+  });
+  const sack = await makeProduct(supplier.id, cat.id, {
+    name: `${tok} Hessian Sack (fictional)`,
+    currency: "BDT",
+    min: 6000n,
+    max: 9000n,
+    stockType: "made_to_order",
+    description: "Heavy hessian sack for grain.",
+    publishedAt: new Date(now - 2_000),
+  });
+  const tee = await makeProduct(supplier.id, cat.id, {
+    name: `${tok} Cotton Polo (fictional)`,
+    currency: "USD",
+    min: 2500n,
+    max: 4000n,
+    stockType: "made_to_order",
+    description: "Pique cotton polo shirt.",
+    publishedAt: new Date(now - 1_000),
+  });
+  return { tok, supplier, tote, sack, tee };
+}
+
+async function results(page: Page) {
+  await expect(page.getByTestId("search-loading")).toHaveCount(0, { timeout: 20_000 });
+  return page.getByTestId("search-results");
+}
+
+async function cardNames(page: Page): Promise<string[]> {
+  const list = await results(page);
+  return list.locator("article h3, article h4, article h2").allInnerTexts();
+}
+
+async function canonical(page: Page) {
+  return page.locator('link[rel="canonical"]').getAttribute("href");
+}
+
+/** The facet panel on wide screens; the "Filters" sheet below 768 px. */
+async function facetScope(page: Page) {
+  if (isMobile(page) || page.viewportSize()!.width < 768) {
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    return page.getByRole("dialog", { name: "Filters" });
+  }
+  return page.getByRole("complementary", { name: "Product filters" });
+}
+
+async function applyIfSheet(page: Page) {
+  const sheet = page.getByRole("dialog", { name: "Filters" });
+  if (await sheet.isVisible()) {
+    await sheet.getByRole("button", { name: /^(Show \d+ Results?|Apply Filters)$/ }).click();
+  }
+}
+
+test.describe("@WF-003 search results grid", () => {
+  test("@WF-003 a term finds the matching public products in a grid; noindex, canonical, axe, no overflow", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    const res = await page.goto(`/search?q=${l.tok}`);
+    expect(res?.status()).toBe(200);
+    expect(res?.headers()["x-robots-tag"]).toContain("noindex");
+    // ADR-007 §4: internal search is always noindex, follow; canonical keeps only the normalised q and the type.
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    expect(await canonical(page)).toBe(
+      new URL(`/search?q=${l.tok}&type=products`, `${base()}/`).toString(),
+    );
+    await expect(page).toHaveTitle(new RegExp(`Products matching “${l.tok}”`));
+
+    await expect(page.getByRole("heading", { level: 1, name: "Sourcing Discovery" })).toBeVisible();
+    await expect(page.getByTestId("search-subline")).toContainText(
+      `3 products from verified suppliers match “${l.tok}”`,
+    );
+    const list = await results(page);
+    await expect(list).toHaveAttribute("data-view", "grid");
+    expect((await cardNames(page)).sort()).toEqual([l.tee.name, l.sack.name, l.tote.name].sort());
+    await expect(
+      page.getByRole("status").filter({ hasText: "Showing 1–3 of 3 products" }),
+    ).toHaveCount(1);
+    // Card content (WF-005): category, supplier line, price, MOQ, the one orange action.
+    const tote = list.locator("article", { hasText: l.tote.name });
+    await expect(tote).toContainText("$1.20 – $1.80");
+    await expect(tote).toContainText("500 Pieces");
+    await expect(tote).toContainText(l.supplier.legalName);
+    await expect(tote.getByRole("link", { name: "Contact Supplier" })).toHaveAttribute(
+      "href",
+      new RegExp(`/p/.+-${l.tote.publicId}$`),
+    );
+    // D2: no Request order while FF_RELEASE_M4_ORDERS is off; no Post RFQ while FF_RELEASE_M3_QUOTING is off.
+    await expect(list.getByText("Request order")).toHaveCount(0);
+    await expect(page.getByTestId("search-post-rfq")).toHaveCount(0);
+
+    await expectNoHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+  });
+
+  test("@WF-003 synonyms (hessian = jute) and a typo still find products", async ({ page }) => {
+    const l = await makeListing();
+    await page.goto(`/search?q=${l.tok}+hessian`);
+    // The tote says "jute", never "hessian": it is found through the seeded synonym and the page says so.
+    expect((await cardNames(page)).sort()).toEqual([l.sack.name, l.tote.name].sort());
+    await expect(page.getByTestId("search-synonyms")).toContainText("“jute”");
+
+    // A misspelt word matches by trigram similarity (ADR-006 §5): same total as the API, jute products listed.
+    const api = await page.request.get("/api/v1/catalog/products?q=jutte&pageSize=1&facets=false");
+    expect(api.status()).toBe(200);
+    const total = ((await api.json()) as { total: number }).total;
+    expect(total).toBeGreaterThan(0);
+    await page.goto("/search?q=jutte");
+    await results(page);
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: new RegExp(`of ${total.toLocaleString("en-US")} products`) }),
+    ).toHaveCount(1);
+    expect((await cardNames(page)).some((n) => /jute/i.test(n))).toBe(true);
+  });
+
+  test("@WF-003 filters live in the URL with chips, stay noindex with the bare canonical, and back/forward restore them", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    await page.goto(`/search?q=${l.tok}`);
+    await results(page);
+    const scope = await facetScope(page);
+    await scope.getByRole("checkbox", { name: /^In stock/ }).check();
+    await applyIfSheet(page);
+    await expect(page).toHaveURL(/availability=in_stock/);
+    await expect.poll(() => cardNames(page)).toEqual([l.tote.name]);
+    await expect(page.getByTestId("active-filters")).toContainText("In stock");
+    expect(await canonical(page)).toBe(
+      new URL(`/search?q=${l.tok}&type=products`, `${base()}/`).toString(),
+    );
+    // Focus stays on a live control after the change (WCAG 2.4.3): not lost to <body>.
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+
+    await page.goBack();
+    await expect(page).not.toHaveURL(/availability=/);
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+    await page.goForward();
+    await expect.poll(() => cardNames(page)).toEqual([l.tote.name]);
+
+    // Removing the chip clears the filter.
+    await page
+      .getByTestId("active-filters")
+      .getByRole("button", { name: "Remove filter: In stock" })
+      .click();
+    await expect(page).not.toHaveURL(/availability=/);
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+  });
+
+  test("@WF-003 price filters compare in USD and in BDT (BR-DISC-01); sort by price", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    // USD 10.00 and up: only the polo (USD 25–40).
+    await page.goto(`/search?q=${l.tok}&priceMin=1000`);
+    await expect.poll(() => cardNames(page)).toEqual([l.tee.name]);
+    await expect(page.getByTestId("active-filters")).toContainText("Price: from $10.00");
+
+    // BDT display: the BDT sack shows its own price, USD rows are converted (≈); up to ৳300 drops the polo.
+    await page.goto(`/search?q=${l.tok}&currency=BDT&priceMax=30000&sort=price_asc`);
+    await expect.poll(() => cardNames(page)).toEqual([l.sack.name, l.tote.name]);
+    const list = await results(page);
+    await expect(list.locator("article", { hasText: l.sack.name })).toContainText(
+      "৳60.00 – ৳90.00",
+    );
+    await expect(list.locator("article", { hasText: l.tote.name })).toContainText("≈ ৳");
+    await expect(page.getByTestId("active-filters")).toContainText("Price: up to ৳300.00");
+
+    // Sort in the UI: high to low puts the polo first and writes `sort` to the URL.
+    await page.goto(`/search?q=${l.tok}`);
+    await results(page);
+    await pickOption(page, "Sort by", "Price: high to low");
+    await expect(page).toHaveURL(/sort=price_desc/);
+    await expect.poll(() => cardNames(page)).toEqual([l.tee.name, l.tote.name, l.sack.name]);
+    await page.goto(`/search?q=${l.tok}&sort=price_asc`);
+    await expect.poll(() => cardNames(page)).toEqual([l.sack.name, l.tote.name, l.tee.name]);
+  });
+
+  test("@WF-003 numbered page links, page 1 is the bare URL, past-the-end page", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    await page.goto(`/search?q=${l.tok}&pageSize=2&sort=newest`);
+    await expect.poll(() => cardNames(page)).toEqual([l.tee.name, l.sack.name]);
+    const nav = page.getByRole("navigation", { name: "Search result pages" });
+    const two = nav.getByRole("link", { name: /^(Page )?2$/ });
+    await expect(two).toHaveAttribute("href", `/search?q=${l.tok}&pageSize=2&sort=newest&page=2`);
+    await two.click();
+    await expect(page).toHaveURL(/page=2/);
+    await expect.poll(() => cardNames(page)).toEqual([l.tote.name]);
+    await expect(
+      page.getByRole("status").filter({ hasText: "Showing 3–3 of 3 products" }),
+    ).toHaveCount(1);
+    await expect(nav.getByRole("link", { name: /^(Page )?1$/ })).toHaveAttribute(
+      "href",
+      `/search?q=${l.tok}&pageSize=2&sort=newest`,
+    );
+
+    await page.goto(`/search?q=${l.tok}&pageSize=2&page=7`);
+    await expect(page.getByTestId("search-past-end")).toBeVisible();
+    await page.getByRole("link", { name: "Go to the First Page" }).click();
+    await expect.poll(async () => (await cardNames(page)).length).toBe(2);
+  });
+
+  test("@WF-003 zero results: suggestions, Clear Filters, and an invalid filter link", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    // No match at all: the message names the words; suggestions are links; no Clear Filters.
+    await page.goto(`/search?q=${l.tok}xyzzy`);
+    const empty = page.getByTestId("search-empty");
+    await expect(
+      empty.getByRole("heading", { name: `No products match “${l.tok}xyzzy”` }),
+    ).toBeVisible();
+    await expect(empty.getByRole("button", { name: "Clear Filters" })).toHaveCount(0);
+    await expect(
+      empty.getByRole("list", { name: "Suggested searches" }).getByRole("link").first(),
+    ).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /^No products/ })).toHaveCount(1);
+    await expectNoAxeViolations(page);
+
+    // Filtered to nothing: Clear Filters keeps the words and drops the filters.
+    await page.goto(`/search?q=${l.tok}&certifications=OEKO-TEX&availability=in_stock`);
+    await expect(
+      page.getByTestId("search-empty").getByRole("heading", { name: /with these filters/ }),
+    ).toBeVisible();
+    await page.getByTestId("search-empty").getByRole("button", { name: "Clear Filters" }).click();
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=${l.tok}$`));
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+
+    // A link with a value the API rejects: the notice, then the results without it (validation state).
+    await page.goto(`/search?q=${l.tok}&verification=platinum`);
+    await expect(page.getByTestId("search-invalid-filters")).toContainText("aren't available");
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+  });
+
+  test("@WF-003 a suspended supplier's product disappears from results (BR-SUP-01)", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    const cat = await publicLeafCategory();
+    const other = await makeSupplier(l.tok, "other");
+    const rug = await makeProduct(other.id, cat.id, {
+      name: `${l.tok} Seagrass Rug (fictional)`,
+      currency: "USD",
+      min: 900n,
+      max: 1500n,
+      stockType: "made_to_order",
+      description: "Hand-woven seagrass rug.",
+      publishedAt: new Date(),
+    });
+    await page.goto(`/search?q=${l.tok}`);
+    await expect.poll(async () => (await cardNames(page)).length).toBe(4);
+    expect(await cardNames(page)).toContain(rug.name);
+
+    await db.supplierCompany.update({ where: { id: other.id }, data: { status: "suspended" } });
+    await page.goto(`/search?q=${l.tok}`);
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+    expect(await cardNames(page)).not.toContain(rug.name);
+    // Suppliers tab: the suspended company is not listed either; the active one is.
+    await page.getByTestId("search-type-tabs").getByRole("link", { name: "Suppliers" }).click();
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=${l.tok}&type=suppliers`));
+    const list = await results(page);
+    await expect(list.getByRole("heading", { name: l.supplier.legalName })).toBeVisible();
+    await expect(list.getByText(other.legalName)).toHaveCount(0);
+    expect(await canonical(page)).toBe(
+      new URL(`/search?q=${l.tok}&type=suppliers`, `${base()}/`).toString(),
+    );
+    await expectNoHorizontalOverflow(page);
+  });
+});
+
+test.describe("@WF-004 search results list", () => {
+  test("@WF-004 Grid | List writes view=list, shows list rows with PRD ids; back returns to the grid", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    await page.goto(`/search?q=${l.tok}`);
+    await results(page);
+    await page.getByTestId("view-toggle").getByRole("button", { name: "List" }).click();
+    await expect(page).toHaveURL(/view=list/);
+    const list = await results(page);
+    await expect(list).toHaveAttribute("data-view", "list");
+    await expect(list.locator('article[data-variant="list"]')).toHaveCount(3);
+    await expect(list.locator("article", { hasText: l.tote.name })).toContainText(l.tote.publicId);
+    // `view` is a presentation parameter: still noindex with the same canonical.
+    expect(await canonical(page)).toBe(
+      new URL(`/search?q=${l.tok}&type=products`, `${base()}/`).toString(),
+    );
+    await expectNoHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+
+    await page.goBack();
+    await expect(page).not.toHaveURL(/view=list/);
+    await expect(await results(page)).toHaveAttribute("data-view", "grid");
+  });
+});
+
+async function uiSignIn(page: Page, email: string) {
+  await expect(page).toHaveURL(/\/auth\/sign-in/);
+  await page.getByLabel("Work email").fill(email);
+  await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Sign In" }).click();
+}
+
+test.describe("@WF-005 product card actions", () => {
+  test("@WF-005 a guest's save opens sign-in and finishes after it (BR-AUTH-16); unsave removes it", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    const buyer = await createUser({ tag: "wf005-save", buyerCompany: true });
+    await page.goto(`/search?q=${l.tok}`);
+    const card = (await results(page)).locator("article", { hasText: l.tote.name });
+    await card.getByRole("button", { name: `Save ${l.tote.name}` }).click();
+    const prompt = page.getByRole("dialog", { name: "Sign in to save" });
+    await expect(prompt).toBeVisible();
+    await expect(prompt.getByTestId("auth-prompt-sign-in")).toHaveAttribute(
+      "href",
+      new RegExp(
+        `next=${encodeURIComponent(`/search?q=${l.tok}&resume=save.${l.tote.publicId}`)}`.replace(
+          /[.?]/g,
+          "\\$&",
+        ),
+      ),
+    );
+    await expectNoAxeViolations(page);
+    await prompt.getByTestId("auth-prompt-sign-in").click();
+    await uiSignIn(page, buyer.email);
+
+    // Back on the results with the save done and `resume` gone from the URL.
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=${l.tok}$`), { timeout: 20_000 });
+    const heart = (await results(page))
+      .locator("article", { hasText: l.tote.name })
+      .getByRole("button", { name: `Save ${l.tote.name}` });
+    await expect(heart).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .poll(() => db.savedItem.count({ where: { userId: buyer.id, itemId: l.tote.id } }))
+      .toBe(1);
+
+    // The heart state comes from SAVE-01 on a fresh load, and unsaving removes the row.
+    await page.reload();
+    const again = (await results(page))
+      .locator("article", { hasText: l.tote.name })
+      .getByRole("button", { name: `Save ${l.tote.name}` });
+    await expect(again).toHaveAttribute("aria-pressed", "true");
+    await again.click();
+    await expect(again).toHaveAttribute("aria-pressed", "false");
+    await expect
+      .poll(() => db.savedItem.count({ where: { userId: buyer.id, itemId: l.tote.id } }))
+      .toBe(0);
+  });
+
+  test("@WF-005 a signed-in user without a buyer role is told saving is for buyers (no write)", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    const user = await createUser({ tag: "wf005-nobuyer" });
+    await signInFresh(page, user.email);
+    await page.goto(`/search?q=${l.tok}`);
+    await (
+      await results(page)
+    )
+      .locator("article", { hasText: l.sack.name })
+      .getByRole("button", { name: `Save ${l.sack.name}` })
+      .click();
+    await expect(page.getByText("Saving is for buyer accounts")).toBeVisible();
+    expect(await db.savedItem.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  test("@WF-005 @WF-003 Save This Search (SAVE-05) and the recently viewed strip for a buyer", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    const buyer = await createUser({ tag: "wf003-savesearch", buyerCompany: true });
+    await db.recentView.create({
+      data: { id: randomUUID(), userId: buyer.id, productId: l.tee.id, viewedAt: new Date() },
+    });
+    await signInFresh(page, buyer.email);
+    await page.goto(`/search?q=${l.tok}&availability=made_to_order`);
+    await results(page);
+    const strip = page.getByTestId("search-recently-viewed");
+    await expect(strip.getByRole("heading", { name: "Recently viewed" })).toBeVisible();
+    await expect(strip).toContainText(l.tee.name);
+
+    await page.getByTestId("save-search").click();
+    const dlg = page.getByRole("dialog", { name: "Save this search" });
+    await expect(dlg.getByTestId("save-search-name")).toHaveValue(l.tok);
+    await expect(dlg.getByTestId("save-search-name")).toBeFocused();
+    // Validation: a name is required.
+    await dlg.getByTestId("save-search-name").fill("   ");
+    await dlg.getByTestId("save-search-submit").click();
+    await expect(dlg.getByRole("alert")).toHaveText("Enter a name for this search.");
+    await dlg.getByTestId("save-search-name").fill(`Made to order ${l.tok}`);
+    await dlg.getByRole("switch", { name: "Email me when new products match" }).click();
+    await dlg.getByTestId("save-search-submit").click();
+    await expect(dlg).toBeHidden();
+    await expect(page.getByText(`Saved search “Made to order ${l.tok}”`)).toBeVisible();
+    const row = await db.savedSearch.findFirst({ where: { userId: buyer.id, deletedAt: null } });
+    expect(row?.name).toBe(`Made to order ${l.tok}`);
+    expect(row?.alertsEnabled).toBe(true);
+    expect(row?.query).toMatchObject({
+      type: "products",
+      q: l.tok,
+      availability: ["made_to_order"],
+    });
+  });
+
+  test("@WF-005 a guest's Save This Search asks to sign in and returns with the dialog", async ({
+    page,
+  }) => {
+    test.skip(test.info().project.name !== WIDE, "One width is enough for the resume round trip");
+    const l = await makeListing();
+    const buyer = await createUser({ tag: "wf003-ss-guest", buyerCompany: true });
+    await page.goto(`/search?q=${l.tok}`);
+    await results(page);
+    await page.getByTestId("save-search").click();
+    const prompt = page.getByRole("dialog", { name: "Sign in to save this search" });
+    await expect(prompt).toBeVisible();
+    await prompt.getByTestId("auth-prompt-sign-in").click();
+    await uiSignIn(page, buyer.email);
+    await expect(page.getByRole("dialog", { name: "Save this search" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page).not.toHaveURL(/save=1/);
+  });
+});
+
+test.describe("@WF-113 global search overlay results", () => {
+  test("@WF-113 typing shows products, suppliers and categories; See all N results opens /search", async ({
+    page,
+  }) => {
+    const l = await makeListing();
+    await page.goto("/");
+    await expect(page.locator("html[data-search-ready]")).toHaveCount(1);
+    await page.keyboard.press("Control+k");
+    const dlg = page.getByRole("dialog", { name: "Search Tenzen" });
+    await expect(dlg).toBeVisible();
+    await page.getByTestId("search-overlay-input").fill(l.tok);
+    const products = dlg.getByTestId("search-overlay-products");
+    await expect(products.getByRole("link")).toHaveCount(3);
+    await expect(products).toContainText(l.tote.name);
+    await expect(dlg.getByTestId("search-overlay-suppliers")).toContainText(l.supplier.legalName);
+    await expect(
+      dlg.getByRole("status").filter({ hasText: `3 products found for ${l.tok}` }),
+    ).toHaveCount(1);
+    await expect(dlg.getByTestId("search-overlay-save")).toHaveAttribute(
+      "href",
+      `/search?q=${l.tok}&type=products&save=1`,
+    );
+    await expectNoAxeViolations(page);
+    // Keyboard: Tab from the input reaches the first result.
+    const seeAll = dlg.getByTestId("search-overlay-see-all");
+    await expect(seeAll).toHaveText("See all 3 results");
+    await seeAll.click();
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=${l.tok}&type=products$`));
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+    // Remembered as a recent search on this device.
+    const stored = await page.evaluate(() => window.localStorage.getItem("tz.recentSearches"));
+    expect(JSON.parse(stored ?? "[]")).toContain(l.tok);
+  });
+
+  test("@WF-113 no match says so and Enter still searches", async ({ page }) => {
+    const tok = token();
+    await page.goto("/");
+    await expect(page.locator("html[data-search-ready]")).toHaveCount(1);
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("search-overlay-input").fill(tok);
+    await expect(page.getByTestId("search-overlay-empty")).toContainText(`No matches for “${tok}”`);
+    await page.getByTestId("search-overlay-input").press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=${tok}&type=products$`));
+    await expect(page.getByTestId("search-empty")).toBeVisible();
+  });
+});

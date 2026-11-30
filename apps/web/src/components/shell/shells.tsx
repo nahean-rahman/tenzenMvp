@@ -80,7 +80,7 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
   const collections = await getCollectionLinks(config?.features.FF_COLLECTIONS === true);
   return (
     <ToastProvider>
-      <SearchProvider>
+      <SearchProvider saveSearch={config?.features.FF_SAVED_SEARCHES === true}>
         <SkipLink />
         <MaintenanceBanner config={config} />
         {me ? <ImpersonationBanner me={me} /> : null}
