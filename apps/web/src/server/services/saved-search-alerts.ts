@@ -11,6 +11,10 @@
 //     `saved_search.alert` switches allow (BR-NOT-17; sandboxed on staging, BR-NOT-18), and one audit row
 //     `saved_search.alerted` (actor kind system).
 // Idempotent: the update is conditional on the lastRunAt it read, and a re-run for the same window finds nothing new.
+// Bounded (security review M2 L-6): one run handles at most ALERT_RUN_MAX_SEARCHES searches and stops starting new ones
+// after ALERT_RUN_TIME_BUDGET_MS; due searches are taken least recently run first, so the ones left over keep their
+// old lastRunAt and are first in line on the next run (their window then simply covers more days). Each search reads
+// at most ALERT_MAX_PAGES pages of CATL-02, so the count is capped at ALERT_MAX_PAGES × 48 per run.
 import { catalogProductsQuerySchema } from "@tenzen/shared";
 import { SYSTEM_ACTOR, audit } from "../audit";
 import { db } from "../db";
@@ -23,8 +27,20 @@ import { asQueryParams, storedQueryOf } from "./saved-searches";
 
 export const SAVED_SEARCH_ALERTS_JOB = "saved-search-alerts";
 const PAGE_SIZE = 48;
-const MAX_PAGES = 100;
+/** CATL-02 pages read per saved search per run (security review M2 L-6; was 100). */
+export const ALERT_MAX_PAGES = 5;
+/** Saved searches handled per run; the rest wait for the next run (least recently run first). */
+export const ALERT_RUN_MAX_SEARCHES = 200;
+/** No new search is started after this much wall time in one run (the serverless function limit is higher). */
+export const ALERT_RUN_TIME_BUDGET_MS = 45_000;
 const MAX_AFFECTED_IDS = 500;
+
+export interface AlertRunBudget {
+  maxSearches?: number;
+  timeBudgetMs?: number;
+  /** Wall clock for the time budget (tests inject one); the job clock `at` stays the alert window's end. */
+  elapsedClock?: () => number;
+}
 
 /**
  * Public products matching `params` (CATL-02 parameters) first published in (since, until]. Walks CATL-02 newest first
@@ -41,7 +57,7 @@ export async function countNewMatches(
   if (!parsed.success) return 0;
   const deps = await depsFor(parsed.data.currency);
   let count = 0;
-  for (let page = 1; page <= MAX_PAGES; page++) {
+  for (let page = 1; page <= ALERT_MAX_PAGES; page++) {
     let result: { items?: unknown };
     try {
       result = await searchProducts({ ...parsed.data, sort: "newest", facets: false, page, pageSize: PAGE_SIZE }, deps);
@@ -61,16 +77,25 @@ export async function countNewMatches(
   return count;
 }
 
-export async function runSavedSearchAlerts(at: Date): Promise<CronResult> {
+export async function runSavedSearchAlerts(at: Date, budget: AlertRunBudget = {}): Promise<CronResult> {
+  const maxSearches = budget.maxSearches ?? ALERT_RUN_MAX_SEARCHES;
+  const timeBudgetMs = budget.timeBudgetMs ?? ALERT_RUN_TIME_BUDGET_MS;
+  const elapsedClock = budget.elapsedClock ?? (() => performance.now());
+  const startedAt = elapsedClock();
+  // Due searches only (their window ends before `at`), least recently run first, at most one run's worth.
   const candidates = await db().savedSearch.findMany({
     where: {
       deletedAt: null,
       alertsEnabled: true,
       kind: "search",
       user: { status: "active", memberships: { some: { companyKind: "buyer" } } },
+      // Product searches only: a supplier search is never run, so it must not hold a place in the queue.
+      query: { path: ["type"], equals: "products" },
+      OR: [{ lastRunAt: null, createdAt: { lt: at } }, { lastRunAt: { lt: at } }],
     },
     include: { user: { select: { id: true, email: true } } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    orderBy: [{ lastRunAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }, { id: "asc" }],
+    take: maxSearches,
   });
 
   const depsCache = new Map<string, Promise<ProductSearchDeps>>();
@@ -82,7 +107,10 @@ export async function runSavedSearchAlerts(at: Date): Promise<CronResult> {
 
   const affected: string[] = [];
   const emails: PendingNotificationEmail[] = [];
+  let processed = 0;
   for (const s of candidates) {
+    if (elapsedClock() - startedAt >= timeBudgetMs) break; // the rest stay due for the next run
+    processed++;
     const query = storedQueryOf(s.query);
     if (query.type !== "products") continue;
     const since = s.lastRunAt ?? s.createdAt;
@@ -122,7 +150,7 @@ export async function runSavedSearchAlerts(at: Date): Promise<CronResult> {
   return {
     job: SAVED_SEARCH_ALERTS_JOB,
     ranAt: at.toISOString(),
-    processed: candidates.length,
+    processed,
     affected: affected.length,
     affectedIds: affected.slice(0, MAX_AFFECTED_IDS),
   };

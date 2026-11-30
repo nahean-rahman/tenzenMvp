@@ -7,7 +7,7 @@ import type { Prisma } from "@tenzen/db";
 import { afterAll, describe, expect, it } from "vitest";
 import { GET as cron } from "../../apps/web/src/app/api/cron/saved-search-alerts/route";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
-import { runSavedSearchAlerts } from "../../apps/web/src/server/services/saved-search-alerts";
+import { ALERT_RUN_MAX_SEARCHES, runSavedSearchAlerts } from "../../apps/web/src/server/services/saved-search-alerts";
 import { call, createBuyer, createSupplier, db, json } from "./_helpers";
 import { withFlag } from "./_products";
 import { makeCategory } from "./_supplier";
@@ -186,5 +186,50 @@ describe("CRON-09 new matches", () => {
     expect(await db.emailOutbox.count({ where: { toEmail: emailOff.email } })).toBe(0);
     expect(await db.notification.count({ where: { userId: inAppOff.id } })).toBe(0);
     expect(await db.emailOutbox.count({ where: { toEmail: inAppOff.email } })).toBe(1);
+  });
+});
+
+describe("CRON-09 bounded runs (security review M2 L-6)", () => {
+  it("handles at most maxSearches per run, least recently run first; the rest are first in line next run", async () => {
+    expect(ALERT_RUN_MAX_SEARCHES).toBeGreaterThan(0);
+    // Bring every due search in the database up to date, so only this test's searches are never-run.
+    const at0 = new Date();
+    await runSavedSearchAlerts(at0, { maxSearches: 100_000 });
+    const t = token();
+    const buyer = await createBuyer("alerts-bounded");
+    const s1 = await search(buyer.id, { q: t, createdAt: ago(12) });
+    const s2 = await search(buyer.id, { q: t, createdAt: ago(11) });
+    const s3 = await search(buyer.id, { q: t, createdAt: ago(10) });
+    await product({ name: `Bounded ${t} crate`, publishedAt: ago(1) });
+
+    const at1 = new Date(at0.getTime() + 1000);
+    const first = await runSavedSearchAlerts(at1, { maxSearches: 2 });
+    expect(first.processed).toBe(2);
+    const lastRun = async (id: string) => (await db.savedSearch.findUniqueOrThrow({ where: { id } })).lastRunAt?.toISOString() ?? null;
+    expect(await lastRun(s1.id)).toBe(at1.toISOString());
+    expect(await lastRun(s2.id)).toBe(at1.toISOString());
+    expect(await lastRun(s3.id)).toBeNull();
+    expect(first.affectedIds).toEqual(expect.arrayContaining([s1.id, s2.id]));
+
+    // The next run starts with the one left over; its window still begins at its creation, so nothing is lost.
+    const second = await runSavedSearchAlerts(at1, { maxSearches: 2 });
+    expect(second.affectedIds).toContain(s3.id);
+    expect(await lastRun(s3.id)).toBe(at1.toISOString());
+    expect((await db.savedSearch.findUniqueOrThrow({ where: { id: s3.id } })).newMatchCount).toBe(1);
+  });
+
+  it("stops starting new searches once the time budget is spent", async () => {
+    const at0 = new Date(Date.now() + 5000);
+    await runSavedSearchAlerts(at0, { maxSearches: 100_000 });
+    const t = token();
+    const buyer = await createBuyer("alerts-time");
+    const a = await search(buyer.id, { q: t, createdAt: ago(12) });
+    const b = await search(buyer.id, { q: t, createdAt: ago(11) });
+    let tick = 0;
+    const clock = () => (tick += 60); // 60 ms per look: the second search would start at 120 ms > 100 ms
+    const r = await runSavedSearchAlerts(new Date(at0.getTime() + 1000), { timeBudgetMs: 100, elapsedClock: clock });
+    expect(r.processed).toBe(1);
+    expect((await db.savedSearch.findUniqueOrThrow({ where: { id: a.id } })).lastRunAt).not.toBeNull();
+    expect((await db.savedSearch.findUniqueOrThrow({ where: { id: b.id } })).lastRunAt).toBeNull();
   });
 });
