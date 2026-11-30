@@ -26,6 +26,13 @@ import {
 } from "./catalog-view";
 import { SaveButton } from "./save-actions";
 
+/**
+ * PERF B1/B2: the first row of cards is above the fold (2 product cards at 375, 4 on desktop; 1–3 supplier cards):
+ * their images load eagerly with high fetch priority, the rest stay lazy.
+ */
+export const PRIORITY_CARDS = 4;
+export const PRIORITY_SUPPLIER_CARDS = 3;
+
 /** Inquiry target of a product card (INQ-01 modal, shared with the product page). */
 function productTarget(p: ProductCardDto, priceText: string | null): InquiryTarget {
   return {
@@ -45,10 +52,12 @@ function SearchProductCard({
   p,
   view,
   orders,
+  priority,
 }: {
   p: ProductCardDto;
   view: "grid" | "list";
   orders: boolean;
+  priority: boolean;
 }) {
   const props = productCardProps(p);
   const priceText = props.price
@@ -59,6 +68,7 @@ function SearchProductCard({
   return (
     <ProductCard
       {...props}
+      priority={priority}
       variant={view}
       linkComponent={Link}
       saveSlot={<SaveButton type="product" id={p.id} name={p.name} />}
@@ -94,15 +104,21 @@ export function ProductResults({
   return (
     <div data-testid="search-results" data-view={view}>
       <CardGrid kind={view === "list" ? "product-list" : "products"} label={label}>
-        {items.map((p) => (
-          <SearchProductCard key={p.id} p={p} view={view} orders={orders} />
+        {items.map((p, i) => (
+          <SearchProductCard
+            key={p.id}
+            p={p}
+            view={view}
+            orders={orders}
+            priority={i < PRIORITY_CARDS}
+          />
         ))}
       </CardGrid>
     </div>
   );
 }
 
-function SearchSupplierCard({ s }: { s: SupplierCardDto }) {
+function SearchSupplierCard({ s, priority }: { s: SupplierCardDto; priority: boolean }) {
   const props = supplierCardProps(s);
   const target = useMemo<InquiryTarget>(
     () => ({ supplier: { id: s.id, name: s.name, href: props.href } }),
@@ -112,6 +128,7 @@ function SearchSupplierCard({ s }: { s: SupplierCardDto }) {
   return (
     <SupplierCard
       {...props}
+      priority={priority}
       linkComponent={Link}
       saveSlot={<SaveButton type="supplier" id={s.id} name={s.name} />}
       primaryAction={inquiry}
@@ -131,8 +148,8 @@ export function SupplierResults({
   return (
     <div data-testid="search-results" data-view="suppliers">
       <CardGrid kind="suppliers" label={label}>
-        {items.map((s) => (
-          <SearchSupplierCard key={s.id} s={s} />
+        {items.map((s, i) => (
+          <SearchSupplierCard key={s.id} s={s} priority={i < PRIORITY_SUPPLIER_CARDS} />
         ))}
       </CardGrid>
     </div>

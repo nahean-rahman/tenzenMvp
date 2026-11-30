@@ -76,6 +76,34 @@ describe("ProductCard", () => {
     expect(link).toMatch(/class="[^"]*\bunderline\b/);
     expect(link).toContain("z-10");
   });
+  it("loads a priority card image eagerly with high fetch priority, others lazily (PERF B1/B2)", () => {
+    const one = (priority: boolean) =>
+      renderToStaticMarkup(
+        h(ProductCard, {
+          name: "Tote",
+          href: "/p/tote-PRD-1",
+          supplier,
+          price,
+          priority,
+          image: { src: "/a.svg", alt: "Tote" },
+        }),
+      );
+    expect(one(true)).toMatch(/<img[^>]*loading="eager"[^>]*fetchPriority="high"/i);
+    expect(one(false)).toMatch(/<img[^>]*loading="lazy"/);
+    expect(one(false)).not.toMatch(/fetchPriority/i);
+    const cover = renderToStaticMarkup(
+      h(SupplierCard, {
+        name: "Ananta",
+        href: "/s/a-SUP-1",
+        verificationLevel: "verified",
+        cover: { src: "/c.svg", alt: "" },
+        priority: true,
+      }),
+    );
+    expect(cover).toMatch(
+      /data-testid="supplier-card-cover"[^>]*loading="eager"[^>]*fetchPriority="high"/i,
+    );
+  });
   it("puts the badge row under the image in narrow cards so the label is never clipped (UX-2)", () => {
     const row = grid.match(/<div data-testid="product-card-badges" class="([^"]+)"/);
     expect(row?.[1]).toContain("px-3");

@@ -84,6 +84,13 @@ function ActionButton({
   );
 }
 
+/** `<img>` loading attributes: lazy by default, eager + high priority for above-the-fold (LCP) images. */
+function imgLoading(priority?: boolean) {
+  return priority
+    ? ({ loading: "eager", fetchPriority: "high" } as const)
+    : ({ loading: "lazy" } as const);
+}
+
 function MediaPlaceholder({ label = "No image" }: { label?: string }) {
   return (
     <div className="flex size-full flex-col items-center justify-center gap-1 bg-slate-teal-50 text-ink-muted">
@@ -146,6 +153,8 @@ export interface ProductCardProps {
   image?: CardImage | null;
   /** Grid image ratio: spec 04 §2 is 4:3; WF-005 draws 1:1. */
   imageAspect?: "4/3" | "1/1";
+  /** Above-the-fold card (first row): the image loads eagerly with high fetch priority (LCP, PERF B1). */
+  priority?: boolean;
   category?: string;
   supplier: {
     name: string;
@@ -242,6 +251,7 @@ function ProductGridCard({
   href,
   image,
   imageAspect = "4/3",
+  priority,
   category,
   supplier,
   price,
@@ -276,7 +286,7 @@ function ProductGridCard({
           <img
             src={image.src}
             alt={image.alt}
-            loading="lazy"
+            {...imgLoading(priority)}
             decoding="async"
             className={cn("size-full object-cover", unavailable && "opacity-60 grayscale")}
           />
@@ -372,6 +382,7 @@ function ProductListRow({
   href,
   productId,
   image,
+  priority,
   category,
   supplier,
   price,
@@ -406,7 +417,7 @@ function ProductListRow({
             <img
               src={image.src}
               alt={image.alt}
-              loading="lazy"
+              {...imgLoading(priority)}
               decoding="async"
               className={cn(
                 "size-full object-cover @xl:absolute @xl:inset-0",
@@ -528,6 +539,8 @@ export interface SupplierCardProps {
   supplierId?: string;
   logo?: CardImage | null;
   cover?: CardImage | null;
+  /** First visible supplier cards: the cover loads eagerly with high fetch priority (LCP, PERF B2). */
+  priority?: boolean;
   verificationLevel: VerificationLevel;
   /** Manufacturer / Trader / Exporter. */
   supplierType?: string;
@@ -556,6 +569,7 @@ export function SupplierCard({
   supplierId,
   logo,
   cover,
+  priority,
   verificationLevel,
   supplierType,
   location,
@@ -585,7 +599,13 @@ export function SupplierCard({
     <article className={cn(cardShell, "h-full", className)} aria-labelledby={titleId}>
       <div className="relative h-16 w-full overflow-hidden bg-slate-teal-100">
         {cover ? (
-          <img src={cover.src} alt={cover.alt} loading="lazy" className="size-full object-cover" />
+          <img
+            src={cover.src}
+            alt={cover.alt}
+            data-testid="supplier-card-cover"
+            {...imgLoading(priority)}
+            className="size-full object-cover"
+          />
         ) : null}
         {saveSlot ? <div className="absolute top-2 right-2 z-10">{saveSlot}</div> : null}
       </div>

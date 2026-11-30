@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CardGrid, RecordId, SupplierCard, VerificationBadge, metricText } from "@tenzen/ui";
 import { SendInquiryButton, useInquiryAction, type InquiryTarget } from "@/components/inquiry";
 import { SaveButton } from "./save-actions";
+import { PRIORITY_SUPPLIER_CARDS } from "./search-results";
 import {
   supplierCardProps,
   supplierHref,
@@ -18,12 +19,21 @@ export function inquiryTargetOf(s: Pick<SupplierCardDto, "id" | "name" | "slug">
   return { supplier: { id: s.id, name: s.name, href: supplierHref(s) } };
 }
 
-function SupplierResultCard({ s, headingLevel }: { s: SupplierCardDto; headingLevel: 2 | 3 }) {
+function SupplierResultCard({
+  s,
+  headingLevel,
+  priority,
+}: {
+  s: SupplierCardDto;
+  headingLevel: 2 | 3;
+  priority: boolean;
+}) {
   const props = supplierCardProps(s);
   const inquiry = useInquiryAction(inquiryTargetOf(s));
   return (
     <SupplierCard
       {...props}
+      priority={priority}
       headingLevel={headingLevel}
       linkComponent={Link}
       saveSlot={<SaveButton type="supplier" id={s.id} name={s.name} />}
@@ -39,17 +49,25 @@ export function SupplierCardGrid({
   label,
   headingLevel = 3,
   testId = "supplier-results",
+  priority = false,
 }: {
   items: readonly SupplierCardDto[];
   label: string;
   headingLevel?: 2 | 3;
   testId?: string;
+  /** The grid is the page's first content (WF-008): its first covers load eagerly (PERF B2). */
+  priority?: boolean;
 }) {
   return (
     <div data-testid={testId} data-view="grid">
       <CardGrid kind="suppliers" label={label}>
-        {items.map((s) => (
-          <SupplierResultCard key={s.id} s={s} headingLevel={headingLevel} />
+        {items.map((s, i) => (
+          <SupplierResultCard
+            key={s.id}
+            s={s}
+            headingLevel={headingLevel}
+            priority={priority && i < PRIORITY_SUPPLIER_CARDS}
+          />
         ))}
       </CardGrid>
     </div>

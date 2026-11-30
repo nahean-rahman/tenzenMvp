@@ -393,7 +393,7 @@ async function Directory({
         {view === "list" ? (
           <SupplierTable items={suppliers.items} label={label} />
         ) : (
-          <SupplierCardGrid items={suppliers.items} label={label} headingLevel={2} />
+          <SupplierCardGrid items={suppliers.items} label={label} headingLevel={2} priority />
         )}
         <LinkPagination
           path={PATH}

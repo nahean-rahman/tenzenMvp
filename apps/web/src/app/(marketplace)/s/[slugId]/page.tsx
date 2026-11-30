@@ -251,6 +251,7 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                   src={p.coverUrl}
                   alt=""
                   loading="eager"
+                  fetchPriority="high"
                   className="size-full object-cover"
                 />
               ) : null}

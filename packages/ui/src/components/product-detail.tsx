@@ -153,6 +153,8 @@ export function ImageGallery({
           key={current.id}
           src={current.src}
           alt={current.alt}
+          // PERF S6: the main gallery image is the PDP's LCP element.
+          fetchPriority="high"
           className="size-full object-contain"
           aria-describedby={statusId}
         />

@@ -438,6 +438,48 @@ test.describe("@WF-003 search results grid", () => {
   });
 });
 
+test.describe("@WF-003 search page performance (PERF B1)", () => {
+  test("@WF-003 no layout shift when the subline streams in at 375, and the first row's images load first", async ({
+    page,
+  }) => {
+    test.skip(page.viewportSize()!.width !== 375, "the review measured the shift at 375 px");
+    const l = await makeListing();
+    // Record layout shifts from the first paint (PerformanceObserver, buffered), as Lighthouse does.
+    await page.addInitScript(() => {
+      (window as unknown as { __cls: number }).__cls = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as unknown as {
+          value: number;
+          hadRecentInput: boolean;
+        }[])
+          if (!e.hadRecentInput) (window as unknown as { __cls: number }).__cls += e.value;
+      }).observe({ type: "layout-shift", buffered: true });
+    });
+    // Slow the network a little so the streamed Suspense parts arrive after the shell has painted.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Network.enable");
+    await cdp.send("Network.emulateNetworkConditions", {
+      offline: false,
+      latency: 150,
+      downloadThroughput: (1.6 * 1024 * 1024) / 8,
+      uploadThroughput: (750 * 1024) / 8,
+    });
+    await page.goto(`/search?q=${l.tok}`);
+    await expect(page.getByTestId("search-subline")).toBeVisible();
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+    await page.waitForTimeout(500);
+    const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
+    expect(cls, "cumulative layout shift").toBeLessThan(0.1);
+    // The first card images (LCP candidates) are eager with high priority; none of them is lazy.
+    const imgs = (await results(page)).locator("article img");
+    const n = await imgs.count();
+    for (let i = 0; i < Math.min(n, 4); i++) {
+      await expect(imgs.nth(i)).toHaveAttribute("loading", "eager");
+      await expect(imgs.nth(i)).toHaveAttribute("fetchpriority", "high");
+    }
+  });
+});
+
 test.describe("@WF-004 search results list", () => {
   test("@WF-004 Grid | List writes view=list, shows list rows with PRD ids; back returns to the grid", async ({
     page,

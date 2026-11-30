@@ -184,6 +184,22 @@ test.describe("@WF-008 supplier directory", () => {
       profilePath(first),
     );
     await expect(card.getByRole("button", { name: "Send Inquiry" })).toBeVisible();
+    // UX-3: the card inquiry is the orange outline, not a solid orange button (spec 02 orange budget).
+    await expect(card.getByRole("button", { name: "Send Inquiry" })).toHaveAttribute(
+      "data-variant",
+      "outline-brand",
+    );
+    // PERF B2: the first cards' covers (the LCP candidates) load eagerly with high priority; later ones stay lazy.
+    const covers = await cards.evaluateAll((els) =>
+      els.map((el) => {
+        const img = el.querySelector<HTMLImageElement>("[data-testid=supplier-card-cover]");
+        return img ? `${img.getAttribute("loading")}/${img.getAttribute("fetchpriority")}` : null;
+      }),
+    );
+    covers.forEach((c, i) => {
+      if (c === null) return;
+      expect(c, `cover ${i}`).toBe(i < 3 ? "eager/high" : "lazy/null");
+    });
     // Trending & featured hub link (FF_FEATURED_SUPPLIERS_HUB on outside production).
     await expect(root.getByTestId("suppliers-featured-link")).toHaveAttribute(
       "href",

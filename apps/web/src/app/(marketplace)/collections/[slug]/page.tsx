@@ -145,6 +145,7 @@ export default async function CollectionPage(props: Props) {
                   src={c.bannerUrl}
                   alt=""
                   loading="eager"
+                  fetchPriority="high"
                   className="size-full max-h-80 object-cover"
                 />
               </div>
