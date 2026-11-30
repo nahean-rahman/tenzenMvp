@@ -242,10 +242,13 @@ test.describe("@WF-003 search results grid", () => {
     expect((await cardNames(page)).sort()).toEqual([l.sack.name, l.tote.name].sort());
     await expect(page.getByTestId("search-synonyms")).toContainText("“jute”");
 
-    // A misspelt word matches by trigram similarity (ADR-006 §5): "hesian" finds the Hessian Sack only.
-    await page.goto(`/search?q=${l.tok}+hesian`);
+    // A misspelt word matches by trigram similarity (ADR-006 §5). Scoped to this test's own district so only the
+    // fixture rows are candidates: "hesian sack" finds the Hessian Sack, not the tote or the polo.
+    const district = `E2E ${l.tok}`;
+    await db.supplierCompany.update({ where: { id: l.supplier.id }, data: { district } });
+    await page.goto(`/search?${new URLSearchParams({ q: "hesian sack", district }).toString()}`);
     await expect.poll(() => cardNames(page)).toEqual([l.sack.name]);
-    await expect(page.getByTestId("search-subline")).toContainText(`“${l.tok} hesian”`);
+    await expect(page.getByTestId("search-subline")).toContainText("“hesian sack”");
   });
 
   test("@WF-003 filters live in the URL with chips, stay noindex with the bare canonical, and back/forward restore them", async ({
@@ -355,7 +358,9 @@ test.describe("@WF-003 search results grid", () => {
     // Filtered to nothing: Clear Filters keeps the words and drops the filters.
     await page.goto(`/search?q=${l.tok}&certifications=OEKO-TEX&availability=in_stock`);
     await expect(
-      page.getByTestId("search-empty").getByRole("heading", { name: /with these filters/ }),
+      page
+        .getByTestId("search-empty")
+        .getByRole("heading", { name: "No products match these filters" }),
     ).toBeVisible();
     await page.getByTestId("search-empty").getByRole("button", { name: "Clear Filters" }).click();
     await expect(page).toHaveURL(new RegExp(`/search\\?q=${l.tok}$`));
