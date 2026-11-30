@@ -4,6 +4,7 @@ import {
   SUP1001,
   SUPPLIER_OWNER,
   apiCreateCompleteProduct,
+  apiUpload,
   createSupplier,
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
@@ -12,6 +13,7 @@ import {
   originHeader,
   pdfFile,
   pickOption,
+  pngFile,
   signIn,
   signInFresh,
 } from "./helpers";
@@ -48,24 +50,39 @@ test.describe("@WF-042 CSV product import (FF_PRODUCT_CSV_IMPORT)", () => {
     await expectNoAxeViolations(page);
   });
 
-  test("@WF-042 journey: upload a CSV with row errors, then import the valid rows as drafts", async ({ page }) => {
+  // BR-PRD-18 (backend d86b14b): a row is importable only if it passes the full submit validation (description,
+  // lead time, >= 3 images given as upload ids in the `images` column); valid rows are created in Pending Review.
+  test("@WF-042 journey: upload a CSV with row errors, then import the valid rows into Pending Review", async ({ page }) => {
     test.skip(REMOTE, NEEDS_DB);
     const s = await createSupplier({ tag: "pimport", level: "verified" });
     const { sub } = await jutebagsCategory();
     await signInFresh(page, s.owner.email);
     await page.goto("/supplier/products/import");
+    const images = async () => {
+      const ids: string[] = [];
+      for (let n = 1; n <= 3; n++) ids.push(await apiUpload(page, "product_image", pngFile(`row-${n}.png`)));
+      return ids.join(";");
+    };
+    const csv = [
+      "name,description,images,price_type,price_min,price_max,moq,unit,lead_time_days,currency",
+      `Jute Door Mat (fictional),Coir-backed jute door mat,"${await images()}",range,2.10,2.80,500,pc,25,USD`,
+      `Hessian Roll 60in (fictional),Natural hessian roll,"${await images()}",range,0.85,1.10,5000,pc,30,USD`,
+      ",No name,,range,1.00,2.00,100,pc,10,USD",
+      "Jute Pouch (fictional),Small pouch,,range,abc,1.20,1000,pc,20,USD",
+      "Jute Runner (fictional),Table runner without images,,range,1.00,1.40,300,pc,20,USD",
+    ].join("\r\n");
     await pickOption(page, "Category for these products", /Jute Bags$/);
-    await page.getByTestId("import-upload").locator('input[type="file"]').setInputFiles(csvFile());
+    await page.getByTestId("import-upload").locator('input[type="file"]').setInputFiles(csvFile(csv));
     const results = page.getByTestId("import-results");
     await expect(results).toHaveAttribute("data-status", "ready");
     await expect(results.getByTestId("import-valid")).toContainText("2");
-    await expect(results.getByTestId("import-invalid")).toContainText("2");
-    await expect(results.getByTestId("import-total")).toContainText("4");
+    await expect(results.getByTestId("import-invalid")).toContainText("3");
+    await expect(results.getByTestId("import-total")).toContainText("5");
     const rows = results.getByTestId("import-error-row");
-    await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0)).toContainText("3");
-    await expect(rows.nth(0)).toContainText("name");
-    await expect(rows.nth(1)).toContainText("price_min");
+    await expect(rows.filter({ hasText: "name" }).first()).toContainText("3");
+    await expect(rows.filter({ hasText: "price_min" })).toHaveCount(1);
+    // The row that is a valid draft but has no images is skipped (BR-PRD-18).
+    await expect(rows.filter({ hasText: "images" }).first()).toContainText("5");
     await expect(results.getByRole("button", { name: "Download Error Report" })).toBeVisible();
     await expectNoAxeViolations(page);
     await results.getByTestId("import-commit").click();
@@ -73,11 +90,27 @@ test.describe("@WF-042 CSV product import (FF_PRODUCT_CSV_IMPORT)", () => {
     await expect(results).toHaveAttribute("data-status", "committed");
     const created = results.getByTestId("import-created").getByRole("link");
     await expect(created).toHaveCount(2);
-    const list = await (await page.request.get(`/api/v1/supplier/products?status=draft&categoryId=${sub.id}`)).json();
+    const list = await (await page.request.get(`/api/v1/supplier/products?status=pending_review&categoryId=${sub.id}`)).json();
     expect(list.items.map((i: { name: string }) => i.name).sort()).toEqual([
       "Hessian Roll 60in (fictional)",
       "Jute Door Mat (fictional)",
     ]);
+    const drafts = await (await page.request.get(`/api/v1/supplier/products?status=draft&categoryId=${sub.id}`)).json();
+    expect(drafts.items).toHaveLength(0);
+  });
+
+  test("@WF-042 an unverified supplier can't import (rows would go straight to review, BR-PRD-17)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    const s = await createSupplier({ tag: "pimport-unverified" });
+    const { sub } = await jutebagsCategory();
+    await signInFresh(page, s.owner.email);
+    await page.goto("/supplier/products/import");
+    const uploadId = await apiUpload(page, "product_import_csv", csvFile("name,moq,unit\r\nJute Bag (fictional),10,pc\r\n"));
+    const res = await page.request.post("/api/v1/supplier/product-imports", {
+      headers: originHeader(page),
+      data: { uploadId, categoryId: sub.id },
+    });
+    expect(res.status(), await res.text()).toBe(403);
   });
 
   test("@WF-042 a file without a name column fails as a whole; a non-CSV file is refused", async ({ page }) => {
