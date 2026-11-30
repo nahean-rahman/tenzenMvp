@@ -98,7 +98,7 @@ export async function completeProductBody(ownerId: string, companyId: string, ca
     unit: "pieces",
     leadTimeDays: 30,
     incoterms: ["FOB"],
-    exportMarkets: ["DE", "US"],
+    exportMarkets: ["US", "EU"],
     ...over,
   };
 }

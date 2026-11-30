@@ -7,7 +7,6 @@ import {
   supplierWorkspaceKey,
 } from "@/components/supplier/page-guard";
 import { ProductForm } from "@/components/supplier/products/product-form";
-import { countryOptions } from "@/lib/countries";
 
 export const metadata: Metadata = { title: "Edit Product | Tenzen.shop" };
 export const dynamic = "force-dynamic";
@@ -24,7 +23,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ pr
   if (r.status === "denied") return <SupplierPageDenied resource="editing products" />;
   return (
     <div className="mx-auto w-full max-w-(--layout-content-max)">
-      <ProductForm productId={productId} workspaceKey={supplierWorkspaceKey(r.ctx)} countries={countryOptions()} />
+      <ProductForm productId={productId} workspaceKey={supplierWorkspaceKey(r.ctx)} />
     </div>
   );
 }

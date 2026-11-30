@@ -27,7 +27,7 @@ const basics = (over: Record<string, unknown> = {}) => ({
   contactPerson: { name: "Karim Test", phone: "+8801712345678", email: "Karim.Test@example.test" },
   mainCategoryIds: [categoryId],
   mainProducts: ["jute bags"],
-  exportMarkets: ["DE"],
+  exportMarkets: ["EU"],
   ...over,
 });
 

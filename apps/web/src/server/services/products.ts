@@ -26,6 +26,7 @@ import {
   type listSupplierProductsQuerySchema,
   type productBulkSchema,
   type reasonRequestSchema,
+  normalizeExportMarkets,
 } from "@tenzen/shared";
 import type { z } from "zod";
 import { actorOf, audit, transition, type RequestMeta } from "../audit";
@@ -195,7 +196,7 @@ export function applyInput(state: ProductState, input: FieldsInput): ProductStat
   if (input.leadTimeDays !== undefined) s.leadTimeDays = input.leadTimeDays;
   if (input.leadTimeTiers !== undefined) s.leadTimeTiers = input.leadTimeTiers;
   if (input.packaging !== undefined) s.packaging = input.packaging;
-  if (input.exportMarkets !== undefined) s.exportMarkets = [...new Set(input.exportMarkets)];
+  if (input.exportMarkets !== undefined) s.exportMarkets = normalizeExportMarkets(input.exportMarkets); // D10 spec order
   if (input.portOfLoading !== undefined) s.portOfLoading = input.portOfLoading;
   if (input.incoterms !== undefined) s.incoterms = input.incoterms;
   if (input.samplePolicy !== undefined) s.samplePolicy = input.samplePolicy;

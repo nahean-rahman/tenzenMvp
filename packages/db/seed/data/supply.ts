@@ -50,6 +50,7 @@ export interface M1SupplierDef {
   onboardingDone: boolean;
   categories: string[];
   products: string[];
+  /** Export markets as @tenzen/shared EXPORT_MARKETS region codes (M2 CTO decision D10). */
   markets: string[];
   owner: { name: string; email: string; designation: string };
   docs: M1DocDef[];
@@ -117,7 +118,7 @@ export const M1_SUPPLIERS: M1SupplierDef[] = [
     onboardingDone: true,
     categories: ["agro-products"],
     products: ["CTC black tea", "Green tea"],
-    markets: ["UK", "Middle East"],
+    markets: ["UK", "ME"],
     owner: {
       name: "Anwar Chowdhury",
       email: "anwar.chowdhury@example.test",
@@ -166,7 +167,7 @@ export const M1_SUPPLIERS: M1SupplierDef[] = [
     onboardingDone: true,
     categories: ["footwear"],
     products: ["Leather sandals", "Casual shoes"],
-    markets: ["India"],
+    markets: [],
     owner: {
       name: "Jahangir Alam",
       email: "jahangir.alam@example.test",
@@ -305,7 +306,7 @@ export const M1_SUPPLIERS: M1SupplierDef[] = [
     onboardingDone: true,
     categories: ["handicrafts", "rugs-mats"],
     products: ["Coir doormats", "Coir rope"],
-    markets: ["EU", "Australia"],
+    markets: ["EU", "AU"],
     owner: {
       name: "Mostafa Kamal",
       email: "mostafa.kamal@example.test",
@@ -358,7 +359,7 @@ export const M1_SUPPLIERS: M1SupplierDef[] = [
     onboardingDone: true,
     categories: ["handicrafts"],
     products: ["Bamboo trays", "Bamboo lampshades"],
-    markets: ["EU", "USA"],
+    markets: ["US", "EU"],
     owner: {
       name: "Nurul Amin",
       email: "nurul.amin@example.test",

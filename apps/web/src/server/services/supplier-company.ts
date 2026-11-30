@@ -24,6 +24,7 @@ import {
   type supplierLegalSchema,
   type supplierFactorySchema,
   type certificationSchema,
+  normalizeExportMarkets,
 } from "@tenzen/shared";
 import type { z } from "zod";
 import { actorOf, audit, transition, type RequestMeta } from "../audit";
@@ -384,7 +385,7 @@ function basicsData(b: BasicsLike): Prisma.SupplierCompanyUpdateInput {
   }
   if (b.mainCategoryIds !== undefined) d.mainCategories = [...new Set(b.mainCategoryIds)];
   if (b.mainProducts !== undefined) d.mainProducts = [...new Set(b.mainProducts.filter(Boolean))];
-  if (b.exportMarkets !== undefined) d.exportMarkets = [...new Set(b.exportMarkets)];
+  if (b.exportMarkets !== undefined) d.exportMarkets = normalizeExportMarkets(b.exportMarkets); // D10 spec order
   if (b.annualExportRange !== undefined) d.annualExportRange = b.annualExportRange;
   return d;
 }
