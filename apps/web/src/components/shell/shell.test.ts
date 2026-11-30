@@ -11,7 +11,13 @@ import {
   marketplaceGates,
   notificationsHref,
 } from "./nav-config";
-import { RECENT_MAX, addRecent, parseRecent, searchHref } from "./recent-searches";
+import {
+  RECENT_MAX,
+  addRecent,
+  categoriesWithProducts,
+  parseRecent,
+  searchHref,
+} from "./recent-searches";
 
 describe("recent searches", () => {
   it("de-duplicates case-insensitively, newest first, and caps the list", () => {
@@ -26,6 +32,14 @@ describe("recent searches", () => {
     expect(parseRecent("{nope")).toEqual([]);
     expect(parseRecent('{"a":1}')).toEqual([]);
     expect(parseRecent('["a", 3, ""]')).toEqual(["a"]);
+  });
+  it("offers only categories that lead to results (UX-11)", () => {
+    expect(
+      categoriesWithProducts([
+        { slug: "jute", productCount: 4 },
+        { slug: "empty", productCount: 0 },
+      ]).map((c) => c.slug),
+    ).toEqual(["jute"]);
   });
   it("builds the /search URL with scope", () => {
     expect(searchHref("/search", " terry towel ", "products")).toBe(

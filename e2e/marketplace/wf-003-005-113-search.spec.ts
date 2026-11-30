@@ -626,6 +626,46 @@ test.describe("@WF-113 global search overlay results", () => {
     expect(JSON.parse(stored ?? "[]")).toContain(l.tok);
   });
 
+  test("@WF-113 @WF-110 typing in the desktop header search shows the results under the field", async ({
+    page,
+  }) => {
+    // Review UX-7: from 768 px the header field itself shows the WF-113 results while typing.
+    test.skip(isMobile(page), "the header field is the desktop entry; phones use the overlay");
+    const l = await makeListing();
+    await page.goto("/");
+    await expect(page.locator("html[data-search-ready]")).toHaveCount(1);
+    const input = page.getByTestId("marketplace-header").getByRole("searchbox", {
+      name: "Search products",
+    });
+    await input.click();
+    await input.pressSequentially(l.tok, { delay: 20 });
+    const popup = page.getByTestId("header-search-popup");
+    await expect(popup).toBeVisible();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute("aria-controls", (await popup.getAttribute("id"))!);
+    const products = popup.getByTestId("search-overlay-products");
+    await expect(products.getByRole("link")).toHaveCount(3);
+    await expect(popup.getByTestId("search-overlay-suppliers")).toContainText(l.supplier.legalName);
+    await expect(
+      popup.getByRole("status").filter({ hasText: `3 products found for ${l.tok}` }),
+    ).toHaveCount(1);
+    await expect(popup.getByTestId("search-overlay-see-all")).toHaveText("See all 3 results");
+    await expectNoAxeViolations(page);
+    // Keyboard: Down Arrow moves into the results; Esc closes them and returns to the field.
+    await input.press("ArrowDown");
+    await expect(products.getByRole("link").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    await expect(input).toBeFocused();
+    // Typing again reopens them; Enter still searches.
+    await input.press("End");
+    await input.press("Space");
+    await expect(popup).toBeVisible();
+    await input.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=${l.tok}&type=products$`));
+    await expect(page.getByTestId("header-search-popup")).toHaveCount(0);
+  });
+
   test("@WF-113 no match says so and Enter still searches", async ({ page }) => {
     const tok = token();
     await page.goto("/");
