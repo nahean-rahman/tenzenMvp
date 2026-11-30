@@ -96,11 +96,10 @@ export function productCardProps(
     productId: p.id,
     image: p.thumbnailUrl ? { src: p.thumbnailUrl, alt: p.name } : null,
     category: p.category.name,
-    // No supplier link inside the card yet: ProductCard's supplier link has no non-colour cue and fails axe
-    // link-in-text-block (WCAG 1.4.1) on a page; the profile is one click away on the product page. Reported to the
-    // design-system lane; add `href: supplierHref(p.supplier)` back once the component underlines it.
+    // The card's supplier link is underlined (packages/ui ProductCard), so it passes axe link-in-text-block.
     supplier: {
       name: p.supplier.name,
+      href: supplierHref(p.supplier),
       ...(place ? { location: place } : {}),
       verificationLevel: level(p.supplier.verificationLevel),
       years: p.supplier.yearsInBusiness,

@@ -62,6 +62,20 @@ describe("ProductCard", () => {
     expect(grid).toContain('aria-label="Save Natural Jute Shopping Bag"');
     expect(grid).toContain('aria-pressed="true"');
   });
+  it("underlines the supplier link so it is not marked by colour alone (WCAG 1.4.1)", () => {
+    const html = renderToStaticMarkup(
+      h(ProductCard, {
+        name: "Natural Jute Shopping Bag",
+        href: "/p/natural-jute-shopping-bag-PRD-5101",
+        supplier: { ...supplier, href: "/s/rupsha-jute-mills-SUP-1001" },
+        price,
+      }),
+    );
+    expect(html).toMatch(/<a[^>]*href="\/s\/rupsha-jute-mills-SUP-1001"[^>]*>/);
+    const link = html.match(/<a[^>]*href="\/s\/rupsha-jute-mills-SUP-1001"[^>]*>/)![0];
+    expect(link).toMatch(/class="[^"]*\bunderline\b/);
+    expect(link).toContain("z-10");
+  });
   it("hides price and actions when unavailable (BR-DISC-04) and shows the notice", () => {
     const html = renderToStaticMarkup(
       h(ProductCard, {

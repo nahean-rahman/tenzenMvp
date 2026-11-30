@@ -216,7 +216,9 @@ function SupplierLine({
     <Link
       href={supplier.href}
       className={cn(
-        "relative z-10 rounded-sm text-ink underline-offset-2 hover:underline",
+        // Always underlined: the link sits inside a line of muted text, so colour alone would not mark it (WCAG 1.4.1,
+        // axe link-in-text-block).
+        "relative z-10 rounded-sm text-ink underline underline-offset-2 hover:decoration-2",
         focusRing,
       )}
     >
