@@ -139,43 +139,42 @@ function ImageReferences({
       </div>
       <div data-testid="import-images-upload">
         {/* UX-27: one list. Each uploaded file shows its reference and a copy button in the upload list itself. */}
-        <div data-testid="import-image-refs">
-          <FileUpload
-            key={uploadKey}
-            label="product images"
-            rules={[IMAGE_RULE]}
-            maxFiles={10}
-            onItemsChange={(next) => {
-              const listKey = uploadKey;
-              queueMicrotask(() => {
-                if (listKey === currentKey.current) setItems(next);
-              });
-            }}
-            onUpload={async (file, uctx) => ({ id: await uploadFile(file, "product_image", uctx, workspaceKey) })}
-            itemExtra={(it) => {
-              const id = it.status === "done" ? it.result?.id : undefined;
-              if (!id) return null;
-              return (
-                <div className="flex items-center gap-2 rounded-md bg-slate-teal-25 px-3 py-1" data-testid="import-image-ref">
-                  <span className="sr-only">{it.name}, reference </span>
-                  <span aria-hidden="true" className="t-small shrink-0 text-ink-muted">
-                    Reference
-                  </span>
-                  <code className="t-mono-id min-w-0 flex-1 truncate text-ink" title={id} data-testid="import-image-ref-id">
-                    {id}
-                  </code>
-                  <IconButton
-                    label={`Copy the reference for ${it.name}`}
-                    icon={<Copy size={16} />}
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void copy(id, "Image reference")}
-                  />
+        <FileUpload
+          key={uploadKey}
+          label="product images"
+          listTestId="import-image-refs"
+          rules={[IMAGE_RULE]}
+          maxFiles={10}
+          onItemsChange={(next) => {
+            const listKey = uploadKey;
+            queueMicrotask(() => {
+              if (listKey === currentKey.current) setItems(next);
+            });
+          }}
+          onUpload={async (file, uctx) => ({ id: await uploadFile(file, "product_image", uctx, workspaceKey) })}
+          itemExtra={(it) => {
+            const id = it.status === "done" ? it.result?.id : undefined;
+            if (!id) return null;
+            return (
+              <div className="flex items-center gap-2 rounded-md bg-slate-teal-25 px-3 py-1" data-testid="import-image-ref">
+                <span className="sr-only">{it.name}, reference </span>
+                <span aria-hidden="true" className="t-small shrink-0 text-ink-muted">
+                  Reference
+                </span>
+                <code className="t-mono-id min-w-0 flex-1 truncate text-ink" title={id} data-testid="import-image-ref-id">
+                  {id}
+                </code>
+                <IconButton
+                  label={`Copy the reference for ${it.name}`}
+                  icon={<Copy size={16} />}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copy(id, "Image reference")}
+                />
                 </div>
               );
             }}
           />
-        </div>
       </div>
       {refs.length ? (
         <>

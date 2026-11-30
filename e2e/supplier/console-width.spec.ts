@@ -96,6 +96,7 @@ test.describe("supplier product list at 1280 px", () => {
     for (let i = 0; i < n; i++) {
       const badge = statuses.nth(i).locator("[data-tone]").first();
       const uncovered = await badge.evaluate((el) => {
+        el.scrollIntoView({ block: "center" });
         const r = el.getBoundingClientRect();
         const hit = document.elementFromPoint(r.right - 3, r.top + r.height / 2);
         return hit !== null && el.contains(hit);

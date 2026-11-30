@@ -57,6 +57,8 @@ export interface FileUploadProps {
    * screen doesn't repeat every file in a second list (UX-27, M1 UX review).
    */
   itemExtra?: (item: UploadItem) => ReactNode;
+  /** `data-testid` for the upload list (the <ul>), when a screen's tests address the list itself. */
+  listTestId?: string;
   className?: string;
 }
 
@@ -72,6 +74,7 @@ export function FileUpload({
   onItemsChange,
   label,
   itemExtra,
+  listTestId,
   className,
 }: FileUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -241,7 +244,11 @@ export function FileUpload({
       </div>
 
       {items.length > 0 ? (
-        <ul aria-label={label ? `Uploads: ${label}` : "Uploads"} className="flex flex-col gap-2">
+        <ul
+          aria-label={label ? `Uploads: ${label}` : "Uploads"}
+          className="flex flex-col gap-2"
+          data-testid={listTestId}
+        >
           {items.map((it) => (
             <li
               key={it.id}
