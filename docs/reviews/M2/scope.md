@@ -252,3 +252,14 @@ To add:
 - Visibility tests cover suspended (BR-SUP-01/02), unverified (BR-VER-15), pending-revision (BR-PRD-03), hidden-category (BR-CAT-06) and private-document cases on every public endpoint, the sitemap and JSON-LD.
 - M1 still passes (`./scripts/verify.sh M1`).
 - Nothing listed here has been silently dropped. Any descoping needs a DECISIONS entry.
+
+## CTO decisions (30 Nov 2026)
+1. **D1, inquiries:** (a). INQ-01 (send inquiry) moves into M2, because spec 13's M2 exit is "a guest finds a product and sends an inquiry". It ships with its server-side permission, validation and audit, and the inquiry starts in `Sent`. The supplier-side inquiry screens stay in M3.
+2. **D2, RFQ and order buttons:** they sit behind release switches, `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS`. These are off until the target milestone ships and re-tests the M2 screens. They are release toggles, not business rules. No button links to a page that returns 404.
+3. **D3, mobile product bar:** [Save] [Send inquiry] [Request quote] now. "Request quote" sits behind the M3 release switch, and "Request order" is added in M4.
+4. **D4, contact form:** stays off as B-35 records. About and Contact show the static contact details (B-03 placeholders, labelled).
+5. **D5, buyer team page:** add `/buyer/settings/team` (BTEAM-*, including the new BTEAM-06 resend).
+6. **D6, channel of customer-created tickets:** store `web` now, and settle the channel list before M5 (B-64, schema note S7).
+7. **D7, homepage:** spec 04 §1 content and section order, in the wireframe's visual style. Sections that need proposed data (B-60) stay off.
+8. **D8, seed data:** add product lines from spec 11's "Main products" column (36 or more live products), fictional, so pagination is tested on real seed data.
+9. **D9, API fixes:** the five permission and audit mismatches in §API go to api-architect. Saves and recent views are audited under the approved rule, unless B-65 or B-47 rules otherwise.
