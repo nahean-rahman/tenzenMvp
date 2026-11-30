@@ -154,6 +154,26 @@ async function fixtureSupplier(
 // ---- WF-008 -----------------------------------------------------------------------------------------------------
 
 test.describe("@WF-008 supplier directory", () => {
+  test("@WF-008 long single-choice filters collapse after 6 options behind Show More (UX-13)", async ({
+    page,
+  }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 0) < 768,
+      "the side panel; phones use the same panel in a sheet",
+    );
+    await page.goto("/suppliers");
+    const panel = page.getByRole("complementary", { name: "Supplier filters" });
+    const category = panel.getByRole("radiogroup", { name: "Category" });
+    await expect(category).toBeVisible();
+    // The seed has ~40 sub-categories: "All categories" + 6 options, the rest behind the button.
+    const region = category.locator("..");
+    await expect(category.getByRole("radio")).toHaveCount(7);
+    await region.getByRole("button", { name: /^Show \d+ More$/ }).click();
+    await expect.poll(() => category.getByRole("radio").count()).toBeGreaterThan(7);
+    await region.getByRole("button", { name: "Show Fewer" }).click();
+    await expect(category.getByRole("radio")).toHaveCount(7);
+  });
+
   test('@WF-008 a guest sees the listable suppliers from CATL-05 with metrics "—", SEO and no unverified row', async ({
     page,
   }) => {

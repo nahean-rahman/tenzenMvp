@@ -220,6 +220,8 @@ export type FacetGroup =
       selected: string | null;
       /** Label of the "no filter" choice (default "Any"). */
       anyLabel?: string;
+      /** Options shown before "Show more" (default 6; UX-13). The selected option always shows. */
+      limit?: number;
       defaultOpen?: boolean;
     }
   | {
@@ -397,25 +399,54 @@ function FacetGroupSection({
         {group.kind === "checkbox" ? (
           <CheckboxFacet group={group} onChange={onChange} countNoun={countNoun} />
         ) : group.kind === "radio" ? (
-          <RadioGroup
-            aria-label={group.label}
-            value={group.selected ?? "__any"}
-            onValueChange={(v) =>
-              onChange({ groupId: group.id, kind: "radio", value: v === "__any" ? null : v })
-            }
-            options={[
-              { value: "__any", label: group.anyLabel ?? "Any" },
-              ...group.options.map((o) => ({
-                value: o.value,
-                label: <OptionLabel o={o} countNoun={countNoun} />,
-              })),
-            ]}
-          />
+          <RadioFacet group={group} onChange={onChange} countNoun={countNoun} />
         ) : (
           <RangeFacet group={group} onChange={onChange} />
         )}
       </div>
     </div>
+  );
+}
+
+/** Single-choice facet; long lists collapse behind "Show N More" like the checkbox facets (UX-13). */
+function RadioFacet({
+  group,
+  onChange,
+  countNoun,
+}: {
+  group: Extract<FacetGroup, { kind: "radio" }>;
+  onChange: (c: FacetChange) => void;
+  countNoun: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { shown, hidden } = visibleFacetOptions(
+    group.options,
+    group.selected ? [group.selected] : [],
+    group.limit ?? 6,
+    expanded,
+  );
+  return (
+    <>
+      <RadioGroup
+        aria-label={group.label}
+        value={group.selected ?? "__any"}
+        onValueChange={(v) =>
+          onChange({ groupId: group.id, kind: "radio", value: v === "__any" ? null : v })
+        }
+        options={[
+          { value: "__any", label: group.anyLabel ?? "Any" },
+          ...shown.map((o) => ({
+            value: o.value,
+            label: <OptionLabel o={o} countNoun={countNoun} />,
+          })),
+        ]}
+      />
+      {hidden > 0 || expanded ? (
+        <Button variant="link" size="sm" className="mt-2" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? "Show Fewer" : `Show ${hidden} More`}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
