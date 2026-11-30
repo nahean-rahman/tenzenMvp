@@ -1,3 +1,5 @@
+// Must stay the first import: configures Zod before any schema is created (see zod-config.ts).
+import "./zod-config";
 export * from "./ids";
 export * from "./money";
 export * from "./dates";
