@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isNoindex } from "@/robots-noindex";
+import { robotsHeader } from "@/robots-noindex";
 import { contentSecurityPolicy, newCspNonce } from "@/security-headers";
 
 // Next 16 "proxy" (formerly middleware):
-// - staging and previews are never indexed,
+// - staging and previews are never indexed (BR-MKT-04), and private workspaces never in any environment (ADR-007 §4):
+//   `X-Robots-Tag` on every response, the sitemap included,
 // - it hands the requested path to server layouts (x-tz-pathname) so guards can build `?next=` redirects,
 // - security R2-02 (T1-20): a fresh CSP nonce per request. The policy goes on the REQUEST headers, where Next.js picks
 //   the nonce up and adds it to every script it renders (pages are rendered per request, see app/layout.tsx), and on
@@ -17,7 +18,8 @@ export function proxy(req: NextRequest) {
   requestHeaders.set("Content-Security-Policy", csp);
   const res = NextResponse.next({ request: { headers: requestHeaders } });
   res.headers.set("Content-Security-Policy", csp);
-  if (isNoindex()) res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  const robots = robotsHeader(req.nextUrl.pathname);
+  if (robots) res.headers.set("X-Robots-Tag", robots);
   return res;
 }
 

@@ -71,9 +71,7 @@ import { ProductSections, type ProductSection } from "@/components/product/produ
 import {
   AVAILABILITY_LABELS,
   DOCUMENT_KIND_LABELS,
-  breadcrumbJsonLd,
   parseSlugId,
-  productJsonLd,
   productMetaText,
   productPath,
   tierRows,
@@ -81,7 +79,8 @@ import {
 import { InquiryProductCard, InquirySupplierCard } from "@/components/product/related-cards";
 import { JsonLd } from "@/components/seo/json-ld";
 import { getCurrentUser } from "@/server/guards";
-import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
+import { absoluteUrl, notFoundMetadata, publicMetadata } from "@/server/seo/metadata";
+import { breadcrumbJsonLd, productJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -110,14 +109,10 @@ const absolute = (url: string) => (url.startsWith("/") ? absoluteUrl(url) : url)
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const parsed = parseSlugId((await params).slugId);
   const sp = await searchParams;
-  if (!parsed)
-    return { title: "Product not found | Tenzen.shop", robots: { index: false, follow: true } };
+  if (!parsed) return notFoundMetadata("Product not found");
   const r = await loadProduct(parsed.id, currencyParam(sp));
   if (r.kind !== "ok") {
-    return {
-      title: r.kind === "not_found" ? "Product not found | Tenzen.shop" : "Product | Tenzen.shop",
-      robots: { index: false, follow: true },
-    };
+    return notFoundMetadata(r.kind === "not_found" ? "Product not found" : "Product");
   }
   const d = r.detail;
   const canonicalPath = productPath(d.product);
@@ -131,7 +126,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     });
   }
   const p = (d as AvailableDetail).product;
-  const meta = publicMetadata({
+  const image = p.images[0]?.url;
+  return publicMetadata({
     title: p.name,
     description: productMetaText({
       name: p.name,
@@ -140,11 +136,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     }),
     canonicalPath,
     noindexFollow: Object.keys(sp).length > 0,
+    image: image ? { url: image, alt: p.name } : null,
   });
-  const image = p.images[0]?.url;
-  return image
-    ? { ...meta, openGraph: { ...meta.openGraph, images: [{ url: absolute(image), alt: p.name }] } }
-    : meta;
 }
 
 /**

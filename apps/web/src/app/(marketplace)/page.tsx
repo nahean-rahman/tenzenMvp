@@ -39,6 +39,7 @@ import { loadHome, loadHomeFlags, type CatalogHome } from "@/components/home/hom
 import { JsonLd } from "@/components/seo/json-ld";
 import { getCurrentUser } from "@/server/guards";
 import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
+import { tenzenOrganizationJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -90,12 +91,7 @@ export default async function HomePage() {
         >
           <JsonLd
             id="jsonld-organization"
-            data={{
-              "@context": "https://schema.org",
-              "@type": "Organization",
-              name: "Tenzen.shop",
-              url: absoluteUrl("/"),
-            }}
+            data={tenzenOrganizationJsonLd({ url: absoluteUrl("/") })}
           />
           {ctx ? (
             <section

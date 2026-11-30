@@ -277,7 +277,12 @@ test.describe("@WF-002 category landing", () => {
     );
 
     expect(await canonical(page)).toBe(new URL(`/c/${cat.slug}`, `${base()}/`).toString());
-    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+    // ADR-007 §5 (T2-26): on staging the root robots meta is `noindex, nofollow` on every page, overriding the
+    // per-page rule (which unit tests cover in production config); the indexable shape is the bare canonical above.
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      "noindex, nofollow",
+    );
     const crumbs = await jsonLd(page, "jsonld-breadcrumbs");
     expect(crumbs["@type"]).toBe("BreadcrumbList");
     const items = crumbs.itemListElement as { position: number; name: string; item: string }[];

@@ -6,8 +6,10 @@ import { HydrationMarker } from "@/components/auth/hydration-marker";
 import { getCategories } from "@/components/shell/session";
 import { countryOptions } from "@/lib/countries";
 import { requireUser } from "@/server/guards";
+import { privateMetadata } from "@/server/seo/metadata";
 
-export const metadata: Metadata = { title: "Set Up Your Buyer Company | Tenzen.shop" };
+// ADR-007 §4: onboarding is private, `noindex, nofollow` in every environment.
+export const metadata: Metadata = privateMetadata("Set Up Your Buyer Company");
 export const dynamic = "force-dynamic";
 
 function consoleExit(workspaces: { kind: string; homePath: string; label: string }[]) {

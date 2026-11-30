@@ -14,8 +14,23 @@ import { ContactCard } from "@/components/help/contact-card";
 import { loadArticles } from "@/components/help/help-data";
 import { HelpLoadError } from "@/components/help/help-error";
 import { getCurrentUser } from "@/server/guards";
+import { publicMetadata } from "@/server/seo/metadata";
 
-export const metadata: Metadata = { title: "Help Center | Tenzen.shop" };
+/** ADR-007 §3–§4: `/help` is canonical; a search, category or cursor view is `noindex, follow` with that canonical. */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  return publicMetadata({
+    title: "Help Center",
+    description:
+      "Answers about RFQs and quotations, orders, shipping and delivery, and supplier verification on Tenzen.shop, plus how to contact support.",
+    canonicalPath: "/help",
+    noindexFollow: Object.values(sp).some((v) => v !== undefined && v !== ""),
+  });
+}
 export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 20;

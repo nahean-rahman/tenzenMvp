@@ -5,13 +5,17 @@ import { formatDate } from "@tenzen/shared";
 import { Badge, Breadcrumbs, Card, ErrorState, InlineAlert } from "@tenzen/ui";
 import { DRAFT_LABEL } from "@/components/content/legal-docs";
 import { levelLabel } from "@/components/supplier/copy";
+import { publicMetadata } from "@/server/seo/metadata";
 import { verificationCriteria } from "@/server/services/verification-policy";
 
-export const metadata: Metadata = {
-  title: "Verification Criteria (Draft) | Tenzen.shop",
-  description:
-    "The supplier verification levels on Tenzen.shop and the documents each level needs.",
-};
+export function generateMetadata(): Metadata {
+  return publicMetadata({
+    title: "Verification Criteria (Draft)",
+    description:
+      "The supplier verification levels on Tenzen.shop and the documents each level needs.",
+    canonicalPath: "/legal/verification-criteria",
+  });
+}
 export const dynamic = "force-dynamic";
 
 const LINK =

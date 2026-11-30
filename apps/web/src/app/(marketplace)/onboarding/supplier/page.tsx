@@ -6,8 +6,10 @@ import { HydrationMarker } from "@/components/auth/hydration-marker";
 import { getCategories } from "@/components/shell/session";
 import { RegistrationWizard } from "@/components/supplier/registration/wizard";
 import { requireUser } from "@/server/guards";
+import { privateMetadata } from "@/server/seo/metadata";
 
-export const metadata: Metadata = { title: "Register as a Supplier | Tenzen.shop" };
+// ADR-007 §4: onboarding is private, `noindex, nofollow` in every environment.
+export const metadata: Metadata = privateMetadata("Register as a Supplier");
 export const dynamic = "force-dynamic";
 
 function Shell({ children }: { children: React.ReactNode }) {

@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { richTextPlain } from "@tenzen/shared";
 import { Badge, Breadcrumbs, Card, DateText } from "@tenzen/ui";
 import { ContactCard } from "@/components/help/contact-card";
 import { loadArticle } from "@/components/help/help-data";
 import { HelpLoadError } from "@/components/help/help-error";
+import { JsonLd } from "@/components/seo/json-ld";
 import { getCurrentUser } from "@/server/guards";
+import { absoluteUrl, notFoundMetadata, publicMetadata } from "@/server/seo/metadata";
+import { breadcrumbJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +23,16 @@ export async function generateMetadata({
   params: Promise<{ article: string }>;
 }): Promise<Metadata> {
   const { article } = await params;
-  if (!SLUG.test(article) || article.length > 160) return { title: "Help Center | Tenzen.shop" };
+  if (!SLUG.test(article) || article.length > 160) return notFoundMetadata("Help Center");
   const r = await loadArticle(article);
-  return {
-    title: r.ok ? `${r.data.title} | Help Center | Tenzen.shop` : "Help Center | Tenzen.shop",
-  };
+  if (!r.ok) return notFoundMetadata("Help Center");
+  // ADR-007 §3: the article's own canonical; the description is its plain-text excerpt.
+  return publicMetadata({
+    title: `${r.data.title} | Help Center`,
+    description:
+      richTextPlain(r.data.body) || `${r.data.title}: ${r.data.category} help on Tenzen.shop.`,
+    canonicalPath: `/help/${r.data.slug}`,
+  });
 }
 
 /**
@@ -58,6 +67,14 @@ export default async function HelpArticlePage({
         </>
       ) : (
         <>
+          <JsonLd
+            id="jsonld-breadcrumbs"
+            data={breadcrumbJsonLd([
+              { name: "Home", url: absoluteUrl("/") },
+              { name: "Help Center", url: absoluteUrl("/help") },
+              { name: r.data.title, url: absoluteUrl(`/help/${r.data.slug}`) },
+            ])}
+          />
           <Breadcrumbs
             items={[
               { label: "Home", href: "/" },

@@ -1,0 +1,244 @@
+// Sitemap (ADR-007 §7, BR-MKT-06): `/sitemap.xml` is a <sitemapindex> over the segments below, each served by
+// app/sitemaps/[file]/route.ts as a <urlset>:
+//   static.xml           home, info pages, help centre, supplier directory, legal pages (+ the featured hub while
+//                        FF_FEATURED_SUPPLIERS_HUB is on)
+//   categories.xml       public categories (sitemapEntries "category")
+//   products-<n>.xml     public products, 10,000 per file by id keyset (sitemapEntries "product")
+//   suppliers-<n>.xml    listable suppliers, 10,000 per file by id keyset (sitemapEntries "supplier")
+//   help.xml             published help articles (HELP-01, published-only)
+//   collections.xml      served collections with a public item, only while FF_COLLECTIONS is on (CATL-10)
+// Every catalogue URL comes from the backend's sitemapEntries(), which applies the ONE BR-DISC-05 predicate
+// (server/catalog/visibility.ts); nothing here re-implements visibility. URLs are absolute on primaryBaseUrl(), never
+// the Host header. The segments are route handlers rather than Next `sitemap.ts` metadata files so that the
+// `Cache-Control: public, s-maxage=3600` of ADR-007 §1 is ours to set. On staging the sitemap is generated (so it can be
+// tested) but robots.txt does not reference it and proxy.ts marks it `noindex, nofollow` (BR-MKT-04).
+import { LEGAL_DOCS } from "@/components/content/legal-docs";
+import { categoryHref } from "@/components/discovery/catalog-view";
+import { loadVisibility } from "../catalog/visibility";
+import { getFlags } from "../flags";
+import { listCollections } from "../services/discovery-hub";
+import { listHelpArticles } from "../services/help";
+import { loadPublicCategoryTree } from "../services/catalog/categories";
+import { sitemapEntries, type SitemapEntry } from "../services/catalog/home";
+import { absoluteUrl } from "./metadata";
+
+/** URLs per products / suppliers file (ADR-007 §7; the protocol limit is 50,000). */
+export const SITEMAP_CHUNK = 10_000;
+/** sitemapEntries() returns at most this many rows per keyset call. */
+const PAGE = 5_000;
+/** `s-maxage` for every sitemap response (ADR-007 §1: a stale entry only leads to a 404 or a notice page). */
+export const SITEMAP_CACHE_CONTROL = "public, s-maxage=3600";
+
+export interface SitemapUrl {
+  loc: string;
+  lastmod?: string;
+}
+
+export type Segment =
+  | { kind: "static" }
+  | { kind: "categories" }
+  | { kind: "help" }
+  | { kind: "collections" }
+  | { kind: "products"; chunk: number }
+  | { kind: "suppliers"; chunk: number };
+
+// ---- pure XML ------------------------------------------------------------------------------------------------------
+
+const XML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&apos;",
+};
+
+export function xmlEscape(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => XML_ESCAPES[c]!);
+}
+
+const NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+
+function entry(tag: "url" | "sitemap", u: SitemapUrl): string {
+  const lastmod = u.lastmod ? `<lastmod>${xmlEscape(u.lastmod)}</lastmod>` : "";
+  return `<${tag}><loc>${xmlEscape(u.loc)}</loc>${lastmod}</${tag}>`;
+}
+
+export function urlsetXml(urls: readonly SitemapUrl[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="${NS}">\n${urls.map((u) => entry("url", u)).join("\n")}${urls.length ? "\n" : ""}</urlset>\n`;
+}
+
+export function sitemapIndexXml(sitemaps: readonly SitemapUrl[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="${NS}">\n${sitemaps.map((u) => entry("sitemap", u)).join("\n")}${sitemaps.length ? "\n" : ""}</sitemapindex>\n`;
+}
+
+// ---- segment names -------------------------------------------------------------------------------------------------
+
+export function segmentFile(s: Segment): string {
+  return s.kind === "products" || s.kind === "suppliers"
+    ? `${s.kind}-${s.chunk}.xml`
+    : `${s.kind}.xml`;
+}
+
+/** `products-3.xml` → `{ kind: "products", chunk: 3 }`; null for anything else (a 404). */
+export function parseSegmentFile(file: string): Segment | null {
+  const fixed = /^(static|categories|help|collections)\.xml$/.exec(file);
+  if (fixed) return { kind: fixed[1] as "static" | "categories" | "help" | "collections" };
+  const chunked = /^(products|suppliers)-(0|[1-9]\d{0,5})\.xml$/.exec(file);
+  if (chunked) return { kind: chunked[1] as "products" | "suppliers", chunk: Number(chunked[2]) };
+  return null;
+}
+
+/** Number of files for `total` URLs; an empty segment still has file 0 (an empty, valid urlset). */
+export function chunkCount(total: number): number {
+  return Math.max(1, Math.ceil(total / SITEMAP_CHUNK));
+}
+
+// ---- URL builders (pure) -------------------------------------------------------------------------------------------
+
+/** The public URL path of a sitemapEntries() row (the same shapes the pages treat as canonical, ADR-007 §4). */
+export function entryPath(e: SitemapEntry): string {
+  if (e.kind === "category") return categoryHref((e.path ?? [e.slug]).map((slug) => ({ slug })));
+  if (e.kind === "product") return `/p/${e.slug}-${e.id}`;
+  return `/s/${e.slug}-${e.id}`;
+}
+
+/** Info and listing pages that are always public (ADR-007 §7 `static`). */
+export function staticPaths(flags: { featuredHub: boolean }): string[] {
+  return [
+    "/",
+    "/about",
+    "/contact",
+    "/how-it-works",
+    "/trade-assurance",
+    "/sell",
+    "/help",
+    "/suppliers",
+    ...(flags.featuredHub ? ["/suppliers/featured"] : []),
+    ...LEGAL_DOCS.map((d) => `/legal/${d.slug}`),
+    "/legal/verification-criteria",
+  ];
+}
+
+// ---- data ----------------------------------------------------------------------------------------------------------
+
+async function hubFlags() {
+  const f = await getFlags();
+  return { collections: f.FF_COLLECTIONS, featuredHub: f.FF_FEATURED_SUPPLIERS_HUB };
+}
+
+/** Walks one keyset-chunked kind; `onPage` returns false to stop early. */
+async function walk(
+  kind: "product" | "supplier",
+  onPage: (rows: SitemapEntry[]) => boolean,
+): Promise<void> {
+  const vis = await loadVisibility();
+  const tree = await loadPublicCategoryTree(vis);
+  let after: string | null = null;
+  for (;;) {
+    const rows = await sitemapEntries(vis, tree, kind, after, PAGE);
+    if (rows.length === 0 || !onPage(rows) || rows.length < PAGE) return;
+    after = rows[rows.length - 1]!.cursor;
+  }
+}
+
+async function countOf(kind: "product" | "supplier"): Promise<number> {
+  let n = 0;
+  await walk(kind, (rows) => {
+    n += rows.length;
+    return true;
+  });
+  return n;
+}
+
+/** File `chunk` of a keyset kind: rows [chunk × 10,000, (chunk + 1) × 10,000) in id order. */
+async function chunkOf(kind: "product" | "supplier", chunk: number): Promise<SitemapEntry[]> {
+  const start = chunk * SITEMAP_CHUNK;
+  const end = start + SITEMAP_CHUNK;
+  const out: SitemapEntry[] = [];
+  let seen = 0;
+  await walk(kind, (rows) => {
+    for (const r of rows) {
+      if (seen >= start && seen < end) out.push(r);
+      seen++;
+    }
+    return seen < end;
+  });
+  return out;
+}
+
+const toUrl = (e: SitemapEntry): SitemapUrl => ({
+  loc: absoluteUrl(entryPath(e)),
+  lastmod: e.lastModified,
+});
+
+/** The sitemap index: every segment that exists right now. */
+export async function sitemapIndex(): Promise<SitemapUrl[]> {
+  const [flags, products, suppliers] = await Promise.all([
+    hubFlags(),
+    countOf("product"),
+    countOf("supplier"),
+  ]);
+  const segments: Segment[] = [
+    { kind: "static" },
+    { kind: "categories" },
+    ...Array.from({ length: chunkCount(products) }, (_, chunk) => ({
+      kind: "products" as const,
+      chunk,
+    })),
+    ...Array.from({ length: chunkCount(suppliers) }, (_, chunk) => ({
+      kind: "suppliers" as const,
+      chunk,
+    })),
+    { kind: "help" },
+    ...(flags.collections ? [{ kind: "collections" as const }] : []),
+  ];
+  return segments.map((s) => ({ loc: absoluteUrl(`/sitemaps/${segmentFile(s)}`) }));
+}
+
+/** The URLs of one segment, or null when it does not exist (unknown file, chunk past the end, flag off). */
+export async function segmentUrls(s: Segment): Promise<SitemapUrl[] | null> {
+  switch (s.kind) {
+    case "static": {
+      const flags = await hubFlags();
+      return staticPaths(flags).map((p) => ({ loc: absoluteUrl(p) }));
+    }
+    case "categories": {
+      const vis = await loadVisibility();
+      const tree = await loadPublicCategoryTree(vis);
+      const out: SitemapEntry[] = [];
+      let after: string | null = null;
+      for (;;) {
+        const rows = await sitemapEntries(vis, tree, "category", after, PAGE);
+        out.push(...rows);
+        if (rows.length < PAGE) break;
+        after = rows[rows.length - 1]!.cursor;
+      }
+      return out.map(toUrl);
+    }
+    case "products":
+    case "suppliers": {
+      const kind = s.kind === "products" ? "product" : "supplier";
+      const rows = await chunkOf(kind, s.chunk);
+      if (rows.length === 0 && s.chunk > 0) return null;
+      return rows.map(toUrl);
+    }
+    case "help": {
+      const out: SitemapUrl[] = [];
+      let cursor: string | undefined;
+      for (let guard = 0; guard < 1000; guard++) {
+        const page = await listHelpArticles({ limit: 100, ...(cursor ? { cursor } : {}) });
+        out.push(
+          ...page.items.map((a) => ({ loc: absoluteUrl(`/help/${a.slug}`), lastmod: a.updatedAt })),
+        );
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      return out;
+    }
+    case "collections": {
+      if (!(await hubFlags()).collections) return null;
+      const { items } = await listCollections();
+      return items.map((c) => ({ loc: absoluteUrl(`/collections/${c.slug}`) }));
+    }
+  }
+}

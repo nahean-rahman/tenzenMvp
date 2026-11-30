@@ -190,9 +190,14 @@ test.describe("@WF-008 supplier directory", () => {
       "/suppliers/featured",
     );
 
-    // ADR-007: bare canonical, indexable shape (staging noindex comes from the header), BreadcrumbList.
+    // ADR-007: bare canonical, indexable shape, BreadcrumbList.
     expect(await canonical(page)).toBe(abs("/suppliers"));
-    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+    // ADR-007 §5 (T2-26): on staging the root robots meta is `noindex, nofollow` on every page, overriding the
+    // per-page rule (which unit tests cover in production config); the indexable shape is the bare canonical above.
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      "noindex, nofollow",
+    );
     const crumbs = await jsonLd(page, "jsonld-breadcrumbs");
     expect((crumbs.itemListElement as { name: string }[]).map((i) => i.name)).toEqual([
       "Home",
@@ -467,7 +472,12 @@ test.describe("@WF-009 supplier profile", () => {
 
     // ADR-007: canonical, Organization without phone / email, BreadcrumbList.
     expect(await canonical(page)).toBe(abs(profilePath(p)));
-    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+    // ADR-007 §5 (T2-26): on staging the root robots meta is `noindex, nofollow` on every page, overriding the
+    // per-page rule (which unit tests cover in production config); the indexable shape is the bare canonical above.
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      "noindex, nofollow",
+    );
     const org = await jsonLd(page, "jsonld-organization");
     expect(org).toMatchObject({
       "@context": "https://schema.org",
@@ -889,7 +899,12 @@ test.describe("@WF-011 trending and featured suppliers", () => {
       })
       .toBe(true);
     expect(await canonical(page)).toBe(abs("/suppliers/featured"));
-    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+    // ADR-007 §5 (T2-26): on staging the root robots meta is `noindex, nofollow` on every page, overriding the
+    // per-page rule (which unit tests cover in production config); the indexable shape is the bare canonical above.
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      "noindex, nofollow",
+    );
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
   });

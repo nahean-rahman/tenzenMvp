@@ -5,8 +5,9 @@ import type { ReactNode } from "react";
 import { Button, Logo } from "@tenzen/ui";
 import { formatUntil } from "@/components/shell/format";
 import { getPublicConfig } from "@/components/shell/session";
+import { privateMetadata } from "@/server/seo/metadata";
 
-export const metadata: Metadata = { title: "Service status | Tenzen.shop" };
+export const metadata: Metadata = privateMetadata("Service status");
 export const dynamic = "force-dynamic";
 
 function Frame({ icon, children }: { icon: ReactNode; children: ReactNode }) {

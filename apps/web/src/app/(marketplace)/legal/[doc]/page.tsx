@@ -3,12 +3,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Breadcrumbs, InlineAlert } from "@tenzen/ui";
 import { DRAFT_LABEL, LEGAL_DOCS, legalDoc } from "@/components/content/legal-docs";
+import { notFoundMetadata, publicMetadata } from "@/server/seo/metadata";
 
 type Params = { params: Promise<{ doc: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const doc = legalDoc((await params).doc);
-  return { title: doc ? `${doc.title} (Draft) | Tenzen.shop` : "Page not found | Tenzen.shop" };
+  if (!doc) return notFoundMetadata();
+  return publicMetadata({
+    title: `${doc.title} (Draft)`,
+    description: `${doc.title} (draft placeholder, not legal advice): ${doc.scope}.`,
+    canonicalPath: `/legal/${doc.slug}`,
+  });
 }
 
 /**

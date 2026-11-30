@@ -43,7 +43,13 @@ import {
   type FilterGroupSpec,
 } from "@/components/discovery/product-filters";
 import { JsonLd } from "@/components/seo/json-ld";
-import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
+import {
+  absoluteUrl,
+  listingCanonical,
+  notFoundMetadata,
+  publicMetadata,
+} from "@/server/seo/metadata";
+import { breadcrumbJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -52,23 +58,11 @@ type Props = {
   searchParams: Promise<SearchParams>;
 };
 
-
-/** ADR-007 §4: bare path (plus `?page=N`, N > 1) is canonical; any other parameter is `noindex, follow`. */
-function canonicalFor(path: string, q: Record<string, string | string[]>) {
-  const keys = Object.keys(q);
-  const page = typeof q.page === "string" && /^\d+$/.test(q.page) ? Number(q.page) : 1;
-  const onlyPage = keys.every((k) => k === "page");
-  return {
-    canonicalPath: onlyPage && page > 1 ? `${path}?page=${page}` : path,
-    noindexFollow: !onlyPage,
-  };
-}
-
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { category, sub } = await params;
   const r = await resolveCategory(category, sub);
-  if (r.kind !== "ok") return { title: "Page not found | Tenzen.shop" };
-  const c = canonicalFor(r.canonicalPath, listingQuery(await searchParams));
+  if (r.kind !== "ok") return notFoundMetadata();
+  const c = listingCanonical(r.canonicalPath, listingQuery(await searchParams));
   const n = r.node.count;
   return publicMetadata({
     title: r.node.id === r.root.id ? r.node.name : `${r.node.name} · ${r.root.name}`,
@@ -235,19 +229,13 @@ export default async function CategoryPage({ params, searchParams }: Props) {
     >
       <JsonLd
         id="jsonld-breadcrumbs"
-        data={{
-          "@context": "https://schema.org",
-          "@type": "BreadcrumbList",
-          itemListElement: [
-            { "@type": "ListItem", position: 1, name: "Home", item: absoluteUrl("/") },
-            ...node.path.map((p, i) => ({
-              "@type": "ListItem",
-              position: i + 2,
-              name: p.name,
-              item: absoluteUrl(categoryHref(node.path.slice(0, i + 1))),
-            })),
-          ],
-        }}
+        data={breadcrumbJsonLd([
+          { name: "Home", url: absoluteUrl("/") },
+          ...node.path.map((p, i) => ({
+            name: p.name,
+            url: absoluteUrl(categoryHref(node.path.slice(0, i + 1))),
+          })),
+        ])}
       />
       <Breadcrumbs items={crumbs} />
 
