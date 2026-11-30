@@ -24,7 +24,9 @@ export default defineConfig({
   use: {
     baseURL: baseURL ?? localURL,
     trace: "retain-on-failure",
-    extraHTTPHeaders: bypass ? { "x-vercel-protection-bypass": bypass } : {},
+    // On Vercel previews, also skip the injected Vercel Toolbar: its feedback iframe keeps a connection open, so
+    // `networkidle` never settles (preview e2e on PR #8: WF-122 styleguide CSP test timed out at every width).
+    extraHTTPHeaders: bypass ? { "x-vercel-protection-bypass": bypass, "x-vercel-skip-toolbar": "1" } : {},
   },
   projects: widths.map((width) => ({
     name: `chromium-${width}`,
