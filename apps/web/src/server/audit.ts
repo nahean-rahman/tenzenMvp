@@ -15,6 +15,7 @@ import {
   productImportMachine,
   productMachine,
   productRevisionMachine,
+  userStatusMachine,
   verificationCaseMachine,
   type StatusMachine,
 } from "@tenzen/shared";
@@ -111,6 +112,16 @@ export const TRANSITION_AUDIT_EVENTS = {
       revoke: "invitation.revoked",
       expire: "invitation.expired",
       resend: "invitation.resent",
+    },
+  },
+  user: {
+    machine: userStatusMachine,
+    entityType: "User",
+    events: {
+      suspend: "user.suspended",
+      reactivate: "user.reactivated",
+      deactivate: "user.deactivated",
+      verify_email: "user.email_verified",
     },
   },
 } as const;

@@ -6,6 +6,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
+  STAFF_ROLES,
   effectiveInvitationStatus,
   roleLabel,
   workspacesFor,
@@ -54,18 +55,49 @@ export function newInvitationToken(): { token: string; tokenHash: string } {
 }
 
 const inviteUrl = (token: string) => `${primaryBaseUrl()}/auth/invite/${token}`;
+/** Staff invitations (AUSR-09/13) use the same acceptance route (CTO decision 4, M-8). */
+export const staffInviteUrl = inviteUrl;
 const kindOf = (i: { companyKind: "buyer" | "supplier" | null }) => i.companyKind ?? ("staff" as const);
 const statusOf = (i: { status: InvitationStatusValue; expiresAt: Date }) => effectiveInvitationStatus(i.status, i.expiresAt, now());
 const companyNameOf = (i: InviteRow) =>
   i.supplierCompany ? (i.supplierCompany.brandName ?? i.supplierCompany.legalName) : (i.buyerCompany?.name ?? null);
 
-export function invitationDto(i: InviteRow) {
+/**
+ * Every staff role of staff invitations (AUSR-09 may invite with several roles). `team_invites.staff_role` holds one
+ * role; until the schema carries the full list (schema request: `team_invites.staff_roles staff_role[]`), the list is
+ * read from the invitation's own append-only `invitation.created` audit row, written in the same transaction as the
+ * invite. Only roles that are real staff roles and include the row's `staff_role` are accepted; otherwise the row's
+ * single role is used.
+ */
+export async function staffRolesOfInvites(
+  tx: DbOrTx,
+  invites: { id: string; staffRole: StaffRole | null }[],
+): Promise<Map<string, StaffRole[]>> {
+  const out = new Map<string, StaffRole[]>();
+  const staff = invites.filter((i) => i.staffRole);
+  if (staff.length === 0) return out;
+  const rows = await tx.auditLog.findMany({
+    where: { entityType: "Invitation", action: "invitation.created", entityId: { in: staff.map((i) => i.id) } },
+    select: { entityId: true, after: true },
+  });
+  const byId = new Map(rows.map((r) => [r.entityId, r.after]));
+  for (const i of staff) {
+    const after = byId.get(i.id) as { staffRoles?: unknown } | null | undefined;
+    const listed = Array.isArray(after?.staffRoles)
+      ? (after.staffRoles.filter((r) => (STAFF_ROLES as readonly unknown[]).includes(r)) as StaffRole[])
+      : [];
+    out.set(i.id, listed.includes(i.staffRole!) ? [...new Set(listed)] : [i.staffRole!]);
+  }
+  return out;
+}
+
+export function invitationDto(i: InviteRow, staffRoles?: StaffRole[]) {
   return {
     id: i.id,
     email: i.email,
     kind: kindOf(i),
     role: i.role,
-    staffRoles: i.staffRole ? [i.staffRole] : [],
+    staffRoles: staffRoles ?? (i.staffRole ? [i.staffRole] : []),
     status: statusOf(i),
     invitedBy: { id: i.invitedBy.id, name: i.invitedBy.name, kind: "user" as const, role: null },
     expiresAt: i.expiresAt.toISOString(),
@@ -99,7 +131,7 @@ export async function listSupplierTeam(ctx: SessionContext) {
   ]);
   return {
     members: members.map(memberDto),
-    invitations: invites.map(invitationDto),
+    invitations: invites.map((i) => invitationDto(i)),
   };
 }
 
@@ -342,7 +374,7 @@ export async function lookupInvitation(token: string) {
     email: i.email,
     company,
     role: i.role,
-    staffRoles: i.staffRole ? [i.staffRole] : [],
+    staffRoles: (await staffRolesOfInvites(db(), [i])).get(i.id) ?? [],
     invitedBy: { name: i.invitedBy.name },
     expiresAt: i.expiresAt.toISOString(),
     accountExists,
@@ -411,11 +443,12 @@ async function applyInvitation(tx: DbOrTx, i: InviteRow, userId: string, actorRo
     }
   }
   const before = (await tx.staffRoleAssignment.findMany({ where: { userId }, select: { role: true } })).map((x) => x.role);
+  const invited = (await staffRolesOfInvites(tx, [i])).get(i.id) ?? [i.staffRole!];
   await tx.staffRoleAssignment.createMany({
     skipDuplicates: true,
-    data: [{ id: randomUUID(), userId, role: i.staffRole!, grantedById: i.invitedById }],
+    data: invited.map((role) => ({ id: randomUUID(), userId, role, grantedById: i.invitedById })),
   });
-  const after = [...new Set([...before, i.staffRole!])];
+  const after = [...new Set([...before, ...invited])];
   await audit(tx, {
     actor,
     action: "staff.roles_changed",

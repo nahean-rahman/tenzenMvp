@@ -2,7 +2,7 @@
 // - suspended / deactivated users have no session (BR-AUTH-13),
 // - staff sessions end after 30 minutes without activity, sliding (BR-AUTH-02; injectable clock),
 // - staff must have passed TOTP in this session before any staff capability (BR-AUTH-01).
-import type { Prisma } from "@tenzen/db";
+import { writeAudit, type Prisma } from "@tenzen/db";
 import {
   STAFF_IDLE_TIMEOUT_SECONDS,
   resolveActiveWorkspace,
@@ -77,7 +77,23 @@ export async function sessionRules(): Promise<SessionRules> {
   };
 }
 
+/**
+ * Active read-only "view as" overlay (IMP-01, BR-IMP-02..05). While it is set, the context describes the TARGET user
+ * (user, memberships, workspaces, principal with `impersonation`), and `staff` keeps the impersonating staff member's
+ * own context for IMP-02/IMP-03, audit actor ids and rate limiting.
+ */
+export interface ImpersonationInfo {
+  id: string;
+  reason: string;
+  startedAt: Date;
+  expiresAt: Date;
+  targetUserId: string;
+  staff: SessionContext;
+}
+
 export interface SessionContext {
+  /** Set only on an impersonation overlay (see ImpersonationInfo). */
+  impersonation?: ImpersonationInfo | null;
   session: SessionInfo;
   user: SessionUser;
   staffRoles: StaffRole[];
@@ -286,5 +302,78 @@ export async function resolveSession(headers: Headers): Promise<SessionResolutio
     await db().session.updateMany({ where: { id: session.id }, data: { lastActiveAt: at } });
     ctx.session.lastActiveAt = at;
   }
+  if (ctx.isStaff && ctx.twoFactorSatisfied) {
+    const overlay = await impersonationOverlay(ctx);
+    if (overlay) return { ctx: overlay };
+  }
   return { ctx };
+}
+
+/** BR-IMP-05 (proposed default B-37): a view-as session lasts 30 minutes. */
+export const IMPERSONATION_TTL_SECONDS = 30 * 60;
+
+/**
+ * The caller's active impersonation, applied as a read-only overlay. Sessions that are past expiry, or that were
+ * started before this sign-in session existed (a new sign-in never inherits an old view-as), are ended here with an
+ * `impersonation.ended` audit row (contract IMP-03: expiry is recorded on the next request).
+ */
+async function impersonationOverlay(staff: SessionContext): Promise<SessionContext | null> {
+  const imp = await db().impersonationSession.findFirst({
+    where: { staffId: staff.user.id, endedAt: null },
+    orderBy: { startedAt: "desc" },
+  });
+  if (!imp) return null;
+  const at = now();
+  const stale = imp.startedAt.getTime() < staff.session.createdAt.getTime();
+  if (imp.expiresAt.getTime() <= at.getTime() || stale) {
+    await endImpersonationRow(imp.id, staff, stale ? "session_ended" : "expired", null);
+    return null;
+  }
+  const target = await buildSessionContext(imp.targetId, { ...staff.session });
+  if (!target || target.isStaff || target.user.status !== "active") {
+    await endImpersonationRow(imp.id, staff, "target_unavailable", null);
+    return null;
+  }
+  return {
+    ...target,
+    isStaff: false,
+    staffRoles: [],
+    twoFactorSatisfied: true,
+    principal: { ...target.principal, staffRoles: [], impersonation: { readOnly: true } },
+    impersonation: {
+      id: imp.id,
+      reason: imp.reason,
+      startedAt: imp.startedAt,
+      expiresAt: imp.expiresAt,
+      targetUserId: imp.targetId,
+      staff,
+    },
+  };
+}
+
+/** Ends one impersonation row (conditional on still being open) and writes `impersonation.ended`. */
+export async function endImpersonationRow(
+  id: string,
+  staff: SessionContext,
+  endedReason: "ended_by_staff" | "expired" | "session_ended" | "target_unavailable",
+  meta: { ip: string | null; userAgent: string | null } | null,
+): Promise<boolean> {
+  return db().$transaction(async (tx) => {
+    const at = now();
+    const r = await tx.impersonationSession.updateMany({ where: { id, endedAt: null }, data: { endedAt: at, endedReason } });
+    if (r.count !== 1) return false;
+    const row = await tx.impersonationSession.findUniqueOrThrow({ where: { id }, select: { targetId: true, reason: true, startedAt: true } });
+    await writeAudit(tx, {
+      actor: { id: staff.user.id, role: `staff:${staff.staffRoles.join(",")}` },
+      action: "impersonation.ended",
+      entityType: "ImpersonationSession",
+      entityId: id,
+      before: { active: true },
+      after: { active: false, endedReason, endedAt: at.toISOString() },
+      metadata: { targetUserId: row.targetId, startedAt: row.startedAt.toISOString() },
+      ip: meta?.ip ?? null,
+      userAgent: meta?.userAgent ?? null,
+    });
+    return true;
+  });
 }

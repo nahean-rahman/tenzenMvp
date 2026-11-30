@@ -48,7 +48,16 @@ export function meDto(ctx: SessionContext, features: Record<FlagKey, boolean>) {
     workspaces: ctx.workspaces,
     activeWorkspace: ctx.activeWorkspace?.key ?? null,
     features,
-    impersonation: null,
+    // IMP-01 overlay: the target's view (user, memberships, workspaces) plus the banner data (BR-IMP-03).
+    impersonation: ctx.impersonation
+      ? {
+          active: true,
+          targetUserId: ctx.impersonation.targetUserId,
+          readOnly: true as const,
+          startedAt: ctx.impersonation.startedAt.toISOString(),
+          expiresAt: ctx.impersonation.expiresAt.toISOString(),
+        }
+      : null,
   };
 }
 
