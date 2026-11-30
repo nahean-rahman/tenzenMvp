@@ -3,10 +3,11 @@
 // clock), and concurrent category-count reads share one statement without keeping stale counts afterwards.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as TimedModule from "../../apps/web/src/server/services/catalog/timed";
 
 const spy = vi.hoisted(() => ({ sql: [] as string[] }));
 vi.mock("../../apps/web/src/server/services/catalog/timed", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../apps/web/src/server/services/catalog/timed")>();
+  const real = await importOriginal<typeof TimedModule>();
   return {
     timed: (sql: { sql: string }) => {
       spy.sql.push(sql.sql);
@@ -16,9 +17,7 @@ vi.mock("../../apps/web/src/server/services/catalog/timed", async (importOrigina
 });
 
 const { Prisma } = await import("@tenzen/db");
-const realTimed = (await vi.importActual<typeof import("../../apps/web/src/server/services/catalog/timed")>(
-  "../../apps/web/src/server/services/catalog/timed",
-)).timed;
+const realTimed = (await vi.importActual<typeof TimedModule>("../../apps/web/src/server/services/catalog/timed")).timed;
 const { catalogDeps } = await import("../../apps/web/src/server/services/catalog/deps");
 const { parseQuery } = await import("../../apps/web/src/server/services/search/query");
 const { SPELLING_VOCABULARY_TTL_MS, resetSpellingVocabulary, zeroResultSuggestions } = await import(

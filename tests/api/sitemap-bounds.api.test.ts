@@ -3,10 +3,11 @@
 // bounded OFFSET; a query string redirects to the bare path without touching the database; each request spends one
 // `public-read` unit (429 when spent).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as HomeModule from "../../apps/web/src/server/services/catalog/home";
 
 const spy = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("../../apps/web/src/server/services/catalog/home", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../apps/web/src/server/services/catalog/home")>();
+  const real = await importOriginal<typeof HomeModule>();
   return {
     ...real,
     sitemapEntries: (...args: Parameters<typeof real.sitemapEntries>) => {

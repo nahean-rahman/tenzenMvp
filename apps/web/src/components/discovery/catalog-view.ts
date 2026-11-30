@@ -148,13 +148,8 @@ export function supplierCardProps(
   };
 }
 
-/** `/c/:category/:sub?` for a category path (root → node, ADR-007 §4). */
-export function categoryHref(path: readonly { slug: string }[]): string {
-  const root = path[0];
-  const leaf = path[path.length - 1];
-  if (!root || !leaf) return "/";
-  return root === leaf ? `/c/${root.slug}` : `/c/${root.slug}/${leaf.slug}`;
-}
+/** `/c/:category/:sub?` for a category path (root → node, ADR-007 §4); also used by the sitemap. */
+export { categoryHref } from "./category-href";
 
 export function categoryTileProps(c: {
   name: string;

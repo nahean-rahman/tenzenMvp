@@ -13,7 +13,7 @@
 // `Cache-Control: public, s-maxage=3600` of ADR-007 §1 is ours to set. On staging the sitemap is generated (so it can be
 // tested) but robots.txt does not reference it and proxy.ts marks it `noindex, nofollow` (BR-MKT-04).
 import { LEGAL_DOCS } from "@/components/content/legal-docs";
-import { categoryHref } from "@/components/discovery/catalog-view";
+import { categoryHref } from "@/components/discovery/category-href";
 import { Prisma } from "@tenzen/db";
 import {
   listableSupplierSql,
