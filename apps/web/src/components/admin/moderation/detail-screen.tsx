@@ -51,40 +51,12 @@ import {
   type MoneyJ,
 } from "../common/api";
 import { DetailSkeleton, LoadFailure, PageHeader, ReasonDialog, SEVERITY, useResource } from "../common/ui";
+import { PRODUCT_FIELD_LABEL } from "@/lib/product-field-labels";
 import { KIND_LABEL, REASON_LABEL, REASON_OPTIONS, richTextToPlain } from "./shared";
 
 type Decision = "approve" | "request_changes" | "reject";
 
-const FIELD_LABEL: Record<string, string> = {
-  name: "Product name",
-  categoryId: "Category",
-  description: "Description",
-  keywords: "Keywords",
-  hsCode: "HS code",
-  images: "Images",
-  videoUrl: "Video",
-  documents: "Documents",
-  attributes: "Attributes",
-  customSpecs: "Custom specifications",
-  materials: "Materials",
-  certifications: "Certifications",
-  currency: "Currency",
-  priceType: "Price type",
-  priceMin: "Minimum price",
-  priceMax: "Maximum price",
-  priceTiers: "Price tiers",
-  moq: "MOQ",
-  unit: "Unit",
-  availableQty: "Available quantity",
-  monthlyCapacity: "Monthly capacity",
-  leadTimeDays: "Lead time",
-  leadTimeTiers: "Lead time tiers",
-  packaging: "Packaging",
-  exportMarkets: "Export markets",
-  portOfLoading: "Port of loading",
-  incoterms: "Incoterms",
-  samplePolicy: "Sample policy",
-};
+const FIELD_LABEL = PRODUCT_FIELD_LABEL;
 const COMMENT_FIELDS = [
   "name",
   "description",

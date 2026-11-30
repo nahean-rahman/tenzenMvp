@@ -23,6 +23,7 @@ import {
   type Product,
   type ProductHistoryItem,
 } from "../api";
+import { productFieldLabel } from "@/lib/product-field-labels";
 import { LoadFailure, PageSkeleton, useResource } from "../states";
 import { ACTION_LABELS, ProductNotFound, useProductActions, type RowAction } from "./actions";
 import { DOC_KIND_LABELS, PRICE_TYPE_LABELS, historyLabel, priceRange, qty, reasonLabel } from "./copy";
@@ -186,7 +187,7 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
             <ul className="t-body list-disc pl-5 text-ink">
               {Object.entries(p.moderation.fieldComments).map(([k, v]) => (
                 <li key={k}>
-                  <span className="t-body-strong">{k}:</span> {v}
+                  <span className="t-body-strong">{productFieldLabel(k)}:</span> {v}
                 </li>
               ))}
             </ul>

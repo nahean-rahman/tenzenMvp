@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { db } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   BUYER_OWNER,
@@ -10,6 +12,7 @@ import {
   expectNoHorizontalOverflow,
   jutebagsCategory,
   moderate,
+  originHeader,
   signIn,
   signInFresh,
 } from "./helpers";
@@ -90,6 +93,49 @@ test.describe("@WF-039 supplier product detail", () => {
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete Draft" }).click();
     await expect(page).toHaveURL(/\/supplier\/products$/);
     expect((await page.request.get(`/api/v1/supplier/products/${copyId}`)).status()).toBe(404);
+    await expectNoAxeViolations(page);
+  });
+
+  // S3 (QA M1): field comments use the labels the moderator picked from (WF-064), not the API keys.
+  test("@WF-039 a changes-requested product shows the moderator's field comments with field labels", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    const s = await createSupplier({ tag: "pdetail-comments", level: "verified" });
+    await signInFresh(page, s.owner.email);
+    const { sub } = await jutebagsCategory();
+    const id = await apiCreateCompleteProduct(page, sub.id, "Commented Jute Tote (fictional)");
+    const sent = await page.request.post(`/api/v1/supplier/products/${id}/submit`, { headers: originHeader(page), data: {} });
+    expect(sent.status(), await sent.text()).toBe(200);
+    // The decision as MOD-03 records it (product-moderation.ts decisionAfter): status + audit row with fieldComments.
+    const p = await db.product.findUniqueOrThrow({ where: { publicId: id } });
+    await db.product.update({ where: { id: p.id }, data: { status: "changes_requested", version: { increment: 1 } } });
+    await db.auditLog.create({
+      data: {
+        id: randomUUID(),
+        actorId: null,
+        actorRole: "staff:moderator",
+        action: "product.changes_requested",
+        entityType: "Product",
+        entityId: p.id,
+        entityPublicId: p.publicId,
+        before: { status: p.status },
+        after: {
+          fieldComments: {
+            description: "Add the fabric weight (fictional e2e).",
+            priceMin: "Check the lowest price (fictional e2e).",
+          },
+          note: null,
+        },
+      },
+    });
+    await page.goto(`/supplier/products/${id}`);
+    const card = page.getByTestId("product-moderation");
+    await expect(card).toBeVisible();
+    const items = card.getByRole("listitem");
+    await expect(items.filter({ hasText: "Add the fabric weight" })).toContainText("Description:");
+    await expect(items.filter({ hasText: "Check the lowest price" })).toContainText("Minimum price:");
+    await expect(card).not.toContainText("description:");
+    await expect(card).not.toContainText("priceMin");
+    await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
   });
 
