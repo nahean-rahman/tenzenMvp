@@ -1,5 +1,5 @@
 # System architecture
-Owner: solution-architect (kept in sync by tech-writer). State as of M1 (`m1-supply`, 30 Nov 2026; M0 merged into `develop`). The stack is decided in ADR-001, and the related decisions are ADR-002 (environments), ADR-003 (local PostgreSQL), ADR-004 (private file storage) and D-26 (free tiers). All of them are in `docs/DECISIONS.md`. Versions are in `docs/TECHNOLOGY_STACK.md`.
+Owner: solution-architect (kept in sync by tech-writer). State as of M1 merged into `develop` (`a3196e6`); M2 design added on `m2-discovery` (30 Nov 2026). The stack is decided in ADR-001, and the related decisions are ADR-002 (environments), ADR-003 (local PostgreSQL), ADR-004 (private file storage), ADR-005 (optimistic concurrency), ADR-006 (search and the public-visibility predicate), ADR-007 (SEO and public rendering) and D-26 (free tiers). All of them are in `docs/DECISIONS.md`. Versions are in `docs/TECHNOLOGY_STACK.md`.
 
 Sections describe what exists in the code now. Anything not built yet is marked **planned** with its milestone.
 
@@ -35,6 +35,9 @@ The repo is a pnpm workspace with one Next.js app and three packages. Dependenci
 | `apps/web/src/server` | Server-only code. `http/` (the `route()` wrapper, errors, rate limit, idempotency, params), `session.ts` (session resolution), `guards.ts` (page guards), `auth.ts` + `auth-handler.ts` (Better Auth and Tenzen rules), `services/` (M0: catalog-config, me, notifications, onboarding, uploads; M1: supplier-company, team, verification, verification-review, verification-policy, document-expiry, products, product-imports, product-moderation, flag-rules, hs-codes, admin-users, admin-suppliers, admin-categories, impersonation, test-support, and the supplier and verification notifiers), `storage/`, `email/`, `flags.ts`, `clock.ts`, `env` validation (`src/env.ts`). | Client components. |
 | `apps/web/src/components` | `auth/` screens (sign-in, sign-up, verify, staff sign-in with TOTP, invitation acceptance), `shell/` (marketplace header, mega menu, search overlay, notifications panel, account menu, portal and console shells, footer, system pages), `supplier/` (registration, dashboard, company, team, verification, products), `admin/` (users, suppliers, moderation, catalog, flag rules), `verification/` (console, case workspace, document viewer, audit trail) and `content/` (draft legal texts). | Direct database access. |
 | `apps/web/src/lib` | Helpers shared by client and server code: Better Auth client, `safe-next` redirect validation, country list, and the role-specific console home (`withRoleHomes`, T1-00). | Secrets. |
+| `apps/web/src/server/catalog/visibility.ts` (**planned M2**, T2-09, ADR-006) | The one public-visibility predicate (BR-DISC-05) in three forms: Prisma `where` fragments, `Prisma.sql` fragments, pure row checks. Imported by every public read, the sitemap, JSON-LD and UPL-09. | Inline copies of the rule anywhere else. |
+| `apps/web/src/server/services/search/` (**planned M2**, ADR-006) | Query parsing, synonym expansion (60 s cache), FTS + trigram SQL builder, facet and sort builders for CATL-02/05 and SRCH-01. | String-concatenated SQL. |
+| `apps/web/src/server/seo/` (**planned M2**, T2-26, ADR-007) | Canonical URL builder, robots decision, JSON-LD builders, sitemap queries. | Hosts from the request `Host` header; hard-coded domains. |
 | `apps/web/src/proxy.ts` | Next 16 proxy (formerly middleware). It adds `X-Robots-Tag: noindex, nofollow` when noindex is on, and passes `x-tz-pathname` to layouts so guards can build `?next=` redirects. | Auth decisions. Those happen in layouts and handlers. |
 | `packages/shared` | Zod schemas shared by API and UI (`schemas/`), the permission matrix (`permissions.ts`, `permission-data.ts`, from spec 12), status machines, workspace rules (D-13), feature-flag registry, upload rules (D-25 J5), auth policy constants, ID / money / date helpers. | I/O. It is pure and unit-tested. |
 | `packages/db` | Prisma schema (63 models) and migrations (`prisma/`), generated client, `writeAudit()`, human-ID allocation (`ids.ts`), fictional seed (`seed/`). | HTTP concerns. |
@@ -102,6 +105,63 @@ Unknown paths under `/buyer`, `/supplier`, `/admin` and `/support` pass through 
 - **Overrides.** Rows in the `feature_flags` table override the defaults. `apps/web/src/server/flags.ts` resolves them with a 10 s in-process cache.
 - **Exposure.** Flags reach the UI through CFG-01 (`GET /api/v1/config`) and ME-01.
 - **Example.** `FF_AUTH_POLICY` gates the proposed auth-policy values (B-24). The Better Auth instance is rebuilt when that flag changes.
+- **Release switches (planned M2, ADR-007, D2).** A third kind, `release`: `FF_RELEASE_M3_QUOTING` (Post RFQ, Request quote) and `FF_RELEASE_M4_ORDERS` (Request order). They are off in every environment, ignore `feature_flags` overrides, and are flipped in code by the milestone that ships the target, which re-runs the M2 e2e suite with them on. They are not business rules.
+
+## Search and discovery (planned M2, ADR-006)
+- **Engine:** Postgres only, with no external search service (ADR-001, D-26).
+  - Stored generated `tsvector` columns use the `english` config: `products.search_vector` (name A, keywords and materials B, description C, attributes D) and `supplier_companies.search_vector` (names A, main products B, about C). Both have GIN indexes.
+  - pg_trgm GIN indexes on product and supplier names provide typo tolerance (`$q <% name`, word similarity 0.6).
+- **Synonyms:** expanded at query time from `search_synonyms`. Expansion is symmetric, one hop, at most 6 alternatives per group, and cached for 60 s, so list changes need no reindex.
+- **Ranking:** text only. `ts_rank_cd` (normalisation 32) + 0.3 × trigram word similarity, with ties broken by `published_at DESC, id`. Verification-level and freshness boosts exist only behind `FF_SEARCH_RANKING_BOOSTS` (off, proposed).
+- **Facets:** one statement with per-row filter booleans and `count(*) FILTER (…)` (disjunctive). Category counts roll up the tree in the service.
+- **Pagination:** offset `page`/`pageSize` (24 default, 48 max, page ≤ 100) for public result lists, and keyset cursors for per-user and console lists and for sitemap chunks.
+- **Budget:** p95 server time, warm, on seed data: suggest 150 ms, results + facets 300 ms (spec 10 §4), detail 200 ms. Neon Free cold starts are excluded and recorded as a known issue.
+
+```mermaid
+flowchart LR
+  ui[Search page / overlay / category page<br/>Server Component or client island] -->|in-process call or GET /api/v1/catalog/*, /api/v1/search| svc[services/search]
+  svc --> parse[parse q: lower-case, ≤100 chars, ≤8 tokens]
+  parse --> syn[synonym expansion<br/>search_synonyms, 60 s cache]
+  syn --> sql[Prisma.sql builder<br/>phraseto_tsquery OR-groups AND-ed<br/>+ trigram arm]
+  vis[catalog/visibility.ts<br/>BR-DISC-05 predicate] --> sql
+  fx[FX-01 rate, 60 s cache<br/>BR-DISC-01] --> sql
+  sql -->|results: score, sort, OFFSET, count over| pg[(PostgreSQL<br/>GIN tsvector + gin_trgm_ops)]
+  sql -->|facets: one statement, FILTER per group| pg
+  pg --> dto[public DTOs] --> ui
+```
+
+## Public rendering and SEO (planned M2, ADR-007)
+- **Rendering:** public pages are Server Components rendered per request. They call the same services as the CATL/SRCH handlers in-process. There is no ISR, no `use cache` and no full-route cache in V1, because visibility must be correct on the next request and the header varies by session.
+- **Caching:** limited to static assets, UPL-09 public files, sitemap responses (`s-maxage=3600`) and in-process TTL caches (flags 10 s, synonyms and FX 60 s). CATL/SRCH JSON stays `no-store`.
+- **URLs:** canonical, `metadataBase`, sitemap and JSON-LD URLs come from `primaryBaseUrl()` (`APP_BASE_URL`, else the Vercel branch URL). They never come from `Host` and never hard-code tenzen.shop.
+  - A wrong slug on `/p/:slug-:id` or `/s/:slug-:id` gets a 308 to the current slug.
+  - Category and supplier listings are self-canonical, with `?page=N` kept.
+  - Any filter, sort or view parameter makes the page `noindex, follow`, with the canonical set to the bare path.
+  - `/search` is always `noindex, follow`.
+- **Structured data:** Product (`AggregateOffer`, no rating or review), Organization (Tenzen on the homepage without contact details, D-18; each listable supplier on its profile, without phone or email) and BreadcrumbList. Unavailable products, suspended-supplier products and unverified profiles carry no JSON-LD and are noindex.
+- **Sitemap:** `/sitemap.xml` is an index of segments under `/sitemaps/` (static, categories, products and suppliers in 10,000-URL chunks, help, collections while `FF_COLLECTIONS` is on). Every URL passes the visibility predicate.
+- **Noindex:** `isNoindex()` is true whenever `APP_ENV ≠ production`. It drives `robots.txt` (disallow all, no sitemap line), the `X-Robots-Tag` header that `proxy.ts` adds to every response (sitemap included) and the root-layout robots metadata.
+- **Marketing:** no GA4, Meta or feeds in V1, whatever `MARKETING_MODE` says (D-11). PostHog is a no-op without its key (D-12).
+
+```mermaid
+sequenceDiagram
+  participant B as Browser / crawler
+  participant P as proxy.ts
+  participant Pg as page.tsx (Server Component)
+  participant S as catalog service
+  participant DB as PostgreSQL
+  B->>P: GET /p/jute-tote-PRD-5101
+  P->>Pg: + X-Robots-Tag noindex (non-production), CSP nonce
+  Pg->>S: getPublicProduct(id)
+  S->>DB: live products row + visibility predicate
+  alt slug differs
+    Pg-->>B: 308 to the current slug
+  else public
+    Pg-->>B: HTML + generateMetadata (canonical from primaryBaseUrl) + Product/BreadcrumbList JSON-LD
+  else unavailable or supplier suspended
+    Pg-->>B: 200 notice, noindex, no JSON-LD, actions hidden
+  end
+```
 
 ## Jobs and cron
 - **Clock.** Every time-based rule reads `now()` from `apps/web/src/server/clock.ts`. Tests move time with `setClock`/`advanceClock`. Both throw on staging and production.
