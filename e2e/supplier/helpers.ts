@@ -2,7 +2,7 @@
 // Read-only checks use the seed accounts (docs/DATABASE_SCHEMA.md "Seed accounts", one supplier per verification
 // state, SUP-1015..1021), so they also run against staging. Journeys that change data create their own fictional
 // supplier in the run's throwaway database and skip themselves remotely (NEEDS_DB, ../remote.ts).
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
 
@@ -12,6 +12,7 @@ export {
   isMobile,
 } from "../design-system/helpers";
 export { BUYER_OWNER, SUPPLIER_OWNER, signIn } from "../shell/helpers";
+export { db };
 
 /** SUP-1001 team (seed) and the M1 verification-state owners. */
 export const SUP1001 = {
@@ -208,3 +209,158 @@ export async function uploadInChecklist(
   await row.locator('input[type="file"]').setInputFiles(file);
   return row;
 }
+
+// ---- T1-23..T1-25: team, invitations and products ----------------------------------------------------------------
+
+/** Same-origin header for API calls made with page.request (the app checks Origin on writes). */
+export function originHeader(page: Page) {
+  const fallback = "http://localhost:3100";
+  const base = process.env.PLAYWRIGHT_BASE_URL ?? (page.url().startsWith("http") ? page.url() : fallback);
+  return { origin: new URL(base).origin };
+}
+
+/** Uploads one file through UPL-01 → local PUT → UPL-02 and returns its upload id. */
+export async function apiUpload(
+  page: Page,
+  purpose: "product_image" | "product_document" | "product_import_csv",
+  file: { name: string; mimeType: string; buffer: Buffer },
+) {
+  const headers = originHeader(page);
+  const intent = await page.request.post("/api/v1/uploads", {
+    headers,
+    data: { purpose, fileName: file.name, contentType: file.mimeType, sizeBytes: file.buffer.byteLength },
+  });
+  expect(intent.status(), await intent.text()).toBe(201);
+  const i = (await intent.json()) as { uploadId: string; clientToken: string; uploadUrl: string };
+  const put = await page.request.put(i.uploadUrl, {
+    headers: { authorization: `Bearer ${i.clientToken}`, "content-type": file.mimeType },
+    data: file.buffer,
+  });
+  expect(put.status()).toBe(200);
+  const done = await page.request.post(`/api/v1/uploads/${i.uploadId}/complete`, { headers, data: {} });
+  expect(done.status(), await done.text()).toBe(200);
+  return i.uploadId;
+}
+
+/** A leaf category in the seed tree (Jute Bags under Jute Products); sub-categories carry no attributes. */
+export async function jutebagsCategory() {
+  const top = await db.category.findFirstOrThrow({ where: { slug: "jute-products" } });
+  const sub = await db.category.findFirstOrThrow({ where: { slug: "jute-bags" } });
+  return { top, sub };
+}
+
+/** Creates a complete product (3 images) through PRD-02 as the signed-in supplier and returns its id. */
+export async function apiCreateCompleteProduct(page: Page, categoryId: string, name: string) {
+  const images: string[] = [];
+  for (let n = 1; n <= 3; n++) images.push(await apiUpload(page, "product_image", pngFile(`photo-${n}.png`)));
+  const res = await page.request.post("/api/v1/supplier/products", {
+    headers: originHeader(page),
+    data: {
+      name,
+      categoryId,
+      description: "<p>Laminated jute bag with cotton handles (fictional).</p>",
+      images: images.map((uploadId, i) => ({ uploadId, alt: `Photo ${i + 1}` })),
+      currency: "USD",
+      priceType: "range",
+      priceMin: { amountMinor: 120, currency: "USD" },
+      priceMax: { amountMinor: 165, currency: "USD" },
+      moq: 1000,
+      unit: "pc",
+      leadTimeDays: 30,
+      incoterms: ["FOB"],
+    },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+}
+
+/**
+ * Moves a product to a moderation outcome as a moderator would (MOD-02/03; staff 2FA is out of scope here), with the
+ * audit row the supplier views read the decision from.
+ */
+export async function moderate(
+  productPublicId: string,
+  decision: "approved" | "rejected",
+  reasonCode: string | null = null,
+  note: string | null = null,
+) {
+  const p = await db.product.findUniqueOrThrow({ where: { publicId: productPublicId } });
+  await db.product.update({
+    where: { id: p.id },
+    data: { status: decision, version: { increment: 1 }, ...(decision === "approved" ? { publishedAt: new Date() } : {}) },
+  });
+  await db.auditLog.create({
+    data: {
+      id: randomUUID(),
+      actorId: null,
+      actorRole: "staff:moderator",
+      action: `product.${decision}`,
+      entityType: "Product",
+      entityId: p.id,
+      entityPublicId: p.publicId,
+      before: { status: p.status },
+      after: { status: decision, reasonCode, note },
+    },
+  });
+}
+
+/** A team or staff invitation with a known token (the API stores only its SHA-256, BR-ACC-06). */
+export async function makeInvitation(opts: {
+  invitedById: string;
+  supplierCompanyId?: string;
+  role?: Exclude<SupplierRole, "owner">;
+  staffRole?: "verification" | "support" | "moderator";
+  email?: string;
+  status?: "pending" | "revoked" | "accepted";
+  expiresAt?: Date;
+}) {
+  const token = randomBytes(32).toString("base64url");
+  const email = (opts.email ?? `invitee.${randomUUID().slice(0, 8)}@example.test`).toLowerCase();
+  await db.teamInvite.create({
+    data: {
+      id: randomUUID(),
+      ...(opts.staffRole
+        ? { companyKind: null, staffRole: opts.staffRole }
+        : { companyKind: "supplier", supplierCompanyId: opts.supplierCompanyId!, role: opts.role ?? "sales" }),
+      email,
+      tokenHash: createHash("sha256").update(token, "utf8").digest("hex"),
+      status: opts.status ?? "pending",
+      ...(opts.status === "revoked" ? { revokedAt: new Date() } : {}),
+      ...(opts.status === "accepted" ? { acceptedAt: new Date() } : {}),
+      invitedById: opts.invitedById,
+      expiresAt: opts.expiresAt ?? new Date(Date.now() + 7 * 86_400_000),
+    },
+  });
+  return { token, email };
+}
+
+/** The `/auth/invite/<token>` path from the latest invitation email to `email` (outbox driver in test). */
+export async function invitationPath(email: string): Promise<string> {
+  let text = "";
+  await expect
+    .poll(
+      async () => {
+        const row = await db.emailOutbox.findFirst({
+          where: { toEmail: email, template: "invitation" },
+          orderBy: { createdAt: "desc" },
+        });
+        text = row?.text ?? "";
+        return text.length > 0;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+  const m = /\/auth\/invite\/[A-Za-z0-9_-]+/.exec(text);
+  if (!m) throw new Error(`no invitation link for ${email}`);
+  return m[0];
+}
+
+/** Picks an option of a design-system Select (Radix) by its trigger's accessible name. */
+export async function pickOption(page: Page, trigger: string | RegExp, option: string | RegExp) {
+  await page.getByRole("combobox", { name: trigger, exact: typeof trigger === "string" }).click();
+  await page.getByRole("option", { name: option, exact: typeof option === "string" }).click();
+}
+
+/** The DataTable view for the viewport (table on 768+, cards below). */
+export const tableView = (page: Page) =>
+  page.getByTestId((page.viewportSize()?.width ?? 1280) < 768 ? "card-view" : "table-view");
