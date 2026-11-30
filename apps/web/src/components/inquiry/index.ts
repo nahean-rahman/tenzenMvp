@@ -1,0 +1,44 @@
+// Shared "Send inquiry" (INQ-01) for every discovery screen (WF-001, WF-005…009). Usage:
+//
+//   // server component
+//   const viewer = inquiryViewerOf(await getCurrentUser());
+//   <InquiryProvider viewer={viewer} quoteRequestEnabled={flags.FF_PDP_REQUEST_QUOTE}>
+//     <SendInquiryButton target={{ supplier: { id, name, href }, product: { id, name, unit, moq } }} />
+//     // or, for ProductCard / SupplierCard / StickyActionBar actions inside a client component:
+//     //   const action = useInquiryAction(target);  → { label, onClick, disabledReason }
+//   </InquiryProvider>
+//
+// Guests get the auth prompt; after sign-in the page reopens with `?resume=inquiry.SUP-….PRD-…` and the matching
+// trigger opens the modal (BR-AUTH-16). Viewer / supplier-only / staff / "view as" users see the action disabled with
+// the reason; the server enforces the same rule.
+export { AuthPrompt, type AuthPromptProps } from "./auth-prompt";
+export {
+  INQUIRY_FILE_RULES,
+  InquiryModal,
+  defaultInquiryMessage,
+  type InquiryModalProps,
+  type InquiryTarget,
+} from "./inquiry-modal";
+export {
+  InquiryProvider,
+  SendInquiryButton,
+  useInquiry,
+  useInquiryAction,
+  type InquiryProviderProps,
+  type SendInquiryButtonProps,
+} from "./inquiry-provider";
+export {
+  encodeResume,
+  parseResume,
+  resumeNext,
+  signInForResume,
+  withoutResume,
+  type ResumeAction,
+} from "./resume";
+export {
+  INQUIRY_REASONS,
+  SAVE_REASONS,
+  inquiryViewerOf,
+  saveViewerOf,
+  type ActionViewer,
+} from "./viewer";
