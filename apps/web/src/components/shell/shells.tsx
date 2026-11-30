@@ -99,8 +99,8 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
           {children}
         </main>
         <SiteFooter gates={gates} />
-        {/* Room for the fixed bottom nav on phones. */}
-        <div aria-hidden="true" className="h-16 bg-night-deep md:hidden" />
+        {/* Room for the fixed bottom nav on phones (taller under the PDP sticky action bar: theme.css, A11Y-02). */}
+        <div aria-hidden="true" data-bottom-spacer className="h-16 bg-night-deep md:hidden" />
         <BottomNav signedIn={me !== null} gates={gates} />
       </SearchProvider>
     </ToastProvider>

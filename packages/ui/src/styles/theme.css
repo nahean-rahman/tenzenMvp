@@ -83,6 +83,14 @@
     html:has([data-sticky-actions="fixed"]) {
       scroll-padding-bottom: calc(10.5rem + env(safe-area-inset-bottom));
     }
+    /*
+     * The spacer after the footer must be at least as tall as the fixed chrome over it, or the end of the footer can
+     * never scroll out from under it (scroll-padding cannot scroll past the end of the page).
+     */
+    [data-bottom-spacer] { height: calc(4rem + env(safe-area-inset-bottom)); }
+    html:has([data-sticky-actions="fixed"]) [data-bottom-spacer] {
+      height: calc(7rem + env(safe-area-inset-bottom));
+    }
   }
   body {
     background: var(--surface);
