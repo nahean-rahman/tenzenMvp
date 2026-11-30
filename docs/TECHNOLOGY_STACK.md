@@ -51,6 +51,7 @@ Root `package.json` (all dev dependencies)
 | `zod` | 4.6.7 | Environment validation and shared schemas. |
 | `better-auth` | 1.7.25 | Auth server (M0). Published 14 Nov 2026 (15 days before the cutoff date); 1.7.26+ are under 14 days old. Same pin as `packages/db` (seed hashing). Telemetry disabled in config. |
 | `@vercel/blob` | 2.9.0 | File storage driver (M0, ADR-004). Official Vercel package, published 9 Nov 2026. |
+| `sharp` | 0.35.5 | Image re-encoding on upload completion (M1, security L-2): strips metadata and polyglot payloads, and reads the decoded size for the product-image rules (BR-PRD-04). Native binaries ship as platform packages. |
 | `tailwindcss`, `@tailwindcss/postcss` | 4.3.5 | Tailwind v4 CSS-first styling. |
 | `postcss` | 8.5.33 | Required by Tailwind's PostCSS plugin. |
 | `@types/react`, `@types/react-dom` | 19.3.0 | React typings. |
@@ -63,6 +64,7 @@ Root `package.json` (all dev dependencies)
 | `@prisma/adapter-pg`, `pg` | 7.10.1, 8.23.1 | Prisma 7 connects through a driver adapter. |
 | `@types/pg` | 8.23.1 | Typings. |
 | `tsx` | 4.23.15 | Seed runner. |
+| `@vercel/blob` | 2.9.0 | Seed stores the fictional product images and verification documents in the staging Blob store (M1; same pin as `apps/web`). |
 
 `packages/shared`: `zod` 4.6.7; dev `@types/node` 24.19.2 (same pin as the root; the package's unit tests read `docs/` with `node:fs`).
 
