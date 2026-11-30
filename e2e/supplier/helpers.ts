@@ -215,7 +215,8 @@ export async function uploadInChecklist(
 /** Same-origin header for API calls made with page.request (the app checks Origin on writes). */
 export function originHeader(page: Page) {
   const fallback = "http://localhost:3100";
-  const base = process.env.PLAYWRIGHT_BASE_URL ?? (page.url().startsWith("http") ? page.url() : fallback);
+  // `||`, not `??`: scripts/verify.sh exports PLAYWRIGHT_BASE_URL="" for local runs (as playwright.config.ts treats it).
+  const base = process.env.PLAYWRIGHT_BASE_URL || (page.url().startsWith("http") ? page.url() : fallback);
   return { origin: new URL(base).origin };
 }
 
