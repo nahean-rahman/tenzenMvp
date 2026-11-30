@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import {
   BUYER_OWNER,
   STATE_OWNERS,
@@ -8,6 +9,11 @@ import {
   expectNoHorizontalOverflow,
   signIn,
 } from "./helpers";
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-035 supplier dashboard", () => {
   test("@WF-035 the Owner sees KPIs, verification status, tasks and activity from SUP-05", async ({

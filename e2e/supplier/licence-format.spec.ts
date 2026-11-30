@@ -2,12 +2,17 @@
 // The rule is enforced in the forms only (WF-032 registration Step 2, WF-036 Company Profile); the API (SONB-03,
 // SUP-02) accepts any 1–60 character string, which is reported as a defect rather than asserted here.
 import { expect, test } from "@playwright/test";
-import { ready } from "../auth/helpers";
+import { isolateClient, ready } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { createSupplier, db, expectNoHorizontalOverflow, signInFresh } from "./helpers";
 
 const FORMAT_ERROR = "Use 3 to 50 letters, digits, spaces, / or -.";
 const FIFTY = "TRAD/DNCC-2026 ".padEnd(50, "9");
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-036 @WF-032 licence number format (BR-ADM-09)", () => {
   test.skip(REMOTE, NEEDS_DB);

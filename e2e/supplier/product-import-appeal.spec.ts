@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   SUP1001,
@@ -26,6 +27,11 @@ const CSV = [
   "Jute Pouch (fictional),range,abc,1.20,1000,pc,20,USD",
 ].join("\r\n");
 const csvFile = (body = CSV) => ({ name: "rupsha-catalog.csv", mimeType: "text/csv", buffer: Buffer.from(body) });
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-042 CSV product import (FF_PRODUCT_CSV_IMPORT)", () => {
   test("@WF-042 the Owner gets the upload steps; the template needs a category first", async ({ page }) => {

@@ -4,6 +4,7 @@
 // injected in the browser (page.route); server, session and data are real. Read-only on the seed (SUP-1001, PRD-6304),
 // so it also runs remotely.
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import {
   SUPPLIER_OWNER,
   expectNoAxeViolations,
@@ -46,6 +47,11 @@ async function holdFailRecover(
   await expect(page.getByTestId("load-error")).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 }
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-036 @WF-039 @WF-041 @WF-043 @WF-087 supplier screen states", () => {
   test.beforeEach(async ({ page }) => {

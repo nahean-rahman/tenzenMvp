@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   BUYER_OWNER,
@@ -19,6 +20,11 @@ interface ListBody {
   items: { id: string; status: string }[];
   counts: Record<string, number>;
 }
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-038 supplier product list", () => {
   test("@WF-038 the Owner sees status tabs with counts, products and bulk selection (PRD-01)", async ({ page }) => {

@@ -1,12 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "./helpers";
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-089 public verification criteria", () => {
   test("@WF-089 levels and required documents come from VPOL-01; the page is read-only", async ({
     page,
-    request,
   }) => {
-    const api = await request.get("/api/v1/verification/criteria");
+    const api = await page.request.get("/api/v1/verification/criteria");
     expect(api.status()).toBe(200);
     const criteria = (await api.json()) as {
       levels: { level: string; requiredDocuments: { label: string }[] }[];

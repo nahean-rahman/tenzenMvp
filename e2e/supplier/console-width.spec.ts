@@ -1,6 +1,7 @@
 // UX-21 / UX-22 / UX-24 (M1 UX review, round 2): supplier console screens follow the width of the content area beside
 // the sidebar (main is a CSS container), not the viewport. At 768 px that area is about 450 px wide.
 import { expect, test } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { expectTableFitsBox, expectUsableInput, expectWithin } from "../design-system/helpers";
 import {
@@ -14,6 +15,11 @@ import {
 } from "./helpers";
 
 const AT_768 = "chromium-768";
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("supplier console at 768 px (content beside the sidebar)", () => {
   test.beforeEach(async ({ page }, info) => {

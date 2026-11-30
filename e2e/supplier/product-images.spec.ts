@@ -2,6 +2,7 @@
 // and for the moderator (WF-064). They are served through the authorised UPL-05 path, not the public UPL-09 route
 // (which answers 404 until the product is approved). Each test creates its own supplier, product and images.
 import { expect, test, type Page } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import { staffPage } from "../admin/fixtures";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
 import { apiCreateCompleteProduct, createSupplier, jutebagsCategory, originHeader, signInFresh } from "./helpers";
@@ -31,6 +32,11 @@ async function pendingProduct(page: Page, tag: string) {
   expect(submitted.status(), await submitted.text()).toBe(200);
   return { s, id };
 }
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-039 @WF-064 product images before approval (review M1 R2)", () => {
   test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
