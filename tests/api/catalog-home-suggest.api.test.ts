@@ -19,7 +19,8 @@ import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId
 import { loadVisibility } from "../../apps/web/src/server/catalog/visibility";
 import { resetFxCache } from "../../apps/web/src/server/catalog/fx";
 import { loadPublicCategoryTree } from "../../apps/web/src/server/services/catalog/categories";
-import { sitemapEntries } from "../../apps/web/src/server/services/catalog/home";
+import { catalogDeps } from "../../apps/web/src/server/services/catalog/deps";
+import { featuredProducts, sitemapEntries } from "../../apps/web/src/server/services/catalog/home";
 import { call, createBuyer, db, json } from "./_helpers";
 import { withFlag } from "./_products";
 import { attachedFile, category, guest, product, supplier, token } from "./_catalog";
@@ -77,6 +78,21 @@ describe("CATL-01 home", () => {
     const rootNode = body.categories.find((c: { id: string }) => c.id === root.id);
     expect(rootNode).toMatchObject({ productCount: 2, children: [{ id: leaf.id, productCount: 2 }] });
     expect(body.stats).toMatchObject({ verifiedSuppliers: expect.any(Number), liveProducts: expect.any(Number), buyerCountries: expect.any(Number) });
+  });
+
+  it("featuredProducts (the BR-DISC-04 unavailable-page alternatives) equals CATL-01 featuredProducts and follows BR-DISC-05", async () => {
+    const { body } = await get(home, "/api/v1/catalog/home");
+    const alts = await featuredProducts(await catalogDeps());
+    expect(alts.map((p) => p.id)).toEqual(body.featuredProducts.map((p: { id: string }) => p.id));
+    expect(alts[0]).toMatchObject({ id: item.publicId, featured: true });
+    expect((await featuredProducts(await catalogDeps(), 1)).length).toBeLessThanOrEqual(1);
+    // A featured product of a suspended supplier is not an alternative.
+    await db.supplierCompany.update({ where: { id: sup.id }, data: { status: "suspended" } });
+    try {
+      expect((await featuredProducts(await catalogDeps())).map((p) => p.id)).not.toContain(item.publicId);
+    } finally {
+      await db.supplierCompany.update({ where: { id: sup.id }, data: { status: "active" } });
+    }
   });
 
   it("FF_DISCOVERY_PERSONALIZATION on: a signed-in buyer gets their sourcing categories first", async () => {

@@ -65,6 +65,26 @@ async function recommendedCategories(deps: ProductSearchDeps, session: SessionCo
   return ordered;
 }
 
+/** CATL-01 `featuredProducts` ids: public featured products (BR-DISC-05), newest published first. */
+function featuredProductIds(ctx: VisibilityContext, limit: number) {
+  return db().product.findMany({
+    where: { ...publicProductWhere(ctx), featured: true },
+    select: { id: true },
+    orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
+    take: limit,
+  });
+}
+
+/**
+ * CATL-01 `featuredProducts` on their own: the public alternatives the "Product unavailable" page shows (BR-DISC-04,
+ * CATL-03 404). Same query, visibility module and cards as the homepage section; an empty list when nothing is featured.
+ * Page Server Components call it in-process with `catalogDeps(currency)` (ADR-007 §1).
+ */
+export async function featuredProducts(deps: ProductSearchDeps, limit = 8) {
+  const ids = await featuredProductIds(deps.ctx, Math.min(Math.max(limit, 1), 8));
+  return productCards(db(), ids.map((p) => p.id), deps.fx, deps.display, deps.flags, deps.ctx);
+}
+
 /** CATL-01 (CatalogHome). */
 export async function catalogHome(deps: ProductSearchDeps, session: SessionContext | null) {
   const { ctx, tree } = deps;
@@ -72,12 +92,7 @@ export async function catalogHome(deps: ProductSearchDeps, session: SessionConte
     db().product.count({ where: { ...publicProductWhere(ctx), supplier: { ...listableSupplierWhere, district: h.filter.district } } }),
   );
   const [featuredIds, supplierIds, recommended, liveProducts, verifiedSuppliers, buyerCountries, ...hubs] = await Promise.all([
-    db().product.findMany({
-      where: { ...publicProductWhere(ctx), featured: true },
-      select: { id: true },
-      orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
-      take: 8,
-    }),
+    featuredProductIds(ctx, 8),
     topVerifiedSupplierIds(ctx, 6),
     recommendedCategories(deps, session),
     db().product.count({ where: publicProductWhere(ctx) }),

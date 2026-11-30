@@ -197,7 +197,8 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
      - Indexable listings (`/c/:category/:sub?`, `/suppliers`): the canonical is the bare path, plus `?page=N` for N > 1 (each page is self-canonical).
      - Any other query parameter (filters, sort, `view`, `pageSize`, `currency`) makes the page `noindex, follow`, with the canonical set to the unfiltered path.
      - `/search` is always `noindex, follow` (internal search results). Its canonical is `/search?q=<normalised q>&type=<type>`, with the parameters in a fixed order and empty or unknown ones dropped.
-     - A product that is unavailable (BR-DISC-04) or belongs to a suspended supplier (BR-SUP-01) renders its notice with HTTP 200, `noindex` and no JSON-LD.
+     - A product that is unavailable (BR-DISC-04: draft, pending, rejected, archived, deleted, hidden category, unknown id) returns HTTP 404 with `noindex` and no JSON-LD. The 404 page shows the "Product unavailable" state with search and CATL-01 featured products as public alternatives. The body is the same for every case, so it never reveals whether the product exists (amended at the M2 fix loop T2-32 to match SEO-02 and `e2e/marketplace/seo-review-fixes.spec.ts`).
+     - A product whose supplier is suspended (BR-SUP-01) renders its notice with HTTP 200, `noindex`, no JSON-LD and same-category alternatives.
      - An unverified supplier profile (BR-VER-15) gets the same treatment. An approved product of an active but unverified supplier returns 404 while `FF_UNVERIFIED_PRODUCT_PAGE` is off (BR-DISC-13).
      - A suspended supplier profile returns `notFound()`, a 404 with search (BR-SUP-02).
      - Buyer, supplier, admin, support and auth routes are always `noindex`.
