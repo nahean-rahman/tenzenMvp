@@ -64,7 +64,15 @@ import {
 import { InquiryProvider, SendInquiryButton } from "@/components/inquiry";
 import { PublicImage } from "@/components/discovery/public-image";
 import { JsonLd } from "@/components/seo/json-ld";
-import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
+import { isCanonicalSegment } from "@/components/product/product-view";
+import { failPublicPageLoad } from "@/server/seo/load-failure";
+import {
+  absoluteUrl,
+  loadErrorMetadata,
+  notFoundMetadata,
+  publicMetadata,
+} from "@/server/seo/metadata";
+import { breadcrumbJsonLd, supplierOrganizationJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -101,7 +109,8 @@ async function resolve(slugId: string) {
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slugId } = await params;
   const r = await resolve(slugId);
-  if (r.kind !== "ok") return { title: "Page not found | Tenzen.shop" };
+  if (r.kind === "not_found") return notFoundMetadata("Supplier not found");
+  if (r.kind === "error") return loadErrorMetadata();
   const p = r.profile;
   const q = profileQuery(await searchParams);
   const type = companyTypeLabel(p.companyType) ?? "Supplier";
@@ -113,6 +122,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     canonicalPath: profilePath(p),
     // ADR-007 §4: an unverified profile (BR-VER-15 notice) and any tab / products state are `noindex, follow`.
     noindexFollow: p.state !== "active" || Object.keys(q).length > 0,
+    // SEO-06: the supplier's logo when it has one (else the site default).
+    image: p.logoUrl ? { url: p.logoUrl, alt: `${p.name} logo` } : null,
   });
 }
 
@@ -131,25 +142,12 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
   if (r.kind === "not_found") notFound();
   const sp = await searchParams;
   const q = profileQuery(sp);
-  if (r.kind === "error") {
-    return (
-      <div
-        className="mx-auto w-full max-w-[1280px] px-4 py-10 md:px-8"
-        data-testid="supplier-profile-error"
-      >
-        <ErrorState
-          title="We couldn't load this supplier"
-          message="Something went wrong on our side. Reload the page in a moment."
-          errorRef={r.ref}
-          supportHref="/help"
-          headingLevel={1}
-        />
-      </div>
-    );
-  }
+  // SEO-03: a load failure answers 500 (app/error.tsx), never a 200 error state.
+  if (r.kind === "error") failPublicPageLoad("Supplier", r.ref);
   const p = r.profile;
   const canonical = profilePath(p);
-  if (r.parsed.slug !== p.slug) {
+  // ADR-007 §4: another slug, a bare id or a lower-case id (SEO-13) answers 308 to the canonical URL.
+  if (!isCanonicalSegment(slugId, p)) {
     // Keep every query parameter (including a pending `resume`) on the canonical URL.
     const all = new URLSearchParams();
     for (const [k, v] of Object.entries(sp))
@@ -195,46 +193,23 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
         >
           {active ? (
             <>
+              {/* SEO-07: the unit-tested builders (no phone or email by type, BR-ACC-10). */}
               <JsonLd
                 id="jsonld-organization"
-                data={{
-                  "@context": "https://schema.org",
-                  "@type": "Organization",
+                data={supplierOrganizationJsonLd({
                   name: p.name,
                   url: absoluteUrl(canonical),
-                  ...(p.logoUrl ? { logo: absoluteUrl(p.logoUrl) } : {}),
-                  ...(p.district || p.division
-                    ? {
-                        address: {
-                          "@type": "PostalAddress",
-                          addressLocality: p.district ?? p.division,
-                          addressCountry: "BD",
-                        },
-                      }
-                    : {}),
-                }}
+                  logo: p.logoUrl ? absoluteUrl(p.logoUrl) : null,
+                  locality: p.district || p.division || null,
+                })}
               />
               <JsonLd
                 id="jsonld-breadcrumbs"
-                data={{
-                  "@context": "https://schema.org",
-                  "@type": "BreadcrumbList",
-                  itemListElement: [
-                    { "@type": "ListItem", position: 1, name: "Home", item: absoluteUrl("/") },
-                    {
-                      "@type": "ListItem",
-                      position: 2,
-                      name: "Suppliers",
-                      item: absoluteUrl("/suppliers"),
-                    },
-                    {
-                      "@type": "ListItem",
-                      position: 3,
-                      name: p.name,
-                      item: absoluteUrl(canonical),
-                    },
-                  ],
-                }}
+                data={breadcrumbJsonLd([
+                  { name: "Home", url: absoluteUrl("/") },
+                  { name: "Suppliers", url: absoluteUrl("/suppliers") },
+                  { name: p.name, url: absoluteUrl(canonical) },
+                ])}
               />
             </>
           ) : null}

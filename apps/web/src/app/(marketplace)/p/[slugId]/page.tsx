@@ -71,6 +71,7 @@ import { ProductSections, type ProductSection } from "@/components/product/produ
 import {
   AVAILABILITY_LABELS,
   DOCUMENT_KIND_LABELS,
+  isCanonicalSegment,
   parseSlugId,
   productMetaText,
   productPath,
@@ -79,7 +80,14 @@ import {
 import { InquiryProductCard, InquirySupplierCard } from "@/components/product/related-cards";
 import { JsonLd } from "@/components/seo/json-ld";
 import { getCurrentUser } from "@/server/guards";
-import { absoluteUrl, notFoundMetadata, publicMetadata } from "@/server/seo/metadata";
+import { failPublicPageLoad } from "@/server/seo/load-failure";
+import {
+  absoluteUrl,
+  hasViewParams,
+  loadErrorMetadata,
+  notFoundMetadata,
+  publicMetadata,
+} from "@/server/seo/metadata";
 import { breadcrumbJsonLd, productJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
@@ -111,9 +119,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const sp = await searchParams;
   if (!parsed) return notFoundMetadata("Product not found");
   const r = await loadProduct(parsed.id, currencyParam(sp));
-  if (r.kind !== "ok") {
-    return notFoundMetadata(r.kind === "not_found" ? "Product not found" : "Product");
-  }
+  if (r.kind === "not_found") return notFoundMetadata("Product not found");
+  if (r.kind === "error") return loadErrorMetadata();
   const d = r.detail;
   const canonicalPath = productPath(d.product);
   if (d.state !== "available") {
@@ -135,7 +142,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       supplierName: p.supplier.name,
     }),
     canonicalPath,
-    noindexFollow: Object.keys(sp).length > 0,
+    // ADR-007 §4: `?currency=` and other view parameters are noindex; tracking parameters are not (SEO-18).
+    noindexFollow: hasViewParams(sp),
     image: image ? { url: image, alt: p.name } : null,
   });
 }
@@ -149,26 +157,17 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
  * "Sourcing Insights", Buy Now / Add to Cart (D-01), "Shipping & Returns" (BR-DISC-08).
  */
 export default async function ProductPage({ params, searchParams }: Props) {
-  const parsed = parseSlugId((await params).slugId);
+  const { slugId } = await params;
+  const parsed = parseSlugId(slugId);
   if (!parsed) notFound();
   const sp = await searchParams;
   const currency = currencyParam(sp);
   const r = await loadProduct(parsed.id, currency);
   if (r.kind === "not_found") notFound();
-  if (r.kind === "error") {
-    return (
-      <div className="mx-auto w-full max-w-[1280px] px-4 py-10 md:px-8" data-testid="pdp-error">
-        <ErrorState
-          headingLevel={1}
-          title="We couldn't load this product"
-          message="Something went wrong on our side. Reload the page in a moment, or search for the product instead."
-          errorRef={r.ref}
-          supportHref="/help"
-        />
-      </div>
-    );
-  }
-  if (r.detail.product.slug !== parsed.slug)
+  // SEO-03: a load failure answers 500 (app/error.tsx), never a 200 error state with noindex.
+  if (r.kind === "error") failPublicPageLoad("Product", r.ref);
+  // ADR-007 §4: another slug, a bare id or a lower-case id (SEO-13) answers 308 to the canonical URL.
+  if (!isCanonicalSegment(slugId, r.detail.product))
     permanentRedirect(`${productPath(r.detail.product)}${queryOf(sp)}`);
   if (r.detail.state === "supplier_suspended") return <SuspendedProduct detail={r.detail} />;
   return <ProductView detail={r.detail as AvailableDetail} deps={r.deps} currency={currency} />;

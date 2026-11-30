@@ -38,7 +38,8 @@ import { SupplierCardGrid, SupplierTable } from "@/components/discovery/supplier
 import { SupplierViewToggle } from "@/components/discovery/supplier-view-toggle";
 import type { SearchParams } from "@/components/discovery/category-data";
 import { InquiryProvider } from "@/components/inquiry";
-import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
+import { absoluteUrl, listingCanonical, listingPage, publicMetadata } from "@/server/seo/metadata";
+import { breadcrumbJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -46,23 +47,29 @@ type Props = { searchParams: Promise<SearchParams> };
 
 const PATH = "/suppliers";
 
-/** ADR-007 §4: `/suppliers` (plus `?page=N`, N > 1) is canonical; any other parameter is `noindex, follow`. */
-function canonicalFor(q: Record<string, string | string[]>) {
-  const keys = Object.keys(q);
-  const page = typeof q.page === "string" && /^\d+$/.test(q.page) ? Number(q.page) : 1;
-  const onlyPage = keys.every((k) => k === "page");
-  return {
-    canonicalPath: onlyPage && page > 1 ? `${PATH}?page=${page}` : PATH,
-    noindexFollow: !onlyPage,
-  };
-}
-
+/**
+ * ADR-007 §4: `/suppliers` (plus `?page=N`, N > 1, with its own title, SEO-09) is canonical; any other parameter is
+ * `noindex, follow` (listingCanonical, SEO-12). A page past the last supplier is `noindex, follow` with the bare
+ * canonical (SEO-04), so it is not an indexable soft 404.
+ */
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const raw = directoryQuery(await searchParams);
+  const c = listingCanonical(PATH, raw);
+  let page = listingPage(raw);
+  if (!c.noindexFollow && page > 1) {
+    const load = await loadDirectory(queryString(raw));
+    if (load.ok && load.suppliers.items.length === 0) {
+      c.canonicalPath = PATH;
+      c.noindexFollow = true;
+      page = 1;
+    }
+  }
   return publicMetadata({
     title: "Find Suppliers",
     description:
       "Find verified Bangladeshi manufacturers and exporters by category, verification level, location, export markets and certifications, and contact them directly.",
-    ...canonicalFor(directoryQuery(await searchParams)),
+    ...c,
+    page,
   });
 }
 
@@ -193,14 +200,10 @@ export default async function SuppliersPage({ searchParams }: Props) {
         >
           <JsonLd
             id="jsonld-breadcrumbs"
-            data={{
-              "@context": "https://schema.org",
-              "@type": "BreadcrumbList",
-              itemListElement: [
-                { "@type": "ListItem", position: 1, name: "Home", item: absoluteUrl("/") },
-                { "@type": "ListItem", position: 2, name: "Suppliers", item: absoluteUrl(PATH) },
-              ],
-            }}
+            data={breadcrumbJsonLd([
+              { name: "Home", url: absoluteUrl("/") },
+              { name: "Suppliers", url: absoluteUrl(PATH) },
+            ])}
           />
           <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Suppliers" }]} />
 

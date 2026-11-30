@@ -16,6 +16,12 @@ describe("parseSupplierSlugId", () => {
     });
     expect(parseSupplierSlugId("SUP-1001")).toEqual({ slug: "", id: "SUP-1001" });
   });
+  it("matches the SUP- prefix in any case and returns it upper-case (SEO-13)", () => {
+    expect(parseSupplierSlugId("rupsha-jute-mills-sup-1001")).toEqual({
+      slug: "rupsha-jute-mills",
+      id: "SUP-1001",
+    });
+  });
   it("rejects segments without a SUP- id", () => {
     expect(parseSupplierSlugId("rupsha-jute-mills")).toBeNull();
     expect(parseSupplierSlugId("x-PRD-5101")).toBeNull();

@@ -72,6 +72,11 @@ export async function listHelpArticles(q: { q?: string; category?: string; tag?:
   };
 }
 
+/** Whether HELP-02 serves this slug (published, not deleted): the same filter as getHelpArticle, one indexed read. */
+export async function isHelpArticlePublished(slug: string): Promise<boolean> {
+  return (await db().kbArticle.findFirst({ where: { slug, ...PUBLISHED }, select: { id: true } })) !== null;
+}
+
 export async function getHelpArticle(slug: string) {
   const a = await db().kbArticle.findFirst({ where: { slug, ...PUBLISHED } });
   if (!a) throw notFound("Article");

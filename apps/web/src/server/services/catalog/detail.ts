@@ -13,6 +13,9 @@ import {
   isSupplierProfileReachable,
   publicProductSql,
   publicProductWhere,
+  type ProductVisibilityRow,
+  type SupplierVisibilityRow,
+  type VisibilityContext,
 } from "../../catalog/visibility";
 import type { SessionContext } from "../../session";
 import {
@@ -179,6 +182,38 @@ async function fullProduct(p: DetailRow, deps: ProductSearchDeps, client: DbOrTx
   };
 }
 
+export type ProductPageState = "available" | "supplier_suspended" | "supplier_unverified";
+
+/**
+ * CATL-03's state decision for one product row (pure): which page `/p/:slug-:id` serves, or null for the BR-DISC-04
+ * 404. `categoryPublic` is the category's BR-DISC-05 check. Shared by productDetail and the proxy's 404 probe
+ * (server/seo/not-found-probe.ts, SEO-02), so both decide with the same rule.
+ */
+export function productPageState(
+  p: ProductVisibilityRow,
+  s: SupplierVisibilityRow,
+  ctx: VisibilityContext,
+  categoryPublic: boolean,
+  flags: Pick<Flags, "FF_UNVERIFIED_PRODUCT_PAGE">,
+): ProductPageState | null {
+  const live = isProductApprovedLive(p);
+  if (isProductPublic(p, s, ctx) && categoryPublic) return "available";
+  // BR-SUP-01: suspended = not deleted but not reachable. BR-DISC-13: reachable, not listable, and active (a pending
+  // supplier's product stays 404).
+  if (live && categoryPublic && s.deletedAt === null && !isSupplierProfileReachable(s)) return "supplier_suspended";
+  if (
+    live &&
+    categoryPublic &&
+    flags.FF_UNVERIFIED_PRODUCT_PAGE &&
+    isSupplierProfileReachable(s) &&
+    !isSupplierListable(s) &&
+    s.status === "active"
+  ) {
+    return "supplier_unverified";
+  }
+  return null;
+}
+
 /**
  * CATL-03 (CatalogProductDetail). States: `available` (BR-DISC-05), `supplier_suspended` (BR-SUP-01 notice: stub,
  * every action false, up to 8 public alternatives of the same category), `supplier_unverified` (BR-DISC-13, only
@@ -190,25 +225,11 @@ export async function productDetail(publicId: string, deps: ProductSearchDeps, c
   const p = await client.product.findUnique({ where: { publicId }, include: detailInclude });
   if (!p) throw productUnavailable();
   const flags = deps.flags;
-  const live = isProductApprovedLive(p);
   const categoryPublic = isCategoryIdPublic(p.categoryId, deps.ctx) && deps.tree.byId.has(p.categoryId);
   const s = p.supplier;
 
-  let state: "available" | "supplier_suspended" | "supplier_unverified";
-  if (isProductPublic(p, s, deps.ctx) && categoryPublic) state = "available";
-  // BR-SUP-01: suspended = not deleted but not reachable. BR-DISC-13: reachable, not listable, and active (a pending
-  // supplier's product stays 404).
-  else if (live && categoryPublic && s.deletedAt === null && !isSupplierProfileReachable(s)) state = "supplier_suspended";
-  else if (
-    live &&
-    categoryPublic &&
-    flags.FF_UNVERIFIED_PRODUCT_PAGE &&
-    isSupplierProfileReachable(s) &&
-    !isSupplierListable(s) &&
-    s.status === "active"
-  ) {
-    state = "supplier_unverified";
-  } else throw productUnavailable();
+  const state = productPageState(p, s, deps.ctx, categoryPublic, flags);
+  if (!state) throw productUnavailable();
 
   if (state === "supplier_suspended") {
     const cat = deps.tree.byId.get(p.categoryId)!;

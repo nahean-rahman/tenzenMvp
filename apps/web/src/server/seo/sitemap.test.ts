@@ -13,9 +13,11 @@ import {
   sitemapIndexXml,
   staticPaths,
   urlsetXml,
+  withPublicProducts,
   xmlEscape,
   type Segment,
 } from "./sitemap";
+import type { PublicCategory, PublicCategoryTree } from "../services/catalog/categories";
 
 const saved = { ...process.env };
 beforeEach(() => {
@@ -121,6 +123,31 @@ describe("entry paths (ADR-007 §4 canonical shapes)", () => {
         path: ["jute-products", "jute-bags"],
       }),
     ).toBe("/c/jute-products/jute-bags");
+  });
+});
+
+describe("categories segment (SEO-05)", () => {
+  it("leaves out public categories whose subtree has no public product", () => {
+    const node = (id: string, count: number) =>
+      ({ id, slug: id, count }) as unknown as PublicCategory;
+    const tree: PublicCategoryTree = {
+      roots: [],
+      byId: new Map([
+        ["c-full", node("c-full", 3)],
+        ["c-empty", node("c-empty", 0)],
+      ]),
+      bySlug: new Map(),
+    };
+    const entry = (cursor: string) => ({
+      kind: "category" as const,
+      id: cursor,
+      slug: cursor,
+      path: [cursor],
+      lastModified: "2026-11-24T00:00:00.000Z",
+      cursor,
+    });
+    const kept = withPublicProducts([entry("c-full"), entry("c-empty"), entry("c-gone")], tree);
+    expect(kept.map((e) => e.cursor)).toEqual(["c-full"]);
   });
 });
 

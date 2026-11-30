@@ -22,6 +22,7 @@ import { SupplierCardGrid } from "@/components/discovery/supplier-results";
 import { InquiryProvider } from "@/components/inquiry";
 import { JsonLd } from "@/components/seo/json-ld";
 import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
+import { breadcrumbJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -74,25 +75,11 @@ export default async function FeaturedSuppliersPage({ searchParams }: Props) {
         >
           <JsonLd
             id="jsonld-breadcrumbs"
-            data={{
-              "@context": "https://schema.org",
-              "@type": "BreadcrumbList",
-              itemListElement: [
-                { "@type": "ListItem", position: 1, name: "Home", item: absoluteUrl("/") },
-                {
-                  "@type": "ListItem",
-                  position: 2,
-                  name: "Suppliers",
-                  item: absoluteUrl("/suppliers"),
-                },
-                {
-                  "@type": "ListItem",
-                  position: 3,
-                  name: "Trending & Featured",
-                  item: absoluteUrl(PATH),
-                },
-              ],
-            }}
+            data={breadcrumbJsonLd([
+              { name: "Home", url: absoluteUrl("/") },
+              { name: "Suppliers", url: absoluteUrl("/suppliers") },
+              { name: "Trending & Featured", url: absoluteUrl(PATH) },
+            ])}
           />
           <Breadcrumbs
             items={[

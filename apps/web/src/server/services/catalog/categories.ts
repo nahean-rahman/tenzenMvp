@@ -91,6 +91,37 @@ export function findPublicCategory(tree: PublicCategoryTree, key: string): Publi
   return (UUID_RE.test(k) ? tree.byId.get(k) : tree.bySlug.get(k)) ?? null;
 }
 
+export type CategoryPathResolution =
+  | { kind: "ok"; root: PublicCategory; node: PublicCategory; canonicalPath: string }
+  | { kind: "redirect"; to: string }
+  | { kind: "not_found" };
+
+/**
+ * `/c/:category/:sub?` against the public tree (pure): `category` must be a public top-level category and `sub` one of
+ * its public descendants; a public category reached by another path (e.g. `/c/towels`) redirects to its canonical
+ * path (ADR-007 §4). The same rule as the page's resolveCategory (components/discovery/category-data.ts), which can
+ * delegate here; the proxy's 404 probe (SEO-02) uses it directly.
+ */
+export function resolveCategoryPath(
+  tree: PublicCategoryTree,
+  category: string,
+  sub: readonly string[] | undefined,
+): CategoryPathResolution {
+  if ((sub?.length ?? 0) > 1) return { kind: "not_found" };
+  const first = findPublicCategory(tree, category);
+  if (!first) return { kind: "not_found" };
+  const leaf = sub?.[0] ? findPublicCategory(tree, sub[0]) : first;
+  if (!leaf) return { kind: "not_found" };
+  const rootRef = leaf.path[0];
+  const root = rootRef ? tree.byId.get(rootRef.id) : undefined;
+  if (!root) return { kind: "not_found" };
+  if (sub?.[0] && first.id !== root.id) return { kind: "not_found" };
+  const canonicalPath = leaf.id === root.id ? `/c/${root.slug}` : `/c/${root.slug}/${leaf.slug}`;
+  const asked = sub?.[0] ? `/c/${category}/${sub[0]}` : `/c/${category}`;
+  if (asked !== canonicalPath) return { kind: "redirect", to: canonicalPath };
+  return { kind: "ok", root, node: leaf, canonicalPath };
+}
+
 /** CATL-02 / CATL-05 / CATL-07 `category` filter: unknown, hidden or archived → 422 `unknown_category`. */
 export function resolveCategoryFilter(tree: PublicCategoryTree, key: string | undefined): PublicCategory | null {
   if (key === undefined) return null;

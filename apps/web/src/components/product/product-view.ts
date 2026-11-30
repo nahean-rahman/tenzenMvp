@@ -4,7 +4,11 @@
 import { parsePublicId, richTextPlain } from "@tenzen/shared";
 import type { PriceTier } from "@tenzen/ui";
 
-/** `/p/<slug>-PRD-5201` → `{ slug, id }`; also accepts a bare `PRD-5201`. Null when there is no PRD- id. */
+/**
+ * `/p/<slug>-PRD-5201` → `{ slug, id }`; also accepts a bare `PRD-5201`. Null when there is no PRD- id. The prefix is
+ * matched in any case and returned upper-case (SEO-13): `/p/x-prd-5201` then fails isCanonicalSegment and the page
+ * answers 308 to the canonical URL instead of 404.
+ */
 export function parseSlugId(raw: string): { slug: string; id: string } | null {
   let value = raw;
   try {
@@ -12,9 +16,22 @@ export function parseSlugId(raw: string): { slug: string; id: string } | null {
   } catch {
     return null;
   }
-  const m = /^(?:(.*)-)?(PRD-\d{1,12})$/.exec(value);
-  if (!m || parsePublicId(m[2]!)?.prefix !== "PRD") return null;
-  return { slug: m[1] ?? "", id: m[2]! };
+  const m = /^(?:(.*)-)?(PRD-\d{1,12})$/i.exec(value);
+  const id = m?.[2]?.toUpperCase();
+  if (!m || !id || parsePublicId(id)?.prefix !== "PRD") return null;
+  return { slug: m[1] ?? "", id };
+}
+
+/**
+ * Whether a `/p/` or `/s/` URL segment is exactly the canonical `<slug>-<ID>` (ADR-007 §4: any other spelling, a
+ * different slug or a lower-case id, answers 308 to the canonical URL).
+ */
+export function isCanonicalSegment(raw: string, canonical: { slug: string; id: string }): boolean {
+  try {
+    return decodeURIComponent(raw) === `${canonical.slug}-${canonical.id}`;
+  } catch {
+    return false;
+  }
 }
 
 export const productPath = (p: { slug: string; id: string }) => `/p/${p.slug}-${p.id}`;

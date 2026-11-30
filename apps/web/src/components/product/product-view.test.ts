@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseSlugId, productMetaText, productPath, tierRows } from "./product-view";
+import {
+  isCanonicalSegment,
+  parseSlugId,
+  productMetaText,
+  productPath,
+  tierRows,
+} from "./product-view";
 
 describe("parseSlugId (ADR-007 §4: the PRD- id is authoritative)", () => {
   it("splits slug and id", () => {
@@ -21,6 +27,18 @@ describe("parseSlugId (ADR-007 §4: the PRD- id is authoritative)", () => {
     ]) {
       expect(parseSlugId(bad)).toBeNull();
     }
+  });
+  it("matches the PRD- prefix in any case and returns it upper-case (SEO-13)", () => {
+    expect(parseSlugId("jute-bag-prd-5201")).toEqual({ slug: "jute-bag", id: "PRD-5201" });
+    expect(parseSlugId("Prd-5201")).toEqual({ slug: "", id: "PRD-5201" });
+  });
+  it("isCanonicalSegment accepts only the exact canonical spelling", () => {
+    const c = { slug: "jute-bag", id: "PRD-5201" };
+    expect(isCanonicalSegment("jute-bag-PRD-5201", c)).toBe(true);
+    expect(isCanonicalSegment("jute-bag-prd-5201", c)).toBe(false);
+    expect(isCanonicalSegment("other-PRD-5201", c)).toBe(false);
+    expect(isCanonicalSegment("PRD-5201", c)).toBe(false);
+    expect(isCanonicalSegment("%E0%A4%A", c)).toBe(false);
   });
   it("productPath is the canonical URL", () => {
     expect(productPath({ slug: "jute-bag", id: "PRD-5201" })).toBe("/p/jute-bag-PRD-5201");

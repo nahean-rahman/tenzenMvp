@@ -29,6 +29,15 @@ export function notFoundMetadata(title = "Page not found"): Metadata {
   return { title: `${title} | ${SITE_NAME}`, robots: pageRobots("noindex-follow") };
 }
 
+/**
+ * Metadata for a public page whose data failed to load (SEO-03: the page answers 5xx). A neutral title, never
+ * "Page not found", no canonical, and no robots rule beyond the staging override (a 5xx is not indexed anyway).
+ */
+export function loadErrorMetadata(): Metadata {
+  const robots = pageRobots("index");
+  return { title: `Temporarily unavailable | ${SITE_NAME}`, ...(robots ? { robots } : {}) };
+}
+
 /** Absolute URL of a site path (`/c/jute?page=2`) on this deployment's public origin. */
 export function absoluteUrl(path: string): string {
   return new URL(path, `${primaryBaseUrl()}/`).toString();
@@ -43,6 +52,17 @@ export function metaDescription(text: string): string {
   return `${(space > 100 ? cut.slice(0, space) : cut).replace(/[\s,.;:–-]+$/, "")}…`;
 }
 
+/**
+ * SEO-06 / ADR-007 §3: the default Open Graph image for public pages without one of their own (app/og-image.png, the
+ * wordmark on the brand colours until a brand asset exists, B-03).
+ */
+export const DEFAULT_OG_IMAGE = {
+  path: "/og-image.png",
+  width: 1200,
+  height: 630,
+  alt: "Tenzen.shop: B2B marketplace for verified Bangladeshi manufacturers and exporters",
+} as const;
+
 export interface PublicPageMeta {
   /** Page title without the site suffix. */
   title: string;
@@ -51,8 +71,10 @@ export interface PublicPageMeta {
   canonicalPath: string;
   /** ADR-007 §4: filtered / sorted listing views are `noindex, follow` with the unfiltered canonical. */
   noindexFollow?: boolean;
-  /** Open Graph image: an absolute URL or a site path (made absolute here). */
+  /** Open Graph image: an absolute URL or a site path (made absolute here). Without one, DEFAULT_OG_IMAGE. */
   image?: { url: string; alt: string } | null;
+  /** Listing page number: pages 2+ get " – Page N" in the title and "Page N: " before the description (SEO-09). */
+  page?: number;
 }
 
 /** Title, description, canonical and Open Graph for a public page (ADR-007 §3). */
@@ -62,9 +84,10 @@ export function publicMetadata({
   canonicalPath,
   noindexFollow,
   image,
+  page,
 }: PublicPageMeta): Metadata {
-  const fullTitle = `${title} | ${SITE_NAME}`;
-  const desc = metaDescription(description);
+  const fullTitle = `${pagedTitle(title, page)} | ${SITE_NAME}`;
+  const desc = metaDescription(pagedDescription(description, page));
   const url = absoluteUrl(canonicalPath);
   const robots = pageRobots(noindexFollow ? "noindex-follow" : "index");
   return {
@@ -77,19 +100,60 @@ export function publicMetadata({
       url,
       siteName: SITE_NAME,
       type: "website",
-      ...(image
-        ? {
-            images: [
-              {
-                url: image.url.startsWith("/") ? absoluteUrl(image.url) : image.url,
-                alt: image.alt,
-              },
-            ],
-          }
-        : {}),
+      images: [
+        image
+          ? { url: image.url.startsWith("/") ? absoluteUrl(image.url) : image.url, alt: image.alt }
+          : {
+              url: absoluteUrl(DEFAULT_OG_IMAGE.path),
+              width: DEFAULT_OG_IMAGE.width,
+              height: DEFAULT_OG_IMAGE.height,
+              alt: DEFAULT_OG_IMAGE.alt,
+            },
+      ],
     },
     ...(robots ? { robots } : {}),
   };
+}
+
+/**
+ * A page title with its section (`X | Help Center`), dropping the section when the full title would pass about 60
+ * characters with the site suffix (SEO-16), so the page's own name is not cut off in results.
+ */
+export function sectionTitle(title: string, section: string, max = 60): string {
+  const withSection = `${title} | ${section}`;
+  return `${withSection} | ${SITE_NAME}`.length > max ? title : withSection;
+}
+
+/** Campaign and click-tracking parameters: they never change what a page shows (SEO-18). */
+export function isTrackingParam(key: string): boolean {
+  return /^utm_/i.test(key) || ["gclid", "fbclid", "msclkid"].includes(key.toLowerCase());
+}
+
+/**
+ * ADR-007 §4 for detail pages: any query parameter that changes the view (`?currency=`, a tab, …) makes it
+ * `noindex, follow` with the bare canonical. Tracking parameters are ignored (SEO-18), so a shared `?utm_source=`
+ * link does not send a noindex that conflicts with its canonical.
+ */
+export function hasViewParams(query: Record<string, string | string[] | undefined>): boolean {
+  return Object.keys(query).some((k) => !isTrackingParam(k));
+}
+
+/**
+ * Pages 2+ of an indexable listing are self-canonical, so each gets its own title and description (SEO-09).
+ * `n` is the page number; page 1 and invalid values change nothing.
+ */
+export function pagedTitle(title: string, n: number | undefined): string {
+  return n && n > 1 ? `${title} – Page ${n}` : title;
+}
+
+export function pagedDescription(description: string, n: number | undefined): string {
+  return n && n > 1 ? `Page ${n}: ${description}` : description;
+}
+
+/** The `?page=` number of a listing URL (1 when absent or malformed), as listingCanonical reads it. */
+export function listingPage(query: Record<string, string | string[] | undefined>): number {
+  const raw = query.page;
+  return typeof raw === "string" && /^\d{1,6}$/.test(raw) && Number(raw) > 0 ? Number(raw) : 1;
 }
 
 /**

@@ -46,9 +46,11 @@ import { JsonLd } from "@/components/seo/json-ld";
 import {
   absoluteUrl,
   listingCanonical,
+  listingPage,
   notFoundMetadata,
   publicMetadata,
 } from "@/server/seo/metadata";
+import { categoryImageUrl } from "@/server/services/catalog/categories";
 import { breadcrumbJsonLd } from "@/server/seo/structured-data";
 
 export const dynamic = "force-dynamic";
@@ -58,16 +60,37 @@ type Props = {
   searchParams: Promise<SearchParams>;
 };
 
+function categoryOgImage(node: { name: string; imageUploadId: string | null }) {
+  const url = categoryImageUrl(node.imageUploadId);
+  return url ? { url, alt: node.name } : null;
+}
+
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { category, sub } = await params;
   const r = await resolveCategory(category, sub);
   if (r.kind !== "ok") return notFoundMetadata();
-  const c = listingCanonical(r.canonicalPath, listingQuery(await searchParams));
+  const raw = listingQuery(await searchParams);
+  const c = listingCanonical(r.canonicalPath, raw);
+  let page = listingPage(raw);
   const n = r.node.count;
+  // SEO-05: a category with no public product is a thin page: `noindex, follow` (and not in the sitemap).
+  if (n === 0) c.noindexFollow = true;
+  // SEO-04: a page past the last product is `noindex, follow` with the bare canonical, not an indexable soft 404.
+  if (!c.noindexFollow && page > 1) {
+    const listing = await loadCategoryListing(r.node.id, queryString(raw));
+    if (listing.ok && listing.products.items.length === 0) {
+      c.canonicalPath = r.canonicalPath;
+      c.noindexFollow = true;
+      page = 1;
+    }
+  }
   return publicMetadata({
     title: r.node.id === r.root.id ? r.node.name : `${r.node.name} · ${r.root.name}`,
     description: `${formatCount(n)} ${n === 1 ? "product" : "products"} in ${r.node.name} from verified Bangladeshi manufacturers and exporters. Compare MOQ, lead time and price, and contact suppliers directly.`,
     ...c,
+    page,
+    // SEO-06: the category image when it has one (else the site default).
+    image: categoryOgImage(r.node),
   });
 }
 

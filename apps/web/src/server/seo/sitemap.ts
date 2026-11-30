@@ -2,11 +2,11 @@
 // app/sitemaps/[file]/route.ts as a <urlset>:
 //   static.xml           home, info pages, help centre, supplier directory, legal pages (+ the featured hub while
 //                        FF_FEATURED_SUPPLIERS_HUB is on)
-//   categories.xml       public categories (sitemapEntries "category")
+//   categories.xml       public categories with a public product (sitemapEntries "category", SEO-05)
 //   products-<n>.xml     public products, 10,000 per file by id keyset (sitemapEntries "product")
 //   suppliers-<n>.xml    listable suppliers, 10,000 per file by id keyset (sitemapEntries "supplier")
 //   help.xml             published help articles (HELP-01, published-only)
-//   collections.xml      served collections with a public item, only while FF_COLLECTIONS is on (CATL-10)
+//   collections.xml      every served collection with a public item, with lastmod, while FF_COLLECTIONS is on
 // Every catalogue URL comes from the backend's sitemapEntries(), which applies the ONE BR-DISC-05 predicate
 // (server/catalog/visibility.ts); nothing here re-implements visibility. URLs are absolute on primaryBaseUrl(), never
 // the Host header. The segments are route handlers rather than Next `sitemap.ts` metadata files so that the
@@ -23,7 +23,7 @@ import {
 } from "../catalog/visibility";
 import { nowMs } from "../clock";
 import { getFlags } from "../flags";
-import { listCollections } from "../services/discovery-hub";
+import { sitemapCollections } from "../services/discovery-hub";
 import { listHelpArticles } from "../services/help";
 import { loadPublicCategoryTree, type PublicCategoryTree } from "../services/catalog/categories";
 import { timed } from "../services/catalog/timed";
@@ -215,6 +215,14 @@ export async function chunkOf(
   return out;
 }
 
+/**
+ * SEO-05: a public category without a public product is a thin page (it is `noindex, follow`), so it is left out of
+ * the categories segment. The count is the subtree's BR-DISC-05 count the tree already holds.
+ */
+export function withPublicProducts(rows: readonly SitemapEntry[], tree: PublicCategoryTree): SitemapEntry[] {
+  return rows.filter((e) => (tree.byId.get(e.cursor)?.count ?? 0) > 0);
+}
+
 const toUrl = (e: SitemapEntry): SitemapUrl => ({
   loc: absoluteUrl(entryPath(e)),
   lastmod: e.lastModified,
@@ -256,7 +264,7 @@ export async function segmentUrls(s: Segment): Promise<SitemapUrl[] | null> {
       let after: string | null = null;
       for (;;) {
         const rows = await sitemapEntries(vis, tree, "category", after, PAGE);
-        out.push(...rows);
+        out.push(...withPublicProducts(rows, tree));
         if (rows.length < PAGE) break;
         after = rows[rows.length - 1]!.cursor;
       }
@@ -283,8 +291,8 @@ export async function segmentUrls(s: Segment): Promise<SitemapUrl[] | null> {
     }
     case "collections": {
       if (!(await hubFlags()).collections) return null;
-      const { items } = await listCollections();
-      return items.map((c) => ({ loc: absoluteUrl(`/collections/${c.slug}`) }));
+      const items = await sitemapCollections();
+      return items.map((c) => ({ loc: absoluteUrl(`/collections/${c.slug}`), lastmod: c.updatedAt }));
     }
   }
 }

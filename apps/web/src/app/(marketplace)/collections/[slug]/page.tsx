@@ -8,7 +8,6 @@ import {
   Button,
   DateText,
   EmptyState,
-  ErrorState,
   SectionHeader,
   formatCount,
 } from "@tenzen/ui";
@@ -19,7 +18,14 @@ import { ActionProductGrid } from "@/components/discovery/product-card-actions";
 import { SavedItemsProvider } from "@/components/discovery/save-actions";
 import { loadDiscoveryViewers } from "@/components/discovery/supplier-data";
 import { InquiryProvider } from "@/components/inquiry";
-import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
+import { failPublicPageLoad } from "@/server/seo/load-failure";
+import {
+  absoluteUrl,
+  loadErrorMetadata,
+  notFoundMetadata,
+  publicMetadata,
+} from "@/server/seo/metadata";
+import { breadcrumbJsonLd } from "@/server/seo/structured-data";
 import { PublicImage } from "@/components/discovery/public-image";
 import { JsonLd } from "@/components/seo/json-ld";
 
@@ -39,17 +45,23 @@ async function read(props: Props) {
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const { slug, page, currency, load } = await read(props);
-  if (load.kind !== "ok") return { title: "Page not found | Tenzen.shop" };
+  if (load.kind === "not_found") return notFoundMetadata("Collection not found");
+  if (load.kind === "error") return loadErrorMetadata();
   const c = load.collection;
   const path = `/collections/${slug}`;
   const n = page && /^\d+$/.test(page) ? Number(page) : 1;
+  // SEO-04: a page past the last product is `noindex, follow` with the bare canonical, not an indexable soft 404.
+  const pastEnd = c.items.length === 0 && c.total > 0;
   return publicMetadata({
     title: c.title,
     description:
       c.description?.trim() ||
       `${c.title}: ${formatCount(c.total)} products from verified Bangladeshi manufacturers and exporters.`,
-    canonicalPath: n > 1 ? `${path}?page=${n}` : path,
-    noindexFollow: !!currency,
+    canonicalPath: n > 1 && !pastEnd ? `${path}?page=${n}` : path,
+    noindexFollow: !!currency || pastEnd,
+    page: pastEnd ? 1 : n,
+    // SEO-06: the collection banner when it has one (else the site default).
+    image: c.bannerUrl ? { url: c.bannerUrl, alt: c.title } : null,
   });
 }
 
@@ -63,22 +75,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function CollectionPage(props: Props) {
   const { slug, load } = await read(props);
   if (load.kind === "not_found") notFound();
-  if (load.kind === "error") {
-    return (
-      <div
-        className="mx-auto w-full max-w-[1280px] px-4 py-10 md:px-8"
-        data-testid="collection-error"
-      >
-        <ErrorState
-          title="We couldn't load this collection"
-          message="Something went wrong on our side. Reload the page in a moment."
-          errorRef={load.ref}
-          supportHref="/help"
-          headingLevel={1}
-        />
-      </div>
-    );
-  }
+  // SEO-03: a load failure answers 500 (app/error.tsx), never a 200 error state.
+  if (load.kind === "error") failPublicPageLoad("Collection", load.ref);
   const c = load.collection;
   const path = `/collections/${slug}`;
   const [viewers, flags] = await Promise.all([loadDiscoveryViewers(), loadHubFlags()]);
@@ -94,14 +92,10 @@ export default async function CollectionPage(props: Props) {
         >
           <JsonLd
             id="jsonld-breadcrumbs"
-            data={{
-              "@context": "https://schema.org",
-              "@type": "BreadcrumbList",
-              itemListElement: [
-                { "@type": "ListItem", position: 1, name: "Home", item: absoluteUrl("/") },
-                { "@type": "ListItem", position: 2, name: c.title, item: absoluteUrl(path) },
-              ],
-            }}
+            data={breadcrumbJsonLd([
+              { name: "Home", url: absoluteUrl("/") },
+              { name: c.title, url: absoluteUrl(path) },
+            ])}
           />
           <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: c.title }]} />
 

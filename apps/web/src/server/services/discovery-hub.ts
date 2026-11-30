@@ -92,7 +92,27 @@ export async function listCollections() {
   return { items: await servedCollections(await loadVisibility(), MAX_COLLECTIONS) };
 }
 
+/**
+ * The sitemap's collections segment (ADR-007 §7, SEO-14): every served collection with a public item (the CATL-10
+ * rule without its MAX_COLLECTIONS cap), with its last change for `<lastmod>`, in CATL-10 order.
+ */
+export async function sitemapCollections(): Promise<{ slug: string; updatedAt: string }[]> {
+  const vis = await loadVisibility();
+  const rows = await db().collection.findMany({
+    where: servedWhere(now()),
+    select: { id: true, slug: true, updatedAt: true },
+    orderBy: [{ position: "asc" }, { title: "asc" }, { id: "asc" }],
+  });
+  const counts = await publicItemCounts(rows.map((r) => r.id), vis);
+  return rows.filter((r) => (counts.get(r.id) ?? 0) > 0).map((r) => ({ slug: r.slug, updatedAt: r.updatedAt.toISOString() }));
+}
+
 // ---- CATL-08 ----------------------------------------------------------------------------------------------------------
+
+/** Whether CATL-08 serves this slug right now (BR-DISC-15 published + window): the same filter as getCollection. */
+export async function isCollectionServed(slug: string): Promise<boolean> {
+  return (await db().collection.findFirst({ where: { slug, ...servedWhere(now()) }, select: { id: true } })) !== null;
+}
 
 export async function getCollection(slug: string, q: { currency?: string; page: number; pageSize: number }) {
   const vis = await loadVisibility();

@@ -143,7 +143,8 @@ export function parseSupplierSlugId(segment: string): { slug: string; id: string
   } catch {
     return null;
   }
-  const m = /^(?:(.*)-)?(SUP-[0-9]{4,8})$/.exec(s);
+  // SEO-13: the prefix in any case, returned upper-case; the page answers 308 to the canonical spelling.
+  const m = /^(?:(.*)-)?(SUP-[0-9]{4,8})$/i.exec(s);
   if (!m) return null;
-  return { slug: m[1] ?? "", id: m[2]! };
+  return { slug: m[1] ?? "", id: m[2]!.toUpperCase() };
 }
