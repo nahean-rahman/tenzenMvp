@@ -20,15 +20,17 @@ const seedPassword = () => process.env.SEED_USER_PASSWORD || DEV_ONLY_PASSWORD;
 type Cookies = Awaited<ReturnType<ReturnType<Page["context"]>["cookies"]>>;
 
 /**
- * Sign-in is rate limited (auth: 10 per minute per client), so each seed account signs in ONCE per run and the
- * session cookies are shared by every worker through a file cache (atomic mkdir lock). The cache is keyed to the
- * run's throwaway database, so a new run never reuses a stale session.
+ * Sign-in is rate limited (auth: 10 per minute per client IP; on Vercel every request of a CI run shares the runner's
+ * IP), so each seed account signs in ONCE per run and the session cookies are shared by every worker through a file
+ * cache (atomic mkdir lock). The cache is keyed to the run (E2E_RUN_ID, set in playwright.config.ts) and its target
+ * (throwaway database locally, base URL remotely), so a new run never reuses a stale session.
  */
 const AUTH_DIR = path.join(
   process.cwd(),
   "test-results",
   ".auth",
   createHash("sha1")
+    .update(process.env.E2E_RUN_ID ?? "")
     .update(process.env.DATABASE_URL ?? process.env.PLAYWRIGHT_BASE_URL ?? "local")
     .digest("hex")
     .slice(0, 12),

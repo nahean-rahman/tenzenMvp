@@ -2,10 +2,11 @@
 // reference and Try Again, and opening an item (NTF-03 marks it read, then navigates to its link). (QA)
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { NEEDS_DB, REMOTE } from "../remote";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
 import { expectNoAxeViolations, hydrated } from "./helpers";
 
-test.skip(!!process.env.PLAYWRIGHT_BASE_URL, "Creates accounts directly in the local run database");
+test.skip(REMOTE, NEEDS_DB);
 
 async function signInFresh(page: Page) {
   await isolateClient(page);

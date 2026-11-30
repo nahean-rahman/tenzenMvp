@@ -1,4 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
+
+// One id per `playwright test` invocation, inherited by the workers (they re-load this file with it already set):
+// keys the shared seed-session cache in e2e/shell/helpers.ts so a run never reuses another run's sessions.
+process.env.E2E_RUN_ID ??= randomUUID();
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || undefined;
 const localURL = "http://localhost:3100";
@@ -10,6 +15,9 @@ export default defineConfig({
   testDir: "e2e",
   grep: process.env.E2E_GREP ? new RegExp(process.env.E2E_GREP) : undefined,
   fullyParallel: true,
+  // Remote (preview/staging): every request comes from one runner IP and the auth rate limit is 10/min per IP, so
+  // keep concurrency low there. Local runs keep Playwright's default.
+  workers: baseURL ? 2 : undefined,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",

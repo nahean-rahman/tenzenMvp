@@ -18,3 +18,4 @@ Owner: project-manager (CTO maintains during M0).
 | T0-13 | M0 | verify.sh M0, PR to develop, merge-milestone | CTO | — | T0-12 | todo | |
 | T0-14 | M0 | Vercel preview deploy + `/api/health` db ok | devops-engineer | — | B-01 | blocked | issue #2 |
 | T1-00 | M1 | Role-specific workspace home (UX R2 N1): switcher and denial CTA go to the first console nav item the role can see | frontend-engineer | WF-115 | M1 admin pages | todo | |
+| T1-01 | M1 | Remote e2e harness: test-support API (test/staging only, secret header) for OTP/outbox and fixtures so the full suite runs against staging (needed for M6) | backend-engineer + qa | — | — | todo | |

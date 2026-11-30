@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { REMOTE, NEEDS_DB, NEEDS_STAFF_FIXTURE } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -47,6 +48,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
   test("@WF-056 @WF-057 first staff sign-in enrols TOTP, shows backup codes once and reaches /admin", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
     const u = await createUser({ tag: "opsenrol", staffRoles: ["operations"] });
     // An unknown console path sends the visitor to sign-in with next (catch-all, no loop).
     await page.goto("/admin/nothing-here");
@@ -78,6 +80,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
   test("@WF-057 a later staff sign-in asks for the code; wrong code, backup code and trusted device", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
     const u = await createUser({ tag: "opscode", staffRoles: ["operations"] });
     const { secret, backupCodes } = await enrolStaffViaUi(page, "admin", u.email);
     await page.context().clearCookies();
@@ -136,6 +139,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
   });
 
   test("@WF-056 a buyer account is refused on the admin sign-in", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const u = await createUser({ tag: "buyeradmin", buyerCompany: true });
     await page.goto("/admin/sign-in");
     await ready(page);
@@ -163,6 +167,7 @@ test.describe("@WF-076 support console sign-in", () => {
   test("@WF-076 support agent signs in with password + TOTP and reaches /support (no SSO)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
     const u = await createUser({ tag: "agent", staffRoles: ["support"] });
     await page.goto("/support");
     await expect(page).toHaveURL(/\/support\/sign-in\?next=%2Fsupport$/);

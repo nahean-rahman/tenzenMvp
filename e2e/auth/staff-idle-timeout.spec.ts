@@ -3,6 +3,7 @@
 // test-only query parameters tzIdleRemaining / tzIdleWarning, which the console shell honours only when APP_ENV=test.
 // The server-side limit itself is real: the "server is authoritative" case ages the session row in the database.
 import { expect, test, type Page } from "@playwright/test";
+import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
 import { db, expectNoAxeViolations, expectNoHorizontalOverflow, isolateClient } from "./helpers";
 import { enrolledStaffSession } from "./staff-api";
 
@@ -14,6 +15,7 @@ async function expectSignedOut(page: Page) {
 }
 
 test.describe("@WF-057 staff session timeout", () => {
+  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
   test.beforeEach(async ({ page }) => {
     await isolateClient(page);
   });

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { REMOTE, NEEDS_DB } from "../remote";
 import {
   TEST_PASSWORD,
   db,
@@ -18,6 +19,7 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
   test("@WF-132 buyer signs up, verifies the email code, sets up the company and lands on /buyer", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const email = uniqueEmail("signup");
     await page.goto("/auth/sign-up?type=buyer");
     await ready(page);
@@ -156,6 +158,7 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
   test("@WF-132 signing up with an existing email does not reveal the account (BR-AUTH-06)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const existing = "emma.schneider@example.test"; // seeded buyer owner
     const before = await db.user.findUniqueOrThrow({ where: { email: existing } });
     await page.goto("/auth/sign-up");
@@ -178,6 +181,7 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
   test("@WF-132 supplier sign-up verifies the email and shows the M1 registration empty state", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const email = uniqueEmail("supsignup");
     await page.goto("/auth/sign-up?type=supplier");
     await ready(page);

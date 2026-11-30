@@ -2,11 +2,14 @@
 // Every test works with its own freshly created account (created directly in the run's throwaway database, like
 // tests/api/_helpers.ts) and its own client IP, so the per-IP auth rate limit (10/min) and the one-time staff TOTP
 // enrolment never couple tests or viewport projects.
+// The database is opened lazily (first use of `db`), so specs importing these helpers also load in remote runs
+// (PLAYWRIGHT_BASE_URL, no DATABASE_URL); tests that use the database skip themselves there (../remote.ts).
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { getDb } from "@tenzen/db";
+import { getDb, type PrismaClient } from "@tenzen/db";
 import type { StaffRole } from "@tenzen/shared";
 import { hashPassword } from "../../apps/web/src/server/password";
+import { REMOTE } from "../remote";
 
 export {
   expectNoAxeViolations,
@@ -14,7 +17,26 @@ export {
   isMobile,
 } from "../design-system/helpers";
 
-export const db = getDb();
+function database(): PrismaClient {
+  if (!process.env.DATABASE_URL) {
+    throw new Error(
+      REMOTE
+        ? "e2e: this test uses the database directly, which a remote run (PLAYWRIGHT_BASE_URL) does not have. " +
+            "Add `test.skip(REMOTE, NEEDS_DB)` from e2e/remote.ts to it."
+        : "DATABASE_URL is not set (run the suite through `pnpm e2e`, which provides a throwaway database)",
+    );
+  }
+  return getDb();
+}
+
+/** Prisma client for the run's database, connected on first use (never at import time). */
+export const db: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, prop) {
+    const real = database();
+    const value = Reflect.get(real, prop, real) as unknown;
+    return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(real) : value;
+  },
+});
 export const TEST_PASSWORD = "Correct-Horse-42!";
 
 export const uniqueEmail = (tag: string) =>

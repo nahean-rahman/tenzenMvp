@@ -2,6 +2,7 @@
 // tests/api/permission-boundaries.api.test.ts; these checks prove the same boundaries hold for real page loads and
 // real browser requests (guards run in the layouts, not in the UI).
 import { expect, test, type Page } from "@playwright/test";
+import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -76,6 +77,7 @@ test.describe("@WF-115 customers cannot enter the staff consoles", () => {
 });
 
 test.describe("@WF-057 staff without 2FA in this session", () => {
+  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
   test.beforeEach(async ({ page }) => {
     await isolateClient(page);
   });
@@ -118,6 +120,7 @@ test.describe("@WF-057 staff without 2FA in this session", () => {
 });
 
 test.describe("@WF-076 a support agent's consoles and customer portals", () => {
+  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
   test.beforeEach(async ({ page }) => {
     await isolateClient(page);
   });
@@ -165,6 +168,7 @@ test.describe("@WF-076 a support agent's consoles and customer portals", () => {
 });
 
 test.describe("@WF-115 @WF-056 @WF-076 console access equals the workspace switcher", () => {
+  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
   for (const role of ["super_admin", "verification", "moderator", "operations", "finance", "disputes", "support"] as const) {
     test(`@WF-115 @WF-056 @WF-076 ${role}: /admin and /support open exactly when ME-01 lists them`, async ({ page }) => {
       await enrolledStaffSession(page, [role], `agree-${role}`);

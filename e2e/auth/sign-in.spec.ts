@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { REMOTE, NEEDS_DB } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -75,6 +76,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   test("@WF-131 a wrong password shows a generic error that does not blame the user", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const u = await createUser({ tag: "wrongpw", buyerCompany: true });
     await page.goto("/auth/sign-in");
     await ready(page);
@@ -94,6 +96,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   });
 
   test("@WF-131 next is honoured after sign-in", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const u = await createUser({ tag: "nextok", buyerCompany: true });
     await page.goto("/buyer/orders");
     await expect(page).toHaveURL(/\/auth\/sign-in\?next=%2Fbuyer%2Forders$/);
@@ -108,6 +111,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   test("@WF-131 an off-site next is rejected and the user lands on their workspace", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const u = await createUser({ tag: "nextbad", buyerCompany: true });
     await page.goto(`/auth/sign-in?next=${encodeURIComponent("https://evil.example/steal")}`);
     await ready(page);
@@ -121,6 +125,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   });
 
   test("@WF-131 timeout, suspended and unverified-email states", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await page.goto("/auth/sign-in?reason=timeout&next=%2Fbuyer");
     await ready(page);
     await expect(page.getByRole("status").filter({ hasText: "You were signed out" })).toBeVisible();
@@ -144,6 +149,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   });
 
   test("@WF-131 forgot password sends a link and the new password signs in", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const u = await createUser({ tag: "reset", buyerCompany: true });
     await page.goto("/auth/sign-in");
     await ready(page);

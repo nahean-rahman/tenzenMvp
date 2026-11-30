@@ -74,6 +74,9 @@ test.describe("@WF-126 component showcase", () => {
     await expect(page.getByRole("option", { name: /CIF/ })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(select).toContainText(/CIF/);
+    // Radix returns focus to the trigger after the list closes; wait for it so the next field's focus is not stolen.
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(select).toBeFocused();
 
     const combo = page.getByRole("combobox", { name: "Destination country" });
     await combo.fill("ger");

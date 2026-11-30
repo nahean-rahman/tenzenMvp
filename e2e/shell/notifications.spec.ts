@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { REMOTE, NEEDS_FIXTURE_RESET } from "../remote";
 import { BUYER_OWNER, SUPPLIER_OWNER, expectNoAxeViolations, hydrated, signIn } from "./helpers";
 
 test.describe("@WF-114 notifications panel", () => {
@@ -45,6 +46,7 @@ test.describe("@WF-114 notifications panel", () => {
   test("@WF-114 Mark All as Read clears the unread badge (NTF-04) in the supplier portal", async ({
     page,
   }, info) => {
+    test.skip(REMOTE, NEEDS_FIXTURE_RESET);
     // Mutates shared seed data, so it runs in one viewport project only.
     test.skip(info.project.name !== "chromium-1280", "Runs once (chromium-1280)");
     await signIn(page, SUPPLIER_OWNER);

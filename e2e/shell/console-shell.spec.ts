@@ -2,6 +2,7 @@
 // The admin sidebar groups come from spec 03 section E: Overview · Trust · Marketplace · Trade · Operations ·
 // Finance · System. The switcher never offers a Buyer Portal inside the Admin console (spec 03, D-13).
 import { expect, test, type Page } from "@playwright/test";
+import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
 import { createUser, enrolStaffViaUi, isolateClient } from "../auth/helpers";
 import {
   expectNoAxeViolations,
@@ -31,6 +32,7 @@ async function sidebarGroups(page: Page, appLabel: string): Promise<string[]> {
 }
 
 test.describe("@WF-110 @WF-115 staff console shells", () => {
+  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
   test.beforeEach(async ({ page }) => {
     await isolateClient(page);
   });

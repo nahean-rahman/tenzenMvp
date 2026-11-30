@@ -5,6 +5,7 @@
 //     `staff.sign_in.refused` audit row is written;
 // (c) the verify-email screen states the code lifetime from CFG-01 auth.otpExpiryMinutes.
 import { expect, test } from "@playwright/test";
+import { NEEDS_DB, REMOTE } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -17,7 +18,7 @@ import {
   uniqueEmail,
 } from "./helpers";
 
-test.skip(!!process.env.PLAYWRIGHT_BASE_URL, "Reads the local run database (users, outbox, audit log)");
+test.skip(REMOTE, NEEDS_DB);
 
 test.describe("@WF-056 @WF-076 staff password reset returns to the console", () => {
   test.beforeEach(async ({ page }) => {
