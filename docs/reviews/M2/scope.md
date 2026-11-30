@@ -268,3 +268,11 @@ To add:
     - The supplier and product forms, the import, the filters and the seed all use that list.
     - A migration or repair maps any stored ISO or label values onto it.
     - Backend owns this in T2-09.
+11. **D11, contract questions (api-architect, 4c02d34):**
+    - (a) UPL-09 product images and documents follow the approved BR-DISC-05 rule through the shared visibility module (ADR-006), not M1's narrower rule. M1 tests change only where BR-DISC-05 legitimately differs.
+    - (b) D-09 flagging rules with target `inquiry` run in INQ-01 from M2 on, because the inquiry endpoint now ships in M2.
+    - (c) The profile uses an initials avatar; there is no avatar upload in V1.
+    - (d) INQ-01 returns 409 `self_action` when the caller belongs to the target supplier. This is an integrity guard, like M1's self-suspend guard. It is not a business policy.
+    - (e) Products in hidden categories are not public (approved BR-DISC-05 over proposed BR-CAT-06).
+    - (f) Schema additions now: an in-app channel on NotificationPreference (BR-NOT-17) and `Inquiry.share_business_card`. The `Ticket` requester fields and `User.units` wait for their flags.
+    - (g) CRON-09 joins the staging-cron GitHub workflow (T2-27).
