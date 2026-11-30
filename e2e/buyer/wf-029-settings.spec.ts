@@ -65,6 +65,16 @@ test.describe("@WF-029 buyer settings", () => {
       await expect(page.getByTestId(t.testId)).toBeVisible();
       const current = page.getByTestId("settings-nav").locator('a[aria-current="page"]');
       await expect(current).toHaveAttribute("href", `/buyer/settings/${t.path}`);
+      // UX-16: the open tab is scrolled fully into the strip's visible part at every width (375 included).
+      await expect
+        .poll(() =>
+          current.evaluate((a) => {
+            const strip = a.closest("ul")!.getBoundingClientRect();
+            const r = a.getBoundingClientRect();
+            return r.left >= strip.left - 0.5 && r.right <= strip.right + 0.5;
+          }),
+        )
+        .toBe(true);
       await expectNoHorizontalOverflow(page);
       await expectNoAxeViolations(page);
     }
