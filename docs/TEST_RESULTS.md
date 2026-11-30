@@ -21,3 +21,17 @@ Only record runs that actually happened.
 | 2026-11-29 | 9ede5e2 | local | api (vitest, real PG) | 129 | 0 | 0 | verify.sh M0 |
 | 2026-11-29 | 9ede5e2 | local | e2e M0 grep, 5 viewports, axe | 617 | 0 | 33 | verify.sh M0 (skips: per-viewport / run-once by design) |
 | 2026-11-29 | 9ede5e2 | local | traceability / docs | 23/23 screens, 30/30 APIs | 0 | — | verify.sh M0 |
+| 2026-11-30 | 37e26e3 | local (QA worktree, port 3202) | e2e full suite, 5 widths (QA baseline) | 1311 | 6 | 98 | 6 = trace-file ENOENT from a concurrent QA run sharing test-results (QA harness issue, not app); runs isolated afterwards |
+| 2026-11-30 | e14d99b | local (QA worktree) | e2e/supplier/product-import-appeal.spec.ts (BR-PRD-18 update, b2becbe), 5 widths | 35 | 0 | 0 | docs/reviews/M1/qa.md |
+| 2026-11-30 | 37e26e3 | local (QA worktree) | e2e/security/m1-permission-matrix.spec.ts (1280) | 14 | 0 | 0 | docs/reviews/M1/qa.md |
+| 2026-11-30 | e14d99b + fc24ab3 tests | local (QA worktree, throwaway DB) | e2e full suite, 5 widths, all milestones | 1366 | 3 | 156 | 1148 passed in pass 1; 218 hit by an external kill of the app server were re-run with --last-failed and passed. The 3 failures = J3/J4 journey (375/768/1280), QA defect B1 |
+| 2026-11-30 | e14d99b + fc24ab3 tests | local (QA worktree) | e2e/journeys (J3/J4) at 375/768/1280 | 0 | 3 | 0 | all 3 stop at 'Start Review' after resubmission: defect B1 (blocking, WF-062) |
+| 2026-11-30 | 37e26e3 | local (QA worktree) | e2e/journeys with only the B1 step done via the VCASE assign API (not committed) | 3 | 0 | 0 | every other journey step passes at 375/768/1280 |
+| 2026-11-30 | e14d99b + fc24ab3 tests | remote simulation (built app, no DATABASE_URL in runner) | e2e full suite, 5 widths | 802 | 0 | 723 | DB/fixture tests skip via e2e/remote.ts |
+| 2026-11-30 | 37e26e3 | remote simulation with TEST_SUPPORT_SECRET (TSUP harness) | e2e/journeys (1280, B1 step via API, not committed) | 1 | 0 | 0 | journey harness works remotely |
+| 2026-11-30 | fc24ab3 | local | `./scripts/verify.sh M1` (qa): lint, typecheck, migrations, docs | pass | 0 | — | VERIFY M1: FAIL (e2e, traceability) |
+| 2026-11-30 | fc24ab3 | local | unit (vitest) / api (vitest, real PG) | 414 / 357 | 0 | 0 | verify.sh M1 |
+| 2026-11-30 | fc24ab3 | local | e2e M1 grep (cumulative), 5 widths | 1304 | 50 | 156 | 47 = e2e helper originHeader() broke on PLAYWRIGHT_BASE_URL="" (fixed 9bb9a41); 3 = J3/J4 journey, defect B1. Traceability 49/50 (WF-062 in_progress, B1) |
+| 2026-11-30 | 9bb9a41 | local | `./scripts/verify.sh M1` (qa): lint, typecheck, migrations, docs | pass | 0 | — | VERIFY M1: FAIL (e2e, traceability) |
+| 2026-11-30 | 9bb9a41 | local | unit (vitest) / api (vitest, real PG) | 414 / 357 | 0 | 0 | verify.sh M1 |
+| 2026-11-30 | 9bb9a41 | local | e2e M1 grep (cumulative), 5 widths | 1351 | 3 | 156 | 3 = J3/J4 journey stopped by defect B1 (WF-062, blocking); traceability 49/50 (WF-062 in_progress) — docs/reviews/M1/qa.md |
