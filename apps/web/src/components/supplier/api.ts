@@ -199,6 +199,8 @@ export interface SupplierOnboarding {
   nextStep: OnboardingStep | "terms" | null;
   bankAccount: BankAccount | null;
   warnings?: { code: string; message: string }[];
+  /** SONB-03 only: legal fields sent to re-verification instead of applied (review M1 NF-8). */
+  heldForReview?: string[];
 }
 
 /** components/schemas/VerificationDocument */

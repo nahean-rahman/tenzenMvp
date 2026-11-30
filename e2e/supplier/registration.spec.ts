@@ -273,6 +273,63 @@ test.describe("@WF-031 @WF-032 @WF-033 supplier registration journey", () => {
     await expect(card.getByLabel("Trade License number")).toHaveValue("KCC-TRAD-2025-000111");
   });
 
+  test("@WF-031 @WF-032 a company verified mid-registration: a legal name change is held for re-verification (notice) and the next step still saves", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const u = await createUser({ tag: "supheld" });
+    await signInFresh(page, u.email);
+    await page.goto("/onboarding/supplier");
+    await ready(page);
+    const card = page.getByTestId("registration-card");
+    const legalName = `Rupsha Test Jute ${Date.now()} Ltd. (fictional)`;
+    await fillCompany(page, legalName);
+    await card.getByTestId("registration-continue").click();
+    await expect(card.getByTestId("registration-step")).toHaveAttribute("data-step", "legal_bank");
+    await card.getByLabel("Trade License number").fill("KCC-TRAD-2025-000222");
+    await card.getByRole("textbox", { name: "TIN / BIN" }).fill("2234 5678 9012");
+    await card.getByTestId("registration-continue").click();
+    await expect(card.getByTestId("registration-step")).toHaveAttribute(
+      "data-step",
+      "factory_team",
+    );
+
+    // Staff set the level before registration finished (ASUP-05): legal changes are now held (BR-VER-08).
+    const company = await db.supplierCompany.findFirstOrThrow({ where: { legalName } });
+    await db.supplierCompany.update({
+      where: { id: company.id },
+      data: { verificationLevel: "verified" },
+    });
+
+    await card.getByTestId("registration-back").click();
+    await expect(card.getByTestId("registration-step")).toHaveAttribute("data-step", "legal_bank");
+    await card.getByTestId("registration-back").click();
+    await expect(card.getByTestId("registration-step")).toHaveAttribute("data-step", "company");
+    await expect(page.getByTestId("registration-held-notice")).toHaveCount(0);
+    await card.getByLabel("Legal company name").fill(`${legalName} Renamed`);
+    await card.getByTestId("registration-continue").click();
+    await expect(card.getByTestId("registration-step")).toHaveAttribute("data-step", "legal_bank");
+    await expect(page.getByTestId("registration-held-notice")).toHaveText(
+      "Legal detail changes were sent for re-verification. Your badge stays until the review completes.",
+    );
+    await expectNoAxeViolations(page);
+
+    // Review M1 NF-8: with the re-review open, unchanged legal details still save and the registration moves on.
+    await card.getByTestId("registration-continue").click();
+    await expect(card.getByTestId("registration-step")).toHaveAttribute(
+      "data-step",
+      "factory_team",
+    );
+    await expect(page.getByTestId("registration-error")).toHaveCount(0);
+    const after = await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } });
+    expect(after.legalName).toBe(legalName);
+    const vcase = await db.verificationCase.findFirstOrThrow({
+      where: { supplierId: company.id },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(vcase.status).toBe("in_review");
+  });
+
   test("@WF-031 server errors keep the form and show a reference", async ({ page }) => {
     const u = await createUser({ tag: "supreg500" });
     await signInFresh(page, u.email);

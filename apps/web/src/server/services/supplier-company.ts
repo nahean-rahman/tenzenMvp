@@ -101,6 +101,17 @@ function photoDetailsOf(c: Pick<CompanyRow, "photoDetails">): Map<string, PhotoD
 }
 const isoDate = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : undefined);
 const num = (d: Prisma.Decimal | null) => (d === null ? null : Number(d));
+/** JSON with sorted object keys and without undefined/null members, for order-independent value comparison. */
+const stableJson = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.entries(x as Record<string, unknown>)
+            .filter(([, y]) => y !== undefined && y !== null)
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        )
+      : x,
+  );
 function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)) as Partial<T>;
 }
@@ -671,14 +682,17 @@ export async function saveSupplierOnboardingStep(ctx: SessionContext, input: Sup
         delete data.legalName;
       }
     } else if (input.step === "legal_bank") {
-      if (legalLocked(vcase)) {
-        throw conflict("locked", "Legal details are locked while verification is in review.", { fields: ["legal"] });
-      }
       const before = legalDto(c, await companyDocs(tx, c.id)) as Record<string, unknown>;
       for (const [k, v] of Object.entries(input.data.legal)) {
-        if (JSON.stringify(before[k] ?? null) !== JSON.stringify(v ?? null)) held[`legal.${k}`] = { from: before[k] ?? null, to: v };
+        if (stableJson(before[k] ?? null) !== stableJson(v ?? null)) held[`legal.${k}`] = { from: before[k] ?? null, to: v };
       }
-      if (!Object.keys(held).length || !(await everVerified(tx, c))) {
+      // Review M1 NF-8: while a (re-)review locks the case only actual legal changes are refused; unchanged legal
+      // values, the bank details and the step's progress still save so the registration can complete.
+      if (legalLocked(vcase)) {
+        if (Object.keys(held).length) {
+          throw conflict("locked", "Legal details are locked while verification is in review.", { fields: Object.keys(held) });
+        }
+      } else if (!Object.keys(held).length || !(await everVerified(tx, c))) {
         for (const k of Object.keys(held)) delete held[k];
         await writeLegal(tx, c.id, vcase?.id ?? null, input.data.legal, ctx.user.id);
       }
@@ -739,7 +753,10 @@ export async function saveSupplierOnboardingStep(ctx: SessionContext, input: Sup
       });
       await openReReview(tx, c, vcase, held, actor, m.companyName, meta, input.version + 1);
     }
-    return onboardingDto(await companyView(tx, c.id, holds(ctx, m, "supplier.bank.manage")));
+    // Review M1 NF-8: the fields this save sent to re-verification (the response carries the live values).
+    return onboardingDto(await companyView(tx, c.id, holds(ctx, m, "supplier.bank.manage")), {
+      heldForReview: Object.keys(held),
+    });
   });
 }
 

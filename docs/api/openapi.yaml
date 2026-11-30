@@ -1618,7 +1618,7 @@ paths:
       operationId: saveSupplierOnboardingStep
       summary: Save a registration step (company, legal + bank, factory + team)
       tags: [Supplier onboarding]
-      description: "Saves one step; progress is kept per step (BR-ACC-08). Bank account (step legal_bank) is encrypted at rest; responses only ever contain last4 (D-25 J4). Optimistic concurrency (ADR-005): send `version` = `company.version` from the last SONB-01/02/03 response; a stale version returns 409 `stale_version` with details.currentVersion. While the verification case is submitted, in_review, info_requested, resubmitted or escalated, legal changes return 409 `locked`. For a company that was already verified before finishing registration (ASUP-05; review M1 NF-2) legal changes in the company and legal_bank steps are held for re-review exactly as in SUP-02 (BR-VER-08): the live values stay, the case re-enters the queue and the step still counts as saved.\n\nPermission: `supplier.company.legal.manage`. Audit: `supplier_company.onboarding_step_saved`, `supplier_bank_account.updated`, `supplier_company.legal_updated` (held), `verification_case.reopened`, `verification_case.created`.\n\nOwnership: caller's supplier company in onboarding."
+      description: "Saves one step; progress is kept per step (BR-ACC-08). Bank account (step legal_bank) is encrypted at rest; responses only ever contain last4 (D-25 J4). Optimistic concurrency (ADR-005): send `version` = `company.version` from the last SONB-01/02/03 response; a stale version returns 409 `stale_version` with details.currentVersion. While the verification case is submitted, in_review, info_requested, resubmitted or escalated, legal changes return 409 `locked` (details.fields lists them); in the legal_bank step unchanged legal values, the bank account and the step's progress still save (review M1 NF-8). For a company that was already verified before finishing registration (ASUP-05; review M1 NF-2) legal changes in the company and legal_bank steps are held for re-review exactly as in SUP-02 (BR-VER-08): the live values stay, the case re-enters the queue and the step still counts as saved; `heldForReview` lists the held fields.\n\nPermission: `supplier.company.legal.manage`. Audit: `supplier_company.onboarding_step_saved`, `supplier_bank_account.updated`, `supplier_company.legal_updated` (held), `verification_case.reopened`, `verification_case.created`.\n\nOwnership: caller's supplier company in onboarding."
       requestBody:
         required: true
         content:
@@ -18512,6 +18512,16 @@ components:
                 enum: [duplicate_legal_name]
               message:
                 type: string
+        heldForReview:
+          type: array
+          description: >-
+            SONB-03 only (review M1 NF-8): the legal fields this save sent to re-verification instead of applying
+            (BR-VER-08, company verified before registration finished), e.g. legalName or legal.tradeLicense. The
+            response carries the live (approved) values; empty when nothing was held. While a re-review is open, the
+            legal_bank step refuses only actual legal changes (409 locked); unchanged legal values, bank details and
+            the step's progress still save.
+          items:
+            type: string
     SupplierOnboardingStepUpdate:
       oneOf:
         - type: object

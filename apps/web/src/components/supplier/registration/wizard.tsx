@@ -46,6 +46,9 @@ const NEXT_STEP_INDEX: Record<string, number> = {
 };
 
 const NEXT = "/onboarding/supplier";
+/** Same wording as the company profile (company-profile.tsx) when a legal change is held (BR-VER-08). */
+const HELD_NOTICE =
+  "Legal detail changes were sent for re-verification. Your badge stays until the review completes.";
 
 /**
  * WF-031..033 supplier registration: three steps with progress saved per step (BR-ACC-08), resumed at the first
@@ -80,6 +83,8 @@ export function RegistrationWizard({
   const finished = base !== null && base.nextStep === null && dataOverride === undefined;
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
+  // Review M1 NF-8: legal changes held for re-verification (SONB-03 heldForReview), shown as on the company profile.
+  const [held, setHeld] = useState(false);
   const [done, setDone] = useState<CompletionResult | null>(null);
   const [epoch, setEpoch] = useState(0);
   const [reloading, setReloading] = useState(false);
@@ -115,6 +120,7 @@ export function RegistrationWizard({
     setData(next);
     setFailure(null);
     if (next.warnings?.length) setWarning(next.warnings[0]!.message);
+    if (next.heldForReview?.length) setHeld(true);
     if (first) {
       // SONB-01 made the caller a supplier Owner and switched the session to the supplier workspace.
       setWsKey(next.company.id ? `supplier:${next.company.id}` : null);
@@ -189,6 +195,11 @@ export function RegistrationWizard({
         {warning ? (
           <InlineAlert tone="info" onDismiss={() => setWarning(null)}>
             {warning} You can continue: our verification team checks every registration.
+          </InlineAlert>
+        ) : null}
+        {held ? (
+          <InlineAlert tone="info" onDismiss={() => setHeld(false)}>
+            <span data-testid="registration-held-notice">{HELD_NOTICE}</span>
           </InlineAlert>
         ) : null}
         {failure ? (
