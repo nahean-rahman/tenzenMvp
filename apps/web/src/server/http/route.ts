@@ -49,6 +49,11 @@ export interface RouteOptions<B, Q> {
   idempotency?: "optional" | "required";
   /** Staff without 2FA in this session may call it (ME-01 reports `two_factor_required` itself). */
   allowStaffWithout2fa?: boolean;
+  /**
+   * IMP-01..03 only: during an impersonation overlay the handler runs as the impersonating staff member (whose
+   * context carries `impersonation`) and may write. Every other route sees the target user, read-only.
+   */
+  impersonationControl?: boolean;
 }
 
 export type RouteResult = Response | { status?: number; body?: unknown; headers?: Record<string, string> };
@@ -160,6 +165,14 @@ export function route<B, Q>(
           );
         }
         session = res.ctx;
+        if (session.impersonation) {
+          if (opts.impersonationControl) {
+            session = { ...session.impersonation.staff, impersonation: session.impersonation };
+          } else if (MUTATING.has(req.method)) {
+            // BR-IMP-02: a view-as session is read-only; only IMP-03 (End session) may write.
+            throw forbidden("impersonation_read_only", "You are viewing as another user. This session is read-only.");
+          }
+        }
         if (session.isStaff && !session.twoFactorSatisfied && !opts.allowStaffWithout2fa) {
           throw new ApiError("FORBIDDEN", "Complete two-factor authentication to continue.", {
             reason: "two_factor_required",
@@ -172,12 +185,13 @@ export function route<B, Q>(
 
       // Staff: seconds left in the 30-minute idle window after this request refreshed it (BR-AUTH-02). The client
       // times its warning modal from this header (spec 06 §1); the server stays authoritative.
-      const idle = session ? idleRemainingSeconds(session) : null;
+      const idle = session ? idleRemainingSeconds(session.impersonation?.staff ?? session) : null;
       const sessionHeaders: Record<string, string> = idle === null ? {} : { [IDLE_REMAINING_HEADER]: String(idle) };
 
       const ip = clientIp(req);
       const rate = opts.rateLimit ?? (MUTATING.has(req.method) ? "write" : opts.auth === "public" ? "public-read" : "read");
-      const decision = await consumeRate(rate, session ? `u:${session.user.id}` : `ip:${ip ?? "unknown"}`);
+      const rateUser = session?.impersonation?.staff.user.id ?? session?.user.id;
+      const decision = await consumeRate(rate, rateUser ? `u:${rateUser}` : `ip:${ip ?? "unknown"}`);
       if (decision && !decision.allowed) {
         throw new ApiError(
           "RATE_LIMITED",
@@ -221,7 +235,7 @@ export function route<B, Q>(
 
       if (opts.idempotency && session) {
         const begin = await beginIdempotent(
-          session.user.id,
+          session.impersonation?.staff.user.id ?? session.user.id,
           opts.operationId ?? `${req.method} ${url.pathname}`,
           req.headers.get("idempotency-key"),
           rawBody ?? body,

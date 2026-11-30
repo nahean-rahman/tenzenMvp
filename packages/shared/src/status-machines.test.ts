@@ -12,6 +12,15 @@ import {
   rfqMachine,
   ticketMachine,
   inquiryMachine,
+  categoryMachine,
+  effectiveInvitationStatus,
+  invitationMachine,
+  productMachine,
+  productRevisionMachine,
+  moderationAppealMachine,
+  flagHitMachine,
+  productImportMachine,
+  verificationCaseMachine,
   type StatusMachine,
 } from "./status-machines";
 
@@ -129,5 +138,85 @@ describe("illegal transitions are rejected (→ 409)", () => {
     expect(
       assertTransition(orderMachine, "accepted", "cancelled", "cancel").actors,
     ).not.toContain("system");
+  });
+});
+
+// M1 machines (scope §3, WORKFLOWS "Product moderation", "Verification case and documents").
+describe("M1 supply-side machines", () => {
+  it("verification case follows spec 08 §G (statuses exactly, approved → in_review on a legal change)", () => {
+    expect([...verificationCaseMachine.states]).toEqual([
+      "not_started",
+      "submitted",
+      "in_review",
+      "info_requested",
+      "resubmitted",
+      "approved",
+      "rejected",
+      "escalated",
+    ]);
+    for (const [from, to, action] of [
+      ["not_started", "submitted", "submit"],
+      ["submitted", "in_review", "start_review"],
+      ["resubmitted", "in_review", "start_review"],
+      ["in_review", "info_requested", "request_info"],
+      ["info_requested", "resubmitted", "resubmit"],
+      ["in_review", "approved", "approve"],
+      ["in_review", "rejected", "reject"],
+      ["info_requested", "escalated", "escalate"],
+      ["escalated", "approved", "approve"],
+      ["approved", "in_review", "legal_field_changed"],
+      ["not_started", "in_review", "legal_field_changed"],
+      ["in_review", "approved", "reject_re_review"],
+      ["escalated", "approved", "reject_re_review"],
+    ] as const)
+      expect(canTransition(verificationCaseMachine, from, to, action), `${from}→${to}`).toBe(true);
+    expect(canTransition(verificationCaseMachine, "not_started", "approved")).toBe(false);
+    expect(canTransition(verificationCaseMachine, "submitted", "approved")).toBe(false);
+    expect(nextStatuses(verificationCaseMachine, "rejected")).toEqual([]);
+    expect(canTransition(verificationCaseMachine, "rejected", "in_review", "legal_field_changed")).toBe(false);
+    expect(canTransition(verificationCaseMachine, "submitted", "approved", "reject_re_review")).toBe(false);
+  });
+
+  it("product moderation follows spec 08 §F, including the D-10 appeal", () => {
+    expect([...productMachine.states]).toEqual([
+      "draft",
+      "pending_review",
+      "approved",
+      "rejected",
+      "changes_requested",
+      "archived",
+    ]);
+    expect(canTransition(productMachine, "rejected", "pending_review", "appeal")).toBe(true);
+    expect(canTransition(productMachine, "changes_requested", "pending_review", "appeal")).toBe(false);
+    expect(canTransition(productMachine, "pending_review", "archived")).toBe(false);
+    expect(canTransition(productMachine, "archived", "draft", "unarchive")).toBe(true);
+    // archived → approved exists only as the flagged BR-PRD-14 move (FF_PRODUCT_LIFECYCLE_EXT); plain unarchive is Draft.
+    expect(canTransition(productMachine, "archived", "approved", "unarchive")).toBe(false);
+    expect(canTransition(productMachine, "archived", "approved", "unarchive_live")).toBe(true);
+  });
+
+  it("product revisions, appeals, flag hits and imports (T1-13..T1-15)", () => {
+    expect(canTransition(productRevisionMachine, "draft", "pending_review", "submit")).toBe(true);
+    expect(canTransition(productRevisionMachine, "rejected", "draft", "edit")).toBe(true);
+    expect(canTransition(productRevisionMachine, "pending_review", "draft")).toBe(false);
+    expect(nextStatuses(productRevisionMachine, "approved")).toEqual([]);
+    expect(canTransition(moderationAppealMachine, "submitted", "approved", "overturn")).toBe(true);
+    expect(canTransition(moderationAppealMachine, "rejected", "approved")).toBe(false);
+    expect(nextStatuses(flagHitMachine, "open").sort()).toEqual(["actioned", "dismissed"]);
+    expect(nextStatuses(flagHitMachine, "dismissed")).toEqual([]);
+    expect(canTransition(productImportMachine, "validated", "completed", "commit")).toBe(true);
+    expect(canTransition(productImportMachine, "completed", "validated")).toBe(false);
+  });
+
+  it("category archive/merge is one-way and invitations are single-use", () => {
+    expect(canTransition(categoryMachine, "active", "archived", "merge")).toBe(true);
+    expect(canTransition(categoryMachine, "archived", "active")).toBe(false);
+    expect(canTransition(invitationMachine, "expired", "pending", "resend")).toBe(true);
+    expect(nextStatuses(invitationMachine, "accepted")).toEqual([]);
+    expect(nextStatuses(invitationMachine, "revoked")).toEqual([]);
+    const at = new Date("2026-11-29T00:00:00Z");
+    expect(effectiveInvitationStatus("pending", new Date("2026-11-28T23:59:59Z"), at)).toBe("expired");
+    expect(effectiveInvitationStatus("pending", new Date("2026-11-30T00:00:00Z"), at)).toBe("pending");
+    expect(effectiveInvitationStatus("accepted", new Date("2026-11-01T00:00:00Z"), at)).toBe("accepted");
   });
 });

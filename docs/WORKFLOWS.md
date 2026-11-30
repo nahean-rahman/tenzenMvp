@@ -190,6 +190,14 @@ Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order s
 | Rejected | Appeal with documents | Pending Review ("Appeal submitted") | `supplier.products.write` | *(D-10, FF_MODERATION_APPEALS)* |
 | Approved | Supplier suspended | (unchanged, hidden) | system | BR-SUP-01 |
 
+**As built in M1** (`packages/shared/src/status-machines.ts`, machines `product`, `product_revision`, `moderation_appeal`, `flag_hit`, `product_import`, `category`):
+- **Unarchive** goes to Draft. Going straight back to Approved (`unarchive_live`) needs `FF_PRODUCT_LIFECYCLE_EXT` (proposed, B-39, off), a product archived from Approved, and a category that is still active.
+- **Product revision.** An approved product has at most one open revision: `draft → pending_review → approved | rejected | changes_requested`. Editing a rejected or changes-requested revision reopens it as draft. Approval applies the snapshot to the live product. Editing a revision that is pending review is refused with 409 `revision_pending` unless `FF_PRODUCT_REVISION_REPLACE` is on (B-50, off). There is no supplier withdrawal and no moderator take-down (B-50).
+- **Appeal** (`FF_MODERATION_APPEALS`). A rejected product can be appealed (`rejected → pending_review`, appeal `submitted`). A moderator overturns the appeal (approved) or upholds it (rejected). A suspended supplier cannot appeal.
+- **Flag hit.** `open → dismissed | actioned` (FLAG-06). Product hits need `admin.moderation.decide`; supplier hits need `admin.verification.review`.
+- **CSV import** (`FF_PRODUCT_CSV_IMPORT`). PRD-12 validates synchronously, so an import is created `validated` or `failed`. PRD-14 commits a validated import (`completed`), and its valid rows go to Pending Review (BR-PRD-18).
+- **Category.** `active → archived` by archive or merge (`admin.categories.manage`). There is no unarchive in V1 (BR-CAT-07, proposed, strictest reading). Delete needs `FF_CATEGORY_DELETE` (off, B-52).
+
 ## Verification case and documents (spec 08 §G)
 Case: `Not Started → Submitted → In Review → (Info Requested ↔ Resubmitted) → Approved | Rejected → Escalated (optional)`.
 
@@ -204,6 +212,14 @@ Case: `Not Started → Submitted → In Review → (Info Requested ↔ Resubmitt
 | In Review, Info Requested | Escalate (reason) | Escalated | `admin.verification.review` | Senior/compliance lead assigned |
 | Escalated | Decide | Approved / Rejected | `admin.verification.review` | As above |
 | Approved | Legal field changed | In Review (affected fields only) | `supplier.company.legal.manage` | Level kept *(proposed, B-21)* |
+| Not Started | Legal field changed on a company that is already verified (manual level via ASUP-05, or after a rejected re-review) | In Review | `supplier.company.legal.manage` | Held change stored in `pending_changes`; level kept (BR-VER-08, review M1 R1) |
+| In Review, Escalated | Reject a legal-field re-review | Approved | `admin.verification.review` | Held change discarded, level kept *(proposed, FF_VERIFICATION_REREVIEW_RESTORE, B-56)*. With the flag off, the case goes to Rejected and the level is kept (BR-VER-09) |
+
+**As built in M1:**
+- **Holding legal edits.** Legal edits are held for review whenever the company was ever verified (level above Unverified or any approved case), not only when the latest case is Approved. Reopening a case for re-review clears the assignee, sets `submitted_at` to now and notifies Verification.
+- **Rejected cases.** `Rejected` is final. A new case after Approved or Rejected needs `FF_VERIFICATION_NEW_CASE` (B-49, off).
+- **Document replacement.** Documents cannot be replaced while their case is in review (409). A document decision (VCASE-05) carries the upload the reviewer viewed (409 `stale_version` on mismatch).
+- **Document renewal.** Renewing an approved document keeps the old one valid until the renewal is decided, but only with `FF_VERIFICATION_DOCUMENT_RENEWAL` (B-57, off). With the flag off, the document goes back to Pending Review.
 
 Documents: `Not Uploaded → Pending Review → Approved | Rejected | Info Requested`, then `Expiring → Expired`.
 
@@ -215,6 +231,8 @@ Documents: `Not Uploaded → Pending Review → Approved | Rejected | Info Reque
 | Pending Review | Request info | Info Requested | `admin.verification.review` | Supplier notified |
 | Approved | Expiry within 30 d | Expiring | `system` | Banner + email; Verification notified |
 | Approved, Expiring | Expiry passed | Expired | `system` | Supplier notified; downgrade after grace *(proposed, B-21)* |
+
+Invitations (supplier team and staff, M1; machine `invitation`): `pending → accepted | revoked`, and `pending → expired` after 7 days (BR-ACC-06, proposed; a pending invitation past its expiry is reported as expired without a job). Resend renews an expired invitation to pending with a new token. Acceptance is by the invitee (TEAM-06 or TEAM-09). Revoke and resend need `supplier.team.manage` or `admin.staff.manage`.
 
 Supplier account (user status): `Pending Email → Active → Suspended ↔ Active`, and `→ Deactivated`.
 

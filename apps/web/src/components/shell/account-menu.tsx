@@ -42,7 +42,14 @@ export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) 
   const [busy, setBusy] = useState<string | null>(null);
   const slash = useSlashPref();
   const current = currentWorkspace(me, pathname);
-  const links = accountLinks(current?.kind ?? me.workspaces[0]?.kind ?? "buyer");
+  const linkKind = current?.kind ?? me.workspaces[0]?.kind ?? "buyer";
+  // T1-00: a staff console's dashboard link becomes its role-specific home when the role can't see the dashboard.
+  const home = me.workspaces.find((w) => w.kind === linkKind)?.homePath;
+  const links = accountLinks(linkKind).map((l) =>
+    (linkKind === "admin" || linkKind === "support") && l.href === `/${linkKind}` && home && home !== l.href
+      ? { label: `${linkKind === "admin" ? "Admin" : "Support"} console home`, href: home }
+      : l,
+  );
 
   const switchTo = async (w: Workspace) => {
     if (w.key === current?.key) {

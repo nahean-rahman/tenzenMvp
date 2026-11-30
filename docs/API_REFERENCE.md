@@ -3,9 +3,10 @@ Owner: api-architect / tech-writer.
 
 - **OpenAPI spec (source of truth):** [`docs/api/openapi.yaml`](api/openapi.yaml), OpenAPI 3.1, written before implementation (ADR-001).
 - **Operation inventory:** [`docs/API_INVENTORY.md`](API_INVENTORY.md), with one row per API ID, plus status and tests.
-- **Rendered reference on staging:** planned route `/api/docs` (Redoc rendering of `openapi.yaml`, served by the backend lane, staging and preview only, `noindex`). The staging host is recorded in `docs/DECISIONS.md` (D-26): `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`.
+- **Rendered reference on staging:** planned route `/api/docs` (Redoc rendering of `openapi.yaml`, served by the backend lane, staging and preview only, `noindex`). The renderer must drop operations and tags marked `x-internal: true` (the non-production test-support API, for example with the Redocly `remove-x-internal` decorator), so they never appear in the public reference. The staging host is recorded in `docs/DECISIONS.md` (D-26): `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`.
+- **Route map:** `docs/WEB_ROUTE_INVENTORY.md` lists every implemented route handler with its API ID (M0 and M1).
 - **Request collections:** none yet. API tests under `tests/api/` serve as the executable collection.
-- **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining warnings are expected: shared status enums are reserved for M2–M5 outlines, and `UPL-05` responds with a 302.
+- **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining 12 warnings are expected: shared status enums and `InternalError` are reserved for M2–M5 outlines, and `UPL-05` responds with a 302.
 
 ## Detail level per milestone
 - **M0 and M1** operations are fully specified in the contract: parameters, request and response schemas, errors, roles, ownership, audit and rate-limit class.
@@ -19,7 +20,8 @@ Owner: api-architect / tech-writer.
   - `/api/auth/*`: the Better Auth handler. Tenzen documents only the subset it uses.
   - `/api/cron/*`: Vercel Cron jobs.
   - `/api/health`: liveness and DB check.
-- `info.version` in the spec tracks the contract (`1.0.0-m0`, `1.0.0-m1`, …).
+  - `/api/test-support/*`: the NON-PRODUCTION e2e harness (see "Test-support API" below).
+- `info.version` in the spec tracks the contract (`1.0.0-m0`, `1.0.0-m1`, …). It is `1.0.0-m1` now.
 
 ## Authentication and authorization
 - **Session.** A Better Auth session cookie (`better-auth.session_token`, with a `__Secure-` prefix over HTTPS) that is HttpOnly and SameSite=Lax. Google sign-in is off (ADR-001). The "Google Workspace SSO" button on WF-076 is not built.
@@ -40,8 +42,8 @@ Owner: api-architect / tech-writer.
   - A record that belongs to another company returns **404 NOT_FOUND**, so IDs cannot be enumerated.
   - Masked finance fields (spec 12 "M") come back as `MaskedMoney` instead of a 403.
 - **CSRF.** Mutating `/api/v1` requests must carry a same-origin `Origin` header. Better Auth applies its own origin checks to `/api/auth/*`.
-- **Impersonation (M5).** Only Super Admin and Support can impersonate. The session is read-only: any mutating call returns `403` with `details.reason = impersonation_read_only`. Impersonation is always audit-logged and the UI shows a banner.
-- **Cron.** `/api/cron/*` requires `Authorization: Bearer $CRON_SECRET`. In `APP_ENV=local|test` only, the `now` query parameter injects the clock for tests.
+- **Impersonation (IMP-01..03, built in M1).** Only Super Admin and Support (`admin.users.impersonate`) can impersonate. The session is read-only: any mutating call returns `403` with `details.reason = impersonation_read_only`. Impersonation is always audit-logged and the UI shows a banner.
+- **Cron.** `/api/cron/*` requires `Authorization: Bearer $CRON_SECRET`. In `APP_ENV=local|test` only, the `now` query parameter injects the clock for tests. M1 ships CRON-01 (`/api/cron/documents-expiry`). Vercel Cron only invokes production deployments, so on staging the GitHub Actions workflow `.github/workflows/staging-cron.yml` calls it daily with the `STAGING_CRON_SECRET` copy of `CRON_SECRET` (see `docs/DEPLOYMENT_GUIDE.md`).
 
 ## Errors
 Every `/api/v1` error uses one shape (`components/schemas/Error`):
@@ -53,10 +55,10 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
 | Code | HTTP | When |
 |---|---|---|
 | `UNAUTHENTICATED` | 401 | No session, expired session, staff idle timeout, or a bad cron secret |
-| `FORBIDDEN` | 403 | Role not allowed; staff 2FA not passed; email not verified (`email_not_verified`); supplier not verified for quoting (`supplier_not_verified`); impersonation is read-only |
+| `FORBIDDEN` | 403 | Role not allowed; permission key missing for a field or target (`missing_permission`, with `details.fields`); staff 2FA not passed; email not verified (`email_not_verified`); supplier not verified for quoting or product submit (`supplier_not_verified`); invitation for another email (`invitation_email_mismatch`); impersonation is read-only (`impersonation_read_only`) |
 | `NOT_FOUND` | 404 | Record missing, or owned by another tenant; also returned when a D-10 feature flag is off, and for any method on an `/api` path that matches no route (`app/api/[...path]`) |
 | `VALIDATION_FAILED` | 422 | Zod schema or business validation fails. `details.issues[]` holds `{ path, code, message }` and drives field-level errors and the error summary in the UI |
-| `CONFLICT` | 409 | Invalid state transition (`invalid_state_transition`), duplicate (`already_exists`), locked field (`locked`), entity still in use (`in_use`), last owner or super admin (`last_owner`), reused idempotency key (`idempotency_key_reused`, `idempotency_in_progress`) |
+| `CONFLICT` | 409 | Invalid state transition (`invalid_state_transition`), duplicate (`already_exists`), locked field (`locked`), entity still in use (`in_use`), last owner or last active super admin (`last_owner`), action on yourself (`self_action`), stale edit (`stale_version`, with `details.currentVersion`, ADR-005), open product revision (`revision_pending`), level requirements not met (`requirements_not_met`), invitation states (`invitation_expired`, `invitation_revoked`, `invitation_accepted`, `account_exists`), reused idempotency key (`idempotency_key_reused`, `idempotency_in_progress`) |
 | `RATE_LIMITED` | 429 | Rate limit exceeded. Sent with `Retry-After` |
 | `INTERNAL_ERROR` | 500 | Unexpected error. The message is generic; `requestId` is the "error ref" shown to the user (spec 10) |
 
@@ -78,6 +80,55 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
   - A repeat with a different body returns `409 idempotency_key_reused`.
   - A repeat while the original is still running returns `409 idempotency_in_progress`.
 - State transitions are also guarded by the status machines in spec 08 (`x-idempotency: guarded`). A repeated transition returns `409 invalid_state_transition`.
+
+## Optimistic concurrency (ADR-005)
+- Editable aggregates carry an integer `version`, starting at 1 and incremented on every write. Today these are `SupplierCompany`, `Product` and `Category`, and later editable aggregates will follow. Responses always include `version`.
+- Edits send back the `version` they read:
+  - in the body of SONB-03, SUP-02, PRD-04, ACAT-03, ACAT-07 and MOD-06,
+  - as the query parameter `?version=` on ACAT-08 (DELETE).
+- The server writes conditionally (`WHERE id = … AND version = …`). When no row matches it answers:
+
+```json
+{ "error": { "code": "CONFLICT", "message": "This product was updated by someone else. Reload to see the changes.", "details": { "reason": "stale_version", "currentVersion": 7 }, "requestId": "req_…" } }
+```
+
+- The UI shows the "changed by someone else" state with a Reload action (BR-GEN-12, spec 10 §5). It never retries silently.
+- Timestamps are not used as concurrency tokens.
+- State transitions such as submit, approve and archive are guarded by the status machine (`invalid_state_transition`) instead of `version`.
+
+## Invitations (team and staff)
+All invitations share one flow. This covers supplier team invitations (TEAM-02), buyer team invitations (BTEAM-02, M2) and staff invitations (AUSR-09, review M-8).
+- The email links to `/auth/invite/[token]`. That page has no wireframe and is built from the WF-131/132 auth layout.
+- Tokens are random (at least 32 bytes), stored only as a hash, single-use, and expire after 7 days (BR-ACC-06). Resending (TEAM-07, AUSR-13) rotates the token and resets the expiry.
+- The page sends the token in a POST body, never in an API URL:
+  1. `TEAM-08` `POST /api/v1/invitations/lookup` (public) returns the kind, company, role(s), status and `accountExists`. An unknown token gets 404. Expired, revoked and accepted invitations still return 200 with that `status`, so the page can show each state.
+  2. For a new account, `TEAM-09` `POST /api/v1/invitations/register` (public) creates the user for the invitation email with a verified email, then accepts. It does not create a session: the page signs in next with `AUTH-02`.
+  3. For an existing account, the invitee signs in with `AUTH-02`, then calls `TEAM-06` `POST /api/v1/invitations/accept`. The session email must match the invitation email (`invitation_email_mismatch` otherwise).
+- After accepting a staff invitation, the user signs in with `portal: "staff"` and must enrol TOTP (`AUTH-09`, WF-057) before any console access (BR-ADM-03).
+- Staff invitations are listed with AUSR-11 and revoked with AUSR-12. Team invitations are listed with TEAM-01 and revoked with TEAM-05.
+
+## Permission key, audit events and behaviour flags
+- `x-permission` names the `ROLES_AND_PERMISSIONS.md` key that the server checks after the role check. Where the inventory roles and the key's holders disagree, the spec 12 key wins.
+- Some operations check a second key for certain fields or targets:
+  - SUP-02 legal fields need `supplier.company.legal.manage`.
+  - FLAG-06 checks the key of the hit target.
+- `x-audit-event` lists the AuditLog `action` values an operation writes, named `<entity>.<past_tense>` (for example `verification_case.approved` or `invitation.resent`). Reads marked `yes (access)` or `yes (export)` also log their event.
+- `x-feature-flag` gates a whole endpoint, which answers 404 while the flag is off. `x-behaviour-flags` lists proposed flags that change the rules of an endpoint that is always served, for example `FF_VERIFICATION_SUBMIT_CHECK` on VER-05. All of these flags are off by default.
+
+## Test-support API (non-production, T1-01)
+- `/api/test-support/*` (TSUP-01..05) lets remote Playwright runs on staging do four things:
+  - read the latest outbox email for an address (TSUP-01),
+  - read the latest 6-digit code for an address (TSUP-02),
+  - create and reset namespaced fixtures (TSUP-03, TSUP-04),
+  - enrol a fixture staff user's TOTP and get its secret back (TSUP-05).
+- It is served only when **both** conditions hold:
+  - `APP_ENV` is `test` or `staging`;
+  - the request header `X-Test-Support-Secret` equals the env var `TEST_SUPPORT_SECRET` (at least 32 characters, compared in constant time).
+- Otherwise every path answers **404 NOT_FOUND**. This includes a wrong or missing secret, any other `APP_ENV` and any production deployment (`APP_ENV=production` or `VERCEL_ENV=production`). It never answers 401 or 403, so the surface cannot be discovered.
+- It acts only on fixture addresses of the shape `<role>.ns-<namespace>@example.test` (reserved `ns-` namespaces on the RFC 2606 domain). Seeded accounts also use `example.test` but never match that shape, so TSUP-01/02/04/05 cannot read their mail or codes, reset them or re-enrol their TOTP (security review M1, M-4).
+- Every call writes an audit row with action `test_support.*`. Audit rows are never deleted.
+- The operations are tagged `Test support` with `x-internal: true` and `x-non-production: true`. They are excluded from the rendered reference. Their rate-limit class is `write`.
+- The secret lives only in the platform secret store and `.env.example` lists only its name. It is never printed, and it is never set for production.
 
 ## Money, currency, FX
 - All amounts are `Money`: `{ "amountMinor": 1092000, "currency": "USD" }`. `amountMinor` is an integer in minor units (int64) and currency is `USD` (default) or `BDT`.
@@ -154,7 +205,11 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
   - `FF_SLA_ESCALATION_RULES` (WF-081)
   - `FF_KB_EDITOR` (WF-083)
   - `FF_SUPPORT_SETTINGS` (WF-084)
-- When a flag is off, its endpoints return 404. Flags are exposed to clients in `GET /api/v1/config` and `GET /api/v1/me`.
+- Proposed business-rule flags that gate whole M1 endpoints stay **off** until the founder approves the rule:
+  - `FF_EXTRA_EXPORTS` (ASUP-09, VCASE-14)
+  - `FF_FLAG_RULE_EXTRAS` (FLAG-05; also allows the `warn` rule action)
+  - `FF_CATEGORY_DELETE` (ACAT-08)
+- When a flag is off, its endpoints return 404. Flags are exposed to clients in `GET /api/v1/config` and `GET /api/v1/me`. Flags that only change behaviour are listed per operation in `x-behaviour-flags` (see above).
 
 ## Domain index
 Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs and per-operation details are in [`API_INVENTORY.md`](API_INVENTORY.md).
@@ -165,20 +220,20 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | Auth | AUTH | M0, M2 | 15 | WF-131, WF-132, WF-056, WF-057, WF-076, WF-029 |
 | Me | ME | M0, M2 | 3 | WF-110, WF-111, WF-115 |
 | Onboarding | ONB | M0 | 1 | WF-132 |
-| Uploads | UPL | M0 | 6 | WF-120 |
+| Uploads | UPL | M0 | 9 | WF-120 |
 | Notifications | NTF, NPREF | M0, M5 | 6 | WF-114, WF-055 |
 | Categories | CAT | M0, M1 | 2 | WF-112, WF-040 |
 | Supplier onboarding | SONB | M1 | 4 | WF-031–033 |
 | Supplier company | SUP | M1 | 5 | WF-035, WF-036 |
-| Supplier team | TEAM | M1 | 6 | WF-037 |
+| Supplier team and invitations | TEAM | M1 | 9 | WF-037, `/auth/invite/[token]` |
 | Supplier verification | VER, VPOL | M1 | 6 | WF-034, WF-087, WF-089 |
 | Supplier products | PRD | M1 | 16 | WF-038–043 |
-| HS codes | HS | M1 | 6 | WF-066 |
-| Admin users | AUSR | M1 | 9 | WF-059, WF-060 |
-| Admin suppliers | ASUP | M1 | 8 | WF-061 |
-| Verification console | VCASE, FLAG | M1 | 16 | WF-062, WF-085, WF-086, WF-088, WF-090 |
+| HS codes | HS | M1 | 7 | WF-066 |
+| Admin users | AUSR | M1 | 13 | WF-059, WF-060 |
+| Admin suppliers | ASUP | M1 | 9 | WF-061 |
+| Verification console | VCASE, FLAG | M1 | 20 | WF-062, WF-064, WF-085, WF-086, WF-088, WF-090 |
 | Moderation | MOD | M1 | 9 | WF-063, WF-064 |
-| Category admin | ACAT | M1 | 7 | WF-065 |
+| Category admin | ACAT | M1 | 8 | WF-065 |
 | Cron | CRON | M1, M3, M4, M5 | 8 | scheduled jobs |
 | Catalog | CATL, SRCH, FX | M2 | 11 | WF-001–011, WF-113 |
 | Saved and recent | SAVE, RECV | M2 | 9 | WF-012, WF-013 |
@@ -195,6 +250,7 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | Disputes | DSP, ADSP, NTPL | M5 | 22 | WF-072, WF-073, WF-105–109 |
 | Support | TKT, RTKT, SLA, SSET | M5 | 29 | WF-030, WF-077–081, WF-084 |
 | Knowledge base | KB | M5 | 11 | WF-082, WF-083 |
-| Admin system | ADASH, AUD, SET, IMP | M5 | 9 | WF-058, WF-060, WF-074, WF-075 |
+| Admin system | ADASH, AUD, SET, IMP | M1 (IMP), M5 | 9 | WF-058, WF-060, WF-074, WF-075 |
+| Test support (non-production) | TSUP | M1 | 5 | none (T1-01 e2e harness) |
 
-Totals: M0 27 · M1 94 · M2 39 · M3 63 · M4 56 · M5 108 = **387** operations.
+Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 45 · M3 63 · M4 56 · M5 99 = **409** operations.

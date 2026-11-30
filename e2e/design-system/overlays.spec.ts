@@ -186,3 +186,30 @@ test.describe("@WF-121 right-side drawer", () => {
     await expect(page.getByRole("dialog")).toBeHidden();
   });
 });
+
+test.describe("@WF-118 select inside a dialog", () => {
+  test("@WF-118 the Select menu opens above the dialog overlay and an option can be chosen with the mouse", async ({
+    page,
+  }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Change incoterm for QT-1040" }).click();
+    const dlg = page.getByRole("dialog", { name: "Change incoterm for QT-1040" });
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("combobox").click();
+    const option = page.getByRole("option", { name: "CIF Cost, Insurance and Freight" });
+    await expect(option).toBeVisible();
+    // The topmost element at the option's centre is the option itself, not the overlay or the dialog panel.
+    const onTop = await option.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!hit && el.contains(hit);
+    });
+    expect(onTop).toBe(true);
+    await option.click();
+    await expect(dlg.getByRole("combobox")).toHaveText(/CIF Cost, Insurance and Freight/);
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Save Incoterm" }).click();
+    await expect(dlg).toBeHidden();
+    await expect(page.getByRole("region", { name: "Notifications" }).getByText("Incoterm set to CIF.")).toBeVisible();
+  });
+});

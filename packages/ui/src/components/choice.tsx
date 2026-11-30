@@ -147,10 +147,13 @@ export function RadioGroup({
   const f = useFieldProps({
     invalid: error ? true : invalid,
     "aria-describedby": joinIds(errorId, extraDescribedBy),
+    required: rest.required,
   });
   const group = (
     <RG.Root
       {...rest}
+      // A11Y-07: a required FormField makes the group required (Radix sets aria-required on the radiogroup).
+      required={f.required ?? false}
       aria-labelledby={rest["aria-label"] ? undefined : f.labelId}
       aria-describedby={f["aria-describedby"]}
       aria-invalid={f["aria-invalid"]}

@@ -46,15 +46,19 @@ pnpm dev                              # http://localhost:3000
 ## Environment variables (names only)
 Values are never committed and never printed. Local development needs none of them. Set real values in Vercel (staging) or GitHub secrets (CI). See `.env.example` and `apps/web/src/env.ts`.
 
-`APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `CRON_SECRET`, `ROBOTS_NOINDEX`, `MARKETING_MODE`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM`, `EMAIL_SANDBOX_REDIRECT`, `BLOB_READ_WRITE_TOKEN`, `SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`.
+`APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `CRON_SECRET`, `BANK_DETAILS_ENCRYPTION_KEY` (M1), `ROBOTS_NOINDEX`, `MARKETING_MODE`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM`, `EMAIL_SANDBOX_REDIRECT`, `BLOB_READ_WRITE_TOKEN`, `SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `SEED_USER_PASSWORD` (seed only).
 
-Test and CI only: `E2E_GREP`, `PLAYWRIGHT_BASE_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`.
+Test and CI only: `E2E_GREP`, `PLAYWRIGHT_BASE_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`, `TEST_SUPPORT_SECRET` (M1; also set on staging for remote e2e, never in production).
+
+GitHub Actions secret names: `VERCEL_AUTOMATION_BYPASS_SECRET`, `STAGING_SEED_USER_PASSWORD`, and from M1 `STAGING_TEST_SUPPORT_SECRET` and `STAGING_CRON_SECRET` (created by `scripts/ops/staging-secrets.sh`; pending, B-54). `.env.example` does not list `BANK_DETAILS_ENCRYPTION_KEY` and `TEST_SUPPORT_SECRET` yet (B-54).
 
 Rules enforced in code:
 - `APP_ENV` is one of `development`, `test`, `staging`, `production`.
 - `MARKETING_MODE` is `off`, `test` or `live`; `live` throws unless `APP_ENV=production`.
 - `ROBOTS_NOINDEX` defaults to true unless `APP_ENV=production`. When true, every response carries `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows everything.
-- In development and test only, `DATABASE_URL`, `AUTH_SECRET` and `CRON_SECRET` fall back to fixed dev-only values. Staging and production reject missing, short (under 32 characters) or dev-only secrets.
+- In development and test only, `DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET` and `BANK_DETAILS_ENCRYPTION_KEY` fall back to fixed dev-only values. Staging and production reject missing or dev-only secrets, and an `AUTH_SECRET` or `BANK_DETAILS_ENCRYPTION_KEY` under 32 characters.
+- `BANK_DETAILS_ENCRYPTION_KEY` must differ from `AUTH_SECRET` (supplier bank details are encrypted with their own key, D-25 J4).
+- `TEST_SUPPORT_SECRET` must not be set when `APP_ENV=production`; startup fails if it is. The test-support API (`/api/test-support/*`, TSUP-01..05) is served only when `APP_ENV` is `test` or `staging` and the request header `X-Test-Support-Secret` matches it (at least 32 characters). Otherwise it answers 404.
 
 ## Health check
 `GET /api/health` (HLTH-01) checks the environment and runs a real `SELECT 1`. On success it returns HTTP 200 with `{"status":"ok","db":"ok","version":"<short commit sha or local>","time":"<ISO timestamp>"}`. On failure it returns HTTP 503 with `"status":"degraded","db":"error"`. It never includes secrets or connection details.

@@ -86,6 +86,12 @@ Current selection sizes (`program.mjs tags`, 29 Nov 2026): M0 24 tags, M1 51, M2
   | `e2e/shell/mega-menu.spec.ts` | The CAT-01 response is not compared with a direct database query (the menu itself is still tested) | No database access | Local/CI e2e; `tests/api/config-categories.api.test.ts` |
 
   A new staging-only skip must use a reason from `e2e/remote.ts` and be added to this table in the same commit.
+- **Remote runs in M1 (T1-01 test-support API).** The non-production test-support API (TSUP-01..05, `/api/test-support/*`) is built. The cross-role journey `e2e/journeys/m1-supply.spec.ts` (`@J3 @J4`) uses it through `e2e/journeys/harness.ts`:
+  - Locally it reads staff, codes and fixtures from the run database.
+  - Remotely, with `TEST_SUPPORT_SECRET` in the runner's environment, it gets the same records from the API. They are namespaced as `<role>.ns-…@example.test` and removed by TSUP-04 afterwards.
+  - Remotely without the secret, it skips with `JOURNEY_NEEDS_HARNESS`.
+
+  The other M1 specs that use the database directly still skip remotely with the `e2e/remote.ts` reasons above. The QA remote simulation recorded 802 passed, 0 failed and 723 skipped (`docs/TEST_RESULTS.md`). The staging secret is not set yet (B-54), so `e2e-preview` cannot use the harness until the founder runs `scripts/ops/staging-secrets.sh`.
 
 ## Permission-boundary suites
 Every milestone extends both permission-boundary suites for its new endpoints and pages:
@@ -104,13 +110,15 @@ Each suite must cover:
 
 The M0 matrix and its evidence are in `docs/reviews/M0/qa.md`.
 
+M1 adds a third suite for its pages and keys, `e2e/security/m1-permission-matrix.spec.ts`. It checks every staff role against each M1 admin page and list API (the page opens exactly when the role holds its key), write APIs without the key (403 `missing_permission`), customers on the admin console, staff without 2FA, supplier role limits on write APIs, and another supplier's product, document, member and import (404, nothing changes). The QA run reported 0 gaps (`docs/reviews/M1/qa.md`). Server-side role checks for each M1 endpoint are in the per-area API tests (`tests/api/supplier-*.api.test.ts`, `admin-*.api.test.ts`, `verification-console.api.test.ts`, `product-*.api.test.ts`, `impersonation.api.test.ts`, `invitations.api.test.ts`, `test-support.api.test.ts`).
+
 ## Coverage map
 The authoritative per-WF-ID and per-API-ID mapping (specs, test names, status, commit) is `docs/TRACEABILITY.md` and the Tests column of `docs/API_INVENTORY.md`. `scripts/trace-check.mjs` enforces it.
 
 | Milestone | Screens (WF) | APIs | Adds to the test suite |
 |---|---|---|---|
 | M0 Foundations | 24: WF-056, 057, 076, 110–128, 131, 132 | 30: HLTH, CFG, CAT-01, AUTH-01..11, ME-01/02, ONB-01, UPL-01..09, NTF-01..04 | unit tests for shared rules; API tests for auth, staff 2FA, workspaces, onboarding, uploads, notifications, config, DB constraints and seed; e2e for shell, auth, design system and console boundaries; axe on every screen |
-| M1 Supply side (planned) | 27 more (51 cumulative) | per `API_INVENTORY.md` | supplier registration, verification and moderation flows, admin user/supplier/category management, impersonation (read-only, audited), upload adapter through the FileUpload component (QA-03) |
+| M1 Supply side (built; not yet merged) | 27 more (51 cumulative) | 116: SONB, SUP, TEAM, VER, VPOL, CAT-02, PRD, HS, AUSR, IMP, ASUP, VCASE, FLAG, MOD, ACAT, CRON-01, TSUP | API tests for every M1 operation; per-screen e2e tagged `@WF-xxx` for all 27 screens; the `@J3 @J4` supply journey; the M1 permission matrix; rule tests for BR-PRD-04, BR-CAT-03, BR-VER-14, BR-PRD-16, BR-ADM-09; design-system records page (`@T1-06`, `@T1-07`). Last gate: `verify.sh M1` PASS at `c6be7c3` (`docs/TEST_RESULTS.md`) |
 | M2 Discovery (planned) | 17 more (68) | per `API_INVENTORY.md` | public pages, search/filter/sort, product and supplier detail, SEO metadata, structured data, sitemap, noindex checks; first accessibility/performance/SEO review |
 | M3 Quoting (planned) | 12 more (80) | per `API_INVENTORY.md` | inquiry, RFQ and quotation state machines server-side with audit rows; journey `@J2` |
 | M4 Fulfilment (planned) | 18 more (98) | per `API_INVENTORY.md` | order and shipment lifecycle; auto-cancel and auto-confirm jobs tested with the controllable clock |

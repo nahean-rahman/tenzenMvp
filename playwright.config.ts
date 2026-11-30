@@ -24,7 +24,9 @@ export default defineConfig({
   use: {
     baseURL: baseURL ?? localURL,
     trace: "retain-on-failure",
-    extraHTTPHeaders: bypass ? { "x-vercel-protection-bypass": bypass } : {},
+    // On Vercel previews, also skip the injected Vercel Toolbar: its feedback iframe keeps a connection open, so
+    // `networkidle` never settles (preview e2e on PR #8: WF-122 styleguide CSP test timed out at every width).
+    extraHTTPHeaders: bypass ? { "x-vercel-protection-bypass": bypass, "x-vercel-skip-toolbar": "1" } : {},
   },
   projects: widths.map((width) => ({
     name: `chromium-${width}`,
@@ -38,6 +40,7 @@ export default defineConfig({
         url: `${localURL}/api/health`,
         timeout: 240_000,
         reuseExistingServer: false,
-        env: { APP_ENV: process.env.APP_ENV ?? "test", ROBOTS_NOINDEX: "true" },
+        // Absolute public file URLs are built from APP_BASE_URL; point it at this server, not the 3000 default.
+        env: { APP_ENV: process.env.APP_ENV ?? "test", ROBOTS_NOINDEX: "true", APP_BASE_URL: localURL },
       },
 });

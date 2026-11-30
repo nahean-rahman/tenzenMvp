@@ -1,7 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { D10_FLAGS, FLAG_KEYS } from "@tenzen/shared";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  D10_FLAGS,
+  FLAG_KEYS,
+  productImageDimensionIssue,
+  requiredDocumentKinds,
+  type VerificationLevelValue,
+} from "@tenzen/shared";
 import type { PrismaClient } from "@tenzen/db";
 import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
+import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-rules";
+import { uid } from "../../../packages/db/seed/helpers";
 
 // The seed runs in its own fresh database: other API tests insert users, companies and categories into the
 // shared run database, so exact counts there would depend on test file order.
@@ -10,18 +20,18 @@ let url: string;
 let drop: () => Promise<void>;
 
 const EXPECTED: Record<string, number> = {
-  users: 37,
-  accounts: 37,
+  users: 44, // 37 spec 11 accounts + 7 M1 supplier owners (SUP-1015..1021)
+  accounts: 44,
   staff_role_assignments: 8,
-  supplier_companies: 14,
-  memberships: 29,
-  categories: 40,
+  supplier_companies: 21,
+  memberships: 36,
+  categories: 51,
   category_attributes: 41,
-  hs_codes: 33,
-  category_hs_codes: 30,
-  products: 15,
-  product_revisions: 16,
-  product_images: 30,
+  hs_codes: 43,
+  category_hs_codes: 39,
+  products: 21,
+  product_revisions: 21,
+  product_images: 61, // 42 sample rows + a 3rd stored image for 19 non-draft products (UX-25; PRD-6305 keeps 2)
   collections: 2,
   inquiries: 6,
   messages: 14,
@@ -34,17 +44,24 @@ const EXPECTED: Record<string, number> = {
   payments: 7,
   settlements: 2,
   invoices: 6,
-  verification_cases: 14,
-  documents: 40,
+  verification_cases: 21,
+  documents: 95, // + ownership proof and factory evidence for the 13 verified spec-11 suppliers (UX-33)
   disputes: 1,
   evidence: 2,
   tickets: 3,
   ticket_messages: 6,
   kb_articles: 5,
-  feature_flags: 47, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE (proposed, off)
+  feature_flags: 57, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags (all off)
   system_settings: 10,
   fx_rates: 2,
-  flag_rules: 3,
+  flag_rules: 6,
+  // M1 supply side
+  team_invites: 8,
+  supplier_consents: 60,
+  internal_notes: 4,
+  moderation_appeals: 1,
+  flag_hits: 3,
+  product_imports: 0,
 };
 
 let first: Record<string, number>;
@@ -71,13 +88,40 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     expect(await db.auditLog.count()).toBe(auditBefore);
   }, 180_000);
 
+  it("BR-CAT-03: the top-level categories are exactly the 12 launch categories of spec 01, active and public", async () => {
+    const top = await db.category.findMany({
+      where: { parentId: null },
+      orderBy: { position: "asc" },
+      select: { name: true, status: true, visibility: true, _count: { select: { children: true } } },
+    });
+    expect(top.map((c) => c.name)).toEqual([
+      "Garments & Textiles",
+      "Home Textiles",
+      "Jute Products",
+      "Leather Goods",
+      "Footwear",
+      "Handicrafts",
+      "Agro-products",
+      "Light Engineering",
+      "Ceramics",
+      "Packaging",
+      "Furniture",
+      "Seafood & Processed Food",
+    ]);
+    for (const c of top) {
+      expect(c).toMatchObject({ status: "active", visibility: "public" });
+      expect(c._count.children).toBeGreaterThan(0);
+    }
+  });
+
   it("seeds the spec 11 companies, buyers and records with consistent statuses", async () => {
     const sup = await db.supplierCompany.findMany({
       orderBy: { publicId: "asc" },
       select: { publicId: true },
     });
+    // Spec 11 SUP-1001..1014 plus the M1 verification-state suppliers SUP-1015..1021.
     expect(sup.map((s) => s.publicId)).toEqual(
-      Array.from({ length: 14 }, (_, i) => `SUP-${1001 + i}`),
+      Array.from({ length: 21 }, (_, i) => `SUP-${1001 + i}`),
     );
     const buy = await db.buyerCompany.findMany({
       where: { publicId: { lte: "BUY-2008" } },
@@ -214,10 +258,124 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
 
   it("supports full-text and trigram search over the seeded catalog", async () => {
     const fts = await db.$queryRaw<{ public_id: string }[]>`
-      SELECT public_id FROM products WHERE search_vector @@ plainto_tsquery('english', 'jute') ORDER BY public_id`;
+      SELECT public_id FROM products WHERE status = 'approved' AND search_vector @@ plainto_tsquery('english', 'jute') ORDER BY public_id`;
     expect(fts.map((r) => r.public_id)).toEqual(["PRD-5101", "PRD-5102"]);
     const tri = await db.$queryRaw<{ public_id: string }[]>`
       SELECT public_id FROM supplier_companies WHERE legal_name % 'Ananta Aparels' ORDER BY public_id`;
     expect(tri.map((r) => r.public_id)).toContain("SUP-1002");
+  });
+
+  it("UX-25 / BR-PRD-04: every non-draft product has stored images (>= 800 px, 1:1 or 4:3) served by upload id", async () => {
+    const products = await db.product.findMany({
+      where: { status: { not: "draft" } },
+      select: { publicId: true, id: true, images: { include: { fileObject: true }, orderBy: { position: "asc" } } },
+    });
+    expect(products).toHaveLength(20);
+    for (const p of products) {
+      const stored = p.images.filter((i) => i.fileObject);
+      // PRD-6305 is "changes requested" with the moderator asking for a third image.
+      expect(stored.length, p.publicId).toBe(p.publicId === "PRD-6305" ? 2 : 3);
+      for (const i of stored) {
+        const f = i.fileObject!;
+        expect(f, p.publicId).toMatchObject({
+          purpose: "product_image",
+          visibility: "public",
+          status: "attached",
+          attachedType: "Product",
+          attachedId: p.id,
+          mime: "image/png",
+          deletedAt: null,
+        });
+        expect(i.url).toBe(`/api/v1/files/${f.id}`);
+        const bytes = readFileSync(resolve(import.meta.dirname, "..", "..", "..", ".local", "uploads", f.storageKey));
+        expect(bytes.length).toBe(f.sizeBytes);
+        const width = bytes.readUInt32BE(16);
+        const height = bytes.readUInt32BE(20);
+        expect(productImageDimensionIssue(width, height), `${p.publicId} ${width}x${height}`).toBeNull();
+      }
+    }
+  });
+
+  it("UX-26: every seeded flag rule has a renderable { matchType, config } condition", async () => {
+    const rules = await db.flagRule.findMany({ select: { publicId: true, conditions: true, description: true } });
+    expect(rules).toHaveLength(6);
+    for (const r of rules) {
+      const c = r.conditions as { matchType?: string; config?: Record<string, unknown> };
+      const cfg = (c.config ?? {}) as { keywords?: string[]; fields?: string[]; field?: string; min?: number; max?: number };
+      expect(["keyword_any", "field_missing", "numeric_range", "document_expired"], r.publicId).toContain(c.matchType);
+      if (c.matchType === "keyword_any") expect(cfg.keywords?.length, r.publicId).toBeGreaterThan(0);
+      if (c.matchType === "field_missing") expect(cfg.fields?.length, r.publicId).toBeGreaterThan(0);
+      if (c.matchType === "numeric_range") {
+        expect(cfg.field, r.publicId).toBeTruthy();
+        expect(cfg.min !== undefined || cfg.max !== undefined, r.publicId).toBe(true);
+      }
+      expect(r.description ?? "", r.publicId).not.toMatch(/FF_[A-Z_]+/);
+    }
+  });
+
+  it("NF-9: the flag-rule repair changes name and description only together with the old seed conditions", async () => {
+    const rules = SEED_FLAG_RULES.slice(0, 3); // FR-0001..0003: old seed name differs, old description null
+    const ids = rules.map((r) => uid(r.publicId));
+    const snapshot = await db.flagRule.findMany({ where: { id: { in: ids } } });
+    const staffConditions = { matchType: "keyword_any", config: { keywords: ["staff edit (fictional)"] } };
+    try {
+      const [untouched, staffEdited, renamed] = rules;
+      // An untouched old seed row: conditions, name and the missing description are all repaired.
+      await db.flagRule.update({
+        where: { id: uid(untouched!.publicId) },
+        data: { conditions: untouched!.legacy.conditions, name: untouched!.legacy.name, description: null },
+      });
+      // Staff saved new conditions but kept the old seed name, with no description: nothing is changed.
+      await db.flagRule.update({
+        where: { id: uid(staffEdited!.publicId) },
+        data: { conditions: staffConditions, name: staffEdited!.legacy.name, description: null },
+      });
+      // Old conditions but a staff name and no description: only the conditions are repaired.
+      await db.flagRule.update({
+        where: { id: uid(renamed!.publicId) },
+        data: { conditions: renamed!.legacy.conditions, name: "Staff renamed rule (fictional)", description: null },
+      });
+
+      await seedFlagRules(db);
+
+      expect(await db.flagRule.findUniqueOrThrow({ where: { id: uid(untouched!.publicId) } })).toMatchObject({
+        name: untouched!.name,
+        description: untouched!.description,
+        conditions: { matchType: untouched!.matchType, config: untouched!.config },
+      });
+      expect(await db.flagRule.findUniqueOrThrow({ where: { id: uid(staffEdited!.publicId) } })).toMatchObject({
+        name: staffEdited!.legacy.name,
+        description: null,
+        conditions: staffConditions,
+      });
+      expect(await db.flagRule.findUniqueOrThrow({ where: { id: uid(renamed!.publicId) } })).toMatchObject({
+        name: "Staff renamed rule (fictional)",
+        description: null,
+        conditions: { matchType: renamed!.matchType, config: renamed!.config },
+      });
+    } finally {
+      for (const row of snapshot) {
+        await db.flagRule.update({
+          where: { id: row.id },
+          data: { name: row.name, description: row.description, conditions: row.conditions as never },
+        });
+      }
+    }
+  });
+
+  it("UX-33: spec 11 suppliers hold an approved document for every kind their level requires", async () => {
+    const sups = await db.supplierCompany.findMany({
+      where: { publicId: { lte: "SUP-1014" } },
+      select: { publicId: true, id: true, verificationLevel: true },
+    });
+    for (const s of sups) {
+      const docs = await db.document.findMany({
+        where: { ownerType: "supplier_company", ownerId: s.id, deletedAt: null, status: { in: ["approved", "expiring"] } },
+        select: { kind: true },
+      });
+      const have = new Set(docs.map((d) => d.kind as string));
+      const missing = requiredDocumentKinds(s.verificationLevel as VerificationLevelValue).filter((k) => !have.has(k));
+      expect(missing, s.publicId).toEqual([]);
+    }
   });
 });

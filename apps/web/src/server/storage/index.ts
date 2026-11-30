@@ -10,7 +10,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
-import { del, get, head, issueSignedToken, presignUrl } from "@vercel/blob";
+import { del, get, getDownloadUrl, head, issueSignedToken, presignUrl, put } from "@vercel/blob";
 import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
 import { getEnv, type Env } from "@/env";
 import { nowMs } from "../clock";
@@ -42,9 +42,25 @@ export interface StorageDriver {
   /** Full content (uploads are at most 20 MB), or null when nothing is stored. */
   read(ref: StoredObjectRef): Promise<Uint8Array | null>;
   remove(ref: StoredObjectRef): Promise<void>;
-  /** A short-lived URL the client is redirected to (UPL-05). */
-  downloadUrl(ref: StoredObjectRef, ttlMs: number, fileName: string): Promise<string>;
+  /** Replaces the stored bytes (UPL-02 image re-encode, security L-2). */
+  overwrite(ref: StoredObjectRef, bytes: Uint8Array, contentType: string): Promise<void>;
+  /**
+   * A short-lived URL the client is redirected to (UPL-05). `attachment` makes the storage host send
+   * `Content-Disposition: attachment` (everything except re-encoded images, security L-2).
+   */
+  downloadUrl(ref: StoredObjectRef, ttlMs: number, fileName: string, disposition?: Disposition): Promise<string>;
 }
+
+export type Disposition = "inline" | "attachment";
+
+/** Security L-2: only images (sniffed and re-encoded at UPL-02) may render inline; every other file downloads. */
+export function dispositionFor(mime: string): Disposition {
+  return INLINE_SAFE_MIME.has(mime) ? "inline" : "attachment";
+}
+const INLINE_SAFE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+/** CSP for responses that serve file bytes from this origin (local driver, public files): no script, no framing. */
+export const FILE_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'";
 
 export const UPLOAD_TOKEN_TTL_MS = 60 * 60 * 1000;
 export const DOWNLOAD_URL_TTL_MS = 5 * 60 * 1000;
@@ -124,6 +140,9 @@ export const localDriver: StorageDriver & {
   async remove(ref) {
     await rm(localPath(ref.storageKey), { force: true });
   },
+  async overwrite(ref, bytes) {
+    await this.write(ref, bytes);
+  },
   async downloadUrl(ref, ttlMs) {
     const exp = nowMs() + ttlMs;
     const token = signLocalToken("get", ref.id, ref.storageKey, exp);
@@ -173,7 +192,16 @@ export const blobDriver: StorageDriver = {
   async remove(ref) {
     await del(ref.storageKey, { token: blobToken() });
   },
-  async downloadUrl(ref, ttlMs) {
+  async overwrite(ref, bytes, contentType) {
+    await put(ref.storageKey, Buffer.from(bytes), {
+      access: "private",
+      token: blobToken(),
+      contentType,
+      addRandomSuffix: false,
+      allowOverwrite: true,
+    });
+  },
+  async downloadUrl(ref, ttlMs, _fileName, disposition = "attachment") {
     // Private store (ADR-004): never hand out the raw blob URL, even for public assets.
     const validUntil = nowMs() + ttlMs;
     const signed = await issueSignedToken({
@@ -182,8 +210,11 @@ export const blobDriver: StorageDriver = {
       operations: ["get"],
       validUntil,
     });
-    return (await presignUrl(signed, { operation: "get", pathname: ref.storageKey, validUntil, access: "private" }))
+    const url = (await presignUrl(signed, { operation: "get", pathname: ref.storageKey, validUntil, access: "private" }))
       .presignedUrl;
+    // Security L-2: Blob answers `?download=1` with Content-Disposition: attachment (the @vercel/blob getDownloadUrl
+    // convention). The storage host is a separate origin, so even an inline render cannot reach Tenzen cookies.
+    return disposition === "attachment" ? getDownloadUrl(url) : url;
   },
 };
 
@@ -227,5 +258,5 @@ function rfc5987(value: string): string {
 export function contentDisposition(mime: string, originalName: string | null | undefined): string {
   const name = (originalName ?? "").trim() || "file";
   const ascii = name.replace(/[^\x20-\x7e]|["\\;]/g, "_");
-  return `${mime.startsWith("image/") ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${rfc5987(name)}`;
+  return `${dispositionFor(mime)}; filename="${ascii}"; filename*=UTF-8''${rfc5987(name)}`;
 }

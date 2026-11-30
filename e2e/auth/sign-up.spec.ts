@@ -211,12 +211,14 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     await verify.getByRole("button", { name: "Verify Email" }).click();
 
     await expect(page).toHaveURL(/\/onboarding\/supplier$/);
+    // WF-031: the supplier registration starts at step 1 (M1 replaced the M0 "coming soon" placeholder).
     const box = page.getByTestId("supplier-onboarding");
     await expect(
-      box.getByRole("heading", { name: "Supplier registration is coming soon" }),
+      box.getByRole("heading", { level: 1, name: "Register as a Supplier" }),
     ).toBeVisible();
+    await expect(box.getByTestId("registration-step")).toHaveAttribute("data-step", "company");
+    await expect(box.getByLabel("Contact person")).toHaveValue("Kamal Test (fictional)");
     await expect(page.getByTestId("marketplace-header")).toBeVisible();
-    await expect(box.getByRole("textbox")).toHaveCount(0); // no fake form
     const user = await db.user.findUniqueOrThrow({ where: { email } });
     expect(user.signupAccountType).toBe("supplier");
     expect(user.phone).toBe("+8801712345678");

@@ -1,18 +1,23 @@
-import { DashboardPlaceholder } from "@/components/shell/dashboard-placeholder";
-import { requireWorkspace } from "@/server/guards";
+import { can } from "@tenzen/shared";
+import { SupplierDashboard } from "@/components/supplier/dashboard";
+import { SupplierPageDenied, guardSupplierPage } from "@/components/supplier/page-guard";
 
 /**
- * Supplier dashboard. Every page guards itself (docs/SYSTEM_ARCHITECTURE.md); when the guard denies, the layout
- * shows the permission-denied state and this page renders nothing.
+ * WF-035 Supplier dashboard (SUP-05). Every page guards itself (docs/SYSTEM_ARCHITECTURE.md): the workspace guard
+ * (the layout shows its own denial) and supplier.company.view, which every supplier role holds.
  */
 export default async function SupplierDashboardPage() {
-  const r = await requireWorkspace("supplier");
-  if (!r.ok) return null;
+  const r = await guardSupplierPage("supplier.company.view");
+  if (r.status === "layout") return null;
+  if (r.status === "denied") return <SupplierPageDenied resource="the supplier dashboard" />;
+  const m = r.ctx.memberships.find((x) => x.companyKind === "supplier");
   return (
-    <DashboardPlaceholder
-      title="Supplier dashboard"
-      greeting="Manage your products, inquiries, quotations and orders."
-      action={{ href: "/help", label: "Visit the Help Center" }}
-    />
+    <div className="mx-auto w-full max-w-(--layout-content-max)">
+      <SupplierDashboard
+        firstName={r.ctx.user.name.split(/\s+/)[0] || r.ctx.user.name}
+        companyName={m?.companyName ?? "your company"}
+        canAddProduct={can(r.ctx.principal, "supplier.products.write")}
+      />
+    </div>
   );
 }

@@ -11,9 +11,8 @@
 // - BR-ACC-05 (proposed) only applies while FF_STAFF_NO_COMPANY is on;
 // - one user cannot read or change another user's notifications or uploads (404, never 403, so nothing leaks);
 // - an upload client token only authorises the upload it was issued for;
-// - impersonation (IMP-01..03, milestone M1) has no endpoint in M0, and ME-01 never reports one.
-import fs from "node:fs";
-import path from "node:path";
+// - impersonation (IMP-01..03, shipped in M1): only Super Admin and Support may start it; ME-01 reports it only while
+//   a view-as session is active (full behaviour in impersonation.api.test.ts).
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { GET as health } from "../../apps/web/src/app/api/health/route";
@@ -31,6 +30,7 @@ import { GET as listNtf } from "../../apps/web/src/app/api/v1/notifications/rout
 import { GET as unreadNtf } from "../../apps/web/src/app/api/v1/notifications/unread-count/route";
 import { POST as markRead } from "../../apps/web/src/app/api/v1/notifications/[notificationId]/read/route";
 import { POST as readAll } from "../../apps/web/src/app/api/v1/notifications/read-all/route";
+import { DELETE as impersonationEnd, GET as impersonationGet, POST as impersonation } from "../../apps/web/src/app/api/v1/admin/impersonation/route";
 import { decideAccess } from "../../apps/web/src/server/guards";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { can, consoleAccessFor, type FlagKey } from "@tenzen/shared";
@@ -441,17 +441,29 @@ describe("cross-user isolation (IDOR)", () => {
   });
 });
 
-describe("impersonation is absent in M0 (IMP-01..03 ship in M1)", () => {
-  it("has no route under /api/v1 and ME-01 reports none", async () => {
-    const apiDir = path.join(process.cwd(), "apps/web/src/app/api");
-    const walk = (d: string): string[] =>
-      fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-    const routes = walk(apiDir).filter((f) => /route\.[cm]?[jt]sx?$/.test(f));
-    expect(routes.length).toBeGreaterThan(0);
-    expect(routes.filter((f) => /impersonat|view-as/i.test(f))).toEqual([]);
+describe("impersonation boundaries (IMP-01..03, M1)", () => {
+  it("only Super Admin and Support may start it; ME-01 reports none until a session is active, then the overlay", async () => {
+    const buyer = await createBuyer("pg-imp-target");
+    for (const role of ["verification", "moderator", "operations", "finance", "disputes"] as const) {
+      const s = await enrolled(role);
+      const r = await call(impersonation, "/api/v1/admin/impersonation", { jar: s.jar, body: { targetUserId: buyer.id, reason: "Fictional case" } });
+      expect(r.status, role).toBe(403);
+      expect((await call(impersonationGet, "/api/v1/admin/impersonation", { jar: s.jar })).status, role).toBe(403);
+    }
+    const asBuyer = await call(impersonation, "/api/v1/admin/impersonation", { jar: buyer.jar, body: { targetUserId: buyer.id, reason: "Fictional case" } });
+    expect(asBuyer.status).toBe(403);
+    expect((await call(impersonation, "/api/v1/admin/impersonation", { body: { targetUserId: buyer.id, reason: "Fictional case" } })).status).toBe(401);
 
     const s = await enrolled("super_admin");
+    expect((await json(await call(getMe, "/api/v1/me", { jar: s.jar }))).impersonation).toBeNull();
+    expect((await json(await call(getMe, "/api/v1/me", { jar: buyer.jar }))).impersonation).toBeNull();
+    const started = await call(impersonation, "/api/v1/admin/impersonation", { jar: s.jar, body: { targetUserId: buyer.id, reason: "Fictional case" } });
+    expect(started.status).toBe(201);
     const me = await json(await call(getMe, "/api/v1/me", { jar: s.jar }));
-    expect(me.impersonation).toBeNull();
+    expect(me.impersonation).toMatchObject({ active: true, targetUserId: buyer.id, readOnly: true });
+    // The target's own session is unaffected.
+    expect((await json(await call(getMe, "/api/v1/me", { jar: buyer.jar }))).impersonation).toBeNull();
+    expect((await call(impersonationEnd, "/api/v1/admin/impersonation", { method: "DELETE", jar: s.jar })).status).toBe(204);
+    expect((await json(await call(getMe, "/api/v1/me", { jar: s.jar }))).impersonation).toBeNull();
   });
 });

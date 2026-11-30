@@ -4,12 +4,13 @@
 // Permissions (review M0 B3, ROLES_AND_PERMISSIONS "Upload purposes"): UPL-01 needs the purpose's key in the active
 // workspace; UPL-02 / UPL-06 are for the uploader or a holder of that key in the upload's company (else 403).
 import { createHash, randomUUID } from "node:crypto";
-import { writeAudit, type Prisma } from "@tenzen/db";
+import { writeAudit, type DbOrTx, type Prisma } from "@tenzen/db";
 import {
   AUDITED_DOWNLOAD_PURPOSES,
   PURPOSE_RULES,
   can,
   checkUploadPolicy,
+  productImageDimensionIssue,
   sanitizeFileName,
   sniffContentType,
   type FlagKey,
@@ -20,12 +21,16 @@ import {
   type UploadWorkspaceKind,
   uploadPermissionFor,
 } from "@tenzen/shared";
+import { primaryBaseUrl } from "../base-url";
 import { now } from "../clock";
 import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
+import { auditMetadata, requestActor } from "../audit";
+import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
 import {
   DOWNLOAD_URL_TTL_MS,
+  dispositionFor,
   UPLOAD_TOKEN_TTL_MS,
   driverByName,
   selectStorage,
@@ -37,6 +42,9 @@ interface Meta {
   ip: string | null;
   userAgent: string | null;
 }
+
+/** Upload audit actor; the staff member during a "view as" overlay (BR-IMP-04, review M1 S5 / security M-2). */
+const uploadActor = (ctx: SessionContext) => requestActor(ctx, { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" });
 
 const EXT: Record<UploadContentType, string> = {
   "image/jpeg": ".jpg",
@@ -118,11 +126,85 @@ export async function findOwnedUpload(ctx: SessionContext, id: string): Promise<
 }
 
 /**
- * "Caller may read the entity the upload is attached to" (UPL-05). No entity type accepts attachments in M0;
- * each milestone that attaches files registers its read check here.
+ * "Caller may read the entity the upload is attached to" (UPL-05). Each milestone that attaches files registers its
+ * read check here. Staff keys never hold during a "view as" overlay (the principal has no staff roles), so an
+ * impersonating staff member reads exactly what the viewed user may read.
  */
-export async function canReadAttachedEntity(_ctx: SessionContext, _f: FileRow): Promise<boolean> {
-  return false;
+export async function canReadAttachedEntity(ctx: SessionContext, f: FileRow): Promise<boolean> {
+  if (!f.attachedId) return false;
+  const p = ctx.principal;
+  const productReader = (supplierId: string) =>
+    can(p, "admin.moderation.view") || can(p, "supplier.products.view", { supplierCompanyId: supplierId });
+  switch (f.attachedType) {
+    // M1 verification documents (VER-02/03, WF-062/086 viewer): staff holding admin.verification.view, or a member of
+    // the owning supplier company holding supplier.verification.view.
+    case "Document": {
+      const d = await db().document.findFirst({
+        where: { id: f.attachedId, fileObjectId: f.id, ownerType: "supplier_company", deletedAt: null },
+        select: { ownerId: true },
+      });
+      if (!d) return false;
+      return can(p, "admin.verification.view") || can(p, "supplier.verification.view", { supplierCompanyId: d.ownerId });
+    }
+    // Review M1 R2: product images / documents of a draft, pending, rejected or archived product (WF-039/041, WF-064)
+    // and files of an open revision (security M-1): the owning company's product viewers and moderators.
+    case "Product": {
+      const pr = await db().product.findFirst({ where: { id: f.attachedId, deletedAt: null }, select: { supplierId: true } });
+      return !!pr && productReader(pr.supplierId);
+    }
+    case "ProductRevision": {
+      const rev = await db().productRevision.findFirst({
+        where: { id: f.attachedId, product: { deletedAt: null } },
+        select: { product: { select: { supplierId: true } } },
+      });
+      return !!rev && productReader(rev.product.supplierId);
+    }
+    // Review M1 S3: appeal attachments (WF-043): the appealing company's product viewers and moderators.
+    case "ModerationAppeal": {
+      const a = await db().moderationAppeal.findFirst({ where: { id: f.attachedId }, select: { supplierId: true } });
+      return !!a && productReader(a.supplierId);
+    }
+    // Review M1 R2: logo, cover, photos, catalogs and certifications of a company that is not public (pending,
+    // suspended): its members, and staff reviewing suppliers or verification.
+    case "SupplierCompany": {
+      const c = await db().supplierCompany.findFirst({ where: { id: f.attachedId, deletedAt: null }, select: { id: true } });
+      if (!c) return false;
+      return (
+        can(p, "admin.suppliers.view") ||
+        can(p, "admin.verification.view") ||
+        can(p, "supplier.company.view", { supplierCompanyId: c.id })
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+/** UPL-05 path (authorised, session cookie; relative so it stays on the caller's origin). */
+export const uploadContentPath = (id: string) => `/api/v1/uploads/${id}/content`;
+/** UPL-09 URL (public, cacheable). */
+export const publicFileUrl = (id: string) => `${primaryBaseUrl()}/api/v1/files/${id}`;
+
+/**
+ * The URL each upload should be shown with (review M1 R2): the public UPL-09 URL only while that route would serve it
+ * (public file, attached, owner public); otherwise the authorised UPL-05 path, so drafts, pending / rejected products,
+ * open revisions and non-public companies still render for the people allowed to see them.
+ */
+export async function servingUrls(tx: DbOrTx, ids: readonly string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  const out = new Map<string, string>(unique.map((id) => [id, uploadContentPath(id)]));
+  if (unique.length === 0) return out;
+  const rows = await tx.fileObject.findMany({
+    where: { id: { in: unique }, deletedAt: null, visibility: "public", status: "attached", attachedId: { not: null } },
+    select: { id: true, attachedType: true, attachedId: true },
+  });
+  const seen = new Map<string, Promise<boolean>>();
+  for (const r of rows) {
+    const key = `${r.attachedType}:${r.attachedId}`;
+    if (!seen.has(key)) seen.set(key, isPubliclyVisible(r.attachedType, r.attachedId!, tx));
+    if (await seen.get(key)) out.set(r.id, publicFileUrl(r.id));
+  }
+  return out;
 }
 
 export async function createUploadIntent(ctx: SessionContext, input: UploadIntentInput, flags: Record<FlagKey, boolean>) {
@@ -205,7 +287,8 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
     });
   if (f.status !== "pending") throw alreadyDone();
   const storage = driverByName(f.driver);
-  const bytes = await storage.read(refOf(f));
+  const stored = await storage.read(refOf(f));
+  let bytes = stored;
   if (!bytes) {
     throw validationFailed([{ path: "", code: "not_uploaded", message: "The file has not been uploaded yet." }]);
   }
@@ -225,7 +308,30 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
       message: "The file content doesn't match its type. Upload a real JPG, PNG, WEBP or PDF file.",
     });
   }
-  const actor = { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" } as const;
+  // Security L-2: images are re-encoded (metadata and polyglot payloads removed) before they become `ready`.
+  let reencoded = false;
+  if (issues.length === 0 && REENCODABLE.has(f.mime)) {
+    try {
+      bytes = await reencodeImage(bytes, f.mime as ReencodableImage);
+      reencoded = true;
+    } catch (e) {
+      if (!(e instanceof ImageDecodeError)) throw e;
+      issues.push({ path: "contentType", code: "content_mismatch", message: "The image could not be read. Upload a real JPG, PNG or WEBP file." });
+    }
+  }
+  // BR-PRD-04 (spec 05 §6): product images are 1:1 or 4:3 and at least 800 px on the shortest side.
+  if (issues.length === 0 && reencoded && f.purpose === "product_image") {
+    let size: { width: number; height: number };
+    try {
+      size = await imageSize(bytes);
+    } catch (e) {
+      if (!(e instanceof ImageDecodeError)) throw e;
+      size = { width: 0, height: 0 };
+    }
+    const issue = productImageDimensionIssue(size.width, size.height);
+    if (issue) issues.push({ path: "file", ...issue });
+  }
+  const actor = uploadActor(ctx);
   if (issues.length > 0) {
     // Reject and delete (OpenAPI UPL-02: "rejects (422, blob deleted)"). Conditional on `pending` (S9), audited.
     // The row stays `pending` + soft-deleted (file_objects_status_ck allows pending/ready/attached only).
@@ -251,6 +357,7 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
     await storage.remove(refOf(f)).catch(() => undefined);
     throw validationFailed(issues, "The uploaded file was rejected.");
   }
+  if (reencoded) await storage.overwrite(refOf(f), bytes, f.mime);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   // S9: only the request that moves the row out of `pending` wins; the others get 409 and write no audit row.
   const updated = await db().$transaction(async (tx) => {
@@ -265,7 +372,7 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
       entityType: "Upload",
       entityId: f.id,
       before: { status: "pending" },
-      after: { status: "ready", purpose: f.purpose, contentType: f.mime, sizeBytes: bytes.byteLength, sha256 },
+      after: { status: "ready", purpose: f.purpose, contentType: f.mime, sizeBytes: bytes.byteLength, sha256, reencoded },
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
@@ -318,17 +425,18 @@ export async function uploadContentLocation(ctx: SessionContext, id: string, met
   if (!f) throw notFound("Upload");
   if (f.status === "pending") throw notFound("Upload");
   if (AUDITED_DOWNLOAD_PURPOSES.includes(f.purpose as UploadPurpose) || f.visibility === "private") {
+    const actor = uploadActor(ctx);
     await writeAudit(db(), {
-      actor: { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" },
+      actor,
       action: "upload.accessed",
       entityType: "Upload",
       entityId: f.id,
-      metadata: { purpose: f.purpose },
+      metadata: auditMetadata(actor, { purpose: f.purpose }),
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
   }
-  return driverByName(f.driver).downloadUrl(refOf(f), DOWNLOAD_URL_TTL_MS, f.originalName ?? "file");
+  return driverByName(f.driver).downloadUrl(refOf(f), DOWNLOAD_URL_TTL_MS, f.originalName ?? "file", dispositionFor(f.mime));
 }
 
 /** UPL-06: only while not attached; soft delete + storage delete + audit. */
@@ -343,7 +451,7 @@ export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta):
     });
     if (r.count !== 1) throw notFound("Upload");
     await writeAudit(tx, {
-      actor: { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" },
+      actor: uploadActor(ctx),
       action: "upload.deleted",
       entityType: "Upload",
       entityId: f.id,
@@ -359,14 +467,36 @@ export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta):
 }
 
 /**
- * Public-file route (UPL-09): only files with visibility=public that an entity has attached (published product,
- * company or category images and catalogs). Ready-but-unattached uploads are not public yet (review M0 S5, L-1);
- * no entity attaches files in M0, so the route serves nothing until M1 attaches them.
+ * Public-file route (UPL-09): only files with visibility=public that an entity has attached (review M0 S5, L-1), and
+ * only while that entity is itself public (security L-2 follow-up): a product image needs an approved, not archived,
+ * not deleted product of an active supplier; a company asset an active supplier company; a category image an active,
+ * visible category. Any other owner type, or a draft / pending / rejected / archived owner, is 404.
  */
 export async function findPublicFile(id: string): Promise<FileRow | null> {
-  return db().fileObject.findFirst({
+  const f = await db().fileObject.findFirst({
     where: { id, deletedAt: null, visibility: "public", status: "attached", attachedId: { not: null } },
   });
+  if (!f || !f.attachedId) return null;
+  return (await isPubliclyVisible(f.attachedType, f.attachedId)) ? f : null;
+}
+
+const activeSupplier = { status: "active", deletedAt: null } as const;
+
+async function isPubliclyVisible(type: string | null, entityId: string, client: DbOrTx = db()): Promise<boolean> {
+  switch (type) {
+    case "Product":
+      return (
+        (await client.product.count({
+          where: { id: entityId, status: "approved", archivedAt: null, deletedAt: null, supplier: activeSupplier },
+        })) === 1
+      );
+    case "SupplierCompany":
+      return (await client.supplierCompany.count({ where: { id: entityId, ...activeSupplier } })) === 1;
+    case "Category":
+      return (await client.category.count({ where: { id: entityId, status: "active", visibility: "public" } })) === 1;
+    default:
+      return false;
+  }
 }
 
 // ---- local driver upload endpoint ----------------------------------------------------------------------

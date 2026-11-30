@@ -5,6 +5,7 @@ import { getCurrentUser, requireWorkspace } from "@/server/guards";
 import { idleRemainingSeconds, type SessionContext } from "@/server/session";
 import { getFlags } from "@/server/flags";
 import { categoryTree, publicConfig } from "@/server/services/catalog-config";
+import { withRoleHomes } from "@/lib/workspace-home";
 import type {
   ApiResult,
   CategoryNode,
@@ -56,9 +57,13 @@ export function toMe(ctx: SessionContext): Me {
       currency: asCurrency(ctx.user.currency),
       emailVerified: ctx.user.emailVerified,
     },
-    workspaces: usable ? ctx.workspaces : [],
+    // T1-00: staff consoles open at the first page the role can see (the switcher, logo and denied exits use this).
+    workspaces: usable ? withRoleHomes(ctx.workspaces, ctx.principal) : [],
     activeWorkspace: usable ? (ctx.activeWorkspace?.key ?? null) : null,
-    impersonation: null,
+    // Read-only view-as overlay (IMP-01, BR-IMP-03): the shell shows the banner with End Session.
+    impersonation: ctx.impersonation
+      ? { active: true, targetUserId: ctx.impersonation.targetUserId, readOnly: true }
+      : null,
   };
 }
 

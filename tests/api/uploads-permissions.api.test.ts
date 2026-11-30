@@ -9,11 +9,12 @@ import { GET as getUpload, DELETE as deleteUpload } from "../../apps/web/src/app
 import { POST as complete } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/complete/route";
 import { PUT as localPut } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/local-content/route";
 import { call, createBuyer, createSupplier, createUser, db, json, signIn, uniqueEmail, type Jar } from "./_helpers";
+import { PNG } from "./_images";
 
 afterAll(async () => db.$disconnect());
 
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+// A real PNG: UPL-02 re-encodes images (security L-2), so magic bytes followed by junk no longer pass.
 
 /** A signed-in member of an existing company with the given role. */
 async function member(kind: "buyer" | "supplier", companyId: string, role: string, tag: string) {

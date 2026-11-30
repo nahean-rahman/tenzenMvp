@@ -85,7 +85,7 @@ export default function TokensPage() {
         {groups.map((g) => (
           <div key={g.title} className="flex flex-col gap-3">
             <SubHeading>{g.title}</SubHeading>
-            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {g.names.map((n) => {
                 const c = byName.get(n);
                 if (!c) return null;
@@ -192,7 +192,7 @@ export default function TokensPage() {
       </DemoSection>
 
       <DemoSection id="wf-125-shadow" title="Shadows and focus">
-        <ul className="grid gap-6 sm:grid-cols-3">
+        <ul className="grid gap-6 md:grid-cols-3">
           {shadowTokens.map((s) => (
             <li key={s.name} className="flex flex-col gap-2">
               <span

@@ -1,41 +1,108 @@
-import { Factory } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { Button, EmptyState } from "@tenzen/ui";
+import { can } from "@tenzen/shared";
+import { Breadcrumbs, Button, InlineAlert, PermissionDenied } from "@tenzen/ui";
+import { HydrationMarker } from "@/components/auth/hydration-marker";
+import { getCategories } from "@/components/shell/session";
+import { RegistrationWizard } from "@/components/supplier/registration/wizard";
+import { countryOptions } from "@/lib/countries";
 import { requireUser } from "@/server/guards";
 
-export const metadata: Metadata = { title: "Supplier Registration | Tenzen.shop" };
+export const metadata: Metadata = { title: "Register as a Supplier | Tenzen.shop" };
 export const dynamic = "force-dynamic";
 
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6 px-4 py-6 md:px-8 md:py-10"
+      data-testid="supplier-onboarding"
+    >
+      <HydrationMarker />
+      <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Register as a Supplier" }]} />
+      {children}
+    </div>
+  );
+}
+
 /**
- * `/onboarding/supplier` after a supplier sign-up (WF-132 supplier path). Supplier registration (WF-031..) ships in
- * M1, so M0 shows an honest empty state instead of a form that can't be submitted.
+ * `/onboarding/supplier`: WF-031..033 supplier registration (SONB-01..04, VER-02, VER-05, TEAM-02). Guarded on the
+ * server: signed out → sign-in with `?next=`; staff (while FF_STAFF_NO_COMPANY) and supplier team members who are not
+ * the Owner → permission denied. A finished registration redirects to the Verification Center (client, from SONB-02).
  */
 export default async function SupplierOnboardingPage() {
   const ctx = await requireUser();
-  if (ctx.memberships.some((m) => m.companyKind === "supplier")) redirect("/supplier");
-  return (
-    <div
-      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6 px-4 py-10 md:px-8"
-      data-testid="supplier-onboarding"
-    >
-      <div>
-        <h1 className="t-h1 text-ink">Register your company</h1>
-        <p className="t-body-lg mt-1 text-ink-muted">
-          Your account is ready{ctx.user.emailVerified ? " and your email is verified" : ""}.
-        </p>
-      </div>
-      <EmptyState
-        icon={<Factory size={24} />}
-        title="Supplier registration is coming soon"
-        description="Company details, documents and verification open soon. Your account stays as it is until then."
-        action={
-          <Button asChild variant="primary">
-            <Link href="/">Browse the Marketplace</Link>
-          </Button>
-        }
-      />
+  const membership = ctx.memberships.find((m) => m.companyKind === "supplier") ?? null;
+
+  if (ctx.isStaff && ctx.rules.staffNoCompany) {
+    return (
+      <Shell>
+        <div data-testid="permission-denied">
+          <PermissionDenied
+            headingLevel={1}
+            resource="supplier registration"
+            hint="Staff accounts can't hold a supplier company. Use a separate account to sell on Tenzen."
+            exit={{ href: ctx.workspaces[0]?.homePath ?? "/", label: "Go Back" }}
+          />
+        </div>
+      </Shell>
+    );
+  }
+  // Only the Owner registers (SONB-02/03/04 need supplier.company.legal.manage).
+  if (membership && !can(ctx.principal, "supplier.company.legal.manage")) {
+    return (
+      <Shell>
+        <div data-testid="permission-denied">
+          <PermissionDenied
+            headingLevel={1}
+            resource="your company's registration"
+            hint="Only the company Owner can complete the supplier registration."
+            exit={{ href: "/supplier", label: "Go to Supplier Dashboard" }}
+          />
+        </div>
+      </Shell>
+    );
+  }
+
+  const header = (
+    <div>
+      <h1 className="t-h1 text-ink">Register as a Supplier</h1>
+      <p className="t-body-lg mt-1 text-ink-muted">
+        Three short steps. Your progress is saved after each one, so you can finish later.
+      </p>
     </div>
+  );
+
+  if (!membership && !ctx.user.emailVerified) {
+    return (
+      <Shell>
+        {header}
+        <InlineAlert
+          tone="warning"
+          title="Verify your email address first"
+          action={
+            <Button asChild variant="primary" size="sm">
+              <Link href={`/auth/verify-email?type=supplier`}>Verify Email</Link>
+            </Button>
+          }
+        >
+          We sent a 6-digit code to {ctx.user.email}. Enter it to start your supplier registration.
+        </InlineAlert>
+      </Shell>
+    );
+  }
+
+  const cats = await getCategories();
+  return (
+    <Shell>
+      {header}
+      <RegistrationWizard
+        hasCompany={membership !== null}
+        categories={cats.ok ? cats.data.map((c) => ({ id: c.id, name: c.name })) : null}
+        countries={countryOptions()}
+        user={{ name: ctx.user.name, email: ctx.user.email, phone: ctx.user.phone ?? "" }}
+        workspaceKey={membership ? `supplier:${membership.companyPublicId}` : null}
+        canManageBank={membership ? can(ctx.principal, "supplier.bank.manage") : true}
+      />
+    </Shell>
   );
 }

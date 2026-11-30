@@ -2,6 +2,7 @@ import type { Prisma } from "../src/generated/client";
 import { SUPPLIERS } from "./data/parties";
 import { SAMPLE_DOC_ID } from "./catalog";
 import { addDays, d, insertMany, NOW, uid, type Db } from "./helpers";
+import { seedFlagRules } from "./flag-rules";
 import { userId } from "./identity";
 import { buyerUser, supplierUser } from "./trade";
 
@@ -12,7 +13,6 @@ const sabbir = u("sabbir.rahman");
 const mitu = u("mitu.chowdhury");
 const arif = u("arif.hossain");
 const superAdmin = u("super.admin");
-const tanvir = u("tanvir.hasan");
 
 /** D-10 proposed-screen flags (docs/FEATURE_INVENTORY.md names); mirrored in @tenzen/shared feature-flags.ts. */
 export const D10_FEATURE_FLAGS = [
@@ -35,6 +35,8 @@ export const FEATURE_FLAGS = [
   "FF_AUTO_DOWNGRADE",
   "FF_BANK_CERT_REQUIRED",
   "FF_BANK_RECONCILIATION",
+  "FF_CATEGORY_DELETE",
+  "FF_CATEGORY_HIDDEN_RULES",
   "FF_COMPLETE_ON_SETTLEMENT",
   "FF_CONTACT_FORM_TICKETS",
   "FF_DIRECT_ORDER_MOQ_CHECK",
@@ -43,8 +45,10 @@ export const FEATURE_FLAGS = [
   "FF_DISPUTE_WINDOW_EXTENDED",
   "FF_EDITABLE_ORDER_RULES",
   "FF_EXTRA_EXPORTS",
+  "FF_FLAG_RULE_EXTRAS",
   "FF_INQUIRY_STATUS_AUTOMATION",
   "FF_INVOICE_PDF",
+  "FF_MODERATION_PRIORITY",
   "FF_NOTIFY_EXTRA",
   "FF_ORDER_CHANGE_REQUESTS",
   "FF_PAYMENT_INSTALMENTS",
@@ -52,6 +56,7 @@ export const FEATURE_FLAGS = [
   "FF_PDP_REQUEST_QUOTE",
   "FF_PLATFORM_FEE",
   "FF_PRODUCT_LIFECYCLE_EXT",
+  "FF_PRODUCT_REVISION_REPLACE",
   "FF_QUOTATION_TEMPLATES",
   "FF_RFQ_CLOSE_RULES",
   "FF_RFQ_LIMITS",
@@ -66,6 +71,11 @@ export const FEATURE_FLAGS = [
   "FF_TICKET_AUTO_ROUTING",
   "FF_TRUST_SCORE",
   "FF_UNVERIFIED_SUPPLIER_LISTING",
+  "FF_VERIFICATION_DOCUMENT_RENEWAL",
+  "FF_VERIFICATION_NEW_CASE",
+  "FF_VERIFICATION_PARTIAL_APPROVE",
+  "FF_VERIFICATION_REREVIEW_RESTORE",
+  "FF_VERIFICATION_SUBMIT_CHECK",
 ];
 
 export async function seedOps(db: Db): Promise<void> {
@@ -140,6 +150,15 @@ export async function seedOps(db: Db): Promise<void> {
         issuedAt: d("2020-01-15"),
       }),
     );
+    // UX-33: every level from Verified up needs ownership proof and factory evidence (BR-VER-03, LEVEL_OWN_DOCUMENTS);
+    // seeding them approved keeps each seeded supplier consistent with the level it holds.
+    docs.push(
+      base("ownership", {
+        issuer: "Registrar of Joint Stock Companies and Firms",
+        issuedAt: d(`${s.since}-01-15`),
+      }),
+    );
+    docs.push(base("factory_evidence", { fileName: `factory_evidence-${s.slug}.png` }));
     if (exporter(s.level))
       docs.push(
         base("erc", {
@@ -204,7 +223,24 @@ export async function seedOps(db: Db): Promise<void> {
       comment: "Upload a utility bill dated within 3 months.",
     },
   );
-  await insertMany("documents", docs, (rows) =>
+  // Ownership / factory evidence were added to the seed later (UX-33). On an existing database a supplier may already
+  // hold such a document uploaded through the app: never add a second one of the same kind.
+  const laterKinds = new Set<Doc["kind"]>(["ownership", "factory_evidence"]);
+  const held = new Set(
+    (
+      await db.document.findMany({
+        where: {
+          ownerType: "supplier_company",
+          kind: { in: [...laterKinds] },
+          deletedAt: null,
+          id: { notIn: docs.map((x) => x.id!) },
+        },
+        select: { ownerId: true, kind: true },
+      })
+    ).map((x) => `${x.ownerId}:${x.kind}`),
+  );
+  const newDocs = docs.filter((x) => !(laterKinds.has(x.kind) && held.has(`${x.ownerId}:${x.kind}`)));
+  await insertMany("documents", newDocs, (rows) =>
     db.document.createMany({ skipDuplicates: true, data: rows }),
   );
 
@@ -682,50 +718,14 @@ export async function seedOps(db: Db): Promise<void> {
       },
     ],
   });
-  await db.flagRule.createMany({
-    skipDuplicates: true,
-    data: [
-      {
-        id: uid("FR-0001"),
-        publicId: "FR-0001",
-        name: "Unverified supplier older than 14 days",
-        target: "supplier",
-        conditions: {
-          all: [
-            { field: "verificationLevel", op: "eq", value: "unverified" },
-            { field: "daysSinceCreated", op: "gt", value: 14 },
-          ],
-        },
-        severity: "low",
-        createdById: farhana,
-      },
-      {
-        id: uid("FR-0002"),
-        publicId: "FR-0002",
-        name: "Response rate below 80%",
-        target: "supplier",
-        conditions: { all: [{ field: "responseRate", op: "lt", value: 80 }] },
-        severity: "medium",
-        createdById: farhana,
-      },
-      {
-        id: uid("FR-0003"),
-        publicId: "FR-0003",
-        name: "Product price far below category median",
-        target: "product",
-        conditions: { all: [{ field: "priceVsCategoryMedianPct", op: "lt", value: 50 }] },
-        severity: "high",
-        createdById: tanvir,
-      },
-    ],
-  });
+  await seedFlagRules(db); // FR-0001..0006 (WF-090), shape { matchType, config } (UX-26)
   await db.supplierFlag.createMany({
     skipDuplicates: true,
     data: [
       {
         id: uid("flag:1014:fr2"),
         supplierId: uid("SUP-1014"),
-        ruleId: uid("FR-0002"),
+        ruleId: null, // staff risk flag, not a rule match (no rule tests response rate)
         reason: "Response rate 72% is below 80%",
         severity: "medium",
         status: "open",

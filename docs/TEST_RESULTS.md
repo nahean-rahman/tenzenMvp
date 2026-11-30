@@ -21,3 +21,25 @@ Only record runs that actually happened.
 | 2026-11-29 | 9ede5e2 | local | api (vitest, real PG) | 129 | 0 | 0 | verify.sh M0 |
 | 2026-11-29 | 9ede5e2 | local | e2e M0 grep, 5 viewports, axe | 617 | 0 | 33 | verify.sh M0 (skips: per-viewport / run-once by design) |
 | 2026-11-29 | 9ede5e2 | local | traceability / docs | 23/23 screens, 30/30 APIs | 0 | — | verify.sh M0 |
+| 2026-11-30 | 37e26e3 | local (QA worktree, port 3202) | e2e full suite, 5 widths (QA baseline) | 1311 | 6 | 98 | 6 = trace-file ENOENT from a concurrent QA run sharing test-results (QA harness issue, not app); runs isolated afterwards |
+| 2026-11-30 | e14d99b | local (QA worktree) | e2e/supplier/product-import-appeal.spec.ts (BR-PRD-18 update, b2becbe), 5 widths | 35 | 0 | 0 | docs/reviews/M1/qa.md |
+| 2026-11-30 | 37e26e3 | local (QA worktree) | e2e/security/m1-permission-matrix.spec.ts (1280) | 14 | 0 | 0 | docs/reviews/M1/qa.md |
+| 2026-11-30 | e14d99b + fc24ab3 tests | local (QA worktree, throwaway DB) | e2e full suite, 5 widths, all milestones | 1366 | 3 | 156 | 1148 passed in pass 1; 218 hit by an external kill of the app server were re-run with --last-failed and passed. The 3 failures = J3/J4 journey (375/768/1280), QA defect B1 |
+| 2026-11-30 | e14d99b + fc24ab3 tests | local (QA worktree) | e2e/journeys (J3/J4) at 375/768/1280 | 0 | 3 | 0 | all 3 stop at 'Start Review' after resubmission: defect B1 (blocking, WF-062) |
+| 2026-11-30 | 37e26e3 | local (QA worktree) | e2e/journeys with only the B1 step done via the VCASE assign API (not committed) | 3 | 0 | 0 | every other journey step passes at 375/768/1280 |
+| 2026-11-30 | e14d99b + fc24ab3 tests | remote simulation (built app, no DATABASE_URL in runner) | e2e full suite, 5 widths | 802 | 0 | 723 | DB/fixture tests skip via e2e/remote.ts |
+| 2026-11-30 | 37e26e3 | remote simulation with TEST_SUPPORT_SECRET (TSUP harness) | e2e/journeys (1280, B1 step via API, not committed) | 1 | 0 | 0 | journey harness works remotely |
+| 2026-11-30 | fc24ab3 | local | `./scripts/verify.sh M1` (qa): lint, typecheck, migrations, docs | pass | 0 | — | VERIFY M1: FAIL (e2e, traceability) |
+| 2026-11-30 | fc24ab3 | local | unit (vitest) / api (vitest, real PG) | 414 / 357 | 0 | 0 | verify.sh M1 |
+| 2026-11-30 | fc24ab3 | local | e2e M1 grep (cumulative), 5 widths | 1304 | 50 | 156 | 47 = e2e helper originHeader() broke on PLAYWRIGHT_BASE_URL="" (fixed 9bb9a41); 3 = J3/J4 journey, defect B1. Traceability 49/50 (WF-062 in_progress, B1) |
+| 2026-11-30 | 9bb9a41 | local | `./scripts/verify.sh M1` (qa): lint, typecheck, migrations, docs | pass | 0 | — | VERIFY M1: FAIL (e2e, traceability) |
+| 2026-11-30 | 9bb9a41 | local | unit (vitest) / api (vitest, real PG) | 414 / 357 | 0 | 0 | verify.sh M1 |
+| 2026-11-30 | 9bb9a41 | local | e2e M1 grep (cumulative), 5 widths | 1351 | 3 | 156 | 3 = J3/J4 journey stopped by defect B1 (WF-062, blocking); traceability 49/50 (WF-062 in_progress) — docs/reviews/M1/qa.md |
+| 2026-11-30 | 661494f + rule tests | local (QA worktree, throwaway DB) | api: tests/api/product-image-rules.api.test.ts + tests/api/db/seed.api.test.ts (BR-PRD-04, BR-CAT-03) | 11 | 0 | 0 | — |
+| 2026-11-30 | 661494f + rule tests | local (QA worktree, port 3391, throwaway DB) | e2e licence-format (WF-036/032, BR-ADM-09), verification-level-badge (WF-061, BR-VER-14), moderation-age (WF-063, BR-PRD-16), 5 widths | 20 | 0 | 0 | 2 of the 20 are expected failures (test.fail) at 375/390: queue cards show no age (BR-PRD-16 defect). First run: 5 failed on a wrong `ready()` wait in the new WF-036 test (test fixed) |
+| 2026-11-30 | 661494f + rule tests | local (QA worktree) | eslint + tsc (root project: tests, e2e) on the changed files | pass | 0 | — | — |
+| 2026-11-30 | 2d34f9d | local (CTO) | e2e journeys/m1-supply + verification, 5 widths | 56 | 0 | 34 | B1 fix confirmed (J3/J4 journey passes) |
+| 2026-11-30 | 904911a | local (CTO) | `./scripts/verify.sh M1` | e2e 1387 | 2 | 156 | FAIL: transient axe document-title after client navigation (fixed 2ea44c5, helper waits for title) + trace artifact ENOENT from a parallel run; traceability 49/50 (WF-062) |
+| 2026-11-30 | f34628f | local (CTO) | `./scripts/verify.sh M1` | unit 421 / api 392 / e2e 1409 | 5 | 156 | FAIL: WF-041 images at 5 widths (e2e server APP_BASE_URL pointed at :3000; fixed 15fcecf); traceability 49/50 |
+| 2026-11-30 | c6be7c3 | local (CTO) | `./scripts/verify.sh M1` (lint, typecheck, unit, migrations, api, e2e, traceability, docs) | unit 421 / api 395 / e2e 1420 | 0 | 180 | **VERIFY M1: PASS (8 checks, commit c6be7c3)**; TRACE M1 50/50 screens, 146/146 APIs |
+| 2026-11-30 | 42860cc | local (CTO) | `./scripts/verify.sh M1` (lint, typecheck, unit, migrations, api, e2e, traceability, docs) | unit 423 / api 398 / e2e 1435 | 0 | 195 | **VERIFY M1: PASS (8 checks, commit 42860cc)**; TRACE M1 50/50 screens, 146/146 APIs; final gate before PR |

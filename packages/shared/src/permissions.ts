@@ -84,7 +84,10 @@ export interface Principal {
   memberships: readonly PrincipalMembership[];
   /** Staff only: TOTP passed in this session and not idle (STAFF_GLOBAL). Ignored for non-staff. */
   twoFactorVerified: boolean;
-  /** Read-only "view as" session (M5); every write is rejected. */
+  /**
+   * Read-only "view as" overlay (IMP-01, BR-IMP-02): the principal is the impersonated user, but only `*.view`
+   * keys (and the public catalogue) are granted; every write is also refused by the /api/v1 wrapper.
+   */
   impersonation?: { readOnly: true } | null;
 }
 
@@ -104,6 +107,15 @@ export interface PermissionResource {
   rfq?: RfqVisibilityInput;
   /** The supplier asking about the RFQ (for RFQ rules). */
   supplier?: RfqSupplierInput;
+}
+
+/**
+ * Keys an impersonation overlay may use (BR-IMP-02, IMP-01 "every read uses the target's `*.view` keys only").
+ * `account.profile.manage` is the ME-01 key: the overlay must read the viewed user's /me; the /api/v1 wrapper refuses
+ * every write during the overlay regardless of key.
+ */
+export function isReadOnlyKey(key: PermissionKey): boolean {
+  return key.endsWith(".view") || key === "public.catalog.view" || key === "account.profile.manage";
 }
 
 export function isStaff(p: Pick<Principal, "staffRoles"> | null | undefined): boolean {
@@ -161,6 +173,7 @@ export function can(
 ): boolean {
   const def = permissionDef(key);
   if (!principal) return GUEST_KEYS.includes(key);
+  if (principal.impersonation && !isReadOnlyKey(key)) return false;
 
   switch (def.ownership) {
     case "none":

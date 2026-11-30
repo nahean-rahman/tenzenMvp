@@ -7,6 +7,10 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 - **Scope**: `in` (spec or founder ruling), `proposed` (D-10 screens, or wireframe-only behaviour logged in `docs/BLOCKERS.md`), `deferred` (founder ruling).
 - **Flag**: feature flag guarding a `proposed` feature. D-10 flags default **on** in staging for review (D-10). Every other proposed flag defaults **off** (CLAUDE.md).
 - **Status**: set by qa/CTO after verification. Everything starts `todo`.
+  - `done`: the feature's screens are `Done` in `docs/TRACEABILITY.md` (route on the real API and database, Playwright test tagged `@WF-xxx`, evidence recorded). M1 statuses were set on 30 Nov 2026 from TRACEABILITY and the M1 run `./scripts/verify.sh M1` PASS at `c6be7c3` (`docs/TEST_RESULTS.md`).
+  - `done (API)`: the server behaviour is built and API-tested behind its flag, but there is no separate screen evidence.
+  - `built, flag off`: the code exists behind a proposed flag that stays off until the founder approves the rule. It is not reachable in staging and has no screen evidence.
+  - M0 rows were not back-filled; their screens are `Done` in TRACEABILITY.
 - "spec-only" in WF-IDs means spec 03 routes it but no wireframe exists. Build it from shared patterns (WF-117–128) and spec 10 states.
 
 | F-ID | Feature | App / experience | Milestone | WF-IDs | Source | Scope | Flag | Status |
@@ -61,38 +65,44 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-MKT-05 | Meta Conversions API (CAPI) | marketing | — | — | D-11 | deferred | — | todo |
 | F-MKT-06 | Google Merchant Center product feed | marketing | — | — | D-11 | deferred | — | todo |
 | F-MKT-07 | Meta Commerce (catalog) feed | marketing | — | — | D-11 | deferred | — | todo |
-| F-SUP-01 | Supplier sign-up (account step: email, password, name, mobile +880, email verification) | supplier | M1 | WF-031 | 05 §1 step 1 | in | — | todo |
-| F-SUP-02 | Supplier registration step 1: company type and basic info, products & markets | supplier | M1 | WF-031 | 05 §1 steps 2–5 | in | — | todo |
-| F-SUP-03 | Supplier registration step 2: legal documents and bank details (encrypted, last 4) | supplier | M1 | WF-032 | 05 §1 steps 6–7, D-25 J4 | in | — | todo |
-| F-SUP-04 | Supplier registration step 3: factory photos, team, terms, submit for verification | supplier | M1 | WF-033 | 05 §1 step 8, 05 §13 | in | — | todo |
-| F-SUP-05 | Supplier dashboard (verification banner, KPIs, to-do list, settlement summary, activity) | supplier | M1 | WF-035 | 05 §2 | in | — | todo |
-| F-SUP-06 | Company profile edit + public preview + submit for review (legal fields lock) | supplier | M1 | WF-036 | 05 §3, 03 §D | in | — | todo |
-| F-SUP-07 | Supplier team & access management (invite, roles, remove) | supplier | M1 | WF-037 | 05 §13, 12 | in | — | todo |
+| F-SUP-01 | Supplier sign-up (account step: email, password, name, mobile +880, email verification) | supplier | M1 | WF-031 | 05 §1 step 1 | in | — | done |
+| F-SUP-02 | Supplier registration step 1: company type and basic info, products & markets | supplier | M1 | WF-031 | 05 §1 steps 2–5 | in | — | done |
+| F-SUP-03 | Supplier registration step 2: legal documents and bank details (encrypted, last 4) | supplier | M1 | WF-032 | 05 §1 steps 6–7, D-25 J4 | in | — | done |
+| F-SUP-04 | Supplier registration step 3: factory photos, team, terms, submit for verification | supplier | M1 | WF-033 | 05 §1 step 8, 05 §13 | in | — | done |
+| F-SUP-05 | Supplier dashboard (verification banner, KPIs, to-do list, settlement summary, activity) | supplier | M1 | WF-035 | 05 §2 | in | — | done |
+| F-SUP-06 | Company profile edit + public preview + submit for review (legal fields lock) | supplier | M1 | WF-036 | 05 §3, 03 §D | in | — | done |
+| F-SUP-07 | Supplier team & access management (invite, roles, remove) | supplier | M1 | WF-037 | 05 §13, 12 | in | — | done |
 | F-SUP-08 | Supplier support tickets (`/supplier/support`) | supplier | M5 | — (spec-only) | 03 §D, 07 Create ticket | in | — | todo |
-| F-VER-01 | Verification center (level progress, checklist, per-doc status, timeline, expiry warnings) | supplier | M1 | WF-034 | 05 §4 | in | — | todo |
-| F-VER-02 | Verification resubmission form | supplier | M1 | WF-087 | 05 §4 Resubmit | in | — | todo |
-| F-VER-03 | Document expiry job: 30-day warning, Expired flag, notices | platform | M1 | WF-034, WF-085 | 05 §4, 06 §5 | in | — | todo |
-| F-VER-04 | Auto-downgrade of level after expiry grace period | platform | M1 | WF-034 | 06 §5 (grace value missing, B-21) | proposed | FF_AUTO_DOWNGRADE | todo |
-| F-PROD-01 | Supplier product list (tabs with counts, filters, bulk archive/submit, inline rejection reason) | supplier | M1 | WF-038 | 05 §5 | in | — | todo |
-| F-PROD-02 | Supplier product detail + moderation history | supplier | M1 | WF-039 | 05 §5 | in | — | todo |
-| F-PROD-03 | Add product multi-step form with live preview | supplier | M1 | WF-040 | 05 §6 | in | — | todo |
-| F-PROD-04 | Edit product (revision while live) | supplier | M1 | WF-041 | 05 §6, 08 §F | in | — | todo |
-| F-PROD-05 | Bulk product CSV import | supplier | M1 | WF-042 | D-10 | proposed | FF_PRODUCT_CSV_IMPORT | todo |
-| F-PROD-06 | Product moderation appeal flow | supplier | M1 | WF-043 | D-10 | proposed | FF_MODERATION_APPEALS | todo |
-| F-ADM-01 | User management list (buyers, suppliers, staff tabs; filters; bulk suspend; export CSV) | admin | M1 | WF-059 | 06 §3 | in | — | todo |
-| F-ADM-02 | User detail: profile, activity, sessions, suspend/reactivate, reset access | admin | M1 | WF-060 | 06 §3 | in | — | todo |
-| F-ADM-03 | Impersonation (view-as), read-only, banner, audit-logged | admin | M1 | WF-060 | 06 §3, 12 Rules, CLAUDE.md | in | — | todo |
-| F-ADM-04 | Staff accounts: invite, assign role, deactivate, enforce 2FA | admin | M1 | WF-059 | 06 §14 Staff accounts | in | — | todo |
-| F-ADM-05 | Supplier management list + supplier detail tabs + actions | admin | M1 | WF-061 | 06 §4 | in | — | todo |
-| F-ADM-06 | Verification dashboard / queue (tabs, SLA age, assignee, expiring docs) | admin | M1 | WF-085 | 06 §5 | in | — | todo |
-| F-ADM-07 | Verification review workspace (3-pane, doc preview, per-doc decisions, case actions) | admin | M1 | WF-062, WF-086 | 06 §5 | in | — | todo |
-| F-ADM-08 | Verification audit trail / history | admin | M1 | WF-088 | 06 §5, §13 | in | — | todo |
-| F-ADM-09 | Compliance policy / verification criteria page (DRAFT content) | marketplace | M1 | WF-089 | 05 §4, D-19 | in | — | todo |
-| F-ADM-10 | Automated flagging rules editor (rule-based, admin-editable, no scoring) | admin | M1 | WF-090 | D-09 | in | — | todo |
-| F-ADM-11 | Product moderation queue | admin | M1 | WF-063 | 06 §6 | in | — | todo |
-| F-ADM-12 | Product moderation detail and action panel (diff for revisions) | admin | M1 | WF-064 | 06 §6 | in | — | todo |
-| F-ADM-13 | Category and taxonomy editor (tree, attributes, merge, archive) | admin | M1 | WF-065 | 06 §7 | in | — | todo |
-| F-ADM-14 | HS code mapping | admin | M1 | WF-066 | D-10 | proposed | FF_HS_CODE_MAPPING | todo |
+| F-VER-01 | Verification center (level progress, checklist, per-doc status, timeline, expiry warnings) | supplier | M1 | WF-034 | 05 §4 | in | — | done |
+| F-VER-02 | Verification resubmission form | supplier | M1 | WF-087 | 05 §4 Resubmit | in | — | done |
+| F-VER-03 | Document expiry job: 30-day warning, Expired flag, notices | platform | M1 | WF-034, WF-085 | 05 §4, 06 §5 | in | — | done |
+| F-VER-04 | Auto-downgrade of level after expiry grace period | platform | M1 | WF-034 | 06 §5 (grace value missing, B-21) | proposed | FF_AUTO_DOWNGRADE | built, flag off |
+| F-VER-05 | New verification case after Approved/Rejected (re-apply or request a higher level) | supplier | M1 | WF-034, WF-087 | 08 §G gap (B-49, BR-VER-20) | proposed | FF_VERIFICATION_NEW_CASE | built, flag off |
+| F-VER-06 | Rejecting a legal-field re-review returns the case to Approved (held change discarded, level kept) | staff | M1 | WF-062, WF-036 | 05 §3 gap (B-56, BR-VER-25) | proposed | FF_VERIFICATION_REREVIEW_RESTORE | done (API) |
+| F-VER-07 | Document renewal on an approved case: old document valid until a document-only review decides the renewal | supplier, staff | M1 | WF-034, WF-087, WF-086 | 05 §4 / 08 §G gap (B-57, BR-VER-26) | proposed | FF_VERIFICATION_DOCUMENT_RENEWAL | done (API) |
+| F-PROD-01 | Supplier product list (tabs with counts, filters, bulk archive/submit, inline rejection reason) | supplier | M1 | WF-038 | 05 §5 | in | — | done |
+| F-PROD-02 | Supplier product detail + moderation history | supplier | M1 | WF-039 | 05 §5 | in | — | done |
+| F-PROD-03 | Add product multi-step form with live preview | supplier | M1 | WF-040 | 05 §6 | in | — | done |
+| F-PROD-04 | Edit product (revision while live) | supplier | M1 | WF-041 | 05 §6, 08 §F | in | — | done |
+| F-PROD-05 | Bulk product CSV import | supplier | M1 | WF-042 | D-10 | proposed | FF_PRODUCT_CSV_IMPORT | done |
+| F-PROD-06 | Product moderation appeal flow | supplier | M1 | WF-043 | D-10 | proposed | FF_MODERATION_APPEALS | done |
+| F-ADM-01 | User management list (buyers, suppliers, staff tabs; filters; bulk suspend; export CSV) | admin | M1 | WF-059 | 06 §3 | in | — | done (export behind FF_EXTRA_EXPORTS, off) |
+| F-ADM-02 | User detail: profile, activity, sessions, suspend/reactivate, reset access | admin | M1 | WF-060 | 06 §3 | in | — | done |
+| F-ADM-03 | Impersonation (view-as), read-only, banner, audit-logged | admin | M1 | WF-060 | 06 §3, 12 Rules, CLAUDE.md | in | — | done |
+| F-ADM-04 | Staff accounts: invite, assign role, deactivate, enforce 2FA | admin | M1 | WF-059 | 06 §14 Staff accounts | in | — | done |
+| F-ADM-05 | Supplier management list + supplier detail tabs + actions | admin | M1 | WF-061 | 06 §4 | in | — | done |
+| F-ADM-06 | Verification dashboard / queue (tabs, SLA age, assignee, expiring docs) | admin | M1 | WF-085 | 06 §5 | in | — | done |
+| F-ADM-07 | Verification review workspace (3-pane, doc preview, per-doc decisions, case actions) | admin | M1 | WF-062, WF-086 | 06 §5 | in | — | done |
+| F-ADM-08 | Verification audit trail / history | admin | M1 | WF-088 | 06 §5, §13 | in | — | done |
+| F-ADM-09 | Compliance policy / verification criteria page (DRAFT content) | marketplace | M1 | WF-089 | 05 §4, D-19 | in | — | done |
+| F-ADM-10 | Automated flagging rules editor (rule-based, admin-editable, no scoring) | admin | M1 | WF-090 | D-09 | in | — | done |
+| F-ADM-11 | Product moderation queue | admin | M1 | WF-063 | 06 §6 | in | — | done |
+| F-ADM-12 | Product moderation detail and action panel (diff for revisions) | admin | M1 | WF-064 | 06 §6 | in | — | done |
+| F-ADM-13 | Category and taxonomy editor (tree, attributes, merge, archive) | admin | M1 | WF-065 | 06 §7 | in | — | done |
+| F-ADM-14 | HS code mapping | admin | M1 | WF-066 | D-10 | proposed | FF_HS_CODE_MAPPING | done |
+| F-ADM-34 | Flag-rule extras: "Warn sender" action and 30-day dry run | admin | M1 | WF-090 | WF only (B-51, BR-PRD-22) | proposed | FF_FLAG_RULE_EXTRAS | built, flag off |
+| F-ADM-35 | Moderation queue priority column and sort | admin | M1 | WF-063 | WF only (B-53, BR-PRD-21) | proposed | FF_MODERATION_PRIORITY | built, flag off |
+| F-ADM-36 | Delete an unused category | admin | M1 | WF-065 | WF only (B-52, BR-CAT-05) | proposed | FF_CATEGORY_DELETE | built, flag off |
 | F-DISC-01 | Homepage (hero search, categories, featured products, verified suppliers, hubs, RFQ band, supplier CTA) | marketplace | M2 | WF-001 | 04 §1 | in | — | todo |
 | F-DISC-02 | Category landing | marketplace | M2 | WF-002 | 04 §2, 03 §A | in | — | todo |
 | F-DISC-03 | Product search results, grid view, filters, sort, pagination | marketplace | M2 | WF-003 | 04 §2 | in | — | todo |
@@ -214,15 +224,15 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | Milestone | in | proposed | deferred | Total |
 |---|---|---|---|---|
 | M0 | 43 | 1 | 0 | 44 |
-| M1 | 27 | 5 | 0 | 32 |
+| M1 | 27 | 9 | 0 | 36 |
 | M2 | 20 | 6 | 0 | 26 |
 | M3 | 16 | 2 | 0 | 18 |
 | M4 | 24 | 2 | 5 | 31 |
 | M5 | 32 | 8 | 1 | 41 |
 | post-V1 (marketing, D-11) | 0 | 0 | 6 | 6 |
-| **Total** | **162** | **24** | **12** | **198** |
+| **Total** | **162** | **28** | **12** | **202** |
 
-Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_INVENTORY.md` (198 rows).
+Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_INVENTORY.md` (202 rows).
 
 ## Coverage notes
 - All 132 WF-IDs appear in at least one row. The 6 deferred screens map to F-DEF-01…06.

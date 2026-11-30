@@ -1,6 +1,6 @@
 "use client";
 import { File as FileIcon, FileImage, RotateCw, UploadCloud, X } from "lucide-react";
-import { useCallback, useId, useRef, useState, type DragEvent } from "react";
+import { useCallback, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { cn } from "../cn";
 import {
   DEFAULT_FILE_RULES,
@@ -47,6 +47,18 @@ export interface FileUploadProps {
   maxFiles?: number;
   disabled?: boolean;
   onItemsChange?: (items: readonly UploadItem[]) => void;
+  /**
+   * What is uploaded here ("CSV file", "product images"). Names the Browse button and the upload list, so two
+   * uploaders on one page are told apart (A11Y-11).
+   */
+  label?: string;
+  /**
+   * Extra content under a file's row in the upload list (e.g. the reference to copy once it is uploaded), so a
+   * screen doesn't repeat every file in a second list (UX-27, M1 UX review).
+   */
+  itemExtra?: (item: UploadItem) => ReactNode;
+  /** `data-testid` for the upload list (the <ul>), when a screen's tests address the list itself. */
+  listTestId?: string;
   className?: string;
 }
 
@@ -60,6 +72,9 @@ export function FileUpload({
   maxFiles = 20,
   disabled,
   onItemsChange,
+  label,
+  itemExtra,
+  listTestId,
   className,
 }: FileUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -175,6 +190,7 @@ export function FileUpload({
     <div className={cn("flex flex-col gap-4", className)}>
       <div
         data-testid="dropzone"
+        aria-disabled={disabled || undefined}
         data-dragging={dragging || undefined}
         onDragOver={(e) => {
           e.preventDefault();
@@ -184,8 +200,12 @@ export function FileUpload({
         onDrop={onDropFiles}
         className={cn(
           "flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-6 py-8 text-center",
-          dragging ? "border-brand-orange bg-orange-tint-100" : "border-line-strong bg-surface",
-          disabled && "opacity-60",
+          // Disabled: a muted surface instead of opacity, so the text keeps AA contrast (axe, M1 WF-042).
+          disabled
+            ? "cursor-not-allowed border-line bg-neutral-100"
+            : dragging
+              ? "border-brand-orange bg-orange-tint-100"
+              : "border-line-strong bg-surface",
         )}
       >
         <UploadCloud aria-hidden="true" size={28} className="text-ink-muted" />
@@ -198,7 +218,7 @@ export function FileUpload({
           type="file"
           className="sr-only"
           tabIndex={-1}
-          aria-label="Choose files to upload"
+          aria-label={label ? `Choose ${label} to upload` : "Choose files to upload"}
           aria-describedby={`${uid}-help`}
           accept={accept}
           multiple={multiple}
@@ -213,6 +233,7 @@ export function FileUpload({
           disabled={disabled}
           onClick={() => inputRef.current?.click()}
           aria-describedby={`${uid}-help`}
+          {...(label ? { "aria-label": `Browse Files: ${label}` } : {})}
         >
           Browse Files
         </Button>
@@ -223,7 +244,11 @@ export function FileUpload({
       </div>
 
       {items.length > 0 ? (
-        <ul aria-label="Uploads" className="flex flex-col gap-2">
+        <ul
+          aria-label={label ? `Uploads: ${label}` : "Uploads"}
+          className="flex flex-col gap-2"
+          data-testid={listTestId}
+        >
           {items.map((it) => (
             <li
               key={it.id}
@@ -283,6 +308,7 @@ export function FileUpload({
                 size="sm"
                 onClick={() => remove(it.id)}
               />
+              {itemExtra ? <div className="min-w-0 basis-full empty:hidden">{itemExtra(it)}</div> : null}
             </li>
           ))}
         </ul>
@@ -322,7 +348,7 @@ export function AssetList({
     );
   }
   return (
-    <ul className={cn("grid gap-3 sm:grid-cols-2 xl:grid-cols-3", className)}>
+    <ul className={cn("grid gap-3 md:grid-cols-2 xl:grid-cols-3", className)}>
       {assets.map((a) => {
         const image = a.mime.startsWith("image/");
         const kind = image ? "Image" : (a.name.split(".").pop() ?? "File").toUpperCase();

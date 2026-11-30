@@ -41,6 +41,13 @@ describe("safeNext", () => {
     expect(safeNext("/api/v1/me")).toBeNull();
     expect(safeNext("/admin/users")).toBe("/admin/users");
   });
+
+  it("allows only the invitation acceptance page among the auth pages", () => {
+    expect(safeNext("/auth/invite/abcDEF_123-xyz")).toBe("/auth/invite/abcDEF_123-xyz");
+    expect(safeNext("/auth/invite/")).toBeNull();
+    expect(safeNext("/auth/invite/a/b")).toBeNull();
+    expect(safeNext("/auth/invited")).toBeNull();
+  });
 });
 
 describe("withNextParam", () => {

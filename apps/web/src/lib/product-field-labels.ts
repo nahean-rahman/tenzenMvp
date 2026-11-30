@@ -1,0 +1,35 @@
+// Product field labels shared by the moderator (WF-064 field comments) and the supplier (WF-039 Moderation Decision),
+// so a supplier reads the same "Description" the moderator commented on rather than the API key.
+export const PRODUCT_FIELD_LABEL: Record<string, string> = {
+  name: "Product name",
+  categoryId: "Category",
+  description: "Description",
+  keywords: "Keywords",
+  hsCode: "HS code",
+  images: "Images",
+  videoUrl: "Video",
+  documents: "Documents",
+  attributes: "Attributes",
+  customSpecs: "Custom specifications",
+  materials: "Materials",
+  certifications: "Certifications",
+  currency: "Currency",
+  priceType: "Price type",
+  priceMin: "Minimum price",
+  priceMax: "Maximum price",
+  priceTiers: "Price tiers",
+  moq: "MOQ",
+  unit: "Unit",
+  availableQty: "Available quantity",
+  monthlyCapacity: "Monthly capacity",
+  leadTimeDays: "Lead time",
+  leadTimeTiers: "Lead time tiers",
+  packaging: "Packaging",
+  exportMarkets: "Export markets",
+  portOfLoading: "Port of loading",
+  incoterms: "Incoterms",
+  samplePolicy: "Sample policy",
+};
+
+/** The label for a product field key; unknown keys fall back to the key itself. */
+export const productFieldLabel = (key: string): string => PRODUCT_FIELD_LABEL[key] ?? key;

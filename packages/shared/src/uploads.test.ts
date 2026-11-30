@@ -7,6 +7,7 @@ import {
   PURPOSE_RULES,
   UPLOAD_PURPOSES,
   checkUploadPolicy,
+  productImageDimensionIssue,
   sanitizeFileName,
   sniffContentType,
   uploadLimits,
@@ -110,5 +111,27 @@ describe("upload purpose → permission key (review M0 B3, ROLES_AND_PERMISSIONS
       expect(roleGrants("supplier.owner", key), `${purpose} owner`).toBe(true);
     }
     expect(roleGrants("supplier.viewer", uploadPermissionFor("ticket_attachment", "supplier")!)).toBe(true);
+  });
+});
+
+describe("BR-PRD-04 productImageDimensionIssue (1:1 or 4:3, min 800 px shortest side, ±2%)", () => {
+  it("accepts square and 4:3 (landscape and portrait) at 800 px and above", () => {
+    for (const [w, h] of [[800, 800], [1200, 900], [900, 1200], [1067, 800], [1600, 1200], [2000, 2000], [1200, 898], [812, 800]]) {
+      expect(productImageDimensionIssue(w!, h!), `${w}×${h}`).toBeNull();
+    }
+  });
+  it("refuses a shortest side under 800 px", () => {
+    for (const [w, h] of [[799, 799], [8, 8], [1000, 750], [750, 1000]]) {
+      expect(productImageDimensionIssue(w!, h!)?.code, `${w}×${h}`).toBe("image_too_small");
+    }
+  });
+  it("refuses other ratios beyond the 2% tolerance", () => {
+    for (const [w, h] of [[1600, 900], [1000, 800], [900, 1600], [830, 800]]) {
+      expect(productImageDimensionIssue(w!, h!)?.code, `${w}×${h}`).toBe("image_ratio");
+    }
+  });
+  it("explains the rule with the actual size", () => {
+    expect(productImageDimensionIssue(640, 480)?.message).toContain("640×480 px");
+    expect(productImageDimensionIssue(0, 0)?.code).toBe("image_too_small");
   });
 });

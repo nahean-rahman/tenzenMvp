@@ -254,7 +254,8 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
   let pre: SessionContext | null = null;
   if (!SESSIONLESS_PATHS.has(path)) {
     const res = await resolveSession(req.headers);
-    pre = res.ctx;
+    // An impersonation overlay (IMP-01) describes the target; Better Auth calls always act for the staff member.
+    pre = res.ctx?.impersonation?.staff ?? res.ctx;
     if (!pre && res.reason === "session_idle_timeout" && path !== "/get-session" && path !== "/sign-out") {
       return withHeaders(
         authError(401, "SESSION_IDLE_TIMEOUT", "Your session timed out after 30 minutes of inactivity."),

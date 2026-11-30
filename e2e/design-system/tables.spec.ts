@@ -123,3 +123,23 @@ test.describe("@WF-127 table examples and column toggle", () => {
     await expectNoAxeViolations(page);
   });
 });
+
+test.describe("@WF-127 wide tables scroll inside their box", () => {
+  test("@WF-127 sr-only text in cells of an overflowing table never widens the page", async ({ page }) => {
+    await page.goto(URL);
+    const s = page.locator("#wf-127-wide");
+    if (!isMobile(page)) {
+      const box = s.getByTestId("table-view");
+      await expect(box.getByRole("table", { name: "Order lines" })).toBeVisible();
+      // The table really is wider than its scroll box (otherwise this test proves nothing)...
+      expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      // ...and the box is the containing block of the sr-only spans, so they can't reach the document.
+      expect(await box.evaluate((el) => getComputedStyle(el).position)).toBe("relative");
+      // Keyboard users can scroll it: a named, focusable region while it overflows (WCAG 2.1.1).
+      await expect(box).toHaveAttribute("tabindex", "0");
+      await expect(box).toHaveAttribute("role", "region");
+      await expect(box).toHaveAccessibleName("Order lines (scrollable)");
+    }
+    await expectNoHorizontalOverflow(page);
+  });
+});

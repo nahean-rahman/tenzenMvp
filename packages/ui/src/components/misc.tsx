@@ -58,7 +58,7 @@ export function DropdownMenuContent({
         sideOffset={6}
         align="end"
         className={cn(
-          "tz-menu z-[70] min-w-48 rounded-lg border border-line bg-surface-raised p-1 shadow-raised",
+          "tz-menu z-[95] min-w-48 rounded-lg border border-line bg-surface-raised p-1 shadow-raised",
           className,
         )}
         {...props}

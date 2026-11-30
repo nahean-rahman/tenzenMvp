@@ -236,8 +236,132 @@ export const productMachine = machine<ProductStatus>(
     ["pending_review", "changes_requested", "request_changes", ["admin.moderation.decide"]],
     [["draft", "approved", "rejected", "changes_requested"], "archived", "archive", ["supplier.products.manage"]],
     ["archived", "draft", "unarchive", ["supplier.products.manage"]],
+    // BR-PRD-14 (proposed, FF_PRODUCT_LIFECYCLE_EXT, B-39): only while the flag is on, and only when the product was
+    // archived from Approved and its category is still active (checked by PRD-07).
+    ["archived", "approved", "unarchive_live", ["supplier.products.manage"]],
+    // D-10 (FF_MODERATION_APPEALS, BR-PRD-19): "Appeal submitted" puts a rejected product back in the queue.
+    ["rejected", "pending_review", "appeal", ["supplier.products.write"]],
   ],
 );
+
+// ---- Product revision (BR-PRD-03, spec 08 §F "Approved | Edit → submit") -------------------------------------
+// One open revision per approved product (draft / pending_review / rejected / changes_requested); `approved` closes
+// it (snapshot applied to the live product). Editing a rejected or changes-requested revision reopens it as draft.
+// Editing a pending_review revision is not a status change (BR-PRD-20, FF_PRODUCT_REVISION_REPLACE).
+export const PRODUCT_REVISION_STATUSES = [
+  "draft",
+  "pending_review",
+  "approved",
+  "rejected",
+  "changes_requested",
+] as const;
+export type ProductRevisionStatus = (typeof PRODUCT_REVISION_STATUSES)[number];
+export const productRevisionMachine = machine<ProductRevisionStatus>(
+  "product_revision",
+  PRODUCT_REVISION_STATUSES,
+  ["draft"],
+  ["approved"],
+  [
+    [["draft", "rejected", "changes_requested"], "pending_review", "submit", ["supplier.products.write"]],
+    [["rejected", "changes_requested"], "draft", "edit", ["supplier.products.write"]],
+    ["pending_review", "approved", "approve", ["admin.moderation.decide"]],
+    ["pending_review", "rejected", "reject", ["admin.moderation.decide"]],
+    ["pending_review", "changes_requested", "request_changes", ["admin.moderation.decide"]],
+  ],
+);
+
+// ---- Moderation appeal (WF-043, D-10 FF_MODERATION_APPEALS, BR-PRD-19) ------------------------------------------
+// DB values; the API shows submitted / rejected / approved as open / upheld / overturned.
+export const APPEAL_STATUS_VALUES = ["submitted", "approved", "rejected"] as const;
+export type AppealStatusValue = (typeof APPEAL_STATUS_VALUES)[number];
+export const moderationAppealMachine = machine<AppealStatusValue>(
+  "moderation_appeal",
+  APPEAL_STATUS_VALUES,
+  ["submitted"],
+  ["approved", "rejected"],
+  [
+    ["submitted", "approved", "overturn", ["admin.moderation.decide"]],
+    ["submitted", "rejected", "uphold", ["admin.moderation.decide"]],
+  ],
+);
+
+// ---- Rule-flag hit (D-09, BR-PRD-12; FLAG-06) ------------------------------------------------------------------
+export const FLAG_HIT_STATUSES = ["open", "dismissed", "actioned"] as const;
+export type FlagHitStatus = (typeof FLAG_HIT_STATUSES)[number];
+export const flagHitMachine = machine<FlagHitStatus>(
+  "flag_hit",
+  FLAG_HIT_STATUSES,
+  ["open"],
+  ["dismissed", "actioned"],
+  [
+    ["open", "dismissed", "dismiss", ["admin.moderation.decide", "admin.verification.review"]],
+    ["open", "actioned", "action", ["admin.moderation.decide", "admin.verification.review"]],
+  ],
+);
+
+// ---- Product CSV import (WF-042, D-10 FF_PRODUCT_CSV_IMPORT, BR-PRD-18) --------------------------------------
+// PRD-12 validates synchronously, so a row is created as `validated` or `failed`; PRD-14 commits a validated import.
+export const PRODUCT_IMPORT_STATUSES = [
+  "validating",
+  "validated",
+  "importing",
+  "completed",
+  "failed",
+  "cancelled",
+] as const;
+export type ProductImportStatusValue = (typeof PRODUCT_IMPORT_STATUSES)[number];
+export const productImportMachine = machine<ProductImportStatusValue>(
+  "product_import",
+  PRODUCT_IMPORT_STATUSES,
+  ["validating", "validated", "failed"],
+  ["completed", "failed", "cancelled"],
+  [
+    ["validating", "validated", "validate", ["system"]],
+    ["validating", "failed", "fail", ["system"]],
+    ["validated", "completed", "commit", ["supplier.products.manage"]],
+  ],
+);
+
+// ---- Category (spec 06 §7, BR-CAT-01; Active / Archived) ------------------------------------------------------
+export const CATEGORY_STATUS_VALUES = ["active", "archived"] as const;
+export type CategoryStatusValue = (typeof CATEGORY_STATUS_VALUES)[number];
+export const categoryMachine = machine<CategoryStatusValue>(
+  "category",
+  CATEGORY_STATUS_VALUES,
+  ["active"],
+  [],
+  [
+    // BR-CAT-07 (proposed, strictest reading): archive or merge into another category; no unarchive in V1.
+    ["active", "archived", "archive", ["admin.categories.manage"]],
+    ["active", "archived", "merge", ["admin.categories.manage"]],
+  ],
+);
+
+// ---- Team / staff invitation (spec 05 §13, 06 §14; BR-ACC-06 proposed default B-29) ----------------------------
+// `expired` is also reported for a `pending` row past expires_at (effectiveInvitationStatus); resend renews it.
+export const INVITATION_STATUS_VALUES = ["pending", "accepted", "revoked", "expired"] as const;
+export type InvitationStatusValue = (typeof INVITATION_STATUS_VALUES)[number];
+export const invitationMachine = machine<InvitationStatusValue>(
+  "invitation",
+  INVITATION_STATUS_VALUES,
+  ["pending"],
+  ["accepted", "revoked"],
+  [
+    ["pending", "accepted", "accept", ["self"]],
+    ["pending", "revoked", "revoke", ["supplier.team.manage", "buyer.team.manage", "admin.staff.manage"]],
+    ["pending", "expired", "expire", ["system"]],
+    ["expired", "pending", "resend", ["supplier.team.manage", "buyer.team.manage", "admin.staff.manage"]],
+  ],
+);
+
+/** A pending invitation past its expiry counts as expired (no job needs to run first). */
+export function effectiveInvitationStatus(
+  status: InvitationStatusValue,
+  expiresAt: Date,
+  at: Date,
+): InvitationStatusValue {
+  return status === "pending" && expiresAt.getTime() <= at.getTime() ? "expired" : status;
+}
 
 // ---- Verification case and documents --------------------------------------------------------------------
 export const VERIFICATION_STATUSES = [
@@ -272,6 +396,12 @@ export const verificationCaseMachine = machine<VerificationStatus>(
     ["escalated", "approved", "approve", ["admin.verification.review"]],
     ["escalated", "rejected", "reject", ["admin.verification.review"]],
     ["approved", "in_review", "legal_field_changed", ["supplier.company.legal.manage"]],
+    // Review M1 R1 (BR-VER-08): a verified company whose latest case is not Approved (ASUP-05 manual level, or a
+    // rejected re-review) sends held legal changes to review on an unsubmitted / new case.
+    ["not_started", "in_review", "legal_field_changed", ["supplier.company.legal.manage"]],
+    // Review M1 R1 (BR-VER-25, proposed, FF_VERIFICATION_REREVIEW_RESTORE, B-56): rejecting a legal-field re-review of an
+    // approved case returns it to Approved; the held changes are discarded and the level is unchanged.
+    [["in_review", "escalated"], "approved", "reject_re_review", ["admin.verification.review"]],
   ],
 );
 
@@ -312,12 +442,15 @@ export const userStatusMachine = machine<UserStatus>(
   "user",
   USER_STATUSES,
   ["pending_email"],
-  ["deactivated"],
+  [],
   [
     ["pending_email", "active", "verify_email", ["self"]],
     ["active", "suspended", "suspend", ["admin.users.suspend", "admin.suppliers.decide"]],
     ["suspended", "active", "reactivate", ["admin.users.suspend", "admin.suppliers.decide"]],
-    [["active", "suspended"], "deactivated", "deactivate", ["admin.users.suspend"]],
+    // AUSR-10 / AUSR-04 (06 §14, BR-ADM-13): staff accounts only; a deactivated staff account is reactivated by a
+    // Super Admin (admin.staff.manage).
+    [["active", "suspended"], "deactivated", "deactivate", ["admin.staff.manage"]],
+    ["deactivated", "active", "reactivate", ["admin.staff.manage"]],
   ],
 );
 
@@ -484,6 +617,10 @@ export const MACHINES = {
   rfq: rfqMachine,
   quotation: quotationMachine,
   product: productMachine,
+  product_revision: productRevisionMachine,
+  moderation_appeal: moderationAppealMachine,
+  flag_hit: flagHitMachine,
+  product_import: productImportMachine,
   verification_case: verificationCaseMachine,
   document: documentMachine,
   user: userStatusMachine,
@@ -493,6 +630,8 @@ export const MACHINES = {
   settlement: settlementMachine,
   dispute: disputeMachine,
   ticket: ticketMachine,
+  category: categoryMachine,
+  invitation: invitationMachine,
 } as const;
 
 /** Thrown for an illegal transition; the HTTP layer maps it to 409 `invalid_state_transition`. */
