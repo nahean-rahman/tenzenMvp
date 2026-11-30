@@ -491,6 +491,11 @@ export interface ModerationQueueItem {
   flags: FlagHit[];
 }
 
+export interface MoneyJ {
+  amountMinor: number;
+  currency: string;
+}
+
 export interface ModerationProduct {
   id: string;
   version: number;
@@ -503,10 +508,10 @@ export interface ModerationProduct {
   hsCode: string | null;
   images: { uploadId: string; url: string; alt: string | null; position: number }[];
   currency: string;
-  priceType: string;
-  priceMin: number | null;
-  priceMax: number | null;
-  priceTiers: { minQty: number; price: number }[] | null;
+  priceType: string | null;
+  priceMin: MoneyJ | null;
+  priceMax: MoneyJ | null;
+  priceTiers: { minQty: number; unitPrice: MoneyJ }[];
   moq: number | null;
   unit: string | null;
   leadTimeDays: number | null;
@@ -721,3 +726,34 @@ export const importHsCodes = (body: {
     errors: { row: number; field?: string; message: string }[];
     dryRun?: boolean;
   }>("/api/v1/admin/hs-codes/import", { body, idempotent: true });
+
+// ---- Public catalogue (CAT-01), for category filters on staff screens ------------------------------------------
+
+export interface PublicCategory {
+  id: string;
+  slug: string;
+  name: string;
+  children: PublicCategory[];
+}
+
+/** CAT-01 (visible, active categories). */
+export const publicCategories = () =>
+  request<{ items: PublicCategory[] }>("/api/v1/categories?depth=2");
+
+/** MOD-08 (FF_MODERATION_APPEALS) */
+export interface ModerationAppeal {
+  id: string;
+  product: { id: string; name: string };
+  supplier: { id: string; name: string };
+  status: "open" | "upheld" | "overturned";
+  message: string;
+  originalReason: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+export const listAppeals = (q: { status?: ModerationAppeal["status"]; cursor?: string | undefined }) =>
+  request<Page<ModerationAppeal>>(`/api/v1/admin/moderation/appeals${qs({ limit: 50, ...q })}`);
+/** MOD-09 */
+export const decideAppeal = (id: string, body: { decision: "uphold" | "overturn"; note: string }) =>
+  request<ModerationAppeal>(`/api/v1/admin/moderation/appeals/${encodeURIComponent(id)}/decide`, { body });
