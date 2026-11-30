@@ -82,11 +82,27 @@ const SUPPLIER_RULE_FIELDS = {
   numeric: ["establishedYear", "factoryAreaSqft", "monthlyCapacity", "productionLines"],
 } as const;
 
+/**
+ * Inquiry fields a rule may test (INQ-01 InquiryCreate; CTO decision D11b: inquiry rules run from M2). Text is the
+ * first message; `attachments` is the attached file count.
+ */
+export const INQUIRY_RULE_FIELDS = {
+  text: ["message", "unit"],
+  presence: ["productId", "quantity", "unit", "attachments"],
+  numeric: ["quantity", "attachments"],
+} as const;
+
 /** The flat, evaluable view of a product (API-shaped fields; money in major units). */
 export type ProductFacts = Record<string, unknown> & { supplierId: string };
 
 function fieldsFor(target: string) {
-  return target === "product" ? PRODUCT_RULE_FIELDS : target === "supplier" ? SUPPLIER_RULE_FIELDS : null;
+  return target === "product"
+    ? PRODUCT_RULE_FIELDS
+    : target === "supplier"
+      ? SUPPLIER_RULE_FIELDS
+      : target === "inquiry"
+        ? INQUIRY_RULE_FIELDS
+        : null;
 }
 
 /** Config must fit the match type (422 per field); fields must exist for M1 targets. */
@@ -146,7 +162,7 @@ function textOf(v: unknown): string {
 export function evaluate(
   def: RuleDefinition,
   facts: Record<string, unknown>,
-  target: "product" | "supplier",
+  target: "product" | "supplier" | "inquiry",
   hasExpiredDocument: boolean,
 ): string | null {
   const known = fieldsFor(target)!;
@@ -234,6 +250,41 @@ export async function recordProductHits(
       select: { id: true },
     });
     out.push({ id: hit.id, ruleId: r.id, action });
+  }
+  return out;
+}
+
+/**
+ * INQ-01 (D-09, CTO decision D11b): evaluates every enabled `inquiry` rule against a new inquiry and stores one open
+ * FlagHit per matching rule (target_type `inquiry`, target_id the inquiry). Rules only flag for human review: the
+ * inquiry is delivered either way (BR-PRD-12, no auto-ban); `hold` and `warn` are recorded as the rule's action and
+ * have no further effect in M2 (inquiry monitoring ships with the M3 screens). `document_expired` never matches an
+ * inquiry. The hit carries no product or supplier link, so it never shows on the WF-061/063 supplier or product lists.
+ */
+export async function recordInquiryHits(
+  tx: DbOrTx,
+  i: { id: string; publicId: string; facts: Record<string, unknown> },
+): Promise<RecordedHit[]> {
+  const rules = await tx.flagRule.findMany({ where: { target: "inquiry", enabled: true }, orderBy: { createdAt: "asc" } });
+  const out: RecordedHit[] = [];
+  for (const r of rules) {
+    const def = definitionOf(r);
+    const matched = evaluate(def, i.facts, "inquiry", false);
+    if (matched === null) continue;
+    const hit = await tx.flagHit.create({
+      data: {
+        ruleId: r.id,
+        targetType: "inquiry",
+        targetId: i.id,
+        action: r.action,
+        severity: r.severity,
+        reason: r.name,
+        matched,
+        details: { matchType: def.matchType, inquiryId: i.publicId },
+      },
+      select: { id: true },
+    });
+    out.push({ id: hit.id, ruleId: r.id, action: r.action });
   }
   return out;
 }
