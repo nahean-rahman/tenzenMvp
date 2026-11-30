@@ -14,6 +14,7 @@
 // through the app (writeChildren replaces the rows) is left alone. Without a storage driver nothing changes.
 import { createHash } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
+import { M2_PRODUCTS } from "./data/discovery";
 import { M1_PRODUCTS } from "./data/supply";
 import { PRODUCTS } from "./data/products";
 import { putSeedFile, seedStorageDriver } from "./files";
@@ -177,6 +178,7 @@ function seededProducts(): SeedProduct[] {
   return [
     ...PRODUCTS.map((p) => ({ id: p.id, supplier: p.supplier, name: p.name })),
     ...M1_PRODUCTS.filter((p) => p.status !== "draft").map((p) => ({ id: p.id, supplier: p.supplier, name: p.name })),
+    ...M2_PRODUCTS.map((p) => ({ id: p.id, supplier: p.supplier, name: p.name })),
   ];
 }
 

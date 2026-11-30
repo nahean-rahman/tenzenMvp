@@ -40,12 +40,15 @@ export const FEATURE_FLAGS = [
   "FF_COMPLETE_ON_SETTLEMENT",
   "FF_CONTACT_FORM_TICKETS",
   "FF_DIRECT_ORDER_MOQ_CHECK",
+  "FF_DISCOVERY_PERSONALIZATION",
   "FF_DISPUTE_APPEAL",
   "FF_DISPUTE_MEDIATION",
   "FF_DISPUTE_WINDOW_EXTENDED",
   "FF_EDITABLE_ORDER_RULES",
   "FF_EXTRA_EXPORTS",
   "FF_FLAG_RULE_EXTRAS",
+  "FF_GUEST_RECENTLY_VIEWED",
+  "FF_HOME_TESTIMONIALS",
   "FF_INQUIRY_STATUS_AUTOMATION",
   "FF_INVOICE_PDF",
   "FF_MODERATION_PRIORITY",
@@ -55,8 +58,11 @@ export const FEATURE_FLAGS = [
   "FF_PAYMENT_RECEIPTS",
   "FF_PDP_REQUEST_QUOTE",
   "FF_PLATFORM_FEE",
+  "FF_PRODUCT_FAQ",
   "FF_PRODUCT_LIFECYCLE_EXT",
+  "FF_PRODUCT_ORDER_COUNT",
   "FF_PRODUCT_REVISION_REPLACE",
+  "FF_PUBLIC_CERTIFICATE_DOWNLOAD",
   "FF_QUOTATION_TEMPLATES",
   "FF_RFQ_CLOSE_RULES",
   "FF_RFQ_LIMITS",
@@ -66,10 +72,15 @@ export const FEATURE_FLAGS = [
   "FF_STAFF_NO_COMPANY",
   "FF_SUPPLIER_METRICS",
   "FF_SUPPLIER_REVIEWS",
+  "FF_SUPPLIER_TYPE_BUCKETS",
   "FF_SUPPORT_NO_ADMIN_CONSOLE",
   "FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS",
   "FF_TICKET_AUTO_ROUTING",
+  "FF_TICKET_CUSTOMER_REOPEN",
   "FF_TRUST_SCORE",
+  "FF_UNIT_PREFERENCE",
+  "FF_UNVERIFIED_PRODUCT_PAGE",
+  "FF_UNVERIFIED_PROFILE_MEDIA",
   "FF_UNVERIFIED_SUPPLIER_LISTING",
   "FF_VERIFICATION_DOCUMENT_RENEWAL",
   "FF_VERIFICATION_NEW_CASE",
@@ -77,6 +88,12 @@ export const FEATURE_FLAGS = [
   "FF_VERIFICATION_REREVIEW_RESTORE",
   "FF_VERIFICATION_SUBMIT_CHECK",
 ];
+
+/**
+ * Release switches (M2 scope, CTO decision D2): entry points to later milestones' screens, off until that milestone
+ * ships and re-tests the M2 screens. Release toggles, not business-rule flags; mirrored in @tenzen/shared RELEASE_FLAGS.
+ */
+export const RELEASE_FEATURE_FLAGS = ["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"];
 
 export async function seedOps(db: Db): Promise<void> {
   // ---- verification cases + documents ---------------------------------------------------------
@@ -620,6 +637,17 @@ export async function seedOps(db: Db): Promise<void> {
         key,
         enabled: false,
         description: "Proposed default off. See docs/BLOCKERS.md.",
+      })),
+    }),
+  );
+  await insertMany("feature flags (release)", RELEASE_FEATURE_FLAGS, (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({
+        id: uid(`ff:${key}`),
+        key,
+        enabled: false,
+        description: "Release switch (M2 decision D2): off until the target milestone ships.",
       })),
     }),
   );

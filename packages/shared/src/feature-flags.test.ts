@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { D10_FLAGS, FLAG_KEYS, defaultFlagValue, resolveFlags } from "./feature-flags";
+import { D10_FLAGS, FLAG_KEYS, RELEASE_FLAGS, defaultFlagValue, resolveFlags } from "./feature-flags";
 
 describe("feature flag defaults (BR-GEN-19, D-10)", () => {
   it("D-10 flags are on outside production and off in production", () => {
@@ -31,11 +31,12 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 57 unique flags, without the retired duplicate names", () => {
+  it("registers 70 unique flags, without the retired duplicate names", () => {
     // 45 at M0 kickoff + FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) + FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46)
-    // + 8 M1 proposed flags (scope §2, B-49..B-52) + 2 from the M1 review (B-56, B-57).
-    expect(FLAG_KEYS).toHaveLength(57);
-    expect(new Set(FLAG_KEYS).size).toBe(57);
+    // + 8 M1 proposed flags (scope §2, B-49..B-52) + 2 from the M1 review (B-56, B-57)
+    // + 11 M2 proposed flags (scope §2, B-60..B-64) + 2 M2 release switches (scope D2).
+    expect(FLAG_KEYS).toHaveLength(70);
+    expect(new Set(FLAG_KEYS).size).toBe(70);
     for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL"]) expect(FLAG_KEYS).not.toContain(retired);
     expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
   });
@@ -65,5 +66,32 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     for (const key of m1)
       for (const env of ["development", "test", "staging", "production"] as const)
         expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+  });
+
+  it("the M2 proposed flags are registered and off everywhere (scope §2, B-60..B-64)", () => {
+    const m2 = [
+      "FF_DISCOVERY_PERSONALIZATION",
+      "FF_HOME_TESTIMONIALS",
+      "FF_PRODUCT_ORDER_COUNT",
+      "FF_PRODUCT_FAQ",
+      "FF_UNVERIFIED_PRODUCT_PAGE",
+      "FF_UNVERIFIED_PROFILE_MEDIA",
+      "FF_PUBLIC_CERTIFICATE_DOWNLOAD",
+      "FF_SUPPLIER_TYPE_BUCKETS",
+      "FF_GUEST_RECENTLY_VIEWED",
+      "FF_UNIT_PREFERENCE",
+      "FF_TICKET_CUSTOMER_REOPEN",
+    ] as const;
+    expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m2]));
+    for (const key of m2)
+      for (const env of ["development", "test", "staging", "production"] as const)
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+  });
+
+  it("the M2 release switches are off everywhere until their milestone ships (scope D2)", () => {
+    expect(RELEASE_FLAGS.map((f) => f.key)).toEqual(["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"]);
+    for (const { key } of RELEASE_FLAGS)
+      for (const env of ["development", "test", "staging", "production"] as const)
+        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
   });
 });

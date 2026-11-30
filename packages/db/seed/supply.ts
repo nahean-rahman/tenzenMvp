@@ -37,7 +37,7 @@ const at = (day: number, hour = 9) =>
 const unusableTokenHash = () => createHash("sha256").update(randomBytes(32)).digest("hex");
 
 /** Fails loudly when a seed public ID is already held by a different row (e.g. issued by the app on staging). */
-async function assertPublicIdsFree(
+export async function assertPublicIdsFree(
   db: Db,
   table: "supplier_companies" | "products" | "verification_cases",
   rows: { id: string; publicId: string }[],

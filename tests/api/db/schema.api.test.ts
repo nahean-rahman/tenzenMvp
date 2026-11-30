@@ -13,7 +13,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`;
     const names = tables.map((t) => t.table_name);
-    expect(names.length).toBe(63);
+    expect(names.length).toBe(65); // + addresses, search_synonyms (M2 S1, S5)
     for (const t of [
       "users",
       "sessions",
@@ -72,6 +72,8 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "moderation_appeals",
       "product_imports",
       "supplier_consents",
+      "addresses",
+      "search_synonyms",
     ])
       expect(names).toContain(t);
     const migs = await db.$queryRaw<
@@ -87,6 +89,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261130000000_m1_supply_fields",
       "20261130000100_m1_flag_target_inquiry",
       "20261130000200_m1_invite_roles_category_image",
+      "20261130100000_m2_discovery",
     ]);
   });
 
@@ -149,9 +152,13 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       { extname: string }[]
     >`SELECT extname FROM pg_extension WHERE extname IN ('pg_trgm','citext') ORDER BY 1`;
     expect(ext.map((e) => e.extname)).toEqual(["citext", "pg_trgm"]);
-    const gen = await db.$queryRaw<{ is_generated: string }[]>`
-      SELECT is_generated FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'search_vector'`;
-    expect(gen[0]?.is_generated).toBe("ALWAYS");
+    const gen = await db.$queryRaw<{ table_name: string; is_generated: string }[]>`
+      SELECT table_name, is_generated FROM information_schema.columns
+      WHERE table_name IN ('products', 'supplier_companies') AND column_name = 'search_vector' ORDER BY table_name`;
+    expect(gen).toEqual([
+      { table_name: "products", is_generated: "ALWAYS" },
+      { table_name: "supplier_companies", is_generated: "ALWAYS" }, // M2 (ADR-006)
+    ]);
     const idx = await db.$queryRaw<{ indexdef: string }[]>`
       SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ('products', 'supplier_companies')`;
     const defs = idx.map((i) => i.indexdef).join("\n");
@@ -159,6 +166,8 @@ describe("V1 schema (migrations applied to a clean database)", () => {
     expect(defs).toMatch(/products USING gin \(name gin_trgm_ops\)/);
     expect(defs).toMatch(/supplier_companies USING gin \(legal_name gin_trgm_ops\)/);
     expect(defs).toMatch(/products USING btree \(category_id, status\)/);
+    expect(defs).toMatch(/supplier_companies USING gin \(search_vector\)/);
+    expect(defs).toMatch(/products USING gin \(incoterms\)/);
   });
 
   it("indexes the leading column of every foreign key (no unindexed FK)", async () => {

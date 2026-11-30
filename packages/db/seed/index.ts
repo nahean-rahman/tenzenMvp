@@ -3,6 +3,7 @@
 // Never run against production: the script refuses when APP_ENV=production.
 import { getDb } from "../src/index";
 import { seedCatalog } from "./catalog";
+import { seedDiscovery } from "./discovery";
 import { seedDocumentFiles } from "./files";
 import { log, type Db } from "./helpers";
 import { resolveSeedPassword, seedIdentity } from "./identity";
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
     await seedTrade(db);
     await seedOps(db);
     await seedSupply(db); // M1 supply side: verification states, moderation states, invites
+    await seedDiscovery(db); // M2 discovery: catalogue breadth, synonyms, featured suppliers, addresses, saved items
     await seedDocumentFiles(db); // stored bytes for every seeded verification document (UPL-05, WF-086)
     await seedProductImageFiles(db); // stored images for every non-draft seeded product (UX-25, BR-PRD-04)
     await repairSeedCompanies(db);
