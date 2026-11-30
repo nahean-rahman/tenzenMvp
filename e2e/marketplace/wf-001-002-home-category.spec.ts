@@ -318,9 +318,13 @@ test.describe("@WF-002 category landing", () => {
     const logo = supplier.getByTestId("supplier-card-logo");
     await logo.scrollIntoViewIfNeeded();
     const logoOnTop = await logo.evaluate((el) => {
+      // The card's stretched title link covers the whole card on purpose; set it aside for the paint check.
+      const link = el.closest("article")!.querySelector<HTMLElement>(".tz-card-link")!;
+      link.style.visibility = "hidden";
       const r = el.getBoundingClientRect();
       // Sample the top quarter of the logo, which overlaps the cover.
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 4);
+      link.style.visibility = "";
       return !!hit && el.contains(hit);
     });
     expect(logoOnTop, "supplier logo paints above the cover").toBe(true);

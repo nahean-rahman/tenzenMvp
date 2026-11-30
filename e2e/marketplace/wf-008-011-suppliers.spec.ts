@@ -880,13 +880,14 @@ test.describe("@WF-010 featured collection", () => {
         .getByRole("article")
         .filter({ hasText: item.name })
         .first();
-    await card().getByRole("button", { name: "Send Inquiry" }).click();
+    // Product cards name the inquiry action "Contact Supplier" on every page (review UX-10).
+    await card().getByRole("button", { name: "Contact Supplier" }).click();
     await expect(page.getByRole("dialog", { name: "Sign in to send an inquiry" })).toBeVisible();
     await page.keyboard.press("Escape");
     await signIn(page, BUYER_OWNER);
     await page.goto(`/collections/${c.slug}`);
     await hydrated(page);
-    await card().getByRole("button", { name: "Send Inquiry" }).click();
+    await card().getByRole("button", { name: "Contact Supplier" }).click();
     const modal = page.getByRole("dialog", { name: "Send inquiry" });
     await expect(modal.getByTestId("inquiry-product")).toContainText(item.name);
     await modal.getByTestId("inquiry-cancel").click();

@@ -599,9 +599,15 @@ export function HeaderSearchForm({ action = "/search" }: { action?: string }) {
   const suggestions = useSuggestions(q);
   const show = popup && suggestions.kind !== "idle";
 
+  // Returning focus to the field after Esc must not reopen the results (onFocus reopens them otherwise).
+  const quietFocus = useRef(false);
   const close = (refocus: boolean) => {
     setPopup(false);
-    if (refocus) inputRef.current?.focus();
+    if (refocus) {
+      quietFocus.current = true;
+      inputRef.current?.focus();
+      quietFocus.current = false;
+    }
   };
   const firstResult = () =>
     document.getElementById(panelId)?.querySelector<HTMLElement>("a[href], button:not([disabled])");
@@ -667,7 +673,7 @@ export function HeaderSearchForm({ action = "/search" }: { action?: string }) {
             setPopup(true);
           }}
           onFocus={() => {
-            if (q.trim().length >= 2) setPopup(true);
+            if (!quietFocus.current && q.trim().length >= 2) setPopup(true);
           }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" && show) {
