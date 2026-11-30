@@ -9,6 +9,16 @@ The backend encodes this file in `packages/shared`. Permission keys are stable i
 
 The UI hides or disables controls with a reason, but that is never the enforcement (BR-GEN-09, BR-GEN-10). Every write is audit-logged (BR-GEN-07).
 
+## Enforcement status (M1, 30 Nov 2026, branch `m1-supply`)
+- The "API IDs" and "Tests" columns are filled for the 28 keys the M1 endpoints check. The API IDs come from `x-permission` in `docs/api/openapi.yaml`. Keys still marked `todo` have no endpoint yet (M2–M5).
+- Server tests for these keys live in `tests/api/*.api.test.ts`. The browser role matrix is `e2e/security/m1-permission-matrix.spec.ts`: every staff role against each M1 admin page and list API, write APIs without the key (403 `missing_permission`), customers on the admin console, staff without 2FA, supplier role limits, and another supplier's records (404). Run results are in `docs/TEST_RESULTS.md`.
+- **Flagging rules (WF-090, FLAG-01..05)** need `admin.settings.verification`, so only Super Admin and Verification can open the editor. Moderator, Support and Finance get the in-console Permission Denied page and 403 from the API (`e2e/admin/flag-rules.spec.ts`, `e2e/security/m1-permission-matrix.spec.ts`).
+- **Resolving a flag hit (FLAG-06)** needs console access plus the key of the hit's target: `admin.moderation.decide` for product hits, `admin.verification.review` for supplier hits.
+- **Categories and HS codes (WF-065, WF-066)** need `admin.categories.manage` (Super Admin, Moderator).
+- **Staff targets.** Suspending, reactivating or changing the roles of staff (AUSR-03, AUSR-04, AUSR-06) also needs `admin.staff.manage` (Super Admin). The last active Super Admin cannot be suspended, deactivated or demoted (BR-ADM-14, proposed, enforced as the strictest reading; see B-53 and B-55).
+- **Impersonation (IMP-01..03)** is built in M1: only `admin.users.impersonate` holders (Super Admin, Support) can start it, and it is read-only and audit-logged.
+- **Invitations (TEAM-06, TEAM-08, TEAM-09)** take no permission key. The invitation token authorizes them, and TEAM-06 also needs a session whose email matches the invitation.
+
 ## Role codes
 | Code | Role | Kind | Notes |
 |---|---|---|---|
@@ -90,7 +100,7 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 ## Permission keys
 | Permission key | Action / resource | Roles granted | Ownership rule | Source | API IDs | Tests |
 |---|---|---|---|---|---|---|
-| `public.catalog.view` | Browse homepage, categories, search, product and supplier pages, collections | guest + all | none; only `Approved` products of `active` suppliers (BR-SUP-01) | 03 §A, 04 §1–5 | — | todo |
+| `public.catalog.view` | Browse homepage, categories, search, product and supplier pages, collections | guest + all | none; only `Approved` products of `active` suppliers (BR-SUP-01) | 03 §A, 04 §1–5 | CAT-02, VPOL-01 | tests/api/verification-criteria-category.api.test.ts, tests/api/admin-categories.api.test.ts |
 | `account.profile.manage` | Edit own name, phone, avatar, locale, currency, time zone | any signed-in user | SELF: user_id = actor | 04 §13, 05 §13 | — | todo |
 | `account.security.manage` | Change password, enrol/reset own 2FA, view/revoke own sessions | any signed-in user | SELF | 04 §13, 05 §13 | — | todo |
 | `account.notifications.manage` | Read/mark own notifications; edit own event × channel preferences | any signed-in user | SELF: notification.user_id = actor | 04 §13, 05 §13, 08 §L | — | todo |
@@ -115,17 +125,17 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `buyer.finance.view` | View invoices, payment status, clearance status, receipts | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER | 12 Buyer: Invoices & payments | — | todo |
 | `buyer.finance.manage` | Upload payment receipts (FF_PAYMENT_RECEIPTS), manage billing details | `buyer.owner` | OWN_BUYER | 12 Buyer: Invoices & payments (F), WF-028 | — | todo |
 | `buyer.reviews.write` | Review supplier on a Completed order (FF_SUPPLIER_REVIEWS) | `buyer.owner`, `buyer.manager` | OWN_BUYER; order.status = Completed | 08 §B Completed | — | todo |
-| `supplier.company.view` | View company profile, verification status and public preview | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER | 12 Supplier: Company profile & verification | — | todo |
-| `supplier.company.edit` | Edit non-legal profile: about, logo, cover, photos, factory, capacity, certifications, catalogs, markets | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 Supplier: Company profile & verification (F/E) | — | todo |
-| `supplier.company.legal.manage` | Edit legal fields (legal name, registration, licences) and submit profile for review | `supplier.owner` | OWN_SUPPLIER; locked while under review (BR-VER-08) | 12 Supplier: Company profile & verification (F), 05 §3; F vs E: B-26 | — | todo |
-| `supplier.verification.view` | View verification center, checklist, timeline, admin comments | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER | 12, 05 §4 | — | todo |
-| `supplier.verification.documents.write` | Upload, replace, resubmit verification documents | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 (F/E), 05 §4 | — | todo |
-| `supplier.verification.submit` | Submit or resubmit the verification case / request a level | `supplier.owner` | OWN_SUPPLIER | 12 (F), 05 §4; F vs E: B-26 | — | todo |
-| `supplier.bank.manage` | View masked bank details (last 4) and replace them | `supplier.owner`, `supplier.finance` | OWN_SUPPLIER; full number never displayed (BR-FIN-14) | D-25 J4 | — | todo |
-| `supplier.team.manage` | Invite, remove, change roles of supplier team members | `supplier.owner` | OWN_SUPPLIER; cannot remove/demote the last Owner (BR-ACC-04) | 12 Supplier: Team & permissions | — | todo |
-| `supplier.products.view` | List and view own products, revisions, moderation history | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER: product.supplier_id | 12 Supplier: Products | — | todo |
-| `supplier.products.write` | Create, edit, duplicate, save draft, submit for review, fix & resubmit, appeal (FF_MODERATION_APPEALS) | `supplier.owner`, `supplier.manager`, `supplier.sales` | OWN_SUPPLIER | 12 Supplier: Products (F/E) | — | todo |
-| `supplier.products.manage` | Archive/unarchive, delete drafts, bulk actions, CSV import (FF_PRODUCT_CSV_IMPORT) | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 Supplier: Products (F); F vs E: B-26 | — | todo |
+| `supplier.company.view` | View company profile, verification status and public preview | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER | 12 Supplier: Company profile & verification | SUP-01, SUP-05 | tests/api/supplier-company.api.test.ts |
+| `supplier.company.edit` | Edit non-legal profile: about, logo, cover, photos, factory, capacity, certifications, catalogs, markets | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 Supplier: Company profile & verification (F/E) | SUP-02 | tests/api/supplier-company.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `supplier.company.legal.manage` | Edit legal fields (legal name, registration, licences) and submit profile for review | `supplier.owner` | OWN_SUPPLIER; locked while under review (BR-VER-08) | 12 Supplier: Company profile & verification (F), 05 §3; F vs E: B-26 | SONB-02, SONB-03, SONB-04; SUP-02 legal fields | tests/api/supplier-onboarding.api.test.ts, tests/api/supplier-company.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `supplier.verification.view` | View verification center, checklist, timeline, admin comments | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER | 12, 05 §4 | VER-01 | tests/api/supplier-verification.api.test.ts |
+| `supplier.verification.documents.write` | Upload, replace, resubmit verification documents | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 (F/E), 05 §4 | VER-02, VER-03, VER-04 | tests/api/supplier-verification.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `supplier.verification.submit` | Submit or resubmit the verification case / request a level | `supplier.owner` | OWN_SUPPLIER | 12 (F), 05 §4; F vs E: B-26 | VER-05 | tests/api/supplier-verification.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `supplier.bank.manage` | View masked bank details (last 4) and replace them | `supplier.owner`, `supplier.finance` | OWN_SUPPLIER; full number never displayed (BR-FIN-14) | D-25 J4 | SUP-03, SUP-04 | tests/api/supplier-company.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `supplier.team.manage` | Invite, remove, change roles of supplier team members | `supplier.owner` | OWN_SUPPLIER; cannot remove/demote the last Owner (BR-ACC-04) | 12 Supplier: Team & permissions | TEAM-01..05, TEAM-07 | tests/api/supplier-team.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `supplier.products.view` | List and view own products, revisions, moderation history | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER: product.supplier_id | 12 Supplier: Products | PRD-01, PRD-03, PRD-10, HS-06 | tests/api/supplier-products.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `supplier.products.write` | Create, edit, duplicate, save draft, submit for review, fix & resubmit, appeal (FF_MODERATION_APPEALS) | `supplier.owner`, `supplier.manager`, `supplier.sales` | OWN_SUPPLIER | 12 Supplier: Products (F/E) | PRD-02, PRD-04, PRD-05, PRD-09, PRD-16 | tests/api/supplier-products.api.test.ts, tests/api/product-imports-appeals-hs.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `supplier.products.manage` | Archive/unarchive, delete drafts, bulk actions, CSV import (FF_PRODUCT_CSV_IMPORT) | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 Supplier: Products (F); F vs E: B-26 | PRD-06, PRD-07, PRD-08, PRD-11..15 | tests/api/supplier-products.api.test.ts, tests/api/product-imports-appeals-hs.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
 | `supplier.inquiries.view` | List and read inquiries addressed to the company | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.viewer` | OWN_SUPPLIER: inquiry.supplier_id | 12 Supplier: Inquiries & RFQs | — | todo |
 | `supplier.inquiries.write` | Reply, internal note, assign team member, close, convert to order | `supplier.owner`, `supplier.manager`, `supplier.sales` | OWN_SUPPLIER; assignee must be a member of the same company | 12 Supplier: Inquiries & RFQs (F), 05 §7 | — | todo |
 | `supplier.rfqs.view` | Browse RFQ marketplace and RFQ detail (buyer contact hidden before quoting) | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.viewer` | RFQ_VISIBLE | 12 Supplier: Inquiries & RFQs, 05 §8 | — | todo |
@@ -146,20 +156,20 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `console.support.access` | Enter the Support console shell (`/support/*`) | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL; 2FA verified | 03 §F, 07 | — | todo |
 | `admin.dashboard.view` | Admin dashboard KPIs, charts, alerts | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes` | STAFF_GLOBAL; amounts masked without admin.finance.amounts.view | 12 Staff: Dashboard | — | todo |
 | `support.dashboard.view` | Support dashboard KPIs, my queue, escalations | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | 12 Staff: Dashboard (V support), 07 | — | todo |
-| `admin.users.view` | List and view buyers, supplier users, staff; sessions; linked records | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Users: view | — | todo |
-| `admin.users.suspend` | Suspend / reactivate a user (reason required) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; not self; staff targets need admin.staff.manage | 12 Staff: Users: suspend / reset access | — | todo |
-| `admin.users.reset_access` | Send reset link, revoke sessions, reset 2FA | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; not self | 12 Staff: Users: suspend / reset access | — | todo |
-| `admin.users.send_reset_link` | Send a password reset link only | `staff.super_admin`, `staff.operations`, `staff.support` | STAFF_GLOBAL; buyer/supplier users only for Support | 12 Staff: Users (Support: reset link only) | — | todo |
-| `admin.users.impersonate` | Start/end read-only "view as" session for a buyer or supplier user | `staff.super_admin`, `staff.support` | STAFF_GLOBAL; target not staff (B-37); read-only; banner; audit-logged | 12 Rules, CLAUDE.md | — | todo |
-| `admin.users.export` | Export user list CSV | `staff.super_admin` | STAFF_GLOBAL | 06 §3 (Users F = Super Admin only) | — | todo |
-| `admin.staff.manage` | Invite staff, assign role, deactivate, enforce 2FA, roles & permission matrix, custom roles | `staff.super_admin` | STAFF_GLOBAL; cannot remove the last Super Admin | 12 Staff: Staff & roles, 06 §14 | — | todo |
-| `admin.suppliers.view` | Supplier directory and supplier detail tabs | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL (Moderator: B-27) | 12 Staff: Suppliers / Users: view | — | todo |
-| `admin.suppliers.decide` | Approve, reject, suspend, reactivate supplier; request info; change level; internal note | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL; reason required for reject/suspend | 12 Staff: Suppliers: approve / suspend, 06 §4 | — | todo |
-| `admin.verification.view` | Verification queue, cases, documents (preview/download), history | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Verification queue & documents | — | todo |
-| `admin.verification.review` | Approve/reject/request info per document; assign, escalate, approve level, compliance notes | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL | 12 Staff: Verification queue & documents (F), 06 §5 | — | todo |
-| `admin.moderation.view` | Moderation queue and product review view | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Product moderation | — | todo |
-| `admin.moderation.decide` | Approve, reject (reason), request changes, reassign category, mark featured; decide appeals | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Staff: Product moderation (F), 06 §6 | — | todo |
-| `admin.categories.manage` | Create, edit, reorder, merge, archive categories and attributes; HS mapping (FF_HS_CODE_MAPPING) | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Staff: Categories & taxonomy | — | todo |
+| `admin.users.view` | List and view buyers, supplier users, staff; sessions; linked records | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Users: view | AUSR-01, AUSR-02 | tests/api/admin-users.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.users.suspend` | Suspend / reactivate a user (reason required) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; not self; staff targets need admin.staff.manage | 12 Staff: Users: suspend / reset access | AUSR-03, AUSR-04, AUSR-08 | tests/api/admin-users.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.users.reset_access` | Send reset link, revoke sessions, reset 2FA | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; not self | 12 Staff: Users: suspend / reset access | AUSR-05 | tests/api/admin-users.api.test.ts |
+| `admin.users.send_reset_link` | Send a password reset link only | `staff.super_admin`, `staff.operations`, `staff.support` | STAFF_GLOBAL; buyer/supplier users only for Support | 12 Staff: Users (Support: reset link only) | AUSR-05 (Support: reset link only) | tests/api/admin-users.api.test.ts |
+| `admin.users.impersonate` | Start/end read-only "view as" session for a buyer or supplier user | `staff.super_admin`, `staff.support` | STAFF_GLOBAL; target not staff (B-37); read-only; banner; audit-logged | 12 Rules, CLAUDE.md | IMP-01..03 | tests/api/impersonation.api.test.ts, tests/api/permission-boundaries.api.test.ts |
+| `admin.users.export` | Export user list CSV | `staff.super_admin` | STAFF_GLOBAL | 06 §3 (Users F = Super Admin only) | AUSR-07, ASUP-09 (ASUP-09 behind FF_EXTRA_EXPORTS, off) | tests/api/admin-users.api.test.ts, tests/api/admin-suppliers.api.test.ts |
+| `admin.staff.manage` | Invite staff, assign role, deactivate, enforce 2FA, roles & permission matrix, custom roles | `staff.super_admin` | STAFF_GLOBAL; cannot remove the last Super Admin | 12 Staff: Staff & roles, 06 §14 | AUSR-06, AUSR-09..13; AUSR-03/04 on staff targets | tests/api/admin-users.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.suppliers.view` | Supplier directory and supplier detail tabs | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL (Moderator: B-27) | 12 Staff: Suppliers / Users: view | ASUP-01, ASUP-02, ASUP-06, ASUP-08 | tests/api/admin-suppliers.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.suppliers.decide` | Approve, reject, suspend, reactivate supplier; request info; change level; internal note | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL; reason required for reject/suspend | 12 Staff: Suppliers: approve / suspend, 06 §4 | ASUP-03, ASUP-04, ASUP-05, ASUP-07 | tests/api/admin-suppliers.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.verification.view` | Verification queue, cases, documents (preview/download), history | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Verification queue & documents | VCASE-01..03, VCASE-11..13 | tests/api/verification-console.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.verification.review` | Approve/reject/request info per document; assign, escalate, approve level, compliance notes | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL | 12 Staff: Verification queue & documents (F), 06 §5 | VCASE-04..10; FLAG-06 supplier hits | tests/api/verification-console.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.moderation.view` | Moderation queue and product review view | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Product moderation | MOD-01, MOD-02, MOD-08 | tests/api/product-moderation.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.moderation.decide` | Approve, reject (reason), request changes, reassign category, mark featured; decide appeals | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Staff: Product moderation (F), 06 §6 | MOD-03..07, MOD-09; FLAG-06 product hits | tests/api/product-moderation.api.test.ts, tests/api/product-imports-appeals-hs.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
+| `admin.categories.manage` | Create, edit, reorder, merge, archive categories and attributes; HS mapping (FF_HS_CODE_MAPPING) | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Staff: Categories & taxonomy | ACAT-01..08, HS-01..05, HS-07 | tests/api/admin-categories.api.test.ts, tests/api/product-imports-appeals-hs.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
 | `admin.trade.view` | Inquiry/RFQ/quotation monitoring lists and read-only threads | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Inquiry / RFQ / quote monitoring | — | todo |
 | `admin.trade.flag` | Flag / clear flag (spam, off-platform payment attempt, abusive) | `staff.super_admin`, `staff.moderator`, `staff.operations` | STAFF_GLOBAL | 12 (Moderator E (flag)), 06 §8 | — | todo |
 | `admin.trade.manage` | Escalate, assign staff, internal notes, close/remove RFQ (reason) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL | 12 (F), 06 §8 | — | todo |
@@ -184,14 +194,14 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `support.kb.manage` | Create/edit/publish KB articles and suggested replies (FF_KB_EDITOR) | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | WF-083 (D-10); role assignment: B-27 | — | todo |
 | `support.settings.manage` | Support settings, agents, queues, hours, macros, SLA rules (FF_SUPPORT_SETTINGS, FF_SLA_ESCALATION_RULES) | `staff.super_admin` | STAFF_GLOBAL | WF-084, WF-081 (D-10); 12 Staff Settings (Support —) | — | todo |
 | `admin.audit.view` | Search audit log, entity timelines, JSON diff | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.verification`*, `staff.moderator`* | Verification: entity types SupplierCompany, VerificationCase, Document(verification); Moderator: Product, ProductRevision, Category, CategoryAttribute | 12 Staff: Audit logs | — | todo |
-| `admin.audit.export` | Export audit log CSV | `staff.super_admin` | STAFF_GLOBAL | 12 Staff: Audit logs (F), 06 §13 | — | todo |
+| `admin.audit.export` | Export audit log CSV | `staff.super_admin` | STAFF_GLOBAL | 12 Staff: Audit logs (F), 06 §13 | VCASE-14 (behind FF_EXTRA_EXPORTS, off) | tests/api/verification-console.api.test.ts |
 | `admin.settings.roles` | Roles & permission matrix, custom roles | `staff.super_admin` | STAFF_GLOBAL | 06 §14, 12 Settings | — | todo |
 | `admin.settings.notifications` | Notification templates and sender identity | `staff.super_admin` | STAFF_GLOBAL | 06 §14 | — | todo |
 | `admin.settings.marketplace` | Currencies, default currency, supported countries, featured slots | `staff.super_admin` | STAFF_GLOBAL | 06 §14 | — | todo |
 | `admin.settings.fees` | Platform fee % | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 12 Settings (Finance: Marketplace fees) | — | todo |
 | `admin.settings.fx_rates` | USD/BDT display FX rates | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | D-07, WF-103 | — | todo |
 | `admin.settings.orders` | Order automation values (auto-cancel, confirmation window, clearance delay) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; editability gated by FF_EDITABLE_ORDER_RULES (B-16) | 12 Settings (Operations: Orders), 06 §14 | — | todo |
-| `admin.settings.verification` | Required documents per level, expiry warning days, grace period; flagging rules (D-09) | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL | 12 Settings (Verification: verification reqs), D-09 | — | todo |
+| `admin.settings.verification` | Required documents per level, expiry warning days, grace period; flagging rules (D-09) | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL | 12 Settings (Verification: verification reqs), D-09 | FLAG-01..05 (flagging rules editor, WF-090) | tests/api/product-moderation.api.test.ts, e2e/admin/flag-rules.spec.ts, e2e/security/m1-permission-matrix.spec.ts |
 | `admin.settings.categories` | Category defaults, attribute library | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Settings (Moderator: Categories) | — | todo |
 | `admin.settings.system` | Maintenance mode, file size limits, rate limits, localization (D-04) | `staff.super_admin` | STAFF_GLOBAL | 06 §14, D-04 | — | todo |
 | `admin.settings.security` | Password policy, session timeout, admin IP allowlist, 2FA enforcement | `staff.super_admin` | STAFF_GLOBAL; staff 2FA cannot be disabled | 06 §14, 12 Rules | — | todo |
@@ -200,7 +210,7 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 
 | Action / resource | API IDs | Super Admin | Verification | Moderator | Operations | Finance | Disputes | Support | Sup Owner | Sup Manager | Sup Sales | Sup Logistics | Sup Finance | Sup Viewer | Buy Owner | Buy Manager | Buy Viewer | Ownership rule | Tests |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `public.catalog.view` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | none | todo |
+| `public.catalog.view` | CAT-02, VPOL-01 | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | none | M1, tested (files in Permission keys) |
 | `account.profile.manage` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF: user_id = actor | todo |
 | `account.security.manage` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF | todo |
 | `account.notifications.manage` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF: notification.user_id = actor | todo |
@@ -225,17 +235,17 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `buyer.finance.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER | todo |
 | `buyer.finance.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
 | `buyer.reviews.write` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
-| `supplier.company.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.company.edit` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.company.legal.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.verification.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.verification.documents.write` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.verification.submit` | — | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.bank.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | Y | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.team.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.products.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER: product.supplier_id | todo |
-| `supplier.products.write` | — | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.products.manage` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.company.view` | SUP-01, SUP-05 | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.company.edit` | SUP-02 | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.company.legal.manage` | SONB-02, SONB-03, SONB-04; SUP-02 legal fields | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.verification.view` | VER-01 | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.verification.documents.write` | VER-02, VER-03, VER-04 | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.verification.submit` | VER-05 | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.bank.manage` | SUP-03, SUP-04 | — | — | — | — | — | — | — | Y | — | — | — | Y | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.team.manage` | TEAM-01..05, TEAM-07 | — | — | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.products.view` | PRD-01, PRD-03, PRD-10, HS-06 | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER: product.supplier_id | M1, tested (files in Permission keys) |
+| `supplier.products.write` | PRD-02, PRD-04, PRD-05, PRD-09, PRD-16 | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
+| `supplier.products.manage` | PRD-06, PRD-07, PRD-08, PRD-11..15 | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
 | `supplier.inquiries.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | — | Y | — | — | — | OWN_SUPPLIER: inquiry.supplier_id | todo |
 | `supplier.inquiries.write` | — | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | OWN_SUPPLIER | todo |
 | `supplier.rfqs.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | — | Y | — | — | — | RFQ_VISIBLE | todo |
@@ -256,20 +266,20 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `console.support.access` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.dashboard.view` | — | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `support.dashboard.view` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.users.view` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.users.suspend` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.users.reset_access` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.users.send_reset_link` | — | Y | — | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.users.impersonate` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.users.export` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.staff.manage` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.suppliers.view` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL (Moderator: B-27) | todo |
-| `admin.suppliers.decide` | — | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.verification.view` | — | Y | Y | Y | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.verification.review` | — | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.moderation.view` | — | Y | Y | Y | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.moderation.decide` | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.categories.manage` | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.users.view` | AUSR-01, AUSR-02 | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.users.suspend` | AUSR-03, AUSR-04, AUSR-08 | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.users.reset_access` | AUSR-05 | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.users.send_reset_link` | AUSR-05 (Support: reset link only) | Y | — | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.users.impersonate` | IMP-01..03 | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.users.export` | AUSR-07, ASUP-09 (ASUP-09 behind FF_EXTRA_EXPORTS, off) | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.staff.manage` | AUSR-06, AUSR-09..13; AUSR-03/04 on staff targets | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.suppliers.view` | ASUP-01, ASUP-02, ASUP-06, ASUP-08 | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL (Moderator: B-27) | M1, tested (files in Permission keys) |
+| `admin.suppliers.decide` | ASUP-03, ASUP-04, ASUP-05, ASUP-07 | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.verification.view` | VCASE-01..03, VCASE-11..13 | Y | Y | Y | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.verification.review` | VCASE-04..10; FLAG-06 supplier hits | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.moderation.view` | MOD-01, MOD-02, MOD-08 | Y | Y | Y | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.moderation.decide` | MOD-03..07, MOD-09; FLAG-06 product hits | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
+| `admin.categories.manage` | ACAT-01..08, HS-01..05, HS-07 | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
 | `admin.trade.view` | — | Y | Y | Y | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.trade.flag` | — | Y | — | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.trade.manage` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
@@ -294,14 +304,14 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `support.kb.manage` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `support.settings.manage` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.audit.view` | — | Y | Y* | Y* | Y | Y | Y | — | — | — | — | — | — | — | — | — | — | Verification: entity types SupplierCompany, VerificationCase, Document(verification) | todo |
-| `admin.audit.export` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.audit.export` | VCASE-14 (behind FF_EXTRA_EXPORTS, off) | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
 | `admin.settings.roles` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.settings.notifications` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.settings.marketplace` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.settings.fees` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.settings.fx_rates` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.settings.orders` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.settings.verification` | — | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.verification` | FLAG-01..05 (flagging rules editor, WF-090) | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
 | `admin.settings.categories` | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.settings.system` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.settings.security` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
