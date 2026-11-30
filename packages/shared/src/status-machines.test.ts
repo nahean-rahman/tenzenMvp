@@ -185,7 +185,9 @@ describe("M1 supply-side machines", () => {
     expect(canTransition(productMachine, "changes_requested", "pending_review", "appeal")).toBe(false);
     expect(canTransition(productMachine, "pending_review", "archived")).toBe(false);
     expect(canTransition(productMachine, "archived", "draft", "unarchive")).toBe(true);
-    expect(canTransition(productMachine, "archived", "approved")).toBe(false);
+    // archived → approved exists only as the flagged BR-PRD-14 move (FF_PRODUCT_LIFECYCLE_EXT); plain unarchive is Draft.
+    expect(canTransition(productMachine, "archived", "approved", "unarchive")).toBe(false);
+    expect(canTransition(productMachine, "archived", "approved", "unarchive_live")).toBe(true);
   });
 
   it("product revisions, appeals, flag hits and imports (T1-13..T1-15)", () => {

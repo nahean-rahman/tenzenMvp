@@ -236,6 +236,9 @@ export const productMachine = machine<ProductStatus>(
     ["pending_review", "changes_requested", "request_changes", ["admin.moderation.decide"]],
     [["draft", "approved", "rejected", "changes_requested"], "archived", "archive", ["supplier.products.manage"]],
     ["archived", "draft", "unarchive", ["supplier.products.manage"]],
+    // BR-PRD-14 (proposed, FF_PRODUCT_LIFECYCLE_EXT, B-39): only while the flag is on, and only when the product was
+    // archived from Approved and its category is still active (checked by PRD-07).
+    ["archived", "approved", "unarchive_live", ["supplier.products.manage"]],
     // D-10 (FF_MODERATION_APPEALS, BR-PRD-19): "Appeal submitted" puts a rejected product back in the queue.
     ["rejected", "pending_review", "appeal", ["supplier.products.write"]],
   ],

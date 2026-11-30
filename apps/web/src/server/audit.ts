@@ -69,6 +69,7 @@ export const TRANSITION_AUDIT_EVENTS = {
       approve: "product_revision.approved",
       reject: "product_revision.rejected",
       request_changes: "product_revision.changes_requested",
+      unarchive_live: "product.unarchived",
     },
   },
   moderation_appeal: {
