@@ -12,6 +12,7 @@ import {
   type StaffRole,
   type Workspace,
 } from "@tenzen/shared";
+import { withRoleHomes } from "@/components/shell/workspace-home";
 import { getAuth } from "./auth";
 import { now } from "./clock";
 import { db } from "./db";
@@ -204,17 +205,22 @@ export async function buildSessionContext(
     impersonation: null,
   };
   const rules = await sessionRules();
-  const workspaces = workspacesFor(
-    {
-      memberships: memberships.map((m) => ({
-        companyKind: m.companyKind,
-        companyPublicId: m.companyPublicId,
-        companyName: m.companyName,
-        role: m.role,
-      })),
-      staffRoles,
-    },
-    { supportNoAdminConsole: rules.supportNoAdminConsole },
+  // T1-00: staff console homes are the first nav item the role can see (the same function the shell uses), so ME-01,
+  // ME-02 and the /auth/continue redirect never send a role to a console dashboard it is denied.
+  const workspaces = withRoleHomes(
+    workspacesFor(
+      {
+        memberships: memberships.map((m) => ({
+          companyKind: m.companyKind,
+          companyPublicId: m.companyPublicId,
+          companyName: m.companyName,
+          role: m.role,
+        })),
+        staffRoles,
+      },
+      { supportNoAdminConsole: rules.supportNoAdminConsole },
+    ),
+    principal,
   );
   return {
     session,
@@ -360,9 +366,15 @@ export async function endImpersonationRow(
 ): Promise<boolean> {
   return db().$transaction(async (tx) => {
     const at = now();
-    const r = await tx.impersonationSession.updateMany({ where: { id, endedAt: null }, data: { endedAt: at, endedReason } });
+    const r = await tx.impersonationSession.updateMany({
+      where: { id, endedAt: null },
+      data: { endedAt: at, endedReason },
+    });
     if (r.count !== 1) return false;
-    const row = await tx.impersonationSession.findUniqueOrThrow({ where: { id }, select: { targetId: true, reason: true, startedAt: true } });
+    const row = await tx.impersonationSession.findUniqueOrThrow({
+      where: { id },
+      select: { targetId: true, reason: true, startedAt: true },
+    });
     await writeAudit(tx, {
       actor: { id: staff.user.id, role: `staff:${staff.staffRoles.join(",")}` },
       action: "impersonation.ended",
