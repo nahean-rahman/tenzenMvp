@@ -196,7 +196,6 @@ async function SuspendedProduct({
       data-testid="pdp-page"
     >
       <Breadcrumbs
-        linkComponent={Link}
         items={[
           { label: "Home", href: "/" },
           { label: crumbs.name, href: `/c/${crumbs.slug}` },
@@ -446,7 +445,6 @@ async function ProductView({
           </>
         ) : null}
         <Breadcrumbs
-          linkComponent={Link}
           items={[
             { label: "Home", href: "/" },
             ...path.map((c, i) => ({ label: c.name, href: categoryHref(path.slice(0, i + 1)) })),
