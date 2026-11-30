@@ -168,7 +168,8 @@ test.describe("@WF-041 edit product", () => {
     await db.product.update({ where: { publicId: id }, data: { version: { increment: 1 } } });
     await form(page).getByTestId("pf-name").fill("Conflict Jute Bag v2 (fictional)");
     await form(page).getByTestId("pf-save-draft").click();
-    const banner = page.getByRole("alert").filter({ hasText: "this product" }).first();
+    // A11Y-14: the banner is a focused, named region rather than role="alert".
+    const banner = page.getByRole("region", { name: /Someone else changed this product/ });
     await expect(banner).toBeVisible();
     await expect(banner).toBeFocused();
     await expectNoAxeViolations(page);

@@ -1,6 +1,7 @@
 "use client";
 import { ArrowLeft, ArrowRight, FileText, Plus, Send, Trash2, X } from "lucide-react";
 import Link from "next/link";
+import { focusAfter, pickShown } from "@/lib/focus-after";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CURRENCIES, INCOTERMS, formatMoney, type Currency } from "@tenzen/shared";
@@ -612,6 +613,8 @@ function FormBody({
                     <div key={c.key} data-pf={`customSpecs.${i}`} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
                       <Input
                         aria-label={`Specification ${i + 1} name`}
+                        // A11Y-12: the row error describes both inputs.
+                        aria-describedby={err(`customSpecs.${i}`) ? `spec-err-${c.key}` : undefined}
                         placeholder="e.g. Stitching"
                         value={c.name}
                         maxLength={60}
@@ -622,6 +625,7 @@ function FormBody({
                       />
                       <Input
                         aria-label={`Specification ${i + 1} value`}
+                        aria-describedby={err(`customSpecs.${i}`) ? `spec-err-${c.key}` : undefined}
                         placeholder="e.g. Double-stitched"
                         value={c.value}
                         maxLength={200}
@@ -634,10 +638,18 @@ function FormBody({
                         label={`Remove specification ${i + 1}`}
                         icon={<X size={16} />}
                         variant="ghost"
-                        onClick={() => set("customSpecs", v.customSpecs.filter((x) => x.key !== c.key))}
+                        onClick={() => {
+                          set("customSpecs", v.customSpecs.filter((x) => x.key !== c.key));
+                          // A11Y-04: focus the next row's name (or the previous one, or Add Specification).
+                          focusAfter(
+                            () =>
+                              pickShown('[data-pf^="customSpecs."] input[aria-label$=" name"]', i) ??
+                              document.querySelector<HTMLElement>('[data-testid="pf-add-spec"]'),
+                          );
+                        }}
                       />
                       {err(`customSpecs.${i}`) ? (
-                        <p role="alert" className="t-small col-span-3 text-error-strong">
+                        <p role="alert" id={`spec-err-${c.key}`} className="t-small col-span-3 text-error-strong">
                           {err(`customSpecs.${i}`)}
                         </p>
                       ) : null}
@@ -650,6 +662,7 @@ function FormBody({
                         size="sm"
                         iconLeft={<Plus aria-hidden="true" size={14} />}
                         onClick={() => set("customSpecs", [...v.customSpecs, { key: rowKey(), name: "", value: "" }])}
+                        data-testid="pf-add-spec"
                       >
                         Add Specification
                       </Button>

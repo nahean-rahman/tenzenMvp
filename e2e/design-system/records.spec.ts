@@ -49,7 +49,8 @@ test.describe("@WF-126 @T1-06 records components", () => {
     const s = page.locator("#ds-conflict");
     await s.getByLabel("Company display name").fill("My local edit");
     await s.getByRole("button", { name: "Save Changes" }).click();
-    const banner = s.getByRole("alert");
+    // A11Y-14: a focused, named region (focus announces it), no longer also role="alert".
+    const banner = s.getByRole("region", { name: "Someone else changed this company profile" });
     await expect(banner).toContainText("Someone else changed this company profile");
     await expect(banner).toContainText("by Tanvir Hasan on 24 Nov 2026");
     await expect(banner).toBeFocused();
@@ -60,7 +61,7 @@ test.describe("@WF-126 @T1-06 records components", () => {
     await expect(dlg.locator("ins")).toContainText("Rupali Jute Crafts Ltd");
     await dlg.getByRole("button", { name: "Close" }).first().click();
     await banner.getByRole("button", { name: "Reload Latest Version" }).click();
-    await expect(s.getByRole("alert")).toHaveCount(0);
+    await expect(banner).toHaveCount(0);
     await expect(s.getByLabel("Company display name")).toHaveValue("Rupali Jute Crafts Ltd");
   });
 

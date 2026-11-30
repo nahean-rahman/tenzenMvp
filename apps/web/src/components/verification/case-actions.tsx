@@ -1,6 +1,7 @@
 "use client";
 import { Check, CircleAlert, UserPlus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { focusAfter, focusFirstInvalid } from "@/lib/focus-after";
 import {
   caseApproveSchema,
   caseRejectSchema,
@@ -127,6 +128,7 @@ export function DocumentDecisions({
       ? "Assign the case to start the review."
       : "Documents are decided while the case is in review or escalated.";
 
+  const dialogBodyRef = useRef<HTMLDivElement>(null);
   const submit = async (decision: "approve" | "reject" | "request_info") => {
     const body = {
       decision,
@@ -138,6 +140,7 @@ export function DocumentDecisions({
     const v = documentDecisionSchema.safeParse(body);
     if (!v.success) {
       setErrors(issuesOf(v));
+      focusFirstInvalid(() => dialogBodyRef.current);
       return;
     }
     setBusy(decision);
@@ -145,7 +148,10 @@ export function DocumentDecisions({
     setBusy(null);
     if (!r.ok) {
       const e = route(r, "record the decision");
-      if (e) setErrors(e);
+      if (e) {
+        setErrors(e);
+        focusFirstInvalid(() => dialogBodyRef.current);
+      }
       return;
     }
     setMode(null);
@@ -231,7 +237,7 @@ export function DocumentDecisions({
           </>
         }
       >
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4" ref={dialogBodyRef}>
           {mode === "reject" ? (
             // Radio buttons, not a Select: the Select popover renders under the dialog overlay (packages/ui z-index).
             <FormField label="Reason" required error={errors.reasonCode ? "Choose a reason." : undefined}>
@@ -398,6 +404,7 @@ export function DecisionPanel({
   const [assignee, setAssignee] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   // A decision that the case no longer allows (status changed) reads as none chosen.
   const decision = decisionState && options.some((o) => o.value === decisionState) ? decisionState : "";
@@ -486,6 +493,7 @@ export function DecisionPanel({
         if (e.message || e.comment || e.reason) e.note = e.message ?? e.comment ?? e.reason ?? "";
         if (e.assigneeUserId) e.assignee = e.assigneeUserId;
         setErrors(e);
+        focusFirstInvalid(() => formRef.current);
       }
       return;
     }
@@ -497,6 +505,8 @@ export function DecisionPanel({
     };
     reset();
     handlers.onCase(r.data);
+    // A11Y-04: the panel is rebuilt for the new status (or replaced by text), so focus moves to the Decision heading.
+    focusAfter(() => document.getElementById("decision-h"));
     toast.toast({
       tone: "success",
       title: titles[decision],
@@ -548,12 +558,15 @@ export function DecisionPanel({
 
   return (
     <form
+      ref={formRef}
       className="flex flex-col gap-4"
       data-testid="decision-panel"
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
         if (build()) setConfirm(true);
+        // A11Y-08: one or more errors are shown; focus the first invalid control.
+        else focusFirstInvalid(() => formRef.current);
       }}
     >
       <FormField label="Decision" required error={errors.decision}>

@@ -1,6 +1,6 @@
 "use client";
 import { FileText, Upload } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatDate } from "@tenzen/shared";
 import { cn } from "../cn";
 import { checklistActionLabel, checklistSummary } from "../lib/document-checklist";
@@ -74,6 +74,21 @@ export function DocumentChecklist({
 }: DocumentChecklistProps) {
   const [open, setOpen] = useState<string | null>(null);
   const uid = useId();
+  const listRef = useRef<HTMLUListElement>(null);
+  // A11Y-05: the row the user is working in. When an upload locks the row (pending review), its toggle and panel
+  // unmount while focus is inside them; focus then moves to the row itself, which reads its label and new status.
+  const working = useRef<{ id: string; locked: boolean } | null>(null);
+  useEffect(() => {
+    const w = working.current;
+    if (!w) return;
+    const now = items.find((x) => x.id === w.id);
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    const lost = !active || active === document.body || !active.isConnected;
+    if (now && Boolean(now.locked) !== w.locked && lost) {
+      listRef.current?.querySelector<HTMLElement>(`li[data-doc="${CSS.escape(w.id)}"]`)?.focus();
+    }
+    if (now) working.current = { id: w.id, locked: Boolean(now.locked) };
+  });
 
   if (loading) {
     return (
@@ -130,6 +145,11 @@ export function DocumentChecklist({
         aria-label={label}
         {...(showSummary && summary.required > 0 ? { "aria-describedby": `${uid}-summary` } : {})}
         className="m-0 flex list-none flex-col p-0"
+        ref={listRef}
+        onBlurCapture={(e) => {
+          // Focus left the list for another control: stop tracking (a removed control blurs with no target).
+          if (e.relatedTarget && !listRef.current?.contains(e.relatedTarget as Node)) working.current = null;
+        }}
       >
         {items.map((it) => {
           const panelId = `${uid}-${it.id}-upload`;
@@ -149,8 +169,12 @@ export function DocumentChecklist({
               key={it.id}
               data-status={it.status}
               data-doc={it.id}
+              tabIndex={-1}
+              onFocusCapture={() => {
+                working.current = { id: it.id, locked: Boolean(it.locked) };
+              }}
               className={cn(
-                "flex flex-col gap-3 border-b border-line py-3 last:border-b-0",
+                "flex flex-col gap-3 border-b border-line py-3 outline-none last:border-b-0 focus-visible:shadow-focus",
                 bad && "rounded-md border border-l-4 border-error bg-error-tint px-3 last:border-b",
               )}
             >

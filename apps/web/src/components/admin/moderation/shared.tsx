@@ -1,9 +1,10 @@
 "use client";
 // Moderation helpers shared by WF-063 (quick decisions) and WF-064 (action panel): reason labels and the reject
 // dialog (MOD-04: reason code + message to the supplier, BR-PRD-09).
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { MODERATION_REASONS } from "@tenzen/shared";
 import { Button, Dialog, FormField, Select, Textarea } from "@tenzen/ui";
+import { focusFirstInvalid } from "@/lib/focus-after";
 import { describeFailure, fieldErrors, type ApiFailure } from "../common/api";
 
 export const REASON_LABEL: Record<(typeof MODERATION_REASONS)[number], string> = {
@@ -38,7 +39,6 @@ export function RejectDialog({
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<{ reasonCode?: string; note?: string; form?: string }>({});
   const [busy, setBusy] = useState(false);
-  const noteRef = useRef<HTMLTextAreaElement>(null);
   const close = () => {
     setReasonCode("");
     setNote("");
@@ -51,8 +51,11 @@ export function RejectDialog({
     if (!reasonCode) e.reasonCode = "Choose a reason.";
     if (note.trim().length < 3) e.note = "Tell the supplier what to fix (at least 3 characters).";
     setErrors(e);
-    if (e.note) noteRef.current?.focus();
-    if (e.reasonCode || e.note) return;
+    // A11Y-08: focus the first invalid control (the reason comes before the message).
+    if (e.reasonCode || e.note) {
+      focusFirstInvalid(() => document.getElementById(formId));
+      return;
+    }
     setBusy(true);
     const f = await onReject({ reasonCode, note: note.trim() });
     setBusy(false);
@@ -107,7 +110,6 @@ export function RejectDialog({
         </FormField>
         <FormField label="Message to supplier" required error={errors.note}>
           <Textarea
-            ref={noteRef}
             rows={4}
             maxLength={2000}
             value={note}

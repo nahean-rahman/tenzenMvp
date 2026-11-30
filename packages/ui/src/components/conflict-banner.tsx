@@ -24,8 +24,9 @@ export interface ConflictBannerProps {
 
 /**
  * ADR-005 stale-version state: the server answered 409 `stale_version` because someone else saved first.
- * Rendered as role="alert" so it is announced when it appears; it is also focusable (tabIndex -1) and exposed via
- * ref so the form can move focus to it after a failed save. It never auto-dismisses: the user must reload.
+ * A named, focusable region (tabIndex -1) exposed via ref: every form moves focus to it after a failed save, which
+ * announces it. It is not also role="alert", which made NVDA/JAWS read it twice (A11Y-14). It never auto-dismisses:
+ * the user must reload.
  */
 export const ConflictBanner = forwardRef<HTMLDivElement, ConflictBannerProps>(
   function ConflictBanner(
@@ -36,7 +37,7 @@ export const ConflictBanner = forwardRef<HTMLDivElement, ConflictBannerProps>(
     return (
       <div
         ref={ref}
-        role="alert"
+        role="region"
         aria-labelledby={titleId}
         tabIndex={-1}
         data-conflict=""

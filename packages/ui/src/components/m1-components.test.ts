@@ -71,7 +71,7 @@ describe("StatusTimeline", () => {
 });
 
 describe("ConflictBanner", () => {
-  it("is an alert that names the resource, the editor, the date and offers reload + view changes", () => {
+  it("is a focusable named region (not a second alert) that names the resource, the editor, the date and offers reload + view changes", () => {
     const html = renderToStaticMarkup(
       h(ConflictBanner, {
         resource: "this supplier profile",
@@ -81,7 +81,9 @@ describe("ConflictBanner", () => {
         onViewChanges: noop,
       }),
     );
-    expect(html).toContain('role="alert"');
+    // A11Y-14: focus announces it; role="alert" on top made screen readers read it twice.
+    expect(html).toContain('role="region"');
+    expect(html).not.toContain('role="alert"');
     expect(html).toContain('tabindex="-1"');
     expect(html).toContain("Someone else changed this supplier profile");
     expect(html).toContain("by Nusrat Jahan");

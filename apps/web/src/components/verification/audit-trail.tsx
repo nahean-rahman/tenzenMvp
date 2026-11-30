@@ -1,6 +1,7 @@
 "use client";
 import { Download, History, Search, X } from "lucide-react";
 import Link from "next/link";
+import { focusAfter, pickShown } from "@/lib/focus-after";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import {
@@ -114,6 +115,9 @@ export function VerificationAuditTrail({ exportEnabled, canExport }: { exportEna
     router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
   };
   const anyFilter = Object.keys(filters).length > 0;
+  // A11Y-04: a removed filter chip takes focus with it; move to the next chip left, or the first filter control.
+  const refocusFilters = () =>
+    focusAfter(() => pickShown('[data-testid="audit-active-filters"] button', 0, 'form[aria-label="Filter the audit trail"] input'));
 
   if (res.state === "error" && isSessionFailure(res.failure)) return <SessionExpired next="/admin/verification/audit" />;
 
@@ -258,12 +262,12 @@ export function VerificationAuditTrail({ exportEnabled, canExport }: { exportEna
         {caseId || supplierId || anyFilter ? (
           <div className="flex flex-wrap items-center gap-2" data-testid="audit-active-filters">
             {caseId ? (
-              <Button size="sm" variant="info" iconRight={<X aria-hidden="true" size={14} />} onClick={() => setParams({ caseId: null })} aria-label="One case only, remove filter">
+              <Button size="sm" variant="info" iconRight={<X aria-hidden="true" size={14} />} onClick={() => { setParams({ caseId: null }); refocusFilters(); }} aria-label="One case only, remove filter">
                 One case only
               </Button>
             ) : null}
             {supplierId ? (
-              <Button size="sm" variant="info" iconRight={<X aria-hidden="true" size={14} />} onClick={() => setParams({ supplierId: null })} aria-label={`${supplierId}, remove filter`}>
+              <Button size="sm" variant="info" iconRight={<X aria-hidden="true" size={14} />} onClick={() => { setParams({ supplierId: null }); refocusFilters(); }} aria-label={`${supplierId}, remove filter`}>
                 {supplierId}
               </Button>
             ) : null}
