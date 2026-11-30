@@ -4,6 +4,7 @@
 // The contact form (CONT-01) stays hidden while FF_CONTACT_FORM_TICKETS is off (CTO decision D4). Metadata and
 // canonical URLs come from the site URL (ADR-007); every staging-config response is noindex (BR-MKT-04).
 import { expect, test, type Page } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -39,6 +40,11 @@ async function expectPublicMeta(page: Page, path: string, title: RegExp) {
   expect(description?.length ?? 0).toBeGreaterThan(20);
   expect(description!.length).toBeLessThanOrEqual(160);
 }
+
+// Own client IP per test: public and account pages share the per-IP rate classes (QA T2-28/T2-29).
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-129 about us", () => {
   test("@WF-129 a guest reads the DRAFT story with placeholder facts, the steps and the CTAs", async ({

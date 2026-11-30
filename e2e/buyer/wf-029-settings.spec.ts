@@ -31,6 +31,11 @@ const TABS = [
 ] as const;
 const WIDE = "chromium-1280";
 
+// Own client IP per test: public and account pages share the per-IP rate classes (QA T2-28/T2-29).
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
+
 async function freshOwner(page: Page, tag: string) {
   const u = await createUser({ tag, name: "Greta Hansen (fictional)", buyerCompany: true });
   const m = await db.membership.findFirstOrThrow({ where: { userId: u.id, companyKind: "buyer" } });

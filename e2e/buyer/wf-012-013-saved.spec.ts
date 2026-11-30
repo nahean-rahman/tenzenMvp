@@ -26,6 +26,11 @@ const EMPTY_OWNER = "daniel.brooks@example.test"; // BUY-2002 owner, no saved it
 const EMPTY_VIEWER = "lena.fischer@example.test"; // BUY-2001 viewer, none either
 const WIDE = "chromium-1280";
 
+// Own client IP per test: public and account pages share the per-IP rate classes (QA T2-28/T2-29).
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
+
 type BuyerRole = "owner" | "manager" | "viewer";
 
 // A supplier archiving a product (PRD archive) takes it off every public surface (BR-DISC-05).

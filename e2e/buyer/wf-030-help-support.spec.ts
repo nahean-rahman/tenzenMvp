@@ -18,6 +18,11 @@ import {
 
 const WIDE = "chromium-1280";
 
+// Own client IP per test: public and account pages share the per-IP rate classes (QA T2-28/T2-29).
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
+
 async function freshBuyer(page: Page, tag: string) {
   const u = await createUser({ tag, name: "Ola Nordmann (fictional)", buyerCompany: true });
   await signInFresh(page, u.email);
