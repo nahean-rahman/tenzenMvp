@@ -58,7 +58,10 @@ export function toMe(ctx: SessionContext): Me {
     },
     workspaces: usable ? ctx.workspaces : [],
     activeWorkspace: usable ? (ctx.activeWorkspace?.key ?? null) : null,
-    impersonation: null,
+    // Read-only view-as overlay (IMP-01, BR-IMP-03): the shell shows the banner with End Session.
+    impersonation: ctx.impersonation
+      ? { active: true, targetUserId: ctx.impersonation.targetUserId, readOnly: true }
+      : null,
   };
 }
 

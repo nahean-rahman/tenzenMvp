@@ -21,6 +21,7 @@ import {
 } from "./session";
 import { PortalNavDrawer, PortalSearch, Sidebar } from "./sidebar";
 import { StaffIdleTimeout } from "./staff-idle-timeout";
+import { ImpersonationExit } from "@/components/admin/users/impersonation-exit";
 import { getEnv } from "@/env";
 import type { Me, PublicConfig, WorkspaceKind } from "./types";
 
@@ -39,12 +40,16 @@ function ImpersonationBanner({ me }: { me: Me }) {
   if (!me.impersonation?.active) return null;
   return (
     <div role="status" className="bg-info-tint text-ink" data-testid="impersonation-banner">
-      <div className="mx-auto flex max-w-[1280px] items-center gap-2 px-4 py-2 md:px-8">
-        <Eye aria-hidden="true" size={16} className="text-info" />
-        <p className="t-body">
-          <strong>Read-only view.</strong> You are viewing another user&apos;s account; changes are
-          disabled and this session is audit-logged.
+      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2 px-4 py-2 md:px-8">
+        <p className="t-body flex min-w-0 items-start gap-2">
+          <Eye aria-hidden="true" size={16} className="mt-1 shrink-0 text-info" />
+          <span>
+            <strong>Read-only view.</strong> You are viewing as {me.user.name}; changes are disabled
+            and this session is audit-logged.
+          </span>
         </p>
+        {/* BR-IMP-03: End Session for the whole view-as session (WF-060). */}
+        <ImpersonationExit targetUserId={me.impersonation.targetUserId} />
       </div>
     </div>
   );
