@@ -1,6 +1,11 @@
 // Transactional email templates (plain, accessible HTML + text). No tracking pixels, no remote images.
 
-export type EmailTemplate = "verification_otp" | "password_reset" | "account_locked" | "notification";
+export type EmailTemplate =
+  | "verification_otp"
+  | "password_reset"
+  | "account_locked"
+  | "notification"
+  | "invitation";
 
 export interface RenderedEmail {
   template: EmailTemplate;
@@ -76,4 +81,29 @@ export function notificationEmail(p: { title: string; body?: string | null; url?
     }`,
   );
   return { template: "notification", subject, html, text };
+}
+
+/**
+ * Team or staff invitation (TEAM-02, TEAM-07, AUSR-09, AUSR-12). The link carries the single-use token; it opens
+ * `/auth/invite/{token}` (TEAM-08 lookup, then TEAM-09 or TEAM-06).
+ */
+export function invitationEmail(p: {
+  inviterName: string;
+  /** Company name for team invitations; null for staff invitations. */
+  companyName: string | null;
+  roleLabel: string;
+  url: string;
+  days: number;
+}): RenderedEmail {
+  const where = p.companyName ? `${p.companyName} on Tenzen.shop` : "the Tenzen.shop staff team";
+  const subject = `${p.inviterName} invited you to join ${where}`;
+  const text = `${p.inviterName} invited you to join ${where} as ${p.roleLabel}.\n\nAccept the invitation (the link works once and expires in ${p.days} days):\n${p.url}\n\nIf you weren't expecting this, ignore this email.`;
+  const html = layout(
+    subject,
+    `<p>${esc(p.inviterName)} invited you to join ${esc(where)} as <strong>${esc(p.roleLabel)}</strong>.</p>
+<p><a href="${esc(p.url)}" style="display:inline-block;background:#0f4c5c;color:#ffffff;padding:10px 16px;border-radius:6px;text-decoration:none">Accept invitation</a></p>
+<p style="font-size:12px;word-break:break-all">${esc(p.url)}</p>
+<p>The link works once and expires in ${p.days} days. If you weren't expecting this, ignore this email.</p>`,
+  );
+  return { template: "invitation", subject, html, text };
 }
