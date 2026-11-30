@@ -36,19 +36,19 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-028 | Invoices Payment Receipts | buyer | /buyer/invoices | M5 | in |  | todo |
 | WF-029 | Buyer Profile Account Settings | buyer | /buyer/settings/{profile,company,addresses,security,notifications,region} | M2 | in |  | todo |
 | WF-030 | Help Knowledge Base Contact | buyer | /help, /help/:article; /buyer/support | M2 | in |  | todo |
-| WF-031 | Supplier Registration Step 1 Company Basic Info | supplier | /onboarding/supplier (step 1) | M1 | in |  | todo |
-| WF-032 | Supplier Registration Step 2 Legal Bank Details | supplier | /onboarding/supplier (step 2) | M1 | in |  | todo |
-| WF-033 | Supplier Registration Step 3 Factory Team Info | supplier | /onboarding/supplier (step 3) | M1 | in |  | todo |
-| WF-034 | Verification Center | supplier | /supplier/verification | M1 | in |  | todo |
-| WF-035 | Supplier Portal Dashboard | supplier | /supplier | M1 | in |  | todo |
-| WF-036 | Company Profile Edit | supplier | /supplier/company | M1 | in |  | todo |
-| WF-037 | Supplier Team Access Management | supplier | /supplier/settings/team | M1 | in |  | todo |
-| WF-038 | Product Management List | supplier | /supplier/products | M1 | in |  | todo |
-| WF-039 | Product Detail Supplier View | supplier | /supplier/products/:id | M1 | in |  | todo |
-| WF-040 | Add Product Multi step Form | supplier | /supplier/products/new | M1 | in |  | todo |
-| WF-041 | Edit Product Multi step Form | supplier | /supplier/products/:id/edit | M1 | in |  | todo |
-| WF-042 | Bulk Product Upload CSV Import | supplier | /supplier/products/import | M1 | in | D-10 proposed, flagged | todo |
-| WF-043 | Product Moderation Appeal Flow | supplier | /supplier/products/:id (appeal) | M1 | in | D-10 proposed, flagged | todo |
+| WF-031 | Supplier Registration Step 1 Company Basic Info | supplier | /onboarding/supplier (step 1) | M1 | in |  | done |
+| WF-032 | Supplier Registration Step 2 Legal Bank Details | supplier | /onboarding/supplier (step 2) | M1 | in |  | done |
+| WF-033 | Supplier Registration Step 3 Factory Team Info | supplier | /onboarding/supplier (step 3) | M1 | in |  | done |
+| WF-034 | Verification Center | supplier | /supplier/verification | M1 | in |  | done |
+| WF-035 | Supplier Portal Dashboard | supplier | /supplier | M1 | in |  | done |
+| WF-036 | Company Profile Edit | supplier | /supplier/company | M1 | in |  | done |
+| WF-037 | Supplier Team Access Management | supplier | /supplier/settings/team | M1 | in |  | done |
+| WF-038 | Product Management List | supplier | /supplier/products | M1 | in |  | done |
+| WF-039 | Product Detail Supplier View | supplier | /supplier/products/:id | M1 | in |  | done |
+| WF-040 | Add Product Multi step Form | supplier | /supplier/products/new | M1 | in |  | done |
+| WF-041 | Edit Product Multi step Form | supplier | /supplier/products/:id/edit | M1 | in |  | done |
+| WF-042 | Bulk Product Upload CSV Import | supplier | /supplier/products/import | M1 | in | D-10 proposed, flagged | done |
+| WF-043 | Product Moderation Appeal Flow | supplier | /supplier/products/:id/appeal | M1 | in | D-10 proposed, flagged | done |
 | WF-044 | Inquiries List | supplier | /supplier/inquiries | M3 | in |  | todo |
 | WF-045 | Inquiry Message Detail | supplier | /supplier/inquiries/:id | M3 | in |  | todo |
 | WF-046 | RFQ Opportunities Supplier Facing List | supplier | /supplier/rfqs | M3 | in |  | todo |
@@ -64,14 +64,14 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-056 | Admin Login | admin | /admin/sign-in | M0 | in |  | done |
 | WF-057 | Admin Login 2FA Screen | admin | /admin/sign-in (2FA step) | M0 | in |  | done |
 | WF-058 | Admin Dashboard | admin | /admin | M5 | in |  | todo |
-| WF-059 | User Management List | admin | /admin/users | M1 | in |  | todo |
-| WF-060 | User Management Detail Impersonation | admin | /admin/users/:id | M1 | in |  | todo |
-| WF-061 | Supplier Management List Filters | admin | /admin/suppliers | M1 | in |  | todo |
-| WF-062 | Supplier Verification Queue Detail | admin | /admin/verification/:caseId | M1 | in |  | todo |
-| WF-063 | Product Moderation Queue List | admin | /admin/moderation | M1 | in |  | todo |
-| WF-064 | Product Moderation Detail Action Panel | admin | /admin/moderation/:productId | M1 | in |  | todo |
-| WF-065 | Category Taxonomy Editor | admin | /admin/categories | M1 | in |  | todo |
-| WF-066 | HS Code Mapping Screen | admin | /admin/categories/hs-codes | M1 | in | D-10 proposed, flagged | todo |
+| WF-059 | User Management List | admin | /admin/users | M1 | in |  | done |
+| WF-060 | User Management Detail Impersonation | admin | /admin/users/:id | M1 | in |  | done |
+| WF-061 | Supplier Management List Filters | admin | /admin/suppliers | M1 | in |  | done |
+| WF-062 | Supplier Verification Queue Detail | admin | /admin/verification/:caseId | M1 | in |  | done |
+| WF-063 | Product Moderation Queue List | admin | /admin/moderation | M1 | in |  | done |
+| WF-064 | Product Moderation Detail Action Panel | admin | /admin/moderation/:productId | M1 | in |  | done |
+| WF-065 | Category Taxonomy Editor | admin | /admin/categories | M1 | in |  | done |
+| WF-066 | HS Code Mapping Screen | admin | /admin/categories/hs-codes | M1 | in | D-10 proposed, flagged | done |
 | WF-067 | RFQ Quotation Monitoring List Detail | admin | /admin/rfqs, /admin/quotations, /admin/inquiries | M3 | in |  | todo |
 | WF-068 | Order Operations Monitor List Exceptions | admin | /admin/orders | M4 | in |  | todo |
 | WF-069 | Order Detail | admin | /admin/orders/:id | M4 | in |  | todo |
@@ -90,12 +90,12 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-082 | Knowledge Base List Search | support | /support/kb | M5 | in |  | todo |
 | WF-083 | KB Article Editor Suggested Replies | support | /support/kb/:article (edit) | M5 | in | D-10 proposed, flagged | todo |
 | WF-084 | Support Settings Team Management | support | /support/settings | M5 | in | D-10 proposed, flagged | todo |
-| WF-085 | Verification Dashboard | admin/verification | /admin/verification | M1 | in |  | todo |
-| WF-086 | Company Verification Review | admin/verification | /admin/verification/:caseId | M1 | in |  | todo |
-| WF-087 | Verification Resubmission Form | supplier | /supplier/verification (resubmit) | M1 | in | C-12 app reassigned | todo |
-| WF-088 | Verification Audit Trail History | admin/verification | /admin/verification/:caseId?tab=history | M1 | in |  | todo |
-| WF-089 | Compliance Policy Criteria Page | admin/verification | /legal/verification-criteria | M1 | in | D-19 DRAFT placeholder content | todo |
-| WF-090 | Automated Flagging Rules Editor | admin/verification | /admin/settings/verification | M1 | in | D-09 rule-based flags, no scoring | todo |
+| WF-085 | Verification Dashboard | admin/verification | /admin/verification | M1 | in |  | done |
+| WF-086 | Company Verification Review | admin/verification | /admin/verification/:caseId/review | M1 | in |  | done |
+| WF-087 | Verification Resubmission Form | supplier | /supplier/verification/resubmit | M1 | in | C-12 app reassigned | done |
+| WF-088 | Verification Audit Trail History | admin/verification | /admin/verification/audit (per-case history on /admin/verification/:caseId/review) | M1 | in |  | done |
+| WF-089 | Compliance Policy Criteria Page | admin/verification | /legal/verification-criteria | M1 | in | D-19 DRAFT placeholder content | done |
+| WF-090 | Automated Flagging Rules Editor | admin/verification | /admin/settings/verification | M1 | in | D-09 rule-based flags, no scoring | done |
 | WF-091 | Order Lifecycle Map | admin/order-ops | /admin/orders/lifecycle | M4 | in |  | todo |
 | WF-092 | Warehouse Pick Pack Ops Dashboard | admin/order-ops | — | M4 | deferred | D-05 V2 | todo |
 | WF-093 | Carrier Integration Shipping Partners Page | admin/order-ops | — | M4 | deferred | D-02 V2 | todo |

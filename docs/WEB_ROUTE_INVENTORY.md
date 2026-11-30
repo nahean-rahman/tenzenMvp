@@ -1,11 +1,13 @@
 # Web route inventory
-Owner: tech-writer. This inventory was generated from the actual route tree under `apps/web/src/app` (branch `m0-foundations`, 29 Nov 2026) and checked by reading each `page.tsx`, `layout.tsx` and `route.ts`. Only routes that exist in the code are listed. Screens for later milestones are tracked in `docs/WIREFRAME_INVENTORY.md` and `docs/TRACEABILITY.md`.
+Owner: tech-writer. This inventory was generated from the actual route tree under `apps/web/src/app` (branch `m1-supply`, 30 Nov 2026) and checked by reading each `page.tsx`, `layout.tsx` and `route.ts`. The M1 API rows were generated from `docs/api/openapi.yaml`, and every one was checked against an existing `route.ts` that exports the method. Only routes that exist in the code are listed. Screens for later milestones are tracked in `docs/WIREFRAME_INVENTORY.md` and `docs/TRACEABILITY.md`.
 
 How to read the columns:
 - **Auth:**
   - `public`: no session needed.
   - `user`: any signed-in user, with staff also needing TOTP in this session.
   - `workspace:<kind>`: the layout guard `requireWorkspaceAccess(kind)`. With no session it redirects to the right sign-in page with `?next=`. Staff without TOTP go to the 2FA step. Callers without the role see the in-shell Permission Denied page.
+  - `+ key`: the page also checks that permission key on the server (`guardSupplierPage`, `adminPageAccess`, `verificationPageAccess`). Without it the caller sees the in-shell Permission Denied page. The API behind the page checks the same key.
+  - `flag`: a D-10 feature flag. While it is off the page returns 404, like its API.
 - **Rendering:** `dynamic` means `force-dynamic` or session-dependent.
 - **Indexable:** staging and previews send `X-Robots-Tag: noindex, nofollow` on every response and `robots.txt` disallows everything (`ROBOTS_NOINDEX`). The column states the page's own intent for production.
 
@@ -14,7 +16,7 @@ How to read the columns:
 |---|---|---|---|---|---|---|---|
 | `/` | Marketplace | WF-110, 111, 112, 113, 116 (shell); WF-001 homepage is M2 | public | all | dynamic (shell reads the session, CAT-01 and CFG-01) | yes (production) | M0 shell + placeholder ("homepage arrives in M2") |
 | `/onboarding/buyer` | Marketplace | WF-132 (step 3) | user (`requireUser`); a user who already has a buyer company is redirected to `/buyer` | signed-in users | dynamic | no | M0 done |
-| `/onboarding/supplier` | Marketplace | WF-132 (supplier path) | user; a user who already has a supplier company is redirected to `/supplier` | signed-in users | dynamic | no | M0 empty state; registration (WF-031…) is M1 |
+| `/onboarding/supplier` | Marketplace | WF-031, WF-032, WF-033 (three-step supplier registration) | user (`requireUser`). Staff are denied while `FF_STAFF_NO_COMPANY` is on; supplier members who are not the Owner are denied (`supplier.company.legal.manage`) | signed-in users; Owner of the registering company | dynamic | no | M1 done |
 | `/auth/sign-in` | Auth | WF-131 | public (signed-in → `/auth/continue`) | all | dynamic | no (`noindex` metadata) | M0 done |
 | `/auth/sign-up` | Auth | WF-132 (step 1) | public (signed-in → `/auth/continue`) | all | dynamic | no | M0 done |
 | `/auth/verify-email` | Auth | WF-132 (step 2) | public | all | dynamic | no | M0 done |
@@ -22,16 +24,42 @@ How to read the columns:
 | `/auth/reset` | Auth | WF-131 | public; redirects to `/auth/reset/{token}` or `/auth/forgot` | all | dynamic | no | M0 done |
 | `/auth/reset/[token]` | Auth | WF-131, WF-056, WF-076 | public | all | dynamic | no | M0 done |
 | `/auth/continue` | Auth | WF-131, WF-057 (post-sign-in router) | session; none → `/auth/sign-in`, staff without TOTP → console 2FA step | all | dynamic | no | M0 done |
+| `/auth/invite/[token]` | Auth | no wireframe (built from the WF-131/132 auth layout); used by WF-037 team and WF-059 staff invitations | public; the token is checked with TEAM-08 in a POST body, a malformed token shows the invalid state without a request; `referrer: no-referrer` | invitees | dynamic | no | M1 done |
 | `/buyer` | Buyer portal | WF-110, 111, 114, 115 (shell) | workspace:buyer | buyer company members | dynamic | no | M0 shell; dashboard placeholder (M4) |
 | `/buyer/[...rest]` | Buyer portal | WF-122 (in-portal 404) | workspace:buyer | buyer company members | dynamic | no | M0 done |
-| `/supplier` | Supplier portal | WF-110, 111, 114, 115 (shell) | workspace:supplier | supplier company members | dynamic | no | M0 shell; dashboard placeholder (M1) |
+| `/supplier` | Supplier portal | WF-035 dashboard; WF-110, 111, 114, 115 (shell) | workspace:supplier + `supplier.company.view` | all supplier roles (finance tiles need `supplier.finance.view`) | dynamic | no | M1 done |
+| `/supplier/company` | Supplier portal | WF-036 | workspace:supplier + `supplier.company.view` (edit: `supplier.company.edit`; legal fields: `supplier.company.legal.manage`) | all supplier roles (view) | dynamic | no | M1 done |
+| `/supplier/verification` | Supplier portal | WF-034 | workspace:supplier + `supplier.verification.view` | all supplier roles (view); Owner, Manager (documents); Owner (submit) | dynamic | no | M1 done |
+| `/supplier/verification/resubmit` | Supplier portal | WF-087 | workspace:supplier + `supplier.verification.view` (replace documents: `supplier.verification.documents.write`; resubmit: `supplier.verification.submit`) | Owner, Manager | dynamic | no | M1 done |
+| `/supplier/settings/team` | Supplier portal | WF-037 | workspace:supplier + `supplier.team.manage` | Owner | dynamic | no | M1 done |
+| `/supplier/products` | Supplier portal | WF-038 | workspace:supplier + `supplier.products.view` | all supplier roles (view); Owner, Manager, Sales (write); Owner, Manager (archive, bulk) | dynamic | no | M1 done |
+| `/supplier/products/new` | Supplier portal | WF-040 | workspace:supplier + `supplier.products.write` | Owner, Manager, Sales | dynamic | no | M1 done |
+| `/supplier/products/import` | Supplier portal | WF-042 | workspace:supplier + `supplier.products.manage`; flag `FF_PRODUCT_CSV_IMPORT` | Owner, Manager | dynamic | no | M1 done |
+| `/supplier/products/[productId]` | Supplier portal | WF-039 | workspace:supplier + `supplier.products.view`; another company's product → not-found state | all supplier roles | dynamic | no | M1 done |
+| `/supplier/products/[productId]/edit` | Supplier portal | WF-041 | workspace:supplier + `supplier.products.write` | Owner, Manager, Sales | dynamic | no | M1 done |
+| `/supplier/products/[productId]/appeal` | Supplier portal | WF-043 | workspace:supplier + `supplier.products.view` (appealing needs `supplier.products.write`, checked by PRD-16); flag `FF_MODERATION_APPEALS` | Owner, Manager, Sales | dynamic | no | M1 done |
 | `/supplier/[...rest]` | Supplier portal | WF-122 | workspace:supplier | supplier company members | dynamic | no | M0 done |
 | `/admin/sign-in` | Admin console | WF-056; `?step=two-factor` is WF-057 | public (outside the console guard) | staff | dynamic | no | M0 done |
-| `/admin` | Admin console | WF-110, 115 (console shell) | workspace:admin (staff + TOTP) | 7 staff roles (`console.admin.access`; see QA-02) | dynamic | no | M0 shell; dashboard placeholder (M5) |
+| `/admin` | Admin console | WF-110, 115 (console shell) | workspace:admin (staff + TOTP) + `admin.dashboard.view` | staff with `admin.dashboard.view` (Support gets Permission Denied with an exit to its own home) | dynamic | no | M0 shell; dashboard placeholder (M5) |
+| `/admin/users` | Admin console | WF-059 | workspace:admin + `admin.users.view` | 7 staff roles (view); Super Admin, Operations (suspend); Super Admin (invite staff; export behind `FF_EXTRA_EXPORTS`, off) | dynamic | no | M1 done |
+| `/admin/users/[userId]` | Admin console | WF-060 | workspace:admin + `admin.users.view` | 7 staff roles (view); actions per key (suspend, reset access, staff roles, read-only impersonation for Super Admin and Support) | dynamic | no | M1 done |
+| `/admin/suppliers` | Admin console | WF-061 | workspace:admin + `admin.suppliers.view` | 7 staff roles (view); Super Admin, Verification (decide) | dynamic | no | M1 done |
+| `/admin/verification` | Admin console | WF-085 | workspace:admin + `admin.verification.view` | Super Admin, Verification, Moderator, Operations, Disputes, Support | dynamic | no | M1 done |
+| `/admin/verification/[caseId]` | Admin console | WF-062 | workspace:admin + `admin.verification.view` (review actions: `admin.verification.review`) | view roles as WF-085; Super Admin, Verification (review) | dynamic | no | M1 done |
+| `/admin/verification/[caseId]/review` | Admin console | WF-086 (compliance view, document viewer); per-case history for WF-088 | workspace:admin + `admin.verification.view` | as WF-062 | dynamic | no | M1 done |
+| `/admin/verification/audit` | Admin console | WF-088 (cross-supplier verification audit trail) | workspace:admin + `admin.verification.view` (export: VCASE-14 behind `FF_EXTRA_EXPORTS`, off) | view roles as WF-085 | dynamic | no | M1 done |
+| `/admin/moderation` | Admin console | WF-063 | workspace:admin + `admin.moderation.view` | Super Admin, Verification, Moderator, Operations, Disputes, Support | dynamic | no | M1 done |
+| `/admin/moderation/[productId]` | Admin console | WF-064 | workspace:admin + `admin.moderation.view` (decide: `admin.moderation.decide`) | view roles as WF-063; Super Admin, Moderator (decide) | dynamic | no | M1 done |
+| `/admin/categories` | Admin console | WF-065 | workspace:admin + `admin.categories.manage` | Super Admin, Moderator | dynamic | no | M1 done |
+| `/admin/categories/hs-codes` | Admin console | WF-066 | workspace:admin + `admin.categories.manage`; flag `FF_HS_CODE_MAPPING` | Super Admin, Moderator | dynamic | no | M1 done |
+| `/admin/settings/verification` | Admin console | WF-090 (automated flagging rules) | workspace:admin + `admin.settings.verification` | Super Admin, Verification (Moderator, Support and Finance are denied) | dynamic | no | M1 done |
 | `/admin/[...rest]` | Admin console | WF-122 (in-console 404) | workspace:admin | staff | dynamic | no | M0 done |
 | `/support/sign-in` | Support console | WF-076 (+ WF-057 2FA step) | public | staff | dynamic | no | M0 done |
 | `/support` | Support console | WF-110, 115 (console shell) | workspace:support (staff + TOTP) | staff (`console.support.access`) | dynamic | no | M0 shell; dashboard placeholder (M5) |
 | `/support/[...rest]` | Support console | WF-122 | workspace:support | staff | dynamic | no | M0 done |
+| `/legal/verification-criteria` | Marketplace | WF-089 | public (VPOL-01); read-only, "Edit Policy" not built (B-53) | all | dynamic | yes (production) | M1 done |
+| `/legal/[doc]` | Marketplace | footer policy links (spec 03); no WF-ID | public; unknown doc → 404 | all | dynamic | yes (production) | M0; texts are D-19 drafts marked "DRAFT – not legal advice" |
+| `/help` | Marketplace | Help Center landing (spec 03); WF-030 is M2 | public | all | dynamic (marketplace layout reads the session) | yes (production) | M0 placeholder: account links, policy links, contact note; no articles |
 | `/maintenance` | System | WF-124 | public | all | dynamic (CFG-01 maintenance) | no | M0 done |
 | any unknown path (`not-found.tsx`) | System | WF-122 | public | all | — | no (HTTP 404) | M0 done |
 | error boundary (`error.tsx`, `global-error.tsx`) | System | WF-123 | — | all | — | — | M0 done |
@@ -39,6 +67,7 @@ How to read the columns:
 | `/__styleguide/components` | Style guide | WF-126, WF-117–121 | public; 404 in production | all | dynamic | no | M0 done |
 | `/__styleguide/tables` | Style guide | WF-127 | public; 404 in production | all | dynamic | no | M0 done |
 | `/__styleguide/skeletons` | Style guide | WF-128 | public; 404 in production | all | dynamic | no | M0 done |
+| `/__styleguide/records` | Style guide | T1-06, T1-07 (M1 shared components: StatusTimeline, ConflictBanner, DocumentChecklist, FieldDiff, RichTextEditor, MediaGalleryEditor, TreeEditor) | public; 404 in production | all | dynamic | no | M1 done |
 | `/__test/error` | Test only | WF-123 (forced error) | exists only when `APP_ENV` is `test` or `development` (404 otherwise) | — | dynamic | no | M0 done |
 | `/robots.txt` | System | — | public | — | dynamic | — | `Disallow: /` when noindex |
 
@@ -69,9 +98,134 @@ API IDs are defined in `docs/API_INVENTORY.md` and `docs/api/openapi.yaml`. "Aut
 | GET | `/api/v1/notifications/unread-count` | NTF-02 | user | WF-110, 114 | M0 | done |
 | POST | `/api/v1/notifications/[notificationId]/read` | NTF-03 | user (another user's → 404) | WF-114 | M0 | done |
 | POST | `/api/v1/notifications/read-all` | NTF-04 | user | WF-114 | M0 | done |
+| any | `/api/[...path]` | — | public | — | M0 | done: JSON `404 NOT_FOUND` for every method on an `/api` path that matches no route |
+
+### M1 API route handlers (116 operations)
+Generated from `docs/api/openapi.yaml` (`x-milestone: M1`). "Key" is `x-permission`; staff keys also need a 2FA-verified session, and every customer key is scoped to the active company (404 for another company's record). "Scope" and "Status" are the `docs/API_INVENTORY.md` columns: `proposed` endpoints sit behind a named flag, `test-only` endpoints are the non-production harness. Path parameters are written `{id}` as in the contract; on disk they are `[id]` folders.
+
+| Method | Route | API ID | Key; flag | WF-IDs | Scope | Status |
+|---|---|---|---|---|---|---|
+| POST | `/api/v1/onboarding/supplier` | SONB-01 | none (any signed-in user with a verified email) | WF-031 | in | done |
+| GET | `/api/v1/onboarding/supplier` | SONB-02 | supplier.company.legal.manage | WF-031, WF-032, WF-033 | in | done |
+| PATCH | `/api/v1/onboarding/supplier` | SONB-03 | supplier.company.legal.manage | WF-031, WF-032, WF-033 | in | done |
+| POST | `/api/v1/onboarding/supplier/complete` | SONB-04 | supplier.company.legal.manage | WF-033 | in | done |
+| GET | `/api/v1/supplier/company` | SUP-01 | supplier.company.view | WF-036, WF-035 | in | done |
+| PATCH | `/api/v1/supplier/company` | SUP-02 | supplier.company.edit (+ supplier.company.legal.manage for legal fields) | WF-036 | in | done |
+| GET | `/api/v1/supplier/company/bank-account` | SUP-03 | supplier.bank.manage | WF-032, WF-053 | in | done |
+| PUT | `/api/v1/supplier/company/bank-account` | SUP-04 | supplier.bank.manage | WF-032 | in | done |
+| GET | `/api/v1/supplier/dashboard` | SUP-05 | supplier.company.view (finance tiles: supplier.finance.view) | WF-035 | in | done |
+| GET | `/api/v1/supplier/team` | TEAM-01 | supplier.team.manage | WF-037 | in | done |
+| POST | `/api/v1/supplier/team/invitations` | TEAM-02 | supplier.team.manage | WF-037 | in | done |
+| PATCH | `/api/v1/supplier/team/members/{membershipId}` | TEAM-03 | supplier.team.manage | WF-037 | in | done |
+| DELETE | `/api/v1/supplier/team/members/{membershipId}` | TEAM-04 | supplier.team.manage | WF-037 | in | done |
+| DELETE | `/api/v1/supplier/team/invitations/{invitationId}` | TEAM-05 | supplier.team.manage | WF-037 | in | done |
+| POST | `/api/v1/invitations/accept` | TEAM-06 | none (signed-in invitee; invitation token) | WF-037, WF-029, WF-059 | in | done |
+| POST | `/api/v1/supplier/team/invitations/{invitationId}/resend` | TEAM-07 | supplier.team.manage | WF-037 | in | done |
+| POST | `/api/v1/invitations/lookup` | TEAM-08 | none (public; invitation token) | WF-037, WF-059, WF-131 | in | done |
+| POST | `/api/v1/invitations/register` | TEAM-09 | none (public; invitation token) | WF-037, WF-059, WF-131, WF-132 | in | done |
+| GET | `/api/v1/supplier/verification` | VER-01 | supplier.verification.view | WF-034, WF-087 | in | done |
+| POST | `/api/v1/supplier/verification/documents` | VER-02 | supplier.verification.documents.write | WF-034, WF-032 | in | done |
+| PUT | `/api/v1/supplier/verification/documents/{documentId}` | VER-03 | supplier.verification.documents.write | WF-034, WF-087 | in | done |
+| DELETE | `/api/v1/supplier/verification/documents/{documentId}` | VER-04 | supplier.verification.documents.write | WF-034 | in | done |
+| POST | `/api/v1/supplier/verification/submit` | VER-05 | supplier.verification.submit | WF-034, WF-087 | in | done |
+| GET | `/api/v1/verification/criteria` | VPOL-01 | public.catalog.view | WF-089, WF-034 | in | done |
+| GET | `/api/v1/categories/{categoryKey}` | CAT-02 | public.catalog.view | WF-040, WF-041, WF-002 | in | done |
+| GET | `/api/v1/admin/hs-codes` | HS-01 | admin.categories.manage; flag `FF_HS_CODE_MAPPING` | WF-066 | proposed | done |
+| POST | `/api/v1/admin/hs-codes` | HS-02 | admin.categories.manage; flag `FF_HS_CODE_MAPPING` | WF-066 | proposed | done |
+| PATCH | `/api/v1/admin/hs-codes/{hsCodeId}` | HS-03 | admin.categories.manage; flag `FF_HS_CODE_MAPPING` | WF-066 | proposed | done |
+| DELETE | `/api/v1/admin/hs-codes/{hsCodeId}` | HS-04 | admin.categories.manage; flag `FF_HS_CODE_MAPPING` | WF-066 | proposed | done |
+| PUT | `/api/v1/admin/categories/{categoryId}/hs-codes` | HS-05 | admin.categories.manage; flag `FF_HS_CODE_MAPPING` | WF-066 | proposed | done |
+| GET | `/api/v1/hs-codes` | HS-06 | supplier.products.view; flag `FF_HS_CODE_MAPPING` | WF-040, WF-041, WF-066 | proposed | done |
+| POST | `/api/v1/admin/hs-codes/import` | HS-07 | admin.categories.manage; flag `FF_HS_CODE_MAPPING` | WF-066 | proposed | done |
+| GET | `/api/v1/supplier/products` | PRD-01 | supplier.products.view | WF-038 | in | done |
+| POST | `/api/v1/supplier/products` | PRD-02 | supplier.products.write | WF-040 | in | done |
+| GET | `/api/v1/supplier/products/{productId}` | PRD-03 | supplier.products.view | WF-039, WF-041 | in | done |
+| PATCH | `/api/v1/supplier/products/{productId}` | PRD-04 | supplier.products.write | WF-041 | in | done |
+| POST | `/api/v1/supplier/products/{productId}/submit` | PRD-05 | supplier.products.write | WF-040, WF-041, WF-038 | in | done |
+| POST | `/api/v1/supplier/products/{productId}/archive` | PRD-06 | supplier.products.manage | WF-038, WF-039 | in | done |
+| POST | `/api/v1/supplier/products/{productId}/unarchive` | PRD-07 | supplier.products.manage | WF-038 | in | done |
+| DELETE | `/api/v1/supplier/products/{productId}` | PRD-08 | supplier.products.manage | WF-038 | in | done |
+| POST | `/api/v1/supplier/products/{productId}/duplicate` | PRD-09 | supplier.products.write | WF-038 | in | done |
+| GET | `/api/v1/supplier/products/{productId}/history` | PRD-10 | supplier.products.view | WF-039, WF-038 | in | done |
+| POST | `/api/v1/supplier/products/bulk` | PRD-11 | supplier.products.manage | WF-038 | in | done |
+| POST | `/api/v1/supplier/product-imports` | PRD-12 | supplier.products.manage; flag `FF_PRODUCT_CSV_IMPORT` | WF-042 | proposed | done |
+| GET | `/api/v1/supplier/product-imports/{importId}` | PRD-13 | supplier.products.manage; flag `FF_PRODUCT_CSV_IMPORT` | WF-042 | proposed | done |
+| POST | `/api/v1/supplier/product-imports/{importId}/commit` | PRD-14 | supplier.products.manage; flag `FF_PRODUCT_CSV_IMPORT` | WF-042 | proposed | done |
+| GET | `/api/v1/supplier/product-import-template` | PRD-15 | supplier.products.manage; flag `FF_PRODUCT_CSV_IMPORT` | WF-042 | proposed | done |
+| POST | `/api/v1/supplier/products/{productId}/appeals` | PRD-16 | supplier.products.write; flag `FF_MODERATION_APPEALS` | WF-043 | proposed | done |
+| GET | `/api/v1/admin/users` | AUSR-01 | admin.users.view | WF-059 | in | done |
+| GET | `/api/v1/admin/users/{userId}` | AUSR-02 | admin.users.view | WF-060 | in | done |
+| POST | `/api/v1/admin/users/{userId}/suspend` | AUSR-03 | admin.users.suspend (staff targets: + admin.staff.manage) | WF-060, WF-059 | in | done |
+| POST | `/api/v1/admin/users/{userId}/reactivate` | AUSR-04 | admin.users.suspend (deactivated staff: admin.staff.manage) | WF-060 | in | done |
+| POST | `/api/v1/admin/users/{userId}/reset-access` | AUSR-05 | admin.users.reset_access or admin.users.send_reset_link (Support) | WF-060 | in | done |
+| PUT | `/api/v1/admin/users/{userId}/staff-roles` | AUSR-06 | admin.staff.manage | WF-060 | in | done |
+| GET | `/api/v1/admin/users/export` | AUSR-07 | admin.users.export | WF-059 | in | done |
+| POST | `/api/v1/admin/users/bulk-suspend` | AUSR-08 | admin.users.suspend | WF-059 | in | done |
+| POST | `/api/v1/admin/staff-invitations` | AUSR-09 | admin.staff.manage | WF-059 | in | done |
+| POST | `/api/v1/admin/users/{userId}/deactivate` | AUSR-10 | admin.staff.manage | WF-059, WF-060 | in | done |
+| GET | `/api/v1/admin/staff-invitations` | AUSR-11 | admin.staff.manage | WF-059 | in | done |
+| DELETE | `/api/v1/admin/staff-invitations/{invitationId}` | AUSR-12 | admin.staff.manage | WF-059 | in | done |
+| POST | `/api/v1/admin/staff-invitations/{invitationId}/resend` | AUSR-13 | admin.staff.manage | WF-059 | in | done |
+| POST | `/api/v1/admin/impersonation` | IMP-01 | admin.users.impersonate | WF-060 | in | done |
+| GET | `/api/v1/admin/impersonation` | IMP-02 | admin.users.impersonate | WF-060, WF-115 | in | done |
+| DELETE | `/api/v1/admin/impersonation` | IMP-03 | admin.users.impersonate | WF-060 | in | done |
+| GET | `/api/v1/admin/suppliers` | ASUP-01 | admin.suppliers.view | WF-061 | in | done |
+| GET | `/api/v1/admin/suppliers/{supplierId}` | ASUP-02 | admin.suppliers.view (bank last4: admin.finance.amounts.view) | WF-061, WF-062 | in | done |
+| POST | `/api/v1/admin/suppliers/{supplierId}/suspend` | ASUP-03 | admin.suppliers.decide | WF-061 | in | done |
+| POST | `/api/v1/admin/suppliers/{supplierId}/reactivate` | ASUP-04 | admin.suppliers.decide | WF-061 | in | done |
+| PUT | `/api/v1/admin/suppliers/{supplierId}/verification-level` | ASUP-05 | admin.suppliers.decide | WF-061, WF-086 | in | done |
+| GET | `/api/v1/admin/suppliers/{supplierId}/notes` | ASUP-06 | admin.suppliers.view | WF-061 | in | done |
+| POST | `/api/v1/admin/suppliers/{supplierId}/notes` | ASUP-07 | admin.suppliers.decide | WF-061 | in | done |
+| GET | `/api/v1/admin/suppliers/{supplierId}/activity` | ASUP-08 | admin.suppliers.view | WF-061 | in | done |
+| GET | `/api/v1/admin/suppliers/export` | ASUP-09 | admin.users.export; flag `FF_EXTRA_EXPORTS` | WF-061 | proposed | done |
+| GET | `/api/v1/admin/verification/dashboard` | VCASE-01 | admin.verification.view | WF-085 | in | done |
+| GET | `/api/v1/admin/verification/cases` | VCASE-02 | admin.verification.view | WF-085, WF-062 | in | done |
+| GET | `/api/v1/admin/verification/cases/{caseId}` | VCASE-03 | admin.verification.view | WF-062, WF-086 | in | done |
+| POST | `/api/v1/admin/verification/cases/{caseId}/assign` | VCASE-04 | admin.verification.review | WF-062, WF-086 | in | done |
+| POST | `/api/v1/admin/verification/cases/{caseId}/documents/{documentId}/decision` | VCASE-05 | admin.verification.review | WF-062, WF-086 | in | done |
+| POST | `/api/v1/admin/verification/cases/{caseId}/request-info` | VCASE-06 | admin.verification.review | WF-062, WF-086, WF-061 | in | done |
+| POST | `/api/v1/admin/verification/cases/{caseId}/approve` | VCASE-07 | admin.verification.review | WF-062, WF-086, WF-061 | in | done |
+| POST | `/api/v1/admin/verification/cases/{caseId}/reject` | VCASE-08 | admin.verification.review | WF-062, WF-086, WF-061 | in | done |
+| POST | `/api/v1/admin/verification/cases/{caseId}/escalate` | VCASE-09 | admin.verification.review | WF-062, WF-086 | in | done |
+| POST | `/api/v1/admin/verification/cases/{caseId}/notes` | VCASE-10 | admin.verification.review | WF-086 | in | done |
+| GET | `/api/v1/admin/verification/cases/{caseId}/history` | VCASE-11 | admin.verification.view | WF-062, WF-086, WF-088 | in | done |
+| GET | `/api/v1/admin/verification/documents` | VCASE-12 | admin.verification.view | WF-085 | in | done |
+| GET | `/api/v1/admin/verification/audit` | VCASE-13 | admin.verification.view | WF-088, WF-085 | in | done |
+| GET | `/api/v1/admin/verification/audit/export` | VCASE-14 | admin.audit.export; flag `FF_EXTRA_EXPORTS` | WF-088 | proposed | done |
+| GET | `/api/v1/admin/flag-rules` | FLAG-01 | admin.settings.verification | WF-090 | in | done |
+| POST | `/api/v1/admin/flag-rules` | FLAG-02 | admin.settings.verification | WF-090 | in | done |
+| PATCH | `/api/v1/admin/flag-rules/{ruleId}` | FLAG-03 | admin.settings.verification | WF-090 | in | done |
+| DELETE | `/api/v1/admin/flag-rules/{ruleId}` | FLAG-04 | admin.settings.verification | WF-090 | in | done |
+| POST | `/api/v1/admin/flag-rules/dry-run` | FLAG-05 | admin.settings.verification; flag `FF_FLAG_RULE_EXTRAS` | WF-090 | proposed | done |
+| POST | `/api/v1/admin/flag-hits/{flagHitId}/resolve` | FLAG-06 | admin.moderation.decide (product hits) or admin.verification.review (supplier hits) | WF-064, WF-062, WF-086, WF-061 | in | done |
+| GET | `/api/v1/admin/moderation/queue` | MOD-01 | admin.moderation.view | WF-063 | in | done |
+| GET | `/api/v1/admin/moderation/products/{productId}` | MOD-02 | admin.moderation.view | WF-064 | in | done |
+| POST | `/api/v1/admin/moderation/products/{productId}/approve` | MOD-03 | admin.moderation.decide | WF-064 | in | done |
+| POST | `/api/v1/admin/moderation/products/{productId}/reject` | MOD-04 | admin.moderation.decide | WF-064 | in | done |
+| POST | `/api/v1/admin/moderation/products/{productId}/request-changes` | MOD-05 | admin.moderation.decide | WF-064 | in | done |
+| PUT | `/api/v1/admin/moderation/products/{productId}/category` | MOD-06 | admin.moderation.decide | WF-064 | in | done |
+| PUT | `/api/v1/admin/moderation/products/{productId}/featured` | MOD-07 | admin.moderation.decide | WF-064 | in | done |
+| GET | `/api/v1/admin/moderation/appeals` | MOD-08 | admin.moderation.view; flag `FF_MODERATION_APPEALS` | WF-043, WF-063 | proposed | done |
+| POST | `/api/v1/admin/moderation/appeals/{appealId}/decide` | MOD-09 | admin.moderation.decide; flag `FF_MODERATION_APPEALS` | WF-043, WF-064 | proposed | done |
+| GET | `/api/v1/admin/categories` | ACAT-01 | admin.categories.manage | WF-065 | in | done |
+| POST | `/api/v1/admin/categories` | ACAT-02 | admin.categories.manage | WF-065 | in | done |
+| PATCH | `/api/v1/admin/categories/{categoryId}` | ACAT-03 | admin.categories.manage | WF-065 | in | done |
+| POST | `/api/v1/admin/categories/reorder` | ACAT-04 | admin.categories.manage | WF-065 | in | done |
+| POST | `/api/v1/admin/categories/{categoryId}/merge` | ACAT-05 | admin.categories.manage | WF-065 | in | done |
+| POST | `/api/v1/admin/categories/{categoryId}/archive` | ACAT-06 | admin.categories.manage | WF-065 | in | done |
+| PUT | `/api/v1/admin/categories/{categoryId}/attributes` | ACAT-07 | admin.categories.manage | WF-065 | in | done |
+| DELETE | `/api/v1/admin/categories/{categoryId}` | ACAT-08 | admin.categories.manage; flag `FF_CATEGORY_DELETE` | WF-065 | proposed | done |
+| GET | `/api/cron/documents-expiry` | CRON-01 | none (cron secret) | WF-034, WF-085 | in | done |
+| GET | `/api/test-support/outbox/latest` | TSUP-01 | none (test-support secret header) | — | test-only | done |
+| GET | `/api/test-support/otp/latest` | TSUP-02 | none (test-support secret header) | — | test-only | done |
+| POST | `/api/test-support/fixtures` | TSUP-03 | none (test-support secret header) | — | test-only | done |
+| POST | `/api/test-support/fixtures/reset` | TSUP-04 | none (test-support secret header) | — | test-only | done |
+| POST | `/api/test-support/staff-totp` | TSUP-05 | none (test-support secret header) | — | test-only | done |
+
+## Scheduled jobs
+- `/api/cron/documents-expiry` (CRON-01) answers only `Authorization: Bearer $CRON_SECRET`. `apps/web/vercel.json` declares no Vercel Cron schedule, because Vercel Cron invokes only production deployments and staging is the `develop` Preview URL. On staging, `.github/workflows/staging-cron.yml` calls the route daily at 03:17 UTC (and on manual dispatch). It skips until `STAGING_CRON_SECRET` exists (B-54).
 
 ## Not yet implemented (planned)
-- `/api/v1/admin/impersonation` (IMP-01..03): M1. A request today returns 404, which is tested.
-- `/api/cron/*` jobs: M4 (D-26 scheduler).
 - `/api/docs` rendered OpenAPI: planned (see `docs/API_REFERENCE.md`).
-- `/search`, `/buyer/notifications` and every other screen route in `docs/WIREFRAME_INVENTORY.md` for M1–M5. Until then, the search overlay's submit (`/search?q=…`) lands on the 404 page, and so does the notification panel's "View All Notifications" link (QA-06).
+- Other `/api/cron/*` jobs (order auto-cancel, auto-confirm, clearance, RFQ expiry): M3–M5.
+- `/search`, `/buyer/notifications`, the buyer and marketplace screens (M2–M4) and the remaining admin and support console screens (M3–M5) listed in `docs/WIREFRAME_INVENTORY.md`. Until then, the search overlay's submit (`/search?q=…`) lands on the 404 page, and so does the notification panel's "View All Notifications" link (QA-06). Admin and support sidebar items without a page land on the in-console 404.

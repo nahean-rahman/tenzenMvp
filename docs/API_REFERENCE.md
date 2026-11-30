@@ -4,6 +4,7 @@ Owner: api-architect / tech-writer.
 - **OpenAPI spec (source of truth):** [`docs/api/openapi.yaml`](api/openapi.yaml), OpenAPI 3.1, written before implementation (ADR-001).
 - **Operation inventory:** [`docs/API_INVENTORY.md`](API_INVENTORY.md), with one row per API ID, plus status and tests.
 - **Rendered reference on staging:** planned route `/api/docs` (Redoc rendering of `openapi.yaml`, served by the backend lane, staging and preview only, `noindex`). The renderer must drop operations and tags marked `x-internal: true` (the non-production test-support API, for example with the Redocly `remove-x-internal` decorator), so they never appear in the public reference. The staging host is recorded in `docs/DECISIONS.md` (D-26): `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`.
+- **Route map:** `docs/WEB_ROUTE_INVENTORY.md` lists every implemented route handler with its API ID (M0 and M1).
 - **Request collections:** none yet. API tests under `tests/api/` serve as the executable collection.
 - **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining 12 warnings are expected: shared status enums and `InternalError` are reserved for M2–M5 outlines, and `UPL-05` responds with a 302.
 
@@ -41,8 +42,8 @@ Owner: api-architect / tech-writer.
   - A record that belongs to another company returns **404 NOT_FOUND**, so IDs cannot be enumerated.
   - Masked finance fields (spec 12 "M") come back as `MaskedMoney` instead of a 403.
 - **CSRF.** Mutating `/api/v1` requests must carry a same-origin `Origin` header. Better Auth applies its own origin checks to `/api/auth/*`.
-- **Impersonation (M5).** Only Super Admin and Support can impersonate. The session is read-only: any mutating call returns `403` with `details.reason = impersonation_read_only`. Impersonation is always audit-logged and the UI shows a banner.
-- **Cron.** `/api/cron/*` requires `Authorization: Bearer $CRON_SECRET`. In `APP_ENV=local|test` only, the `now` query parameter injects the clock for tests.
+- **Impersonation (IMP-01..03, built in M1).** Only Super Admin and Support (`admin.users.impersonate`) can impersonate. The session is read-only: any mutating call returns `403` with `details.reason = impersonation_read_only`. Impersonation is always audit-logged and the UI shows a banner.
+- **Cron.** `/api/cron/*` requires `Authorization: Bearer $CRON_SECRET`. In `APP_ENV=local|test` only, the `now` query parameter injects the clock for tests. M1 ships CRON-01 (`/api/cron/documents-expiry`). Vercel Cron only invokes production deployments, so on staging the GitHub Actions workflow `.github/workflows/staging-cron.yml` calls it daily with the `STAGING_CRON_SECRET` copy of `CRON_SECRET` (see `docs/DEPLOYMENT_GUIDE.md`).
 
 ## Errors
 Every `/api/v1` error uses one shape (`components/schemas/Error`):
@@ -124,7 +125,7 @@ All invitations share one flow. This covers supplier team invitations (TEAM-02),
   - `APP_ENV` is `test` or `staging`;
   - the request header `X-Test-Support-Secret` equals the env var `TEST_SUPPORT_SECRET` (at least 32 characters, compared in constant time).
 - Otherwise every path answers **404 NOT_FOUND**. This includes a wrong or missing secret, any other `APP_ENV` and any production deployment (`APP_ENV=production` or `VERCEL_ENV=production`). It never answers 401 or 403, so the surface cannot be discovered.
-- It acts only on addresses in the reserved fixture domain `example.test` (RFC 2606), which database/seed and the e2e suite use. It never touches seed records outside the given namespace.
+- It acts only on fixture addresses of the shape `<role>.ns-<namespace>@example.test` (reserved `ns-` namespaces on the RFC 2606 domain). Seeded accounts also use `example.test` but never match that shape, so TSUP-01/02/04/05 cannot read their mail or codes, reset them or re-enrol their TOTP (security review M1, M-4).
 - Every call writes an audit row with action `test_support.*`. Audit rows are never deleted.
 - The operations are tagged `Test support` with `x-internal: true` and `x-non-production: true`. They are excluded from the rendered reference. Their rate-limit class is `write`.
 - The secret lives only in the platform secret store and `.env.example` lists only its name. It is never printed, and it is never set for production.
