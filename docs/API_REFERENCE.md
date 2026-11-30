@@ -54,7 +54,7 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
 |---|---|---|
 | `UNAUTHENTICATED` | 401 | No session, expired session, staff idle timeout, or a bad cron secret |
 | `FORBIDDEN` | 403 | Role not allowed; staff 2FA not passed; email not verified (`email_not_verified`); supplier not verified for quoting (`supplier_not_verified`); impersonation is read-only |
-| `NOT_FOUND` | 404 | Record missing, or owned by another tenant; also returned when a D-10 feature flag is off |
+| `NOT_FOUND` | 404 | Record missing, or owned by another tenant; also returned when a D-10 feature flag is off, and for any method on an `/api` path that matches no route (`app/api/[...path]`) |
 | `VALIDATION_FAILED` | 422 | Zod schema or business validation fails. `details.issues[]` holds `{ path, code, message }` and drives field-level errors and the error summary in the UI |
 | `CONFLICT` | 409 | Invalid state transition (`invalid_state_transition`), duplicate (`already_exists`), locked field (`locked`), entity still in use (`in_use`), last owner or super admin (`last_owner`), reused idempotency key (`idempotency_key_reused`, `idempotency_in_progress`) |
 | `RATE_LIMITED` | 429 | Rate limit exceeded. Sent with `Retry-After` |
