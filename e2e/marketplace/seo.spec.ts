@@ -224,6 +224,9 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-008 @WF-009 @WF-010 sitemap (ADR-007 
     ].flatMap((f) => (segments.get(f) ?? []).slice(0, 3).map((u) => u.loc));
     expect(sample.length).toBeGreaterThan(8);
     for (const loc of sample) {
+      // Each sampled page from its own client IP: since security M2 M-2 every SSR catalog page spends the per-IP
+      // public-read budget, and the crawl plus the samples from one IP would exceed it (QA M2 B4).
+      await isolateClient(page);
       const res = await page.goto(loc);
       expect(res?.status(), loc).toBe(200);
       expect(page.url(), loc).toBe(loc);
