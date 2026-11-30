@@ -17,7 +17,10 @@ test("home renders and the site is noindex @smoke", async ({ page }) => {
   expect(res?.headers()["x-robots-tag"]).toContain("noindex");
   expect(res?.headers()["x-powered-by"]).toBeUndefined();
   await expect(
-    page.getByRole("heading", { level: 1, name: "Source from verified Bangladeshi manufacturers" }),
+    page.getByRole("heading", {
+      level: 1,
+      name: "Source directly from verified Bangladeshi manufacturers",
+    }),
   ).toBeVisible();
 });
 

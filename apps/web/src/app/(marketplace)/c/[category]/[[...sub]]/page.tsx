@@ -1,0 +1,583 @@
+import { FileText, Search as SearchIcon } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, permanentRedirect } from "next/navigation";
+import { Suspense } from "react";
+import { formatMoney, type Currency } from "@tenzen/shared";
+import {
+  Breadcrumbs,
+  Button,
+  CardGrid,
+  CategoryTile,
+  EmptyState,
+  ErrorState,
+  FacetPanelSkeleton,
+  InlineAlert,
+  ProductCard,
+  SectionHeader,
+  Skeleton,
+  SupplierCard,
+  formatCount,
+} from "@tenzen/ui";
+import {
+  categoryHref,
+  productCardProps,
+  supplierCardProps,
+} from "@/components/discovery/catalog-view";
+import {
+  CATEGORY_FILTER_PARAMS,
+  listingQuery,
+  loadCategoryListing,
+  loadListingFlags,
+  queryString,
+  resolveCategory,
+  type FacetValue,
+  type ProductFacets,
+  type SearchParams,
+} from "@/components/discovery/category-data";
+import { LinkPagination } from "@/components/discovery/link-pagination";
+import {
+  FilteredEmpty,
+  ProductFilters,
+  type FilterGroupSpec,
+} from "@/components/discovery/product-filters";
+import { JsonLd } from "@/components/seo/json-ld";
+import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
+
+export const dynamic = "force-dynamic";
+
+type Props = {
+  params: Promise<{ category: string; sub?: string[] }>;
+  searchParams: Promise<SearchParams>;
+};
+
+const CURRENCY_PREFIX: Record<string, string> = { USD: "$", BDT: "৳" };
+
+/** ADR-007 §4: bare path (plus `?page=N`, N > 1) is canonical; any other parameter is `noindex, follow`. */
+function canonicalFor(path: string, q: Record<string, string | string[]>) {
+  const keys = Object.keys(q);
+  const page = typeof q.page === "string" && /^\d+$/.test(q.page) ? Number(q.page) : 1;
+  const onlyPage = keys.every((k) => k === "page");
+  return {
+    canonicalPath: onlyPage && page > 1 ? `${path}?page=${page}` : path,
+    noindexFollow: !onlyPage,
+  };
+}
+
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+  const { category, sub } = await params;
+  const r = await resolveCategory(category, sub);
+  if (r.kind !== "ok") return { title: "Page not found | Tenzen.shop" };
+  const c = canonicalFor(r.canonicalPath, listingQuery(await searchParams));
+  const n = r.node.count;
+  return publicMetadata({
+    title: r.node.id === r.root.id ? r.node.name : `${r.node.name} · ${r.root.name}`,
+    description: `${formatCount(n)} ${n === 1 ? "product" : "products"} in ${r.node.name} from verified Bangladeshi manufacturers and exporters. Compare MOQ, lead time and price, and contact suppliers directly.`,
+    ...c,
+  });
+}
+
+function options(values: readonly FacetValue[]) {
+  return values.map((v) => ({ value: v.value, label: v.label ?? v.value, count: v.count }));
+}
+
+/** Facet groups (spec 04 §2 filters; the category itself is the path, its children are the tiles above). */
+function filterGroups(f: ProductFacets, currency: string): FilterGroupSpec[] {
+  const box = (
+    id: string,
+    param: string,
+    label: string,
+    values: FacetValue[],
+    defaultOpen = false,
+  ) =>
+    values.length
+      ? [
+          {
+            kind: "checkbox" as const,
+            id,
+            param,
+            label,
+            options: options(values),
+            selected: [],
+            defaultOpen,
+          },
+        ]
+      : [];
+  const cur = currency as Currency;
+  const lo = f.priceRange.min
+    ? formatMoney({ amountMinor: BigInt(f.priceRange.min.amountMinor), currency: cur })
+    : null;
+  const hi = f.priceRange.max
+    ? formatMoney({ amountMinor: BigInt(f.priceRange.max.amountMinor), currency: cur })
+    : null;
+  return [
+    ...box("verification", "verification", "Verified supplier", f.verification, true),
+    ...box("supplierType", "supplierType", "Supplier type", f.supplierType),
+    ...box("division", "division", "Supplier location", f.division),
+    ...box("district", "district", "District", f.district),
+    {
+      kind: "range",
+      id: "moq",
+      label: "MOQ",
+      noun: "MOQ",
+      min: null,
+      max: null,
+      decimals: 0,
+      minParam: "moqMin",
+      maxParam: "moqMax",
+      scale: 1,
+    },
+    {
+      kind: "range",
+      id: "price",
+      label: `Price (${currency})`,
+      noun: "price",
+      min: null,
+      max: null,
+      decimals: 2,
+      prefix: CURRENCY_PREFIX[currency] ?? currency,
+      ...(lo && hi ? { hint: `Prices here range from ${lo} to ${hi}.` } : {}),
+      minParam: "priceMin",
+      maxParam: "priceMax",
+      scale: 100,
+    },
+    ...box("availability", "availability", "Availability", f.availability),
+    ...box("exportMarkets", "exportMarkets", "Export markets", f.exportMarkets),
+    ...box("certifications", "certifications", "Certifications", f.certifications),
+    ...(f.leadTime.length
+      ? [
+          {
+            kind: "radio" as const,
+            id: "leadTimeMax",
+            param: "leadTimeMax",
+            label: "Lead time",
+            options: options(f.leadTime),
+            selected: null,
+          },
+        ]
+      : []),
+    ...box("incoterms", "incoterms", "Incoterms", f.incoterms),
+  ];
+}
+
+function chipLabels(f: ProductFacets, q: Record<string, string | string[]>, currency: string) {
+  const out: Record<string, string> = {};
+  const put = (param: string, values: FacetValue[]) => {
+    for (const v of values) out[`${param}=${v.value}`] = v.label ?? v.value;
+  };
+  put("verification", f.verification);
+  put("supplierType", f.supplierType);
+  put("division", f.division);
+  put("district", f.district);
+  put("availability", f.availability);
+  put("exportMarkets", f.exportMarkets);
+  put("certifications", f.certifications);
+  put("leadTimeMax", f.leadTime);
+  put("incoterms", f.incoterms);
+  const num = (k: string) => (typeof q[k] === "string" && /^\d+$/.test(q[k]) ? Number(q[k]) : null);
+  const money = (v: number | null) =>
+    v === null ? null : formatMoney({ amountMinor: BigInt(v), currency: currency as Currency });
+  const range = (label: string, a: string | null, b: string | null) =>
+    a && b
+      ? `${label}: ${a} – ${b}`
+      : a
+        ? `${label}: from ${a}`
+        : b
+          ? `${label}: up to ${b}`
+          : label;
+  out.price = range("Price", money(num("priceMin")), money(num("priceMax")));
+  const moqMin = num("moqMin");
+  const moqMax = num("moqMax");
+  out.moq = range(
+    "MOQ",
+    moqMin === null ? null : formatCount(moqMin),
+    moqMax === null ? null : formatCount(moqMax),
+  );
+  return out;
+}
+
+/**
+ * WF-002 category landing `/c/:category/:sub?` (F-DISC-02). Category header with live counts, sub-category tiles with
+ * their public product counts (CAT-02), URL-state filters and sort over CATL-02 with facet counts, numbered pages and
+ * the category's top suppliers (CATL-05). Hidden, archived or unknown categories are a 404 (scope C8, BR-CAT-06
+ * off-behaviour); a category reached by a non-canonical path redirects. "Post RFQ in …" needs FF_RELEASE_M3_QUOTING
+ * (D2). Supplier metrics show "—" while FF_SUPPLIER_METRICS is off (B-23).
+ */
+export default async function CategoryPage({ params, searchParams }: Props) {
+  const { category, sub } = await params;
+  const r = await resolveCategory(category, sub);
+  if (r.kind === "not_found") notFound();
+  const raw = listingQuery(await searchParams);
+  if (r.kind === "redirect") {
+    const q = queryString(raw);
+    permanentRedirect(q ? `${r.to}?${q}` : r.to);
+  }
+  const { root, node, canonicalPath } = r;
+  const qs = queryString(raw);
+  const flags = await loadListingFlags();
+  const crumbs = [
+    { label: "Home", href: "/" },
+    ...node.path.map((p, i) =>
+      i === node.path.length - 1
+        ? { label: p.name }
+        : { label: p.name, href: categoryHref(node.path.slice(0, i + 1)) },
+    ),
+  ];
+  const rfqHref = `/rfq/new?${new URLSearchParams({ category: node.slug }).toString()}`;
+  const browseHref = `/search?${new URLSearchParams({ type: "products", category: node.slug }).toString()}`;
+  const children = node.children;
+
+  return (
+    <div
+      className="mx-auto flex w-full max-w-[1280px] flex-col gap-8 px-4 py-6 md:px-8 md:py-10"
+      data-testid="category-page"
+      data-category={node.slug}
+    >
+      <JsonLd
+        id="jsonld-breadcrumbs"
+        data={{
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "Home", item: absoluteUrl("/") },
+            ...node.path.map((p, i) => ({
+              "@type": "ListItem",
+              position: i + 2,
+              name: p.name,
+              item: absoluteUrl(categoryHref(node.path.slice(0, i + 1))),
+            })),
+          ],
+        }}
+      />
+      <Breadcrumbs items={crumbs} />
+
+      <header
+        className="flex flex-col gap-4 rounded-xl bg-slate-teal-100 p-4 md:flex-row md:items-end md:justify-between md:p-8"
+        data-testid="category-header"
+      >
+        <div className="flex min-w-0 flex-col gap-2">
+          <h1 className="t-h1 text-ink [overflow-wrap:anywhere]">{node.name}</h1>
+          <p className="t-body-lg max-w-2xl text-ink">
+            {node.id === root.id
+              ? `${node.name} from verified manufacturers and exporters in Bangladesh.`
+              : `${node.name} in ${root.name}, from verified manufacturers and exporters in Bangladesh.`}
+          </p>
+          <dl
+            className="t-body flex flex-wrap gap-x-6 gap-y-1 text-ink"
+            data-testid="category-stats"
+          >
+            <div className="flex gap-1">
+              <dt className="sr-only">Products</dt>
+              <dd>
+                <strong>{formatCount(node.count)}</strong>{" "}
+                {node.count === 1 ? "product" : "products"}
+              </dd>
+            </div>
+            <Suspense fallback={<Skeleton className="h-5 w-40" />}>
+              <SupplierStat nodeId={node.id} qs={qs} />
+            </Suspense>
+          </dl>
+        </div>
+        <div className="flex flex-col gap-2 md:flex-row">
+          {flags.rfq ? (
+            <Button asChild variant="primary">
+              <Link href={rfqHref} data-testid="category-post-rfq">
+                <FileText aria-hidden="true" size={16} />
+                Post RFQ in {node.name}
+              </Link>
+            </Button>
+          ) : null}
+          <Button asChild variant="secondary">
+            <Link href={browseHref} data-testid="category-browse-all">
+              <SearchIcon aria-hidden="true" size={16} />
+              Browse All Products
+            </Link>
+          </Button>
+        </div>
+      </header>
+
+      {children.length ? (
+        <section
+          aria-labelledby="category-subs"
+          className="flex flex-col gap-3"
+          data-testid="category-subcategories"
+        >
+          <h2 id="category-subs" className="t-h3 text-ink">
+            Sub-categories
+          </h2>
+          <CardGrid kind="categories" label={`${node.name} sub-categories`}>
+            {children.map((c) => (
+              <CategoryTile
+                key={c.id}
+                variant="compact"
+                name={c.name}
+                href={categoryHref(c.path)}
+                productCount={c.count}
+              />
+            ))}
+          </CardGrid>
+        </section>
+      ) : null}
+
+      <section
+        aria-labelledby="category-products"
+        className="flex flex-col gap-4"
+        data-testid="category-products"
+      >
+        <h2 id="category-products" className="t-h2 text-ink">
+          Products in {node.name}
+        </h2>
+        <Suspense fallback={<ListingSkeleton />}>
+          <ProductsBody
+            nodeId={node.id}
+            qs={qs}
+            path={canonicalPath}
+            raw={raw}
+            categoryName={node.name}
+            browseHref={browseHref}
+            rfq={flags.rfq ? rfqHref : null}
+            metrics={flags.metrics}
+          />
+        </Suspense>
+      </section>
+
+      <Suspense fallback={null}>
+        <SuppliersRail nodeId={node.id} qs={qs} name={node.name} slug={node.slug} />
+      </Suspense>
+    </div>
+  );
+}
+
+function Listing({
+  listing,
+  path,
+  raw,
+  categoryName,
+  browseHref,
+  rfq,
+  metrics,
+}: {
+  listing: Extract<Awaited<ReturnType<typeof loadCategoryListing>>, { ok: true }>;
+  path: string;
+  raw: Record<string, string | string[]>;
+  categoryName: string;
+  browseHref: string;
+  rfq: string | null;
+  metrics: boolean;
+}) {
+  const { products, query, invalidFilters } = listing;
+  const currency = query.currency ?? products.items[0]?.displayPrice.currency ?? "USD";
+  const facets = products.facets;
+  const hasFilters = CATEGORY_FILTER_PARAMS.some((k) => raw[k] !== undefined);
+  const sortOptions = [
+    { value: "newest", label: "Newest" },
+    { value: "price_asc", label: "Price: low to high" },
+    { value: "price_desc", label: "Price: high to low" },
+    { value: "moq_asc", label: "MOQ: low to high" },
+    ...(metrics ? [{ value: "response_rate_desc", label: "Supplier response rate" }] : []),
+  ];
+  const sort = query.sort && query.sort !== "relevance" ? query.sort : "newest";
+  const qs = queryString(raw);
+  const pastEnd = products.items.length === 0 && products.total > 0;
+
+  const results =
+    products.total === 0 && !hasFilters ? (
+      <div data-testid="category-empty">
+        <EmptyState
+          icon={<SearchIcon size={24} />}
+          title={`No products in ${categoryName} yet`}
+          description="Verified suppliers haven't listed products here yet. Browse other categories or check back soon."
+          headingLevel={3}
+          action={
+            rfq ? (
+              <Button asChild variant="primary">
+                <Link href={rfq}>Post an RFQ</Link>
+              </Button>
+            ) : (
+              <Button asChild variant="secondary">
+                <Link href="/#categories">Browse Categories</Link>
+              </Button>
+            )
+          }
+        />
+      </div>
+    ) : products.total === 0 ? (
+      <FilteredEmpty
+        params={CATEGORY_FILTER_PARAMS}
+        suggestions={(products.suggestions?.categories ?? []).map((c) => ({
+          label: c.name,
+          href: `/c/${c.slug}`,
+        }))}
+        {...(rfq
+          ? {
+              alternative: (
+                <Button asChild variant="secondary">
+                  <Link href={rfq}>Post an RFQ</Link>
+                </Button>
+              ),
+            }
+          : {})}
+      />
+    ) : pastEnd ? (
+      <div data-testid="category-past-end">
+        <EmptyState
+          title="This page is past the last result"
+          description={`There are ${formatCount(products.total)} products in ${categoryName}.`}
+          headingLevel={3}
+          action={
+            <Button asChild variant="secondary">
+              <Link href={path}>Go to the First Page</Link>
+            </Button>
+          }
+        />
+      </div>
+    ) : (
+      <div className="flex flex-col gap-6">
+        <CardGrid kind="products" label={`Products in ${categoryName}`}>
+          {products.items.map((p) => (
+            <ProductCard key={p.id} {...productCardProps(p)} />
+          ))}
+        </CardGrid>
+        <LinkPagination
+          path={path}
+          query={qs}
+          page={products.page}
+          pageCount={products.totalPages}
+          label={`${categoryName} result pages`}
+        />
+        <p className="t-body text-ink-muted">
+          Looking for more?{" "}
+          <Link
+            href={browseHref}
+            className="rounded-sm text-brand-orange-ink underline underline-offset-2 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+          >
+            Search all {categoryName} products
+          </Link>
+        </p>
+      </div>
+    );
+
+  return (
+    <div className="flex flex-col gap-4">
+      {invalidFilters ? (
+        <div data-testid="category-invalid-filters">
+          <InlineAlert tone="warning" title="Some filters in this link aren't available">
+            We show {categoryName} without them.{" "}
+            <Link href={path} className="underline underline-offset-2">
+              Clear the link
+            </Link>
+          </InlineAlert>
+        </div>
+      ) : null}
+      {facets ? (
+        <ProductFilters
+          groups={filterGroups(facets, currency)}
+          chipLabels={chipLabels(facets, raw, currency)}
+          sortOptions={sortOptions}
+          sort={sort}
+          defaultSort="newest"
+          total={products.total}
+          page={products.page}
+          pageSize={products.pageSize}
+        >
+          {results}
+        </ProductFilters>
+      ) : (
+        results
+      )}
+    </div>
+  );
+}
+
+async function SupplierStat({ nodeId, qs }: { nodeId: string; qs: string }) {
+  const listing = await loadCategoryListing(nodeId, qs);
+  if (!listing.ok || !listing.suppliers) return null;
+  const n = listing.suppliers.total;
+  return (
+    <div className="flex gap-1">
+      <dt className="sr-only">Verified suppliers</dt>
+      <dd>
+        <strong>{formatCount(n)}</strong> {n === 1 ? "verified supplier" : "verified suppliers"}
+      </dd>
+    </div>
+  );
+}
+
+function ListingSkeleton() {
+  return (
+    <div
+      className="grid grid-cols-1 gap-6 md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[280px_minmax(0,1fr)]"
+      data-testid="category-loading"
+    >
+      <div className="hidden md:block">
+        <FacetPanelSkeleton />
+      </div>
+      <CardGrid kind="products" label="Products" loading loadingCount={8} />
+    </div>
+  );
+}
+
+async function SuppliersRail({
+  nodeId,
+  qs,
+  name,
+  slug,
+}: {
+  nodeId: string;
+  qs: string;
+  name: string;
+  slug: string;
+}) {
+  const listing = await loadCategoryListing(nodeId, qs);
+  if (!listing.ok || !listing.suppliers || listing.suppliers.items.length === 0) return null;
+  return (
+    <section
+      aria-labelledby="category-suppliers"
+      className="flex flex-col gap-4"
+      data-testid="category-suppliers"
+    >
+      <SectionHeader
+        id="category-suppliers"
+        title={`Top suppliers in ${name}`}
+        action={{
+          label: "View All Suppliers",
+          href: `/suppliers?category=${encodeURIComponent(slug)}`,
+        }}
+      />
+      <CardGrid kind="suppliers" label={`Suppliers in ${name}`}>
+        {listing.suppliers.items.map((s) => {
+          const props = supplierCardProps(s);
+          return (
+            <SupplierCard
+              key={s.id}
+              {...props}
+              secondaryAction={{ label: "View Profile", href: props.href }}
+            />
+          );
+        })}
+      </CardGrid>
+    </section>
+  );
+}
+
+async function ProductsBody({
+  nodeId,
+  qs,
+  ...rest
+}: { nodeId: string; qs: string } & Omit<Parameters<typeof Listing>[0], "listing">) {
+  const listing = await loadCategoryListing(nodeId, qs);
+  if (!listing.ok) {
+    return (
+      <div data-testid="category-error">
+        <ErrorState
+          title="We couldn't load these products"
+          message="Something went wrong on our side. Reload the page in a moment."
+          errorRef={listing.ref}
+          supportHref="/help"
+          headingLevel={3}
+        />
+      </div>
+    );
+  }
+  return <Listing listing={listing} {...rest} />;
+}

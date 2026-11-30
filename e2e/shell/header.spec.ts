@@ -28,7 +28,8 @@ test.describe("@WF-110 marketplace header", () => {
       return;
     }
     await expect(page.getByTestId("mega-menu-trigger")).toBeVisible();
-    const scope = page.getByLabel("Search in");
+    // Scoped to the header: the homepage hero (WF-001) has its own "Search in" switch.
+    const scope = header.getByLabel("Search in");
     await expect(scope.locator("option")).toHaveText(["Products", "Suppliers"]);
     await expect(page.getByTestId("header-sign-in")).toHaveAttribute("href", "/auth/sign-in");
     await expect(page.getByTestId("header-join")).toHaveAttribute("href", "/auth/sign-up");
@@ -57,7 +58,7 @@ test.describe("@WF-110 marketplace header", () => {
     test.skip(isMobile(page), "Mobile uses the search overlay (WF-113)");
     await page.goto("/");
     await hydrated(page);
-    await page.getByLabel("Search in").selectOption("suppliers");
+    await page.getByTestId("marketplace-header").getByLabel("Search in").selectOption("suppliers");
     await page.getByRole("searchbox", { name: "Search suppliers" }).fill("jute mills");
     await page.getByRole("searchbox", { name: "Search suppliers" }).press("Enter");
     await expect(page).toHaveURL(/\/search\?q=jute\+mills&type=suppliers$/);
