@@ -53,7 +53,7 @@ Owner: project-manager (CTO maintains during M0).
 | T1-33 | M1 | **QA M1 journey + remote run.** register → verify (staff approves) → product → moderation approve/reject (J3 supply half) and admin user/supplier/category flows; run full suite against the preview via T1-01 harness | qa | J3 (partial), J4 (partial) | T1-31, T1-32, T1-30 | done | e2e/journeys/m1-supply.spec.ts (fc24ab3); passes after B1 fix 2d34f9d |
 | T1-34 | M1 | **Review panel** (parallel, read-only): reviewer, ux-reviewer, security (auth, uploads, admin, TSUP, CSP), accessibility (new forms) → `docs/reviews/M1/` | reviewer, ux-reviewer, security, accessibility | all M1 | T1-33 | in_progress | |
 | T1-35 | M1 | **Fix loop.** Route blocking findings to builders, re-run affected checks until BLOCKING=0 / CRITICAL=0 HIGH=0 | CTO → builders | per findings | T1-34 | todo | |
-| T1-36 | M1 | **Docs sync** (docs-sync skill: API_INVENTORY, TRACEABILITY evidence, BUSINESS_RULES, WORKFLOWS, FEATURES) | tech-writer | all M1 | T1-35 | todo | |
+| T1-36 | M1 | **Docs sync** (docs-sync skill: API_INVENTORY, TRACEABILITY evidence, BUSINESS_RULES, WORKFLOWS, FEATURES) | tech-writer | all M1 | T1-35 | done | 30 Nov 2026: CHANGELOG, README, WEB_ROUTE_INVENTORY, WIREFRAME_INVENTORY, FEATURE_INVENTORY, ROLES_AND_PERMISSIONS, WORKFLOWS, DESIGN_SYSTEM, SYSTEM_ARCHITECTURE, DEPLOYMENT_GUIDE, ENVIRONMENT_SETUP, ACCESS, INTEGRATIONS, TECHNOLOGY_STACK, DATABASE_SCHEMA, API_REFERENCE, TEST_PLAN, SECURITY_AUDIT, KNOWN_ISSUES; `node scripts/docs-check.mjs M1` PASS |
 | T1-37 | M1 | **Gate + ship.** `./scripts/verify.sh M1` (and M0 regression), push, PR to develop, `./scripts/merge-milestone.sh M1`, checkpoint, PROGRAM_STATE verified | CTO | — | T1-36 | todo | |
 
 ## M1 parallel batches

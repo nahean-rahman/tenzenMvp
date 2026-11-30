@@ -7,19 +7,19 @@ a Complete Website for the tenzen.shop
 
 Tenzen.shop is a B2B import/export marketplace. It connects verified Bangladeshi manufacturers, suppliers and exporters with international buyers (mainly the USA and EU) and with domestic buyers in Bangladesh.
 
-V1 targets a verified **staging** deployment. Production is out of scope. Status: **M0 Foundations** is built on branch `m0-foundations`. See `docs/PROJECT_STATUS.md` for the current milestone.
+V1 targets a verified **staging** deployment. Production is out of scope. Status: **M0 Foundations** is merged into `develop` (staging). **M1 Supply side** is built on branch `m1-supply` and not yet merged. See `docs/PROJECT_STATUS.md` for the current milestone.
 
 ## Apps and routes
 V1 has four apps in one Next.js application. They share one design system, one component library and one data model.
 
-| App | Routes | Built so far (M0) |
+| App | Routes | Built so far (M0, M1) |
 |---|---|---|
-| Marketplace + Buyer | `/`, `/auth/*`, `/onboarding/*`, `/buyer/*` | header, mega menu, search overlay, footer, sign-in/up, email verification, buyer onboarding, buyer portal shell |
-| Supplier Portal | `/supplier/*` | portal shell (registration and catalogue in M1) |
-| Admin & Operations Console | `/admin/*` | staff sign-in with mandatory TOTP, console shell |
+| Marketplace + Buyer | `/`, `/auth/*`, `/onboarding/*`, `/legal/*`, `/buyer/*` | header, mega menu, search overlay, footer, sign-in/up, email verification, buyer onboarding, buyer portal shell; M1: supplier registration (`/onboarding/supplier`), invitation acceptance (`/auth/invite/[token]`), verification criteria page |
+| Supplier Portal | `/supplier/*` | portal shell; M1: dashboard, company profile, team and invitations, verification center and resubmission, products (list, detail, add/edit, CSV import, appeals) |
+| Admin & Operations Console | `/admin/*` | staff sign-in with mandatory TOTP, console shell; M1: users and staff (with read-only impersonation), suppliers, verification console, product moderation, categories and HS codes, flagging rules |
 | Support Console | `/support/*` | staff sign-in with mandatory TOTP, console shell |
 
-API: `/api/v1/*` (OpenAPI 3.1 contract in `docs/api/openapi.yaml`), `/api/auth/*` (Better Auth) and `/api/health`. The full list of routes is in `docs/WEB_ROUTE_INVENTORY.md`.
+API: `/api/v1/*` (OpenAPI 3.1 contract in `docs/api/openapi.yaml`, 146 operations built through M1), `/api/auth/*` (Better Auth), `/api/health`, `/api/cron/*` (secret-protected jobs) and the non-production `/api/test-support/*` harness. The full list of routes is in `docs/WEB_ROUTE_INVENTORY.md`.
 
 ## Stack
 - Next.js 16 (App Router), React 19 and TypeScript, in a pnpm workspace
@@ -30,7 +30,7 @@ API: `/api/v1/*` (OpenAPI 3.1 contract in `docs/api/openapi.yaml`), `/api/auth/*
 - Vercel Blob (private store) for files
 - Vitest, Playwright and axe-core for tests
 
-Decisions and versions: `docs/DECISIONS.md` (ADR-001 to ADR-004, D-01 to D-26) and `docs/TECHNOLOGY_STACK.md`.
+Decisions and versions: `docs/DECISIONS.md` (ADR-001 to ADR-005, D-01 to D-27) and `docs/TECHNOLOGY_STACK.md`.
 
 ## Quick start
 Requirements: Node.js 22 or newer (CI uses 24) and pnpm 12. Docker is not needed. Details: `docs/ENVIRONMENT_SETUP.md`.
@@ -46,7 +46,7 @@ pnpm exec playwright install chromium
 pnpm dev                              # http://localhost:3000
 ```
 
-Local development needs no environment variables. `.env.example` lists the variable names used on staging; values are never committed.
+Local development needs no environment variables. Seed accounts (`@example.test`) and their roles are listed in `docs/DATABASE_SCHEMA.md` ("Seed accounts"); in development the seed uses a documented dev-only password, and staff accounts enrol TOTP at their first sign-in. `.env.example` lists the variable names used on staging; values are never committed.
 
 ## Tests and verification
 | Command | What it runs |
@@ -56,7 +56,7 @@ Local development needs no environment variables. `.env.example` lists the varia
 | `pnpm test:api` | Vitest API tests against a fresh, real PostgreSQL database |
 | `pnpm db:migrate:check` | migrations apply cleanly to an empty database, with no drift |
 | `pnpm e2e` | Playwright against a production build at 5 widths (375, 390, 768, 1280, 1440), with axe checks |
-| `./scripts/verify.sh M0` | the milestone gate: everything above plus the e2e tests for M0 and earlier milestones, traceability and docs checks |
+| `./scripts/verify.sh M1` | the milestone gate: everything above plus the e2e tests for this milestone and all earlier ones, traceability and docs checks |
 
 Test strategy: `docs/TEST_PLAN.md`. Recorded runs: `docs/TEST_RESULTS.md`.
 
@@ -65,7 +65,7 @@ Test strategy: `docs/TEST_PLAN.md`. Recorded runs: `docs/TEST_RESULTS.md`.
 apps/web/                 Next.js app
   src/app/                routes: (marketplace), auth, buyer, supplier, admin, support, api
   src/server/             route() wrapper, session and guards, auth, services, storage, email, flags, clock
-  src/components/         auth screens and app shells
+  src/components/         screens (auth, supplier, admin, verification) and app shells
 packages/shared/          Zod schemas, permissions, status machines, flags, ID/money/date helpers
 packages/db/              Prisma schema, migrations, audit helper, fictional seed
 packages/ui/              design-system components and generated token theme
