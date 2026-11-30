@@ -256,6 +256,14 @@ describe("filters and results chrome", () => {
     expect(html).toContain('aria-label="Remove filter: GOTS"');
     expect(html).toContain('<ul aria-label="Active filters"');
   });
+  it("with no filters the chips region stays focusable and says so (A11Y-01)", () => {
+    const html = renderToStaticMarkup(
+      h(ActiveFilterChips, { filters: [], onRemove: noop, onClearAll: noop, className: "sr-only" }),
+    );
+    expect(html).toMatch(/^<div tabindex="-1" class="[^"]*sr-only/);
+    expect(html).toContain("No filters applied");
+    expect(html).not.toContain("Clear All");
+  });
   it("view toggle is a radio group with one checked option", () => {
     const html = renderToStaticMarkup(h(ViewToggle, { value: "list", onValueChange: noop }));
     expect(html).toContain('role="radiogroup" aria-label="View"');

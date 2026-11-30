@@ -253,9 +253,16 @@ export function ProductFilters({
             />
           </div>
         </div>
-        {active.length ? (
-          <ActiveFilterChips filters={active} onRemove={removeChip} onClearAll={clearAll} />
-        ) : null}
+        {/*
+         * Always mounted (A11Y-01): when the last chip or Clear All is removed, focus moves to this region (its
+         * "No filters applied" text) instead of falling to <body>. Visually hidden while there is no filter.
+         */}
+        <ActiveFilterChips
+          filters={active}
+          onRemove={removeChip}
+          onClearAll={clearAll}
+          {...(active.length ? {} : { className: "sr-only" })}
+        />
         <div
           aria-busy={pending || undefined}
           className={pending ? "opacity-60 transition-opacity" : "transition-opacity"}

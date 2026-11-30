@@ -286,13 +286,31 @@ test.describe("@WF-003 search results grid", () => {
     await page.goForward();
     await expect.poll(() => cardNames(page)).toEqual([l.tote.name]);
 
-    // Removing the chip clears the filter.
+    // Removing the chip clears the filter. A11Y-01: removing the last chip by keyboard keeps focus in the
+    // filters region (not <body>).
+    const focusInFilters = () =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        return !!a && a !== document.body && !!a.closest("[data-testid=active-filters]");
+      });
     await page
       .getByTestId("active-filters")
       .getByRole("button", { name: "Remove filter: In stock" })
-      .click();
+      .focus();
+    await page.keyboard.press("Enter");
     await expect(page).not.toHaveURL(/availability=/);
     await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+    await expect.poll(focusInFilters).toBe(true);
+
+    // A11Y-01: Clear All keeps focus too.
+    await (await facetScope(page)).getByRole("checkbox", { name: /^In stock/ }).check();
+    await applyIfSheet(page);
+    await expect.poll(() => cardNames(page)).toEqual([l.tote.name]);
+    await page.getByTestId("active-filters").getByRole("button", { name: "Clear All" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).not.toHaveURL(/availability=/);
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
+    await expect.poll(focusInFilters).toBe(true);
   });
 
   test("@WF-003 price filters compare in USD and in BDT (BR-DISC-01); sort by price", async ({

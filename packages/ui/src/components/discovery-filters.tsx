@@ -626,7 +626,8 @@ export interface ActiveFilter {
 
 /**
  * Active filter chips + Clear All (WF-003 toolbar). Removing a chip moves focus to the next chip (or the previous, or
- * "Clear All", or the list itself) so keyboard users never lose their place.
+ * "Clear All", or the list itself) so keyboard users never lose their place. Keep it mounted with no filters (it
+ * then says "No filters applied" to screen readers) so the last removal still has somewhere to put focus (A11Y-01).
  */
 export function ActiveFilterChips({
   filters,
@@ -643,6 +644,8 @@ export function ActiveFilterChips({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<number | null>(null);
+  // Parents rebuild the array on every render: move focus only once the set of filters has really changed.
+  const signature = filters.map((f) => f.key).join("\n");
   useEffect(() => {
     const i = pendingFocus.current;
     if (i == null) return;
@@ -655,7 +658,7 @@ export function ActiveFilterChips({
       root.querySelector<HTMLButtonElement>("[data-clear-all]") ??
       root;
     target.focus();
-  }, [filters]);
+  }, [signature]);
   return (
     <div
       ref={rootRef}
