@@ -535,4 +535,16 @@ async function seedKnowledgeBase(db: Db): Promise<void> {
     ).count;
   }
   if (repaired) log("kb articles moved to WF-030 categories", repaired);
+  // WF-030 FAQ block reads articles tagged `faq`; add the tag to seeded rows still holding their earlier tag list.
+  let tagged = 0;
+  for (const k of KB_ARTICLES) {
+    if (!k.tags.includes("faq")) continue;
+    tagged += (
+      await db.kbArticle.updateMany({
+        where: { id: uid(k.id), tags: { equals: k.tags.filter((t) => t !== "faq") } },
+        data: { tags: k.tags },
+      })
+    ).count;
+  }
+  if (tagged) log("kb articles tagged faq", tagged);
 }

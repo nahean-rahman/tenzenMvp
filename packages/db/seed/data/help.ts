@@ -90,7 +90,7 @@ const M2: KbDef[] = [
     slug: "posting-an-rfq",
     title: "Posting a request for quotation (RFQ)",
     category: "RFQs & Quotations",
-    tags: ["rfqs"],
+    tags: ["faq", "rfqs"],
     rules: ["BR-RFQ-02", "BR-RFQ-03", "BR-RFQ-04", "BR-RFQ-10", "BR-RFQ-16", "BR-RFQ-17"],
     body: draft(
       "Sign in as a buyer and choose Post RFQ. You can save the request as a draft at any step and come back later.\n\n" +
@@ -128,7 +128,7 @@ const M2: KbDef[] = [
     slug: "order-statuses",
     title: "Order statuses and cancellations",
     category: "Orders & order requests",
-    tags: ["orders"],
+    tags: ["faq", "orders"],
     rules: ["BR-ORD-01", "BR-ORD-02", "BR-ORD-05", "BR-ORD-06", "BR-ORD-07"],
     body: draft(
       "An order moves through Pending Supplier Acceptance, Accepted, Processing, Ready for Shipment, Shipped, In Transit, Delivered, Payment Cleared and Completed.\n\n" +
@@ -141,7 +141,7 @@ const M2: KbDef[] = [
     slug: "tracking-your-shipment",
     title: "Tracking your shipment",
     category: "Shipping & Delivery",
-    tags: ["shipping"],
+    tags: ["faq", "shipping"],
     rules: ["BR-SHP-02", "BR-SHP-03", "BR-SHP-04", "BR-SHP-05", "BR-ORD-21"],
     body: draft(
       "Suppliers enter the carrier, tracking number (AWB or B/L) and ETA on the order, with a link to the carrier's own tracking page. Tenzen does not connect to live carrier systems.\n\n" +
@@ -154,7 +154,7 @@ const M2: KbDef[] = [
     slug: "verification-levels",
     title: "What Verified, Verified Exporter and Audited Factory mean",
     category: "Verification & Trust",
-    tags: ["verification"],
+    tags: ["faq", "verification"],
     rules: ["BR-VER-03", "BR-VER-04", "BR-VER-14", "BR-VER-15"],
     body: draft(
       "Verified: the supplier's trade licence, TIN/BIN, proof of ownership and factory evidence were reviewed and approved. Verified Exporter: in addition, an export registration certificate (ERC). Audited Factory: in addition, a third-party audit report.\n\n" +
@@ -167,7 +167,7 @@ const M2: KbDef[] = [
     slug: "sending-a-product-inquiry",
     title: "Sending an inquiry about a product",
     category: "RFQs & Quotations",
-    tags: ["inquiries", "product-faq"],
+    tags: ["faq", "inquiries", "product-faq"],
     rules: ["BR-INQ-02", "BR-INQ-03", "BR-INQ-05", "BR-INQ-06"],
     body: draft(
       "On a product page choose Send inquiry, enter the quantity and your message, and send. The supplier is notified straight away, and you are notified when they reply.\n\n" +
