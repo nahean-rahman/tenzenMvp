@@ -160,7 +160,7 @@ export function valuesFromProduct(p: Product, topOf: (id: string) => string): Fo
     incoterms: arr("incoterms"),
     images: images.map((im, i) => ({
       uploadId: im.uploadId,
-      url: im.url ?? `/api/v1/files/${im.uploadId}`,
+      url: im.url ?? `/api/v1/uploads/${im.uploadId}/content`,
       name: `Image ${i + 1}`,
       alt: im.alt ?? "",
     })),

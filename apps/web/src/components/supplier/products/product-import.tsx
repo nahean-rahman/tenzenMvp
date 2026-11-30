@@ -1,6 +1,7 @@
 "use client";
 import { CircleAlert, CircleCheckBig, CircleX, Copy, Download, FileSpreadsheet, ImageUp } from "lucide-react";
 import Link from "next/link";
+import { PRODUCT_IMAGE_RULE_TEXT } from "@tenzen/shared";
 import { focusAfter, pickShown } from "@/lib/focus-after";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -118,6 +119,9 @@ function ImageReferences({ workspaceKey }: { workspaceKey: string | null }) {
           Each row needs at least 3 images in the <span className="t-mono-id">images</span> column. Upload the photos
           for one product, then paste their references into that row. An image can be used on one row only, so clear
           the list before the next product.
+        </p>
+        <p className="t-small text-ink-muted" data-testid="import-image-rule">
+          {PRODUCT_IMAGE_RULE_TEXT} JPG, PNG or WebP up to 10 MB.
         </p>
       </div>
       <div data-testid="import-images-upload">

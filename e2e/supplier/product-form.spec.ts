@@ -15,10 +15,28 @@ import {
   pngFile,
   signIn,
   signInFresh,
+  solidPng,
 } from "./helpers";
 
 const form = (page: Page) => page.getByTestId("product-form");
 const next = (page: Page) => form(page).getByTestId("pf-next").click();
+
+/**
+ * Review M1 NF-1: every image in the form's gallery editor loads real pixels (naturalWidth > 0). A freshly uploaded
+ * file is not attached or public yet, so the form must use the authorised UPL-05 path, not the public file route.
+ */
+async function expectFormImagesRendered(page: Page, count: number) {
+  const imgs = form(page).getByRole("list", { name: "Product images" }).locator("img");
+  await expect(imgs).toHaveCount(count);
+  for (let i = 0; i < count; i++) {
+    const img = imgs.nth(i);
+    await expect
+      .poll(() => img.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth), {
+        message: `form image ${i + 1} renders`,
+      })
+      .toBeGreaterThan(0);
+  }
+}
 
 test.describe("@WF-040 add product", () => {
   test("@WF-040 the four-step form with live preview loads for the Owner", async ({ page }) => {
@@ -72,6 +90,7 @@ test.describe("@WF-040 add product", () => {
     await expect(f.getByTestId("product-step")).toHaveText("Media & Shipping");
     await f.locator('input[type="file"]').first().setInputFiles([pngFile("a.png"), pngFile("b.png"), pngFile("c.png")]);
     await expect(f.getByRole("list", { name: "Product images" }).getByRole("listitem")).toHaveCount(3);
+    await expectFormImagesRendered(page, 3);
     await f.getByTestId("pf-lead-time").fill("30");
     await expect(f.getByTestId("product-preview")).toContainText("$1.20 – $1.65 / pc");
     await f.getByTestId("pf-submit").click();
@@ -88,6 +107,30 @@ test.describe("@WF-040 add product", () => {
       keywords: ["jute bag"],
     });
     expect(p.images).toHaveLength(3);
+    await expectNoAxeViolations(page);
+  });
+
+  test("@WF-040 the image rule is shown; a too-small or wrongly shaped image is refused per file (BR-PRD-04)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    const s = await createSupplier({ tag: "pimgrule", level: "verified" });
+    const { top } = await jutebagsCategory();
+    await signInFresh(page, s.owner.email);
+    await page.goto("/supplier/products/new");
+    const f = form(page);
+    await f.getByTestId("pf-name").fill("Image Rule Jute Bag (fictional)");
+    await pickOption(page, "Category", top.name);
+    for (let i = 0; i < 3; i++) await next(page);
+    await expect(f.getByTestId("product-step")).toHaveText("Media & Shipping");
+    await expect(f.getByTestId("pf-image-rule")).toHaveText("Square (1:1) or 4:3 photos, at least 800 px on the shortest side.");
+    await f.locator('input[type="file"]').first().setInputFiles([
+      { name: "tiny.png", mimeType: "image/png", buffer: solidPng(400, 400) },
+      { name: "banner.png", mimeType: "image/png", buffer: solidPng(1600, 900) },
+      { name: "good.png", mimeType: "image/png", buffer: solidPng(1200, 900) },
+    ]);
+    await expect(f.getByText("This image is 400×400 px. Product images need at least 800 px on the shortest side.")).toBeVisible();
+    await expect(f.getByText("This image is 1600×900 px. Product images must be square (1:1) or 4:3 (landscape or portrait).")).toBeVisible();
+    await expect(f.getByRole("list", { name: "Product images" }).getByRole("listitem")).toHaveCount(1);
+    await expectFormImagesRendered(page, 1);
     await expectNoAxeViolations(page);
   });
 
@@ -140,6 +183,15 @@ test.describe("@WF-041 edit product", () => {
     await expect(f).toContainText("changes to an approved listing go back to review");
     await expect(f.getByTestId("pf-name")).toHaveValue("Live Jute Tote (fictional)");
     await f.getByTestId("pf-name").fill("Live Jute Tote, revised (fictional)");
+    // NF-1: the saved images and a newly uploaded one all render in the editor.
+    await next(page);
+    await next(page);
+    await next(page);
+    await expect(f.getByTestId("product-step")).toHaveText("Media & Shipping");
+    await expectFormImagesRendered(page, 3);
+    await f.locator('input[type="file"]').first().setInputFiles([pngFile("d.png")]);
+    await expect(f.getByRole("list", { name: "Product images" }).getByRole("listitem")).toHaveCount(4);
+    await expectFormImagesRendered(page, 4);
     await f.getByTestId("pf-submit").click();
     await expect(page).toHaveURL(new RegExp(`/supplier/products/${id}$`));
     const d = page.getByTestId("product-detail");

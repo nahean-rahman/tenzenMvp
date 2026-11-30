@@ -256,3 +256,40 @@ export function sanitizeFileName(name: string): string {
   const cleaned = base.replace(/[\u0000-\u001f\u007f"<>|:*?]/g, "_").trim();
   return (cleaned || "file").slice(0, 255);
 }
+
+// ---- BR-PRD-04 product image dimensions (spec 05 §6: "1:1 or 4:3, min 800px") ------------------------------------
+// Checked by UPL-02 on the decoded pixels of a `product_image` upload (after EXIF orientation). "Min 800px" is read as
+// the shortest side (a 4:3 photo is then at least 1067×800). 4:3 may be landscape or portrait (3:4). A ±2% tolerance
+// on the ratio absorbs cropping by a pixel or two (e.g. 1200×900 is exact; 1200×898 passes).
+
+export const PRODUCT_IMAGE_MIN_SIDE_PX = 800;
+export const PRODUCT_IMAGE_RATIOS = [1, 4 / 3, 3 / 4] as const;
+export const PRODUCT_IMAGE_RATIO_TOLERANCE = 0.02;
+/** Supplier-facing wording of the rule (product form, WF-042 image card, 422 messages). */
+export const PRODUCT_IMAGE_RULE_TEXT = "Square (1:1) or 4:3 photos, at least 800 px on the shortest side.";
+
+export interface ImageDimensionIssue {
+  code: "image_too_small" | "image_ratio";
+  message: string;
+}
+
+/** BR-PRD-04: the issue with a product image of `width`×`height` pixels, or null when it meets the rule. */
+export function productImageDimensionIssue(width: number, height: number): ImageDimensionIssue | null {
+  if (!(width > 0) || !(height > 0)) {
+    return { code: "image_too_small", message: "The image size could not be read. Upload a real JPG, PNG or WEBP photo." };
+  }
+  if (Math.min(width, height) < PRODUCT_IMAGE_MIN_SIDE_PX) {
+    return {
+      code: "image_too_small",
+      message: `This image is ${width}×${height} px. Product images need at least ${PRODUCT_IMAGE_MIN_SIDE_PX} px on the shortest side.`,
+    };
+  }
+  const ratio = width / height;
+  if (!PRODUCT_IMAGE_RATIOS.some((r) => Math.abs(ratio / r - 1) <= PRODUCT_IMAGE_RATIO_TOLERANCE)) {
+    return {
+      code: "image_ratio",
+      message: `This image is ${width}×${height} px. Product images must be square (1:1) or 4:3 (landscape or portrait).`,
+    };
+  }
+  return null;
+}

@@ -48,8 +48,8 @@ describe("UPL-02 image re-encode", () => {
     expect(bytes.includes(Buffer.from("GPS 23.8103N"))).toBe(false);
     const meta = await sharp(bytes).metadata();
     expect(meta.exif).toBeUndefined();
-    // Orientation 6 (rotate 90°) was applied to the pixels: 16×8 became 8×16.
-    expect([meta.width, meta.height]).toEqual([8, 16]);
+    // Orientation 6 (rotate 90°) was applied to the pixels: 1200×900 became 900×1200.
+    expect([meta.width, meta.height]).toEqual([900, 1200]);
     const audit = await db.auditLog.findFirstOrThrow({ where: { entityId: id, action: "upload.completed" } });
     expect(audit.after).toMatchObject({ reencoded: true, sha256: row.sha256 });
   });

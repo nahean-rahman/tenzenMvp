@@ -50,3 +50,16 @@ export async function reencodeImage(bytes: Uint8Array, mime: ReencodableImage): 
     throw new ImageDecodeError("The image could not be processed.");
   }
 }
+
+/**
+ * Pixel size of an image (header only). Used on `reencodeImage` output, whose pixels already have the EXIF
+ * orientation applied, so width and height are what a viewer sees (BR-PRD-04 product image check at UPL-02).
+ */
+export async function imageSize(bytes: Uint8Array): Promise<{ width: number; height: number }> {
+  try {
+    const meta = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+    return { width: meta.width ?? 0, height: meta.height ?? 0 };
+  } catch {
+    throw new ImageDecodeError("The image could not be read.");
+  }
+}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { focusAfter, pickShown } from "@/lib/focus-after";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CURRENCIES, INCOTERMS, formatMoney, type Currency } from "@tenzen/shared";
+import { CURRENCIES, INCOTERMS, PRODUCT_IMAGE_RULE_TEXT, formatMoney, type Currency } from "@tenzen/shared";
 import {
   Button,
   Card,
@@ -907,8 +907,8 @@ function FormBody({
                 <div className="flex flex-col gap-2">
                   <h3 className="t-h3 text-ink">Product images</h3>
                   <p className="t-small text-ink-muted">
-                    At least 3, up to 10. JPG, PNG or WebP up to 10 MB; the first image is the cover. Square or 4:3
-                    photos at least 800 px wide look best.
+                    At least 3, up to 10. JPG, PNG or WebP up to 10 MB; the first image is the cover.{" "}
+                    <span data-testid="pf-image-rule">{PRODUCT_IMAGE_RULE_TEXT}</span>
                   </p>
                   {err("images") ? (
                     <p role="alert" className="t-small text-error-strong" data-testid="pf-images-error">
@@ -944,7 +944,7 @@ function FormBody({
                               ...p,
                               images: [
                                 ...p.images,
-                                { uploadId, url: `/api/v1/files/${uploadId}`, name: file.name, alt: "" },
+                                { uploadId, url: `/api/v1/uploads/${uploadId}/content`, name: file.name, alt: "" },
                               ],
                             },
                       );

@@ -10,6 +10,7 @@ import {
   PURPOSE_RULES,
   can,
   checkUploadPolicy,
+  productImageDimensionIssue,
   sanitizeFileName,
   sniffContentType,
   type FlagKey,
@@ -26,7 +27,7 @@ import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { auditMetadata, requestActor } from "../audit";
-import { ImageDecodeError, REENCODABLE, reencodeImage, type ReencodableImage } from "../images/reencode";
+import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
 import {
   DOWNLOAD_URL_TTL_MS,
   dispositionFor,
@@ -317,6 +318,18 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
       if (!(e instanceof ImageDecodeError)) throw e;
       issues.push({ path: "contentType", code: "content_mismatch", message: "The image could not be read. Upload a real JPG, PNG or WEBP file." });
     }
+  }
+  // BR-PRD-04 (spec 05 §6): product images are 1:1 or 4:3 and at least 800 px on the shortest side.
+  if (issues.length === 0 && reencoded && f.purpose === "product_image") {
+    let size: { width: number; height: number };
+    try {
+      size = await imageSize(bytes);
+    } catch (e) {
+      if (!(e instanceof ImageDecodeError)) throw e;
+      size = { width: 0, height: 0 };
+    }
+    const issue = productImageDimensionIssue(size.width, size.height);
+    if (issue) issues.push({ path: "file", ...issue });
   }
   const actor = uploadActor(ctx);
   if (issues.length > 0) {
