@@ -1,0 +1,39 @@
+# M2 reviewer report
+
+Agent: reviewer (independent, read-only) · Date: 30 Nov 2026 · Branch `m2-discovery` at `58bfe5b`, reviewed against `git diff develop...HEAD` (111 commits, 382 files).
+
+Read: CLAUDE.md, `docs/reviews/M2/scope.md` (CTO decisions D1–D11), the M2 tracker rows, the security, QA and SEO reports; the source of every new API route and service, the visibility module, the auth wrapper, the flag registry, the migrations, the main screens and the changes to existing tests; screens against `design/wireframes/WF-0xx.dc.html` and spec 04.
+
+**Run at `58bfe5b`** (no app started, no `.env*` read, clean tree before and after): `pnpm lint` exit 0; `pnpm typecheck` exit 0 (QA B3 confirmed fixed); `pnpm test:unit` 703/703 passed.
+**Not run:** API tests, Playwright, `./scripts/verify.sh M2` (tracked by QA and T2-34).
+
+## Verified (no finding)
+- **Authorization on every new route** through `route()` with `auth` and a permission key matching scope §1: SAVE/RECV `account.saved.manage`; BUY-02, BUY-04..06 `buyer.company.manage` (Owner only); BTEAM-02..06 `buyer.team.manage`; RTKT `support.tickets.own`; INQ-01 `buyer.inquiries.write`; CONT-01 and CRON-09 behind `flagGate`, CRON-09 also `cronRoute`.
+- **Ownership / IDOR:** saved items, saved searches and recent views filter on `userId: ctx.user.id` (404 otherwise); tickets `requester_id = caller` with `FOR UPDATE`; addresses scoped to the caller's company; team members and invitations via `scopeWhere(s)`; INQ-01 attachments must be the caller's, purpose `inquiry_attachment`, status `ready`; AUTH-14 resolves only the caller's sessions; AUTH-13 never returns tokens. No IDOR found.
+- **Status machines and audit rows:** INQ-01 starts at `inquiryMachine.initial` (`sent`) and writes `inquiry.created` in the same transaction; ticket transitions go through `transition()` (shared `ticketMachine`, audit row); Closed tickets read-only (409) while `FF_TICKET_CUSTOMER_REOPEN` is off; invitation revoke/resend use the machine; every SAVE, RECV, BUY, BTEAM, AUTH-12/14/15 and CRON-09 write is audited (D9, BR-GEN-07).
+- **One public-visibility module (BR-DISC-05):** INQ-01, SAVE-02 and RECV-02 call `server/catalog/visibility.ts`; no inline copy.
+- **Flags:** the 11 new proposed flags plus `FF_SEARCH_RANKING_BOOSTS` registered and off; D-10 flags on outside production; `FF_RELEASE_M3_QUOTING` / `FF_RELEASE_M4_ORDERS` code-only and off, checked by every Post RFQ / Request quote / Request Custom RFQ / Request order link; rejected wireframe content (BR-DISC-06/07/08, Buy Now / Add to Cart) absent.
+- **No fakes:** live counts on the homepage trust line; contact details labelled B-03 placeholders; seed uses `@example.test` only; no TODO stubs or dead buttons.
+- **Tests and gate:** no gate script changed; `test.skip` calls are width/remote guards with reasons; edits to M0/M1 tests justified (D2 hides Post RFQ, footer Contact → `/contact`, AUTH-12..15 now served with stronger assertions).
+
+## Findings
+
+| # | Severity | File:line | What is wrong | How to reproduce |
+|---|---|---|---|---|
+| R-1 | should-fix | `apps/web/src/components/discovery/not-found-views.tsx:13-63`; `apps/web/src/app/(marketplace)/p/[slugId]/page.tsx:166`; `docs/DECISIONS.md:200` (ADR-007 §4); `docs/api/openapi.yaml:7653` (CATL-03) | BR-DISC-04 (approved) only partly built: the "Product unavailable" state must show public alternatives (CATL-03: CATL-01 featured products). The page renders a generic 404 with search, Browse Categories and Contact Support, no alternatives. ADR-007 §4 still says HTTP 200 + noindex while code (after SEO-02) and `e2e/marketplace/seo-review-fixes.spec.ts:106` return 404: rule, ADR and contract disagree. | Open `/p/<slug>-<PRD-id>` for an archived/draft product: no product cards (compare the `supplier_suspended` state, which lists alternatives). Fix: render CATL-01 featured products in `ProductNotFoundView`, keep 404, correct ADR-007 §4. |
+| R-2 | should-fix | `apps/web/src/components/discovery/save-search.tsx:109` (`kind: "search"` hard-coded); `apps/web/src/components/buyer/saved/saved-searches-panel.tsx:617-625` | No way to create a saved filter set (WF-013, BR-DISC-17, D-10 flag on in staging). SAVE-05 accepts `kind: "filter_set"` but no screen sends it; real buyers only see "No saved filter sets yet." | New buyer → `/buyer/saved?tab=searches`: no way to create one. Fix: "Save these filters" on `/search` and `/c/*` (query without `q`), or record a decision removing the section. |
+| R-3 | should-fix | `apps/web/src/components/buyer/saved/saved-items-panel.tsx:129-136`; SAVE-01 contract `docs/api/openapi.yaml` ~8160 | WF-012 sort (Recently Saved / Price: Low to High) dropped without being recorded; scope §10 says "nothing silently dropped". | `/buyer/saved?tab=products`: no sort control. Fix: `sort=recent\|price_asc` on SAVE-01 + panel, or log the descoping. |
+| R-4 | should-fix | `apps/web/src/server/services/flag-rules.ts:258-262`; `apps/web/src/server/services/inquiries.ts:132-177` | An inquiry rule with action `hold` records a FlagHit but the inquiry still goes out `sent` and the supplier is notified (BR-PRD-12: "flag or hold for human review"). Not logged in BLOCKERS/KNOWN_ISSUES; the admin editor still offers `hold` for target `inquiry`. | Super Admin creates an enabled `inquiry` rule, action `hold`; buyer sends a matching inquiry → `sent`, supplier notified. Fix: refuse `hold` for `inquiry` until M3, or hold delivery; log it either way. |
+| R-5 | should-fix | `docs/TRACEABILITY.md`, `docs/API_INVENTORY.md`, `docs/TASK_TRACKER.md` (T2-02..T2-06 `todo`), BUSINESS_RULES BR-DISC-01..05 tests | M2 docs not synced (known, T2-33); trace check fails until they are. QA's earlier claim that 12 rows were set to Done is not reflected in the file, so the sync must re-check evidence. | `node scripts/trace-check.mjs M2` → FAIL. |
+| R-6 | nit | `apps/web/src/components/buyer/region-settings.tsx:80,195`; `apps/web/src/server/services/account.ts:40-48` | With `FF_UNIT_PREFERENCE` on, the Units control appears but every save returns 422 (`User.units` does not exist, D11f). Hide it or add a KNOWN_ISSUES entry. | Flag on → `/buyer/settings/region` → change Units → save fails. |
+| R-7 | nit | `apps/web/src/app/(marketplace)/page.tsx:139`; `apps/web/src/server/services/catalog/home.ts:96` | Popular-search chips (BR-DISC-09) hard-coded empty; `FF_DISCOVERY_PERSONALIZATION` only changes recommended categories. Note as partly built. | Flag on: no chips. |
+| R-8 | nit | `apps/web/src/server/services/saved-search-alerts.ts:30-31,57-75` | After L-6, each run counts at most 240 new matches per saved search, silently. Show "240+" or document the cap. | Unit-test `countNewMatches` with > 240 matches. |
+| R-9 | nit | `packages/db/prisma/migrations/20261130120000_m2_export_market_codes/migration.sql` | The D10 repair drops non-region export markets (e.g. "India", "CN") without audit or log. Acceptable for staging; add a KNOWN_ISSUES line before production data exists. | Row with `{IN, US}` → `{US}`. |
+| R-10 | nit | `e2e/marketplace/seo-review-fixes.spec.ts:114` | `test.skip(!hidden, …)` depends on seed data, so the BR-DISC-04 404 check can pass vacuously. Use a draft-product fixture. | Seed without draft/archived products: skipped, not failed. |
+| R-11 | nit | `apps/web/src/server/services/tickets.ts:349,362` | Requester replies trigger transitions whose machine actors are `system` / `support.tickets.work`, but the audit row names the requester. `transition()` does not check actors yet; record `metadata.trigger = customer_reply` on both. | `packages/shared/src/status-machines.ts:604-607`. |
+
+## Missed by earlier reports
+R-1 (including the ADR-007 §4 200-vs-404 conflict caused by SEO-02), R-2, R-3 and R-4 are not in the security, SEO or QA reports. QA N1 and the SEO hand-offs are already covered.
+
+REVIEW: BLOCKING=0 SHOULD_FIX=5
+BLOCKING=0
