@@ -51,9 +51,9 @@ const EXPECTED: Record<string, number> = {
   evidence: 2,
   tickets: 3,
   ticket_messages: 6,
-  kb_articles: 5,
-  feature_flags: 70, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
-  // 11 M2 proposed flags and 2 M2 release switches (all off)
+  kb_articles: 13, // KB-0101..0105 + 8 WF-030 Help Center articles (M2 scope §6.7)
+  feature_flags: 71, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
+  // 11 M2 proposed flags, 2 M2 release switches and FF_SEARCH_RANKING_BOOSTS (B-66) (all off)
   system_settings: 10,
   fx_rates: 2,
   flag_rules: 6,
@@ -480,6 +480,50 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     expect(byKey.filter((k) => k === "spec_sheet")).toHaveLength(2);
     expect(byKey.filter((k) => k === "test_report")).toHaveLength(2);
     for (const d of docs) expect(d.fileObject, d.id).toMatchObject({ visibility: "public", status: "attached" });
+  });
+
+  it("M2: verified spec 11 suppliers have a stored logo, cover and three captioned factory photos", async () => {
+    const sups = await db.supplierCompany.findMany({
+      where: { publicId: { lte: "SUP-1014" } },
+      select: { id: true, publicId: true, verificationLevel: true, logoUrl: true, coverUrl: true, photoUrls: true, photoDetails: true },
+    });
+    for (const s of sups) {
+      if (s.verificationLevel === "unverified") {
+        expect([s.logoUrl, s.coverUrl, s.photoUrls.length], s.publicId).toEqual([null, null, 0]); // B-61 default
+        continue;
+      }
+      const urls = [s.logoUrl!, s.coverUrl!, ...s.photoUrls];
+      expect(urls, s.publicId).toHaveLength(5);
+      const ids = urls.map((u) => u.replace("/api/v1/files/", ""));
+      const files = await db.fileObject.findMany({ where: { id: { in: ids } } });
+      expect(files.map((f) => f.purpose).sort(), s.publicId).toEqual([
+        "company_cover",
+        "company_logo",
+        "company_photo",
+        "company_photo",
+        "company_photo",
+      ]);
+      for (const f of files)
+        expect(f, s.publicId).toMatchObject({
+          visibility: "public",
+          status: "attached",
+          attachedType: "SupplierCompany",
+          attachedId: s.id,
+          mime: "image/png",
+        });
+      const details = s.photoDetails as { uploadId: string; kind: string; caption: string }[];
+      expect(details.map((d) => d.uploadId), s.publicId).toEqual(ids.slice(2));
+      expect(details.map((d) => d.kind)).toEqual(["factory", "production", "office"]);
+    }
+  });
+
+  it("M2 (WF-030, scope §6.7): DRAFT help articles in the four WF-030 categories, two tagged product-faq", async () => {
+    const kb = await db.kbArticle.findMany({ where: { status: "published", deletedAt: null } });
+    expect(new Set(kb.map((k) => k.category))).toEqual(
+      new Set(["RFQs & Quotations", "Orders & order requests", "Shipping & Delivery", "Verification & Trust"]),
+    );
+    for (const k of kb) expect(k.body, k.publicId).toMatch(/^DRAFT: /);
+    expect(kb.filter((k) => k.tags.includes("product-faq")).map((k) => k.publicId).sort()).toEqual(["KB-0112", "KB-0113"]);
   });
 });
 
