@@ -358,8 +358,9 @@ export async function replyMyTicket(ctx: SessionContext, publicId: string, input
         },
       });
     } else if (from === "resolved") {
-      // BR-TKT-05: a customer reply on Resolved reopens to Assigned.
-      await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "customer_reply", actor, after: { reopenedCount: t.reopenedCount + 1 }, meta });
+      // BR-TKT-05: a customer reply on Resolved reopens to Assigned. The machine lists this transition for system /
+      // support actors; the audit row names the requester, so `metadata.trigger` records why (reviewer R-11).
+      await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "customer_reply", actor, after: { reopenedCount: t.reopenedCount + 1 }, metadata: { trigger: "customer_reply" }, meta });
       target = await tx.ticket.update({ where: { id: t.id }, data: { status: "assigned", resolvedAt: null, reopenedCount: { increment: 1 } } });
     } else if (from === "closed") {
       if (!reopenFlag) {
@@ -369,7 +370,7 @@ export async function replyMyTicket(ctx: SessionContext, publicId: string, input
       const withinWindow = !!t.closedAt && at.getTime() - t.closedAt.getTime() <= REOPEN_WINDOW_DAYS * DAY_MS;
       if (withinWindow) {
         // BR-TKT-18 (proposed, FF_TICKET_CUSTOMER_REOPEN) with BR-TKT-06: reopen within 30 days of closing.
-        await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "reopen", actor, after: { reopenedCount: t.reopenedCount + 1 }, meta });
+        await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "reopen", actor, after: { reopenedCount: t.reopenedCount + 1 }, metadata: { trigger: "customer_reply" }, meta });
         target = await tx.ticket.update({ where: { id: t.id }, data: { status: "assigned", closedAt: null, resolvedAt: null, reopenedCount: { increment: 1 } } });
       } else {
         // BR-TKT-06: later replies start a new ticket linked to the old one.

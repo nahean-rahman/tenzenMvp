@@ -326,6 +326,7 @@ describe("RTKT-04 reply", () => {
     const a = await db.auditLog.findFirstOrThrow({ where: { entityId: row.id, action: "ticket.resumed" } });
     expect(a.before).toMatchObject({ status: "pending" });
     expect(a.after).toMatchObject({ status: "assigned" });
+    expect(a.metadata).toMatchObject({ trigger: "customer_reply" });
   });
 
   it("Resolved → Assigned (BR-TKT-05, ticket.reopened) with reopened_count + 1", async () => {
@@ -337,6 +338,9 @@ describe("RTKT-04 reply", () => {
     expect((await json(res)).ticket).toMatchObject({ status: "assigned", resolvedAt: null });
     expect((await db.ticket.findUniqueOrThrow({ where: { id: row.id } })).reopenedCount).toBe(1);
     expect(await db.auditLog.count({ where: { entityId: row.id, action: "ticket.reopened" } })).toBe(1);
+    // Reviewer R-11: the requester's reply drives a system/support transition, so the row says why.
+    const a = await db.auditLog.findFirstOrThrow({ where: { entityId: row.id, action: "ticket.reopened" } });
+    expect(a).toMatchObject({ actorId: b.id, metadata: expect.objectContaining({ trigger: "customer_reply" }) });
   });
 
   it("Closed is read-only while FF_TICKET_CUSTOMER_REOPEN is off: 409 invalid_state_transition, nothing stored", async () => {
@@ -365,6 +369,8 @@ describe("RTKT-04 reply", () => {
       expect(r1.status).toBe(201);
       expect((await json(r1)).ticket).toMatchObject({ id: recent.id, status: "assigned", closedAt: null, canReply: true });
       expect(await db.auditLog.count({ where: { entityPublicId: recent.id, action: "ticket.reopened" } })).toBe(1);
+      const reopened = await db.auditLog.findFirstOrThrow({ where: { entityPublicId: recent.id, action: "ticket.reopened" } });
+      expect(reopened.metadata).toMatchObject({ trigger: "customer_reply" });
 
       const r2 = await replyTo(b.jar, old.id, { body: "Following up on the old question" });
       expect(r2.status).toBe(201);
