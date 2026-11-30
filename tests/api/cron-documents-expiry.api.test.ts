@@ -1,6 +1,7 @@
 // CRON-01 document expiry (BR-VER-10/11; BR-VER-12 behind FF_AUTO_DOWNGRADE). The job runs at an injected clock:
 // the route's `now` parameter (development/test only) and the service's `at` argument.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DocumentStatus, VerificationLevel } from "@tenzen/db";
 import { GET as cron } from "../../apps/web/src/app/api/cron/documents-expiry/route";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { cronClock } from "../../apps/web/src/server/http/cron";
@@ -36,6 +37,34 @@ describe("CRON-01 authorization", () => {
 });
 
 describe("CRON-01 expiring and expired", () => {
+  // The job is global and these tests run it at future dates (2027, 2028): every approved supplier document in the
+  // shared run database expires and, with FF_AUTO_DOWNGRADE on, every supplier holding one is downgraded. When the
+  // seed already ran (file order), that left the seeded suppliers Unverified and their products non-public for every
+  // later file (search-typo-tolerance found no seeded products under `--sequence.shuffle.files`). Rows that existed
+  // before this block are put back afterwards; the fixtures' own rows are what the assertions check.
+  let docsBefore: { id: string; status: DocumentStatus }[] = [];
+  let levelsBefore: { id: string; verificationLevel: VerificationLevel }[] = [];
+  beforeAll(async () => {
+    docsBefore = await db.document.findMany({ where: { ownerType: "supplier_company" }, select: { id: true, status: true } });
+    levelsBefore = await db.supplierCompany.findMany({ select: { id: true, verificationLevel: true } });
+  });
+  afterAll(async () => {
+    const docIds = docsBefore.map((d) => d.id);
+    const docsNow = new Map((await db.document.findMany({ where: { id: { in: docIds } }, select: { id: true, status: true } })).map((d) => [d.id, d.status]));
+    for (const d of docsBefore) {
+      if (docsNow.has(d.id) && docsNow.get(d.id) !== d.status) await db.document.update({ where: { id: d.id }, data: { status: d.status } });
+    }
+    const supIds = levelsBefore.map((c) => c.id);
+    const levelsNow = new Map(
+      (await db.supplierCompany.findMany({ where: { id: { in: supIds } }, select: { id: true, verificationLevel: true } })).map((c) => [c.id, c.verificationLevel]),
+    );
+    for (const c of levelsBefore) {
+      if (levelsNow.has(c.id) && levelsNow.get(c.id) !== c.verificationLevel) {
+        await db.supplierCompany.update({ where: { id: c.id }, data: { verificationLevel: c.verificationLevel } });
+      }
+    }
+  });
+
   it("approved within 30 days → expiring; past expiry → expired; system audit rows; supplier and staff notified; idempotent", async () => {
     const reviewer = await staff("verification");
     const { company } = await makeSupplierCompany({ verificationLevel: "verified" });
