@@ -253,6 +253,24 @@ export async function seedSupply(db: Db): Promise<void> {
       }),
     }),
   );
+  // Databases seeded before the fix hold SUP-1021's re-review changes under keys VCASE-07 never applied (`address`,
+  // `registrationNo`); converge them on the SUP-02 format once. Guarded on a legacy key, so a re-run changes nothing.
+  let repaired = 0;
+  for (const s of M1_SUPPLIERS) {
+    if (!s.extra?.pendingChanges) continue;
+    const row = await db.verificationCase.findUnique({
+      where: { id: uid(s.caseId) },
+      select: { status: true, pendingChanges: true },
+    });
+    const held = row?.pendingChanges as Record<string, unknown> | null | undefined;
+    if (row?.status !== "in_review" || !held || !("address" in held || "registrationNo" in held)) continue;
+    await db.verificationCase.update({
+      where: { id: uid(s.caseId) },
+      data: { pendingChanges: s.extra.pendingChanges as Prisma.InputJsonValue },
+    });
+    repaired += 1;
+  }
+  if (repaired) log("pending changes repaired", repaired);
 
   const docs: Prisma.DocumentCreateManyInput[] = [];
   for (const s of M1_SUPPLIERS) {

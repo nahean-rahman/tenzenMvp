@@ -61,7 +61,11 @@ export interface M1SupplierDef {
     resubmissionNote?: string;
     decisionReason?: string;
     escalationReason?: string;
-    pendingChanges?: Record<string, { from: string | null; to: string }>;
+    /**
+     * Legal changes held for re-review, in the format SUP-02 writes and VCASE-07 applies (BR-VER-08): `legalName` or
+     * `legal.<SupplierLegal field>`, `from` = the approved value, `to` = the value approval puts on the live profile.
+     */
+    pendingChanges?: Record<string, { from: unknown; to: unknown }>;
   };
 }
 
@@ -364,8 +368,12 @@ export const M1_SUPPLIERS: M1SupplierDef[] = [
     // Approved earlier; the owner changed legal fields after approval, so only these go back to review (BR-VER-08).
     extra: {
       pendingChanges: {
-        address: { from: "Chhagalnaiya, Feni", to: "BSCIC Industrial Area, Feni Sadar, Feni" },
-        registrationNo: { from: "C-118204", to: "C-118204/2026" },
+        // from = the seeded live values (registration_no C-<118000 + n>, the trade licence document below).
+        "legal.registrationNumber": { from: "C-119021", to: "C-119021/2026" },
+        "legal.tradeLicense": {
+          from: { number: "TL-2012-5530", issuingAuthority: "Feni Pourashava", expiresAt: "2027-06-30" },
+          to: { number: "TL-2026-0417", issuingAuthority: "Feni Pourashava", expiresAt: "2028-06-30" },
+        },
       },
     },
     docs: [
