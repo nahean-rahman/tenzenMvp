@@ -470,6 +470,16 @@ test.describe("@WF-003 search page performance (PERF B1)", () => {
     await page.waitForTimeout(500);
     const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
     expect(cls, "cumulative layout shift").toBeLessThan(0.1);
+    // A query that applies a seeded synonym (jute ↔ hessian) adds the "Including results for …" line to the subline;
+    // its arrival must not shift the page either (PERF re-check, B1 residual: 72 px subline vs 48 px reserved).
+    await page.evaluate(() => ((window as unknown as { __cls: number }).__cls = 0));
+    await page.goto(`/search?q=jute`);
+    await expect(page.getByTestId("search-synonyms")).toBeVisible();
+    await page.waitForTimeout(500);
+    const clsSynonyms = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
+    expect(clsSynonyms, "cumulative layout shift with the synonym line").toBeLessThan(0.1);
+    await page.goto(`/search?q=${l.tok}`);
+    await expect.poll(async () => (await cardNames(page)).length).toBe(3);
     // The first card images (LCP candidates) are eager with high priority; none of them is lazy.
     const imgs = (await results(page)).locator("article img");
     const n = await imgs.count();

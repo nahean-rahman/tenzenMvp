@@ -149,10 +149,11 @@ export default async function SearchPage({ searchParams }: Props) {
               <div className="flex min-w-0 flex-col gap-1">
                 <h1 className="t-h1 text-ink [overflow-wrap:anywhere]">Sourcing Discovery</h1>
                 {/*
-                 * PERF B1: reserve the streamed subline's height (two lines of body-lg at 375, one from md) so its
-                 * arrival does not push the results down (CLS).
+                 * PERF B1: reserve the streamed subline's height so its arrival does not push the results down
+                 * (CLS). With a synonym note ("Including results for …") the subline is three lines of body-lg at
+                 * 375 and two from md (PERF re-check: 72 px vs 48 px reserved), so reserve that.
                  */}
-                <div className="min-h-12 md:min-h-6" data-testid="search-subline-slot">
+                <div className="min-h-18 md:min-h-12" data-testid="search-subline-slot">
                   <Suspense fallback={<Skeleton className="h-6 w-72 max-w-full" />}>
                     <Subline type={type} qs={qs} q={q} />
                   </Suspense>
