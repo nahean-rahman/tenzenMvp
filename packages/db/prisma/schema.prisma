@@ -800,6 +800,10 @@ model SupplierCompany {
   registrationNo        String?             @map("registration_no")
   productionLines       Int?                @map("production_lines")
   machinery             String?
+  // QC process text (SUP-02 factory.qcProcess) and per-photo caption/kind (SUP-02 photos[]), migration
+  // 20261130000000_m1_supply_fields. photo_details is a JSON array [{ uploadId, caption?, kind? }] in photo_urls order.
+  qcProcess             String?             @map("qc_process")
+  photoDetails          Json                @default("[]") @map("photo_details")
   mainProducts          String[]            @default([]) @map("main_products")
   // Contact person (05 §1 step 4); WhatsApp optional.
   contactName           String?             @map("contact_name")
@@ -2231,7 +2235,7 @@ model SupplierBankAccount {
   branchEnc        Bytes?          @map("branch_enc")
   swiftRoutingEnc  Bytes?          @map("swift_routing_enc")
   last4            String          @db.Char(4)
-  encKeyVersion    Int             @default(1) @map("enc_key_version")
+  encKeyVersion    Int             @default(2) @map("enc_key_version")
   isPrimary        Boolean         @default(true) @map("is_primary")
   createdById      String?         @map("created_by_id") @db.Uuid
   createdBy        User?           @relation("SupplierBankAccount_createdBy", fields: [createdById], references: [id], onDelete: SetNull)

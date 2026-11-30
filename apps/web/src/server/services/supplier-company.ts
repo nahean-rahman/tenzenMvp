@@ -65,7 +65,7 @@ function holds(ctx: SessionContext, m: MembershipInfo, key: Parameters<typeof ca
   return can(ctx.principal, key, { supplierCompanyId: m.companyId });
 }
 
-async function latestCase(tx: DbOrTx, companyId: string): Promise<CaseRow | null> {
+export async function latestCase(tx: DbOrTx, companyId: string): Promise<CaseRow | null> {
   return tx.verificationCase.findFirst({ where: { supplierId: companyId }, orderBy: { createdAt: "desc" } });
 }
 
@@ -83,6 +83,12 @@ const uploadIdOf = (path: string): string | null => {
   const m = /\/api\/v1\/files\/([0-9a-f-]{36})$/i.exec(path);
   return m ? m[1]!.toLowerCase() : null;
 };
+type PhotoDetail = { uploadId: string; caption?: string; kind?: "factory" | "office" | "production" | "other" };
+/** supplier_companies.photo_details: caption/kind per photo upload (SUP-02 CompanyPhoto). */
+function photoDetailsOf(c: Pick<CompanyRow, "photoDetails">): Map<string, PhotoDetail> {
+  const list = Array.isArray(c.photoDetails) ? (c.photoDetails as PhotoDetail[]) : [];
+  return new Map(list.filter((x) => x && typeof x.uploadId === "string").map((x) => [x.uploadId, x]));
+}
 const isoDate = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : undefined);
 const num = (d: Prisma.Decimal | null) => (d === null ? null : Number(d));
 function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
@@ -195,6 +201,7 @@ function companyDto(
       factoryAreaSqft: c.factoryAreaSqft ?? undefined,
       productionLines: c.productionLines ?? undefined,
       machinery: c.machinery ?? undefined,
+      qcProcess: c.qcProcess ?? undefined,
       monthlyCapacity:
         c.monthlyCapacity !== null && c.capacityUnit ? { quantity: c.monthlyCapacity, unit: c.capacityUnit } : undefined,
       employeeRange: c.employeeRange ?? undefined,
@@ -208,7 +215,9 @@ function companyDto(
     coverUrl: fileUrl(c.coverUrl),
     photos: c.photoUrls.flatMap((p) => {
       const id = uploadIdOf(p);
-      return id ? [{ uploadId: id, url: fileUrl(p)! }] : [];
+      if (!id) return [];
+      const d = photoDetailsOf(c).get(id);
+      return [compact({ uploadId: id, url: fileUrl(p)!, caption: d?.caption, kind: d?.kind })];
     }),
     certifications: certificationsDto(c, docs),
     catalogs: docs
@@ -234,7 +243,7 @@ function companyDto(
 }
 
 /** Full company view. `includeBank`: only for holders of supplier.bank.manage (D-25 J4). */
-async function companyView(tx: DbOrTx, companyId: string, includeBank: boolean) {
+export async function companyView(tx: DbOrTx, companyId: string, includeBank: boolean) {
   const c = await tx.supplierCompany.findFirst({ where: { id: companyId, deletedAt: null } });
   if (!c) throw notFound("Supplier company");
   const [docs, vcase, bank] = await Promise.all([
@@ -358,6 +367,7 @@ function factoryData(f: FactoryInput): Prisma.SupplierCompanyUpdateInput {
   if (f.factoryAreaSqft !== undefined) d.factoryAreaSqft = f.factoryAreaSqft;
   if (f.productionLines !== undefined) d.productionLines = f.productionLines;
   if (f.machinery !== undefined) d.machinery = f.machinery;
+  if (f.qcProcess !== undefined) d.qcProcess = f.qcProcess;
   if (f.monthlyCapacity !== undefined) {
     d.monthlyCapacity = f.monthlyCapacity.quantity;
     d.capacityUnit = f.monthlyCapacity.unit;
@@ -371,7 +381,7 @@ function factoryData(f: FactoryInput): Prisma.SupplierCompanyUpdateInput {
  * company's verification documents of that kind (`not_uploaded` until a file is attached through VER-02), so the
  * reviewer compares the same values the supplier typed (BR-VER-17).
  */
-async function writeLegal(tx: DbOrTx, companyId: string, caseId: string | null, legal: LegalInput, userId: string) {
+export async function writeLegal(tx: DbOrTx, companyId: string, caseId: string | null, legal: LegalInput, userId: string) {
   const docs = await companyDocs(tx, companyId);
   const upsert = async (kind: string, v: { number: string; issuer?: string | null; expiresAt?: string | null }) => {
     const existing = latestOfKind(docs, kind);
@@ -811,7 +821,12 @@ export async function updateSupplierCompany(ctx: SessionContext, input: Supplier
     if (contactVisibility !== undefined) data.contactVisibility = contactVisibility;
     if (logoUploadId !== undefined) data.logoUrl = logoUploadId ? `${FILE_ROUTE}${logoUploadId}` : null;
     if (coverUploadId !== undefined) data.coverUrl = coverUploadId ? `${FILE_ROUTE}${coverUploadId}` : null;
-    if (photos !== undefined) data.photoUrls = [...new Set(photos.map((p) => `${FILE_ROUTE}${p.uploadId}`))];
+    if (photos !== undefined) {
+      const seen = new Set<string>();
+      const unique = photos.filter((p) => !seen.has(p.uploadId) && !!seen.add(p.uploadId));
+      data.photoUrls = unique.map((p) => `${FILE_ROUTE}${p.uploadId}`);
+      data.photoDetails = unique.map((p) => compact({ uploadId: p.uploadId, caption: p.caption, kind: p.kind })) as Prisma.InputJsonValue;
+    }
     if (certifications !== undefined) data.certifications = await writeCertifications(tx, c.id, certifications, ctx.user.id);
     if (catalogs !== undefined) await writeCatalogs(tx, c.id, catalogs, ctx.user.id);
     if (legal !== undefined && !holdForReview && legalChanged) await writeLegal(tx, c.id, vcase?.id ?? null, legal, ctx.user.id);
