@@ -461,7 +461,8 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
       failures.push("CATL-06 unverified: no supplier_unverified notice");
     await page.goto(`/s/${w.sUnv.slug}-${w.sUnv.publicId}`);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
-    await expect(page.getByText(/unverified/i).first()).toBeVisible();
+    // BR-VER-15: the grey notice is the only unverified signal (UX-5 removed the header badge this matched before).
+    await expect(page.getByTestId("supplier-unverified-notice")).toBeVisible();
     await expect(page.getByText(w.pUnv.name)).toHaveCount(0);
 
     // Category pages: a hidden category, a hidden root and a public child of it are 404.
