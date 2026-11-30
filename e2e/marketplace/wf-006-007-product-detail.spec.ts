@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
-import { createUser, isolateClient, TEST_PASSWORD } from "../auth/helpers";
+import { baseUrl, createUser, isolateClient, siteUrl, TEST_PASSWORD } from "../auth/helpers";
 import { staffPage } from "../admin/fixtures";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
@@ -71,9 +71,8 @@ function detail(page: Page, id: string, currency?: string): Promise<Detail> {
 }
 
 const pathOf = (p: { slug: string; id: string }) => `/p/${p.slug}-${p.id}`;
-const base = () => test.info().project.use.baseURL ?? "http://localhost:3100";
 /** Origin for cookie-bearing POSTs (Better Auth / route CSRF checks), valid before the first navigation too. */
-const originHeader = (_page?: Page) => ({ origin: new URL(base()).origin });
+const originHeader = (_page?: Page) => ({ origin: new URL(baseUrl()).origin });
 
 async function hydrated(page: Page) {
   await expect(page.locator("html[data-search-ready]")).toHaveCount(1);
@@ -212,7 +211,7 @@ test.describe("@WF-006 product detail", () => {
     // Canonical and JSON-LD (ADR-007 §4, §6).
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
-      `${base()}${pathOf(p)}`,
+      `${siteUrl()}${pathOf(p)}`,
     );
     const ld = await jsonLd(page, "jsonld-product");
     expect(ld).toMatchObject({
@@ -220,7 +219,7 @@ test.describe("@WF-006 product detail", () => {
       "@type": "Product",
       name: p.name,
       sku: p.id,
-      url: `${base()}${pathOf(p)}`,
+      url: `${siteUrl()}${pathOf(p)}`,
     });
     const lo = Math.min(...p.priceTiers.map((t) => t.unitPrice.amountMinor));
     const hi = Math.max(...p.priceTiers.map((t) => t.unitPrice.amountMinor));
@@ -235,7 +234,7 @@ test.describe("@WF-006 product detail", () => {
     expect(crumbs["@type"]).toBe("BreadcrumbList");
     const items = crumbs.itemListElement as { position: number; name: string; item: string }[];
     expect(items[0]).toMatchObject({ position: 1, name: "Home" });
-    expect(items.at(-1)).toMatchObject({ name: p.name, item: `${base()}${pathOf(p)}` });
+    expect(items.at(-1)).toMatchObject({ name: p.name, item: `${siteUrl()}${pathOf(p)}` });
 
     // Tabs (accordions below 768 px): Description, Specifications, Packaging & Shipping, Documents.
     const labels = ["Description", "Specifications", "Packaging & Shipping", /^Documents/];
@@ -363,7 +362,7 @@ test.describe("@WF-006 product detail", () => {
     // A query string is not the canonical page (ADR-007 §4).
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
-      `${base()}${pathOf(usd)}`,
+      `${siteUrl()}${pathOf(usd)}`,
     );
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   });

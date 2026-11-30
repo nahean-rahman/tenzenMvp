@@ -10,7 +10,13 @@
 // points); axe and overflow at every width.
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { createUser, isolateClient, TEST_PASSWORD } from "../auth/helpers";
+import {
+  createUser,
+  isolateClient,
+  requestUrl,
+  siteAbs as abs,
+  TEST_PASSWORD,
+} from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   BUYER_OWNER,
@@ -76,8 +82,6 @@ test.beforeEach(async ({ page }) => {
   await isolateClient(page);
 });
 
-const base = () => test.info().project.use.baseURL ?? "http://localhost:3100";
-const abs = (path: string) => new URL(path, `${base()}/`).toString();
 const profilePath = (s: { slug: string; id: string }) => `/s/${s.slug}-${s.id}`;
 
 async function getJson<T>(page: Page, path: string): Promise<T> {
@@ -590,7 +594,8 @@ test.describe("@WF-009 supplier profile", () => {
         "href",
         d.downloadUrl,
       );
-      const file = await page.request.get(d.downloadUrl);
+      // Absolute public file URLs are built on the site URL (APP_BASE_URL); fetch the same path on the baseURL.
+      const file = await page.request.get(requestUrl(d.downloadUrl));
       expect(file.status(), d.downloadUrl).toBe(200);
     }
     await expectNoAxeViolations(page);

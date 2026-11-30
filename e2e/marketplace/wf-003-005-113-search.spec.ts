@@ -8,7 +8,7 @@
 // (BR-AUTH-16), Save This Search (SAVE-05), the recently viewed strip (RECV-01), axe and overflow at every width.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { TEST_PASSWORD, createUser, isolateClient } from "../auth/helpers";
+import { TEST_PASSWORD, createUser, isolateClient, siteAbs } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   db,
@@ -25,10 +25,6 @@ test.beforeEach(async ({ page }) => {
   test.skip(REMOTE, NEEDS_DB);
   await isolateClient(page);
 });
-
-function base() {
-  return test.info().project.use.baseURL ?? "http://localhost:3100";
-}
 
 /** A lower-case letters-only word no seed row contains (survives English stemming unchanged). */
 function token(): string {
@@ -215,9 +211,7 @@ test.describe("@WF-003 search results grid", () => {
     expect(res?.headers()["x-robots-tag"]).toContain("noindex");
     // ADR-007 §4: internal search is always noindex, follow; canonical keeps only the normalised q and the type.
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
-    expect(await canonical(page)).toBe(
-      new URL(`/search?q=${l.tok}&type=products`, `${base()}/`).toString(),
-    );
+    expect(await canonical(page)).toBe(siteAbs(`/search?q=${l.tok}&type=products`));
     await expect(page).toHaveTitle(new RegExp(`Products matching “${l.tok}”`));
 
     await expect(page.getByRole("heading", { level: 1, name: "Sourcing Discovery" })).toBeVisible();
@@ -276,9 +270,7 @@ test.describe("@WF-003 search results grid", () => {
     await expect(page).toHaveURL(/availability=in_stock/);
     await expect.poll(() => cardNames(page)).toEqual([l.tote.name]);
     await expect(page.getByTestId("active-filters")).toContainText("In stock");
-    expect(await canonical(page)).toBe(
-      new URL(`/search?q=${l.tok}&type=products`, `${base()}/`).toString(),
-    );
+    expect(await canonical(page)).toBe(siteAbs(`/search?q=${l.tok}&type=products`));
     // Focus stays on a live control after the change (WCAG 2.4.3): not lost to <body>.
     expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
 
@@ -433,9 +425,7 @@ test.describe("@WF-003 search results grid", () => {
     const list = await results(page);
     await expect(list.getByRole("heading", { name: l.supplier.legalName })).toBeVisible();
     await expect(list.getByText(other.legalName)).toHaveCount(0);
-    expect(await canonical(page)).toBe(
-      new URL(`/search?q=${l.tok}&type=suppliers`, `${base()}/`).toString(),
-    );
+    expect(await canonical(page)).toBe(siteAbs(`/search?q=${l.tok}&type=suppliers`));
     await expectNoHorizontalOverflow(page);
   });
 });
@@ -506,9 +496,7 @@ test.describe("@WF-004 search results list", () => {
     await expect(list.locator('article[data-variant="list"]')).toHaveCount(3);
     await expect(list.locator("article", { hasText: l.tote.name })).toContainText(l.tote.publicId);
     // `view` is a presentation parameter: still noindex with the same canonical.
-    expect(await canonical(page)).toBe(
-      new URL(`/search?q=${l.tok}&type=products`, `${base()}/`).toString(),
-    );
+    expect(await canonical(page)).toBe(siteAbs(`/search?q=${l.tok}&type=products`));
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
 
@@ -537,7 +525,7 @@ test.describe("@WF-005 product card actions", () => {
     const prompt = page.getByRole("dialog", { name: "Sign in to save" });
     await expect(prompt).toBeVisible();
     const signIn = await prompt.getByTestId("auth-prompt-sign-in").getAttribute("href");
-    expect(new URL(signIn ?? "", base()).searchParams.get("next")).toBe(
+    expect(new URL(signIn ?? "", page.url()).searchParams.get("next")).toBe(
       `/search?q=${l.tok}&resume=save.${l.tote.publicId}`,
     );
     await expectNoAxeViolations(page);
@@ -577,8 +565,8 @@ test.describe("@WF-005 product card actions", () => {
     const prompt = page.getByRole("dialog", { name: "Sign in to send an inquiry" });
     await expect(prompt).toBeVisible();
     const href = await prompt.getByTestId("auth-prompt-sign-in").getAttribute("href");
-    const next = new URL(href ?? "", base()).searchParams.get("next") ?? "";
-    expect(new URL(next, base()).searchParams.get("resume")).toBe(
+    const next = new URL(href ?? "", page.url()).searchParams.get("next") ?? "";
+    expect(new URL(next, page.url()).searchParams.get("resume")).toBe(
       `inquiry.${l.supplier.publicId}.${l.sack.publicId}`,
     );
     await page.keyboard.press("Escape");

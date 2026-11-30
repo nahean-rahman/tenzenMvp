@@ -53,6 +53,38 @@ export async function isolateClient(page: Page): Promise<string> {
   return ip;
 }
 
+const trimSlash = (url: string) => url.replace(/\/+$/, "");
+
+/** The URL the tests request (navigation, `page.request`): the project baseURL, else the local app. */
+export function baseUrl(): string {
+  return trimSlash(test.info().project.use.baseURL ?? "http://localhost:3100");
+}
+
+/**
+ * The site URL that canonical, og:url, og:image, sitemap <loc>, JSON-LD urls and the robots Sitemap line are built
+ * from (ADR-007 §4.2, D-26: `primaryBaseUrl()`, never the Host header). On a Vercel preview that is the branch alias,
+ * not the immutable deployment URL the tests request, so the remote workflow passes it as E2E_SITE_URL. Unset
+ * (local runs), it is the baseURL, which the local app is started with as APP_BASE_URL.
+ */
+export function siteUrl(): string {
+  const env = process.env.E2E_SITE_URL?.trim();
+  return env ? trimSlash(env) : baseUrl();
+}
+
+/** `path` as an absolute URL on the site URL (what a canonical / og:url / sitemap <loc> must equal). */
+export const siteAbs = (path: string) => new URL(path, `${siteUrl()}/`).toString();
+
+/**
+ * Maps a site-URL address (taken from a sitemap <loc> or a canonical) to the same path on the baseURL, so it can be
+ * requested. Anything not on the site URL is returned unchanged, so a wrong origin still fails the test.
+ */
+export function requestUrl(siteAddress: string): string {
+  const site = `${siteUrl()}/`;
+  return siteAddress.startsWith(site)
+    ? `${baseUrl()}/${siteAddress.slice(site.length)}`
+    : siteAddress;
+}
+
 /** An e-mail-verified, active user with a credential account (optionally staff, optionally a buyer company). */
 export async function createUser(opts: {
   tag: string;

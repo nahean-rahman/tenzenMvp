@@ -28,7 +28,6 @@ import {
 } from "../supplier/helpers";
 
 const ONCE = "chromium-1280";
-const base = () => test.info().project.use.baseURL ?? "http://localhost:3100";
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(REMOTE, NEEDS_DB);
@@ -707,6 +706,5 @@ test.describe("@WF-012 @WF-006 @WF-009 BR-DISC-02 / INQ-01 targets follow visibi
     const back = await lists();
     expect(back).toContain(w.pOk.publicId);
     expect(back).toContain(w.sOk.publicId);
-    void base;
   });
 });

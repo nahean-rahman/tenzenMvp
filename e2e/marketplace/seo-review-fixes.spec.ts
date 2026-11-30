@@ -9,12 +9,11 @@
 // - SEO-06: every public page sends an absolute og:image, and the default image is a PNG.
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { isolateClient } from "../auth/helpers";
+import { isolateClient, siteAbs, siteUrl } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { db } from "../supplier/helpers";
 
 const WIDE = "chromium-1280";
-const base = () => test.info().project.use.baseURL ?? "http://localhost:3100";
 
 test.beforeEach(async ({ page }) => {
   test.skip(test.info().project.name !== WIDE, "server output; one width is enough");
@@ -184,7 +183,7 @@ test.describe("@WF-006 @WF-009 canonical id case (SEO-13)", () => {
       expect(lower).not.toBe(canonical);
       const res = await page.request.get(`${lower}?utm_source=qa`, { maxRedirects: 0 });
       expect(res.status(), lower).toBe(308);
-      expect(new URL(res.headers().location!, base()).pathname, lower).toBe(canonical);
+      expect(new URL(res.headers().location!, res.url()).pathname, lower).toBe(canonical);
       expect(res.headers().location, lower).toContain("utm_source=qa");
     }
   });
@@ -233,7 +232,7 @@ test.describe("@WF-002 @WF-008 @WF-010 past-the-end listing pages (SEO-04)", () 
     for (const path of listings) {
       const r = await rawHtml(page.request, `${path}?page=999`);
       expect(r.status, path).toBe(200);
-      expect(canonicalOf(r.html), path).toBe(new URL(path, `${base()}/`).toString());
+      expect(canonicalOf(r.html), path).toBe(siteAbs(path));
       expect(titleOf(r.html), path).not.toContain("Page 999");
     }
   });
@@ -258,10 +257,11 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-008 @WF-009 @WF-129 Open Graph image 
       expect(r.status, path).toBe(200);
       const images = ogImagesOf(r.html);
       expect(images.length, `${path}: og:image`).toBeGreaterThanOrEqual(1);
-      for (const url of images) expect(url.startsWith(`${base()}/`), `${path}: ${url}`).toBe(true);
+      for (const url of images)
+        expect(url.startsWith(`${siteUrl()}/`), `${path}: ${url}`).toBe(true);
     }
     const home = ogImagesOf((await rawHtml(page.request, "/")).html);
-    expect(home).toEqual([`${base()}/og-image.png`]);
+    expect(home).toEqual([siteAbs("/og-image.png")]);
     const img = await page.request.get("/og-image.png");
     expect(img.status()).toBe(200);
     expect(img.headers()["content-type"]).toBe("image/png");

@@ -5,7 +5,7 @@
 // and hidden-category (404) states, overflow at every width and axe.
 import { randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { isolateClient } from "../auth/helpers";
+import { isolateClient, siteAbs } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   BUYER_OWNER,
@@ -54,10 +54,6 @@ async function getJson<T>(page: Page, path: string): Promise<T> {
 function home(page: Page): Promise<Home> {
   homeMemo ??= getJson<Home>(page, "/api/v1/catalog/home");
   return homeMemo;
-}
-
-function base() {
-  return test.info().project.use.baseURL ?? "http://localhost:3100";
 }
 
 async function jsonLd(page: Page, testId: string) {
@@ -163,14 +159,14 @@ test.describe("@WF-001 homepage", () => {
     await expect(root.getByTestId("home-sell-cta")).toHaveAttribute("href", "/sell");
 
     // ADR-007: canonical from the site URL, Organization JSON-LD without placeholder contacts.
-    expect(await canonical(page)).toBe(new URL("/", `${base()}/`).toString());
+    expect(await canonical(page)).toBe(siteAbs("/"));
     const org = await jsonLd(page, "jsonld-organization");
     expect(org).toMatchObject({
       "@context": "https://schema.org",
       "@type": "Organization",
       name: "Tenzen.shop",
     });
-    expect(org.url).toBe(new URL("/", `${base()}/`).toString());
+    expect(org.url).toBe(siteAbs("/"));
     expect(org).not.toHaveProperty("contactPoint");
     expect(org).not.toHaveProperty("address");
 
@@ -276,7 +272,7 @@ test.describe("@WF-002 category landing", () => {
       `/search?type=products&category=${cat.slug}`,
     );
 
-    expect(await canonical(page)).toBe(new URL(`/c/${cat.slug}`, `${base()}/`).toString());
+    expect(await canonical(page)).toBe(siteAbs(`/c/${cat.slug}`));
     // ADR-007 §5 (T2-26): on staging the root robots meta is `noindex, nofollow` on every page, overriding the
     // per-page rule (which unit tests cover in production config); the indexable shape is the bare canonical above.
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
@@ -287,7 +283,7 @@ test.describe("@WF-002 category landing", () => {
     expect(crumbs["@type"]).toBe("BreadcrumbList");
     const items = crumbs.itemListElement as { position: number; name: string; item: string }[];
     expect(items.map((i) => i.name)).toEqual(["Home", cat.name]);
-    expect(items[1]!.item).toBe(new URL(`/c/${cat.slug}`, `${base()}/`).toString());
+    expect(items[1]!.item).toBe(siteAbs(`/c/${cat.slug}`));
 
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
@@ -385,7 +381,7 @@ test.describe("@WF-002 category landing", () => {
     );
     await expect(root.getByRole("list", { name: "Active filters" })).toBeVisible();
     // ADR-007 §4.
-    expect(await canonical(page)).toBe(new URL(`/c/${cat.slug}`, `${base()}/`).toString());
+    expect(await canonical(page)).toBe(siteAbs(`/c/${cat.slug}`));
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
     await expectNoAxeViolations(page);
 

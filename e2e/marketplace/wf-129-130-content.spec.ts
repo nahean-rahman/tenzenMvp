@@ -4,7 +4,7 @@
 // The contact form (CONT-01) stays hidden while FF_CONTACT_FORM_TICKETS is off (CTO decision D4). Metadata and
 // canonical URLs come from the site URL (ADR-007); every staging-config response is noindex (BR-MKT-04).
 import { expect, test, type Page } from "@playwright/test";
-import { isolateClient } from "../auth/helpers";
+import { isolateClient, siteAbs } from "../auth/helpers";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -32,9 +32,8 @@ async function expectNoRejectedContent(page: Page) {
 /** ADR-007 §3: title, description, canonical and og:url from the site URL (never the Host header). */
 async function expectPublicMeta(page: Page, path: string, title: RegExp) {
   await expect(page).toHaveTitle(title);
-  const base = test.info().project.use.baseURL ?? "http://localhost:3100";
   const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
-  expect(canonical).toBe(new URL(path, `${base}/`).toString());
+  expect(canonical).toBe(siteAbs(path));
   await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", canonical!);
   const description = await page.locator('meta[name="description"]').getAttribute("content");
   expect(description?.length ?? 0).toBeGreaterThan(20);

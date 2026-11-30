@@ -12,13 +12,11 @@
 // - no GA4 / Meta Pixel / feeds (D-11).
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { isolateClient } from "../auth/helpers";
+import { isolateClient, requestUrl, siteAbs as abs, siteUrl } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { db, jutebagsCategory } from "../supplier/helpers";
 
 const WIDE = "chromium-1280";
-const base = () => test.info().project.use.baseURL ?? "http://localhost:3100";
-const abs = (path: string) => new URL(path, `${base()}/`).toString();
 
 const PRIVATE =
   /^\/(buyer|supplier|admin|support|auth|onboarding|api|maintenance|__styleguide|__test)(\/|$)/;
@@ -55,11 +53,19 @@ async function parseLocs(page: Page, xml: string, root: "sitemapindex" | "urlset
   );
 }
 
+/** `url` is a path or a sitemap <loc> on the site URL (requested on the baseURL). */
 async function fetchXml(page: Page, url: string) {
-  const res = await page.request.get(url);
+  const res = await page.request.get(requestUrl(url));
   expect(res.status(), url).toBe(200);
   expect(res.headers()["content-type"], url).toContain("application/xml");
-  expect(res.headers()["cache-control"], url).toContain("s-maxage=3600");
+  if (REMOTE) {
+    // Vercel's CDN consumes `s-maxage` at the edge and forwards only `public` to the client (preview e2e run
+    // 46528043459). The exact SITEMAP_CACHE_CONTROL value the app sends is asserted on local runs and by
+    // tests/api/sitemap-bounds.api.test.ts.
+    expect(res.headers()["cache-control"], url).toContain("public");
+  } else {
+    expect(res.headers()["cache-control"], url).toContain("s-maxage=3600");
+  }
   expectNoindexHeader(res, url);
   return res.text();
 }
@@ -72,7 +78,7 @@ async function crawlSitemap(page: Page) {
   expect(index.ns).toBe("http://www.sitemaps.org/schemas/sitemap/0.9");
   const segments = new Map<string, { loc: string; lastmod: string | null }[]>();
   for (const s of index.items) {
-    expect(s.loc.startsWith(`${base()}/sitemaps/`), s.loc).toBe(true);
+    expect(s.loc.startsWith(`${siteUrl()}/sitemaps/`), s.loc).toBe(true);
     const set = await parseLocs(page, await fetchXml(page, s.loc), "urlset");
     expect(set.err, s.loc).toBe(false);
     expect(set.name).toBe("urlset");
@@ -155,7 +161,7 @@ function expectBreadcrumbs(ld: Record<string, unknown>) {
     expect(it["@type"]).toBe("ListItem");
     expect(it.position).toBe(i + 1);
     expect(it.name.length).toBeGreaterThan(0);
-    expect(it.item.startsWith(`${base()}/`), it.item).toBe(true);
+    expect(it.item.startsWith(`${siteUrl()}/`), it.item).toBe(true);
   });
   expect(items[0]!.item).toBe(abs("/"));
 }
@@ -189,7 +195,7 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-008 @WF-009 @WF-010 sitemap (ADR-007 
     expect(all.length).toBeGreaterThan(10);
     expect(new Set(all.map((u) => u.loc)).size).toBe(all.length);
     for (const u of all) {
-      expect(u.loc.startsWith(`${base()}/`), u.loc).toBe(true);
+      expect(u.loc.startsWith(`${siteUrl()}/`), u.loc).toBe(true);
       expect(PRIVATE.test(new URL(u.loc).pathname), u.loc).toBe(false);
       if (u.lastmod) expect(Number.isNaN(Date.parse(u.lastmod)), u.lastmod).toBe(false);
     }
@@ -227,9 +233,11 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-008 @WF-009 @WF-010 sitemap (ADR-007 
       // Each sampled page from its own client IP: since security M2 M-2 every SSR catalog page spends the per-IP
       // public-read budget, and the crawl plus the samples from one IP would exceed it (QA M2 B4).
       await isolateClient(page);
-      const res = await page.goto(loc);
+      // The <loc> is on the site URL (ADR-007 §4.2); request the same path on the baseURL, but the canonical must
+      // be exactly the <loc>.
+      const res = await page.goto(requestUrl(loc));
       expect(res?.status(), loc).toBe(200);
-      expect(page.url(), loc).toBe(loc);
+      expect(page.url(), loc).toBe(requestUrl(loc));
       expect(await canonical(page), loc).toBe(loc);
       await expect(page.locator('meta[name="robots"]'), loc).toHaveAttribute(
         "content",
@@ -384,7 +392,7 @@ test.describe("@WF-002 @WF-003 @WF-006 @WF-008 canonical rules (ADR-007 §4)", (
     const products = (await crawlSitemap(page)).get("products-0.xml") ?? [];
     const loc = products[0]?.loc;
     expect(loc).toBeTruthy();
-    await page.goto(`${loc}?currency=BDT`);
+    await page.goto(`${requestUrl(loc!)}?currency=BDT`);
     expect(await canonical(page)).toBe(loc);
   });
 });
@@ -419,7 +427,7 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-009 structured data (ADR-007 §6)", (
     expect(JSON.stringify(org)).not.toMatch(/contactPoint|telephone|email|sameAs|address/);
 
     // Product: Product + BreadcrumbList; AggregateOffer from the public range; no rating or review.
-    await page.goto(product!);
+    await page.goto(requestUrl(product!));
     const pdp = await jsonLdBlocks(page);
     const p = pdp.find((b) => b["@type"] === "Product")!;
     expect(p).toBeTruthy();
@@ -441,7 +449,7 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-009 structured data (ADR-007 §6)", (
     expectBreadcrumbs(pdp.find((b) => b["@type"] === "BreadcrumbList")!);
 
     // Supplier: Organization (no phone / email, BR-ACC-10) + BreadcrumbList.
-    await page.goto(supplier!);
+    await page.goto(requestUrl(supplier!));
     const prof = await jsonLdBlocks(page);
     const sorg = prof.find((b) => b["@type"] === "Organization")!;
     expect(sorg).toMatchObject({ "@context": "https://schema.org", url: supplier });
@@ -452,7 +460,7 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-009 structured data (ADR-007 §6)", (
 
     // Category and help article: BreadcrumbList ending at the page itself.
     for (const loc of [category!, article!]) {
-      await page.goto(loc);
+      await page.goto(requestUrl(loc));
       const blocks = await jsonLdBlocks(page);
       const crumbs = blocks.find((b) => b["@type"] === "BreadcrumbList")!;
       expectBreadcrumbs(crumbs);
@@ -484,7 +492,7 @@ test.describe("@WF-001 @WF-006 @WF-129 no analytics (D-11, BR-MKT-01)", () => {
       "/",
       "/c/jute-products",
       "/search?q=jute&type=products",
-      product!,
+      requestUrl(product!),
       "/about",
       "/suppliers",
     ]) {
