@@ -104,27 +104,27 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-ADM-34 | Flag-rule extras: "Warn sender" action and 30-day dry run | admin | M1 | WF-090 | WF only (B-51, BR-PRD-22) | proposed | FF_FLAG_RULE_EXTRAS | built, flag off |
 | F-ADM-35 | Moderation queue priority column and sort | admin | M1 | WF-063 | WF only (B-53, BR-PRD-21) | proposed | FF_MODERATION_PRIORITY | built, flag off |
 | F-ADM-36 | Delete an unused category | admin | M1 | WF-065 | WF only (B-52, BR-CAT-05) | proposed | FF_CATEGORY_DELETE | built, flag off |
-| F-DISC-01 | Homepage (hero search, categories, featured products, verified suppliers, hubs, RFQ band, supplier CTA) | marketplace | M2 | WF-001 | 04 §1 | in | — | in_progress (pending T2-34 gate) |
-| F-DISC-02 | Category landing | marketplace | M2 | WF-002 | 04 §2, 03 §A | in | — | in_progress (pending T2-34 gate) |
+| F-DISC-01 | Homepage (hero search, categories, featured products, verified suppliers, hubs, RFQ band, supplier CTA) | marketplace | M2 | WF-001 | 04 §1 | in | — | done (verify M2 7e8f1cd) |
+| F-DISC-02 | Category landing | marketplace | M2 | WF-002 | 04 §2, 03 §A | in | — | done (verify M2 7e8f1cd) |
 | F-DISC-03 | Product search results, grid view, filters, sort, pagination | marketplace | M2 | WF-003 | 04 §2 | in | — | done |
 | F-DISC-04 | Product search list view | marketplace | M2 | WF-004 | 04 §2 | in | — | done |
 | F-DISC-05 | Product card (states, save, quick view, contact supplier) | marketplace | M2 | WF-005 | 04 §2, 02 §8 | in | — | done |
-| F-DISC-06 | Product detail (gallery, buy box, tiered pricing, tabs, supplier rail, related) | marketplace | M2 | WF-006 | 04 §3 | in | — | in_progress (pending T2-34 gate) |
+| F-DISC-06 | Product detail (gallery, buy box, tiered pricing, tabs, supplier rail, related) | marketplace | M2 | WF-006 | 04 §3 | in | — | done (verify M2 7e8f1cd) |
 | F-DISC-07 | Product detail mobile sticky action bar: [Save] [Send inquiry] [Request quote] in M2 (Request quote behind release switch FF_RELEASE_M3_QUOTING); "Request order" (D-01) added in M4 behind FF_RELEASE_M4_ORDERS | marketplace | M2 | WF-007 | 04 §3, 10 §2, D-01, CTO D3 (M2 scope) | in | — | done |
-| F-DISC-08 | Supplier discovery (filters, sort, cards) | marketplace | M2 | WF-008 | 04 §4 | in | — | in_progress (pending T2-34 gate) |
-| F-DISC-09 | Supplier public profile (tabs, trust panel, certifications, contact visibility) | marketplace | M2 | WF-009 | 04 §5 | in | — | in_progress (pending T2-34 gate) |
-| F-DISC-10 | Featured collections / promotional landing | marketplace | M2 | WF-010 | D-10 | proposed | FF_COLLECTIONS | in_progress (pending T2-34 gate) |
+| F-DISC-08 | Supplier discovery (filters, sort, cards) | marketplace | M2 | WF-008 | 04 §4 | in | — | done (verify M2 7e8f1cd) |
+| F-DISC-09 | Supplier public profile (tabs, trust panel, certifications, contact visibility) | marketplace | M2 | WF-009 | 04 §5 | in | — | done (verify M2 7e8f1cd) |
+| F-DISC-10 | Featured collections / promotional landing | marketplace | M2 | WF-010 | D-10 | proposed | FF_COLLECTIONS | done (verify M2 7e8f1cd) |
 | F-DISC-11 | Trending & featured suppliers hub | marketplace | M2 | WF-011 | D-10 | proposed | FF_FEATURED_SUPPLIERS_HUB | done |
 | F-DISC-12 | Saved products and saved suppliers | buyer | M2 | WF-012 | 03 §C, 04 §13 | in | — | done |
 | F-DISC-13 | Multiple saved lists, compare from saved, "Post RFQ from saved" | buyer | M2 | WF-012, WF-005 | WF only (B-38) | proposed | FF_SAVED_LISTS | todo |
 | F-DISC-14 | Saved searches and saved filter sets (with alerts) | buyer | M2 | WF-013, WF-113 | D-10 | proposed | FF_SAVED_SEARCHES | done |
 | F-DISC-15 | Recently viewed (strip + `/buyer/recent`) | buyer | M2 | — (spec-only) | 03 §C, 04 §2, 09 RecentView | in | — | done |
-| F-DISC-16 | Guest auth modal that resumes the gated action | marketplace | M2 | WF-006 | 04 §3 | in | — | in_progress (pending T2-34 gate) |
+| F-DISC-16 | Guest auth modal that resumes the gated action | marketplace | M2 | WF-006 | 04 §3 | in | — | done (verify M2 7e8f1cd) |
 | F-DISC-17 | Supplier trust score, ratings/reviews display, "sourcing insights" price band | marketplace | M2 | WF-006, WF-009 | WF only (B-23) | proposed | FF_TRUST_SCORE | todo |
 | F-DISC-18 | Personalised recommended categories and popular-search chips (homepage) | marketplace | M2 | WF-001 | 04 §1 (rule undefined, B-60) | proposed | FF_DISCOVERY_PERSONALIZATION | built, flag off |
 | F-DISC-19 | Homepage buyer testimonials | marketplace | M2 | WF-001 | 04 §1 item 11 (no content source, B-60) | proposed | FF_HOME_TESTIMONIALS | todo |
 | F-DISC-20 | Product page FAQ from Help Center articles tagged `product-faq` | marketplace | M2 | WF-006 | 04 §3 (no data model, B-60) | proposed | FF_PRODUCT_FAQ | built, flag off |
-| F-INQ-01 | Send inquiry modal (product/supplier, qty, message, attachments, business card toggle); creates the inquiry in `Sent` via INQ-01 (moved M3 → M2) and notifies the supplier (BR-NOT-01); supplier inbox stays M3 | marketplace | M2 | WF-001, WF-005, WF-006, WF-007, WF-008, WF-009 | 04 §3, 13 Phase 2, CTO D1 (M2 scope) | in | — | in_progress (pending T2-34 gate) |
+| F-INQ-01 | Send inquiry modal (product/supplier, qty, message, attachments, business card toggle); creates the inquiry in `Sent` via INQ-01 (moved M3 → M2) and notifies the supplier (BR-NOT-01); supplier inbox stays M3 | marketplace | M2 | WF-001, WF-005, WF-006, WF-007, WF-008, WF-009 | 04 §3, 13 Phase 2, CTO D1 (M2 scope) | in | — | done (verify M2 7e8f1cd) |
 | F-BUY-01 | Buyer profile & account settings (personal, company, addresses, team, security, notifications, region); team tab `/buyer/settings/team` with BTEAM-01…06 (invite, role, remove, revoke, resend) | buyer | M2 | WF-029 | 04 §13, 12 Buyer, CTO D5 (M2 scope) | in | — | done |
 | F-BUY-02 | Help center + knowledge base articles + contact support + my tickets (customer tickets store channel `web`, BR-TKT-17 proposed, B-64) | buyer | M2 | WF-030 | 03 §A, §C, 07, CTO D6 (M2 scope) | in | — | done |
 | F-CONT-01 | About Us (DRAFT content) | marketplace | M2 | WF-129 | 03 §A, D-19 | in | — | done |
@@ -132,7 +132,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-CONT-03 | Contact form that creates a support ticket (CONT-01) | marketplace | M2 | WF-130 | WF only (B-35), CTO D4 (M2 scope): stays off | proposed | FF_CONTACT_FORM_TICKETS | built, flag off |
 | F-CONT-04 | Info pages: how it works, trade assurance, sell on Tenzen (DRAFT content) | marketplace | M2 | — (spec-only) | 03 §A, B-35 | in | — | done |
 | F-CONT-05 | Legal / policy pages `/legal/:doc` (Terms, Privacy, Shipping, Refund & dispute, Prohibited items), DRAFT | marketplace | M2 | — (spec-only) | 03 §A Footer, D-19 | in | — | done |
-| F-SEO-01 | SEO metadata, canonical URLs, Product/Organization structured data, sitemap, staging noindex | marketplace | M2 | WF-001–WF-009 | GOALS M2, CLAUDE.md | in | — | in_progress (pending T2-34 gate) |
+| F-SEO-01 | SEO metadata, canonical URLs, Product/Organization structured data, sitemap, staging noindex | marketplace | M2 | WF-001–WF-009 | GOALS M2, CLAUDE.md | in | — | done (verify M2 7e8f1cd) |
 | F-RFQ-01 | RFQ create step 1: product, specs, attachments, quantity, target price (save draft) | buyer | M3 | WF-014 | 04 §9 | in | — | todo |
 | F-RFQ-02 | RFQ create step 2: delivery, incoterm, payment, deadline, visibility, preview, submit | buyer | M3 | WF-015 | 04 §9, D-25 J2 | in | — | todo |
 | F-RFQ-03 | Buyer RFQ list (tabs Draft/Open/Quoting/Awarded/Closed/Expired) | buyer | M3 | WF-016 | 04 §9 | in | — | todo |
