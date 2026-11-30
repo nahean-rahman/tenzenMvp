@@ -276,7 +276,8 @@ export function CaseWorkspace({
       ) : null}
 
       <Card as="section" aria-label="Case summary" data-testid="case-summary">
-        <dl className="m-0 grid grid-cols-1 gap-4 @2xl:grid-cols-2 @3xl:grid-cols-4">
+        {/* UX-36: 2 columns from 384 px of content (768 viewport), 4 from 768 px. */}
+        <dl className="m-0 grid grid-cols-1 gap-4 @[24rem]:grid-cols-2 @3xl:grid-cols-4">
           <Summary label="Supplier" value={c.supplier.legalName} />
           <Summary label="ID" value={<span className="t-mono">{c.supplier.id}</span>} />
           <Summary label="Company type" value={c.supplier.companyType.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase())} />
@@ -379,12 +380,15 @@ export function CaseWorkspace({
           ) : null}
         </div>
 
+        {/* Below @3xl (one column) the side column has no box of its own (`contents`): its cards join the page grid
+            after the documents, except the Decision card, which `order-first` moves to the top so Start Review and
+            the decision are not 2,000 px down (UX-36). */}
         <div
-          className="flex min-w-0 flex-col gap-6 @3xl:sticky @3xl:top-20 @3xl:max-h-[calc(100dvh-6rem)] @3xl:overflow-y-auto @3xl:overscroll-contain"
+          className="contents @3xl:sticky @3xl:top-20 @3xl:flex @3xl:max-h-[calc(100dvh-6rem)] @3xl:min-w-0 @3xl:flex-col @3xl:gap-6 @3xl:overflow-y-auto @3xl:overscroll-contain"
           data-testid="case-side"
         >
           {/* UX-23: the Decision panel (Start Review, approve / reject) comes first in the column. */}
-          <Card as="section" aria-labelledby="decision-h">
+          <Card as="section" aria-labelledby="decision-h" className="order-first @3xl:order-none" data-testid="case-decision">
             <CardHeader title={<span id="decision-h">Decision</span>} />
             <div className="flex flex-col gap-5">
               <AssignPanel caseDetail={c} userId={viewer.userId} reviewers={reviewers} handlers={handlers} />
@@ -453,26 +457,38 @@ function DataMatch({ c }: { c: CaseDetail }) {
 
   const norm = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, "").toUpperCase();
   return (
-    // Keyboard users can scroll the table on narrow screens (focusable, named region).
-    <div className="relative overflow-x-auto" data-testid="data-match" role="region" aria-label="Data match table" tabIndex={0}>
-      <table className="w-full min-w-[480px] border-collapse text-left">
+    // UX-38: below 512 px of its own width (375 and 768 viewports) each row stacks into a label/value card (field,
+    // then Submitted and Document), like the WF-042 error table, so nothing scrolls sideways inside the card.
+    <div className="relative @container" data-testid="data-match">
+      <table className="w-full border-collapse text-left">
         <caption className="sr-only">Data match between supplier details and documents</caption>
-        <thead>
+        <thead className="@max-lg:sr-only">
           <tr className="border-b border-line">
             <th scope="col" className="t-label-caps py-2 pr-3 text-ink-muted uppercase">Field</th>
             <th scope="col" className="t-label-caps py-2 pr-3 text-ink-muted uppercase">Submitted</th>
             <th scope="col" className="t-label-caps py-2 text-ink-muted uppercase">Document</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="@max-lg:flex @max-lg:flex-col @max-lg:gap-2">
           {rows.map((r) => {
             const status = !r.submitted || !r.doc ? "missing" : norm(r.submitted) === norm(r.doc) ? "match" : "check";
             return (
-              <tr key={r.field} className="border-b border-line last:border-b-0" data-match={status}>
-                <th scope="row" className="t-body py-2 pr-3 font-normal text-ink">{r.field}</th>
-                <td className="t-body py-2 pr-3 text-ink">{r.submitted || <span className="text-ink-muted">Not entered</span>}</td>
-                <td className="t-body py-2 text-ink">
+              <tr
+                key={r.field}
+                className="border-b border-line last:border-b-0 @max-lg:flex @max-lg:flex-col @max-lg:gap-1 @max-lg:rounded-md @max-lg:border @max-lg:p-3 @max-lg:last:border-b"
+                data-match={status}
+                data-testid="data-match-row"
+              >
+                <th scope="row" className="t-body py-2 pr-3 font-normal text-ink @max-lg:p-0 @max-lg:font-semibold">
+                  {r.field}
+                </th>
+                <td className="t-body py-2 pr-3 text-ink @max-lg:p-0">
+                  <span className="t-small text-ink-muted @lg:hidden">Submitted: </span>
+                  {r.submitted || <span className="text-ink-muted">Not entered</span>}
+                </td>
+                <td className="t-body py-2 text-ink @max-lg:p-0">
                   <span className="inline-flex flex-wrap items-center gap-2">
+                    <span className="t-small text-ink-muted @lg:hidden">Document: </span>
                     {r.doc || <span className="text-ink-muted">{r.hasDoc ? "Not on document" : "No document field"}</span>}
                     {status === "match" ? <Badge tone="success">Match</Badge> : status === "check" ? <Badge tone="warning">Check</Badge> : null}
                   </span>
