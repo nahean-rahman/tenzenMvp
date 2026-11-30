@@ -85,11 +85,16 @@ describe("FxTable (FX-01, D-07)", () => {
     ] as const) {
       for (const m of [0n, 1n, 2n, 50n, 99n, 100n, 101n, 12249n, 12250n, 12251n]) {
         const b = fx.storedBounds({ min: m, max: m }, display, stored);
+        // Same exhaustive check as before, but mismatches are collected and asserted once: 1.2M expect() calls
+        // exceeded the 5 s timeout on the CI runner (run 46535614528) while passing locally.
+        const mismatches: string[] = [];
         for (let x = 0n; x < 30000n; x += 1n) {
           const y = fx.convert(x, stored, display);
-          expect(x >= b.min!, `min ${display}<-${stored} m=${m} x=${x}`).toBe(y >= m);
-          expect(x <= b.max!, `max ${display}<-${stored} m=${m} x=${x}`).toBe(y <= m);
+          if (x >= b.min! !== y >= m) mismatches.push(`min ${display}<-${stored} m=${m} x=${x}`);
+          if (x <= b.max! !== y <= m) mismatches.push(`max ${display}<-${stored} m=${m} x=${x}`);
+          if (mismatches.length >= 10) break;
         }
+        expect(mismatches).toEqual([]);
       }
     }
     expect(fx.storedBounds({ min: null, max: 10n }, "USD", "USD")).toEqual({ min: null, max: 10n });
