@@ -85,6 +85,8 @@ describe("SAVE-05 create", () => {
       [{ query: { type: "suppliers", responseRateMin: 90 } }, "query.responseRateMin"],
       [{ query: { type: "products", sort: "response_rate_desc" } }, "query.sort"],
       [{ query: { type: "products", category: "no-such-category" } }, "query.category"],
+      [{ query: { type: "products", moqMin: 500, moqMax: 100 } }, "query.moqMax"],
+      [{ query: { type: "products", priceMin: 900, priceMax: 100 } }, "query.priceMax"],
       [{ query: { type: "products", category: cat.slug } }, "query.category"],
       [{ kind: "filter_set", query: { type: "products", q: "jute" } }, "query.q"],
       [{ kind: "filter_set", query: { type: "products", moqMax: 10 }, alertsEnabled: true }, "alertsEnabled"],

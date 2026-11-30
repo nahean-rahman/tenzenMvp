@@ -47,7 +47,7 @@ const STORED_SUPPLIER_TYPES = new Set(["manufacturer", "trader", "manufacturer_e
 const BUCKET_SUPPLIER_TYPES = new Set(["manufacturer", "trader", "exporter"]);
 
 /** The stored query as CATL-02 / CATL-05 query-string values (what `searchParamsObject` would hand the schema). */
-function asQueryParams(q: SearchQueryInput): Record<string, string | string[]> {
+export function asQueryParams(q: SearchQueryInput): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const [k, v] of Object.entries(q)) {
     if (k === "type" || v === undefined) continue;
@@ -97,6 +97,12 @@ export async function storedQueryIssues(
     if (query.sort === "response_rate_desc") {
       issues.push({ path: "query.sort", code: "flag_off", message: "Sorting by response rate is not available." });
     }
+  }
+  if (query.moqMin !== undefined && query.moqMax !== undefined && query.moqMin > query.moqMax) {
+    issues.push({ path: "query.moqMax", code: "invalid_range", message: "Maximum MOQ must be at least the minimum." });
+  }
+  if (query.priceMin !== undefined && query.priceMax !== undefined && query.priceMin > query.priceMax) {
+    issues.push({ path: "query.priceMax", code: "invalid_range", message: "Maximum price must be at least the minimum." });
   }
   if (query.category !== undefined && !(await categoryIsPublic(query.category))) {
     issues.push({ path: "query.category", code: "unknown_category", message: "Choose a category from the list." });
