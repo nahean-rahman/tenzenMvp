@@ -10,6 +10,8 @@ import {
 } from "@tenzen/shared";
 import type { PrismaClient } from "@tenzen/db";
 import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
+import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-rules";
+import { uid } from "../../../packages/db/seed/helpers";
 
 // The seed runs in its own fresh database: other API tests insert users, companies and categories into the
 // shared run database, so exact counts there would depend on test file order.
@@ -308,6 +310,56 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
         expect(cfg.min !== undefined || cfg.max !== undefined, r.publicId).toBe(true);
       }
       expect(r.description ?? "", r.publicId).not.toMatch(/FF_[A-Z_]+/);
+    }
+  });
+
+  it("NF-9: the flag-rule repair changes name and description only together with the old seed conditions", async () => {
+    const rules = SEED_FLAG_RULES.slice(0, 3); // FR-0001..0003: old seed name differs, old description null
+    const ids = rules.map((r) => uid(r.publicId));
+    const snapshot = await db.flagRule.findMany({ where: { id: { in: ids } } });
+    const staffConditions = { matchType: "keyword_any", config: { keywords: ["staff edit (fictional)"] } };
+    try {
+      const [untouched, staffEdited, renamed] = rules;
+      // An untouched old seed row: conditions, name and the missing description are all repaired.
+      await db.flagRule.update({
+        where: { id: uid(untouched!.publicId) },
+        data: { conditions: untouched!.legacy.conditions, name: untouched!.legacy.name, description: null },
+      });
+      // Staff saved new conditions but kept the old seed name, with no description: nothing is changed.
+      await db.flagRule.update({
+        where: { id: uid(staffEdited!.publicId) },
+        data: { conditions: staffConditions, name: staffEdited!.legacy.name, description: null },
+      });
+      // Old conditions but a staff name and no description: only the conditions are repaired.
+      await db.flagRule.update({
+        where: { id: uid(renamed!.publicId) },
+        data: { conditions: renamed!.legacy.conditions, name: "Staff renamed rule (fictional)", description: null },
+      });
+
+      await seedFlagRules(db);
+
+      expect(await db.flagRule.findUniqueOrThrow({ where: { id: uid(untouched!.publicId) } })).toMatchObject({
+        name: untouched!.name,
+        description: untouched!.description,
+        conditions: { matchType: untouched!.matchType, config: untouched!.config },
+      });
+      expect(await db.flagRule.findUniqueOrThrow({ where: { id: uid(staffEdited!.publicId) } })).toMatchObject({
+        name: staffEdited!.legacy.name,
+        description: null,
+        conditions: staffConditions,
+      });
+      expect(await db.flagRule.findUniqueOrThrow({ where: { id: uid(renamed!.publicId) } })).toMatchObject({
+        name: "Staff renamed rule (fictional)",
+        description: null,
+        conditions: { matchType: renamed!.matchType, config: renamed!.config },
+      });
+    } finally {
+      for (const row of snapshot) {
+        await db.flagRule.update({
+          where: { id: row.id },
+          data: { name: row.name, description: row.description, conditions: row.conditions as never },
+        });
+      }
     }
   });
 

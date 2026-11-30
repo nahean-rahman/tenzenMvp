@@ -211,18 +211,10 @@ export async function seedFlagRules(db: Db): Promise<void> {
       if (taken) renumbered += 1;
       continue;
     }
-    // Existing database (staging): converge a rule that still holds the exact old seed values (UX-26).
-    repaired += (
-      await db.flagRule.updateMany({
-        where: { id, conditions: { equals: r.legacy.conditions } },
-        data: { conditions: definitionOf(r) },
-      })
-    ).count;
-    await db.flagRule.updateMany({ where: { id, name: r.legacy.name }, data: { name: r.name } });
-    await db.flagRule.updateMany({
-      where: { id, description: r.legacy.description === null ? null : r.legacy.description },
-      data: { description: r.description },
-    });
+    // Existing database (staging): converge a rule that still holds the exact old seed conditions (UX-26). The name
+    // and description are repaired only in that same update (review M1 NF-9): a rule whose conditions staff already
+    // changed keeps its name and description, and a null description is never a repair trigger.
+    repaired += await repairLegacyRule(db, id, r);
   }
 
   const seeded = await db.flagRule.findMany({
@@ -237,4 +229,26 @@ export async function seedFlagRules(db: Db): Promise<void> {
   log("flag rules", inserted);
   if (renumbered) log("flag rules renumbered (FR- id taken)", renumbered);
   if (repaired) log("flag rules repaired (conditions)", repaired);
+}
+
+/**
+ * Repairs one existing seed rule that still holds the old seed conditions: new conditions, plus the new name and
+ * description where those still equal the old seed text. Returns 1 when repaired.
+ */
+export async function repairLegacyRule(db: Db, id: string, r: SeedRule): Promise<number> {
+  const row = await db.flagRule.findFirst({
+    where: { id, conditions: { equals: r.legacy.conditions } },
+    select: { name: true, description: true },
+  });
+  if (!row) return 0;
+  const data: Prisma.FlagRuleUpdateManyMutationInput = { conditions: definitionOf(r) };
+  const nameIsLegacy = row.name === r.legacy.name;
+  if (nameIsLegacy) data.name = r.name;
+  // An old non-null description is repaired when it is still the old text. An old null description is filled only
+  // on a row that is still the untouched old seed rule (old conditions and old name): null alone is no trigger.
+  const descriptionIsLegacy =
+    r.legacy.description === null ? row.description === null && nameIsLegacy : row.description === r.legacy.description;
+  if (descriptionIsLegacy) data.description = r.description;
+  // Guarded on the old conditions again, so a concurrent edit through the API is never overwritten.
+  return (await db.flagRule.updateMany({ where: { id, conditions: { equals: r.legacy.conditions } }, data })).count;
 }
