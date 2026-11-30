@@ -1,19 +1,19 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
-import { primaryBaseUrl } from "@/server/base-url";
 import { SITE_NAME, pageRobots } from "@/server/seo/metadata";
 import "./globals.css";
 
 /**
- * ADR-007 §2/§5: `metadataBase` is the site URL (primaryBaseUrl, never the Host header), and the default robots meta
- * follows isNoindex() (`noindex, nofollow` on staging; pages built with server/seo/metadata.ts apply the same override).
+ * ADR-007 §5: the default robots meta follows isNoindex() (`noindex, nofollow` on staging; pages built with
+ * server/seo/metadata.ts apply the same override). No `metadataBase`: every canonical, Open Graph and JSON-LD URL is
+ * already absolute on primaryBaseUrl() (server/seo/metadata.ts absoluteUrl), and a metadataBase makes Next rewrite the
+ * homepage canonical `https://host/` to `https://host`, which would no longer match the sitemap entry.
  */
 export function generateMetadata(): Metadata {
   const robots = pageRobots("index");
   return {
     title: SITE_NAME,
-    metadataBase: new URL(`${primaryBaseUrl()}/`),
     ...(robots ? { robots } : {}),
   };
 }
