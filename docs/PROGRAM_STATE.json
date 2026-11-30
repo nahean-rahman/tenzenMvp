@@ -22,10 +22,12 @@
       "pr": "8"
     },
     "M2": {
-      "status": "in_progress",
+      "status": "verified",
       "attempts": 1,
-      "updated": "2026-11-30T11:09:30.269Z",
-      "note": "scope started on m2-discovery"
+      "updated": "2026-11-30T22:31:00.151Z",
+      "note": "merged PR #9 into develop",
+      "branch": "m2-discovery",
+      "pr": "9"
     },
     "M3": {
       "status": "pending",
