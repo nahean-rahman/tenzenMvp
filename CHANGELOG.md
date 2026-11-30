@@ -1,8 +1,36 @@
 # Changelog
 All notable changes are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/), [SemVer](https://semver.org/)).
 
-## [Unreleased] — M1 Supply side
-Branch `m1-supply`, not yet merged into `develop`. Evidence: `docs/TEST_RESULTS.md`, `docs/TRACEABILITY.md` and the review reports in `docs/reviews/M1/`. The last recorded gate run is `./scripts/verify.sh M1` PASS at `c6be7c3` (unit 421, API 395, e2e 1420 passed / 0 failed / 180 skipped; traceability 50/50 screens and 146/146 APIs). The fixes after it (`587c370`, `350b0dd` and later docs commits) have no recorded gate run yet.
+## [Unreleased] — M2 Discovery
+Branch `m2-discovery`, not yet merged into `develop`. Evidence: `docs/TRACEABILITY.md`, `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M2/`. The last recorded full gate is the QA run of `./scripts/verify.sh M2` at `bb1faae` (FAIL on defects B1, B3, B4, since fixed and re-checked); the closing gate is T2-34. Traceability: 12 of 18 M2 screens Done; WF-001, 002, 006, 008, 009, 010 wait for the T2-34 gate. All 49 M2 operations are API-tested.
+
+### Added
+- **Public discovery.** Homepage (WF-001, CATL-01), category landing `/c/...` (WF-002), product search `/search` with grid and list views, URL filters, facets, sorts and numbered pages (WF-003, WF-004; CATL-02), product card actions (WF-005), product detail `/p/:slug-:id` with a mobile sticky action bar (WF-006, WF-007; CATL-03/04), supplier discovery `/suppliers` and profile `/s/:slug-:id` (WF-008, WF-009; CATL-05..07), and the global search overlay and desktop header results (WF-113, SRCH-01). Search uses Postgres full-text search, pg_trgm typo tolerance per word and synonyms (ADR-006, BR-GEN-17). Every public read goes through one visibility predicate (BR-DISC-05).
+- **D-10 screens behind flags (on in staging).** Featured collections `/collections/:slug` (WF-010, CATL-08/10, `FF_COLLECTIONS`), featured and trending suppliers `/suppliers/featured` (WF-011, CATL-09, `FF_FEATURED_SUPPLIERS_HUB`), saved searches and filter sets with daily alerts (WF-013, SAVE-04..07, CRON-09, `FF_SAVED_SEARCHES`).
+- **Send inquiry** (INQ-01, moved from M3): shared modal from cards, product pages and supplier profiles, with attachments (XLSX allowed for inquiries only), guest sign-in that resumes the action (BR-AUTH-16) and the supplier notification (BR-NOT-01). The supplier inbox stays M3.
+- **Buyer portal.** Saved products and suppliers with sort (WF-012, SAVE-01..03), recently viewed `/buyer/recent` (RECV-01/02), settings for profile, company, addresses, team, security, notifications and region (WF-029; ME-03, BUY-01..06, BTEAM-01..06, AUTH-12..15, NPREF-01/02), help center and my tickets (WF-030; HELP-01/02, RTKT-01..04).
+- **Content pages.** About (WF-129), Contact (WF-130; the contact form CONT-01 stays off behind `FF_CONTACT_FORM_TICKETS`), and DRAFT info pages `/how-it-works`, `/trade-assurance`, `/sell`.
+- **SEO.** Metadata and canonicals on every public page, Product / Organization / BreadcrumbList JSON-LD with the CSP nonce, `/sitemap.xml` with segments, a default Open Graph image, server-rendered 404 and 5xx for public pages; staging stays `noindex` (ADR-007).
+- **Release switches.** `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` (code-only, off) hide RFQ and order entry points until M3 / M4.
+- **Database and seed.** M2 schema (addresses, featured suppliers, saved-search kinds, synonyms, search vectors), a fictional discovery seed across the 12 launch categories, help articles and supplier media.
+- **Tests.** API tests for every M2 operation; Playwright specs tagged `@WF-xxx` for all 18 M2 screens; the M2 permission matrix, BR-DISC-05 visibility specs (also via TSUP fixtures for remote runs) and the J1 discovery journey `e2e/journeys/m2-discovery.spec.ts`.
+
+### Changed
+- Export markets use the spec 04 region codes (CTO decision D10).
+- Every app database connection has a 5 s `statement_timeout` backstop; public search keeps its 2 s budget.
+- Browse-all facet counts are cached for 60 s per server instance.
+- Phones get 44 px hit areas for checkbox and switch rows and segmented controls; fixed bars no longer hide keyboard focus.
+
+### Security
+- Workbook uploads are parsed to refuse macro, ActiveX and OLE content; stored file names follow the detected type; ticket attachments are owner-only (security M2 M-1, L-3).
+- Public SSR catalogue pages spend the public-read rate budget, and sitemap routes are bounded (M-2, M-3).
+- Links accept http(s) only, notification titles carry fixed text, and CRON-09 runs are bounded (L-1, L-2, L-4, L-6).
+
+### Known issues
+See `docs/KNOWN_ISSUES.md` (rows marked "(M2)").
+
+## [M1] — 2026-11-30 — Supply side
+Branch `m1-supply`, merged into `develop` as `a3196e6` on 30 Nov 2026. Evidence: `docs/TEST_RESULTS.md`, `docs/TRACEABILITY.md` and the review reports in `docs/reviews/M1/`. The last recorded gate run is `./scripts/verify.sh M1` PASS at `c6be7c3` (unit 421, API 395, e2e 1420 passed / 0 failed / 180 skipped; traceability 50/50 screens and 146/146 APIs). The fixes after it (`587c370`, `350b0dd` and later docs commits) have no recorded gate run yet.
 
 ### Added
 - **Supplier registration** (WF-031 to WF-033). `/onboarding/supplier` has three steps: company basics; legal and bank details (bank details encrypted with a dedicated `BANK_DETAILS_ENCRYPTION_KEY`, last 4 shown); factory, team and terms. It submits for verification (SONB-01..04).
