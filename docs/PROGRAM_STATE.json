@@ -22,8 +22,10 @@
       "pr": "8"
     },
     "M2": {
-      "status": "pending",
-      "attempts": 0
+      "status": "in_progress",
+      "attempts": 1,
+      "updated": "2026-11-30T11:09:30.269Z",
+      "note": "scope started on m2-discovery"
     },
     "M3": {
       "status": "pending",
