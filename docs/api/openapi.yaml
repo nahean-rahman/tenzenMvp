@@ -722,7 +722,7 @@ paths:
       operationId: updateMe
       summary: Update my profile, currency, time zone (and units while flagged)
       tags: [Me]
-      description: "WF-029 Personal profile and Language & region tabs (also the supplier settings, WF-055). Partial update of the caller's own user. `locale` accepts only `en` (D-04, BR-GEN-16). `currency` is the display currency (BR-GEN-04). `timezone` must be an IANA zone name. `units` (BR-ACC-16) is accepted only while FF_UNIT_PREFERENCE is on (422 otherwise, B-64). Email changes are not part of this endpoint. A user record has one editor, so there is no ADR-005 version.\n\nPermission: `account.profile.manage`. Audit: `user.profile_updated`.\n\nOwnership: session user only (resource is the caller)."
+      description: "WF-029 Personal profile and Language & region tabs (also the supplier settings, WF-055). Partial update of the caller's own user. `locale` accepts only `en` (D-04, BR-GEN-16). `currency` is the display currency (BR-GEN-04). `timezone` must be an IANA zone name. `units` (BR-ACC-16, B-64) is refused in M2 whatever FF_UNIT_PREFERENCE says: `User.units` has no column yet (CTO decision D11f), so ME-03 answers 422 with `code: unavailable` (flag off) or `code: not_supported` (flag on) on path `units`, stores nothing and the UI hides the Units control (reviewer R-6, KNOWN_ISSUES). Email changes are not part of this endpoint. A user record has one editor, so there is no ADR-005 version.\n\nPermission: `account.profile.manage`. Audit: `user.profile_updated`.\n\nOwnership: session user only (resource is the caller)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -18359,7 +18359,7 @@ components:
           type: boolean
         units:
           $ref: "#/components/schemas/UnitSystem"
-          description: "Present only while FF_UNIT_PREFERENCE is on (BR-ACC-16, B-64)"
+          description: "Reserved for FF_UNIT_PREFERENCE (BR-ACC-16, B-64); never present in M2 because `User.units` has no column yet (D11f)."
         createdAt:
           type: string
           format: date-time

@@ -211,7 +211,7 @@ describe("ME-03 update my profile", () => {
     expect((await json(await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { phone: null } }))).phone).toBeNull();
   });
 
-  it("422 for empty or unknown fields, bad values and units while FF_UNIT_PREFERENCE is off", async () => {
+  it("422 for empty or unknown fields, bad values and units (FF_UNIT_PREFERENCE off or on)", async () => {
     const b = await createBuyer("me03-bad");
     for (const body of [{}, { locale: "bn" }, { currency: "EUR" }, { timezone: "Mars/Phobos" }, { timezone: "+06:00" }, { phone: "017" }, { name: "" }, { email: "x@example.test" }, { id: b.id, name: "x" }]) {
       const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body });
@@ -221,6 +221,15 @@ describe("ME-03 update my profile", () => {
       const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { units: "imperial" } });
       expect(res.status).toBe(422);
       expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "units", code: "unavailable" });
+    });
+    // Reviewer R-6: with the flag on there is still no User.units column (D11f): a clean 422, nothing stored, and
+    // ME-01 carries no `units`.
+    await withFlag("FF_UNIT_PREFERENCE", true, async () => {
+      const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { units: "imperial", name: "Units Tester" } });
+      expect(res.status).toBe(422);
+      expect((await json(res)).error.details.issues).toEqual([expect.objectContaining({ path: "units", code: "not_supported" })]);
+      const me = await json(await call(getMe, "/api/v1/me", { jar: b.jar }));
+      expect(me.user ?? me).not.toHaveProperty("units");
     });
     expect(await db.auditLog.count({ where: { entityId: b.id, action: "user.profile_updated" } })).toBe(0);
   });

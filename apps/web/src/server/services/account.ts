@@ -45,7 +45,9 @@ export async function updateMe(ctx: SessionContext, input: MeUpdateInput, meta: 
       {
         path: "units",
         code: flags.FF_UNIT_PREFERENCE ? "not_supported" : "unavailable",
-        message: "The units preference is not available.",
+        message: flags.FF_UNIT_PREFERENCE
+          ? "Units can't be saved yet. Measurements show as listed by the supplier."
+          : "The units preference is not available.",
       },
     ]);
   }
