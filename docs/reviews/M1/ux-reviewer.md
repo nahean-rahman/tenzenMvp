@@ -126,3 +126,69 @@ BLOCKING=1
 UX: BLOCKING=1 SHOULD_FIX=5
 
 BLOCKING=1
+
+---
+
+## Round 3 (ux-reviewer)
+
+The round-2 blocker (UX-21) is fixed, and so are all five round-2 should-fix items. The container-query change broke nothing at 768, and dialogs and drawers still work. One new should-fix remains: at 1280 and 1440, four console tables are wider than the space they get, so row actions or status badges are hidden behind horizontal scrolling inside the table.
+
+**Scope and method**
+- **Build:** `m1-supply` @ `cc61c41`. It ran in a throwaway detached worktree on port 3613 with a fresh seeded database (`scripts/with-db.mjs`) and `APP_BASE_URL` pointed at that server. The `3100` references were patched only inside the worktree. The worktree, server and database have all been removed. The main tree had moved to `0bbb7d7` by the end of the review; nothing after `cc61c41` was reviewed.
+- **Accounts:**
+  - Seeded supplier owner SUP-1001, plus the resubmitted, rejected and submitted supplier owners.
+  - Fresh 2FA-enrolled Super Admin and Moderator.
+  - A fresh account that went through WF-031–033 step by step.
+  - A fresh verified supplier for the WF-042 image and CSV journey.
+- **Widths:** full-page and viewport screenshots of every M1 route at 375, 768, 1280 and 1440, plus 5 dialogs and drawers. A per-page probe also checked page overflow, narrow inputs, covered inputs, cut-off text, scroll boxes inside the page, primary-button count and placeholder text.
+- **Screenshots:** `/private/tmp/claude-501/-Users-shishirmacmini-tenzenMvp/8be65a14-b90e-4b29-9c60-2b298c09a02d/scratchpad/ux-shots-3/` (247 files, named `WF-xxx-<state>-<width>.png`, `DLG-…`, `DRW-…`).
+
+## Round-2 findings
+
+| ID | Status | Evidence / note |
+|---|---|---|
+| UX-21 (blocking) | **Fixed** | Main content is 448 px at 768. Filter and invite rows stack, and search inputs are full width and not covered on WF-038, 059, 061 and 037 (`WF-038-products-viewport-768.png`, `WF-037-team-768.png`, `WF-061-suppliers-viewport-768.png`). On WF-042, "Clear List for the Next Product" stays inside the card. |
+| UX-22 | **Fixed at 768. At 1280 and 1440, see UX-34** | At 768 the cards stay (WF-038, 059, 061, 063, 066, 085, 088, 090). WF-042 error rows show as cards below the table width, and the WF-037 permissions table stacks at 768 and shows all 6 roles at 1280. |
+| UX-23 | **Fixed** | At 1280 the Decision panel with "Start Review" sits at the top of the sticky column, above the fold (`WF-062-case-viewport-1280.png`). The disabled document actions now say "Start the review to decide documents." Small leftover at 768 in UX-36. |
+| UX-24 | **Fixed** | At 1280 and 1440 the badges are whole, "Updated" sits under the name, and the rejection reason is clamped to 2 lines (`WF-038-products-viewport-1280.png`). |
+| UX-25 | **Fixed** | Seeded products have 3 images, which render on WF-038, 039 and 064 (`WF-064-mod-0-1280.png`, `WF-039-detail-pending_review-768.png`). The "Add at least 3" hint now shows only on draft, changes-requested and rejected products. Small seed leftover in UX-35. |
+| UX-26 | **Fixed** | Conditions read as real rules, for example `Text contains "brand print", "logo print", "club crest" +2` and `Price Min between 0 and 0.4`. No flag names show to staff (`WF-090-flag-rules-1280.png`). |
+| UX-27 | **Fixed** (partly, as decided) | The image card comes before the CSV upload. The stepper reads Template → Upload Images → Upload CSV → Validate → Import. There is one merged upload list, each item with its reference (`WF-042-import-report-768.png`). |
+| UX-28 | **Fixed** | The error summary follows the form's order (Legal company name, Business type, …), and the placeholder reads "e.g. +880 1711 223344" (`WF-031-step1-errors-1280.png`). |
+| UX-29 | **Fixed** | The checklist toggle reads "Hide Upload" with an X. The team panel shows the invited email whole with an "Invitation Pending" badge. WF-059 emails are ellipsised and no longer break mid-word. |
+| UX-30 | **Fixed** | The header buttons read "View Criteria" and "View Audit Trail". |
+| UX-31 | **Decided** (kept per spec 02) | The orange "Audited Factory" badge and the orange registration progress bar are kept. The timeline "CURRENT" pill is now teal; its marker dot is still orange, which falls under the same decision. |
+| UX-32 | **Fixed** | Cards without flags no longer show a Flags row (`WF-063-moderation-768.png`). The 24 h target badge also shows on the cards ("Over 24h target"). |
+| UX-33 | **Fixed** | SUP-1001 shows "Verified Exporter (ERC) · Approved", 100% of documents provided, and "You're all caught up" (`WF-035-dashboard-1440.png`). |
+
+## Regression sweep after the container-query change (768 and 1440)
+- **No page-level horizontal overflow** on any M1 route at any of the four widths.
+- **Main content width:** 448 px at 768, 960 px at 1280, 1120 px at 1440.
+- **Screens checked with no new issues:**
+  - Supplier side: WF-031–033, 034 (all 4 supplier states), 035, 036, 037, 039 (all 6 product statuses), 040, 041, 042, 087 and 089.
+  - Admin side: WF-060, 062, 063, 064, 065, 066, 086, 088 and 090 (at 1440).
+  - At 768 these screens drop to one column, as intended. Forms show their actions stacked full width, which is acceptable.
+- **Dialogs and drawers** still use viewport classes. They render centred over the whole viewport with no clipping:
+  - WF-059 Invite Staff, WF-066 Add Mapping, WF-038 Archive and WF-037 Remove are 640 px or 480 px wide.
+  - The WF-061 supplier drawer is 640 px wide and anchored to the right edge.
+  - Radix dialogs, selects and tooltips render outside `<main>`. So the layout containment that `@container` adds to `<main>` does not trap their fixed positioning or stacking.
+- **Copy and colour:** no placeholder text anywhere, dates show as `30 Nov 2026`, button labels are verb-first, and there is one orange primary per region.
+
+## New findings
+
+| ID | Severity | WF-ID | Route | Problem | Fix |
+|---|---|---|---|---|---|
+| UX-34 | should-fix | WF-085, WF-061, WF-059, WF-090 | `/admin/verification`, `/admin/suppliers`, `/admin/users`, `/admin/settings/verification` | Tables in table view are wider than their box, so they scroll horizontally inside the table and hide things at the edge. **WF-085 at 1440:** the queue sits beside the 340 px "Queue Overview" column, so the table is 919 px wide in a 704 px box. Assignee and the row's "Review" button are off-screen, and supplier names wrap one word per line ("Surma / Tea / Exports / Ltd.") (`WF-085-verification-1440.png`). **WF-061 at 1440:** the 260 px filter rail leaves 834 px for a 951 px table, and the sticky "Open" column covers Status / Risk. The header reads "Sta", and badges show as bare dots, including "2 risk flags" on SUP-1014 (`WF-061-suppliers-1440.png`). 1280 is fine on both screens. **WF-059 at 1280:** the table is 987 px in a 958 px box, so the row "⋮" menu is cut at the right edge. The row without a menu has its "View" button shifted and cut, and organisation names wrap to 3–4 lines (`WF-059-users-1280.png`). **WF-090 at 1280:** the table is 976 px in a 958 px box, so "Delete" sits at the edge, and the Rule column is about 80 px wide, with descriptions running to about 14 lines (`WF-090-flag-rules-1280.png`). This 1440 layout matches the old `xl:` one, so it predates this change, but it fails the 375–1440 requirement. | **WF-085:** keep the queue full width until about 1200 px of content, or set `tableFrom="5xl"` so the queue shows cards in the narrow column, and give Supplier a minimum width. **WF-061:** put the filter rail beside the table only from about 1200 px of content, or keep the filter bar above the table at 1440 too. **WF-059 and WF-090:** hide a lower-value column by default (Organisation, or Hits (30d)), clamp the rule description to 2 lines, and give the name and rule columns a minimum width. Add the round-2 768 e2e checks at 1280 and 1440: the table box `scrollWidth` must not exceed `clientWidth`, and the last action must be inside the box. |
+| UX-35 | nit | WF-039, WF-064, WF-038 | product detail and moderation | The seeded placeholder images are cut at both edges ("AMPLE IMAGE 1/"). The label is 16 characters × 6 px × scale (`min/90`), which is wider than the 800 px image. | In `packages/db/seed/product-images.ts`, size the scale from the text width, for example `floor((width - 48) / (text.length * 6))`. |
+| UX-36 | nit | WF-062 / WF-086 | `/admin/verification/:caseId` (768) | In one column the Decision panel ("Start Review") comes after the document viewer, its controls and the document actions, about 2,100 px down. The summary list is also one column, 8 rows long (`WF-062-case-768.png`). | Below `@3xl`, put the Decision card first (use CSS `order`). Let the summary list go to 2 columns from about `@md`. |
+| UX-37 | nit | WF-065 | `/admin/categories` | Every top-level category shows "0 products", while its children have products. For example, Garments & Textiles shows 0 while Knitwear shows 2 and Denim shows 1 (`WF-065-categories-1440.png`). | Show the total including sub-categories, or label it "0 direct products". |
+| UX-38 | nit | WF-086 | `/admin/verification/:caseId/review` (375, 768) | The "Data match" table scrolls horizontally inside the card (480 px of content in a 398 px box at 768). | Stack it into label/value rows when narrow, like the WF-042 error table. |
+
+## Coverage
+- **Looked at in detail:** WF-031, 033, 035, 037, 038, 039, 040, 042, 059, 061, 062, 063, 064, 065, 066, 085 and 090.
+- **Checked by the probe and a skim of the screenshots:** WF-032, 034, 036, 041, 060, 086, 087, 088 and 089.
+- **WF-043:** not rendered, because `FF_MODERATION_APPEALS` is off in this build.
+
+UX: BLOCKING=0 SHOULD_FIX=1
+
+BLOCKING=0
