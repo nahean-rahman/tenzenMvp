@@ -1215,26 +1215,28 @@ model CollectionItem {
 }
 
 model Inquiry {
-  id             String          @id @default(uuid(7)) @db.Uuid
-  publicId       String          @unique @default(dbgenerated("next_public_id('INQ'::text)")) @map("public_id")
-  buyerCompanyId String          @map("buyer_company_id") @db.Uuid
-  buyerCompany   BuyerCompany    @relation("Inquiry_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Restrict)
-  supplierId     String          @map("supplier_id") @db.Uuid
-  supplier       SupplierCompany @relation("Inquiry_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
-  productId      String?         @map("product_id") @db.Uuid
-  product        Product?        @relation("Inquiry_product", fields: [productId], references: [id], onDelete: SetNull)
-  createdById    String          @map("created_by_id") @db.Uuid
-  createdBy      User            @relation("Inquiry_createdBy", fields: [createdById], references: [id], onDelete: Restrict)
-  quantity       Int?
-  unit           String?
-  quoteRequested Boolean         @default(false) @map("quote_requested")
-  status         InquiryStatus   @default(sent)
-  assignedToId   String?         @map("assigned_to_id") @db.Uuid
-  assignedTo     User?           @relation("Inquiry_assignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
-  lastMessageAt  DateTime?       @map("last_message_at") @db.Timestamptz(3)
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt      DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  id                String          @id @default(uuid(7)) @db.Uuid
+  publicId          String          @unique @default(dbgenerated("next_public_id('INQ'::text)")) @map("public_id")
+  buyerCompanyId    String          @map("buyer_company_id") @db.Uuid
+  buyerCompany      BuyerCompany    @relation("Inquiry_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Restrict)
+  supplierId        String          @map("supplier_id") @db.Uuid
+  supplier          SupplierCompany @relation("Inquiry_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  productId         String?         @map("product_id") @db.Uuid
+  product           Product?        @relation("Inquiry_product", fields: [productId], references: [id], onDelete: SetNull)
+  createdById       String          @map("created_by_id") @db.Uuid
+  createdBy         User            @relation("Inquiry_createdBy", fields: [createdById], references: [id], onDelete: Restrict)
+  quantity          Int?
+  unit              String?
+  quoteRequested    Boolean         @default(false) @map("quote_requested")
+  // Inquiry modal "Share my business card" toggle (04 §3, INQ-01; M2 D11 f).
+  shareBusinessCard Boolean         @default(false) @map("share_business_card")
+  status            InquiryStatus   @default(sent)
+  assignedToId      String?         @map("assigned_to_id") @db.Uuid
+  assignedTo        User?           @relation("Inquiry_assignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  lastMessageAt     DateTime?       @map("last_message_at") @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt         DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
   quotations Quotation[] @relation("Quotation_inquiry")
 
@@ -1883,6 +1885,8 @@ model NotificationPreference {
   userId       String   @map("user_id") @db.Uuid
   user         User     @relation("NotificationPreference_user", fields: [userId], references: [id], onDelete: Cascade)
   eventKey     String   @map("event_key")
+  // BR-NOT-17 in-app x email matrix (M2 D11 f, migration 20261130110000_m2_contract_fields); in-app defaults on.
+  inAppEnabled Boolean  @default(true) @map("in_app_enabled")
   emailEnabled Boolean  @default(true) @map("email_enabled")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
