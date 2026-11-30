@@ -161,8 +161,8 @@ describe("ADR-006 §5 every word must match, also in the whole-query arm (QA M2 
     ];
     // pg_trgm: the whole query scores 0.680 against the polo's name (above the 0.6 phrase threshold) while "hessian"
     // scores 0.000 there; the per-word floor (TRIGRAM_PHRASE_WORD_FLOOR 0.3) keeps the polo out.
-    const [{ whole, word }] = await db.$queryRaw<{ whole: number; word: number }[]>`
-      SELECT word_similarity(${`${tok} hessian`}, ${polo.name})::float8 AS whole, word_similarity('hessian', ${polo.name})::float8 AS word`;
+    const { whole, word } = (await db.$queryRaw<{ whole: number; word: number }[]>`
+      SELECT word_similarity(${`${tok} hessian`}, ${polo.name})::float8 AS whole, word_similarity('hessian', ${polo.name})::float8 AS word`)[0]!;
     expect(whole).toBeGreaterThanOrEqual(0.6);
     expect(word).toBeLessThan(0.3);
     const res = await call(products, `/api/v1/catalog/products?${new URLSearchParams({ q: `${tok} hessian`, district })}`, { jar: guest() });
@@ -181,8 +181,8 @@ describe("ADR-006 §5 every word must match, also in the whole-query arm (QA M2 
     const brand = await product(sup.id, cat.id, { name: "Bravo Brand Jute Tote (fictional)", description: "Branded tote." });
     const other = await product(sup.id, cat.id, { name: "Bravo Cotton Polo (fictional)", description: "Pique polo." });
     // pg_trgm: "brnad" is 0.333 against the name (below the per-word 0.5, above the 0.3 floor); the whole query 0.600.
-    const [{ whole, word }] = await db.$queryRaw<{ whole: number; word: number }[]>`
-      SELECT word_similarity('bravo brnad', ${brand.name})::float8 AS whole, word_similarity('brnad', ${brand.name})::float8 AS word`;
+    const { whole, word } = (await db.$queryRaw<{ whole: number; word: number }[]>`
+      SELECT word_similarity('bravo brnad', ${brand.name})::float8 AS whole, word_similarity('brnad', ${brand.name})::float8 AS word`)[0]!;
     expect(whole).toBeGreaterThanOrEqual(0.6);
     expect(word).toBeGreaterThanOrEqual(0.3);
     expect(word).toBeLessThan(0.5);
