@@ -159,6 +159,13 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           requires: "admin.moderation.view",
         },
         {
+          // WF-090 flagging rules editor (FLAG-01..04 need admin.settings.verification).
+          label: "Flagging rules",
+          href: "/admin/settings/verification",
+          icon: "shield",
+          requires: "admin.settings.verification",
+        },
+        {
           label: "Disputes",
           href: "/admin/disputes",
           icon: "scale",
@@ -180,6 +187,13 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           label: "Categories",
           href: "/admin/categories",
           icon: "tags",
+          requires: "admin.categories.manage",
+        },
+        {
+          // WF-066 HS code mapping (D-10, FF_HS_CODE_MAPPING; the page shows the switched-off state).
+          label: "HS codes",
+          href: "/admin/categories/hs-codes",
+          icon: "book",
           requires: "admin.categories.manage",
         },
       ],
