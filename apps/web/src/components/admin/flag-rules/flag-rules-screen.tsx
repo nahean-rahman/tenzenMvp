@@ -148,22 +148,37 @@ export function FlagRulesScreen({ extrasOn }: { extrasOn: boolean }) {
         header: "Rule",
         hideable: false,
         mobile: "title",
+        // UX-34: a minimum width for the rule, and the description clamped to 2 lines (full text on hover and in the
+        // editor), so a row is not 14 lines tall at 1280.
         cell: (r) => (
-          <span className="flex flex-col">
+          <span className="flex min-w-0 flex-col @3xl:min-w-48">
             <span className="t-body-strong">{r.name}</span>
-            {r.description ? <span className="t-small text-ink-muted">{r.description}</span> : null}
+            {r.description ? (
+              <span className="t-small line-clamp-2 text-ink-muted" title={r.description} data-testid="rule-description">
+                {r.description}
+              </span>
+            ) : null}
           </span>
         ),
       },
       { id: "target", header: "Applies To", mobile: "field", cell: (r) => TARGET_LABEL[r.target] },
       { id: "condition", header: "Condition", mobile: "field", cell: (r) => <span className="t-small">{conditionText(r)}</span> },
-      { id: "action", header: "Action", mobile: "field", cell: (r) => ACTION_LABEL[r.action] },
       {
-        id: "severity",
-        header: "Severity",
-        cell: (r) => <Badge tone={SEVERITY[r.severity]?.tone ?? "neutral"}>{SEVERITY[r.severity]?.label ?? r.severity}</Badge>,
+        // The severity sits with the action it raises (UX-34: one column fewer, so the row actions fit at 1280).
+        id: "action",
+        header: "Action",
+        mobile: "field",
+        cell: (r) => (
+          <span className="flex flex-col items-start gap-1 @max-3xl:items-end">
+            <span>{ACTION_LABEL[r.action]}</span>
+            <Badge tone={SEVERITY[r.severity]?.tone ?? "neutral"} data-testid="rule-severity">
+              {SEVERITY[r.severity]?.label ?? r.severity} severity
+            </Badge>
+          </span>
+        ),
       },
-      { id: "hits", header: "Hits (30d)", align: "right", cell: (r) => r.hitCount30d },
+      // UX-34: off by default (the Columns menu shows it) so every column and the row actions fit at 1280.
+      { id: "hits", header: "Hits (30d)", align: "right", defaultHidden: true, cell: (r) => r.hitCount30d },
       {
         id: "status",
         header: "Status",
@@ -206,10 +221,9 @@ export function FlagRulesScreen({ extrasOn }: { extrasOn: boolean }) {
           rows={res.data.items}
           getRowId={(r) => r.id}
           getRowLabel={(r) => r.name}
-          columnToggle={false}
           maxHeightClass="max-h-none"
           rowActions={(r) => (
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-1 whitespace-nowrap" data-testid="rule-row-actions">
               <Button variant="outline" size="sm" onClick={() => open(r)} aria-label={`Edit ${r.name}`} data-testid="rule-edit">
                 Edit
               </Button>

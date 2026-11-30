@@ -205,12 +205,12 @@ export function SuppliersScreen({
         }
       />
       {/* Layout follows the console content width (main is an @container, UX-21): the filter rail sits beside the
-          table only from 1024 px of content (1440 viewport); below that it is a bar above the table so the table
-          keeps the full content width at 1280 (UX-3). */}
-      <div className="grid gap-6 @5xl:grid-cols-[260px_minmax(0,1fr)]">
+          table only from 1152 px of content (@6xl, wider than the 1120 px a 1440 viewport leaves); below that it is a
+          bar above the table, so the table keeps the full content width at 1280 (UX-3) and 1440 (UX-34). */}
+      <div className="grid gap-6 @6xl:grid-cols-[260px_minmax(0,1fr)]">
         <form
           aria-label="Supplier filters"
-          className="grid h-fit gap-4 rounded-lg border border-line bg-surface p-4 @2xl:grid-cols-2 @2xl:items-end @3xl:grid-cols-4 @5xl:grid-cols-1 @5xl:items-stretch"
+          className="grid h-fit gap-4 rounded-lg border border-line bg-surface p-4 @2xl:grid-cols-2 @2xl:items-end @3xl:grid-cols-4 @6xl:grid-cols-1 @6xl:items-stretch"
           data-testid="supplier-filters"
           onSubmit={(e) => {
             e.preventDefault();
@@ -218,7 +218,7 @@ export function SuppliersScreen({
             resetPage();
           }}
         >
-          <h2 className="t-h3 text-ink @2xl:col-span-2 @3xl:col-span-4 @5xl:col-span-1">Filters</h2>
+          <h2 className="t-h3 text-ink @2xl:col-span-2 @3xl:col-span-4 @6xl:col-span-1">Filters</h2>
           <FormField label="Verification level">
             <Select options={LEVELS} value={draft.level} onValueChange={(v) => setDraft({ ...draft, level: v })} />
           </FormField>
@@ -226,7 +226,7 @@ export function SuppliersScreen({
             <Select options={STATUSES} value={draft.status} onValueChange={(v) => setDraft({ ...draft, status: v })} />
           </FormField>
           <Checkbox
-            className="@2xl:pb-2.5 @5xl:pb-0"
+            className="@2xl:pb-2.5 @6xl:pb-0"
             label="Open risk flags only"
             checked={draft.flagged}
             onCheckedChange={(c) => setDraft({ ...draft, flagged: c === true })}

@@ -163,7 +163,10 @@ export function VerificationDashboardView() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 @5xl:grid-cols-[minmax(0,1fr)_340px]">
+      {/* UX-34: the side column sits beside the queue only from 1152 px of content (@6xl). At 1440 the content is
+          1120 px, and a 340 px column there squeezed the queue table until Assignee and Review scrolled out of its box,
+          so up to @6xl the queue takes the full width and the two side cards sit below it, side by side. */}
+      <div className="grid grid-cols-1 gap-6 @6xl:grid-cols-[minmax(0,1fr)_340px]">
         <Card as="section" aria-labelledby="queue-h" className="min-w-0">
           <CardHeader title={<span id="queue-h">Review Queue</span>} subtitle={`Oldest first. Target: a decision within ${TURNAROUND_TARGET_DAYS} business days.`} />
           <Tabs
@@ -182,7 +185,7 @@ export function VerificationDashboardView() {
             }))}
           />
         </Card>
-        <div className="flex min-w-0 flex-col gap-6">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-6 @3xl:grid-cols-2 @6xl:grid-cols-1">
           <Card as="section" aria-labelledby="overview-h">
             <CardHeader title={<span id="overview-h">Queue Overview</span>} />
             {res.state === "ready" ? (
@@ -299,7 +302,8 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
       mobile: "title",
       hideable: false,
       cell: (r) => (
-        <span className="flex flex-col">
+        // UX-34: a minimum width so supplier names wrap by phrase, not one word per line.
+        <span className="flex min-w-0 flex-col @2xl:min-w-48">
           <Link href={`/admin/verification/${r.id}`} className="t-body-strong text-ink underline-offset-2 hover:underline" data-testid="queue-supplier-link">
             {r.supplier.name}
           </Link>
@@ -311,10 +315,13 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
       id: "status",
       header: "Status",
       mobile: "status",
+      // UX-34: WF-085 lists no Status or Docs column (the tab is the status), so both start hidden in the table and
+      // stay in the Columns menu; cards keep the status badge. Completed mixes approved and rejected, so it shows.
+      defaultHidden: tab !== "completed",
       cell: (r) => <StatusBadge domain="verification" status={r.status} />,
     },
     { id: "level", header: "Requested Level", mobile: "field", cell: (r) => levelLabel(r.levelRequested) },
-    { id: "docs", header: "Docs", align: "right", cell: (r) => r.docsCount },
+    { id: "docs", header: "Docs", align: "right", defaultHidden: true, cell: (r) => r.docsCount },
     { id: "submitted", header: "Submitted", mobile: "field", cell: (r) => (r.submittedAt ? dateText(r.submittedAt) : "–") },
     {
       id: "waiting",
@@ -322,11 +329,18 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
       mobile: "field",
       cell: (r) => {
         const a = caseAge(r.ageHours);
+        // "Over target" on its own line keeps the column narrow (UX-34).
         return (
-          <Badge tone={tab === "completed" ? "neutral" : a.tone} data-testid="queue-age">
-            {a.text}
-            {tab !== "completed" && a.overTarget ? " · over target" : ""}
-          </Badge>
+          <span className="flex flex-col items-start gap-1 @max-2xl:items-end">
+            <Badge tone={tab === "completed" ? "neutral" : a.tone} data-testid="queue-age">
+              {a.text}
+            </Badge>
+            {tab !== "completed" && a.overTarget ? (
+              <span className="t-small whitespace-nowrap text-error-strong" data-testid="queue-over-target">
+                Over target
+              </span>
+            ) : null}
+          </span>
         );
       },
     },

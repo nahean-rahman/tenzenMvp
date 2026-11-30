@@ -241,7 +241,7 @@ function UsersPanel({
               {u.name}
             </Link>
             {/* UX-29 (as UX-13 on WF-037): one line with an ellipsis and the full address on hover. */}
-            <span className="t-small block max-w-64 truncate text-ink-muted" title={u.email}>
+            <span className="t-small block max-w-52 truncate text-ink-muted" title={u.email}>
               {u.email}
             </span>
           </div>
@@ -254,7 +254,8 @@ function UsersPanel({
         mobile: "field",
         cell: (u) =>
           u.company ? (
-            <span className="flex flex-col">
+            // UX-34: a minimum width so company names wrap to two lines at most, not one word per line.
+            <span className="flex min-w-0 flex-col @3xl:min-w-32">
               <span>{u.company.name}</span>
               <span className="t-mono-id text-ink-muted">{u.company.id}</span>
             </span>
@@ -281,6 +282,9 @@ function UsersPanel({
       {
         id: "lastActive",
         header: "Last Active",
+        // UX-34: off by default so every column and the row actions fit the table box at 1280 (the Columns menu
+        // shows it; WF-060 always shows it).
+        defaultHidden: true,
         cell: (u) => <span className="t-small">{shortDate(u.lastActiveAt)}</span>,
       },
       {
@@ -370,12 +374,11 @@ function UsersPanel({
             rows={res.data.items}
             getRowId={(u) => u.id}
             getRowLabel={(u) => u.name}
-            columnToggle={false}
             maxHeightClass="max-h-none"
             rowActions={(u) => {
               const acts = actionsFor(u);
               return (
-                <div className="flex items-center justify-end gap-1">
+                <div className="flex items-center justify-end gap-1 whitespace-nowrap" data-testid="user-row-actions">
                   <Button asChild variant="outline" size="sm">
                     <Link href={`/admin/users/${u.id}`} aria-label={`View ${u.name}`}>
                       View
@@ -408,7 +411,10 @@ function UsersPanel({
                         ))}
                       </DropdownMenuContent>
                     </DropdownMenu>
-                  ) : null}
+                  ) : (
+                    // Keeps View in line with the rows that have a menu (UX-34).
+                    <span aria-hidden="true" className="inline-block size-8 shrink-0 max-md:size-11" />
+                  )}
                 </div>
               );
             }}
