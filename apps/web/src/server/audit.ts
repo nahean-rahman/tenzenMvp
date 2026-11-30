@@ -13,6 +13,7 @@ import {
   moderationAppealMachine,
   supplierStatusMachine,
   productImportMachine,
+  ticketMachine,
   productMachine,
   productRevisionMachine,
   userStatusMachine,
@@ -113,6 +114,16 @@ export const TRANSITION_AUDIT_EVENTS = {
       revoke: "invitation.revoked",
       expire: "invitation.expired",
       resend: "invitation.resent",
+    },
+  },
+  // Requester side (RTKT-04, M2). The Support Console transitions (assign, set_pending, resolve, close) join in M5.
+  ticket: {
+    machine: ticketMachine,
+    entityType: "Ticket",
+    events: {
+      resume: "ticket.resumed",
+      customer_reply: "ticket.reopened",
+      reopen: "ticket.reopened",
     },
   },
   user: {
