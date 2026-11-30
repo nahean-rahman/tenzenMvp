@@ -88,6 +88,8 @@ export interface DataTableProps<T> {
    * keeps the full card width at 375px.
    */
   mobileStatus?: "aside" | "below";
+  /** How many `mobile: "field"` columns a card shows (default 3). Raise it only when every field is short. */
+  mobileFieldLimit?: number;
   className?: string;
 }
 
@@ -118,6 +120,7 @@ export function DataTable<T>({
   toolbar,
   maxHeightClass = "max-h-[560px]",
   mobileStatus = "aside",
+  mobileFieldLimit = 3,
   className,
 }: DataTableProps<T>) {
   const uid = useId();
@@ -162,7 +165,7 @@ export function DataTable<T>({
   const showEmpty = !loading && sorted.length === 0;
   const titleCol = columns.find((c) => c.mobile === "title") ?? columns[0];
   const statusCol = columns.find((c) => c.mobile === "status");
-  const fieldCols = columns.filter((c) => c.mobile === "field" && !hidden.has(c.id)).slice(0, 3);
+  const fieldCols = columns.filter((c) => c.mobile === "field" && !hidden.has(c.id)).slice(0, mobileFieldLimit);
   const selectedList = [...selected].filter((id) => ids.includes(id));
   const [scrollRef, scrolls] = useOverflows<HTMLDivElement>();
 

@@ -39,6 +39,9 @@ import {
 import { ListSkeleton, LoadFailure, PageHeader, SEVERITY, ageText, shortDate, useResource } from "../common/ui";
 import { KIND_LABEL, REASON_LABEL, RejectDialog } from "./shared";
 
+/** BR-PRD-16: moderation turnaround target (spec 01 success metrics). */
+const MODERATION_TARGET_HOURS = 24;
+
 type TabKey = "all" | "new" | "edit" | "appeals";
 
 export function ModerationQueueScreen({
@@ -216,11 +219,20 @@ function QueuePanel({
         id: "waiting",
         header: "Waiting",
         align: "right",
+        // BR-PRD-16: the age is shown against the 24 h turnaround target, on desktop rows and mobile cards (QA M1).
+        mobile: "field",
         // No sr-only text here: absolutely positioned helpers inside the scrolling table widen the page (spec 10).
         cell: (p) => (
-          <time dateTime={p.submittedAt} title={`Submitted ${shortDate(p.submittedAt)}`}>
-            {ageText(p.ageHours)}
-          </time>
+          <span className="inline-flex flex-wrap items-center justify-end gap-2">
+            <time dateTime={p.submittedAt} title={`Submitted ${shortDate(p.submittedAt)}`} data-testid="queue-age">
+              {ageText(p.ageHours)}
+            </time>
+            {p.ageHours >= MODERATION_TARGET_HOURS ? (
+              <Badge tone="warning" data-testid="queue-over-target">
+                Over 24h target
+              </Badge>
+            ) : null}
+          </span>
         ),
       },
     ],
@@ -312,6 +324,7 @@ function QueuePanel({
         <>
           <DataTable
             label="Products waiting for review"
+            mobileFieldLimit={4}
             columns={columns}
             rows={res.data.items}
             getRowId={(p) => p.productId}
