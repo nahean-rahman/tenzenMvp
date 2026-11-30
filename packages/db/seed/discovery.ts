@@ -27,7 +27,7 @@ import {
 } from "./data/discovery";
 import { KB_ARTICLES } from "./data/help";
 import { putSeedFile, seedStorageDriver } from "./files";
-import { addDays, insertMany, log, NOW, slugify, uid, type Db } from "./helpers";
+import { addDays, insertMany, log, NOW, raiseCounterAbove, slugify, uid, type Db } from "./helpers";
 import { userId } from "./identity";
 import { labelledPlaceholder } from "./product-images";
 import { assertPublicIdsFree } from "./supply";
@@ -497,6 +497,8 @@ async function seedKnowledgeBase(db: Db): Promise<void> {
       .filter((r) => r.id !== uid(r.publicId))
       .map((r) => r.publicId),
   );
+  // A renumbered article must not take a KB- number a later seed article still needs.
+  await raiseCounterAbove(db, "KB", KB_ARTICLES.map((k) => k.id));
   await insertMany("kb articles", KB_ARTICLES, async (batch) => {
     let count = 0;
     for (const [i, k] of batch.entries()) {
