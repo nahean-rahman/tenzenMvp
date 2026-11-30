@@ -500,6 +500,26 @@ export const productImportCreateSchema = z.strictObject({
   uploadId: uuidSchema,
   categoryId: uuidSchema,
 });
+/** One row of a ProductImport report (PRD-12/13): row 0 is the whole file; `product` is the row's name, if any. */
+export const productImportIssueSchema = z.object({
+  row: z.number().int().min(0),
+  product: z.string().nullable().optional(),
+  field: z.string().optional(),
+  message: z.string(),
+});
+/** components/schemas/ProductImport (PRD-12..14 response; BR-PRD-18: committed rows are submitted to Pending Review). */
+export const productImportSchema = z.object({
+  id: uuidSchema,
+  status: z.enum(["validating", "ready", "committed", "failed"]),
+  rowsTotal: z.number().int(),
+  rowsValid: z.number().int(),
+  rowsInvalid: z.number().int(),
+  errors: z.array(productImportIssueSchema).max(1000),
+  warnings: z.array(productImportIssueSchema).max(1000).optional(),
+  createdProductIds: z.array(productIdSchema).optional(),
+  createdAt: z.string(),
+});
+export type ProductImportDto = z.infer<typeof productImportSchema>;
 /** components/schemas/AppealCreate (PRD-16, FF_MODERATION_APPEALS) */
 export const appealCreateSchema = z.strictObject({
   message: z.string().trim().min(10).max(4000),

@@ -1,7 +1,11 @@
 // PRD-12..15 CSV product import (WF-042, D-10 FF_PRODUCT_CSV_IMPORT; BR-PRD-18 proposed). Flow: the supplier
 // uploads a CSV (UPL-01/02 purpose product_import_csv), PRD-12 validates it row by row and stores the report and
-// the valid rows, PRD-14 creates one Draft per valid row (the OpenAPI contract: "Create drafts from valid rows";
-// drafts still go through PRD-05 and moderation). Limits: at most 500 data rows; header `name` is required.
+// the valid rows, PRD-14 creates one product per valid row and submits it to Pending Review through the normal
+// PRD-05 path (status machine, audit row, moderation queue, flag-rule hits). BR-PRD-18: a row is valid only if it
+// passes the draft checks AND the full submit validation (description, >= 3 images, price, MOQ, unit, lead time,
+// required attributes); every other row is skipped and reported. Images are given in the `images` column as
+// semicolon-separated product_image upload ids (or their /api/v1/files/<id> URLs) the caller may use.
+// Limits: at most 500 data rows; header `name` is required.
 // Row numbers in the report are 1-based data rows (the header is row 0), like HS-07.
 // Ownership: the upload must be the caller's own; an import belongs to the caller's supplier company (404 otherwise).
 import { Prisma } from "@tenzen/db";
@@ -13,7 +17,17 @@ import { db } from "../db";
 import { ApiError, conflict, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { driverByName } from "../storage";
-import { applyInput, createDraft, emptyState, supplierOf, validateDraft, type ProductState } from "./products";
+import {
+  applyInput,
+  assertSupplierMaySubmit,
+  createDraft,
+  emptyState,
+  submitInTx,
+  supplierOf,
+  validateDraft,
+  validateForSubmit,
+  type ProductState,
+} from "./products";
 import { refOf } from "./uploads";
 
 export const MAX_IMPORT_ROWS = 500;
@@ -25,6 +39,7 @@ export const BASE_COLUMNS = [
   "name",
   "sku",
   "description",
+  "images",
   "keywords",
   "hs_code",
   "currency",
@@ -107,6 +122,12 @@ const toMinor = (v: string): number | null => {
   const [w, f = ""] = v.split(".");
   return Number(w) * 100 + Number(f.padEnd(2, "0"));
 };
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** An `images` cell token: an upload id, or a Tenzen file URL ending in `/api/v1/files/<id>`. */
+const imageIdOf = (token: string): string | null => {
+  const id = token.includes("/") ? (token.match(/\/api\/v1\/files\/([^/?#]+)$/)?.[1] ?? "") : token;
+  return UUID_RE.test(id) ? id.toLowerCase() : null;
+};
 const list = (v: string) =>
   v
     .split(LIST_SEP)
@@ -116,6 +137,7 @@ const list = (v: string) =>
 const COLUMN_FIELD: Record<string, string> = {
   name: "name",
   description: "description",
+  images: "images",
   keywords: "keywords",
   hs_code: "hsCode",
   currency: "currency",
@@ -164,6 +186,12 @@ function rowToInput(cells: Record<string, string>, attrs: Map<string, AttrDef>) 
   str("port_of_loading", "portOfLoading");
   str("sample_policy", "samplePolicy");
   if (cells.keywords) o.keywords = list(cells.keywords);
+  if (cells.images) {
+    const tokens = list(cells.images);
+    const ids = tokens.map(imageIdOf);
+    if (ids.some((x) => x === null)) issues.push({ field: "images", issue: "Use the upload ids (or file links) of your product images, separated by semicolons." });
+    else o.images = (ids as string[]).map((uploadId) => ({ uploadId }));
+  }
   if (cells.certifications) o.certifications = list(cells.certifications);
   if (cells.export_markets) {
     const codes = list(cells.export_markets).map((c) => c.toUpperCase());
@@ -237,7 +265,11 @@ async function importDto(i: ImportRow) {
     errors: issues
       .filter((x) => x.severity === "error")
       .slice(0, 1000)
-      .map((x) => ({ row: x.row, field: x.field, message: x.issue })),
+      .map((x) => ({ row: x.row, product: x.product, field: x.field, message: x.issue })),
+    warnings: issues
+      .filter((x) => x.severity === "warning")
+      .slice(0, 1000)
+      .map((x) => ({ row: x.row, product: x.product, field: x.field, message: x.issue })),
     createdProductIds: created.map((p) => p.publicId),
     createdAt: i.createdAt.toISOString(),
   };
@@ -265,6 +297,8 @@ export async function createProductImport(ctx: SessionContext, input: z.infer<ty
     where: { id: input.uploadId, ownerId: ctx.user.id, purpose: "product_import_csv", status: "ready", attachedId: null, deletedAt: null },
   });
   if (!f) throw validationFailed([{ path: "uploadId", code: "invalid_upload", message: "Upload the CSV file again and use the new upload." }]);
+  // Imported rows go straight to review (BR-PRD-18), so the company must be allowed to submit (BR-PRD-17; 403).
+  await assertSupplierMaySubmit(db(), m.companyId);
   const category = await activeCategory(input.categoryId);
   const bytes = await driverByName(f.driver).read(refOf(f));
   if (!bytes) throw validationFailed([{ path: "uploadId", code: "not_uploaded", message: "The file has not been uploaded yet." }]);
@@ -283,6 +317,7 @@ export async function createProductImport(ctx: SessionContext, input: z.infer<ty
 
   if (!failure) {
     const skus = new Set<string>();
+    const imagesUsed = new Set<string>();
     for (const [i, cellsArr] of data.entries()) {
       const rowNo = i + 1;
       const cells: Record<string, string> = {};
@@ -296,6 +331,10 @@ export async function createProductImport(ctx: SessionContext, input: z.infer<ty
       if (sku && sku.length > 64) err("sku", "Use at most 64 characters.");
       if (sku && skus.has(sku.toLowerCase())) err("sku", "This SKU appears twice in the file.");
       if (sku) skus.add(sku.toLowerCase());
+      // One upload is one product image: a file used on two rows would end up attached to the first product only.
+      const rowImages = ((raw.images as { uploadId: string }[] | undefined) ?? []).map((x) => x.uploadId);
+      if (rowImages.some((id) => imagesUsed.has(id))) err("images", "An image is used on another row. Upload a separate copy for each product.");
+      rowImages.forEach((id) => imagesUsed.add(id));
       if (issues.some((x) => x.row === rowNo)) continue;
       const parsed = fieldsSchema.safeParse(raw);
       if (!parsed.success) {
@@ -305,6 +344,16 @@ export async function createProductImport(ctx: SessionContext, input: z.infer<ty
       const state = applyInput(emptyState(parsed.data.name!, category.id), parsed.data);
       try {
         await validateDraft(db(), state, { supplierId: m.companyId, userId: ctx.user.id, productId: null, touched: new Set(Object.keys(parsed.data).concat("categoryId")) });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "VALIDATION_FAILED") {
+          for (const iss of e.details?.issues ?? []) err(fieldToColumn(iss.path), iss.message);
+          continue;
+        }
+        throw e;
+      }
+      // BR-PRD-18: the row must pass the full submit validation (PRD-05) to be imported into Pending Review.
+      try {
+        await validateForSubmit(db(), state);
       } catch (e) {
         if (e instanceof ApiError && e.code === "VALIDATION_FAILED") {
           for (const iss of e.details?.issues ?? []) err(fieldToColumn(iss.path), iss.message);
@@ -390,11 +439,15 @@ export async function commitProductImport(ctx: SessionContext, id: string, meta:
       const stagedRows = (i.stagedRows ?? { rows: [] }) as unknown as { categoryId: string; rows: Staged[] };
       const created: string[] = [];
       for (const s of stagedRows.rows) {
+        // Uploads may have been used elsewhere since validation: re-check them (422 rolls the whole commit back).
+        await validateDraft(tx, s.state, { supplierId: m.companyId, userId: ctx.user.id, productId: null, touched: new Set(["images", "categoryId"]) });
         const p = await createDraft(tx, ctx, m.companyId, s.state, meta, {
           productImportId: i.id,
           sku: s.sku,
           metadata: { productImportId: i.id, row: s.row },
         });
+        // BR-PRD-18: straight to Pending Review via PRD-05 (status machine, audit, flag-rule hits, queue entry).
+        await submitInTx(tx, ctx, p, meta);
         created.push(p.publicId);
       }
       return tx.productImport.update({
@@ -402,7 +455,7 @@ export async function commitProductImport(ctx: SessionContext, id: string, meta:
         data: { importedCount: created.length, stagedRows: Prisma.DbNull },
       });
     },
-    { timeout: 60_000 },
+    { timeout: 120_000 },
   );
   return importDto(row);
 }

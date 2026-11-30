@@ -1029,7 +1029,8 @@ export async function assertSupplierMaySubmit(tx: DbOrTx, supplierId: string): P
   }
 }
 
-async function submitInTx(tx: DbOrTx, ctx: SessionContext, p: ProductRow, meta: RequestMeta): Promise<void> {
+/** PRD-05 submit inside a transaction (also PRD-14 CSV import, BR-PRD-18): transition + audit, flag-rule hits, queue entry. */
+export async function submitInTx(tx: DbOrTx, ctx: SessionContext, p: ProductRow, meta: RequestMeta): Promise<void> {
   const live = stateFromRow(p, await productDocs(tx, p.id));
   if (p.status === "approved") {
     const rev = await openRevision(tx, p.id);

@@ -3094,7 +3094,7 @@ paths:
       operationId: createProductImport
       summary: Validate a CSV product import (D-10, flag FF_PRODUCT_CSV_IMPORT)
       tags: [Supplier products]
-      description: "D-10 proposed screen: served only while feature flag `FF_PRODUCT_CSV_IMPORT` is on; otherwise 404 NOT_FOUND.\n\nPermission: `supplier.products.manage`. Audit: `product_import.created`.\n\nOwnership: caller's active supplier membership company = target supplier company; upload owned by caller."
+      description: "D-10 proposed screen: served only while feature flag `FF_PRODUCT_CSV_IMPORT` is on; otherwise 404 NOT_FOUND.\n\nBR-PRD-18 (proposed): at most 500 data rows; header `name` required. A row is valid only if it passes the draft checks and the full submit validation of PRD-05 (name, description, >= 3 images, required category attributes, currency, price type and prices, moq, unit, leadTimeDays). Images go in the `images` column as semicolon-separated `product_image` upload ids (or `/api/v1/files/{id}` links) the caller may use; an upload may appear on one row only. Invalid rows are skipped and listed in `errors` (row, product name, column, message); non-blocking notes are listed in `warnings`. 403 `supplier_not_verified` / `supplier_suspended` when the company may not submit products (BR-PRD-17).\n\nPermission: `supplier.products.manage`. Audit: `product_import.created`.\n\nOwnership: caller's active supplier membership company = target supplier company; upload owned by caller."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -3178,9 +3178,9 @@ paths:
   /api/v1/supplier/product-imports/{importId}/commit:
     post:
       operationId: commitProductImport
-      summary: Create drafts from valid rows (D-10)
+      summary: Create products from valid rows and submit them to Pending Review (D-10)
       tags: [Supplier products]
-      description: "D-10 proposed screen: served only while feature flag `FF_PRODUCT_CSV_IMPORT` is on; otherwise 404 NOT_FOUND.\n\nPermission: `supplier.products.manage`. Audit: `product_import.committed`, `product.created`.\n\nOwnership: import.supplier_id = caller's active supplier company."
+      description: "D-10 proposed screen: served only while feature flag `FF_PRODUCT_CSV_IMPORT` is on; otherwise 404 NOT_FOUND.\n\nBR-PRD-18 (proposed): each valid row becomes a product that is submitted for moderation exactly like PRD-05 (status machine draft -> pending_review, `product.submitted` audit row, moderation queue entry, flag-rule hits). All rows commit in one transaction: 403 if the company may no longer submit products, 422 if an image upload is no longer usable, 409 if already committed.\n\nPermission: `supplier.products.manage`. Audit: `product_import.committed`, `product.created`, `product.submitted`.\n\nOwnership: import.supplier_id = caller's active supplier company."
       parameters:
         - name: importId
           in: path
@@ -3190,7 +3190,7 @@ paths:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       responses:
         "200":
-          description: Drafts created from valid rows
+          description: Products created from valid rows and submitted to Pending Review
           content:
             application/json:
               schema:
@@ -3207,6 +3207,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: PRD-14
@@ -3220,7 +3222,7 @@ paths:
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
-      x-audit-event: [product_import.committed, product.created]
+      x-audit-event: [product_import.committed, product.created, product.submitted]
       x-permission: supplier.products.manage
       x-feature-flag: FF_PRODUCT_CSV_IMPORT
   /api/v1/supplier/product-import-template:
@@ -19883,6 +19885,26 @@ components:
             properties:
               row:
                 type: integer
+                description: 1-based data row; 0 for the whole file
+              product:
+                type: [string, "null"]
+                description: The row's product name, if it has one
+              field:
+                type: string
+              message:
+                type: string
+          maxItems: 1000
+        warnings:
+          type: array
+          description: Non-blocking notes (for example ignored unknown columns); the rows still import
+          items:
+            type: object
+            required: [row, message]
+            properties:
+              row:
+                type: integer
+              product:
+                type: [string, "null"]
               field:
                 type: string
               message:

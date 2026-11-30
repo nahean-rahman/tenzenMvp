@@ -11,6 +11,7 @@ import { POST as createImport } from "../../apps/web/src/app/api/v1/supplier/pro
 import { GET as getImport } from "../../apps/web/src/app/api/v1/supplier/product-imports/[importId]/route";
 import { POST as commitImport } from "../../apps/web/src/app/api/v1/supplier/product-imports/[importId]/commit/route";
 import { GET as importTemplate } from "../../apps/web/src/app/api/v1/supplier/product-import-template/route";
+import { GET as queue } from "../../apps/web/src/app/api/v1/admin/moderation/queue/route";
 import { POST as approve } from "../../apps/web/src/app/api/v1/admin/moderation/products/[productId]/approve/route";
 import { POST as reject } from "../../apps/web/src/app/api/v1/admin/moderation/products/[productId]/reject/route";
 import { GET as listAppeals } from "../../apps/web/src/app/api/v1/admin/moderation/appeals/route";
@@ -77,6 +78,30 @@ const CSV = [
   "Cap,SKU-6,300,pieces,1.20,,USD,fixed,,,XYZ",
 ].join("\r\n");
 
+/** Three fresh product_image uploads of the owner, as an `images` cell (one as a file link). */
+async function imageCell(ownerId: string, companyId: string) {
+  const ups = await Promise.all([1, 2, 3].map(() => productUpload(ownerId, companyId)));
+  return [ups[0]!.id, ups[1]!.id, `https://staging.example/api/v1/files/${ups[2]!.id}`].join(";");
+}
+
+/**
+ * BR-PRD-18: row 1 passes the full submit validation; row 2 is a valid draft but incomplete for submit (no images,
+ * description or lead time); row 3 lacks the required `fabric` attribute; row 4 reuses row 1's images; row 5 has a
+ * malformed image token. An unknown column gives a warning.
+ */
+async function submitCsv(ownerId: string, companyId: string) {
+  const img = await imageCell(ownerId, companyId);
+  const img3 = await imageCell(ownerId, companyId);
+  return [
+    "name,sku,description,images,moq,unit,lead_time_days,price_min,price_max,currency,price_type,attr:fabric,attr:gsm,incoterms,colour",
+    `Basic Tee,SKU-1,Soft cotton tee,"${img}",100,pieces,30,2.50,4.00,USD,range,cotton,160,"FOB;CIF",red`,
+    "Draft Only Tee,SKU-2,,,100,pieces,,2.50,,USD,fixed,cotton,,,",
+    `Plain Polo,SKU-3,Polo,"${img3}",100,pieces,30,2.50,,USD,fixed,,,,`,
+    `Copy Tee,SKU-4,Copy,"${img}",100,pieces,30,2.50,,USD,fixed,cotton,,,`,
+    "Bad Image Tee,SKU-5,Tee,not-an-id,100,pieces,30,2.50,,USD,fixed,cotton,,,",
+  ].join("\r\n");
+}
+
 describe("PRD-15 template", () => {
   const T = "/api/v1/supplier/product-import-template";
   it("returns a CSV header with base and attribute columns; 422 without category; 403 sales; 401", async () => {
@@ -104,13 +129,17 @@ describe("PRD-12..14 CSV import", () => {
   const I = "/api/v1/supplier/product-imports";
   let importId: string;
 
-  it("validates row by row: valid rows staged, invalid rows reported (202)", async () => {
+  it("validates row by row: invalid rows reported (202)", async () => {
     const f = await csvUpload(A.owner.id, A.company.id, CSV);
     const res = await call(createImport, I, { jar: A.owner.jar, body: { uploadId: f.id, categoryId: category.id } });
     expect(res.status).toBe(202);
     const imp = await json(res);
     importId = imp.id;
-    expect(imp).toMatchObject({ status: "ready", rowsTotal: 6, rowsValid: 1, rowsInvalid: 5, createdProductIds: [] });
+    // Row 1 is a valid draft but not complete enough to submit (BR-PRD-18), so no row is importable.
+    expect(imp).toMatchObject({ status: "failed", rowsTotal: 6, rowsValid: 0, rowsInvalid: 6, createdProductIds: [] });
+    expect(imp.errors.filter((e: Json) => e.row === 1).map((e: Json) => e.field)).toEqual(
+      expect.arrayContaining(["description", "images", "lead_time_days"]),
+    );
     const byRow = new Map(imp.errors.map((e: Json) => [e.row, e]));
     expect(byRow.get(2)).toMatchObject({ field: "moq" });
     expect(byRow.get(3)).toMatchObject({ field: "attr:fabric" });
@@ -131,20 +160,73 @@ describe("PRD-12..14 CSV import", () => {
     expect((await call(getImport, `${I}/${importId}`, { params: { importId } })).status).toBe(401);
   });
 
-  it("PRD-14 creates drafts from valid rows once; another tenant 404; a repeat 409", async () => {
+  it("BR-PRD-18: rows failing the full submit validation are reported with the product name; warnings listed", async () => {
+    const f = await csvUpload(A.owner.id, A.company.id, await submitCsv(A.owner.id, A.company.id));
+    const res = await call(createImport, I, { jar: A.owner.jar, body: { uploadId: f.id, categoryId: category.id } });
+    expect(res.status).toBe(202);
+    const imp = await json(res);
+    importId = imp.id;
+    expect(imp).toMatchObject({ status: "ready", rowsTotal: 5, rowsValid: 1, rowsInvalid: 4, createdProductIds: [] });
+    const fields = (row: number) => imp.errors.filter((e: Json) => e.row === row).map((e: Json) => e.field);
+    expect(fields(1)).toEqual([]);
+    expect(fields(2)).toEqual(expect.arrayContaining(["description", "images", "lead_time_days"]));
+    expect(imp.errors.find((e: Json) => e.row === 2)).toMatchObject({ product: "Draft Only Tee" });
+    expect(fields(3)).toEqual(["attr:fabric"]);
+    expect(fields(4)).toEqual(["images"]);
+    expect(fields(5)).toEqual(["images"]);
+    expect(imp.warnings).toEqual([{ row: 0, product: null, field: "colour", message: expect.any(String) }]);
+    // PRD-13 returns the same report.
+    const read = await json(await call(getImport, `${I}/${importId}`, { jar: A.owner.jar, params: { importId } }));
+    expect(read.errors).toEqual(imp.errors);
+    expect(read.warnings).toEqual(imp.warnings);
+  });
+
+  it("PRD-14 creates valid rows in Pending Review via the submit path (audit, queue, flag hits) once; another tenant 404; a repeat 409", async () => {
     expect((await call(commitImport, `${I}/${importId}/commit`, { jar: B.owner.jar, params: { importId } })).status).toBe(404);
     const res = await call(commitImport, `${I}/${importId}/commit`, { jar: A.owner.jar, params: { importId } });
     expect(res.status).toBe(200);
     const imp = await json(res);
     expect(imp.status).toBe("committed");
     expect(imp.createdProductIds).toHaveLength(1);
-    const p = await db.product.findFirstOrThrow({ where: { publicId: imp.createdProductIds[0] } });
-    expect(p).toMatchObject({ status: "draft", name: "Basic Tee", sku: "SKU-1", moq: 100, supplierId: A.company.id });
+    const p = await db.product.findFirstOrThrow({ where: { publicId: imp.createdProductIds[0] }, include: { images: true } });
+    expect(p).toMatchObject({ status: "pending_review", name: "Basic Tee", sku: "SKU-1", moq: 100, leadTimeDays: 30, supplierId: A.company.id });
     expect(p.incoterms).toEqual(["FOB", "CIF"]);
     expect(Number(p.priceMinMinor)).toBe(250);
+    expect(p.images).toHaveLength(3);
+    // Audit: created as a draft, then the status-machine submit (draft -> pending_review) with the flag-hit list.
+    const rows = await db.auditLog.findMany({ where: { entityId: p.id }, orderBy: { createdAt: "asc" } });
+    expect(rows.map((r) => r.action)).toEqual(["product.created", "product.submitted"]);
+    expect(rows[1]!.metadata).toMatchObject({ flagHits: [] });
+    // Moderation queue (MOD-01) lists it as a new submission.
+    const q = await json(await call(queue, `/api/v1/admin/moderation/queue?supplierId=${A.company.publicId}&limit=100`, { jar: moderator.jar }));
+    expect(q.items.find((i: Json) => i.productId === p.publicId)).toMatchObject({ kind: "new" });
     const again = await call(commitImport, `${I}/${importId}/commit`, { jar: A.owner.jar, params: { importId } });
     expect(again.status).toBe(409);
     expect(await db.auditLog.count({ where: { action: "product_import.committed", entityId: importId } })).toBe(1);
+  });
+
+  it("caps a file at 500 rows: 500 accepted for validation, 501 fails the whole file", async () => {
+    const head = "name,moq,unit";
+    const body = (n: number) => [head, ...Array.from({ length: n }, (_, k) => `Item ${k + 1},10,pieces`)].join("\r\n");
+    const ok = await json(
+      await call(createImport, I, { jar: A.owner.jar, body: { uploadId: (await csvUpload(A.owner.id, A.company.id, body(500))).id, categoryId: category.id } }),
+    );
+    expect(ok.rowsTotal).toBe(500);
+    expect(ok.errors.some((e: Json) => e.row === 0)).toBe(false);
+    const big = await json(
+      await call(createImport, I, { jar: A.owner.jar, body: { uploadId: (await csvUpload(A.owner.id, A.company.id, body(501))).id, categoryId: category.id } }),
+    );
+    expect(big).toMatchObject({ status: "failed", rowsTotal: 0, rowsValid: 0 });
+    expect(big.errors[0]).toMatchObject({ row: 0, field: "file" });
+    expect(big.errors[0].message).toContain("500");
+  }, 60_000);
+
+  it("an unverified company can't import products for review (403 supplier_not_verified)", async () => {
+    const U = await verifiedSupplier({ level: "unverified" });
+    const f = await csvUpload(U.owner.id, U.company.id, await submitCsv(U.owner.id, U.company.id));
+    const res = await call(createImport, I, { jar: U.owner.jar, body: { uploadId: f.id, categoryId: category.id } });
+    expect(res.status).toBe(403);
+    expect((await json(res)).error.details.reason).toBe("supplier_not_verified");
   });
 
   it("a file with no valid rows fails; a missing header fails; another user's upload is 422; sales 403; 401", async () => {
