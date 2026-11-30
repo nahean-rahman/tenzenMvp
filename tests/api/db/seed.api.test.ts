@@ -12,6 +12,7 @@ import type { PrismaClient } from "@tenzen/db";
 import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
 import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-rules";
 import { uid } from "../../../packages/db/seed/helpers";
+import { repairSeedBuyerContacts } from "../../../packages/db/seed/repair";
 
 // The seed runs in its own fresh database: other API tests insert users, companies and categories into the
 // shared run database, so exact counts there would depend on test file order.
@@ -68,7 +69,7 @@ const EXPECTED: Record<string, number> = {
   addresses: 6,
   search_synonyms: 28,
   saved_items: 17,
-  saved_searches: 6,
+  saved_searches: 7,
   recent_views: 17,
 };
 
@@ -469,6 +470,30 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     expect(await db.address.count({ where: { buyerCompanyId: uid("BUY-2002") } })).toBe(0);
     const kinds = new Set((await db.savedSearch.findMany({ select: { kind: true } })).map((s) => s.kind));
     expect([...kinds].sort()).toEqual(["filter_set", "search"]);
+  });
+
+  it("M2 review R-2/UX-8, UX-9: Emma has a filter set without q; buyer companies carry the owner as contact (repair fills only empty fields)", async () => {
+    const fs = await db.savedSearch.findMany({ where: { kind: "filter_set", user: { email: "emma.schneider@example.test" } } });
+    expect(fs).toHaveLength(1);
+    expect(fs[0]!.query).not.toHaveProperty("q");
+    const companies = await db.buyerCompany.findMany({ where: { publicId: { startsWith: "BUY-" } }, include: { contactUser: true } });
+    expect(companies.length).toBeGreaterThanOrEqual(8);
+    for (const c of companies) {
+      expect(c.contactName, c.publicId).toBe(c.contactUser!.name);
+      expect(c.contactEmail, c.publicId).toBe(c.contactUser!.email);
+      expect(c.contactEmail!.endsWith("@example.test")).toBe(true);
+      expect(c.contactPhone, c.publicId).toMatch(/^\+[1-9][0-9]{6,14}$/);
+    }
+    const id = uid("BUY-2001");
+    const before = await db.buyerCompany.findUniqueOrThrow({ where: { id } });
+    try {
+      await db.buyerCompany.update({ where: { id }, data: { contactPhone: null, contactName: "", contactEmail: "edited@example.test" } });
+      await repairSeedBuyerContacts(db);
+      const after = await db.buyerCompany.findUniqueOrThrow({ where: { id } });
+      expect(after).toMatchObject({ contactPhone: before.contactPhone, contactName: before.contactName, contactEmail: "edited@example.test" });
+    } finally {
+      await db.buyerCompany.update({ where: { id }, data: { contactPhone: before.contactPhone, contactName: before.contactName, contactEmail: before.contactEmail } });
+    }
   });
 
   it("M2 (C6): public product documents and catalogs have their own public stored file", async () => {
