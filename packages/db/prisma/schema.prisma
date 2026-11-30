@@ -467,6 +467,22 @@ enum SavedItemType {
   @@map("saved_item_type")
 }
 
+/// WF-013 (D-10, BR-DISC-17): a saved keyword search or a saved filter set.
+enum SavedSearchKind {
+  search
+  filter_set
+
+  @@map("saved_search_kind")
+}
+
+/// Buyer company address book (spec 04 §13, BUY-03..06, BR-ACC-15).
+enum AddressType {
+  ship_to
+  bill_to
+
+  @@map("address_type")
+}
+
 enum FlagTarget {
   supplier
   product
@@ -647,6 +663,7 @@ model User {
   productImports               ProductImport[]          @relation("ProductImport_uploadedBy")
   flagHitsResolved             FlagHit[]                @relation("FlagHit_resolvedBy")
   supplierConsents             SupplierConsent[]        @relation("SupplierConsent_acceptedBy")
+  searchSynonymsUpdated        SearchSynonym[]          @relation("SearchSynonym_updatedBy")
 
   @@index([status])
   @@index([createdAt])
@@ -745,6 +762,8 @@ model BuyerCompany {
   contactPhone       String?           @map("contact_phone")
   contactEmail       String?           @map("contact_email")
   targetMarkets      String[]          @default([]) @map("target_markets")
+  // Optimistic concurrency token (ADR-005, BUY-02), migration 20261130100000_m2_discovery.
+  version            Int               @default(1)
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt          DateTime?         @map("deleted_at") @db.Timestamptz(3)
@@ -756,6 +775,7 @@ model BuyerCompany {
   quotations  Quotation[]  @relation("Quotation_buyerCompany")
   orders      Order[]      @relation("Order_buyerCompany")
   tickets     Ticket[]     @relation("Ticket_buyerCompany")
+  addresses   Address[]    @relation("Address_buyerCompany")
 
   @@index([country])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -764,62 +784,69 @@ model BuyerCompany {
 }
 
 model SupplierCompany {
-  id                    String              @id @default(uuid(7)) @db.Uuid
-  publicId              String              @unique @default(dbgenerated("next_public_id('SUP'::text)")) @map("public_id")
-  legalName             String              @map("legal_name")
-  brandName             String?             @map("brand_name")
-  slug                  String              @unique
-  companyType           SupplierCompanyType @map("company_type")
-  establishedYear       Int?                @map("established_year")
-  employeeRange         String?             @map("employee_range")
-  employeeCount         Int?                @map("employee_count")
+  id                    String                   @id @default(uuid(7)) @db.Uuid
+  publicId              String                   @unique @default(dbgenerated("next_public_id('SUP'::text)")) @map("public_id")
+  legalName             String                   @map("legal_name")
+  brandName             String?                  @map("brand_name")
+  slug                  String                   @unique
+  companyType           SupplierCompanyType      @map("company_type")
+  establishedYear       Int?                     @map("established_year")
+  employeeRange         String?                  @map("employee_range")
+  employeeCount         Int?                     @map("employee_count")
   website               String?
-  country               String              @default("BD") @db.Char(2)
+  country               String                   @default("BD") @db.Char(2)
   division              String?
   district              String?
   address               String?
-  factoryAreaSqft       Int?                @map("factory_area_sqft")
-  monthlyCapacity       Int?                @map("monthly_capacity")
-  capacityUnit          String?             @map("capacity_unit")
-  mainCategories        String[]            @map("main_categories")
-  exportMarkets         String[]            @map("export_markets")
+  factoryAreaSqft       Int?                     @map("factory_area_sqft")
+  monthlyCapacity       Int?                     @map("monthly_capacity")
+  capacityUnit          String?                  @map("capacity_unit")
+  mainCategories        String[]                 @map("main_categories")
+  exportMarkets         String[]                 @map("export_markets")
   certifications        String[]
-  annualExportRange     String?             @map("annual_export_range")
+  annualExportRange     String?                  @map("annual_export_range")
   about                 String?
-  logoUrl               String?             @map("logo_url")
-  coverUrl              String?             @map("cover_url")
-  photoUrls             String[]            @map("photo_urls")
-  verificationLevel     VerificationLevel   @default(unverified) @map("verification_level")
-  status                SupplierStatus      @default(pending)
-  responseRate          Decimal?            @map("response_rate") @db.Decimal(5, 2)
-  avgResponseHours      Decimal?            @map("avg_response_hours") @db.Decimal(6, 1)
-  onTimeRate            Decimal?            @map("on_time_rate") @db.Decimal(5, 2)
-  contactVisibility     ContactVisibility   @default(buyers_only) @map("contact_visibility")
+  logoUrl               String?                  @map("logo_url")
+  coverUrl              String?                  @map("cover_url")
+  photoUrls             String[]                 @map("photo_urls")
+  verificationLevel     VerificationLevel        @default(unverified) @map("verification_level")
+  status                SupplierStatus           @default(pending)
+  responseRate          Decimal?                 @map("response_rate") @db.Decimal(5, 2)
+  avgResponseHours      Decimal?                 @map("avg_response_hours") @db.Decimal(6, 1)
+  onTimeRate            Decimal?                 @map("on_time_rate") @db.Decimal(5, 2)
+  contactVisibility     ContactVisibility        @default(buyers_only) @map("contact_visibility")
   // M1 supply side (05 §1 steps 3-5, 05 §3). Address detail, registration number, factory lines/machinery.
   area                  String?
   postcode              String?
-  registrationNo        String?             @map("registration_no")
-  productionLines       Int?                @map("production_lines")
+  registrationNo        String?                  @map("registration_no")
+  productionLines       Int?                     @map("production_lines")
   machinery             String?
   // QC process text (SUP-02 factory.qcProcess) and per-photo caption/kind (SUP-02 photos[]), migration
   // 20261130000000_m1_supply_fields. photo_details is a JSON array [{ uploadId, caption?, kind? }] in photo_urls order.
-  qcProcess             String?             @map("qc_process")
-  photoDetails          Json                @default("[]") @map("photo_details")
-  mainProducts          String[]            @default([]) @map("main_products")
+  qcProcess             String?                  @map("qc_process")
+  photoDetails          Json                     @default("[]") @map("photo_details")
+  mainProducts          String[]                 @default([]) @map("main_products")
   // Contact person (05 §1 step 4); WhatsApp optional.
-  contactName           String?             @map("contact_name")
-  contactDesignation    String?             @map("contact_designation")
-  contactPhone          String?             @map("contact_phone")
-  contactWhatsapp       String?             @map("contact_whatsapp")
-  contactEmail          String?             @map("contact_email")
+  contactName           String?                  @map("contact_name")
+  contactDesignation    String?                  @map("contact_designation")
+  contactPhone          String?                  @map("contact_phone")
+  contactWhatsapp       String?                  @map("contact_whatsapp")
+  contactEmail          String?                  @map("contact_email")
   // Registration progress saved per step (05 §1, BR-ACC-08). NULL completed_at = onboarding in progress.
-  onboardingStep        Int                 @default(1) @map("onboarding_step")
-  onboardingCompletedAt DateTime?           @map("onboarding_completed_at") @db.Timestamptz(3)
+  onboardingStep        Int                      @default(1) @map("onboarding_step")
+  onboardingCompletedAt DateTime?                @map("onboarding_completed_at") @db.Timestamptz(3)
   // Optimistic concurrency token (ADR-005, BR-GEN-12).
-  version               Int                 @default(1)
-  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt             DateTime?           @map("deleted_at") @db.Timestamptz(3)
+  version               Int                      @default(1)
+  // Featured supplier slot (WF-011, BR-DISC-16, 06 §14 "featured slots"); set by the seed until the M5 settings screen.
+  // CHECK supplier_companies_featured_ck: featured exactly when featured_at is set; position only while featured.
+  featured              Boolean                  @default(false)
+  featuredAt            DateTime?                @map("featured_at") @db.Timestamptz(3)
+  featuredPosition      Int?                     @map("featured_position")
+  // Supplier full-text search (ADR-006): legal/brand name A, main products B, about C.
+  searchVector          Unsupported("tsvector")? @default(dbgenerated("(((setweight(to_tsvector('english'::regconfig, COALESCE(legal_name, ''::text)), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, COALESCE(brand_name, ''::text)), 'A'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(tenzen_text_array_to_string(main_products), ''::text)), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(about, ''::text)), 'C'::\"char\"))")) @map("search_vector")
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt             DateTime?                @map("deleted_at") @db.Timestamptz(3)
 
   consents          SupplierConsent[]     @relation("SupplierConsent_supplier")
   internalNotes     InternalNote[]        @relation("InternalNote_supplier")
@@ -849,6 +876,9 @@ model SupplierCompany {
   @@index([mainCategories], type: Gin)
   @@index([certifications], type: Gin)
   @@index([createdAt])
+  @@index([division])
+  @@index([establishedYear])
+  @@index([searchVector], type: Gin)
   @@map("supplier_companies")
 }
 
@@ -1069,7 +1099,7 @@ model Product {
   featured           Boolean                  @default(false)
   views              Int                      @default(0)
   publishedAt        DateTime?                @map("published_at") @db.Timestamptz(3)
-  searchVector       Unsupported("tsvector")? @default(dbgenerated("(((setweight(to_tsvector('english'::regconfig, COALESCE(name, ''::text)), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, COALESCE(materials, ''::text)), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(description, ''::text)), 'C'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(attributes, '{}'::jsonb)), 'D'::\"char\"))")) @map("search_vector")
+  searchVector       Unsupported("tsvector")? @default(dbgenerated("((((setweight(to_tsvector('english'::regconfig, COALESCE(name, ''::text)), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, COALESCE(tenzen_text_array_to_string(keywords), ''::text)), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(materials, ''::text)), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(description, ''::text)), 'C'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(attributes, '{}'::jsonb)), 'D'::\"char\"))")) @map("search_vector")
   createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt          DateTime?                @map("deleted_at") @db.Timestamptz(3)
@@ -1099,6 +1129,8 @@ model Product {
   @@index([supplierId, sku])
   @@index([keywords], type: Gin)
   @@index([productImportId])
+  @@index([incoterms], type: Gin)
+  @@index([leadTimeDays])
   @@map("products")
 }
 
@@ -1874,18 +1906,23 @@ model SavedItem {
 }
 
 model SavedSearch {
-  id            String    @id @default(uuid(7)) @db.Uuid
-  userId        String    @map("user_id") @db.Uuid
-  user          User      @relation("SavedSearch_user", fields: [userId], references: [id], onDelete: Cascade)
+  id            String          @id @default(uuid(7)) @db.Uuid
+  userId        String          @map("user_id") @db.Uuid
+  user          User            @relation("SavedSearch_user", fields: [userId], references: [id], onDelete: Cascade)
   name          String
+  // WF-013 (D-10): keyword search or filter set; new-match tracking for the alerts job CRON-09 (BR-DISC-17).
+  kind          SavedSearchKind @default(search)
   query         Json
-  alertsEnabled Boolean   @default(false) @map("alerts_enabled")
-  lastRunAt     DateTime? @map("last_run_at") @db.Timestamptz(3)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(3)
+  alertsEnabled Boolean         @default(false) @map("alerts_enabled")
+  lastRunAt     DateTime?       @map("last_run_at") @db.Timestamptz(3)
+  // When the owner last opened the results; new_match_count counts approved public products first published after it.
+  lastSeenAt    DateTime?       @map("last_seen_at") @db.Timestamptz(3)
+  newMatchCount Int             @default(0) @map("new_match_count")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt     DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
-  @@index([userId])
+  @@index([userId, kind])
   @@map("saved_searches")
 }
 
@@ -1902,6 +1939,51 @@ model RecentView {
   @@index([userId, viewedAt])
   @@index([productId])
   @@map("recent_views")
+}
+
+/// Buyer company ship-to / bill-to address (spec 04 §13, BUY-03..06, BR-ACC-15). Soft-deleted; at most one live
+/// default per company and type (partial unique index addresses_default_uq). Orders snapshot the address they use.
+model Address {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  buyerCompanyId String       @map("buyer_company_id") @db.Uuid
+  buyerCompany   BuyerCompany @relation("Address_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Cascade)
+  type           AddressType
+  label          String
+  contactName    String?      @map("contact_name")
+  contactPhone   String?      @map("contact_phone")
+  line1          String
+  line2          String?
+  city           String
+  region         String?
+  postcode       String?
+  country        String       @db.Char(2)
+  isDefault      Boolean      @default(false) @map("is_default")
+  // Optimistic concurrency token (ADR-005, BUY-05).
+  version        Int          @default(1)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([buyerCompanyId, type])
+  @@map("addresses")
+}
+
+/// Search synonyms (BR-GEN-17, spec 09 "Search", ADR-006): one row per normalised term; the search API expands a
+/// query term with its synonyms. Symmetric pairs are stored as two rows (hessian -> jute, jute -> hessian).
+model SearchSynonym {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  term        String   @unique
+  synonyms    String[]
+  enabled     Boolean  @default(true)
+  note        String?
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedBy   User?    @relation("SearchSynonym_updatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([synonyms], type: Gin)
+  @@index([updatedById])
+  @@map("search_synonyms")
 }
 
 model AuditLog {
