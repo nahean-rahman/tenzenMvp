@@ -1,0 +1,118 @@
+// The public category tree with BR-DISC-05 product counts (ADR-006 §7, §9). One source for CAT-01 / CAT-02 counts and
+// children, the CATL-02 / CATL-05 category filter and facet, CATL-01 launch categories and SRCH-01 category
+// suggestions. Hidden or archived categories (and their subtrees) are absent (BR-CAT-06 off-behaviour, scope C8).
+import type { DbOrTx } from "@tenzen/db";
+import { db } from "../../db";
+import { validationFailed } from "../../http/errors";
+import { publicCategoryWhere, publicProductSql, type VisibilityContext } from "../../catalog/visibility";
+
+export interface PublicCategory {
+  id: string;
+  slug: string;
+  name: string;
+  icon: string | null;
+  imageUploadId: string | null;
+  parentId: string | null;
+  position: number;
+  updatedAt: Date;
+  /** Public products whose category is this one. */
+  ownCount: number;
+  /** Public products of the subtree (this category and every descendant). */
+  count: number;
+  children: PublicCategory[];
+  /** Root → this category. */
+  path: { id: string; slug: string; name: string }[];
+}
+
+export interface PublicCategoryTree {
+  roots: PublicCategory[];
+  byId: ReadonlyMap<string, PublicCategory>;
+  bySlug: ReadonlyMap<string, PublicCategory>;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Public categories (each with every ancestor active + public) with subtree counts of public products. */
+export async function loadPublicCategoryTree(ctx: VisibilityContext, client: DbOrTx = db()): Promise<PublicCategoryTree> {
+  const [cats, counts] = await Promise.all([
+    client.category.findMany({
+      where: publicCategoryWhere(ctx),
+      select: { id: true, slug: true, name: true, icon: true, imageUploadId: true, parentId: true, position: true, updatedAt: true },
+      orderBy: [{ position: "asc" }, { name: "asc" }, { id: "asc" }],
+    }),
+    client.$queryRaw<{ category_id: string; n: number }[]>`
+      SELECT p.category_id, count(*)::int AS n FROM products p WHERE ${publicProductSql(ctx, "p")} GROUP BY p.category_id`,
+  ]);
+  const own = new Map(counts.map((c) => [c.category_id, c.n]));
+  const byId = new Map<string, PublicCategory>();
+  for (const c of cats) {
+    byId.set(c.id, { ...c, ownCount: own.get(c.id) ?? 0, count: 0, children: [], path: [] });
+  }
+  const roots: PublicCategory[] = [];
+  for (const c of cats) {
+    const node = byId.get(c.id)!;
+    if (c.parentId === null) roots.push(node);
+    else byId.get(c.parentId)?.children.push(node); // a public category's parent is public (or it would be excluded)
+  }
+  const fill = (n: PublicCategory, path: PublicCategory["path"]): number => {
+    n.path = [...path, { id: n.id, slug: n.slug, name: n.name }];
+    n.count = n.ownCount + n.children.reduce((sum, ch) => sum + fill(ch, n.path), 0);
+    return n.count;
+  };
+  for (const r of roots) fill(r, []);
+  const bySlug = new Map([...byId.values()].map((n) => [n.slug, n]));
+  return { roots, byId, bySlug };
+}
+
+/** The category for a UUID or slug key, or null (unknown, hidden or archived). */
+export function findPublicCategory(tree: PublicCategoryTree, key: string): PublicCategory | null {
+  const k = key.trim().toLowerCase();
+  return (UUID_RE.test(k) ? tree.byId.get(k) : tree.bySlug.get(k)) ?? null;
+}
+
+/** CATL-02 / CATL-05 / CATL-07 `category` filter: unknown, hidden or archived → 422 `unknown_category`. */
+export function resolveCategoryFilter(tree: PublicCategoryTree, key: string | undefined): PublicCategory | null {
+  if (key === undefined) return null;
+  const c = findPublicCategory(tree, key);
+  if (!c) {
+    throw validationFailed([{ path: "category", code: "unknown_category", message: "This category is not available." }]);
+  }
+  return c;
+}
+
+/** Ids of a category and all its public descendants. */
+export function subtreeIds(c: PublicCategory): string[] {
+  const out: string[] = [];
+  const walk = (n: PublicCategory) => {
+    out.push(n.id);
+    n.children.forEach(walk);
+  };
+  walk(c);
+  return out;
+}
+
+export const categoryRef = (c: Pick<PublicCategory, "id" | "slug" | "name">) => ({ id: c.id, slug: c.slug, name: c.name });
+
+/** Public file route (UPL-09) for a category image; UPL-09 serves it only while the category is public. */
+export const categoryImageUrl = (uploadId: string | null) => (uploadId ? `/api/v1/files/${uploadId}` : null);
+
+/** components/schemas/CategoryNode to `depth` levels (CAT-01, CATL-01). */
+export function categoryNode(c: PublicCategory, depth: number, level = 1): {
+  id: string;
+  slug: string;
+  name: string;
+  icon: string | null;
+  imageUrl: string | null;
+  productCount: number;
+  children: ReturnType<typeof categoryNode>[];
+} {
+  return {
+    id: c.id,
+    slug: c.slug,
+    name: c.name,
+    icon: c.icon,
+    imageUrl: categoryImageUrl(c.imageUploadId),
+    productCount: c.count,
+    children: level < depth ? c.children.map((ch) => categoryNode(ch, depth, level + 1)) : [],
+  };
+}

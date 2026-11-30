@@ -79,13 +79,26 @@ export function priceFilterSql(
  * `price_asc` / `price_desc` sorts (use with NULLS LAST). Rounds half away from zero like `FxTable.convert`.
  */
 export function convertedMinPriceSql(fx: FxTable, display: Currency, p = "p"): Prisma.Sql {
+  return convertedColumnSql(fx, display, p, Prisma.sql`${alias(p)}.price_min_minor`);
+}
+
+/**
+ * The product's highest unit price (a fixed price has max = min) converted to `display` minor units, for the CATL-02
+ * `priceRange` facet. Same rounding as `convertedMinPriceSql`.
+ */
+export function convertedMaxPriceSql(fx: FxTable, display: Currency, p = "p"): Prisma.Sql {
+  const a = alias(p);
+  return convertedColumnSql(fx, display, p, Prisma.sql`COALESCE(${a}.price_max_minor, ${a}.price_min_minor)`);
+}
+
+function convertedColumnSql(fx: FxTable, display: Currency, p: string, column: Prisma.Sql): Prisma.Sql {
   const a = alias(p);
   const arms = CURRENCIES.filter((c) => c !== display && fx.has(c, display)).map((c) => {
     const { num, den } = fx.exactRatio(c, display);
     const n = num.toString();
     const d = den.toString();
-    return Prisma.sql` WHEN ${a}.currency = ${c} THEN FLOOR((2 * ${a}.price_min_minor::numeric * ${n}::numeric + ${d}::numeric) / (2 * ${d}::numeric))::bigint`;
+    return Prisma.sql` WHEN ${a}.currency = ${c} THEN FLOOR((2 * (${column})::numeric * ${n}::numeric + ${d}::numeric) / (2 * ${d}::numeric))::bigint`;
   });
   const more = arms.length ? Prisma.join(arms, "") : Prisma.empty;
-  return Prisma.sql`(CASE WHEN ${a}.currency = ${display} THEN ${a}.price_min_minor${more} ELSE NULL END)`;
+  return Prisma.sql`(CASE WHEN ${a}.currency = ${display} THEN ${column}${more} ELSE NULL END)`;
 }

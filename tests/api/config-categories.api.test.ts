@@ -63,8 +63,13 @@ describe("CAT-01 category tree", () => {
     const child = await db.category.create({ data: { id: id(), name: "Test Child", slug: `t-child-${id()}`, parentId: root.id } });
     const grand = await db.category.create({ data: { id: id(), name: "Test Grand", slug: `t-grand-${id()}`, parentId: child.id } });
     await db.category.create({ data: { id: id(), name: "Hidden", slug: `t-hidden-${id()}`, parentId: root.id, visibility: "hidden" } });
+    // BR-DISC-05 (M2, D11a): counts take only listable suppliers (active and above Unverified), so the counted
+    // supplier is Verified; an Unverified supplier's approved product must not count.
     const sup = await db.supplierCompany.create({
-      data: { id: id(), legalName: "Cat Test Ltd (fictional)", slug: `cat-${id()}`, companyType: "manufacturer", status: "active" },
+      data: { id: id(), legalName: "Cat Test Ltd (fictional)", slug: `cat-${id()}`, companyType: "manufacturer", status: "active", verificationLevel: "verified" },
+    });
+    const unverified = await db.supplierCompany.create({
+      data: { id: id(), legalName: "Cat Unverified Ltd (fictional)", slug: `cat-${id()}`, companyType: "manufacturer", status: "active" },
     });
     const product = (categoryId: string, status: "approved" | "draft") =>
       db.product.create({
@@ -73,6 +78,9 @@ describe("CAT-01 category tree", () => {
     await product(grand.id, "approved");
     await product(child.id, "approved");
     await product(child.id, "draft");
+    await db.product.create({
+      data: { id: id(), supplierId: unverified.id, categoryId: child.id, name: "Fictional mat", slug: `p-${id()}`, moq: 100, unit: "pcs", status: "approved" },
+    });
 
     const d1 = await json(await call(categories, "/api/v1/categories?depth=1"));
     const r1 = d1.items.find((c: { id: string }) => c.id === root.id);

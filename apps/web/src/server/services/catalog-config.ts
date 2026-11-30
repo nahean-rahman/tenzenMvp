@@ -1,4 +1,4 @@
-// CFG-01 (public runtime config) and CAT-01 (public category tree), both read from the database.
+// CFG-01 (public runtime config), CAT-01 (public category tree) and CAT-02 (one category), read from the database.
 import {
   CURRENCIES,
   DEFAULT_CURRENCY,
@@ -8,8 +8,10 @@ import {
 } from "@tenzen/shared";
 import { getEnv } from "@/env";
 import { getAuthPolicy } from "../auth";
+import { loadVisibility } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
+import { categoryImageUrl, categoryNode, findPublicCategory, loadPublicCategoryTree } from "./catalog/categories";
 
 function publicAppEnv(): "local" | "test" | "preview" | "staging" | "production" {
   const env = getEnv().APP_ENV;
@@ -67,97 +69,30 @@ export async function publicConfig(flags: Record<FlagKey, boolean>) {
   };
 }
 
-interface CategoryNode {
-  id: string;
-  slug: string;
-  name: string;
-  icon: string | null;
-  imageUrl: string | null;
-  productCount: number;
-  children: CategoryNode[];
+/**
+ * CAT-01: visible + active categories (a hidden or archived parent hides its subtree, BR-CAT-06 off-behaviour);
+ * productCount counts the subtree's products that pass the BR-DISC-05 predicate (ADR-006 §9; the visibility module,
+ * never a copy of the rule).
+ */
+export async function categoryTree(depth: number) {
+  const tree = await loadPublicCategoryTree(await loadVisibility());
+  return tree.roots.map((c) => categoryNode(c, depth));
 }
-
-/** Public file route (UPL-09) for a category image; it serves the file only while the category is active and public. */
-const categoryImageUrl = (uploadId: string | null) => (uploadId ? `/api/v1/files/${uploadId}` : null);
-
-/** Visible + active categories; productCount = approved products of active suppliers in the subtree. */
-export async function categoryTree(depth: number): Promise<CategoryNode[]> {
-  const [cats, counts] = await Promise.all([
-    db().category.findMany({
-      where: { status: "active", visibility: "public" },
-      select: { id: true, slug: true, name: true, icon: true, imageUploadId: true, parentId: true, position: true },
-      orderBy: [{ position: "asc" }, { name: "asc" }],
-    }),
-    db().$queryRaw<{ category_id: string; n: bigint }[]>`
-      SELECT p.category_id, count(*) AS n
-      FROM products p JOIN supplier_companies s ON s.id = p.supplier_id
-      WHERE p.status = 'approved' AND p.deleted_at IS NULL AND s.status = 'active' AND s.deleted_at IS NULL
-      GROUP BY p.category_id`,
-  ]);
-  const own = new Map(counts.map((c) => [c.category_id, Number(c.n)]));
-  const visible = new Set(cats.map((c) => c.id));
-  const byParent = new Map<string | null, typeof cats>();
-  for (const c of cats) {
-    // A child of a hidden/inactive parent is hidden too.
-    const parent = c.parentId && visible.has(c.parentId) ? c.parentId : c.parentId ? "__orphan__" : null;
-    if (!byParent.has(parent)) byParent.set(parent, []);
-    byParent.get(parent)!.push(c);
-  }
-  const build = (parentId: string | null, level: number): CategoryNode[] =>
-    (byParent.get(parentId) ?? []).map((c) => {
-      const all = buildAll(c.id);
-      return {
-        id: c.id,
-        slug: c.slug,
-        name: c.name,
-        icon: c.icon,
-        imageUrl: categoryImageUrl(c.imageUploadId),
-        productCount: (own.get(c.id) ?? 0) + all,
-        children: level < depth ? build(c.id, level + 1) : [],
-      };
-    });
-  const buildAll = (id: string): number =>
-    (byParent.get(id) ?? []).reduce((sum, c) => sum + (own.get(c.id) ?? 0) + buildAll(c.id), 0);
-  return build(null, 1);
-}
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * CAT-02: one visible, active category by id or slug, with its breadcrumb, attribute definitions and visible
  * children. Hidden or archived categories (or a category under a hidden/archived parent) are 404 for the public.
+ * `productCount` (here and on each child) counts BR-DISC-05 public products of the subtree (the CATL-02 facet roll-up).
  */
 export async function categoryDetail(key: string) {
-  const where = UUID_RE.test(key) ? { id: key.toLowerCase() } : { slug: key.toLowerCase() };
-  const cat = await db().category.findFirst({
-    where: { ...where, status: "active", visibility: "public" },
+  const tree = await loadPublicCategoryTree(await loadVisibility());
+  const node = findPublicCategory(tree, key);
+  if (!node) return null;
+  const cat = await db().category.findUnique({
+    where: { id: node.id },
     include: { attributes: { orderBy: [{ position: "asc" }, { name: "asc" }] } },
   });
   if (!cat) return null;
-  // Breadcrumb from the root; any hidden or archived ancestor hides the category (CAT-01 rule).
-  const path: { id: string; slug: string; name: string }[] = [];
-  let parentId = cat.parentId;
-  for (let guard = 0; parentId && guard < 20; guard++) {
-    const p = await db().category.findUnique({
-      where: { id: parentId },
-      select: { id: true, slug: true, name: true, parentId: true, status: true, visibility: true },
-    });
-    if (!p || p.status !== "active" || p.visibility !== "public") return null;
-    path.unshift({ id: p.id, slug: p.slug, name: p.name });
-    parentId = p.parentId;
-  }
-  path.push({ id: cat.id, slug: cat.slug, name: cat.name });
-  const tree = await categoryTree(20);
-  const find = (nodes: CategoryNode[]): CategoryNode | null => {
-    for (const n of nodes) {
-      if (n.id === cat.id) return n;
-      const hit = find(n.children);
-      if (hit) return hit;
-    }
-    return null;
-  };
-  const node = find(tree);
-  const strip = (n: CategoryNode): CategoryNode => ({ ...n, children: [] });
   return {
     id: cat.id,
     slug: cat.slug,
@@ -166,7 +101,7 @@ export async function categoryDetail(key: string) {
     icon: cat.icon,
     imageUrl: categoryImageUrl(cat.imageUploadId),
     hsHint: cat.hsHint,
-    path,
+    path: node.path,
     attributes: cat.attributes.map((a) => ({
       id: a.id,
       key: a.key,
@@ -179,7 +114,7 @@ export async function categoryDetail(key: string) {
       showOnCard: a.showOnCard,
       position: a.position,
     })),
-    children: (node?.children ?? []).map(strip),
-    productCount: node?.productCount ?? 0,
+    children: node.children.map((ch) => categoryNode(ch, 1)),
+    productCount: node.count,
   };
 }

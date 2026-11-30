@@ -94,18 +94,20 @@ export function isSupplierProfileReachable(
   return s.deletedAt === null && s.status !== "suspended";
 }
 
+/**
+ * The product's own part of the rule: approved, not archived, not deleted (BR-PRD-02). CATL-03 uses it with the
+ * supplier and category checks to tell the BR-SUP-01 notice state from the BR-DISC-04 404.
+ */
+export function isProductApprovedLive(p: Pick<ProductVisibilityRow, "status" | "archivedAt" | "deletedAt">): boolean {
+  return p.status === "approved" && p.archivedAt === null && p.deletedAt === null;
+}
+
 export function isProductPublic(
   p: ProductVisibilityRow,
   supplier: SupplierVisibilityRow,
   ctx: VisibilityContext,
 ): boolean {
-  return (
-    p.status === "approved" &&
-    p.archivedAt === null &&
-    p.deletedAt === null &&
-    isSupplierListable(supplier) &&
-    isCategoryIdPublic(p.categoryId, ctx)
-  );
+  return isProductApprovedLive(p) && isSupplierListable(supplier) && isCategoryIdPublic(p.categoryId, ctx);
 }
 
 // ---- 1. Prisma where fragments --------------------------------------------------------------------------------------
