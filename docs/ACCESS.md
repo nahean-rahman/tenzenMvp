@@ -49,6 +49,9 @@ Last verified: **29 Nov 2026, 12:10 PST** (names only), after preview `d00285d` 
 | `GOOGLE_CLIENT_ID/SECRET` | Google sign-in (off in V1) | — | — | — | n/a |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | CI past Vercel Authentication | GH (+ registered on the Vercel project) | secret | founder script | ✅ |
 | `STAGING_SEED_USER_PASSWORD` | CI sign-in as seed accounts on staging | GH | secret | founder script | ✅ |
+| `TEST_SUPPORT_SECRET` | M1: enables the non-production test-support API `/api/test-support/*` (TSUP-01..05) for remote e2e. Must never be set for production; startup refuses it there | V:preview | sensitive | founder script (M1 version) | ❌ pending (B-54, as logged 30 Nov 2026) |
+| `STAGING_TEST_SUPPORT_SECRET` | M1: the same value for `e2e-preview.yml` | GH | secret | founder script (M1 version) | ❌ pending (B-54) |
+| `STAGING_CRON_SECRET` | M1: copy of `CRON_SECRET` for `staging-cron.yml`. The script rotates `CRON_SECRET` on Vercel Preview when it creates this | GH | secret | founder script (M1 version) | ❌ pending (B-54); `staging-cron` skips until set |
 
 ## Verification log
 See `docs/CAPABILITY_VALIDATION.md` § Access checks and `docs/BLOCKERS.md` B-01 (closed 29 Nov 2026).
