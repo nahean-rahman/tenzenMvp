@@ -4,26 +4,40 @@
 import { randomInt } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/auth/sign-in", "/auth/sign-up", "/admin/sign-in", "/support/sign-in", "/__styleguide", "/help", "/no-such-page-csp"];
+const PAGES = [
+  "/",
+  "/auth/sign-in",
+  "/auth/sign-up",
+  "/admin/sign-in",
+  "/support/sign-in",
+  "/__styleguide",
+  "/help",
+  "/no-such-page-csp",
+];
 
 const scriptSrc = (csp: string) => /(?:^|;\s*)script-src ([^;]+)/.exec(csp)?.[1] ?? "";
 
 async function collectViolations(page: Page): Promise<string[]> {
   const violations: string[] = [];
   page.on("console", (m) => {
-    if (/Content Security Policy|Refused to (execute|load)/i.test(m.text())) violations.push(m.text());
+    if (/Content Security Policy|Refused to (execute|load)/i.test(m.text()))
+      violations.push(m.text());
   });
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) => {
       (window as unknown as { __cspViolations: string[] }).__cspViolations ??= [];
-      (window as unknown as { __cspViolations: string[] }).__cspViolations.push(`${e.violatedDirective} ${e.blockedURI}`);
+      (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
+        `${e.violatedDirective} ${e.blockedURI}`,
+      );
     });
   });
   return violations;
 }
 
 test.describe("@WF-131 @WF-122 nonce-based CSP script-src", () => {
-  test("@WF-131 @WF-122 pages send a fresh nonce policy and every rendered script carries it", async ({ request }) => {
+  test("@WF-131 @WF-122 pages send a fresh nonce policy and every rendered script carries it", async ({
+    request,
+  }) => {
     const seen = new Set<string>();
     for (const path of PAGES) {
       const res = await request.get(path, { maxRedirects: 0 });
@@ -54,9 +68,11 @@ test.describe("@WF-131 @WF-122 nonce-based CSP script-src", () => {
     });
     const api = await request.get("/api/v1/catalog/products/PRD-5203", { headers: ownIp() });
     expect(api.status(), "CATL-03 PRD-5203").toBe(200);
-    const p = ((await api.json()) as {
-      product: { id: string; slug: string; supplier: { id: string; slug: string } };
-    }).product;
+    const p = (
+      (await api.json()) as {
+        product: { id: string; slug: string; supplier: { id: string; slug: string } };
+      }
+    ).product;
     const cases = [
       { path: "/c/jute-products", ld: ["jsonld-breadcrumbs"] },
       { path: "/c/jute-products/jute-bags", ld: ["jsonld-breadcrumbs"] },
@@ -88,7 +104,9 @@ test.describe("@WF-131 @WF-122 nonce-based CSP script-src", () => {
     }
   });
 
-  test("@WF-131 the sign-in page hydrates under the policy with no violations", async ({ page }) => {
+  test("@WF-131 the sign-in page hydrates under the policy with no violations", async ({
+    page,
+  }) => {
     const violations = await collectViolations(page);
     await page.goto("/auth/sign-in");
     await expect(page.locator("html[data-auth-ready]")).toHaveCount(1);
@@ -97,7 +115,9 @@ test.describe("@WF-131 @WF-122 nonce-based CSP script-src", () => {
     await card.getByLabel("Work email").fill("emma@");
     await card.getByLabel("Work email").blur();
     await expect(card.getByText("Enter an email address like name@company.com.")).toBeVisible();
-    const fromPage = await page.evaluate(() => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? []);
+    const fromPage = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
     expect([...violations, ...fromPage]).toEqual([]);
   });
 
@@ -105,11 +125,15 @@ test.describe("@WF-131 @WF-122 nonce-based CSP script-src", () => {
     const violations = await collectViolations(page);
     await page.goto("/__styleguide");
     await page.waitForLoadState("networkidle");
-    const fromPage = await page.evaluate(() => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? []);
+    const fromPage = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
     expect([...violations, ...fromPage]).toEqual([]);
   });
 
-  test("@WF-131 injected markup cannot run inline event handlers or inline scripts", async ({ page }) => {
+  test("@WF-131 injected markup cannot run inline event handlers or inline scripts", async ({
+    page,
+  }) => {
     await page.goto("/auth/sign-in");
     await expect(page.locator("html[data-auth-ready]")).toHaveCount(1);
     await page.evaluate(() => {
@@ -118,7 +142,7 @@ test.describe("@WF-131 @WF-122 nonce-based CSP script-src", () => {
       box.innerHTML = `<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" onload="window.__pwned_attr = true"><a id="x" href="#" onclick="window.__pwned_click = true">x</a>`;
       document.body.appendChild(box);
       const s = document.createElement("div");
-      s.innerHTML = "<iframe srcdoc=\"<script>parent.__pwned_frame = true</script>\"></iframe>";
+      s.innerHTML = '<iframe srcdoc="<script>parent.__pwned_frame = true</script>"></iframe>';
       document.body.appendChild(s);
     });
     await page.locator("#x").click();
