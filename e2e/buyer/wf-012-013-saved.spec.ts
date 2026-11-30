@@ -17,6 +17,7 @@ import {
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
   jutebagsCategory,
+  originHeader,
   signIn,
   signInFresh,
 } from "../supplier/helpers";
@@ -26,6 +27,14 @@ const EMPTY_VIEWER = "lena.fischer@example.test"; // BUY-2001 viewer, none eithe
 const WIDE = "chromium-1280";
 
 type BuyerRole = "owner" | "manager" | "viewer";
+
+// A supplier archiving a product (PRD archive) takes it off every public surface (BR-DISC-05).
+const ARCHIVED = {
+  status: "archived",
+  archivedAt: new Date(),
+  archivedFromStatus: "approved",
+} as const;
+const RESTORED = { status: "approved", archivedAt: null, archivedFromStatus: null } as const;
 
 /** A fresh fictional buyer with the given role in its own company, signed in on `page`. */
 async function freshBuyer(page: Page, tag: string, role: BuyerRole = "owner") {
@@ -89,7 +98,10 @@ async function fixtureSupplier(count = 2) {
 }
 
 async function apiSave(page: Page, itemType: "product" | "supplier", itemId: string) {
-  const res = await page.request.post("/api/v1/me/saved-items", { data: { itemType, itemId } });
+  const res = await page.request.post("/api/v1/me/saved-items", {
+    headers: originHeader(page),
+    data: { itemType, itemId },
+  });
   expect(res.status(), `save ${itemId}`).toBe(201);
   return (await res.json()) as { id: string };
 }
@@ -104,6 +116,7 @@ async function apiSavedSearch(
   },
 ) {
   const res = await page.request.post("/api/v1/me/saved-searches", {
+    headers: originHeader(page),
     data: { alertsEnabled: false, ...body },
   });
   expect(res.status(), `create saved search ${body.name}`).toBe(201);
@@ -176,17 +189,28 @@ test.describe("@WF-012 @WF-013 access", () => {
     const other = await browser.newPage();
     try {
       await freshBuyer(other, "wf012-b");
-      expect((await other.request.delete(`/api/v1/me/saved-items/${saved.id}`)).status()).toBe(404);
+      expect(
+        (
+          await other.request.delete(`/api/v1/me/saved-items/${saved.id}`, {
+            headers: originHeader(other),
+          })
+        ).status(),
+      ).toBe(404);
       expect(
         (
           await other.request.patch(`/api/v1/me/saved-searches/${search.id}`, {
+            headers: originHeader(other),
             data: { name: "x" },
           })
         ).status(),
       ).toBe(404);
-      expect((await other.request.delete(`/api/v1/me/saved-searches/${search.id}`)).status()).toBe(
-        404,
-      );
+      expect(
+        (
+          await other.request.delete(`/api/v1/me/saved-searches/${search.id}`, {
+            headers: originHeader(other),
+          })
+        ).status(),
+      ).toBe(404);
       // B's deep link to A's search shows "no longer available", never A's data.
       await openTab(other, "searches", `&search=${search.id}`);
       await expect(other.getByTestId("saved-search-missing")).toBeVisible();
@@ -374,7 +398,7 @@ test.describe("@WF-012 saved products and suppliers", () => {
     await freshBuyer(page, "wf012-hidden");
     for (const p of f.products) await apiSave(page, "product", p.publicId);
     const hidden = f.products[0]!;
-    await db.product.update({ where: { id: hidden.id }, data: { archivedAt: new Date() } });
+    await db.product.update({ where: { id: hidden.id }, data: ARCHIVED });
     try {
       await openTab(page, "products");
       await expect(page.getByTestId("saved-item")).toHaveCount(1);
@@ -389,7 +413,7 @@ test.describe("@WF-012 saved products and suppliers", () => {
       await expect(page.getByRole("heading", { name: "No saved products yet" })).toBeVisible();
       await db.supplierCompany.update({ where: { id: f.supplier.id }, data: { status: "active" } });
     } finally {
-      await db.product.update({ where: { id: hidden.id }, data: { archivedAt: null } });
+      await db.product.update({ where: { id: hidden.id }, data: RESTORED });
     }
     await page.reload();
     await expect(page.getByTestId("saved-item")).toHaveCount(2);
@@ -656,6 +680,7 @@ test.describe("@WF-012 recently viewed", () => {
     await freshBuyer(page, "wf012-recent");
     for (const p of f.products) {
       const res = await page.request.post("/api/v1/me/recently-viewed", {
+        headers: originHeader(page),
         data: { productId: p.publicId },
       });
       expect(res.status()).toBe(204);
@@ -678,7 +703,7 @@ test.describe("@WF-012 recently viewed", () => {
     expect(saved.items.map((i: { itemId: string }) => i.itemId)).toEqual([f.products[1]!.publicId]);
 
     // A product that stopped being public is omitted (BR-DISC-02).
-    await db.product.update({ where: { id: f.products[0]!.id }, data: { archivedAt: new Date() } });
+    await db.product.update({ where: { id: f.products[0]!.id }, data: ARCHIVED });
     await page.reload();
     await expect(page.getByTestId("recent-item")).toHaveCount(1);
   });

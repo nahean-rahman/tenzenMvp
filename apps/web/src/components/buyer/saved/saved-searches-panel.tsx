@@ -567,6 +567,7 @@ export function SavedSearchesPanel({
             getRowId={(s) => s.id}
             getRowLabel={(s) => s.name}
             manualSort
+            columnToggle={false}
             mobileFieldLimit={3}
             tableFrom="4xl"
             rowActions={(s) => (
