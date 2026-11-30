@@ -41,7 +41,7 @@ const EXPECTED: Record<string, number> = {
   tickets: 3,
   ticket_messages: 6,
   kb_articles: 5,
-  feature_flags: 47, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE (proposed, off)
+  feature_flags: 55, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags (all off)
   system_settings: 10,
   fx_rates: 2,
   flag_rules: 6,

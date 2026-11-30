@@ -236,8 +236,51 @@ export const productMachine = machine<ProductStatus>(
     ["pending_review", "changes_requested", "request_changes", ["admin.moderation.decide"]],
     [["draft", "approved", "rejected", "changes_requested"], "archived", "archive", ["supplier.products.manage"]],
     ["archived", "draft", "unarchive", ["supplier.products.manage"]],
+    // D-10 (FF_MODERATION_APPEALS, BR-PRD-19): "Appeal submitted" puts a rejected product back in the queue.
+    ["rejected", "pending_review", "appeal", ["supplier.products.write"]],
   ],
 );
+
+// ---- Category (spec 06 §7, BR-CAT-01; Active / Archived) ------------------------------------------------------
+export const CATEGORY_STATUS_VALUES = ["active", "archived"] as const;
+export type CategoryStatusValue = (typeof CATEGORY_STATUS_VALUES)[number];
+export const categoryMachine = machine<CategoryStatusValue>(
+  "category",
+  CATEGORY_STATUS_VALUES,
+  ["active"],
+  [],
+  [
+    // BR-CAT-07 (proposed, strictest reading): archive or merge into another category; no unarchive in V1.
+    ["active", "archived", "archive", ["admin.categories.manage"]],
+    ["active", "archived", "merge", ["admin.categories.manage"]],
+  ],
+);
+
+// ---- Team / staff invitation (spec 05 §13, 06 §14; BR-ACC-06 proposed default B-29) ----------------------------
+// `expired` is also reported for a `pending` row past expires_at (effectiveInvitationStatus); resend renews it.
+export const INVITATION_STATUS_VALUES = ["pending", "accepted", "revoked", "expired"] as const;
+export type InvitationStatusValue = (typeof INVITATION_STATUS_VALUES)[number];
+export const invitationMachine = machine<InvitationStatusValue>(
+  "invitation",
+  INVITATION_STATUS_VALUES,
+  ["pending"],
+  ["accepted", "revoked"],
+  [
+    ["pending", "accepted", "accept", ["self"]],
+    ["pending", "revoked", "revoke", ["supplier.team.manage", "buyer.team.manage", "admin.staff.manage"]],
+    ["pending", "expired", "expire", ["system"]],
+    ["expired", "pending", "resend", ["supplier.team.manage", "buyer.team.manage", "admin.staff.manage"]],
+  ],
+);
+
+/** A pending invitation past its expiry counts as expired (no job needs to run first). */
+export function effectiveInvitationStatus(
+  status: InvitationStatusValue,
+  expiresAt: Date,
+  at: Date,
+): InvitationStatusValue {
+  return status === "pending" && expiresAt.getTime() <= at.getTime() ? "expired" : status;
+}
 
 // ---- Verification case and documents --------------------------------------------------------------------
 export const VERIFICATION_STATUSES = [
@@ -493,6 +536,8 @@ export const MACHINES = {
   settlement: settlementMachine,
   dispute: disputeMachine,
   ticket: ticketMachine,
+  category: categoryMachine,
+  invitation: invitationMachine,
 } as const;
 
 /** Thrown for an illegal transition; the HTTP layer maps it to 409 `invalid_state_transition`. */
