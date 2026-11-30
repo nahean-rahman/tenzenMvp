@@ -92,3 +92,28 @@ Not defects (verified):
 QA: BLOCKING=1 SHOULD_FIX=3 TESTS_ADDED=21
 
 BLOCKING=1
+
+---
+
+## Re-test after fixes (30 Nov 2026)
+
+| ID | Fix | Re-test evidence | Status |
+|---|---|---|---|
+| B1 (blocking) | `2d34f9d`: the assignee sees Start Review on a resubmitted case | `pnpm e2e e2e/journeys/m1-supply.spec.ts e2e/verification` at `2d34f9d`: 56 passed / 0 failed. `./scripts/verify.sh M1` at `42860cc`: **PASS** (8 checks; e2e 1435 passed / 0 failed / 195 skipped), including the J3/J4 journey at every width. WF-062 is Done in TRACEABILITY. | **closed** |
+| S1 | `16cce9e`: image upload step with copyable references (WF-042) | e2e `@WF-042` journey (upload → references → CSV import → Pending Review), passing in the `42860cc` gate | closed |
+| S2 | `16cce9e`: import warnings and product names | same `@WF-042` journey | closed |
+| S3 | `29056be`: field labels on moderator comments (WF-039) | `@WF-039` labelled-comments test, passing in the `42860cc` gate | closed |
+| N1 | `2789dd9`: WF-090 roles in docs match ROLES_AND_PERMISSIONS | docs | closed |
+
+Later rule tests (`1c49f42`) found five defects:
+- **BR-PRD-16 queue target:** fixed in `6e9e2e9`.
+- **BR-PRD-04 image size:** fixed in `d3b8fd5`.
+- **BR-ADM-09:** escalated as B-55.
+- **BR-PRD-04 video upload:** open under B-42.
+- **BR-VER-14 badge:** coverage gap only, no defect.
+
+None of them blocks.
+
+QA: BLOCKING=0 SHOULD_FIX=0 (after re-test)
+
+BLOCKING=0
