@@ -258,12 +258,12 @@ export function VerificationAuditTrail({ exportEnabled, canExport }: { exportEna
         {caseId || supplierId || anyFilter ? (
           <div className="flex flex-wrap items-center gap-2" data-testid="audit-active-filters">
             {caseId ? (
-              <Button size="sm" variant="info" iconRight={<X aria-hidden="true" size={14} />} onClick={() => setParams({ caseId: null })} aria-label="Remove the case filter">
+              <Button size="sm" variant="info" iconRight={<X aria-hidden="true" size={14} />} onClick={() => setParams({ caseId: null })} aria-label="One case only, remove filter">
                 One case only
               </Button>
             ) : null}
             {supplierId ? (
-              <Button size="sm" variant="info" iconRight={<X aria-hidden="true" size={14} />} onClick={() => setParams({ supplierId: null })} aria-label={`Remove the supplier filter ${supplierId}`}>
+              <Button size="sm" variant="info" iconRight={<X aria-hidden="true" size={14} />} onClick={() => setParams({ supplierId: null })} aria-label={`${supplierId}, remove filter`}>
                 {supplierId}
               </Button>
             ) : null}
@@ -290,7 +290,7 @@ export function VerificationAuditTrail({ exportEnabled, canExport }: { exportEna
           rowActions={(r) =>
             r.caseId ? (
               <Button asChild size="sm" variant="outline">
-                <Link href={`/admin/verification/${r.caseId}/review`} aria-label={`Open the case for ${r.supplier.name}`}>
+                <Link href={`/admin/verification/${r.caseId}/review`} aria-label={`Open Case for ${r.supplier.name}`}>
                   Open Case
                 </Link>
               </Button>

@@ -207,7 +207,7 @@ export function CaseWorkspace({
                 </Link>
               </Button>
               <Button asChild variant="outline">
-                <Link href={`/admin/suppliers/${c.supplier.id}`}>Supplier Record</Link>
+                <Link href={`/admin/suppliers?q=${encodeURIComponent(c.supplier.id)}`}>Supplier Record</Link>
               </Button>
             </>
           )}
@@ -447,7 +447,8 @@ function DataMatch({ c }: { c: CaseDetail }) {
 
   const norm = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, "").toUpperCase();
   return (
-    <div className="overflow-x-auto" data-testid="data-match">
+    // Keyboard users can scroll the table on narrow screens (focusable, named region).
+    <div className="relative overflow-x-auto" data-testid="data-match" role="region" aria-label="Data match table" tabIndex={0}>
       <table className="w-full min-w-[480px] border-collapse text-left">
         <caption className="sr-only">Data match between supplier details and documents</caption>
         <thead>

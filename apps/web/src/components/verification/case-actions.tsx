@@ -231,13 +231,9 @@ export function DocumentDecisions({
       >
         <div className="flex flex-col gap-4">
           {mode === "reject" ? (
-            <FormField label="Reason" required error={errors.reasonCode}>
-              <Select
-                options={REASON_OPTIONS}
-                value={reasonCode}
-                onValueChange={setReasonCode}
-                placeholder="Choose a reason"
-              />
+            // Radio buttons, not a Select: the Select popover renders under the dialog overlay (packages/ui z-index).
+            <FormField label="Reason" required error={errors.reasonCode ? "Choose a reason." : undefined}>
+              <RadioGroup options={REASON_OPTIONS} value={reasonCode} onValueChange={setReasonCode} />
             </FormField>
           ) : null}
           <FormField

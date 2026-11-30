@@ -326,7 +326,7 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
         return (
           <Badge tone={tab === "completed" ? "neutral" : a.tone} data-testid="queue-age">
             {a.text}
-            {tab !== "completed" && a.overTarget ? <span className="sr-only"> (over the 3-day target)</span> : null}
+            {tab !== "completed" && a.overTarget ? " · over target" : ""}
           </Badge>
         );
       },
@@ -506,7 +506,7 @@ function ExpiringDocs() {
           columnToggle={false}
           rowActions={(r) => (
             <Button asChild size="sm" variant="outline">
-              <Link href={`/admin/suppliers/${r.supplier.id}`} aria-label={`View ${r.supplier.name}`}>
+              <Link href={`/admin/suppliers?q=${encodeURIComponent(r.supplier.id)}`} aria-label={`View ${r.supplier.name}`}>
                 View
               </Link>
             </Button>
@@ -567,7 +567,7 @@ function ExpiringShortList() {
             </p>
           </div>
           <Button asChild size="sm" variant="outline">
-            <Link href={`/admin/suppliers/${d.supplier.id}`} aria-label={`View ${d.supplier.name}`}>
+            <Link href={`/admin/suppliers?q=${encodeURIComponent(d.supplier.id)}`} aria-label={`View ${d.supplier.name}`}>
               View
             </Link>
           </Button>
