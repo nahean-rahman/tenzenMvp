@@ -699,8 +699,11 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
       const r = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el || el === document.body) return null;
-        // Controls inside the fixed chrome itself are never covered by it.
-        if (el.closest("header, [data-testid=bottom-nav], [data-testid=sticky-action-bar]"))
+        // Controls inside the fixed chrome itself (and the fixed skip link) are never covered by it.
+        if (
+          el.closest("header, [data-testid=bottom-nav], [data-testid=sticky-action-bar]") ||
+          el.getAttribute("href") === "#main"
+        )
           return null;
         const box = el.getBoundingClientRect();
         const tops = [
