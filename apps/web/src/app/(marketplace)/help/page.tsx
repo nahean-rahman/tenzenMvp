@@ -1,96 +1,321 @@
-import { LifeBuoy } from "lucide-react";
+import {
+  ArrowRight,
+  FileText,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  Truck,
+  type LucideIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Badge, Breadcrumbs, Card } from "@tenzen/ui";
-import { LEGAL_DOCS } from "@/components/content/legal-docs";
+import { Badge, Breadcrumbs, Button, Card, EmptyState, Input } from "@tenzen/ui";
+import { ContactCard } from "@/components/help/contact-card";
+import { loadArticles } from "@/components/help/help-data";
+import { HelpLoadError } from "@/components/help/help-error";
+import { getCurrentUser } from "@/server/guards";
 
 export const metadata: Metadata = { title: "Help Center | Tenzen.shop" };
+export const dynamic = "force-dynamic";
 
-const linkClass =
-  "t-body inline-flex min-h-11 items-center rounded-sm text-ink underline underline-offset-2 hover:text-brand-orange-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent md:min-h-8";
-
-/** Account tasks that already work today (real routes, no invented articles). */
-const ACCOUNT_LINKS = [
-  { href: "/auth/sign-in", label: "Sign in to your account" },
-  { href: "/auth/forgot", label: "Reset your password" },
-  { href: "/auth/verify-email", label: "Verify your email address" },
-  { href: "/auth/sign-up?type=buyer", label: "Create a buyer account" },
-  { href: "/auth/sign-up?type=supplier", label: "Create a supplier account" },
-] as const;
+const PAGE_SIZE = 20;
 
 /**
- * `/help` Help Center landing (spec 03). Published help articles (KbArticle) need a public read API that does not
- * exist yet, so this page shows a labelled draft introduction, the account tasks that work today, the policy pages
- * (D-19 drafts) and the contact note (D-18 placeholder). It is the target of every "Contact Support" link until
- * `/contact` ships. No articles or contact details are invented.
+ * WF-030 category cards. Names come from HELP-01 `categories` (published articles only); these are only the icon and
+ * one-line description for the known categories ("Orders & order requests" replaces the wireframe's "Orders & Buy
+ * Now", D-01). Unknown categories still show, with a generic icon.
  */
-export default function HelpCenterPage() {
+const CATEGORY_META: Record<string, { icon: LucideIcon; description: string }> = {
+  "RFQs & Quotations": {
+    icon: FileText,
+    description: "Posting RFQs, comparing and awarding quotes.",
+  },
+  "Orders & order requests": {
+    icon: ShoppingBag,
+    description: "Order statuses, cancellations and acceptance.",
+  },
+  "Shipping & Delivery": { icon: Truck, description: "Tracking, ETA and delivery confirmation." },
+  "Verification & Trust": { icon: ShieldCheck, description: "What the verification levels mean." },
+};
+
+const linkClass =
+  "rounded-sm text-ink underline-offset-2 hover:text-brand-orange-ink hover:underline focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent";
+
+function first(v: string | string[] | undefined): string | undefined {
+  const s = Array.isArray(v) ? v[0] : v;
+  const t = s?.trim();
+  return t ? t : undefined;
+}
+
+function helpHref(params: {
+  q?: string | undefined;
+  category?: string | undefined;
+  cursor?: string | undefined;
+}) {
+  const p = new URLSearchParams();
+  if (params.q) p.set("q", params.q);
+  if (params.category) p.set("category", params.category);
+  if (params.cursor) p.set("cursor", params.cursor);
+  const s = p.toString();
+  return s ? `/help?${s}` : "/help";
+}
+
+/**
+ * `/help` Help Center (WF-030; replaces the M0 placeholder): search (`?q=`), category browse (`?category=`), the FAQ
+ * block (articles tagged `faq`, else the newest articles) and the Contact Support rail. Every article comes from
+ * HELP-01 (published only) and is seeded DRAFT text (D-19), so the page keeps its Draft label. Works without client
+ * JavaScript: search is a GET form and pages are links.
+ */
+export default async function HelpCenterPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const q = first(sp.q)?.slice(0, 200);
+  const category = first(sp.category)?.slice(0, 80);
+  const cursor = first(sp.cursor)?.slice(0, 512);
+  const browsing = !!(q || category);
+
+  const [ctx, list, faq] = await Promise.all([
+    getCurrentUser(),
+    loadArticles({
+      ...(q ? { q } : {}),
+      ...(category ? { category } : {}),
+      ...(cursor ? { cursor } : {}),
+      limit: PAGE_SIZE,
+    }),
+    browsing ? Promise.resolve(null) : loadArticles({ tag: "faq", limit: 6 }),
+  ]);
+
+  const faqItems =
+    faq?.ok && faq.data.items.length ? faq.data.items : list.ok ? list.data.items.slice(0, 6) : [];
+  const faqTitle =
+    faq?.ok && faq.data.items.length ? "Frequently Asked Questions" : "Latest articles";
+
   return (
     <div
       className="mx-auto flex max-w-(--layout-content-max) flex-col gap-8 px-4 py-6 md:px-8 md:py-10"
       data-testid="help-center"
     >
-      <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Help Center" }]} />
-      <header className="flex flex-col items-start gap-3">
+      <Breadcrumbs
+        items={
+          browsing
+            ? [
+                { label: "Home", href: "/" },
+                { label: "Help Center", href: "/help" },
+                { label: category ?? "Search" },
+              ]
+            : [{ label: "Home", href: "/" }, { label: "Help Center" }]
+        }
+      />
+      <section className="flex flex-col items-start gap-4 rounded-xl bg-slate-teal-100 p-5 md:p-10">
         <Badge tone="warning" data-testid="draft-label">
           Draft
         </Badge>
         <h1 className="t-h1 text-ink">Help Center</h1>
-        <p className="t-body-lg max-w-2xl text-ink-muted">
-          Help articles for buyers and suppliers are being written and will be published here. Until
-          then, the links below cover account access and our draft policies.
+        <p className="t-body-lg text-ink">
+          How can we help? Help articles are drafts while our policies are being finalised.
         </p>
-      </header>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Card tone="raised" className="flex flex-col gap-2">
-          <h2 className="t-h3 text-ink">Account and sign-in</h2>
-          <ul className="flex flex-col gap-1">
-            {ACCOUNT_LINKS.map((l) => (
-              <li key={l.href}>
-                <Link href={l.href} className={linkClass}>
-                  {l.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Card>
-        <Card tone="raised" className="flex flex-col gap-2">
-          <h2 className="t-h3 text-ink">Policies (drafts)</h2>
-          <ul className="flex flex-col gap-1">
-            {LEGAL_DOCS.map((d) => (
-              <li key={d.slug}>
-                <Link href={`/legal/${d.slug}`} className={linkClass}>
-                  {d.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </div>
-
-      <section
-        id="contact"
-        aria-labelledby="help-contact"
-        className="flex scroll-mt-24 flex-col gap-2"
-        data-testid="help-contact"
-      >
-        <Card tone="cool" className="flex flex-col gap-2">
-          <h2 id="help-contact" className="t-h3 flex items-center gap-2 text-ink">
-            <LifeBuoy aria-hidden="true" size={20} />
-            Contact support
-          </h2>
-          <p className="t-body text-ink">Contact details pending confirmation</p>
-          <p className="t-body text-ink-muted">
-            Tenzen&apos;s official support email, phone and address will appear here once they are
-            confirmed. A contact form is coming soon.
-          </p>
-          <p id="report" className="t-body scroll-mt-24 text-ink-muted">
-            Reporting a problem with a listing, an order or a supplier will also start here once
-            support requests open.
-          </p>
-        </Card>
+        <form
+          action="/help"
+          method="get"
+          role="search"
+          className="flex w-full max-w-2xl flex-col gap-2 md:flex-row"
+          data-testid="help-search"
+        >
+          <label htmlFor="help-q" className="sr-only">
+            Search help articles
+          </label>
+          <div className="min-w-0 flex-1">
+            <Input
+              id="help-q"
+              name="q"
+              type="search"
+              defaultValue={q ?? ""}
+              maxLength={200}
+              placeholder="Search help articles, e.g. “confirm delivery”"
+              prefix={<Search aria-hidden="true" size={16} />}
+            />
+          </div>
+          <Button type="submit" variant="primary">
+            Search
+          </Button>
+        </form>
       </section>
+
+      {!list.ok ? (
+        <HelpLoadError title="We couldn't load the help articles" errorRef={list.ref} />
+      ) : browsing ? (
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <section
+            aria-labelledby="help-results-title"
+            className="flex min-w-0 flex-col gap-4"
+            data-testid="help-results"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <h2 id="help-results-title" className="t-h2 text-ink">
+                {category && !q ? category : q ? `Results for “${q}”` : "Articles"}
+              </h2>
+              <Link
+                href="/help"
+                className={`t-body inline-flex min-h-11 items-center underline md:min-h-8 ${linkClass}`}
+              >
+                Clear search
+              </Link>
+            </div>
+            {category && q ? <p className="t-body text-ink-muted">In {category}</p> : null}
+            {list.data.items.length === 0 ? (
+              <div data-testid="help-empty">
+                <EmptyState
+                  title="No articles found"
+                  description="Try other words, browse a category, or contact support."
+                  headingLevel={3}
+                  action={
+                    <Button asChild variant="secondary">
+                      <Link href="/help">Browse All Topics</Link>
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {list.data.items.map((a) => (
+                  <li key={a.id}>
+                    <Card className="flex flex-col gap-1" data-testid="help-article-result">
+                      <Link href={`/help/${a.slug}`} className={`t-h3 break-words ${linkClass}`}>
+                        {a.title}
+                      </Link>
+                      <span className="t-small text-ink-muted">{a.category}</span>
+                      <p className="t-body break-words text-ink-muted">{a.excerpt}</p>
+                    </Card>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {cursor || list.data.nextCursor ? (
+              <nav aria-label="Result pages" className="flex flex-wrap justify-between gap-3">
+                {cursor ? (
+                  <Link
+                    href={helpHref({ q, category })}
+                    className={`t-body inline-flex min-h-11 items-center underline ${linkClass}`}
+                  >
+                    First page
+                  </Link>
+                ) : (
+                  <span />
+                )}
+                {list.data.nextCursor ? (
+                  <Link
+                    href={helpHref({ q, category, cursor: list.data.nextCursor })}
+                    rel="next"
+                    className={`t-body inline-flex min-h-11 items-center underline ${linkClass}`}
+                  >
+                    More articles
+                  </Link>
+                ) : null}
+              </nav>
+            ) : null}
+          </section>
+          <ContactCard ctx={ctx} />
+        </div>
+      ) : (
+        <>
+          <section aria-labelledby="help-topics-title" className="flex flex-col gap-4">
+            <h2 id="help-topics-title" className="t-h2 text-ink">
+              Browse by topic
+            </h2>
+            {list.data.categories.length === 0 ? (
+              <div data-testid="help-empty">
+                <EmptyState
+                  title="No help articles yet"
+                  description="Articles will appear here once they are published. You can still contact support."
+                  headingLevel={3}
+                />
+              </div>
+            ) : (
+              <ul
+                className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
+                data-testid="help-categories"
+              >
+                {list.data.categories.map((c) => {
+                  const meta = CATEGORY_META[c.name];
+                  const Icon = meta?.icon ?? FileText;
+                  return (
+                    <li key={c.name}>
+                      <Card
+                        className="relative flex h-full flex-col gap-2 focus-within:shadow-focus"
+                        data-testid="help-category"
+                      >
+                        <span className="inline-flex size-10 items-center justify-center rounded-md bg-slate-teal-100 text-slate-teal-700">
+                          <Icon aria-hidden="true" size={20} />
+                        </span>
+                        <h3 className="t-body-strong text-ink">
+                          <Link
+                            href={helpHref({ category: c.name })}
+                            className="outline-none after:absolute after:inset-0 after:content-[''] hover:text-brand-orange-ink"
+                          >
+                            {c.name}
+                          </Link>
+                        </h3>
+                        {meta ? <p className="t-small text-ink-muted">{meta.description}</p> : null}
+                        <span className="t-small mt-auto inline-flex items-center gap-1 text-brand-orange-ink">
+                          {c.articleCount} {c.articleCount === 1 ? "article" : "articles"}
+                          <ArrowRight aria-hidden="true" size={14} />
+                        </span>
+                      </Card>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <section
+              aria-labelledby="help-faq-title"
+              className="flex min-w-0 flex-col gap-4"
+              data-testid="help-faq"
+            >
+              <h2 id="help-faq-title" className="t-h2 text-ink">
+                {faqTitle}
+              </h2>
+              {faqItems.length === 0 ? (
+                <p className="t-body text-ink-muted">No articles have been published yet.</p>
+              ) : (
+                <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface-raised">
+                  {faqItems.map((a, i) => (
+                    <details
+                      key={a.id}
+                      className="group"
+                      open={i === 0}
+                      data-testid="help-faq-item"
+                    >
+                      <summary className="t-body-strong flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent [&::-webkit-details-marker]:hidden">
+                        <span className="min-w-0 break-words">{a.title}</span>
+                        <ArrowRight
+                          aria-hidden="true"
+                          size={16}
+                          className="shrink-0 transition-transform group-open:rotate-90"
+                        />
+                      </summary>
+                      <div className="flex flex-col gap-2 px-4 pb-4">
+                        <p className="t-body break-words text-ink-muted">{a.excerpt}</p>
+                        <Link
+                          href={`/help/${a.slug}`}
+                          className={`t-body inline-flex min-h-11 items-center underline md:min-h-8 ${linkClass}`}
+                        >
+                          Read the full article<span className="sr-only">: {a.title}</span>
+                        </Link>
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              )}
+            </section>
+            <ContactCard ctx={ctx} />
+          </div>
+        </>
+      )}
     </div>
   );
 }
