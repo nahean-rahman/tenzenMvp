@@ -38,20 +38,31 @@ function token(): string {
   return t;
 }
 
+/**
+ * A seeded public sub-category for the fixtures, under the LAST public root (by position) other than Furniture: the
+ * WF-001/002 suite compares counts of the first rich root and uses Furniture as its empty category, so fixtures stay
+ * out of both.
+ */
 async function publicLeafCategory() {
-  const c = await db.category.findFirst({
+  const roots = await db.category.findMany({
     where: {
+      parentId: null,
       status: "active",
       visibility: "public",
-      parentId: { not: null },
-      parent: { status: "active", visibility: "public", parentId: null },
-      slug: { not: { startsWith: "e2e-" } },
+      slug: { notIn: ["furniture"], not: { startsWith: "e2e-" } },
     },
-    orderBy: { position: "asc" },
-    select: { id: true, slug: true, name: true },
+    orderBy: { position: "desc" },
+    select: { id: true },
   });
-  expect(c, "a seeded public sub-category").toBeTruthy();
-  return c!;
+  for (const r of roots) {
+    const c = await db.category.findFirst({
+      where: { parentId: r.id, status: "active", visibility: "public" },
+      orderBy: { position: "asc" },
+      select: { id: true, slug: true, name: true },
+    });
+    if (c) return c;
+  }
+  throw new Error("no seeded public sub-category");
 }
 
 interface Listing {
@@ -535,7 +546,8 @@ test.describe("@WF-005 product card actions", () => {
     await expect(strip.getByRole("heading", { name: "Recently viewed" })).toBeVisible();
     await expect(strip).toContainText(l.tee.name);
 
-    await page.getByTestId("save-search").click();
+    // Scoped to the header: while the page streams, React briefly holds a second (hidden) copy of the button.
+    await page.getByTestId("search-header").getByTestId("save-search").click();
     const dlg = page.getByRole("dialog", { name: "Save this search" });
     await expect(dlg.getByTestId("save-search-name")).toHaveValue(l.tok);
     await expect(dlg.getByTestId("save-search-name")).toBeFocused();
@@ -566,7 +578,8 @@ test.describe("@WF-005 product card actions", () => {
     const buyer = await createUser({ tag: "wf003-ss-guest", buyerCompany: true });
     await page.goto(`/search?q=${l.tok}`);
     await results(page);
-    await page.getByTestId("save-search").click();
+    // Scoped to the header: while the page streams, React briefly holds a second (hidden) copy of the button.
+    await page.getByTestId("search-header").getByTestId("save-search").click();
     const prompt = page.getByRole("dialog", { name: "Sign in to save this search" });
     await expect(prompt).toBeVisible();
     await prompt.getByTestId("auth-prompt-sign-in").click();
