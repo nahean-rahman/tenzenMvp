@@ -1,8 +1,11 @@
 // Notification template registry for the M2 senders (T2-09): INQ-01 (BR-NOT-01), CRON-09 (BR-DISC-17) and the
 // requester ticket replies RTKT-04 (BR-NOT-13). Each notification `type` names the NPREF event key whose in-app and
 // email switches it obeys (BR-NOT-17, NotificationEventKey in the OpenAPI contract), its NTF category and workspace,
-// and a renderer for title, body and deep link. Text is plain English (BR-GEN-16), carries no free text a user typed
-// (no PII in titles), and dates are never rendered here.
+// and a renderer for title, body and deep link. Text is plain English (BR-GEN-16) and dates are never rendered here.
+// Titles (also the email subject) carry fixed text and public IDs only (security review M2 L-2): text a user typed
+// (company names, ticket subjects, saved-search names, product names) goes in the body only, as a labelled, quoted
+// line built by `quotedUserText` (control and format characters stripped, length capped), so nobody can put their own
+// words in a Tenzen.shop-branded subject line.
 //
 // `dispatchNotification` writes the in-app rows in the caller's transaction (so they commit with the state change) and
 // returns the emails to send after commit with `flushNotificationEmails` (email adapter: outbox on dev/test, sandbox
@@ -51,6 +54,29 @@ export interface TicketReplyParams {
   audience: "support";
 }
 
+/** Longest user-typed value quoted in a notification body (security review M2 L-2). */
+export const QUOTED_TEXT_MAX = 80;
+
+/**
+ * A user-typed value for a notification body: control (\p{Cc}) and format (\p{Cf}, e.g. bidi overrides) characters
+ * removed, whitespace collapsed, capped at QUOTED_TEXT_MAX characters (with an ellipsis), in typographic quotes.
+ */
+export function quotedUserText(value: string, max = QUOTED_TEXT_MAX): string {
+  const clean = value
+    .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = [...clean];
+  const capped = chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : clean;
+  return `“${capped}”`;
+}
+
+/** `Label: “value”` lines for a notification body; null when there is nothing to show. */
+function labelledLines(lines: readonly [label: string, value: string | null | undefined][]): string | null {
+  const out = lines.filter(([, v]) => v && v.trim()).map(([label, v]) => `${label}: ${quotedUserText(v!)}`);
+  return out.length ? out.join("\n") : null;
+}
+
 /** Registry: notification `type` → event key, category, workspace and template. */
 export const NOTIFICATION_TEMPLATES = {
   // BR-NOT-01: new inquiry → supplier members holding supplier.inquiries.view (INQ-01). The supplier inbox ships in
@@ -60,8 +86,11 @@ export const NOTIFICATION_TEMPLATES = {
     category: "inquiries",
     workspace: "supplier",
     render: (p: InquiryReceivedParams) => ({
-      title: `New inquiry ${p.inquiryPublicId} from ${p.buyerCompanyName}`,
-      body: p.productName ? `About ${p.productName}.` : null,
+      title: `New inquiry ${p.inquiryPublicId}`,
+      body: labelledLines([
+        ["From", p.buyerCompanyName],
+        ["Product", p.productName],
+      ]),
       link: `/supplier/inquiries/${p.inquiryPublicId}`,
     }),
   } satisfies TemplateDef<InquiryReceivedParams>,
@@ -71,8 +100,8 @@ export const NOTIFICATION_TEMPLATES = {
     category: "products",
     workspace: "buyer",
     render: (p: SavedSearchMatchesParams) => ({
-      title: `${p.newMatches} new ${p.newMatches === 1 ? "product matches" : "products match"} “${p.searchName}”`,
-      body: null,
+      title: `${p.newMatches} new ${p.newMatches === 1 ? "product matches" : "products match"} your saved search`,
+      body: labelledLines([["Saved search", p.searchName]]),
       link: `/buyer/saved?tab=searches&search=${encodeURIComponent(p.savedSearchId)}`,
     }),
   } satisfies TemplateDef<SavedSearchMatchesParams>,
@@ -82,8 +111,8 @@ export const NOTIFICATION_TEMPLATES = {
     category: "tickets",
     workspace: "support",
     render: (p: TicketReplyParams) => ({
-      title: `New reply on ${p.ticketPublicId}: ${p.subject}`,
-      body: null,
+      title: `New reply on ${p.ticketPublicId}`,
+      body: labelledLines([["Subject", p.subject]]),
       link: `/${p.audience}/tickets/${p.ticketPublicId}`,
     }),
   } satisfies TemplateDef<TicketReplyParams>,

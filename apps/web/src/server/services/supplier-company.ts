@@ -37,6 +37,7 @@ import { ApiError, conflict, forbidden, notFound, validationFailed } from "../ht
 import type { MembershipInfo, SessionContext } from "../session";
 import { servingUrls } from "./uploads";
 import { notifyStaff } from "./verification-notify";
+import { quotedUserText } from "../notify/registry";
 
 type BankInput = z.infer<typeof bankAccountInputSchema>;
 type LegalInput = z.infer<typeof supplierLegalSchema>;
@@ -1036,8 +1037,9 @@ async function openReReview(
     { roles: ["verification"] },
     {
       type: "verification.case_reopened",
-      title: `${companyName} changed legal details`,
-      body: `Re-review: ${Object.keys(changed).join(", ")}.`,
+      // Security review M2 L-2: public ID in the title; the company's own name only in the body, quoted.
+      title: `${c.publicId} changed legal details`,
+      body: `Supplier: ${quotedUserText(companyName)}\nRe-review: ${Object.keys(changed).join(", ")}.`,
       link: `/admin/verification/${vcase.id}`,
       data: { caseId: vcase.id, supplierId: c.publicId, fields: Object.keys(changed) },
     },

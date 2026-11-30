@@ -644,9 +644,10 @@ describe("notification registry honours the BR-NOT-17 in-app x email matrix", ()
       ),
     );
     expect(emails.map((e) => e.to).sort()).toEqual([a!.email, b!.email].sort());
+    // Security review M2 L-2: title (= email subject) is fixed text + public ID; the company name is a body line.
     expect(emails[0]).toMatchObject({
-      title: "New inquiry INQ-990001 from Hamburg Home GmbH",
-      body: null,
+      title: "New inquiry INQ-990001",
+      body: "From: “Hamburg Home GmbH”",
     });
     expect(emails[0]!.url).toMatch(/\/supplier\/inquiries\/INQ-990001$/);
     const rows = await db.notification.findMany({
@@ -679,7 +680,7 @@ describe("notification registry honours the BR-NOT-17 in-app x email matrix", ()
         searchName: "Jute",
         newMatches: 1,
       }).title,
-    ).toBe("1 new product matches “Jute”");
+    ).toBe("1 new product matches your saved search");
     expect(NOTIFICATION_TEMPLATES["ticket.requester_replied"]).toMatchObject({
       event: "ticket.status",
       workspace: "support",

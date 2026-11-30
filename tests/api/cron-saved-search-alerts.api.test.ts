@@ -79,7 +79,12 @@ describe("CRON-09 new matches", () => {
     expect(after.lastRunAt?.toISOString()).toBe(at.toISOString());
     const notes = await db.notification.findMany({ where: { userId: buyer.id, type: "saved_search.new_matches" } });
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatchObject({ title: "2 new products match “Woven baskets”", link: `/buyer/saved?tab=searches&search=${s.id}` });
+    // Security review M2 L-2: the title is fixed text; the user's own search name is a quoted, labelled body line.
+    expect(notes[0]).toMatchObject({
+      title: "2 new products match your saved search",
+      body: "Saved search: “Woven baskets”",
+      link: `/buyer/saved?tab=searches&search=${s.id}`,
+    });
     expect(notes[0]!.data).toMatchObject({ workspace: "buyer", event: "saved_search.alert", savedSearchId: s.id, newMatches: 2 });
     expect(await db.emailOutbox.count({ where: { toEmail: buyer.email } })).toBe(1);
     const audit = await db.auditLog.findFirstOrThrow({ where: { entityId: s.id, action: "saved_search.alerted" } });
@@ -103,7 +108,7 @@ describe("CRON-09 new matches", () => {
     expect(third.affectedIds).toContain(s.id);
     expect((await db.savedSearch.findUniqueOrThrow({ where: { id: s.id } })).newMatchCount).toBe(3);
     const latest = await db.notification.findFirstOrThrow({ where: { userId: buyer.id }, orderBy: { createdAt: "desc" } });
-    expect(latest.title).toBe("1 new product matches “Woven baskets”");
+    expect(latest.title).toBe("1 new product matches your saved search");
   });
 
   it("products published after the run clock are not counted yet; a run with no new matches only advances lastRunAt", async () => {

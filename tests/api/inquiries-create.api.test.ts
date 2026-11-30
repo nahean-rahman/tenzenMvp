@@ -189,8 +189,15 @@ describe("INQ-01 send", () => {
       where: { type: "inquiry.received", link: `/supplier/inquiries/${out.id}`, userId: { in: [supOwner.id, supSales.id, supFinance.id] } },
     });
     expect(notes.map((n) => n.userId)).toEqual([supOwner.id]);
-    expect(notes[0]).toMatchObject({ title: `New inquiry ${out.id} from ${buyer.company.name}`, link: `/supplier/inquiries/${out.id}` });
+    // Security review M2 L-2: fixed text and the public ID in the title (the email subject); the buyer's company name
+    // and the product name only in the body, quoted and labelled.
+    expect(notes[0]).toMatchObject({
+      title: `New inquiry ${out.id}`,
+      body: `From: “${buyer.company.name}”\nProduct: “${targetProduct.name}”`,
+      link: `/supplier/inquiries/${out.id}`,
+    });
     expect(notes[0]!.title).not.toContain(MESSAGE);
+    expect(notes[0]!.title).not.toContain(buyer.company.name);
     const mails = await db.emailOutbox.findMany({
       where: { toEmail: { in: [supOwner.email, supSales.email, supFinance.email] }, subject: { contains: out.id } },
     });
