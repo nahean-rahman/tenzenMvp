@@ -46,3 +46,5 @@ Only record runs that actually happened.
 | 2026-11-30 | 58bfe5b | local (QA worktree) | lint / typecheck (re-check M2 B3) | pass | 0 | — | docs/reviews/M2/qa.md |
 | 2026-11-30 | 58bfe5b + 6262857 | local (QA worktree) | e2e/security/csp-nonce.spec.ts (+ JSON-LD pages) + e2e/marketplace/seo.spec.ts, 5 widths (re-check M2 B1, B4) | 36 | 0 | 44 | docs/reviews/M2/qa.md |
 | 2026-11-30 | 58bfe5b + 222af45 | local (QA worktree) | e2e/journeys (M1 J3/J4 + M2 J1, T2-30), --repeat-each=2 | 12 | 0 | 8 | docs/reviews/M2/qa.md |
+| 2026-11-30 | 6134944 code (main tree, docs-only commits on top) | local (tech-writer, throwaway DB via with-db) | api (`pnpm test:api`) | 637 | 0 | 19 | 3 suites that reseed in beforeAll (search-typo-tolerance, seeded-verification, db/constraints) failed to seed on the shared run DB (FK error, no test ran, counted as skipped); re-run alone: next row |
+| 2026-11-30 | 6134944 code | local (tech-writer, throwaway DB) | api: the 3 reseeding suites alone | 19 | 0 | 0 | evidence for the M2 rows in API_INVENTORY (T2-33) |
