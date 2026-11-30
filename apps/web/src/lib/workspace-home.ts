@@ -1,10 +1,10 @@
-// T1-00 (UX R2 N1): role-specific home of a staff console = the first sidebar item the caller's role can see, so the
+// Shared by the server session (server/session.ts) and the shell. T1-00 (UX R2 N1): role-specific home of a staff console = the first sidebar item the caller's role can see, so the
 // workspace switcher, the logo link and every permission-denied exit open a page the role holds (a Support Agent no
 // longer lands on the denied /admin dashboard, Finance not on the denied /support dashboard). Uses navFor(), i.e.
 // the shared can() the server enforces with; customer workspaces keep their fixed home.
 import { WORKSPACE_HOME, type Principal, type Workspace } from "@tenzen/shared";
-import { SIDEBARS, navFor } from "./nav-config";
-import type { WorkspaceKind } from "./types";
+import { SIDEBARS, navFor } from "@/components/shell/nav-config";
+import type { WorkspaceKind } from "@/components/shell/types";
 
 /** First visible nav item of a console for this principal; the static home when the role sees no item at all. */
 export function consoleHomePath(kind: WorkspaceKind, principal: Principal): string {

@@ -5,7 +5,7 @@ import { getCurrentUser, requireWorkspace } from "@/server/guards";
 import { idleRemainingSeconds, type SessionContext } from "@/server/session";
 import { getFlags } from "@/server/flags";
 import { categoryTree, publicConfig } from "@/server/services/catalog-config";
-import { withRoleHomes } from "./workspace-home";
+import { withRoleHomes } from "@/lib/workspace-home";
 import type {
   ApiResult,
   CategoryNode,

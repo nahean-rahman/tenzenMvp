@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { STAFF_ROLES, can, type StaffRole } from "@tenzen/shared";
 import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
 import { SIDEBARS, navFor } from "../../apps/web/src/components/shell/nav-config";
-import { consoleHomePath } from "../../apps/web/src/components/shell/workspace-home";
+import { consoleHomePath } from "../../apps/web/src/lib/workspace-home";
 import { continueTarget } from "../../apps/web/src/server/continue-target";
 import { resolveSession } from "../../apps/web/src/server/session";
 import { call, db, json, makeRequest, type Jar } from "./_helpers";

@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { PermissionDenied } from "@tenzen/ui";
 import { can, type PermissionKey } from "@tenzen/shared";
-import { consoleHomePath } from "@/components/shell/workspace-home";
+import { consoleHomePath } from "@/lib/workspace-home";
 import { isEnabled } from "@/server/flags";
 import { requirePermission } from "@/server/guards";
 import type { ConsoleViewer } from "./case-workspace";

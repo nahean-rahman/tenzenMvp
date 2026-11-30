@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { can, STAFF_ROLES, type Principal, type StaffRole } from "@tenzen/shared";
-import { SIDEBARS, navFor } from "./nav-config";
+import { SIDEBARS, navFor } from "@/components/shell/nav-config";
 import { consoleHomePath, withRoleHomes } from "./workspace-home";
 
 const staff = (role: StaffRole): Principal => ({ userId: "u", staffRoles: [role], memberships: [], twoFactorVerified: true });

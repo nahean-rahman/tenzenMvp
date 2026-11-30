@@ -12,7 +12,7 @@ import {
   type StaffRole,
   type Workspace,
 } from "@tenzen/shared";
-import { withRoleHomes } from "@/components/shell/workspace-home";
+import { withRoleHomes } from "@/lib/workspace-home";
 import { getAuth } from "./auth";
 import { now } from "./clock";
 import { db } from "./db";
