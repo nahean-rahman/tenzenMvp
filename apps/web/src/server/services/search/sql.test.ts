@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSynonymIndex, parseQuery } from "./query";
 import {
+  TRIGRAM_PHRASE_WORD_FLOOR,
   TRIGRAM_SHORT_THRESHOLD,
   TRIGRAM_THRESHOLD,
   textMatchSql,
@@ -54,20 +55,27 @@ describe("textMatchSql", () => {
 
   it("multi-word: every group must match on its own (AND), so one exact word cannot carry the others", () => {
     const sql = textMatchSql(syn("zqtok hessian"), "p", "search_vector", ["name"]);
-    expect(sql.sql.split(") AND (")).toHaveLength(2);
-    // ... or the whole query is word-similar to the name at the strict 0.6.
-    expect(sql.sql).toMatch(/ OR \(\? <% p\.name AND word_similarity\(\?, p\.name\) >= \?::real\)\)$/);
+    const [perWord, whole] = sql.sql.split(") OR (? <% p.name AND word_similarity(?, p.name) >= ?::real AND ");
+    expect(whole, "whole-query arm").toBeDefined();
+    expect(perWord!.split(") AND (")).toHaveLength(2);
+    // ... or the whole query is word-similar to the name at the strict 0.6 AND every word is loosely in that name
+    // (QA M2 B2): its tsquery matches, or its own word scores at least TRIGRAM_PHRASE_WORD_FLOOR.
+    expect(whole!.split(") AND (")).toHaveLength(2);
+    expect(whole!.match(/OR word_similarity\(\?, p\.name\) >= \?::real\)/g)).toHaveLength(2);
     // The synonym only widens the tsquery arm; the trigram arm uses the user's own word.
     expect(sql.values).toEqual([
       "zqtok", "zqtok", "zqtok", "zqtok", 0.5,
       "hessian", "jute", "hessian", "jute", "hessian", "hessian", 0.5,
       "zqtok hessian", "zqtok hessian", 0.6,
+      "zqtok", "zqtok", "zqtok", TRIGRAM_PHRASE_WORD_FLOOR,
+      "hessian", "jute", "hessian", "jute", "hessian", TRIGRAM_PHRASE_WORD_FLOOR,
     ]);
   });
 
   it("per-word thresholds: 0.6 for a 3-character word, no trigram arm below 3", () => {
     const sql = textMatchSql(parse("cat of jutte"), "p", "search_vector", ["name"]);
-    expect(sql.values.filter((x) => typeof x === "number")).toEqual([0.6, 0.5, 0.6]);
+    // Per-word arms (0.6 for "cat", 0.5 for "jutte"), the whole query at 0.6, then one floor per word in that arm.
+    expect(sql.values.filter((x) => typeof x === "number")).toEqual([0.6, 0.5, 0.6, 0.3, 0.3, 0.3]);
     expect(sql.values).not.toContain(undefined);
     const short = textMatchSql(parse("qz"), "p", "search_vector", ["name"]);
     expect(short.sql).not.toContain("<%");

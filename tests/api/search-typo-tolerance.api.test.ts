@@ -143,3 +143,56 @@ describe("ADR-006 §5 multi-word typo stays precise (WF-003 'hesian sack')", () 
     expect(await find(`${tok} of jutte`)).toEqual([tote.publicId]);
   });
 });
+
+describe("ADR-006 §5 every word must match, also in the whole-query arm (QA M2 B2 re-opened)", () => {
+  const letters = "bcdfghjkmnpqrstvwxz";
+  const token = (n: number) => Array.from({ length: n }, () => letters[Math.floor(Math.random() * letters.length)]).join("");
+
+  it("a 16-letter exact token cannot carry an unrelated word: '<tok> hessian' never returns the token's Cotton Polo", async () => {
+    const tok = `zq${token(14)}`; // 16 letters
+    const district = `E2E ${tok}`;
+    const cat = await category({ name: `Long ${tok}` });
+    const sup = await supplier({ legalName: `${tok} main Exports Ltd (fictional)`, district, division: "Khulna" });
+    const mk = (name: string, description: string) => product(sup.id, cat.id, { name: `${tok} ${name} (fictional)`, description });
+    const [tote, sack, polo] = [
+      await mk("Natural Jute Tote", "Laminated jute tote with cotton handles."),
+      await mk("Hessian Sack", "Heavy hessian sack for grain."),
+      await mk("Cotton Polo", "Pique cotton polo shirt."),
+    ];
+    // pg_trgm: the whole query scores 0.680 against the polo's name (above the 0.6 phrase threshold) while "hessian"
+    // scores 0.000 there; the per-word floor (TRIGRAM_PHRASE_WORD_FLOOR 0.3) keeps the polo out.
+    const [{ whole, word }] = await db.$queryRaw<{ whole: number; word: number }[]>`
+      SELECT word_similarity(${`${tok} hessian`}, ${polo.name})::float8 AS whole, word_similarity('hessian', ${polo.name})::float8 AS word`;
+    expect(whole).toBeGreaterThanOrEqual(0.6);
+    expect(word).toBeLessThan(0.3);
+    const res = await call(products, `/api/v1/catalog/products?${new URLSearchParams({ q: `${tok} hessian`, district })}`, { jar: guest() });
+    expect(res.status).toBe(200);
+    const ids = ((await json(res)).items as Item[]).map((i) => i.id).sort();
+    expect(ids).not.toContain(polo.publicId);
+    // The sack directly and the tote through the seeded synonym (hessian = jute).
+    expect(ids).toEqual([sack.publicId, tote.publicId].sort());
+  });
+
+  it("a transposed word anchored by an exact one still matches through the whole-query arm ('bravo brnad' → Bravo Brand)", async () => {
+    const tok = `zq${token(14)}`;
+    const district = `E2E ${tok}`;
+    const cat = await category({ name: `Brand ${tok}` });
+    const sup = await supplier({ legalName: `${tok} brand Exports Ltd (fictional)`, district, division: "Khulna" });
+    const brand = await product(sup.id, cat.id, { name: "Bravo Brand Jute Tote (fictional)", description: "Branded tote." });
+    const other = await product(sup.id, cat.id, { name: "Bravo Cotton Polo (fictional)", description: "Pique polo." });
+    // pg_trgm: "brnad" is 0.333 against the name (below the per-word 0.5, above the 0.3 floor); the whole query 0.600.
+    const [{ whole, word }] = await db.$queryRaw<{ whole: number; word: number }[]>`
+      SELECT word_similarity('bravo brnad', ${brand.name})::float8 AS whole, word_similarity('brnad', ${brand.name})::float8 AS word`;
+    expect(whole).toBeGreaterThanOrEqual(0.6);
+    expect(word).toBeGreaterThanOrEqual(0.3);
+    expect(word).toBeLessThan(0.5);
+    const res = await call(products, `/api/v1/catalog/products?${new URLSearchParams({ q: "bravo brnad", district })}`, { jar: guest() });
+    expect(res.status).toBe(200);
+    const ids = ((await json(res)).items as Item[]).map((i) => i.id);
+    expect(ids).toContain(brand.publicId);
+    // "Bravo Cotton Polo" is also returned, before and after the B2 fix: "brnad" shares only its "br" start with both
+    // names (0.333 each), and the whole query clears 0.6 on "bravo". A transposition this short cannot tell them apart;
+    // the floor only stops a word with nothing in common with the name (the "hessian" case above, 0.000).
+    expect(ids).toEqual(expect.arrayContaining([brand.publicId, other.publicId]));
+  });
+});

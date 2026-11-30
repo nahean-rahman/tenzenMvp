@@ -45,6 +45,13 @@ export const TRIGRAM_THRESHOLD = 0.5;
 export const TRIGRAM_SHORT_THRESHOLD = 0.6;
 /** Whole-query similarity for multi-word queries (pg_trgm's default; see `textMatchSql`). */
 export const TRIGRAM_PHRASE_THRESHOLD = 0.6;
+/**
+ * In the whole-query arm, every query word must still be loosely present in the same name (ADR-006 §5: every word
+ * matches): its group's tsquery matches the row, or `word_similarity(word, name) >= 0.3`. Measured with pg_trgm:
+ * "brnad" vs "Bravo Brand" 0.333 (kept: transposition anchored by "bravo"), "hessian" vs "<token> Cotton Polo" 0.000
+ * (refused, although the whole query "<16-letter token> hessian" scores 0.680 there).
+ */
+export const TRIGRAM_PHRASE_WORD_FLOOR = 0.3;
 
 /** The word-similarity threshold for one query word (or the whole query; see TRIGRAM_THRESHOLD). */
 export const trigramThreshold = (text: ParsedQuery | string): number =>
@@ -67,10 +74,12 @@ export const trigramThresholdSql = (): Prisma.Sql =>
  *     cut-off = the transaction's `word_similarity_threshold`, see `trigramThresholdSql`) AND
  *     `word_similarity(w, name) >= trigramThreshold(w)` (exact, independent of session state), or
  *   - its tsquery is empty (an English stop word such as "of") while the whole query's is not, as in `&&`.
- * A multi-word query also matches when the whole query is word-similar to a name at TRIGRAM_PHRASE_THRESHOLD (0.6).
- * Matching per word at 0.5, and the whole query only at 0.6, keeps multi-word queries precise: one exact word
- * ("zq… hessian" vs "zq… Cotton Polo", ≈ 0.58) cannot carry an unrelated one. `tsq` is the alias of a column holding
- * the whole tsquery (CTE `sq`); pass `prefix` when that tsquery was built with it (suggest).
+ * A multi-word query also matches when the whole query is word-similar to a name at TRIGRAM_PHRASE_THRESHOLD (0.6)
+ * AND every query word is loosely present in that same name (its group's tsquery matches the row, or its word
+ * similarity to the name is at least TRIGRAM_PHRASE_WORD_FLOOR, 0.3). The whole-query score alone is not enough: an
+ * exact long word carries it ("<16-letter token> hessian" vs "<token> Cotton Polo" scores 0.680, and a 10-letter
+ * token 0.579), so without the per-word floor one exact word could carry an unrelated one (QA M2 B2). `tsq` is the
+ * alias of a column holding the whole tsquery (CTE `sq`); pass `prefix` when that tsquery was built with it (suggest).
  */
 export function textMatchSql(
   parsed: ParsedQuery,
@@ -84,9 +93,11 @@ export function textMatchSql(
   const v = Prisma.sql`${r}.${alias(vector)}`;
   if (parsed.groups.length === 0) return Prisma.sql`(${v} @@ ${t})`;
   const groupTsq = groupTsQueriesSql(parsed, opts);
+  /** The group matches the row through its tsquery (own word, synonyms, prefix) or is an empty stop-word group. */
+  const tsArms = (g: Prisma.Sql) => [Prisma.sql`${v} @@ ${g}`, Prisma.sql`(numnode(${g}) = 0 AND numnode(${t}) > 0)`];
   const groups = parsed.groups.map((alts, i) => {
     const g = groupTsq[i]!;
-    const arms: Prisma.Sql[] = [Prisma.sql`${v} @@ ${g}`, Prisma.sql`(numnode(${g}) = 0 AND numnode(${t}) > 0)`];
+    const arms: Prisma.Sql[] = tsArms(g);
     const word = alts[0]!;
     if (trigramApplies(word)) {
       const threshold = trigramThreshold(word);
@@ -100,11 +111,17 @@ export function textMatchSql(
   const perWord = Prisma.sql`(${Prisma.join(groups, " AND ")})`;
   if (parsed.groups.length < 2 || !trigramApplies(parsed)) return perWord;
   // Multi-word: the whole query may also match a name at the strict 0.6 (the original ADR-006 rule), which keeps a
-  // transposed word anchored by an exact one ("bravo brnad" vs "Bravo Brand"); 0.6 stops a single exact word from
-  // carrying an unrelated one ("zq… hessian" vs "zq… Cotton Polo" scores ≈ 0.58).
+  // transposed word anchored by an exact one ("bravo brnad" vs "Bravo Brand": whole 0.600, "brnad" 0.333), but only
+  // when every word is still loosely present in that name (TRIGRAM_PHRASE_WORD_FLOOR): "<token> hessian" vs
+  // "<token> Cotton Polo" scores 0.680 as a whole with "hessian" at 0.000, so it does not match.
   const whole = names.map((n) => {
     const col = Prisma.sql`${r}.${alias(n)}`;
-    return Prisma.sql`(${parsed.q} <% ${col} AND word_similarity(${parsed.q}, ${col}) >= ${TRIGRAM_PHRASE_THRESHOLD}::real)`;
+    const everyWord = parsed.groups.map((alts, i) => {
+      const arms = tsArms(groupTsq[i]!);
+      arms.push(Prisma.sql`word_similarity(${alts[0]!}, ${col}) >= ${TRIGRAM_PHRASE_WORD_FLOOR}::real`);
+      return Prisma.sql`(${Prisma.join(arms, " OR ")})`;
+    });
+    return Prisma.sql`(${parsed.q} <% ${col} AND word_similarity(${parsed.q}, ${col}) >= ${TRIGRAM_PHRASE_THRESHOLD}::real AND ${Prisma.join(everyWord, " AND ")})`;
   });
   return Prisma.sql`(${perWord} OR ${Prisma.join(whole, " OR ")})`;
 }
