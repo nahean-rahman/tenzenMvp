@@ -6,6 +6,7 @@ import { seedCatalog } from "./catalog";
 import { log, type Db } from "./helpers";
 import { resolveSeedPassword, seedIdentity } from "./identity";
 import { seedOps } from "./ops";
+import { seedSupply } from "./supply";
 import { seedTrade } from "./trade";
 
 const LOCAL_DEV_URL = "postgresql://postgres:postgres@localhost:54329/tenzen_dev";
@@ -49,6 +50,7 @@ async function main(): Promise<void> {
     await seedCatalog(db);
     await seedTrade(db);
     await seedOps(db);
+    await seedSupply(db); // M1 supply side: verification states, moderation states, invites
     await raiseCounters(db);
     log("done", 0);
   } finally {

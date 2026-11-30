@@ -10,18 +10,18 @@ let url: string;
 let drop: () => Promise<void>;
 
 const EXPECTED: Record<string, number> = {
-  users: 37,
-  accounts: 37,
+  users: 44, // 37 spec 11 accounts + 7 M1 supplier owners (SUP-1015..1021)
+  accounts: 44,
   staff_role_assignments: 8,
-  supplier_companies: 14,
-  memberships: 29,
-  categories: 40,
+  supplier_companies: 21,
+  memberships: 36,
+  categories: 51,
   category_attributes: 41,
-  hs_codes: 33,
-  category_hs_codes: 30,
-  products: 15,
-  product_revisions: 16,
-  product_images: 30,
+  hs_codes: 43,
+  category_hs_codes: 39,
+  products: 21,
+  product_revisions: 21,
+  product_images: 42,
   collections: 2,
   inquiries: 6,
   messages: 14,
@@ -34,8 +34,8 @@ const EXPECTED: Record<string, number> = {
   payments: 7,
   settlements: 2,
   invoices: 6,
-  verification_cases: 14,
-  documents: 40,
+  verification_cases: 21,
+  documents: 69,
   disputes: 1,
   evidence: 2,
   tickets: 3,
@@ -44,7 +44,14 @@ const EXPECTED: Record<string, number> = {
   feature_flags: 47, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE (proposed, off)
   system_settings: 10,
   fx_rates: 2,
-  flag_rules: 3,
+  flag_rules: 6,
+  // M1 supply side
+  team_invites: 8,
+  supplier_consents: 60,
+  internal_notes: 4,
+  moderation_appeals: 1,
+  flag_hits: 3,
+  product_imports: 0,
 };
 
 let first: Record<string, number>;
@@ -76,8 +83,9 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
       orderBy: { publicId: "asc" },
       select: { publicId: true },
     });
+    // Spec 11 SUP-1001..1014 plus the M1 verification-state suppliers SUP-1015..1021.
     expect(sup.map((s) => s.publicId)).toEqual(
-      Array.from({ length: 14 }, (_, i) => `SUP-${1001 + i}`),
+      Array.from({ length: 21 }, (_, i) => `SUP-${1001 + i}`),
     );
     const buy = await db.buyerCompany.findMany({
       where: { publicId: { lte: "BUY-2008" } },
@@ -214,7 +222,7 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
 
   it("supports full-text and trigram search over the seeded catalog", async () => {
     const fts = await db.$queryRaw<{ public_id: string }[]>`
-      SELECT public_id FROM products WHERE search_vector @@ plainto_tsquery('english', 'jute') ORDER BY public_id`;
+      SELECT public_id FROM products WHERE status = 'approved' AND search_vector @@ plainto_tsquery('english', 'jute') ORDER BY public_id`;
     expect(fts.map((r) => r.public_id)).toEqual(["PRD-5101", "PRD-5102"]);
     const tri = await db.$queryRaw<{ public_id: string }[]>`
       SELECT public_id FROM supplier_companies WHERE legal_name % 'Ananta Aparels' ORDER BY public_id`;

@@ -1,5 +1,6 @@
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { BUY2001_TEAM, BUYERS, STAFF, SUP1001_TEAM, SUPPLIERS } from "./data/parties";
+import { M1_SUPPLIERS, OWNER_DESIGNATION } from "./data/supply";
 import { addDays, insertMany, NOW, uid, type Db } from "./helpers";
 
 /** Documented development-only password. Never used on staging (the seed refuses to run there without SEED_USER_PASSWORD). */
@@ -38,6 +39,10 @@ export async function seedIdentity(db: Db): Promise<void> {
   for (const t of SUP1001_TEAM)
     users.push({ key: t.role, name: t.name, email: t.email, tz: "Asia/Dhaka" });
   for (const s of STAFF) users.push({ key: s.key, name: s.name, email: s.email, tz: "Asia/Dhaka" });
+  // M1: owners of the suppliers in every verification state (SUP-1015..1021). They are seed accounts like the rest,
+  // so the credential and SEED_USER_PASSWORD rotation below cover them too.
+  for (const s of M1_SUPPLIERS)
+    users.push({ key: s.id, name: s.owner.name, email: s.owner.email, tz: "Asia/Dhaka" });
 
   const created = addDays(NOW, -120);
   await insertMany("users", users, (rows) =>
@@ -100,11 +105,15 @@ export async function seedIdentity(db: Db): Promise<void> {
       await db.$transaction([
         db.account.update({ where: { id: a.id }, data: { password: hash } }),
         db.session.deleteMany({ where: { userId: a.userId } }),
-        db.user.update({ where: { id: a.userId }, data: { failedLoginCount: 0, lockedUntil: null } }),
+        db.user.update({
+          where: { id: a.userId },
+          data: { failedLoginCount: 0, lockedUntil: null },
+        }),
       ]);
       rotated++;
     }
-    if (rotated) console.log(`seed: rotated ${rotated} seed account password(s) to SEED_USER_PASSWORD`);
+    if (rotated)
+      console.log(`seed: rotated ${rotated} seed account password(s) to SEED_USER_PASSWORD`);
   }
 
   await insertMany("staff role assignments", STAFF, (rows) =>
@@ -176,6 +185,14 @@ export async function seedIdentity(db: Db): Promise<void> {
         responseRate: s.respRate,
         avgResponseHours: s.respHours,
         contactVisibility: "buyers_only" as const,
+        // M1 columns (05 §1, §3). Rows seeded before M1 get the same values from the guarded backfill in supply.ts.
+        area: s.area ?? null,
+        mainProducts: s.products,
+        contactName: s.owner.name,
+        contactDesignation: OWNER_DESIGNATION,
+        contactEmail: s.owner.email,
+        onboardingStep: 8,
+        onboardingCompletedAt: created,
         createdAt: created,
         updatedAt: created,
       })),

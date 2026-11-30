@@ -111,9 +111,10 @@ enum CategoryVisibility {
   @@map("category_visibility")
 }
 
+// Spec 06 §7 "Active / Archived" (M1: renamed from `inactive`).
 enum CategoryStatus {
   active
-  inactive
+  archived
 
   @@map("category_status")
 }
@@ -347,6 +348,10 @@ enum DocumentKind {
   coo
   inspection
   bank_certificate
+  spec_sheet
+  test_report
+  catalog
+  brochure
   other
 
   @@map("document_kind")
@@ -378,6 +383,7 @@ enum DocumentOwnerType {
   order
   shipment
   dispute
+  product
 
   @@map("document_owner_type")
 }
@@ -466,8 +472,20 @@ enum FlagTarget {
   product
   rfq
   order
+  buyer
+  message
 
   @@map("flag_target")
+}
+
+// WF-090 rule actions. Rules flag or hold for human review, never auto-ban (BR-PRD-12, D-09). `warn`
+// ("Warn sender") is BR-PRD-22, used only with FF_FLAG_RULE_EXTRAS on. There is no `block` value on purpose.
+enum FlagAction {
+  flag
+  hold
+  warn
+
+  @@map("flag_action")
 }
 
 enum FlagSeverity {
@@ -484,6 +502,37 @@ enum FlagStatus {
   actioned
 
   @@map("flag_status")
+}
+
+// WF-043 moderation appeal (BR-PRD-19, FF_MODERATION_APPEALS): `approved` puts the product live, `rejected`
+// keeps the original rejection.
+enum AppealStatus {
+  submitted
+  approved
+  rejected
+
+  @@map("appeal_status")
+}
+
+// WF-042 CSV import (BR-PRD-18, FF_PRODUCT_CSV_IMPORT): upload -> validate -> import.
+enum ProductImportStatus {
+  validating
+  validated
+  importing
+  completed
+  failed
+  cancelled
+
+  @@map("product_import_status")
+}
+
+// Spec 05 §1 step 8 terms the supplier accepts during registration.
+enum ConsentKind {
+  supplier_agreement
+  prohibited_items
+  data_processing
+
+  @@map("consent_kind")
 }
 
 enum ContactMessageStatus {
@@ -518,27 +567,27 @@ enum FileVisibility {
 }
 
 model User {
-  id               String     @id @default(uuid(7)) @db.Uuid
-  name             String
-  email            String     @unique
-  emailVerified    Boolean    @default(false) @map("email_verified")
-  image            String?
-  phone            String?
-  status           UserStatus @default(pending_email)
-  locale           String     @default("en")
-  currency         String     @default("USD") @db.Char(3)
-  timezone         String     @default("UTC")
-  lastLoginAt      DateTime?  @map("last_login_at") @db.Timestamptz(3)
-  twoFactorEnabled Boolean    @default(false) @map("two_factor_enabled")
-  failedLoginCount Int        @default(0) @map("failed_login_count")
-  lockedUntil      DateTime?  @map("locked_until") @db.Timestamptz(3)
+  id                String     @id @default(uuid(7)) @db.Uuid
+  name              String
+  email             String     @unique
+  emailVerified     Boolean    @default(false) @map("email_verified")
+  image             String?
+  phone             String?
+  status            UserStatus @default(pending_email)
+  locale            String     @default("en")
+  currency          String     @default("USD") @db.Char(3)
+  timezone          String     @default("UTC")
+  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  twoFactorEnabled  Boolean    @default(false) @map("two_factor_enabled")
+  failedLoginCount  Int        @default(0) @map("failed_login_count")
+  lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(3)
   // Sign-up context (Better Auth additionalFields, AUTH-01): post-verification redirect and consent record.
-  signupAccountType String?   @map("signup_account_type")
-  signupCountry     String?   @map("signup_country") @db.Char(2)
-  termsAcceptedAt   DateTime? @map("terms_accepted_at") @db.Timestamptz(3)
-  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  signupAccountType String?    @map("signup_account_type")
+  signupCountry     String?    @map("signup_country") @db.Char(2)
+  termsAcceptedAt   DateTime?  @map("terms_accepted_at") @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
 
   sessions                     Session[]                @relation("Session_user")
   accounts                     Account[]                @relation("Account_user")
@@ -589,26 +638,35 @@ model User {
   impersonationsStarted        ImpersonationSession[]   @relation("ImpersonationSession_staff")
   impersonationsReceived       ImpersonationSession[]   @relation("ImpersonationSession_target")
   idempotencyKeys              IdempotencyKey[]         @relation("IdempotencyKey_user")
+  teamInvitesAccepted          TeamInvite[]             @relation("TeamInvite_acceptedBy")
+  verificationCasesEscalatedTo VerificationCase[]       @relation("VerificationCase_escalatedTo")
+  internalNotes                InternalNote[]           @relation("InternalNote_author")
+  appealsSubmitted             ModerationAppeal[]       @relation("ModerationAppeal_submittedBy")
+  appealsDecided               ModerationAppeal[]       @relation("ModerationAppeal_decidedBy")
+  productImports               ProductImport[]          @relation("ProductImport_uploadedBy")
+  flagHitsResolved             FlagHit[]                @relation("FlagHit_resolvedBy")
+  supplierConsents             SupplierConsent[]        @relation("SupplierConsent_acceptedBy")
 
   @@index([status])
+  @@index([createdAt])
   @@map("users")
 }
 
 model Session {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
-  token     String   @unique
-  ipAddress String?  @map("ip_address")
-  userAgent String?  @map("user_agent")
-  userId    String   @map("user_id") @db.Uuid
-  user      User     @relation("Session_user", fields: [userId], references: [id], onDelete: Cascade)
+  id                String    @id @default(uuid(7)) @db.Uuid
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  token             String    @unique
+  ipAddress         String?   @map("ip_address")
+  userAgent         String?   @map("user_agent")
+  userId            String    @map("user_id") @db.Uuid
+  user              User      @relation("Session_user", fields: [userId], references: [id], onDelete: Cascade)
   // Better Auth session additionalFields (M0): role-aware workspace (ME-02, D-13), staff 2FA passed in this
   // session (BR-AUTH-01) and last activity for the 30-minute staff idle timeout (BR-AUTH-02).
   activeWorkspace   String?   @map("active_workspace")
   twoFactorVerified Boolean   @default(false) @map("two_factor_verified")
   lastActiveAt      DateTime? @map("last_active_at") @db.Timestamptz(3)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([userId])
   @@index([expiresAt])
@@ -705,41 +763,64 @@ model BuyerCompany {
 }
 
 model SupplierCompany {
-  id                String              @id @default(uuid(7)) @db.Uuid
-  publicId          String              @unique @default(dbgenerated("next_public_id('SUP'::text)")) @map("public_id")
-  legalName         String              @map("legal_name")
-  brandName         String?             @map("brand_name")
-  slug              String              @unique
-  companyType       SupplierCompanyType @map("company_type")
-  establishedYear   Int?                @map("established_year")
-  employeeRange     String?             @map("employee_range")
-  employeeCount     Int?                @map("employee_count")
-  website           String?
-  country           String              @default("BD") @db.Char(2)
-  division          String?
-  district          String?
-  address           String?
-  factoryAreaSqft   Int?                @map("factory_area_sqft")
-  monthlyCapacity   Int?                @map("monthly_capacity")
-  capacityUnit      String?             @map("capacity_unit")
-  mainCategories    String[]            @map("main_categories")
-  exportMarkets     String[]            @map("export_markets")
-  certifications    String[]
-  annualExportRange String?             @map("annual_export_range")
-  about             String?
-  logoUrl           String?             @map("logo_url")
-  coverUrl          String?             @map("cover_url")
-  photoUrls         String[]            @map("photo_urls")
-  verificationLevel VerificationLevel   @default(unverified) @map("verification_level")
-  status            SupplierStatus      @default(pending)
-  responseRate      Decimal?            @map("response_rate") @db.Decimal(5, 2)
-  avgResponseHours  Decimal?            @map("avg_response_hours") @db.Decimal(6, 1)
-  onTimeRate        Decimal?            @map("on_time_rate") @db.Decimal(5, 2)
-  contactVisibility ContactVisibility   @default(buyers_only) @map("contact_visibility")
-  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt         DateTime?           @map("deleted_at") @db.Timestamptz(3)
+  id                    String              @id @default(uuid(7)) @db.Uuid
+  publicId              String              @unique @default(dbgenerated("next_public_id('SUP'::text)")) @map("public_id")
+  legalName             String              @map("legal_name")
+  brandName             String?             @map("brand_name")
+  slug                  String              @unique
+  companyType           SupplierCompanyType @map("company_type")
+  establishedYear       Int?                @map("established_year")
+  employeeRange         String?             @map("employee_range")
+  employeeCount         Int?                @map("employee_count")
+  website               String?
+  country               String              @default("BD") @db.Char(2)
+  division              String?
+  district              String?
+  address               String?
+  factoryAreaSqft       Int?                @map("factory_area_sqft")
+  monthlyCapacity       Int?                @map("monthly_capacity")
+  capacityUnit          String?             @map("capacity_unit")
+  mainCategories        String[]            @map("main_categories")
+  exportMarkets         String[]            @map("export_markets")
+  certifications        String[]
+  annualExportRange     String?             @map("annual_export_range")
+  about                 String?
+  logoUrl               String?             @map("logo_url")
+  coverUrl              String?             @map("cover_url")
+  photoUrls             String[]            @map("photo_urls")
+  verificationLevel     VerificationLevel   @default(unverified) @map("verification_level")
+  status                SupplierStatus      @default(pending)
+  responseRate          Decimal?            @map("response_rate") @db.Decimal(5, 2)
+  avgResponseHours      Decimal?            @map("avg_response_hours") @db.Decimal(6, 1)
+  onTimeRate            Decimal?            @map("on_time_rate") @db.Decimal(5, 2)
+  contactVisibility     ContactVisibility   @default(buyers_only) @map("contact_visibility")
+  // M1 supply side (05 §1 steps 3-5, 05 §3). Address detail, registration number, factory lines/machinery.
+  area                  String?
+  postcode              String?
+  registrationNo        String?             @map("registration_no")
+  productionLines       Int?                @map("production_lines")
+  machinery             String?
+  mainProducts          String[]            @default([]) @map("main_products")
+  // Contact person (05 §1 step 4); WhatsApp optional.
+  contactName           String?             @map("contact_name")
+  contactDesignation    String?             @map("contact_designation")
+  contactPhone          String?             @map("contact_phone")
+  contactWhatsapp       String?             @map("contact_whatsapp")
+  contactEmail          String?             @map("contact_email")
+  // Registration progress saved per step (05 §1, BR-ACC-08). NULL completed_at = onboarding in progress.
+  onboardingStep        Int                 @default(1) @map("onboarding_step")
+  onboardingCompletedAt DateTime?           @map("onboarding_completed_at") @db.Timestamptz(3)
+  // Optimistic concurrency token (ADR-005, BR-GEN-12).
+  version               Int                 @default(1)
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt             DateTime?           @map("deleted_at") @db.Timestamptz(3)
 
+  consents          SupplierConsent[]     @relation("SupplierConsent_supplier")
+  internalNotes     InternalNote[]        @relation("InternalNote_supplier")
+  appeals           ModerationAppeal[]    @relation("ModerationAppeal_supplier")
+  productImports    ProductImport[]       @relation("ProductImport_supplier")
+  flagHits          FlagHit[]             @relation("FlagHit_supplier")
   memberships       Membership[]          @relation("Membership_supplierCompany")
   invites           TeamInvite[]          @relation("TeamInvite_supplierCompany")
   products          Product[]             @relation("Product_supplier")
@@ -762,6 +843,7 @@ model SupplierCompany {
   @@index([exportMarkets], type: Gin)
   @@index([mainCategories], type: Gin)
   @@index([certifications], type: Gin)
+  @@index([createdAt])
   @@map("supplier_companies")
 }
 
@@ -796,24 +878,33 @@ model StaffRoleAssignment {
 
   @@unique([userId, role])
   @@index([grantedById])
+  @@index([role])
   @@map("staff_role_assignments")
 }
 
+// Company team invites (TEAM-02, buyer/supplier `role`) and staff invites (AUSR-09, M-8: `company_kind` NULL and
+// `staff_role` set). CHECK team_invites_kind_ck keeps the two shapes apart.
 model TeamInvite {
   id                String           @id @default(uuid(7)) @db.Uuid
-  companyKind       CompanyKind      @map("company_kind")
+  companyKind       CompanyKind?     @map("company_kind")
   buyerCompanyId    String?          @map("buyer_company_id") @db.Uuid
   buyerCompany      BuyerCompany?    @relation("TeamInvite_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Cascade)
   supplierCompanyId String?          @map("supplier_company_id") @db.Uuid
   supplierCompany   SupplierCompany? @relation("TeamInvite_supplierCompany", fields: [supplierCompanyId], references: [id], onDelete: Cascade)
   email             String
-  role              MembershipRole
+  role              MembershipRole?
+  staffRole         StaffRole?       @map("staff_role")
   tokenHash         String           @unique @map("token_hash")
   status            InviteStatus     @default(pending)
   invitedById       String           @map("invited_by_id") @db.Uuid
   invitedBy         User             @relation("TeamInvite_invitedBy", fields: [invitedById], references: [id], onDelete: Restrict)
   expiresAt         DateTime         @map("expires_at") @db.Timestamptz(3)
+  // Resend (TEAM-07, AUSR-12) issues a new token hash and moves expires_at; these count and time the sends.
+  sendCount         Int              @default(1) @map("send_count")
+  lastSentAt        DateTime?        @map("last_sent_at") @db.Timestamptz(3)
   acceptedAt        DateTime?        @map("accepted_at") @db.Timestamptz(3)
+  acceptedById      String?          @map("accepted_by_id") @db.Uuid
+  acceptedBy        User?            @relation("TeamInvite_acceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
   revokedAt         DateTime?        @map("revoked_at") @db.Timestamptz(3)
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -822,6 +913,8 @@ model TeamInvite {
   @@index([buyerCompanyId, status])
   @@index([supplierCompanyId, status])
   @@index([invitedById])
+  @@index([acceptedById])
+  @@index([status, expiresAt])
   @@map("team_invites")
 }
 
@@ -837,6 +930,8 @@ model Category {
   visibility  CategoryVisibility @default(public)
   status      CategoryStatus     @default(active)
   hsHint      String?            @map("hs_hint")
+  archivedAt  DateTime?          @map("archived_at") @db.Timestamptz(3)
+  version     Int                @default(1)
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -847,6 +942,7 @@ model Category {
   rfqs       Rfq[]               @relation("Rfq_category")
 
   @@index([parentId, position])
+  @@index([status])
   @@map("categories")
 }
 
@@ -875,6 +971,9 @@ model HsCode {
   code        String   @unique
   level       HsLevel
   description String
+  // WF-066 "Duty Notes (EU / US)": informational, maintained manually (BR-CAT-04).
+  dutyNotesEu String?  @map("duty_notes_eu")
+  dutyNotesUs String?  @map("duty_notes_us")
   parentId    String?  @map("parent_id") @db.Uuid
   parent      HsCode?  @relation("HsCode_parent", fields: [parentId], references: [id], onDelete: SetNull)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -906,55 +1005,66 @@ model CategoryHsCode {
 }
 
 model Product {
-  id              String                   @id @default(uuid(7)) @db.Uuid
-  publicId        String                   @unique @default(dbgenerated("next_public_id('PRD'::text)")) @map("public_id")
-  supplierId      String                   @map("supplier_id") @db.Uuid
-  supplier        SupplierCompany          @relation("Product_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
-  categoryId      String                   @map("category_id") @db.Uuid
-  category        Category                 @relation("Product_category", fields: [categoryId], references: [id], onDelete: Restrict)
-  hsCodeId        String?                  @map("hs_code_id") @db.Uuid
-  hsCode          HsCode?                  @relation("Product_hsCode", fields: [hsCodeId], references: [id], onDelete: SetNull)
-  name            String
-  slug            String
-  description     String?
-  videoUrl        String?                  @map("video_url")
-  attributes      Json                     @default("{}")
-  materials       String?
-  priceType       PriceType                @default(range) @map("price_type")
-  priceMinMinor   BigInt?                  @map("price_min_minor")
-  priceMaxMinor   BigInt?                  @map("price_max_minor")
-  priceTiers      Json?                    @map("price_tiers")
-  currency        String                   @default("USD") @db.Char(3)
-  moq             Int
-  unit            String
-  stockType       StockType                @default(made_to_order) @map("stock_type")
-  availableQty    Int?                     @map("available_qty")
-  monthlyCapacity Int?                     @map("monthly_capacity")
-  leadTimeMinDays Int?                     @map("lead_time_min_days")
-  leadTimeDays    Int?                     @map("lead_time_days")
-  leadTimeTiers   Json?                    @map("lead_time_tiers")
-  packaging       String?
-  certifications  String[]
-  exportMarkets   String[]                 @map("export_markets")
-  portOfLoading   String?                  @map("port_of_loading")
-  incoterms       String[]
-  samplePolicy    String?                  @map("sample_policy")
-  status          ProductStatus            @default(draft)
-  featured        Boolean                  @default(false)
-  views           Int                      @default(0)
-  publishedAt     DateTime?                @map("published_at") @db.Timestamptz(3)
-  searchVector    Unsupported("tsvector")? @default(dbgenerated("(((setweight(to_tsvector('english'::regconfig, COALESCE(name, ''::text)), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, COALESCE(materials, ''::text)), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(description, ''::text)), 'C'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(attributes, '{}'::jsonb)), 'D'::\"char\"))")) @map("search_vector")
-  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt       DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  id                 String                   @id @default(uuid(7)) @db.Uuid
+  publicId           String                   @unique @default(dbgenerated("next_public_id('PRD'::text)")) @map("public_id")
+  supplierId         String                   @map("supplier_id") @db.Uuid
+  supplier           SupplierCompany          @relation("Product_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  categoryId         String                   @map("category_id") @db.Uuid
+  category           Category                 @relation("Product_category", fields: [categoryId], references: [id], onDelete: Restrict)
+  hsCodeId           String?                  @map("hs_code_id") @db.Uuid
+  hsCode             HsCode?                  @relation("Product_hsCode", fields: [hsCodeId], references: [id], onDelete: SetNull)
+  name               String
+  slug               String
+  sku                String?
+  keywords           String[]                 @default([])
+  description        String?
+  videoUrl           String?                  @map("video_url")
+  attributes         Json                     @default("{}")
+  materials          String?
+  priceType          PriceType                @default(range) @map("price_type")
+  priceMinMinor      BigInt?                  @map("price_min_minor")
+  priceMaxMinor      BigInt?                  @map("price_max_minor")
+  priceTiers         Json?                    @map("price_tiers")
+  currency           String                   @default("USD") @db.Char(3)
+  moq                Int
+  unit               String
+  stockType          StockType                @default(made_to_order) @map("stock_type")
+  availableQty       Int?                     @map("available_qty")
+  monthlyCapacity    Int?                     @map("monthly_capacity")
+  leadTimeMinDays    Int?                     @map("lead_time_min_days")
+  leadTimeDays       Int?                     @map("lead_time_days")
+  leadTimeTiers      Json?                    @map("lead_time_tiers")
+  packaging          String?
+  certifications     String[]
+  exportMarkets      String[]                 @map("export_markets")
+  portOfLoading      String?                  @map("port_of_loading")
+  incoterms          String[]
+  samplePolicy       String?                  @map("sample_policy")
+  status             ProductStatus            @default(draft)
+  // Status before Archive, for Unarchive (B-39, FF_PRODUCT_LIFECYCLE_EXT); set only while archived.
+  archivedFromStatus ProductStatus?           @map("archived_from_status")
+  archivedAt         DateTime?                @map("archived_at") @db.Timestamptz(3)
+  // Set when the product was created by a CSV import (WF-042).
+  productImportId    String?                  @map("product_import_id") @db.Uuid
+  productImport      ProductImport?           @relation("Product_productImport", fields: [productImportId], references: [id], onDelete: SetNull)
+  version            Int                      @default(1)
+  featured           Boolean                  @default(false)
+  views              Int                      @default(0)
+  publishedAt        DateTime?                @map("published_at") @db.Timestamptz(3)
+  searchVector       Unsupported("tsvector")? @default(dbgenerated("(((setweight(to_tsvector('english'::regconfig, COALESCE(name, ''::text)), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, COALESCE(materials, ''::text)), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(description, ''::text)), 'C'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(attributes, '{}'::jsonb)), 'D'::\"char\"))")) @map("search_vector")
+  createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt          DateTime?                @map("deleted_at") @db.Timestamptz(3)
 
-  revisions       ProductRevision[] @relation("ProductRevision_product")
-  images          ProductImage[]    @relation("ProductImage_product")
-  collectionItems CollectionItem[]  @relation("CollectionItem_product")
-  inquiries       Inquiry[]         @relation("Inquiry_product")
-  quotations      Quotation[]       @relation("Quotation_product")
-  orderItems      OrderItem[]       @relation("OrderItem_product")
-  recentViews     RecentView[]      @relation("RecentView_product")
+  revisions       ProductRevision[]  @relation("ProductRevision_product")
+  images          ProductImage[]     @relation("ProductImage_product")
+  collectionItems CollectionItem[]   @relation("CollectionItem_product")
+  inquiries       Inquiry[]          @relation("Inquiry_product")
+  quotations      Quotation[]        @relation("Quotation_product")
+  orderItems      OrderItem[]        @relation("OrderItem_product")
+  recentViews     RecentView[]       @relation("RecentView_product")
+  appeals         ModerationAppeal[] @relation("ModerationAppeal_product")
+  flagHits        FlagHit[]          @relation("FlagHit_product")
 
   @@unique([supplierId, slug])
   @@index([categoryId, status])
@@ -968,6 +1078,9 @@ model Product {
   @@index([searchVector], type: Gin)
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
   @@index([hsCodeId])
+  @@index([supplierId, sku])
+  @@index([keywords], type: Gin)
+  @@index([productImportId])
   @@map("products")
 }
 
@@ -988,6 +1101,9 @@ model ProductRevision {
   comments      Json?
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  appeals  ModerationAppeal[] @relation("ModerationAppeal_revision")
+  flagHits FlagHit[]          @relation("FlagHit_revision")
 
   @@unique([productId, revisionNo])
   @@index([status, submittedAt])
@@ -1471,30 +1587,48 @@ model Invoice {
 }
 
 model VerificationCase {
-  id             String             @id @default(uuid(7)) @db.Uuid
-  publicId       String             @unique @default(dbgenerated("next_public_id('VC'::text)")) @map("public_id")
-  supplierId     String             @map("supplier_id") @db.Uuid
-  supplier       SupplierCompany    @relation("VerificationCase_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
-  levelRequested VerificationLevel  @map("level_requested")
-  status         VerificationStatus @default(not_started)
-  assignedToId   String?            @map("assigned_to_id") @db.Uuid
-  assignedTo     User?              @relation("VerificationCase_assignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
-  submittedAt    DateTime?          @map("submitted_at") @db.Timestamptz(3)
-  decidedAt      DateTime?          @map("decided_at") @db.Timestamptz(3)
-  decidedById    String?            @map("decided_by_id") @db.Uuid
-  decidedBy      User?              @relation("VerificationCase_decidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
-  decisionReason String?            @map("decision_reason")
-  escalatedAt    DateTime?          @map("escalated_at") @db.Timestamptz(3)
-  notes          String?
-  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  publicId            String             @unique @default(dbgenerated("next_public_id('VC'::text)")) @map("public_id")
+  supplierId          String             @map("supplier_id") @db.Uuid
+  supplier            SupplierCompany    @relation("VerificationCase_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  levelRequested      VerificationLevel  @map("level_requested")
+  status              VerificationStatus @default(not_started)
+  assignedToId        String?            @map("assigned_to_id") @db.Uuid
+  assignedTo          User?              @relation("VerificationCase_assignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  submittedAt         DateTime?          @map("submitted_at") @db.Timestamptz(3)
+  decidedAt           DateTime?          @map("decided_at") @db.Timestamptz(3)
+  decidedById         String?            @map("decided_by_id") @db.Uuid
+  decidedBy           User?              @relation("VerificationCase_decidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decisionReason      String?            @map("decision_reason")
+  // Level actually granted on Approve (= requested unless FF_VERIFICATION_PARTIAL_APPROVE, BR-VER-21).
+  levelGranted        VerificationLevel? @map("level_granted")
+  // Info request (06 §5 "template + custom message") and the supplier's resubmission (WF-087).
+  infoRequestedAt     DateTime?          @map("info_requested_at") @db.Timestamptz(3)
+  infoRequestTemplate String?            @map("info_request_template")
+  infoRequestMessage  String?            @map("info_request_message")
+  resubmittedAt       DateTime?          @map("resubmitted_at") @db.Timestamptz(3)
+  resubmissionNote    String?            @map("resubmission_note")
+  escalatedAt         DateTime?          @map("escalated_at") @db.Timestamptz(3)
+  // Escalate assigns a Super Admin or Verification user (BR-VER-23) with a reason.
+  escalatedToId       String?            @map("escalated_to_id") @db.Uuid
+  escalatedTo         User?              @relation("VerificationCase_escalatedTo", fields: [escalatedToId], references: [id], onDelete: SetNull)
+  escalationReason    String?            @map("escalation_reason")
+  // Legal-field changes made after approval, held until re-review (BR-VER-08): { field: { from, to } }.
+  // Only these fields go back to review; the live profile keeps the approved values until approval.
+  pendingChanges      Json?              @map("pending_changes")
+  notes               String?
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  documents Document[] @relation("Document_verificationCase")
+  documents     Document[]     @relation("Document_verificationCase")
+  internalNotes InternalNote[] @relation("InternalNote_verificationCase")
 
   @@index([supplierId])
   @@index([status, submittedAt])
   @@index([assignedToId, status])
   @@index([decidedById])
+  @@index([escalatedToId, status])
+  @@index([supplierId, status])
   @@map("verification_cases")
 }
 
@@ -1531,6 +1665,7 @@ model Document {
   @@index([verificationCaseId])
   @@index([status])
   @@index([expiresAt])
+  @@index([status, expiresAt])
   @@index([fileObjectId])
   @@index([reviewerId])
   @@index([uploadedById])
@@ -1826,16 +1961,20 @@ model FlagRule {
   description String?
   target      FlagTarget
   conditions  Json
+  action      FlagAction   @default(flag)
   severity    FlagSeverity @default(medium)
   enabled     Boolean      @default(true)
+  version     Int          @default(1)
   createdById String?      @map("created_by_id") @db.Uuid
   createdBy   User?        @relation("FlagRule_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   flags SupplierFlag[] @relation("SupplierFlag_rule")
+  hits  FlagHit[]      @relation("FlagHit_rule")
 
   @@index([createdById])
+  @@index([target, enabled])
   @@map("flag_rules")
 }
 
@@ -1859,6 +1998,156 @@ model SupplierFlag {
   @@index([ruleId])
   @@index([resolvedById])
   @@map("supplier_flags")
+}
+
+// One row per rule match (D-09, BR-PRD-12): WF-063/064 product flags, WF-090 "Hits (30d)". Polymorphic target
+// (target_type + target_id) with real FKs for the two M1 targets so joins and cascades work. `supplier_flags` stays
+// as the supplier risk-flag list shown on WF-061.
+model FlagHit {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  ruleId            String?          @map("rule_id") @db.Uuid
+  rule              FlagRule?        @relation("FlagHit_rule", fields: [ruleId], references: [id], onDelete: SetNull)
+  targetType        FlagTarget       @map("target_type")
+  targetId          String           @map("target_id") @db.Uuid
+  productId         String?          @map("product_id") @db.Uuid
+  product           Product?         @relation("FlagHit_product", fields: [productId], references: [id], onDelete: Cascade)
+  productRevisionId String?          @map("product_revision_id") @db.Uuid
+  productRevision   ProductRevision? @relation("FlagHit_revision", fields: [productRevisionId], references: [id], onDelete: SetNull)
+  supplierId        String?          @map("supplier_id") @db.Uuid
+  supplier          SupplierCompany? @relation("FlagHit_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  // Rule action and severity at the time of the hit (rules can be edited later).
+  action            FlagAction       @default(flag)
+  severity          FlagSeverity     @default(medium)
+  reason            String
+  matched           String?
+  details           Json?
+  status            FlagStatus       @default(open)
+  resolvedById      String?          @map("resolved_by_id") @db.Uuid
+  resolvedBy        User?            @relation("FlagHit_resolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedAt        DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  resolutionNote    String?          @map("resolution_note")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([ruleId, createdAt])
+  @@index([targetType, targetId, status])
+  @@index([productId, status])
+  @@index([productRevisionId])
+  @@index([supplierId, status])
+  @@index([resolvedById])
+  @@index([status, createdAt])
+  @@map("flag_hits")
+}
+
+// Staff internal notes (06 §4 "Add internal note", 06 §5 "compliance note"): ASUP-06/07, VCASE-10. Never shown
+// to suppliers. A note with verification_case_id is a compliance note on that case.
+model InternalNote {
+  id                 String            @id @default(uuid(7)) @db.Uuid
+  supplierId         String            @map("supplier_id") @db.Uuid
+  supplier           SupplierCompany   @relation("InternalNote_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  verificationCaseId String?           @map("verification_case_id") @db.Uuid
+  verificationCase   VerificationCase? @relation("InternalNote_verificationCase", fields: [verificationCaseId], references: [id], onDelete: Cascade)
+  authorId           String?           @map("author_id") @db.Uuid
+  author             User?             @relation("InternalNote_author", fields: [authorId], references: [id], onDelete: SetNull)
+  authorRole         String?           @map("author_role")
+  body               String
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([supplierId, createdAt])
+  @@index([verificationCaseId, createdAt])
+  @@index([authorId])
+  @@map("internal_notes")
+}
+
+// WF-043 appeal of a Rejected product (PRD-16, MOD-08/09; BR-PRD-19, FF_MODERATION_APPEALS).
+model ModerationAppeal {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  productId          String           @map("product_id") @db.Uuid
+  product            Product          @relation("ModerationAppeal_product", fields: [productId], references: [id], onDelete: Cascade)
+  supplierId         String           @map("supplier_id") @db.Uuid
+  supplier           SupplierCompany  @relation("ModerationAppeal_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  // The rejected revision being appealed (null when the appeal is about the product as a whole).
+  productRevisionId  String?          @map("product_revision_id") @db.Uuid
+  productRevision    ProductRevision? @relation("ModerationAppeal_revision", fields: [productRevisionId], references: [id], onDelete: SetNull)
+  reason             String
+  // Supporting documents (authorization letter, trademark certificate): file_objects ids, checked by the API.
+  attachmentFileIds  String[]         @default([]) @map("attachment_file_ids") @db.Uuid
+  status             AppealStatus     @default(submitted)
+  submittedById      String?          @map("submitted_by_id") @db.Uuid
+  submittedBy        User?            @relation("ModerationAppeal_submittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
+  submittedAt        DateTime         @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  // Target decision time ("within 2 business days", BR-PRD-19 proposed); informational.
+  decisionDueAt      DateTime?        @map("decision_due_at") @db.Timestamptz(3)
+  decidedById        String?          @map("decided_by_id") @db.Uuid
+  decidedBy          User?            @relation("ModerationAppeal_decidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt          DateTime?        @map("decided_at") @db.Timestamptz(3)
+  decisionReasonCode String?          @map("decision_reason_code")
+  decisionNote       String?          @map("decision_note")
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, submittedAt])
+  @@index([productId, createdAt])
+  @@index([supplierId, status])
+  @@index([productRevisionId])
+  @@index([submittedById])
+  @@index([decidedById])
+  @@map("moderation_appeals")
+}
+
+// WF-042 CSV import (PRD-12..15; BR-PRD-18, FF_PRODUCT_CSV_IMPORT). `issues` is the validation report
+// ([{ row, product, field, issue, severity: error|warning }]); `staged_rows` holds validated rows until commit.
+model ProductImport {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  supplierId    String              @map("supplier_id") @db.Uuid
+  supplier      SupplierCompany     @relation("ProductImport_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  uploadedById  String?             @map("uploaded_by_id") @db.Uuid
+  uploadedBy    User?               @relation("ProductImport_uploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  fileObjectId  String?             @map("file_object_id") @db.Uuid
+  fileObject    FileObject?         @relation("ProductImport_fileObject", fields: [fileObjectId], references: [id], onDelete: SetNull)
+  fileName      String              @map("file_name")
+  status        ProductImportStatus @default(validating)
+  rowCount      Int                 @default(0) @map("row_count")
+  validCount    Int                 @default(0) @map("valid_count")
+  errorCount    Int                 @default(0) @map("error_count")
+  warningCount  Int                 @default(0) @map("warning_count")
+  importedCount Int                 @default(0) @map("imported_count")
+  issues        Json                @default("[]")
+  stagedRows    Json?               @map("staged_rows")
+  validatedAt   DateTime?           @map("validated_at") @db.Timestamptz(3)
+  committedAt   DateTime?           @map("committed_at") @db.Timestamptz(3)
+  completedAt   DateTime?           @map("completed_at") @db.Timestamptz(3)
+  failureReason String?             @map("failure_reason")
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  products Product[] @relation("Product_productImport")
+
+  @@index([supplierId, createdAt])
+  @@index([uploadedById])
+  @@index([fileObjectId])
+  @@index([status])
+  @@map("product_imports")
+}
+
+// Supplier registration terms (05 §1 step 8): one row per accepted policy version, with who accepted and when.
+model SupplierConsent {
+  id            String          @id @default(uuid(7)) @db.Uuid
+  supplierId    String          @map("supplier_id") @db.Uuid
+  supplier      SupplierCompany @relation("SupplierConsent_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  kind          ConsentKind
+  policyVersion String          @map("policy_version")
+  acceptedById  String?         @map("accepted_by_id") @db.Uuid
+  acceptedBy    User?           @relation("SupplierConsent_acceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
+  acceptedAt    DateTime        @default(now()) @map("accepted_at") @db.Timestamptz(3)
+  ip            String?
+  userAgent     String?         @map("user_agent")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([supplierId, kind, policyVersion])
+  @@index([acceptedById])
+  @@map("supplier_consents")
 }
 
 model ContactMessage {
@@ -1919,10 +2208,11 @@ model FileObject {
   updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt    DateTime?      @map("deleted_at") @db.Timestamptz(3)
 
-  productImages ProductImage[] @relation("ProductImage_fileObject")
-  invoices      Invoice[]      @relation("Invoice_fileObject")
-  documents     Document[]     @relation("Document_fileObject")
-  evidence      Evidence[]     @relation("Evidence_fileObject")
+  productImages  ProductImage[]  @relation("ProductImage_fileObject")
+  invoices       Invoice[]       @relation("Invoice_fileObject")
+  documents      Document[]      @relation("Document_fileObject")
+  evidence       Evidence[]      @relation("Evidence_fileObject")
+  productImports ProductImport[] @relation("ProductImport_fileObject")
 
   @@index([sha256])
   @@index([ownerId])
