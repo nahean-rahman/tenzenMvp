@@ -427,6 +427,8 @@ describe("44 px choice rows on phones (A11Y-04, A11Y-05)", () => {
       expect(html).toMatch(/^<div class="relative flex [^"]*max-md:min-h-11/);
       expect(html).toMatch(/<label[^>]*class="[^"]*max-md:after:absolute max-md:after:inset-0/);
       expect(html).toContain("[&amp;_a]:z-10");
+      // The control stays above the overlay, so it is still the direct click target.
+      expect(html).toMatch(/<button[^>]*class="relative z-\[1\]/);
     }
   });
   it("segmented options are 44 px tall on phones", () => {

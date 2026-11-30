@@ -78,7 +78,8 @@ export function Checkbox({
         aria-invalid={isInvalid ? true : undefined}
         aria-describedby={joinIds(errorId, hintId, extraDescribedBy)}
         className={cn(
-          "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm border bg-surface-raised text-on-brand",
+          // Above the label's row overlay (A11Y-04) so the box itself stays the direct hit target.
+          "relative z-[1] mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm border bg-surface-raised text-on-brand",
           isInvalid ? "border-error" : controlBorderRest,
           "data-[state=checked]:border-ink data-[state=checked]:bg-ink data-[state=indeterminate]:border-ink data-[state=indeterminate]:bg-ink",
           "disabled:cursor-not-allowed disabled:opacity-50 max-md:mt-1.5",
@@ -228,7 +229,8 @@ export function Switch({ label, className, id, ...rest }: SwitchProps) {
         id={sid}
         {...rest}
         className={cn(
-          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-pill border border-transparent bg-ink-subtle hover:bg-ink-muted",
+          // z-[1]: above the label's row overlay (A11Y-05) so the switch itself stays the direct hit target.
+          "relative z-[1] inline-flex h-6 w-11 shrink-0 items-center rounded-pill border border-transparent bg-ink-subtle hover:bg-ink-muted",
           "transition-colors duration-(--duration-fast) data-[state=checked]:bg-ink data-[state=checked]:hover:bg-ink disabled:cursor-not-allowed disabled:opacity-50",
           focusRing,
         )}
