@@ -75,10 +75,12 @@ export function Select({
         </S.Icon>
       </S.Trigger>
       <S.Portal>
+        {/* Layer scale: page popovers sit above the Dialog/Drawer overlay (80) and panel (90), below toasts (100), so a
+            Select inside a Dialog opens on top of it and stays clickable. */}
         <S.Content
           position="popper"
           sideOffset={4}
-          className="tz-menu z-[70] max-h-72 min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-line bg-surface-raised shadow-raised"
+          className="tz-menu z-[95] max-h-72 min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-line bg-surface-raised shadow-raised"
         >
           <S.Viewport className="p-1">
             {options.map((o) => (

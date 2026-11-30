@@ -204,7 +204,9 @@ export function DataTable<T>({
       <div
         data-testid="table-view"
         className={cn(
-          "hidden overflow-auto rounded-lg border border-line bg-surface md:block",
+          // `relative`: absolutely positioned descendants (sr-only text in cells) are contained by the scroll box
+          // instead of the page, so they can't widen the document past the viewport.
+          "relative hidden overflow-auto rounded-lg border border-line bg-surface md:block",
           maxHeightClass,
         )}
       >

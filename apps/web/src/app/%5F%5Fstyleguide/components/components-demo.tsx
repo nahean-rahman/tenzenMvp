@@ -12,6 +12,7 @@ import {
   ConfirmDialog,
   CursorPagination,
   DatePicker,
+  Dialog,
   Drawer,
   FileUpload,
   FormField,
@@ -461,6 +462,7 @@ function ConfirmDemo() {
         <Button variant="outline" onClick={() => setOpen("delete")}>
           Delete draft PRD-4463
         </Button>
+        <DialogSelectDemo />
       </div>
       <ConfirmDialog
         open={open === "reject"}
@@ -500,6 +502,54 @@ function ConfirmDemo() {
         }}
       />
     </DemoSection>
+  );
+}
+
+/** A Select inside a Dialog: its menu must open above the modal overlay and stay clickable (layer scale). */
+function DialogSelectDemo() {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [incoterm, setIncoterm] = useState("FOB");
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        Change incoterm for QT-1040
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Change incoterm for QT-1040"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setOpen(false);
+                toast({ tone: "success", title: `Incoterm set to ${incoterm}.` });
+              }}
+            >
+              Save Incoterm
+            </Button>
+          </>
+        }
+      >
+        <FormField label="Incoterm">
+          <Select
+            value={incoterm}
+            onValueChange={setIncoterm}
+            options={[
+              { value: "EXW", label: "EXW Ex Works" },
+              { value: "FOB", label: "FOB Free on Board" },
+              { value: "CIF", label: "CIF Cost, Insurance and Freight" },
+            ]}
+          />
+        </FormField>
+      </Dialog>
+    </>
   );
 }
 

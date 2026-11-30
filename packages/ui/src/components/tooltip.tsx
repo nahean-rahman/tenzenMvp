@@ -19,7 +19,7 @@ export function Tooltip({ content, children, side = "top", delayMs = 200 }: Tool
           <T.Content
             side={side}
             sideOffset={6}
-            className="tz-tooltip z-[70] max-w-[280px] rounded-md bg-night px-3 py-2 t-small text-on-night shadow-raised"
+            className="tz-tooltip z-[95] max-w-[280px] rounded-md bg-night px-3 py-2 t-small text-on-night shadow-raised"
           >
             {content}
             <T.Arrow className="fill-night" />

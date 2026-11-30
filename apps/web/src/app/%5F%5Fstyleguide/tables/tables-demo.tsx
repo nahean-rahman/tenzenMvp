@@ -238,6 +238,19 @@ const orderColumns: Column<OrderRow>[] = [
   },
 ];
 
+/** Many fixed-width columns, each cell carrying sr-only context (the WF-127 wide-table case). */
+const wideColumns: Column<OrderRow>[] = Array.from({ length: 12 }, (_, i) => ({
+  id: `c${i}`,
+  header: `Field ${i + 1}`,
+  ...(i === 0 ? { mobile: "title" as const } : {}),
+  cell: (r: OrderRow) => (
+    <span className="inline-block min-w-32 whitespace-nowrap">
+      {r.id}
+      <span className="sr-only"> field {i + 1} of order {r.id}</span>
+    </span>
+  ),
+}));
+
 export function TablesDemo() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState(true);
@@ -323,6 +336,20 @@ export function TablesDemo() {
               }
             />
           }
+        />
+      </DemoSection>
+
+      <DemoSection
+        id="wf-127-wide"
+        title="Wide table"
+        intro="More columns than fit: the table scrolls inside its own box. Screen-reader-only text in cells stays inside that box, so the page never scrolls sideways."
+      >
+        <DataTable
+          label="Order lines"
+          columns={wideColumns}
+          rows={ORDERS}
+          getRowId={(r) => r.id}
+          columnToggle={false}
         />
       </DemoSection>
 
