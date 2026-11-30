@@ -7,6 +7,7 @@
 //   failure is the caller's exhausted `public-read` budget, the one server-side failure a test can cause);
 // - SEO-04: a listing page past the end keeps the bare canonical;
 // - SEO-06: every public page sends an absolute og:image, and the default image is a PNG.
+import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
@@ -107,12 +108,40 @@ test.describe("@WF-122 server-rendered 404s (SEO-02, SEO-11)", () => {
     page,
   }) => {
     test.skip(REMOTE, NEEDS_DB);
-    const hidden = await db.product.findFirst({
-      where: { OR: [{ status: { not: "approved" } }, { archivedAt: { not: null } }] },
+    // Review R-10: an own draft product (never approved) under a public supplier and category, so the test cannot
+    // pass vacuously when the seed happens to have no non-public product.
+    const supplier = await db.supplierCompany.findFirstOrThrow({
+      where: { status: "active", verificationLevel: { not: "unverified" } },
+      select: { id: true },
+    });
+    const category = await db.category.findFirstOrThrow({
+      where: { status: "active", visibility: "public", parentId: { not: null } },
+      select: { id: true },
+    });
+    const tag = randomUUID().slice(0, 8);
+    const hidden = await db.product.create({
+      data: {
+        id: randomUUID(),
+        supplierId: supplier.id,
+        categoryId: category.id,
+        name: `SEO draft fixture ${tag} (fictional)`,
+        slug: `seo-draft-fixture-${tag}`,
+        currency: "USD",
+        priceType: "range",
+        priceMinMinor: 150n,
+        priceMaxMinor: 210n,
+        moq: 500,
+        unit: "pc",
+        stockType: "made_to_order",
+        leadTimeDays: 30,
+        exportMarkets: ["EU"],
+        incoterms: ["FOB"],
+        certifications: [],
+        status: "draft",
+      },
       select: { publicId: true, slug: true },
     });
-    test.skip(!hidden, "the seed has no non-public product");
-    const path = `/p/${hidden!.slug}-${hidden!.publicId}`;
+    const path = `/p/${hidden.slug}-${hidden.publicId}`;
     const r = await rawHtml(page.request, path);
     expect(r.status, path).toBe(404);
     expectServerRendered404(r.html, path, "Product not found");
@@ -130,6 +159,12 @@ test.describe("@WF-122 server-rendered 404s (SEO-02, SEO-11)", () => {
       "This product isn't available",
     );
     await expect(page).toHaveTitle("Product not found | Tenzen.shop");
+    // Review R-1: the 404 suggests public alternatives (product cards with the inquiry action), still noindex.
+    expect(res?.headers()["x-robots-tag"]).toContain("noindex");
+    const alt = page.getByTestId("pdp-not-found-alternatives");
+    await expect(alt.getByRole("heading", { level: 2, name: "You might also like" })).toBeVisible();
+    await expect(alt.getByRole("article").first()).toBeVisible();
+    await expect(alt.getByRole("button", { name: "Contact Supplier" }).first()).toBeVisible();
   });
 });
 

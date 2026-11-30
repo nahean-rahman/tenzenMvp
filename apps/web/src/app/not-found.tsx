@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { ProductNotFoundView, SupplierNotFoundView } from "@/components/discovery/not-found-views";
+import { Suspense } from "react";
+import { UnavailableAlternatives } from "@/components/product/unavailable-alternatives";
 import { MarketplaceShell } from "@/components/shell/shells";
 import { NotFoundContent } from "@/components/shell/system-pages";
 import { notFoundMetadata } from "@/server/seo/metadata";
@@ -29,7 +31,13 @@ export default async function NotFound() {
   return (
     <MarketplaceShell>
       {kind === "product" ? (
-        <ProductNotFoundView />
+        <ProductNotFoundView
+          alternatives={
+            <Suspense fallback={null}>
+              <UnavailableAlternatives />
+            </Suspense>
+          }
+        />
       ) : kind === "supplier" ? (
         <SupplierNotFoundView />
       ) : (

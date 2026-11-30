@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/server/guards";
 import { ApiError } from "@/server/http/errors";
 import { catalogDeps } from "@/server/services/catalog/deps";
 import { productDetail, relatedFor } from "@/server/services/catalog/detail";
+import { featuredProducts } from "@/server/services/catalog/home";
 import { listSavedItems } from "@/server/services/saved-items";
 
 export type ProductDetailDto = Awaited<ReturnType<typeof productDetail>>;
@@ -51,6 +52,21 @@ export const loadRelated = cache(async (publicId: string, currency: string | und
   } catch (e) {
     const ref = loaderErrorRef("product:related", e, errorRef);
     return { ok: false as const, ref };
+  }
+});
+
+/**
+ * Review R-1 (WF-006 unavailable state, ADR-007 §4): alternatives on the unavailable-product 404, the featured public
+ * products (same visibility predicate as CATL-01). Never fails the 404 itself: `[]` on any error.
+ */
+export const loadUnavailableAlternatives = cache(async () => {
+  try {
+    await assertPublicPageRead();
+    const session = await getCurrentUser();
+    return await featuredProducts(await catalogDeps(session?.user.currency), 4);
+  } catch (e) {
+    loaderErrorRef("product:alternatives", e, errorRef);
+    return [];
   }
 });
 
