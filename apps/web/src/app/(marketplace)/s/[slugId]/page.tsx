@@ -361,7 +361,7 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                 buyer={viewers.buyer}
                 target={target}
               />
-              {flags.rfq && active ? (
+              {p.actions.requestQuote ? (
                 <section
                   aria-labelledby="profile-custom-rfq"
                   className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4 md:p-6"
