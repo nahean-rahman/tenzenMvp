@@ -7,6 +7,7 @@ import { moneySchema, currencySchema, CURRENCIES } from "../money";
 import { publicIdSchema } from "../ids";
 import { STAFF_ROLES, SUPPLIER_ROLES } from "../permissions";
 import { PRODUCT_STATUSES, SUPPLIER_STATUSES, USER_STATUSES } from "../status-machines";
+import { EXPORT_MARKETS, exportMarketSchema } from "../export-markets";
 import {
   countryCodeSchema,
   cursorSchema,
@@ -40,6 +41,8 @@ const slugSchema = z
 export const hsCodeSchema = z
   .string()
   .regex(/^[0-9]{4}(\.?[0-9]{2}){0,3}$/, "Use an HS code like 6109.10");
+/** CTO decision D10: export markets are the spec 04 §2 region codes (components/schemas/ExportMarket), not ISO codes. */
+export const exportMarketsSchema = z.array(exportMarketSchema).max(EXPORT_MARKETS.length);
 /** Invitation tokens (TEAM-06, TEAM-08, TEAM-09). */
 export const invitationTokenSchema = z.string().min(20).max(200);
 
@@ -249,7 +252,7 @@ export const supplierCompanyBasicsSchema = z.strictObject({
   contactPerson: contactPersonSchema,
   mainCategoryIds: z.array(uuidSchema).min(1).max(5),
   mainProducts: z.array(z.string().trim().max(60)).max(20).optional(),
-  exportMarkets: z.array(countryCodeSchema).max(50).optional(),
+  exportMarkets: exportMarketsSchema.optional(),
   annualExportRange: z.enum(ANNUAL_EXPORT_RANGES).optional(),
 });
 export type SupplierCompanyBasicsInput = z.infer<typeof supplierCompanyBasicsSchema>;
@@ -323,7 +326,7 @@ export const supplierCompanyUpdateSchema = z
     factory: supplierFactorySchema.optional(),
     mainCategoryIds: z.array(uuidSchema).min(1).max(5).optional(),
     mainProducts: z.array(z.string().trim().max(60)).max(20).optional(),
-    exportMarkets: z.array(countryCodeSchema).max(50).optional(),
+    exportMarkets: exportMarketsSchema.optional(),
     annualExportRange: z.enum(ANNUAL_EXPORT_RANGES).optional(),
     about: z.string().max(5000).nullable().optional(),
     logoUploadId: uuidSchema.nullable().optional(),
@@ -458,7 +461,7 @@ export const productFieldsShape = {
     .max(10)
     .optional(),
   packaging: z.string().max(2000).optional(),
-  exportMarkets: z.array(countryCodeSchema).max(50).optional(),
+  exportMarkets: exportMarketsSchema.optional(),
   portOfLoading: z.string().trim().max(80).optional(),
   incoterms: uniqueArray(z.enum(INCOTERMS), INCOTERMS.length).optional(),
   samplePolicy: z.string().max(1000).optional(),
