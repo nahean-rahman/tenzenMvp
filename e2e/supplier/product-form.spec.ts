@@ -127,8 +127,10 @@ test.describe("@WF-040 add product", () => {
       { name: "banner.png", mimeType: "image/png", buffer: solidPng(1600, 900) },
       { name: "good.png", mimeType: "image/png", buffer: solidPng(1200, 900) },
     ]);
-    await expect(f.getByText("This image is 400×400 px. Product images need at least 800 px on the shortest side.")).toBeVisible();
-    await expect(f.getByText("This image is 1600×900 px. Product images must be square (1:1) or 4:3 (landscape or portrait).")).toBeVisible();
+    // The per-file message shows on the file's row in the upload list (the live region also announces it).
+    const uploads = f.getByRole("list", { name: "Uploads" });
+    await expect(uploads.getByText("This image is 400×400 px. Product images need at least 800 px on the shortest side.")).toBeVisible();
+    await expect(uploads.getByText("This image is 1600×900 px. Product images must be square (1:1) or 4:3 (landscape or portrait).")).toBeVisible();
     await expect(f.getByRole("list", { name: "Product images" }).getByRole("listitem")).toHaveCount(1);
     await expectFormImagesRendered(page, 1);
     await expectNoAxeViolations(page);
