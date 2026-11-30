@@ -8,6 +8,9 @@ import { POST as createIntent } from "../../apps/web/src/app/api/v1/uploads/rout
 import { GET as getUpload, DELETE as deleteUpload } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/route";
 import { POST as complete } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/complete/route";
 import { PUT as localPut } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/local-content/route";
+import { GET as content } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/content/route";
+import { GET as listUploads } from "../../apps/web/src/app/api/v1/uploads/route";
+import { buyerTeam } from "./_buyer";
 import { call, createBuyer, createSupplier, createUser, db, json, signIn, uniqueEmail, type Jar } from "./_helpers";
 import { PNG } from "./_images";
 
@@ -148,5 +151,33 @@ describe("UPL-02 / UPL-06 uploader or key holder only (B3)", () => {
     const id = await uploaded(owner.jar, "product_image", "image/png", PNG);
     expect((await call(deleteUpload, "/x", { method: "DELETE", jar: other.jar, params: { uploadId: id } })).status).toBe(404);
     expect((await call(complete, "/x", { jar: other.jar, body: {}, params: { uploadId: id } })).status).toBe(404);
+  });
+});
+
+describe("security review M2 L-3: personal uploads are owner-only (BR-TKT-13)", () => {
+  it("a buyer Viewer cannot read, list, complete or delete the Owner's ticket attachment (404); company files stay shared", async () => {
+    const { company, owner, viewer } = await buyerTeam();
+    const ticketFile = await uploaded(owner.jar, "ticket_attachment", "application/pdf", PDF);
+    expect((await call(complete, "/x", { jar: owner.jar, body: {}, params: { uploadId: ticketFile } })).status).toBe(200);
+    // The row carries the Owner's company, so only the purpose rule keeps the Viewer out.
+    expect(await db.fileObject.findUniqueOrThrow({ where: { id: ticketFile } })).toMatchObject({
+      companyKind: "buyer",
+      companyId: company.id,
+      ownerId: owner.id,
+    });
+
+    expect((await call(content, "/x", { jar: viewer.jar, params: { uploadId: ticketFile } })).status).toBe(404);
+    expect((await call(getUpload, "/x", { jar: viewer.jar, params: { uploadId: ticketFile } })).status).toBe(404);
+    const d = await call(deleteUpload, "/x", { method: "DELETE", jar: viewer.jar, params: { uploadId: ticketFile } });
+    expect(d.status).toBe(404);
+    const list = await json(await call(listUploads, "/api/v1/uploads?purpose=ticket_attachment", { jar: viewer.jar }));
+    expect(list.items.map((i: { id: string }) => i.id)).not.toContain(ticketFile);
+    expect(await db.auditLog.count({ where: { entityId: ticketFile, action: "upload.accessed", actorId: viewer.id } })).toBe(0);
+
+    // The Owner still reads it.
+    expect((await call(content, "/x", { jar: owner.jar, params: { uploadId: ticketFile } })).status).toBe(302);
+    // A company-scoped purpose stays readable by the Viewer through the shared company.
+    const inquiryFile = await uploaded(owner.jar, "inquiry_attachment", "application/pdf", PDF);
+    expect((await call(getUpload, "/x", { jar: viewer.jar, params: { uploadId: inquiryFile } })).status).toBe(200);
   });
 });

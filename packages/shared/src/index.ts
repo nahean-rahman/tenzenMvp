@@ -9,6 +9,7 @@ export * from "./feature-flags";
 export * from "./export-markets";
 export * from "./fx";
 export * from "./uploads";
+export * from "./ooxml";
 export * from "./auth-policy";
 export * from "./workspaces";
 export * from "./schemas/m0";

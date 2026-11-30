@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { POST as send } from "../../apps/web/src/app/api/v1/buyer/inquiries/route";
 import { POST as createIntent } from "../../apps/web/src/app/api/v1/uploads/route";
 import { POST as complete } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/complete/route";
-import { PUT as localPut } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/local-content/route";
+import { GET as localGet, PUT as localPut } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/local-content/route";
 import { GET as content } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/content/route";
 import { call, createBuyer, createUser, db, json, signIn, type Jar } from "./_helpers";
 import { staff, withFlag } from "./_products";
@@ -314,5 +314,49 @@ describe("BR-FILE-03 XLSX inquiry attachments (UPL-01 / UPL-02)", () => {
     const wrongPurpose = await upload(buyer.jar, "rfq_attachment", XLSX_MIME, XLSX, "Sheet.xlsx");
     expect(wrongPurpose.status).toBe(422);
     expect(wrongPurpose.body.error.details.issues[0]).toMatchObject({ path: "contentType", code: "content_type_not_allowed" });
+  });
+
+  it("security M2 M-1: a VBA project renamed in case or name, or an ActiveX / OLE part, is refused on complete", async () => {
+    const vbaRel = '<Relationships><Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="x.bin"/></Relationships>';
+    const fixtures = {
+      upperCase: zip({ "[Content_Types].xml": "<Types/>", "xl/workbook.xml": "<workbook/>", "xl/VBAPROJECT.BIN": "macro" }),
+      renamed: zip({
+        "[Content_Types].xml": '<Types><Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>',
+        "xl/workbook.xml": "<workbook/>",
+        "xl/_rels/workbook.xml.rels": vbaRel,
+        "xl/x.bin": "macro",
+      }),
+      activeX: zip({ "[Content_Types].xml": "<Types/>", "xl/workbook.xml": "<workbook/>", "xl/activeX/activeX1.xml": "<ax:ocx/>" }),
+      ole: zip({
+        "[Content_Types].xml": "<Types/>",
+        "xl/workbook.xml": "<workbook/>",
+        "xl/worksheets/_rels/sheet1.xml.rels":
+          '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="../o.dat"/></Relationships>',
+        "xl/o.dat": "ole",
+      }),
+    };
+    for (const [label, bytes] of Object.entries(fixtures)) {
+      const r = await upload(buyer.jar, "inquiry_attachment", XLSX_MIME, bytes, "Quote.xlsx");
+      expect(r.status, label).toBe(422);
+      expect(r.body.error.details.issues[0], label).toMatchObject({ code: "content_mismatch" });
+      const row = await db.fileObject.findUniqueOrThrow({ where: { id: r.uploadId } });
+      expect(row.deletedAt, label).not.toBeNull();
+    }
+  });
+
+  it("security M2 M-1: the stored and downloaded name carries the verified type's extension (Quote.xlsm → Quote.xlsx)", async () => {
+    const r = await upload(buyer.jar, "inquiry_attachment", XLSX_MIME, XLSX, "Quote.xlsm");
+    expect(r.status).toBe(200);
+    expect(r.body.fileName).toBe("Quote.xlsx");
+    expect((await db.fileObject.findUniqueOrThrow({ where: { id: r.uploadId } })).originalName).toBe("Quote.xlsx");
+    const pdf = await upload(buyer.jar, "inquiry_attachment", "application/pdf", PDF, "invoice.html");
+    expect(pdf.body.fileName).toBe("invoice.pdf");
+    // A row stored before the fix keeps its name in the database but is served under the bound name.
+    await db.fileObject.update({ where: { id: r.uploadId }, data: { originalName: "Legacy.xlsm" } });
+    const read = await call(content, `/api/v1/uploads/${r.uploadId}/content`, { jar: buyer.jar, params: { uploadId: r.uploadId } });
+    expect(read.status).toBe(302);
+    const local = await call(localGet, read.headers.get("location")!, { params: { uploadId: r.uploadId } });
+    expect(local.status).toBe(200);
+    expect(local.headers.get("content-disposition")).toContain('filename="Legacy.xlsx"');
   });
 });

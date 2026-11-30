@@ -1,5 +1,6 @@
 // UPL-01 … UPL-06 (D-25 J5, BR-FILE-01/02/05/06). Ownership: upload.owner = caller, or upload.company = the
-// caller's active company. Anything else is 404 (no enumeration). Private files are only served through
+// caller's active company for company-scoped purposes (personal ones such as ticket attachments are owner-only,
+// security review M2 L-3). Anything else is 404 (no enumeration). Private files are only served through
 // UPL-05 after that check, via a short-lived URL; access to audited purposes writes an audit row.
 // Permissions (review M0 B3, ROLES_AND_PERMISSIONS "Upload purposes"): UPL-01 needs the purpose's key in the active
 // workspace; UPL-02 / UPL-06 are for the uploader or a holder of that key in the upload's company (else 403).
@@ -7,12 +8,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { writeAudit, type DbOrTx, type Prisma } from "@tenzen/db";
 import {
   AUDITED_DOWNLOAD_PURPOSES,
+  OWNER_ONLY_PURPOSES,
   PURPOSE_RULES,
+  bindFileExtension,
   can,
   checkUploadPolicy,
   isZip,
   productImageDimensionIssue,
-  sanitizeFileName,
   sniffContentType,
   type FlagKey,
   type PermissionKey,
@@ -64,11 +66,20 @@ const EXT: Record<UploadContentType, string> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
 };
 
+/**
+ * The name a file is shown and downloaded under (security review M2 M-1): the uploader's sanitised name with its
+ * extension bound to the verified content type, for every purpose. Applied on read too, so rows stored before the fix
+ * (e.g. `Quote.xlsm` holding an XLSX) download as `Quote.xlsx`.
+ */
+export function downloadFileName(f: Pick<FileRow, "originalName" | "mime">): string {
+  return bindFileExtension(f.originalName ?? "file", f.mime);
+}
+
 export function uploadDto(f: FileRow) {
   return {
     id: f.id,
     purpose: f.purpose as UploadPurpose,
-    fileName: f.originalName ?? "file",
+    fileName: downloadFileName(f),
     contentType: f.mime,
     sizeBytes: f.sizeBytes,
     status: f.deletedAt ? "deleted" : f.status,
@@ -117,13 +128,25 @@ function assertMayChange(ctx: SessionContext, f: FileRow): void {
   }
 }
 
+/**
+ * The uploader, or (security review M2 L-3) a member of the upload's company for company-scoped purposes only:
+ * personal purposes (`ticket_attachment`, BR-TKT-13) are never reachable through a shared company membership.
+ */
 function ownershipWhere(ctx: SessionContext): Prisma.FileObjectWhereInput {
   const company = activeCompany(ctx);
   return {
     deletedAt: null,
     OR: [
       { ownerId: ctx.user.id },
-      ...(company ? [{ companyKind: company.kind, companyId: company.id }] : []),
+      ...(company
+        ? [
+            {
+              companyKind: company.kind,
+              companyId: company.id,
+              OR: [{ purpose: null }, { purpose: { notIn: [...OWNER_ONLY_PURPOSES] } }],
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -273,7 +296,9 @@ export async function createUploadIntent(ctx: SessionContext, input: UploadInten
       mime: input.contentType,
       sizeBytes: input.sizeBytes,
       sha256: null,
-      originalName: sanitizeFileName(input.fileName),
+      // The declared type is what UPL-02 verifies the bytes against (a mismatch is rejected), so binding to it here
+      // binds the stored name to the sniffed type (security review M2 M-1).
+      originalName: bindFileExtension(input.fileName, input.contentType),
       purpose: input.purpose,
       status: "pending",
       ownerId: ctx.user.id,
@@ -457,7 +482,7 @@ export async function uploadContentLocation(ctx: SessionContext, id: string, met
       userAgent: meta.userAgent,
     });
   }
-  return driverByName(f.driver).downloadUrl(refOf(f), DOWNLOAD_URL_TTL_MS, f.originalName ?? "file", dispositionFor(f.mime));
+  return driverByName(f.driver).downloadUrl(refOf(f), DOWNLOAD_URL_TTL_MS, downloadFileName(f), dispositionFor(f.mime));
 }
 
 /** UPL-06: only while not attached; soft delete + storage delete + audit. */

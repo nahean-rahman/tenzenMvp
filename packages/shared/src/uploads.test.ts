@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { isPermissionKey, roleGrants } from "./permissions";
 import {
@@ -140,17 +141,10 @@ describe("BR-PRD-04 productImageDimensionIssue (1:1 or 4:3, min 800 px shortest 
 });
 
 describe("BR-FILE-03 XLSX inquiry attachments", () => {
-  const enc = (s: string) => new TextEncoder().encode(s);
-  const zipWith = (...names: string[]) => {
-    const parts = [bytes(0x50, 0x4b, 0x03, 0x04, 0x14, 0x00), ...names.map(enc)];
-    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-    let o = 0;
-    for (const p of parts) {
-      out.set(p, o);
-      o += p.length;
-    }
-    return out;
-  };
+  // Real ZIP archives (security review M2 M-1: the check now parses the package, so a byte string with the entry
+  // names is no longer enough to pass for a workbook).
+  const zipWith = (...names: string[]) =>
+    zipSync(Object.fromEntries(names.map((n) => [n, strToU8(n === "[Content_Types].xml" ? "<Types/>" : "<x/>")])));
   it("recognises an OOXML workbook by its entry names; refuses macro workbooks and other ZIPs", () => {
     expect(sniffContentType(zipWith("[Content_Types].xml", "xl/workbook.xml"))).toBe(XLSX_TYPE);
     expect(isXlsxWorkbook(zipWith("[Content_Types].xml", "xl/workbook.xml", "xl/vbaProject.bin"))).toBe(false);

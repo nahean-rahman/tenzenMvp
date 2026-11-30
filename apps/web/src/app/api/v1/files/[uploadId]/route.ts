@@ -6,7 +6,7 @@ import { ApiError, notFound } from "@/server/http/errors";
 import { uuidParam } from "@/server/http/params";
 import { clientIp, jsonError, requestIdFrom, type NextRouteContext } from "@/server/http/route";
 import { consumeRate } from "@/server/http/rate-limit";
-import { findPublicFile, refOf } from "@/server/services/uploads";
+import { downloadFileName, findPublicFile, refOf } from "@/server/services/uploads";
 import { FILE_CSP, contentDisposition, driverByName } from "@/server/storage";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +31,7 @@ export async function GET(req: Request, ctx?: NextRouteContext) {
       headers: {
         "Content-Type": f.mime,
         "Content-Length": String(bytes.byteLength),
-        "Content-Disposition": contentDisposition(f.mime, f.originalName),
+        "Content-Disposition": contentDisposition(f.mime, downloadFileName(f)),
         "X-Content-Type-Options": "nosniff",
         // Security L-2: a served file can never run script or be treated as a page of this origin.
         "Content-Security-Policy": FILE_CSP,
