@@ -1,0 +1,282 @@
+// SAVE-04..07 saved searches and filter sets (WF-013, D-10; BR-DISC-17 proposed, B-62, FF_SAVED_SEARCHES).
+// Permission `account.saved.manage` (buyer owner / manager / viewer; supplier-only and staff 403), ownership SELF
+// (another user's search 404, BR-DISC-02), stored queries replay as CATL-02 / CATL-05 parameters, audit on every write
+// (BR-GEN-07; B-65 open), flag off → 404 for everyone.
+import { randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it } from "vitest";
+import { GET as list, POST as create } from "../../apps/web/src/app/api/v1/me/saved-searches/route";
+import { DELETE as remove, PATCH as update } from "../../apps/web/src/app/api/v1/me/saved-searches/[savedSearchId]/route";
+import { type Jar, call, createBuyer, createSupplier, db, json } from "./_helpers";
+import { buyerTeam } from "./_buyer";
+import { staffWith2fa } from "./_staff";
+import { withFlag } from "./_products";
+import { makeCategory } from "./_supplier";
+
+afterAll(async () => db.$disconnect());
+
+const P = "/api/v1/me/saved-searches";
+const one = (id: string) => `${P}/${id}`;
+
+const productSearch = (over: Record<string, unknown> = {}) => ({
+  name: "Jute bags under 5000 MOQ",
+  kind: "search",
+  query: { type: "products", q: "jute bag", moqMax: 5000, verification: ["verified_exporter"] },
+  ...over,
+});
+
+async function make(jar: Jar, over: Record<string, unknown> = {}) {
+  const res = await call(create, P, { jar, body: productSearch(over) });
+  expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
+  return json(res);
+}
+
+const patch = (jar: Jar | undefined, id: string, body: unknown) =>
+  call(update, one(id), { jar, method: "PATCH", body, params: { savedSearchId: id } });
+const del = (jar: Jar | undefined, id: string) =>
+  call(remove, one(id), { jar, method: "DELETE", params: { savedSearchId: id } });
+
+const issuePaths = async (res: Response) =>
+  ((await json(res)).error.details.issues as { path: string }[]).map((i) => i.path);
+
+describe("SAVE-05 create", () => {
+  it("owner, manager and viewer save a search (201) with an audit row; the list returns it", async () => {
+    const { owner, manager, viewer } = await buyerTeam();
+    for (const m of [owner, manager, viewer]) {
+      const body = await make(m.jar, { alertsEnabled: true });
+      expect(body).toMatchObject({
+        name: "Jute bags under 5000 MOQ",
+        kind: "search",
+        query: { type: "products", q: "jute bag", moqMax: 5000, verification: ["verified_exporter"] },
+        alertsEnabled: true,
+        newMatchCount: 0,
+        lastRunAt: null,
+        lastSeenAt: null,
+      });
+      const a = await db.auditLog.findFirstOrThrow({ where: { entityId: body.id, action: "saved_search.created" } });
+      expect(a).toMatchObject({ actorId: m.id, entityType: "SavedSearch" });
+      expect(a.actorRole).toMatch(/^buyer:/);
+    }
+  });
+
+  it("filter sets and supplier searches are accepted; alerts default to off", async () => {
+    const b = await createBuyer("ss-kinds");
+    const fs = await make(b.jar, { kind: "filter_set", name: "Fast exporters", query: { type: "products", leadTimeMax: 30, verification: ["audited"] } });
+    expect(fs).toMatchObject({ kind: "filter_set", alertsEnabled: false, query: { type: "products", leadTimeMax: 30 } });
+    const sup = await make(b.jar, { name: "Big factories", query: { type: "suppliers", q: "knit", yearsInBusiness: ["10+"], employeeRange: ["501-1000"] } });
+    expect(sup.query).toEqual({ type: "suppliers", q: "knit", yearsInBusiness: ["10+"], employeeRange: ["501-1000"] });
+  });
+
+  it("422 for invalid bodies and queries that would not replay", async () => {
+    const b = await createBuyer("ss-422");
+    const cat = await makeCategory({ visibility: "hidden" });
+    const cases: [Record<string, unknown>, string][] = [
+      [{ name: "" }, "name"],
+      [{ name: "x".repeat(81) }, "name"],
+      [{ kind: "list" }, "kind"],
+      [{ query: { q: "jute" } }, "query.type"],
+      [{ query: { type: "products", page: 2 } }, "query"],
+      [{ query: { type: "products", leadTimeMax: 45 } }, "query.leadTimeMax"],
+      [{ query: { type: "products", exportMarkets: ["DE"] } }, "query.exportMarkets.0"],
+      [{ query: { type: "products", sort: "best_match" } }, "query.sort"],
+      [{ query: { type: "products", yearsInBusiness: ["10+"] } }, "query.yearsInBusiness"],
+      [{ query: { type: "suppliers", moqMax: 10 } }, "query.moqMax"],
+      [{ query: { type: "suppliers", employeeRange: ["lots"] } }, "query.employeeRange.0"],
+      [{ query: { type: "products", supplierType: ["exporter"] } }, "query.supplierType.0"],
+      [{ query: { type: "suppliers", responseRateMin: 90 } }, "query.responseRateMin"],
+      [{ query: { type: "products", sort: "response_rate_desc" } }, "query.sort"],
+      [{ query: { type: "products", category: "no-such-category" } }, "query.category"],
+      [{ query: { type: "products", category: cat.slug } }, "query.category"],
+      [{ kind: "filter_set", query: { type: "products", q: "jute" } }, "query.q"],
+      [{ kind: "filter_set", query: { type: "products", moqMax: 10 }, alertsEnabled: true }, "alertsEnabled"],
+      [{ query: { type: "suppliers", q: "knit" }, alertsEnabled: true }, "alertsEnabled"],
+      [{ extra: true }, ""],
+    ];
+    for (const [over, path] of cases) {
+      const res = await call(create, P, { jar: b.jar, body: productSearch(over) });
+      expect(res.status, JSON.stringify(over)).toBe(422);
+      if (path) expect(await issuePaths(res), JSON.stringify(over)).toContain(path);
+    }
+    expect(await db.savedSearch.count({ where: { userId: b.id } })).toBe(0);
+  });
+
+  it("flag-dependent values follow FF_SUPPLIER_TYPE_BUCKETS and FF_SUPPLIER_METRICS", async () => {
+    const b = await createBuyer("ss-flags");
+    await withFlag("FF_SUPPLIER_TYPE_BUCKETS", true, async () => {
+      await make(b.jar, { query: { type: "products", supplierType: ["exporter"] } });
+      const res = await call(create, P, { jar: b.jar, body: productSearch({ query: { type: "products", supplierType: ["buying_house"] } }) });
+      expect(res.status).toBe(422);
+    });
+    await withFlag("FF_SUPPLIER_METRICS", true, async () => {
+      await make(b.jar, { query: { type: "suppliers", responseRateMin: 90, sort: "response_rate_desc" } });
+    });
+  });
+
+  it("a public category is accepted by slug or id", async () => {
+    const b = await createBuyer("ss-cat");
+    const parent = await makeCategory();
+    const child = await makeCategory({ parentId: parent.id });
+    await make(b.jar, { query: { type: "products", category: child.slug } });
+    await make(b.jar, { query: { type: "products", category: child.id } });
+    const hiddenParent = await makeCategory({ visibility: "hidden" });
+    const underHidden = await makeCategory({ parentId: hiddenParent.id });
+    const res = await call(create, P, { jar: b.jar, body: productSearch({ query: { type: "products", category: underHidden.slug } }) });
+    expect(res.status).toBe(422);
+  });
+
+  it("Idempotency-Key replays the first response without a second row", async () => {
+    const b = await createBuyer("ss-idem");
+    const key = `idem-${randomUUID()}`;
+    const first = await call(create, P, { jar: b.jar, body: productSearch(), headers: { "idempotency-key": key } });
+    const again = await call(create, P, { jar: b.jar, body: productSearch(), headers: { "idempotency-key": key } });
+    expect(first.status).toBe(201);
+    expect(again.status).toBe(201);
+    expect(again.headers.get("idempotent-replayed")).toBe("true");
+    expect((await json(again)).id).toBe((await json(first)).id);
+    expect(await db.savedSearch.count({ where: { userId: b.id } })).toBe(1);
+  });
+});
+
+describe("SAVE-04 list", () => {
+  it("own rows only, not deleted, newest first, kind filter and cursor pagination", async () => {
+    const b = await createBuyer("ss-list");
+    const other = await createBuyer("ss-list-other");
+    const a1 = await make(b.jar, { name: "A1" });
+    const f1 = await make(b.jar, { name: "F1", kind: "filter_set", query: { type: "products", moqMax: 50 } });
+    const a2 = await make(b.jar, { name: "A2" });
+    const gone = await make(b.jar, { name: "Gone" });
+    await make(other.jar, { name: "Not mine" });
+    expect((await del(b.jar, gone.id)).status).toBe(204);
+
+    const all = await json(await call(list, P, { jar: b.jar }));
+    expect(all.items.map((s: { id: string }) => s.id)).toEqual([a2.id, f1.id, a1.id]);
+    expect(all.nextCursor).toBeNull();
+    const searches = await json(await call(list, `${P}?kind=search`, { jar: b.jar }));
+    expect(searches.items.map((s: { id: string }) => s.id)).toEqual([a2.id, a1.id]);
+    const p1 = await json(await call(list, `${P}?limit=2`, { jar: b.jar }));
+    expect(p1.items).toHaveLength(2);
+    const p2 = await json(await call(list, `${P}?limit=2&cursor=${p1.nextCursor}`, { jar: b.jar }));
+    expect(p2.items.map((s: { id: string }) => s.id)).toEqual([a1.id]);
+    expect(p2.nextCursor).toBeNull();
+  });
+
+  it("rows stored without a query type (seed) are product searches", async () => {
+    const b = await createBuyer("ss-legacy");
+    await db.savedSearch.create({ data: { userId: b.id, name: "Legacy", query: { q: "tee", certifications: ["GOTS"] } } });
+    const body = await json(await call(list, P, { jar: b.jar }));
+    expect(body.items[0].query).toEqual({ type: "products", q: "tee", certifications: ["GOTS"] });
+  });
+
+  it("422 for bad parameters", async () => {
+    const b = await createBuyer("ss-list-422");
+    for (const qs of ["kind=list", "limit=0", "limit=101", "cursor=garbage"]) {
+      expect((await call(list, `${P}?${qs}`, { jar: b.jar })).status, qs).toBe(422);
+    }
+  });
+});
+
+describe("SAVE-06 update", () => {
+  it("renames, changes the query, toggles alerts and marks new matches seen, with an audit row per write", async () => {
+    const b = await createBuyer("ss-upd");
+    const s = await make(b.jar);
+    await db.savedSearch.update({ where: { id: s.id }, data: { newMatchCount: 4 } });
+
+    const renamed = await json(await patch(b.jar, s.id, { name: "Renamed" }));
+    expect(renamed).toMatchObject({ name: "Renamed", newMatchCount: 4 });
+    const requeried = await json(await patch(b.jar, s.id, { query: { type: "products", q: "hessian" }, alertsEnabled: true }));
+    expect(requeried).toMatchObject({ query: { type: "products", q: "hessian" }, alertsEnabled: true });
+    const before = Date.now();
+    const seen = await json(await patch(b.jar, s.id, { markSeen: true }));
+    expect(seen.newMatchCount).toBe(0);
+    expect(new Date(seen.lastSeenAt).getTime()).toBeGreaterThanOrEqual(before - 1000);
+
+    const rows = await db.auditLog.findMany({ where: { entityId: s.id, action: "saved_search.updated" }, orderBy: { createdAt: "asc" } });
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.before).toEqual({ name: "Jute bags under 5000 MOQ" });
+    expect(rows[0]!.after).toEqual({ name: "Renamed" });
+    expect(rows[2]!.after).toMatchObject({ newMatchCount: 0 });
+  });
+
+  it("422 for an empty body, markSeen false, alerts on a filter set, or a query the kind does not allow", async () => {
+    const b = await createBuyer("ss-upd-422");
+    const s = await make(b.jar);
+    const fs = await make(b.jar, { kind: "filter_set", query: { type: "products", moqMax: 10 } });
+    for (const [id, body] of [
+      [s.id, {}],
+      [s.id, { markSeen: false }],
+      [s.id, { name: "" }],
+      [s.id, { query: { type: "suppliers", q: "x", moqMax: 5 } }],
+      [s.id, { query: { type: "products", moqMin: 0 } }],
+      [fs.id, { alertsEnabled: true }],
+      [fs.id, { query: { type: "products", q: "jute" } }],
+    ] as const) {
+      expect((await patch(b.jar, id, body)).status, JSON.stringify(body)).toBe(422);
+    }
+    // A search whose alerts are on may not become a supplier search.
+    await patch(b.jar, s.id, { alertsEnabled: true });
+    expect((await patch(b.jar, s.id, { query: { type: "suppliers", q: "knit" } })).status).toBe(422);
+    expect((await patch(b.jar, s.id, { query: { type: "suppliers", q: "knit" }, alertsEnabled: false })).status).toBe(200);
+  });
+
+  it("another user's search, a deleted one, an unknown or malformed id is 404 (IDOR)", async () => {
+    const owner = await createBuyer("ss-idor-owner");
+    const intruder = await buyerTeam();
+    const s = await make(owner.jar);
+    expect((await patch(intruder.owner.jar, s.id, { name: "Mine now" })).status).toBe(404);
+    expect((await del(intruder.owner.jar, s.id)).status).toBe(404);
+    expect((await db.savedSearch.findUniqueOrThrow({ where: { id: s.id } })).name).toBe("Jute bags under 5000 MOQ");
+    expect(await db.auditLog.count({ where: { entityId: s.id, actorId: intruder.owner.id } })).toBe(0);
+    expect((await patch(owner.jar, randomUUID(), { name: "x" })).status).toBe(404);
+    expect((await patch(owner.jar, "not-a-uuid", { name: "x" })).status).toBe(404);
+    expect((await del(owner.jar, s.id)).status).toBe(204);
+    expect((await patch(owner.jar, s.id, { name: "x" })).status).toBe(404);
+  });
+});
+
+describe("SAVE-07 delete", () => {
+  it("soft-deletes with an audit row; a second delete is 404", async () => {
+    const b = await createBuyer("ss-del");
+    const s = await make(b.jar);
+    expect((await del(b.jar, s.id)).status).toBe(204);
+    expect((await db.savedSearch.findUniqueOrThrow({ where: { id: s.id } })).deletedAt).not.toBeNull();
+    expect(await db.auditLog.count({ where: { entityId: s.id, action: "saved_search.deleted", actorId: b.id } })).toBe(1);
+    expect((await del(b.jar, s.id)).status).toBe(404);
+  });
+});
+
+describe("SAVE-04..07 authorization and flag", () => {
+  it("401 for guests, 403 for supplier-only and staff accounts", async () => {
+    const owner = await createBuyer("ss-authz");
+    const s = await make(owner.jar);
+    const supplier = await createSupplier("ss-supplier");
+    const staffer = await staffWith2fa(["support"]);
+    expect((await call(list, P)).status).toBe(401);
+    expect((await call(create, P, { body: productSearch() })).status).toBe(401);
+    expect((await patch(undefined, s.id, { name: "x" })).status).toBe(401);
+    expect((await del(undefined, s.id)).status).toBe(401);
+    for (const jar of [supplier.jar, staffer.jar]) {
+      expect((await call(list, P, { jar })).status).toBe(403);
+      expect((await call(create, P, { jar, body: productSearch() })).status).toBe(403);
+      expect((await patch(jar, s.id, { name: "x" })).status).toBe(403);
+      expect((await del(jar, s.id)).status).toBe(403);
+    }
+  });
+
+  it("FF_SAVED_SEARCHES off: every operation is 404, also for guests, and nothing is written", async () => {
+    const b = await createBuyer("ss-flag-off");
+    const s = await make(b.jar);
+    await withFlag("FF_SAVED_SEARCHES", false, async () => {
+      for (const res of [
+        await call(list, P, { jar: b.jar }),
+        await call(list, P),
+        await call(create, P, { jar: b.jar, body: productSearch() }),
+        await patch(b.jar, s.id, { name: "x" }),
+        await del(b.jar, s.id),
+      ]) {
+        expect(res.status).toBe(404);
+        expect((await json(res)).error.code).toBe("NOT_FOUND");
+      }
+    });
+    expect(await db.savedSearch.count({ where: { userId: b.id, deletedAt: null } })).toBe(1);
+    expect((await call(list, P, { jar: b.jar })).status).toBe(200);
+  });
+});
