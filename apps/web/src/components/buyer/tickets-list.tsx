@@ -154,37 +154,38 @@ export function TicketsList() {
           />
         ) : (
           <>
-            <DataTable
-              label="My support tickets"
-              columns={columns}
-              rows={res.items}
-              getRowId={(t) => t.id}
-              getRowLabel={(t) => `${t.id} ${t.subject}`}
-              manualSort
-              tableFrom="3xl"
-              empty={
-                <div data-testid="tickets-empty">
-                  <EmptyState
-                    title={status ? "No tickets with this status" : "No support tickets yet"}
-                    description={
-                      status
-                        ? "Choose another status to see your other tickets."
-                        : "If something isn't working or you have a question, create a ticket and our support team will reply here."
-                    }
-                    headingLevel={2}
-                    {...(status
-                      ? {}
-                      : {
-                          action: (
-                            <Button asChild variant="secondary">
-                              <Link href="/buyer/support/new">Create a Ticket</Link>
-                            </Button>
-                          ),
-                        })}
-                  />
-                </div>
-              }
-            />
+            {res.items.length === 0 ? (
+              <div data-testid="tickets-empty">
+                <EmptyState
+                  title={status ? "No tickets with this status" : "No support tickets yet"}
+                  description={
+                    status
+                      ? "Choose another status to see your other tickets."
+                      : "If something isn't working or you have a question, create a ticket and our support team will reply here."
+                  }
+                  headingLevel={2}
+                  {...(status
+                    ? {}
+                    : {
+                        action: (
+                          <Button asChild variant="secondary">
+                            <Link href="/buyer/support/new">Create a Ticket</Link>
+                          </Button>
+                        ),
+                      })}
+                />
+              </div>
+            ) : (
+              <DataTable
+                label="My support tickets"
+                columns={columns}
+                rows={res.items}
+                getRowId={(t) => t.id}
+                getRowLabel={(t) => `${t.id} ${t.subject}`}
+                manualSort
+                tableFrom="3xl"
+              />
+            )}
             {page > 0 || res.nextCursor ? (
               <CursorPagination
                 hasPrev={page > 0}
