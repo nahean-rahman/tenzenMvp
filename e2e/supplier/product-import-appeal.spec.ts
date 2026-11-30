@@ -99,6 +99,98 @@ test.describe("@WF-042 CSV product import (FF_PRODUCT_CSV_IMPORT)", () => {
     expect(drafts.items).toHaveLength(0);
   });
 
+  // S1/S2 (QA M1): the supplier gets the `images` references from the screen itself (UPL-01/02, product_image), and
+  // the report shows warnings (an ignored unknown column) and each error row's product name.
+  test("@WF-042 journey: upload images on the screen, paste their references into the CSV and import; warnings and product names", async ({
+    page,
+    context,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const s = await createSupplier({ tag: "pimport-images", level: "verified" });
+    const { sub } = await jutebagsCategory();
+    await signInFresh(page, s.owner.email);
+    await page.goto("/supplier/products/import");
+    // The usual order: pick the category (template), upload the photos, fill the CSV, upload it.
+    await pickOption(page, "Category for these products", /Jute Bags$/);
+    const panel = page.getByTestId("import-images");
+    await expect(panel.getByRole("heading", { name: "Upload product images" })).toBeVisible();
+    await expect(panel.getByText("No images uploaded yet")).toBeVisible();
+    await expect(panel.getByTestId("import-images-copy-all")).toHaveCount(0);
+
+    const input = panel.getByTestId("import-images-upload").locator('input[type="file"]');
+    // A non-image is refused before upload (client rule, same as the product form).
+    await input.setInputFiles(pdfFile("not-a-photo.pdf"));
+    await expect(panel.getByTestId("import-images-upload")).toContainText("Unsupported type");
+    await expect(panel.getByTestId("import-image-ref")).toHaveCount(0);
+
+    // Row 1: three photos → three references, then "Copy All for One Row".
+    await input.setInputFiles([pngFile("mat-1.png"), pngFile("mat-2.png"), pngFile("wrong-photo.png")]);
+    await expect(panel.getByTestId("import-image-ref")).toHaveCount(3);
+    // Removing a file from the upload list removes its reference.
+    await panel.getByRole("button", { name: "Remove wrong-photo.png" }).click();
+    await expect(panel.getByTestId("import-image-ref")).toHaveCount(2);
+    await expect(panel.getByTestId("import-image-refs")).not.toContainText("wrong-photo.png");
+    await expect(panel.getByTestId("import-images-short")).toContainText("Add 1 more image");
+    await input.setInputFiles(pngFile("mat-3.png"));
+    await expect(panel.getByTestId("import-image-ref")).toHaveCount(3);
+    await expect(panel.getByTestId("import-images-short")).toHaveCount(0);
+    const ids = await panel.getByTestId("import-image-ref-id").allTextContents();
+    for (const id of ids) expect(id.trim()).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(panel.getByTestId("import-image-ref").first()).toContainText("mat-1.png");
+    const row1 = await panel.getByTestId("import-images-row-value").inputValue();
+    expect(row1.split(";").sort()).toEqual(ids.map((x) => x.trim()).sort());
+    await panel.getByTestId("import-images-copy-all").click();
+    await expect(page.getByText("References for one row copied.")).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(row1);
+    await panel.getByRole("button", { name: "Copy the reference for mat-2.png" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ids[1]!.trim());
+    await expectNoHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+
+    // Row 2: clear the list, upload another product's photos.
+    await panel.getByTestId("import-images-clear").click();
+    await expect(panel.getByText("No images uploaded yet")).toBeVisible();
+    await input.setInputFiles([pngFile("runner-1.png"), pngFile("runner-2.png"), pngFile("runner-3.png")]);
+    await expect(panel.getByTestId("import-image-ref")).toHaveCount(3);
+    const row2 = await panel.getByTestId("import-images-row-value").inputValue();
+    expect(row2.split(";")).toHaveLength(3);
+    expect(row2.split(";").some((id) => row1.includes(id))).toBe(false);
+
+    const csv = [
+      "name,description,images,price_type,price_min,price_max,moq,unit,lead_time_days,currency,colour_notes",
+      `Jute Floor Mat (fictional),Coir-backed jute floor mat,${row1},range,2.10,2.80,500,pc,25,USD,natural`,
+      `Jute Table Runner (fictional),Hand-woven table runner,${row2},range,1.00,1.40,300,pc,20,USD,beige`,
+      "Jute Wine Bag (fictional),Single bottle bag,,range,abc,1.20,1000,pc,20,USD,",
+    ].join("\r\n");
+    await page.getByTestId("import-upload").locator('input[type="file"]').setInputFiles(csvFile(csv));
+    const results = page.getByTestId("import-results");
+    await expect(results).toHaveAttribute("data-status", "ready");
+    await expect(results.getByTestId("import-valid")).toContainText("2");
+    await expect(results.getByTestId("import-invalid")).toContainText("1");
+    const warning = results.getByTestId("import-warning");
+    await expect(warning).toHaveCount(1);
+    await expect(warning).toContainText("colour_notes");
+    await expect(warning).toContainText("Unknown column; it was ignored.");
+    const errorRows = results.getByTestId("import-error-row");
+    await expect(errorRows.first()).toBeVisible();
+    for (const r of await errorRows.all()) {
+      await expect(r.getByTestId("import-error-product")).toHaveText("Jute Wine Bag (fictional)");
+    }
+    await expectNoHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+    await results.getByTestId("import-commit").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Import Products" }).click();
+    await expect(results).toHaveAttribute("data-status", "committed");
+    await expect(results.getByTestId("import-created").getByRole("link")).toHaveCount(2);
+    await expect(page.getByTestId("import-images")).toHaveCount(0);
+    const list = await (await page.request.get(`/api/v1/supplier/products?status=pending_review&categoryId=${sub.id}`)).json();
+    expect(list.items.map((i: { name: string }) => i.name).sort()).toEqual([
+      "Jute Floor Mat (fictional)",
+      "Jute Table Runner (fictional)",
+    ]);
+  });
+
   test("@WF-042 an unverified supplier can't import (rows would go straight to review, BR-PRD-17)", async ({ page }) => {
     test.skip(REMOTE, NEEDS_DB);
     const s = await createSupplier({ tag: "pimport-unverified" });

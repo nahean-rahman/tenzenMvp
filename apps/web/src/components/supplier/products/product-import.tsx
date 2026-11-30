@@ -1,5 +1,5 @@
 "use client";
-import { CircleAlert, CircleCheckBig, CircleX, Download, FileSpreadsheet } from "lucide-react";
+import { CircleAlert, CircleCheckBig, CircleX, Copy, Download, FileSpreadsheet, ImageUp } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -7,15 +7,20 @@ import {
   Button,
   Card,
   ConfirmDialog,
+  EmptyState,
   FileUpload,
   FormField,
+  IMAGE_RULE,
+  IconButton,
   InlineAlert,
+  Input,
   MB,
   RecordId,
   Select,
   Stepper,
   useToast,
   type FileRule,
+  type UploadItem,
 } from "@tenzen/ui";
 import {
   commitProductImport,
@@ -26,6 +31,7 @@ import {
   uploadFile,
   UploadError,
   type ProductImport as ImportData,
+  type ProductImportIssue,
 } from "../api";
 import { SessionExpired } from "../states";
 import { categoryOptions } from "./product-list";
@@ -59,10 +65,141 @@ function Stat({ label, value, icon, testId }: { label: string; value: number; ic
   );
 }
 
+/** The `images` cell separator the importer splits on (PRD-12, LIST_SEP). */
+const IMAGE_SEP = ";";
+
+/** A row's product name, or "Row N" when the row has none. */
+const rowLabel = (e: ProductImportIssue) => (e.product ? e.product : `Row ${e.row}`);
+
 const csvCell = (v: string | number) => {
   const s = String(v);
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
+
+/**
+ * WF-042 "Upload product images" step (S1): the `images` column takes product_image upload ids (PRD-12), so the
+ * supplier uploads the photos here through UPL-01/02 (purpose product_image, the same path as the product form) and
+ * copies each reference, or all of them as one `images` cell. An image can be used on one row only, so the list is
+ * cleared between products.
+ */
+function ImageReferences({ workspaceKey }: { workspaceKey: string | null }) {
+  const toast = useToast();
+  // The references follow the upload list (removing a file there removes its reference). FileUpload reports changes
+  // from inside its state update, so the copy is taken on a microtask; reports from a cleared list are dropped.
+  const [items, setItems] = useState<readonly UploadItem[]>([]);
+  const [uploadKey, setUploadKey] = useState(0);
+  const currentKey = useRef(0);
+  const refs = items.flatMap((i) =>
+    i.status === "done" && i.result?.id ? [{ key: i.id, name: i.name, uploadId: i.result.id }] : [],
+  );
+  const rowValue = refs.map((r) => r.uploadId).join(IMAGE_SEP);
+
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.toast({ tone: "success", title: `${what} copied.` });
+    } catch {
+      toast.toast({
+        tone: "error",
+        title: "Copy didn't work in this browser.",
+        description: "Select the reference and copy it instead.",
+      });
+    }
+  };
+
+  return (
+    <Card className="flex flex-col gap-4" data-testid="import-images">
+      <div className="flex flex-col gap-1">
+        <h2 className="t-h3 text-ink">Upload product images</h2>
+        <p className="t-small text-ink-muted">
+          Each row needs at least 3 images in the <span className="t-mono-id">images</span> column. Upload the photos
+          for one product, then paste their references into that row. An image can be used on one row only, so clear
+          the list before the next product.
+        </p>
+      </div>
+      <div data-testid="import-images-upload">
+        <FileUpload
+          key={uploadKey}
+          rules={[IMAGE_RULE]}
+          maxFiles={10}
+          onItemsChange={(next) => {
+            const listKey = uploadKey;
+            queueMicrotask(() => {
+              if (listKey === currentKey.current) setItems(next);
+            });
+          }}
+          onUpload={async (file, uctx) => ({ id: await uploadFile(file, "product_image", uctx, workspaceKey) })}
+        />
+      </div>
+      {refs.length ? (
+        <>
+          <ul aria-label="Image references" className="flex flex-col gap-2" data-testid="import-image-refs">
+            {refs.map((r) => (
+              <li
+                key={r.key}
+                className="flex items-center gap-3 rounded-md border border-line p-3"
+                data-testid="import-image-ref"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="t-body-strong break-all text-ink">{r.name}</p>
+                  <p className="t-mono-id break-all text-ink-muted" data-testid="import-image-ref-id">
+                    {r.uploadId}
+                  </p>
+                </div>
+                <IconButton
+                  label={`Copy the reference for ${r.name}`}
+                  icon={<Copy size={16} />}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copy(r.uploadId, "Image reference")}
+                />
+              </li>
+            ))}
+          </ul>
+          <FormField
+            label="Images cell for one row"
+            hint={`All ${refs.length} references, separated by semicolons. Paste it into the images column of one product.`}
+          >
+            <Input readOnly value={rowValue} onFocus={(e) => e.currentTarget.select()} data-testid="import-images-row-value" />
+          </FormField>
+          {refs.length < 3 ? (
+            <p className="t-small text-ink-muted" data-testid="import-images-short">
+              Add {3 - refs.length} more {3 - refs.length === 1 ? "image" : "images"}: a row needs at least 3.
+            </p>
+          ) : null}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              variant="secondary"
+              iconLeft={<Copy aria-hidden="true" size={16} />}
+              onClick={() => void copy(rowValue, "References for one row")}
+              data-testid="import-images-copy-all"
+            >
+              Copy All for One Row
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                currentKey.current = uploadKey + 1;
+                setUploadKey(uploadKey + 1);
+                setItems([]);
+              }}
+              data-testid="import-images-clear"
+            >
+              Clear List for the Next Product
+            </Button>
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          icon={<ImageUp aria-hidden="true" size={24} />}
+          headingLevel={3}
+          title="No images uploaded yet"
+          description="Uploaded images appear here with the reference to paste into your CSV."
+        />
+      )}
+    </Card>
+  );
+}
 
 /**
  * WF-042 Bulk Product Upload (D-10, FF_PRODUCT_CSV_IMPORT; PRD-12..15, UPL-01/02). Owner and Manager
@@ -106,7 +243,11 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
 
   const downloadErrors = () => {
     if (!result) return;
-    const lines = [["row", "field", "issue"], ...result.errors.map((e) => [e.row, e.field, e.message])];
+    const lines = [
+      ["row", "product", "field", "severity", "issue"],
+      ...result.errors.map((e) => [e.row, e.product ?? "", e.field ?? "", "error", e.message]),
+      ...(result.warnings ?? []).map((e) => [e.row, e.product ?? "", e.field ?? "", "warning", e.message]),
+    ];
     const blob = new Blob([`${lines.map((l) => l.map(csvCell).join(",")).join("\r\n")}\r\n`], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -133,6 +274,7 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
 
   const fileErrors = result?.errors.filter((e) => e.row === 0) ?? [];
   const rowErrors = result?.errors.filter((e) => e.row > 0) ?? [];
+  const warnings = result?.warnings ?? [];
 
   return (
     <div className="flex flex-col gap-6" data-testid="product-import">
@@ -292,6 +434,22 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
                       {e.message}
                     </InlineAlert>
                   ))}
+                  {warnings.length ? (
+                    <div data-testid="import-warnings">
+                      <InlineAlert tone="warning" title={`${qty(warnings.length)} ${warnings.length === 1 ? "warning" : "warnings"}`}>
+                        <ul className="flex list-disc flex-col gap-1 pl-5">
+                          {warnings.map((w, i) => (
+                            <li key={`${w.row}-${w.field}-${i}`} data-testid="import-warning">
+                              {w.row > 0 ? <span className="t-body-strong">{rowLabel(w)}: </span> : null}
+                              {w.field ? <span className="t-mono-id">{w.field}</span> : null}
+                              {w.field ? " · " : null}
+                              {w.message}
+                            </li>
+                          ))}
+                        </ul>
+                      </InlineAlert>
+                    </div>
+                  ) : null}
                   {rowErrors.length ? (
                     <div
                       className="relative overflow-x-auto rounded-sm focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
@@ -299,11 +457,12 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
                       role="region"
                       aria-label="Rows with errors"
                     >
-                      <table className="w-full min-w-[480px] border-collapse text-left" data-testid="import-errors">
+                      <table className="w-full min-w-[560px] border-collapse text-left" data-testid="import-errors">
                         <caption className="sr-only">Rows with errors</caption>
                         <thead className="bg-slate-teal-25">
                           <tr>
                             <th scope="col" className="t-label-caps px-3 py-2 text-ink-muted">Row</th>
+                            <th scope="col" className="t-label-caps px-3 py-2 text-ink-muted">Product</th>
                             <th scope="col" className="t-label-caps px-3 py-2 text-ink-muted">Column</th>
                             <th scope="col" className="t-label-caps px-3 py-2 text-ink-muted">Issue</th>
                             <th scope="col" className="t-label-caps px-3 py-2 text-ink-muted">Severity</th>
@@ -313,6 +472,9 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
                           {rowErrors.map((e, i) => (
                             <tr key={`${e.row}-${e.field}-${i}`} className="border-t border-line" data-testid="import-error-row">
                               <td className="t-body px-3 py-2 text-ink tabular-nums">{e.row}</td>
+                              <td className="t-body px-3 py-2 text-ink" data-testid="import-error-product">
+                                {e.product ? e.product : <span className="text-ink-muted">No name</span>}
+                              </td>
                               <td className="t-mono-id px-3 py-2 text-ink">{e.field}</td>
                               <td className="t-body px-3 py-2 text-ink">{e.message}</td>
                               <td className="px-3 py-2">
@@ -326,11 +488,11 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
                   ) : result.status === "ready" ? (
                     <InlineAlert tone="success">Every row passed validation.</InlineAlert>
                   ) : null}
-                  <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 md:flex-row md:items-center">
+                  <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 md:flex-row md:flex-wrap md:items-center">
                     <Button variant="ghost" onClick={reset}>
                       Cancel
                     </Button>
-                    <div className="flex flex-col-reverse gap-2 md:ml-auto md:flex-row">
+                    <div className="flex flex-col-reverse gap-2 md:ml-auto md:flex-row md:flex-wrap md:justify-end">
                       {result.errors.length ? (
                         <Button variant="secondary" iconLeft={<Download aria-hidden="true" size={16} />} onClick={downloadErrors}>
                           Download Error Report
@@ -351,6 +513,8 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
               )}
             </Card>
           ) : null}
+
+          {result?.status !== "committed" ? <ImageReferences workspaceKey={workspaceKey} /> : null}
         </div>
 
         <aside className="flex flex-col gap-4" aria-label="Import help">
@@ -365,9 +529,12 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
               <li>Separate list values (keywords, markets, incoterms) with semicolons.</li>
               <li>Rows with errors are skipped; fix them and upload again.</li>
               <li>
-                List at least 3 image upload ids in <span className="t-mono-id">images</span>, separated by
-                semicolons. Each row must be complete enough to submit for review.
+                Put at least 3 image references in <span className="t-mono-id">images</span>, separated by
+                semicolons. Get them from &ldquo;Upload product images&rdquo;: upload a product&apos;s photos, then use
+                Copy All for One Row. A reference is an upload id or its /api/v1/files/ link, and each image can be used
+                on one row only.
               </li>
+              <li>Each row must be complete enough to submit for review (description, price, MOQ, unit, lead time and the category&apos;s required specifications).</li>
             </ul>
           </Card>
         </aside>

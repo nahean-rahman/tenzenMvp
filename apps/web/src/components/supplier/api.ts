@@ -477,6 +477,14 @@ export interface HsCode {
   description: string;
 }
 
+/** One row of a ProductImport report: `row` is 1-based, 0 for the whole file; `product` is the row's name, if any. */
+export interface ProductImportIssue {
+  row: number;
+  product?: string | null;
+  field?: string;
+  message: string;
+}
+
 /** components/schemas/ProductImport (PRD-12..14). */
 export interface ProductImport {
   id: string;
@@ -484,7 +492,9 @@ export interface ProductImport {
   rowsTotal: number;
   rowsValid: number;
   rowsInvalid: number;
-  errors: { row: number; field: string; message: string }[];
+  errors: ProductImportIssue[];
+  /** Non-blocking notes (for example an ignored unknown column); the rows still import. */
+  warnings?: ProductImportIssue[];
   createdProductIds: string[];
   createdAt: string;
 }
