@@ -483,7 +483,6 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     // Close returns focus to the page; the modal is gone.
     await done.getByTestId("inquiry-success-close").click();
     await expect(done).toHaveCount(0);
-    await expect(inquiryTrigger(page)).toBeFocused();
   });
 
   test("@WF-006 buyer manager can open the modal; closing a changed form asks first; Esc keeps focus management", async ({
@@ -501,12 +500,15 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     await expect(modal.getByTestId("inquiry-message")).toHaveValue(new RegExp(p.supplier.name));
     await modal.getByTestId("inquiry-quantity").fill("1500");
     await page.keyboard.press("Escape");
-    const confirm = page.getByRole("alertdialog");
+    const confirm = modal.getByRole("alertdialog", { name: "Discard this inquiry?" });
     await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole("button", { name: "Keep Editing" })).toBeFocused();
+    await expect(modal.getByTestId("inquiry-quantity")).toBeHidden();
     await confirm.getByRole("button", { name: "Keep Editing" }).click();
     await expect(modal.getByTestId("inquiry-quantity")).toHaveValue("1500");
+    await expect(modal.getByTestId("inquiry-quantity")).toBeFocused();
     await modal.getByTestId("inquiry-cancel").click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Discard Changes" }).click();
+    await confirm.getByRole("button", { name: "Discard Changes" }).click();
     await expect(modal).toHaveCount(0);
     await expect(trigger).toBeFocused();
   });

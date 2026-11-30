@@ -16,7 +16,6 @@ import {
   RecordId,
   Switch,
   Textarea,
-  UnsavedChangesDialog,
   type FileRule,
   type UploadItem,
 } from "@tenzen/ui";
@@ -108,10 +107,22 @@ export function InquiryModal(props: InquiryModalProps) {
   const [busy, setBusy] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
 
+  const lastFocus = useRef<HTMLElement | null>(null);
+
+  const keepEditing = () => {
+    setConfirmClose(false);
+    // Back to where the visitor was in the form (it is unhidden on the next frame).
+    requestAnimationFrame(() => lastFocus.current?.focus());
+  };
+
   const requestClose = (next: boolean) => {
     if (next) return onOpenChange(true);
-    if (busy || confirmClose) return;
+    if (busy) return;
+    // Esc or an outside click while the discard prompt shows means "keep editing" (the safe option).
+    if (confirmClose) return keepEditing();
     if (dirty && !sent) {
+      lastFocus.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setConfirmClose(true);
       return;
     }
@@ -135,31 +146,77 @@ export function InquiryModal(props: InquiryModalProps) {
       {sent ? (
         <InquirySuccess created={sent} target={target} onClose={() => onOpenChange(false)} />
       ) : (
-        <InquiryForm
-          {...props}
-          target={target}
-          onDirtyChange={setDirty}
-          onBusyChange={setBusy}
-          onCancel={() => requestClose(false)}
-          onSent={(c) => {
-            setSent(c);
-            setDirty(false);
-            props.onSent?.(c);
-          }}
-        />
+        <>
+          {confirmClose ? (
+            <DiscardPrompt
+              onKeepEditing={keepEditing}
+              onDiscard={() => {
+                setConfirmClose(false);
+                setDirty(false);
+                onOpenChange(false);
+              }}
+            />
+          ) : null}
+          {/* Stays mounted (hidden) while the discard prompt shows, so nothing typed is lost on "Keep Editing". */}
+          <div hidden={confirmClose}>
+            <InquiryForm
+              {...props}
+              target={target}
+              onDirtyChange={setDirty}
+              onBusyChange={setBusy}
+              onCancel={() => requestClose(false)}
+              onSent={(c) => {
+                setSent(c);
+                setDirty(false);
+                props.onSent?.(c);
+              }}
+            />
+          </div>
+        </>
       )}
-      {/* Nested in the dialog's content so Radix stacks it as a child layer (focus and dismissal stay with it). */}
-      <UnsavedChangesDialog
-        open={confirmClose}
-        formName="Send inquiry"
-        onKeepEditing={() => setConfirmClose(false)}
-        onDiscard={() => {
-          setConfirmClose(false);
-          setDirty(false);
-          onOpenChange(false);
-        }}
-      />
     </Dialog>
+  );
+}
+
+/**
+ * WF-119 discard confirmation, shown inside the inquiry dialog (a second stacked modal fought the first one's focus
+ * trap). Focus starts on the safe option; "Keep Editing" returns to the form with everything kept.
+ */
+function DiscardPrompt({
+  onKeepEditing,
+  onDiscard,
+}: {
+  onKeepEditing: () => void;
+  onDiscard: () => void;
+}) {
+  const keepRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    keepRef.current?.focus();
+  }, []);
+  return (
+    <section
+      role="alertdialog"
+      aria-modal="false"
+      aria-labelledby="inquiry-discard-title"
+      aria-describedby="inquiry-discard-text"
+      className="flex flex-col gap-4 rounded-md border border-line-strong bg-surface p-4"
+      data-testid="inquiry-discard"
+    >
+      <h3 id="inquiry-discard-title" className="t-h3 text-ink">
+        Discard this inquiry?
+      </h3>
+      <p id="inquiry-discard-text" className="t-body text-ink">
+        You changed the inquiry form. If you close it now, your changes will be lost.
+      </p>
+      <div className="flex flex-col-reverse gap-3 md:flex-row md:justify-end">
+        <Button variant="ghost" className="text-error-strong" onClick={onDiscard}>
+          Discard Changes
+        </Button>
+        <Button ref={keepRef} variant="primary" onClick={onKeepEditing}>
+          Keep Editing
+        </Button>
+      </div>
+    </section>
   );
 }
 
