@@ -10,7 +10,11 @@ export const phoneSchema = z
   .string()
   .regex(/^\+[1-9][0-9]{6,14}$/, "Use international format, e.g. +8801712345678");
 export const uuidSchema = z.uuid();
-export const urlSchema = z.url().max(2048);
+/**
+ * A web link (security review M2 L-4): http or https only, at most 2048 characters. Other schemes (javascript:, data:,
+ * file:, custom protocol handlers such as ms-officecmd:) are refused; M2 renders stored URLs as public links.
+ */
+export const urlSchema = z.url({ protocol: /^https?$/i }).max(2048);
 export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 export const cursorSchema = z.string().max(512);
 export const limitSchema = z.coerce.number().int().min(1).max(100).default(20);

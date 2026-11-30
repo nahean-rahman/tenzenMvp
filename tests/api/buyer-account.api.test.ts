@@ -87,6 +87,10 @@ describe("BUY-02 edit company", () => {
       { city: "Bremen" },
       { version: 1 },
       { version: 1, website: "not a url" },
+      // Security review M2 L-4: only http(s) links.
+      { version: 1, website: "javascript:alert(1)" },
+      { version: 1, website: "ms-officecmd:open" },
+      { version: 1, website: "data:text/html,x" },
       { version: 1, contactPhone: "0123" },
       { version: 1, businessType: "pirate" },
       { version: 1, unknownField: true },
