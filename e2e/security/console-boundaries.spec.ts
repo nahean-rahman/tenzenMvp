@@ -211,27 +211,25 @@ test.describe("@WF-115 @WF-056 @WF-076 console access equals the workspace switc
   }
 });
 
-test.describe("@WF-115 impersonation is absent in M0", () => {
-  test("@WF-115 the impersonation endpoints do not exist (IMP-01..03 ship in M1) and ME-01 reports none", async ({
-    page,
-  }) => {
+test.describe("@WF-115 impersonation boundaries (IMP-01..03, M1)", () => {
+  test("@WF-115 a buyer cannot start, read or end a view-as session, and ME-01 reports none", async ({ page }) => {
     await signIn(page, BUYER_OWNER);
     const me = (await getMe(page)) as unknown as { impersonation: unknown };
     expect(me.impersonation).toBeNull();
     await page.goto("/");
     for (const method of ["GET", "POST", "DELETE"] as const) {
-      const status = await page.evaluate(
-        async (m) =>
-          (
-            await fetch("/api/v1/admin/impersonation", {
-              method: m,
-              headers: { "content-type": "application/json" },
-              ...(m === "POST" ? { body: JSON.stringify({ userId: "BUY-2001" }) } : {}),
-            })
-          ).status,
+      const res = await page.evaluate(
+        async (m) => {
+          const r = await fetch("/api/v1/admin/impersonation", {
+            method: m,
+            headers: { "content-type": "application/json" },
+            ...(m === "POST" ? { body: JSON.stringify({ targetUserId: "00000000-0000-4000-8000-000000000001", reason: "Fictional" }) } : {}),
+          });
+          return { status: r.status, reason: ((await r.json()) as { error?: { details?: { reason?: string } } }).error?.details?.reason };
+        },
         method,
       );
-      expect(status, method).toBe(404);
+      expect(res, method).toEqual({ status: 403, reason: "staff_only" });
     }
   });
 });
