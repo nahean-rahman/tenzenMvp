@@ -436,12 +436,15 @@ export const userStatusMachine = machine<UserStatus>(
   "user",
   USER_STATUSES,
   ["pending_email"],
-  ["deactivated"],
+  [],
   [
     ["pending_email", "active", "verify_email", ["self"]],
     ["active", "suspended", "suspend", ["admin.users.suspend", "admin.suppliers.decide"]],
     ["suspended", "active", "reactivate", ["admin.users.suspend", "admin.suppliers.decide"]],
-    [["active", "suspended"], "deactivated", "deactivate", ["admin.users.suspend"]],
+    // AUSR-10 / AUSR-04 (06 §14, BR-ADM-13): staff accounts only; a deactivated staff account is reactivated by a
+    // Super Admin (admin.staff.manage).
+    [["active", "suspended"], "deactivated", "deactivate", ["admin.staff.manage"]],
+    ["deactivated", "active", "reactivate", ["admin.staff.manage"]],
   ],
 );
 
