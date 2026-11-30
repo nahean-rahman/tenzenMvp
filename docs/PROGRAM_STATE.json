@@ -14,8 +14,11 @@
       "pr": "5"
     },
     "M1": {
-      "status": "pending",
-      "attempts": 0
+      "status": "in_progress",
+      "attempts": 1,
+      "branch": "m1-supply",
+      "updated": "2026-11-30T03:13:42.470Z",
+      "note": "planning"
     },
     "M2": {
       "status": "pending",

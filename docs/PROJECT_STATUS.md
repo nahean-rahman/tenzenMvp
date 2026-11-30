@@ -1,13 +1,14 @@
 # Project status
 
-- **Current milestone:** M0 Foundations — review panel in progress
-- **Branch:** `m0-foundations` (pushed; PR to `develop` opens after the panel)
+- **Current milestone:** M1 Supply side — planning
+- **Branch:** `m1-supply` (from `develop` @ `2ce13e9`)
 - **Done:**
-  - Kickoff approved; DECISIONS D-01..D-26, ADR-001..004
-  - Scaffold, CI, local embedded PG; full V1 schema + seed; design system + styleguide; shells; auth (staff TOTP, idle timeout, staff-portal refusal); uploads; notifications; QA fixes QA-01/02/04/07 (`d36d077`)
-  - Staging provisioned (B-01 closed): Vercel Hobby `tenzen-mvp`, Neon free, private Blob; preview `239f840` READY, `/api/health` db ok
-  - QA: 24/24 M0 screens Done, 30/30 M0 APIs Done; `trace-check M0` PASS
-- **In progress:** review panel (reviewer, security, ux-reviewer; accessibility next) → reports in `docs/reviews/M0/`
-- **Next task:** fix blocking review findings → `./scripts/verify.sh M0` → PR to develop → `./scripts/merge-milestone.sh M0` → confirm staging URL (develop) health
-- **Blockers:** B-45 staging email test mode (founder runs `scripts/ops/staging-email.sh`), B-46 support-only admin access (issue #3), B-44 local network vs vercel.app (workaround), B-02 accepted; B-04..B-43 proposed-rule defaults
-- **Last verify:** full M0 suite by fix agent at `d36d077`: lint/typecheck OK, unit 187, api 89, e2e 517 passed / 0 failed / 23 skipped (29 Nov 2026). `verify.sh M0` not yet run by CTO.
+  - Kickoff approved; DECISIONS D-01..D-27, ADR-001..004
+  - **M0 Foundations verified and merged** — PR #5 squash-merged into `develop` as `2ce13e9` by `./scripts/merge-milestone.sh M0` ("MERGE M0: MERGED PR #5 into develop", 30 Nov 2026)
+    - Review panel `docs/reviews/M0/`: reviewer, security (CRITICAL=0 HIGH=0), ux-reviewer, accessibility, qa — all BLOCKING=0
+    - Last fixes before merge: remote-safe e2e (`c251b8d`), JSON 404 for every method on unknown `/api` paths (`d620ec5`), merge script waits for checks to register (`33309f3`)
+  - Staging (develop, `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`, Vercel Authentication): deploy READY at `2ce13e9`; `/api/health` → `{"status":"ok","db":"ok","version":"2ce13e9"}`; `x-robots-tag: noindex, nofollow`; unauthenticated request → 302; unknown `/api` POST → 404 (checked 30 Nov 2026 03:13 UTC)
+- **In progress:** M1 plan (milestone-cycle step 1)
+- **Next task:** project-manager + product-analyst break M1 into tasks in `docs/TASK_TRACKER.md` (every M1 WF-ID in `docs/WIREFRAME_INVENTORY.md`, plus T1-00, T1-01 and carried items security L-2, R2-02, review M-8)
+- **Blockers:** B-45 staging email test mode (founder runs `scripts/ops/staging-email.sh`), B-46 support-only admin access (issue #3), B-24 lockout duration (issue #4), B-03 logo/contact details, B-44 local network vs vercel.app (workaround), B-47, B-48, B-02 accepted; B-04..B-43 proposed-rule defaults
+- **Last verify:** `./scripts/verify.sh M0` PASS (8 checks, commit `33309f3`; lint, typecheck, unit 273, migrations, api 136, e2e 617 passed / 0 failed / 33 skipped, traceability, docs), 30 Nov 2026. PR #5 CI all green, including `e2e` against the preview (remote run `VERIFY M0: PASS`).
