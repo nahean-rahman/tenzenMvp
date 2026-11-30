@@ -1,0 +1,166 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { getDb } from "@tenzen/db";
+
+// Runs under scripts/with-db.mjs: DATABASE_URL is a fresh database with every migration applied.
+const db = getDb();
+afterAll(async () => {
+  await db.$disconnect();
+});
+
+describe("V1 schema (migrations applied to a clean database)", () => {
+  it("creates the full entity set and the migrations are recorded", async () => {
+    const tables = await db.$queryRaw<{ table_name: string }[]>`
+      SELECT table_name FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`;
+    const names = tables.map((t) => t.table_name);
+    expect(names.length).toBe(58);
+    for (const t of [
+      "users",
+      "sessions",
+      "accounts",
+      "verifications",
+      "two_factors",
+      "buyer_companies",
+      "supplier_companies",
+      "memberships",
+      "staff_role_assignments",
+      "categories",
+      "category_attributes",
+      "hs_codes",
+      "products",
+      "product_revisions",
+      "inquiries",
+      "messages",
+      "rfqs",
+      "quotations",
+      "orders",
+      "order_items",
+      "shipments",
+      "shipment_events",
+      "payments",
+      "settlements",
+      "invoices",
+      "verification_cases",
+      "documents",
+      "disputes",
+      "evidence",
+      "tickets",
+      "ticket_messages",
+      "kb_articles",
+      "notifications",
+      "saved_items",
+      "saved_searches",
+      "recent_views",
+      "audit_logs",
+      "feature_flags",
+      "system_settings",
+      "fx_rates",
+      "flag_rules",
+      "supplier_flags",
+      "contact_messages",
+      "email_outbox",
+      "file_objects",
+      "supplier_bank_accounts",
+      "impersonation_sessions",
+      "team_invites",
+      "collections",
+      "id_counter",
+      "rate_limits",
+      "idempotency_keys",
+    ])
+      expect(names).toContain(t);
+    const migs = await db.$queryRaw<
+      { migration_name: string }[]
+    >`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`;
+    expect(migs.map((m) => m.migration_name)).toEqual([
+      "20261129000000_init",
+      "20261129010000_v1_schema",
+      "20261129020000_v1_rules",
+      "20261129030000_m0_auth_uploads",
+      "20261129040000_feature_flag_names",
+    ]);
+  });
+
+  it("models the order lifecycle enum exactly as spec 08 (snake_case)", async () => {
+    const rows = await db.$queryRaw<{ v: string }[]>`
+      SELECT e.enumlabel AS v FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+      WHERE t.typname = 'order_status' ORDER BY e.enumsortorder`;
+    expect(rows.map((r) => r.v)).toEqual([
+      "draft",
+      "pending_supplier_acceptance",
+      "accepted",
+      "processing",
+      "ready_for_shipment",
+      "shipped",
+      "in_transit",
+      "delivered",
+      "payment_cleared",
+      "completed",
+      "cancelled",
+      "rejected",
+      "on_hold",
+    ]);
+    const dsp = await db.$queryRaw<{ v: string }[]>`
+      SELECT e.enumlabel AS v FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'dispute_status' ORDER BY e.enumsortorder`;
+    expect(dsp.map((r) => r.v)).toEqual([
+      "open",
+      "investigating",
+      "waiting_info",
+      "resolved",
+      "closed",
+    ]);
+  });
+
+  it("stores every money amount as bigint minor units with a char(3) currency, never floats", async () => {
+    const cols = await db.$queryRaw<
+      { table_name: string; column_name: string; data_type: string }[]
+    >`
+      SELECT table_name, column_name, data_type FROM information_schema.columns
+      WHERE table_schema = 'public' AND column_name LIKE '%\_minor'`;
+    expect(cols.length).toBeGreaterThan(20);
+    for (const c of cols) expect(c.data_type, `${c.table_name}.${c.column_name}`).toBe("bigint");
+    const cur = await db.$queryRaw<
+      { table_name: string; character_maximum_length: number; data_type: string }[]
+    >`
+      SELECT table_name, data_type, character_maximum_length FROM information_schema.columns
+      WHERE table_schema = 'public' AND column_name = 'currency'`;
+    expect(cur.length).toBe(9);
+    for (const c of cur) {
+      expect(c.data_type).toBe("character");
+      expect(c.character_maximum_length).toBe(3);
+    }
+    const floats = await db.$queryRaw<{ n: bigint }[]>`
+      SELECT count(*) AS n FROM information_schema.columns
+      WHERE table_schema = 'public' AND data_type IN ('real', 'double precision')`;
+    expect(Number(floats[0]!.n)).toBe(0);
+  });
+
+  it("has the extensions, the generated search column and the search indexes", async () => {
+    const ext = await db.$queryRaw<
+      { extname: string }[]
+    >`SELECT extname FROM pg_extension WHERE extname IN ('pg_trgm','citext') ORDER BY 1`;
+    expect(ext.map((e) => e.extname)).toEqual(["citext", "pg_trgm"]);
+    const gen = await db.$queryRaw<{ is_generated: string }[]>`
+      SELECT is_generated FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'search_vector'`;
+    expect(gen[0]?.is_generated).toBe("ALWAYS");
+    const idx = await db.$queryRaw<{ indexdef: string }[]>`
+      SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ('products', 'supplier_companies')`;
+    const defs = idx.map((i) => i.indexdef).join("\n");
+    expect(defs).toMatch(/products USING gin \(search_vector\)/);
+    expect(defs).toMatch(/products USING gin \(name gin_trgm_ops\)/);
+    expect(defs).toMatch(/supplier_companies USING gin \(legal_name gin_trgm_ops\)/);
+    expect(defs).toMatch(/products USING btree \(category_id, status\)/);
+  });
+
+  it("indexes the leading column of every foreign key (no unindexed FK)", async () => {
+    const rows = await db.$queryRaw<{ t: string; c: string }[]>`
+      SELECT cl.relname AS t, a.attname AS c
+      FROM pg_constraint k
+      JOIN pg_class cl ON cl.oid = k.conrelid
+      JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+      WHERE k.contype = 'f' AND cl.relnamespace = 'public'::regnamespace
+        AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = k.conrelid AND i.indkey[0] = k.conkey[1])
+      ORDER BY 1, 2`;
+    expect(rows, JSON.stringify(rows)).toEqual([]);
+  });
+});

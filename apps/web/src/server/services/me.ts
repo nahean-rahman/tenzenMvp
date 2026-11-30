@@ -1,0 +1,82 @@
+// ME-01 / ME-02: current user, memberships, staff context and the role-aware workspace switcher (D-13).
+import { writeAudit } from "@tenzen/db";
+import { STAFF_IDLE_TIMEOUT_SECONDS, type FlagKey, type Workspace } from "@tenzen/shared";
+import { db } from "../db";
+import { forbidden } from "../http/errors";
+import type { MembershipInfo, SessionContext } from "../session";
+
+const E164 = /^\+[1-9][0-9]{6,14}$/;
+
+export function membershipDto(m: MembershipInfo) {
+  return {
+    id: m.id,
+    companyKind: m.companyKind,
+    companyId: m.companyPublicId,
+    companyName: m.companyName,
+    role: m.role,
+    companyStatus: m.companyStatus,
+    verificationLevel: m.verificationLevel,
+  };
+}
+
+export function meDto(ctx: SessionContext, features: Record<FlagKey, boolean>) {
+  const u = ctx.user;
+  return {
+    user: {
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      phone: u.phone && E164.test(u.phone) ? u.phone : null,
+      avatarUrl: u.image && /^https?:\/\//.test(u.image) ? u.image : null,
+      emailVerified: u.emailVerified,
+      status: u.status,
+      locale: "en" as const, // D-04: English only at launch
+      currency: u.currency === "BDT" ? "BDT" : "USD",
+      timezone: u.timezone,
+      twoFactorEnabled: u.twoFactorEnabled,
+      createdAt: u.createdAt.toISOString(),
+    },
+    memberships: ctx.memberships.map(membershipDto),
+    staff: ctx.isStaff
+      ? {
+          roles: ctx.staffRoles,
+          twoFactorEnrolled: u.twoFactorEnabled,
+          twoFactorVerifiedThisSession: ctx.session.twoFactorVerified,
+          idleTimeoutSeconds: STAFF_IDLE_TIMEOUT_SECONDS,
+        }
+      : null,
+    workspaces: ctx.workspaces,
+    activeWorkspace: ctx.activeWorkspace?.key ?? null,
+    features,
+    impersonation: null,
+  };
+}
+
+/** ME-02: only one of the caller's own workspaces may be selected (403 otherwise). */
+export async function setActiveWorkspace(
+  ctx: SessionContext,
+  key: string,
+  meta: { ip: string | null; userAgent: string | null },
+): Promise<Workspace> {
+  const ws = ctx.workspaces.find((w) => w.key === key);
+  if (!ws) throw forbidden("workspace_not_allowed", "You don't have access to that workspace.");
+  const before = ctx.session.activeWorkspace;
+  if (before !== ws.key) {
+    await db().$transaction(async (tx) => {
+      await tx.session.update({ where: { id: ctx.session.id }, data: { activeWorkspace: ws.key } });
+      await writeAudit(tx, {
+        actor: { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" },
+        action: "session.workspace_switched",
+        entityType: "Session",
+        entityId: ctx.session.id,
+        before: { activeWorkspace: before },
+        after: { activeWorkspace: ws.key },
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    });
+  }
+  ctx.session.activeWorkspace = ws.key;
+  ctx.activeWorkspace = ws;
+  return ws;
+}

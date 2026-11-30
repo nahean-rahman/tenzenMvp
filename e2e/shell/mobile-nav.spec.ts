@@ -1,0 +1,78 @@
+import { expect, test } from "@playwright/test";
+import {
+  expectNoAxeViolations,
+  expectNoHorizontalOverflow,
+  getCategories,
+  isMobile,
+  hydrated,
+} from "./helpers";
+
+test.describe("@WF-111 mobile header and buyer bottom nav", () => {
+  test("@WF-111 bottom nav shows below 768px and is hidden on desktop", async ({ page }) => {
+    await page.goto("/");
+    await hydrated(page);
+    const nav = page.getByTestId("bottom-nav");
+    if (!isMobile(page)) {
+      await expect(nav).toBeHidden();
+      return;
+    }
+    await expect(nav).toBeVisible();
+    await expect(nav.getByRole("listitem")).toHaveText([
+      "Home",
+      "Search",
+      "RFQs",
+      "Orders",
+      "Account",
+    ]);
+    await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: "RFQs" })).toHaveAttribute("href", "/buyer/rfqs");
+    await expect(nav.getByRole("link", { name: "Orders" })).toHaveAttribute(
+      "href",
+      "/buyer/orders",
+    );
+    // Visitors are sent to sign-in from Account.
+    await expect(nav.getByRole("link", { name: "Account" })).toHaveAttribute(
+      "href",
+      /^\/auth\/sign-in\?next=/,
+    );
+    // Search opens the full-screen overlay.
+    await nav.getByRole("button", { name: "Search" }).click();
+    const dlg = page.getByRole("dialog", { name: "Search Tenzen" });
+    await expect(dlg).toBeVisible();
+    // Full-screen sheet once the pop-in animation has finished.
+    await expect
+      .poll(async () => (await dlg.boundingBox())?.width)
+      .toBe(page.viewportSize()?.width);
+    await page.keyboard.press("Escape");
+    await expect(dlg).toBeHidden();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAxeViolations(page, "[data-testid=bottom-nav]");
+  });
+
+  test("@WF-111 hamburger drawer lists the categories from CAT-01", async ({ page, request }) => {
+    test.skip(!isMobile(page), "The hamburger drawer is the mobile navigation");
+    const cats = await getCategories(request);
+    await page.goto("/");
+    await hydrated(page);
+    await page.getByRole("button", { name: "Open menu" }).click();
+    const drawer = page.getByRole("dialog", { name: "Menu" });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("link", { name: "Sign In" })).toHaveAttribute(
+      "href",
+      "/auth/sign-in",
+    );
+    for (const c of cats)
+      await expect(drawer.getByText(c.name, { exact: true }).first()).toBeVisible();
+    const first = cats.find((c) => c.children.length > 0);
+    if (first) {
+      await drawer.getByText(first.name, { exact: true }).first().click();
+      await expect(
+        drawer.getByRole("link", { name: first.children[0]!.name, exact: true }),
+      ).toHaveAttribute("href", `/c/${first.slug}/${first.children[0]!.slug}`);
+    }
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
+  });
+});

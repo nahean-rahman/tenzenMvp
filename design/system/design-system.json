@@ -1,0 +1,284 @@
+{
+ "v": 3,
+ "layout": "files",
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-11-25T11:40:48Z"
+ },
+ "title": "Tenzen",
+ "namespace": "Tenzen",
+ "libraries": [
+  {
+   "name": "react",
+   "version": "18"
+  },
+  {
+   "name": "react-dom",
+   "version": "18"
+  }
+ ],
+ "sections": {},
+ "groups": [
+  "Logos",
+  "Icons"
+ ],
+ "assetGroups": {
+  "Logos": {
+   "name": "Logos",
+   "tile": "l",
+   "order": [
+    "tenzen-mark.svg",
+    "tenzen-logo.svg",
+    "tenzen-logo-inverse.svg"
+   ],
+   "files": {
+    "tenzen-mark.svg": {
+     "name": "tenzen-mark.svg",
+     "blob": "308e17c5831e2fd7baf903e4f5142377",
+     "size": 386,
+     "type": "image/svg+xml"
+    },
+    "tenzen-logo.svg": {
+     "name": "tenzen-logo.svg",
+     "blob": "5c9c8f634f91711d5c69fff3aa01260e",
+     "size": 5257,
+     "type": "image/svg+xml"
+    },
+    "tenzen-logo-inverse.svg": {
+     "name": "tenzen-logo-inverse.svg",
+     "blob": "62f867ac90b7929204273aae794a8167",
+     "size": 5257,
+     "type": "image/svg+xml"
+    }
+   }
+  },
+  "Icons": {
+   "name": "Icons",
+   "tile": "s",
+   "order": [
+    "layout-grid.svg",
+    "package.svg",
+    "file-text.svg",
+    "shopping-cart.svg",
+    "shield-check.svg",
+    "chart-no-axes-column.svg",
+    "building-2.svg",
+    "wallet.svg",
+    "settings.svg",
+    "circle-help.svg",
+    "search.svg",
+    "bell.svg",
+    "user.svg",
+    "globe.svg",
+    "download.svg",
+    "truck.svg",
+    "message-square.svg",
+    "trending-up.svg",
+    "trending-down.svg",
+    "circle-check-big.svg",
+    "circle-x.svg",
+    "ellipsis-vertical.svg",
+    "filter.svg",
+    "external-link.svg",
+    "star.svg",
+    "arrow-right.svg",
+    "chevron-down.svg",
+    "plus.svg",
+    "send.svg",
+    "map-pin.svg"
+   ],
+   "files": {
+    "layout-grid.svg": {
+     "name": "layout-grid.svg",
+     "blob": "c82e770c51a15152587d553e3b517902",
+     "size": 380,
+     "type": "image/svg+xml"
+    },
+    "package.svg": {
+     "name": "package.svg",
+     "blob": "3b766cf3968bd3f88df18ae69a84372a",
+     "size": 424,
+     "type": "image/svg+xml"
+    },
+    "file-text.svg": {
+     "name": "file-text.svg",
+     "blob": "6bfaea1b35f8354c70f9f05aab4e24a2",
+     "size": 353,
+     "type": "image/svg+xml"
+    },
+    "shopping-cart.svg": {
+     "name": "shopping-cart.svg",
+     "blob": "3ca059451fb6ece556e0a71031216c08",
+     "size": 340,
+     "type": "image/svg+xml"
+    },
+    "shield-check.svg": {
+     "name": "shield-check.svg",
+     "blob": "be61fdbb2507f473953ad6bb441bf1a5",
+     "size": 385,
+     "type": "image/svg+xml"
+    },
+    "chart-no-axes-column.svg": {
+     "name": "chart-no-axes-column.svg",
+     "blob": "709ad8254c6150ea13b24c512d775611",
+     "size": 301,
+     "type": "image/svg+xml"
+    },
+    "building-2.svg": {
+     "name": "building-2.svg",
+     "blob": "1c6ec3c90290c916722da3d82dc323f2",
+     "size": 426,
+     "type": "image/svg+xml"
+    },
+    "wallet.svg": {
+     "name": "wallet.svg",
+     "blob": "f9f7c50d485e408bbbcbda4a62a06ef0",
+     "size": 357,
+     "type": "image/svg+xml"
+    },
+    "settings.svg": {
+     "name": "settings.svg",
+     "blob": "ef786b18b4b2510e936ccb20de23939a",
+     "size": 794,
+     "type": "image/svg+xml"
+    },
+    "circle-help.svg": {
+     "name": "circle-help.svg",
+     "blob": "0079fd0141e7d7d969affc693eb911bc",
+     "size": 289,
+     "type": "image/svg+xml"
+    },
+    "search.svg": {
+     "name": "search.svg",
+     "blob": "cf7484c5afedc9f0f485197704eb185b",
+     "size": 243,
+     "type": "image/svg+xml"
+    },
+    "bell.svg": {
+     "name": "bell.svg",
+     "blob": "734c52467c63cce84766e810a67c5356",
+     "size": 281,
+     "type": "image/svg+xml"
+    },
+    "user.svg": {
+     "name": "user.svg",
+     "blob": "cd58633ef5362ca94572a810e7db5e5e",
+     "size": 269,
+     "type": "image/svg+xml"
+    },
+    "globe.svg": {
+     "name": "globe.svg",
+     "blob": "cb45648d6aa25dd1d1937dd78a2c2f64",
+     "size": 298,
+     "type": "image/svg+xml"
+    },
+    "download.svg": {
+     "name": "download.svg",
+     "blob": "c78de3f926f39365009d6cc487f1b287",
+     "size": 315,
+     "type": "image/svg+xml"
+    },
+    "truck.svg": {
+     "name": "truck.svg",
+     "blob": "228237912b3b2a0431a34496706e962b",
+     "size": 430,
+     "type": "image/svg+xml"
+    },
+    "message-square.svg": {
+     "name": "message-square.svg",
+     "blob": "b349867a334d01579048a7ab9ac8d6fc",
+     "size": 258,
+     "type": "image/svg+xml"
+    },
+    "trending-up.svg": {
+     "name": "trending-up.svg",
+     "blob": "f85f8e68dd6beb91ef31226afe0de317",
+     "size": 271,
+     "type": "image/svg+xml"
+    },
+    "trending-down.svg": {
+     "name": "trending-down.svg",
+     "blob": "0be7dc209032dd2d11dd6860314247aa",
+     "size": 272,
+     "type": "image/svg+xml"
+    },
+    "circle-check-big.svg": {
+     "name": "circle-check-big.svg",
+     "blob": "46b39eb182daa24faa51b09a72795742",
+     "size": 255,
+     "type": "image/svg+xml"
+    },
+    "circle-x.svg": {
+     "name": "circle-x.svg",
+     "blob": "8f21f1759d15d7b73b187ee45ee5fea5",
+     "size": 260,
+     "type": "image/svg+xml"
+    },
+    "ellipsis-vertical.svg": {
+     "name": "ellipsis-vertical.svg",
+     "blob": "eae5a1feb508515dab5f59d436360c84",
+     "size": 279,
+     "type": "image/svg+xml"
+    },
+    "filter.svg": {
+     "name": "filter.svg",
+     "blob": "f75d0d94e0017ec4dda401ae64d387ae",
+     "size": 248,
+     "type": "image/svg+xml"
+    },
+    "external-link.svg": {
+     "name": "external-link.svg",
+     "blob": "8ae66f84cc230643769f94d6a4eed45d",
+     "size": 299,
+     "type": "image/svg+xml"
+    },
+    "star.svg": {
+     "name": "star.svg",
+     "blob": "4133461d81304725e3ecbecd202cdb2c",
+     "size": 561,
+     "type": "image/svg+xml"
+    },
+    "arrow-right.svg": {
+     "name": "arrow-right.svg",
+     "blob": "2f1523419c0a4082599b92c76a061964",
+     "size": 231,
+     "type": "image/svg+xml"
+    },
+    "chevron-down.svg": {
+     "name": "chevron-down.svg",
+     "blob": "0b2edf3aedf610226558544b2e32d952",
+     "size": 209,
+     "type": "image/svg+xml"
+    },
+    "plus.svg": {
+     "name": "plus.svg",
+     "blob": "596aa360b260f1161d28f48c3088b10a",
+     "size": 226,
+     "type": "image/svg+xml"
+    },
+    "send.svg": {
+     "name": "send.svg",
+     "blob": "6e8410a16ee40340941a80c2799e5d55",
+     "size": 363,
+     "type": "image/svg+xml"
+    },
+    "map-pin.svg": {
+     "name": "map-pin.svg",
+     "blob": "f0dab61eece33c6409e73b2e4653bc14",
+     "size": 329,
+     "type": "image/svg+xml"
+    }
+   }
+  }
+ },
+ "blobs": {},
+ "docs": {
+  "sections": []
+ },
+ "lastChange": {
+  "by": "Nahean Rahman",
+  "at": "2026-11-25T13:07:36Z",
+  "via": "Claude (Cowork)",
+  "note": "Display typography switched from Outfit to Plus Jakarta Sans (500–800) per V1 handover decision."
+ }
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" role="img" aria-label="Sample image: Garments & Textiles">
+  <rect width="800" height="600" fill="#e8edf0"/>
+  <rect x="300" y="190" width="200" height="150" rx="12" fill="none" stroke="#7a8b95" stroke-width="6"/>
+  <circle cx="352" cy="240" r="18" fill="#7a8b95"/>
+  <path d="M312 330l56-52 40 36 28-24 52 40z" fill="#7a8b95"/>
+  <text x="400" y="420" text-anchor="middle" font-family="sans-serif" font-size="30" fill="#4b5a63">Sample image</text>
+  <text x="400" y="462" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#4b5a63">Garments &amp; Textiles</text>
+  <text x="400" y="560" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#6b7a84">Fictional seed data. Not a real product photo.</text>
+</svg>

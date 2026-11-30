@@ -1,0 +1,223 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { D10_FLAGS, FLAG_KEYS } from "@tenzen/shared";
+import type { PrismaClient } from "@tenzen/db";
+import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
+
+// The seed runs in its own fresh database: other API tests insert users, companies and categories into the
+// shared run database, so exact counts there would depend on test file order.
+let db: PrismaClient;
+let url: string;
+let drop: () => Promise<void>;
+
+const EXPECTED: Record<string, number> = {
+  users: 37,
+  accounts: 37,
+  staff_role_assignments: 8,
+  supplier_companies: 14,
+  memberships: 29,
+  categories: 40,
+  category_attributes: 41,
+  hs_codes: 33,
+  category_hs_codes: 30,
+  products: 15,
+  product_revisions: 16,
+  product_images: 30,
+  collections: 2,
+  inquiries: 6,
+  messages: 14,
+  rfqs: 1,
+  quotations: 14,
+  orders: 7,
+  order_items: 7,
+  shipments: 5,
+  shipment_events: 21,
+  payments: 7,
+  settlements: 2,
+  invoices: 6,
+  verification_cases: 14,
+  documents: 40,
+  disputes: 1,
+  evidence: 2,
+  tickets: 3,
+  ticket_messages: 6,
+  kb_articles: 5,
+  feature_flags: 47, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE (proposed, off)
+  system_settings: 10,
+  fx_rates: 2,
+  flag_rules: 3,
+};
+
+let first: Record<string, number>;
+
+beforeAll(async () => {
+  ({ db, url, drop } = await isolatedDatabase("seed"));
+  runSeed(url);
+  first = await tableCounts(Object.keys(EXPECTED), db);
+}, 180_000);
+
+afterAll(async () => {
+  await drop();
+});
+
+describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
+  it("produces the expected row counts", () => {
+    expect(first).toEqual(EXPECTED);
+  });
+
+  it("is idempotent: a second run changes nothing", async () => {
+    const auditBefore = await db.auditLog.count();
+    runSeed(url);
+    expect(await tableCounts(Object.keys(EXPECTED), db)).toEqual(first);
+    expect(await db.auditLog.count()).toBe(auditBefore);
+  }, 180_000);
+
+  it("seeds the spec 11 companies, buyers and records with consistent statuses", async () => {
+    const sup = await db.supplierCompany.findMany({
+      orderBy: { publicId: "asc" },
+      select: { publicId: true },
+    });
+    expect(sup.map((s) => s.publicId)).toEqual(
+      Array.from({ length: 14 }, (_, i) => `SUP-${1001 + i}`),
+    );
+    const buy = await db.buyerCompany.findMany({
+      where: { publicId: { lte: "BUY-2008" } },
+      orderBy: { publicId: "asc" },
+    });
+    expect(buy.map((b) => b.publicId)).toEqual(
+      Array.from({ length: 8 }, (_, i) => `BUY-${2001 + i}`),
+    );
+    expect(
+      (await db.supplierCompany.findUniqueOrThrow({ where: { publicId: "SUP-1014" } }))
+        .verificationLevel,
+    ).toBe("unverified");
+
+    const orders = await db.order.findMany({ include: { items: true } });
+    const status = Object.fromEntries(orders.map((o) => [o.publicId, o.status]));
+    expect(status).toMatchObject({
+      "ORD-24018": "in_transit",
+      "ORD-24011": "processing",
+      "ORD-23987": "delivered",
+      "ORD-23950": "payment_cleared",
+      "ORD-23902": "completed",
+    });
+    for (const o of orders)
+      expect(
+        o.items.reduce((s, i) => s + i.lineTotalMinor, 0n),
+        o.publicId,
+      ).toBe(o.subtotalMinor);
+    const o24018 = orders.find((o) => o.publicId === "ORD-24018")!;
+    expect(o24018.totalMinor).toBe(1_656_000n); // 12,000 pcs x $1.38 = $16,560
+    expect(orders.find((o) => o.publicId === "ORD-23871")?.hasOpenDispute).toBe(true);
+    expect(orders.find((o) => o.publicId === "ORD-24002")?.currency).toBe("BDT");
+
+    const rfq = await db.rfq.findUniqueOrThrow({
+      where: { publicId: "RFQ-8821" },
+      include: { quotations: true },
+    });
+    expect(rfq.quotations).toHaveLength(7);
+    expect(rfq.quoteCount).toBe(7);
+    expect(rfq.quotations.find((q) => q.publicId === "QT-1040")).toMatchObject({
+      shortlisted: true,
+      totalMinor: 1_656_000n,
+    });
+    expect(rfq.quotations.find((q) => q.publicId === "QT-1042")?.status).toBe("revision_requested");
+
+    const dsp = await db.dispute.findUniqueOrThrow({
+      where: { publicId: "DSP-0107" },
+      include: { owner: true, order: true },
+    });
+    expect(dsp).toMatchObject({ status: "investigating", amountClaimedMinor: 25_600n });
+    expect(dsp.owner?.name).toBe("Sabbir Rahman");
+    expect(dsp.order.publicId).toBe("ORD-23871");
+
+    const t = await db.ticket.findUniqueOrThrow({
+      where: { publicId: "TKT-8821" },
+      include: { assignee: true },
+    });
+    expect(t).toMatchObject({ priority: "high", status: "assigned" });
+    expect(t.assignee?.name).toBe("Mitu Chowdhury");
+
+    const vc = await db.verificationCase.findUniqueOrThrow({
+      where: { publicId: "VC-311" },
+      include: { documents: true },
+    });
+    expect(vc.status).toBe("info_requested");
+    expect(vc.documents.map((x) => x.status).sort()).toEqual([
+      "approved",
+      "info_requested",
+      "pending_review",
+    ]);
+
+    const stl = await db.settlement.findUniqueOrThrow({ where: { publicId: "STL-0409" } });
+    expect(stl.requiresSecondApproval).toBe(true);
+    expect(stl.firstApprovedById).not.toBe(stl.secondApprovedById);
+    expect(
+      (await db.settlement.findUniqueOrThrow({ where: { publicId: "STL-0412" } })).status,
+    ).toBe("processing");
+  });
+
+  it("covers every customer and staff role with an @example.test account and a Better Auth credential", async () => {
+    const users = await db.user.findMany({
+      include: { accounts: true, memberships: true, staffRoles: true },
+    });
+    for (const u of users) {
+      expect(u.email, u.email).toMatch(/@example\.test$/);
+      expect(u.status).toBe("active");
+      const cred = u.accounts.find((a) => a.providerId === "credential");
+      expect(cred?.password, u.email).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/); // Better Auth scrypt "salt:key"
+    }
+    const supplierRoles = new Set(
+      users.flatMap((u) =>
+        u.memberships.filter((m) => m.companyKind === "supplier").map((m) => m.role),
+      ),
+    );
+    expect([...supplierRoles].sort()).toEqual([
+      "finance",
+      "logistics",
+      "manager",
+      "owner",
+      "sales",
+      "viewer",
+    ]);
+    const buyerRoles = new Set(
+      users.flatMap((u) =>
+        u.memberships.filter((m) => m.companyKind === "buyer").map((m) => m.role),
+      ),
+    );
+    expect([...buyerRoles].sort()).toEqual(["manager", "owner", "viewer"]);
+    const staff = new Set(users.flatMap((u) => u.staffRoles.map((r) => r.role)));
+    expect([...staff].sort()).toEqual([
+      "disputes",
+      "finance",
+      "moderator",
+      "operations",
+      "super_admin",
+      "support",
+      "verification",
+    ]);
+  });
+
+  it("keeps public-ID counters above every seeded ID; proposed flags off, D-10 flags on (D-10)", async () => {
+    const counters = Object.fromEntries(
+      (await db.idCounter.findMany()).map((c) => [c.prefix, c.value]),
+    );
+    expect(counters.ORD).toBeGreaterThanOrEqual(24018n);
+    expect(counters.RFQ).toBeGreaterThanOrEqual(8821n);
+    expect(counters.SUP).toBeGreaterThanOrEqual(1014n);
+    const flags = await db.featureFlag.findMany({ select: { key: true, enabled: true } });
+    // Every registered flag has a row; only the D-10 proposed-screen flags are on (BR-GEN-19).
+    expect(flags.map((f) => f.key).sort()).toEqual([...FLAG_KEYS].sort());
+    expect(flags.filter((f) => f.enabled).map((f) => f.key).sort()).toEqual(
+      D10_FLAGS.map((f) => f.key).sort(),
+    );
+  });
+
+  it("supports full-text and trigram search over the seeded catalog", async () => {
+    const fts = await db.$queryRaw<{ public_id: string }[]>`
+      SELECT public_id FROM products WHERE search_vector @@ plainto_tsquery('english', 'jute') ORDER BY public_id`;
+    expect(fts.map((r) => r.public_id)).toEqual(["PRD-5101", "PRD-5102"]);
+    const tri = await db.$queryRaw<{ public_id: string }[]>`
+      SELECT public_id FROM supplier_companies WHERE legal_name % 'Ananta Aparels' ORDER BY public_id`;
+    expect(tri.map((r) => r.public_id)).toContain("SUP-1002");
+  });
+});

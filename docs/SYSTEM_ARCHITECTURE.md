@@ -1,0 +1,164 @@
+# System architecture
+Owner: solution-architect (kept in sync by tech-writer). State as of M0 (`m0-foundations`, 29 Nov 2026). The stack is decided in ADR-001, and the related decisions are ADR-002 (environments), ADR-003 (local PostgreSQL), ADR-004 (private file storage) and D-26 (free tiers). All of them are in `docs/DECISIONS.md`. Versions are in `docs/TECHNOLOGY_STACK.md`.
+
+Sections describe what exists in the code now. Anything not built yet is marked **planned** with its milestone.
+
+## Context diagram
+
+```mermaid
+flowchart LR
+  buyer([Buyer]) --> web
+  supplier([Supplier]) --> web
+  staff([Staff: admin / support<br/>7 staff roles, TOTP]) --> web
+  visitor([Visitor]) --> web
+
+  subgraph vercel[Vercel Hobby · project tenzen-mvp · Preview env = staging]
+    web[Next.js 16 app<br/>apps/web<br/>pages + /api/v1 + /api/auth + /api/health]
+  end
+
+  web -->|Prisma 7 + pg adapter| neon[(Neon PostgreSQL 16<br/>tenzen-staging, free)]
+  web -->|@vercel/blob, private store| blob[(Vercel Blob<br/>tenzen-staging-files)]
+  web -.->|Resend HTTP API, staging redirect only<br/>not active until EMAIL_SANDBOX_REDIRECT set, B-45| resend[Resend]
+  gha[GitHub Actions<br/>ci · security · e2e-preview] -->|x-vercel-protection-bypass| web
+  gha -.->|planned M4: scheduled calls to /api/cron/* with CRON_SECRET| web
+  web -.->|planned, no-op until keys exist| obs[Sentry / PostHog test project]
+```
+
+Production is out of V1 scope. `main` is never built, and no domain points at this app (see `docs/DEPLOYMENT_GUIDE.md`).
+
+## Components and module boundaries
+The repo is a pnpm workspace with one Next.js app and three packages. Dependencies point one way: `apps/web` → `packages/ui`, `packages/db`, `packages/shared`, and `packages/db` → `packages/shared`. Packages never import from `apps/web`.
+
+| Module | Holds | Must not hold |
+|---|---|---|
+| `apps/web/src/app` | App Router tree: route groups `(marketplace)`, `auth`, `buyer`, `supplier`, `admin/(console)`, `support/(console)`, the non-production `__styleguide` and `__test` routes, and route handlers under `api/`. Full list: `docs/WEB_ROUTE_INVENTORY.md`. | Business logic. Handlers call services. |
+| `apps/web/src/server` | Server-only code. `http/` (the `route()` wrapper, errors, rate limit, idempotency, params), `session.ts` (session resolution), `guards.ts` (page guards), `auth.ts` + `auth-handler.ts` (Better Auth and Tenzen rules), `services/` (catalog-config, me, notifications, onboarding, uploads), `storage/`, `email/`, `flags.ts`, `clock.ts`, `env` validation (`src/env.ts`). | Client components. |
+| `apps/web/src/components` | `auth/` screens (sign-in, sign-up, verify, staff sign-in with TOTP) and `shell/` (marketplace header, mega menu, search overlay, notifications panel, account menu, portal and console shells, footer, system pages). | Direct database access. |
+| `apps/web/src/lib` | Browser-safe helpers: Better Auth client, `safe-next` redirect validation, country list. | Secrets, server imports. |
+| `apps/web/src/proxy.ts` | Next 16 proxy (formerly middleware). It adds `X-Robots-Tag: noindex, nofollow` when noindex is on, and passes `x-tz-pathname` to layouts so guards can build `?next=` redirects. | Auth decisions. Those happen in layouts and handlers. |
+| `packages/shared` | Zod schemas shared by API and UI (`schemas/`), the permission matrix (`permissions.ts`, `permission-data.ts`, from spec 12), status machines, workspace rules (D-13), feature-flag registry, upload rules (D-25 J5), auth policy constants, ID / money / date helpers. | I/O. It is pure and unit-tested. |
+| `packages/db` | Prisma schema (58 models) and migrations (`prisma/`), generated client, `writeAudit()`, human-ID allocation (`ids.ts`), fictional seed (`seed/`). | HTTP concerns. |
+| `packages/ui` | Design-system components on Radix primitives, Tailwind v4 theme generated from `design/tokens`, self-hosted fonts, status-badge mapping. See `docs/DESIGN_SYSTEM.md`. | Data fetching. |
+| `scripts/` | `verify.sh` gate, `program.mjs`, `docs-check.mjs`, `trace-check.mjs`, `db-local.mjs`, `with-db.mjs`, `e2e.mjs`, `migrate-check.mjs`, `vercel-build.sh`, `ops/` founder scripts, `hooks/` (Claude Code guard hooks). | Application code. |
+
+## Request, auth and session flow
+
+### API request (`/api/v1/*`)
+```mermaid
+sequenceDiagram
+  participant C as Browser
+  participant P as proxy.ts
+  participant R as route() wrapper
+  participant S as service
+  participant DB as PostgreSQL
+  C->>P: request (cookie)
+  P->>R: + x-tz-pathname, X-Robots-Tag
+  R->>R: request id (X-Request-Id)
+  R->>R: same-origin check for POST/PUT/PATCH/DELETE (403 origin_mismatch)
+  R->>DB: resolveSession: Better Auth cookie → user, memberships, staff roles
+  R->>R: staff idle > 30 min → 401 session_idle_timeout · staff without TOTP → 403 two_factor_required
+  R->>R: auth mode (public/user/staff) + permission key via can() (403)
+  R->>DB: rate limit (fixed window, rate_limits table, 429 + Retry-After)
+  R->>R: Zod validation of query and body (400 VALIDATION_ERROR)
+  R->>R: ownership check (404 when not the caller's)
+  R->>DB: Idempotency-Key begin/replay (24 h)
+  R->>S: handler(args)
+  S->>DB: prisma.$transaction: state change + writeAudit(tx, …)
+  R-->>C: JSON (no-store unless the handler sets caching) or shared error model
+```
+
+- Every `/api/v1` handler is wrapped by `route()` in `apps/web/src/server/http/route.ts`. Its options are `auth`, `permission`, `ownership`, `body`, `query`, `rateLimit`, `idempotency` and `allowStaffWithout2fa`.
+- Role checks fail with 403. Resource-ownership checks fail with 404, so the response does not reveal that another tenant's resource exists.
+- Unexpected errors return `INTERNAL_ERROR` with the request id. The detail is logged on the server only.
+- State changes and their audit rows are written in **one transaction**: `writeAudit(tx, …)` in `packages/db/src/audit.ts`. A database trigger makes `audit_logs` append-only.
+- `/api/auth/*` is the Better Auth handler wrapped by `auth-handler.ts`. The wrapper adds Zod body validation, the failed-sign-in lock, the OTP resend cooldown, the staff rules, refusal of non-staff accounts on staff sign-in, audit rows and request ids.
+- `/api/health` (HLTH-01) runs a real `SELECT 1` and returns `status`, `db`, `version` and `time`.
+
+### Pages
+Layouts call the guards in `apps/web/src/server/guards.ts`, using `requireUser()` and `requireWorkspaceAccess("buyer" | "supplier" | "admin" | "support")`. The pure `decideAccess()` decides the outcome:
+- no session → redirect to the workspace's sign-in page with `?next=` (plus `reason=timeout` or `reason=suspended`)
+- staff without TOTP in this session → redirect to `/admin/sign-in?step=two-factor` or `/support/sign-in?step=two-factor`
+- signed in without access → an in-shell Permission Denied state, or onboarding for a missing buyer or supplier company
+
+Unknown paths under `/buyer`, `/supplier`, `/admin` and `/support` pass through the same guard before the in-shell 404 renders.
+
+**Engineering rule: every page guards itself** (review M0 S2). The App Router renders a layout and its page in parallel, so a layout guard does not stop the page's server code from running or fetching data. Every `page.tsx` under `/buyer`, `/supplier`, `/admin` and `/support` therefore calls its own guard first: `requireWorkspace(kind)` at minimum, and `requirePermission(kind, key)` (or `can()` on the guard's context) when the page needs a specific key. When the workspace guard denies, the page returns nothing (the layout renders the denied state); when only the page key is missing, the page renders its own `PermissionDenied` (`data-testid="page-permission-denied"`) with a safe exit. Examples: `/admin` needs `admin.dashboard.view`; `/support` needs `support.dashboard.view` and points other ticket-working staff to the ticket queue. Reviewers treat a page without its own guard as blocking.
+
+### Auth and session model
+- **Better Auth 1.7.25** with the Prisma adapter. It uses email + password, a 6-digit email OTP for verification, password reset, and TOTP 2FA with backup codes. Social sign-in is off. Its built-in rate limiting is stored in the database.
+- **Sessions** are cookies (HttpOnly, SameSite=Lax, `__Secure-` over HTTPS). Tenzen adds three session fields: `activeWorkspace`, `twoFactorVerified` and `lastActiveAt`.
+- **Staff** are users with at least one `StaffRole` row (7 roles in `packages/shared/src/permissions.ts`):
+  - TOTP is mandatory.
+  - Until it passes in the current session, the session is restricted to the enrolment and verification endpoints.
+  - The idle timeout is 30 minutes and slides. Activity is written at most every 15 s. The timeout uses the injectable clock.
+  - Staff accounts hold no company membership (BR-ACC-05, currently `proposed`; see QA-04 in `docs/reviews/M0/qa.md`).
+- **Workspaces** (D-13) are derived from memberships and staff roles (`packages/shared/src/workspaces.ts`). ME-01 returns them, and ME-02 switches the active one, accepting only the caller's own workspaces.
+- **Open gap.** Entry rules for the console guard and the workspace switcher differ for some staff roles (QA-02). Placeholders only in M0, so no data is exposed. To be settled before M1 admin pages ship.
+- **Impersonation** (IMP-01..03) is **planned for M1**. No route exists, and ME-01 returns `impersonation: null`.
+
+## Feature flags
+- **Registry and defaults.** `packages/shared/src/feature-flags.ts` holds the registry. Flags for D-10 screens default to on outside production. All other `proposed` rules default to off.
+- **Overrides.** Rows in the `feature_flags` table override the defaults. `apps/web/src/server/flags.ts` resolves them with a 10 s in-process cache.
+- **Exposure.** Flags reach the UI through CFG-01 (`GET /api/v1/config`) and ME-01.
+- **Example.** `FF_AUTH_POLICY` gates the proposed auth-policy values (B-24). The Better Auth instance is rebuilt when that flag changes.
+
+## Jobs and cron (auto-cancel, auto-confirm, clearance)
+- **Now (M0):** no jobs and no `/api/cron/*` routes exist. Every time-based rule reads `now()` from `apps/web/src/server/clock.ts`. Tests move time with `setClock`/`advanceClock`. Both throw on staging and production.
+- **Planned (M4, with an ADR):** `/api/cron/*` handlers protected by `CRON_SECRET` for these rules:
+  - 5-day auto-cancel of unaccepted orders
+  - 7-day auto-confirm of delivered orders
+  - clearance eligibility 3 days after confirmation, held by any open dispute (M5)
+  
+  Vercel Hobby allows only daily cron runs (D-26), so jobs that must run more often will be triggered by a scheduled GitHub Actions workflow calling those routes with the secret. Every job writes audit rows with a `system` actor.
+
+## Storage and files (ADR-004)
+- **Drivers.** `apps/web/src/server/storage/index.ts` has two:
+  - `blob`: `@vercel/blob`, used when `BLOB_READ_WRITE_TOKEN` is set.
+  - `local`: files under `.local/uploads` with HMAC-signed PUT/GET URLs. `APP_ENV` development and test only. Staging and production never fall back to it (Vercel's disk is ephemeral): without a Blob token UPL-01 answers 503 `storage_unavailable` and the local-content endpoints are 404 (review M0 N4).
+- **Upload flow.**
+  1. UPL-01 creates an intent and validates purpose, MIME type and size (D-25 J5: images ≤ 10 MB jpg/png/webp, documents ≤ 20 MB pdf).
+  2. The browser PUTs the bytes with a client token bound to that upload.
+  3. UPL-02 completes the upload. The server re-checks the stored size, sniffs the content type and hashes the file.
+- **Private files.** Every Blob object is `access: "private"`, and raw blob URLs are never returned. Downloads go through UPL-05 after the permission and ownership check, as a 302 to a 5-minute presigned URL. Access to private purposes is audit-logged.
+- **Permissions.** Each upload purpose maps to the permission key of its area (ROLES_AND_PERMISSIONS "Upload purposes"). UPL-01 checks it in the active workspace; complete and delete are for the uploader or a key holder in the upload's company (review M0 B3). Completion is a conditional update on `pending`, so parallel completes cannot double-complete (S9).
+- **Public files.** Files with `visibility = public` (product, company and category images, catalogs) are served by UPL-09 (`GET /api/v1/files/{id}`) only once an entity has attached them (status `attached`; nothing is public in M0). Cached briefly (`public, max-age=300, s-maxage=3600`, never `immutable`) because a file can be detached or deleted.
+- **No antivirus scan in V1** (D-25 J5, a known issue).
+
+## Email
+`apps/web/src/server/email/index.ts` has two drivers:
+- `outbox`: writes the message to `email_outbox` and sends nothing. It is always used in development and test, and whenever `EMAIL_PROVIDER_API_KEY` is absent.
+- `resend`: Resend HTTP API via `fetch`, with no SDK. It refuses to run in development and test.
+  - On staging, every message is redirected to `EMAIL_SANDBOX_REDIRECT` with a "[Staging sandbox] Original recipient" banner. It refuses to send if that variable is missing.
+  - Staging currently uses the outbox until the redirect is configured (B-45).
+
+Templates live in `email/templates.ts`.
+
+## Environments (local, preview, staging, production-not-in-V1)
+| Environment | `APP_ENV` | Database | Files | Email | Notes |
+|---|---|---|---|---|---|
+| Local dev | `development` | embedded PostgreSQL 16 on `127.0.0.1:54329` (`scripts/db-local.mjs`, ADR-003) | local driver | outbox | `pnpm dev` on :3000 |
+| Local tests | `test` | fresh throwaway DB per run (`scripts/with-db.mjs`), migrated, seeded for e2e | local driver | outbox | Playwright builds and starts the app on :3100 |
+| CI (GitHub Actions) | `test` | `postgres:16` service container. `with-db.mjs` creates databases only on local hosts | local driver | outbox | `./scripts/verify.sh ci` |
+| Preview / staging (Vercel Hobby) | `staging` | Neon `tenzen-staging` (free), shared by `develop` and milestone previews | private Blob store `tenzen-staging-files` | outbox (Resend redirect once B-45 is closed) | `develop` branch URL is staging (D-26). Vercel Authentication on every deployment; automation uses the protection-bypass header. Build runs migrate + seed + build (`scripts/vercel-build.sh`) |
+| Production | — | — | — | — | Not in V1. Blocked by the ignored-build step, `git.deploymentEnabled.main=false`, and `vercel-build.sh` refusing `VERCEL_ENV=production` |
+
+`apps/web/src/env.ts` validates environment variables at startup. On staging and production, missing, short (< 32 characters) or dev-only secrets fail fast. `MARKETING_MODE=live` is rejected unless `APP_ENV=production`.
+
+## Security controls (implemented in M0)
+- Server-side authorization on every endpoint: auth mode + permission key (`can()`, spec 12 matrix) + ownership (404). The UI only mirrors it. Covered by `tests/api/permission-boundaries.api.test.ts` and `e2e/security/console-boundaries.spec.ts`.
+- CSRF: same-origin check on every mutating `/api/v1` request. Better Auth trusted origins on `/api/auth/*`.
+- Staff: mandatory TOTP, 30-minute idle timeout, 2FA cannot be disabled, staff sign-in refuses non-staff accounts with the generic error.
+- Failed sign-in lock, OTP resend cooldown, rate limits per class (`public-read`, `read`, `write`, `upload`, `auth`, …) stored in Postgres.
+- Idempotency keys on creating endpoints (24 h replay window).
+- Zod validation at every boundary with schemas shared with the UI. Generic error bodies with a request id.
+- Append-only audit log written in the same transaction as the state change.
+- Private file storage with authorized, short-lived downloads.
+- Security headers on every response (`next.config.ts` → `src/security-headers.ts`, review M0 M-5): CSP `frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, and HSTS (`max-age=63072000; includeSubDomains`) on staging and production. No `script-src` yet: Next 16 inline bootstrap scripts need per-request nonces (follow-up).
+- Staging is noindex: `X-Robots-Tag` on every response, and `robots.txt` disallows everything. `ROBOTS_NOINDEX=false` is ignored unless `APP_ENV=production` (review M0 S6). The style guide and `__test` routes are unavailable in production (`__test` exists only in development and test).
+- No real email from staging (outbox or sandbox redirect). No payments (D-01). No marketing pixels (D-11).
+- Secrets only in Vercel / GitHub secret stores. `.env.example` lists names only.
+- CI security job: osv-scanner, `pnpm audit --audit-level high`, Dependabot, TruffleHog (F5).
+
+## Observability
+- **Now:** every API response carries `X-Request-Id`, and unexpected errors are logged with that id (`vercel logs`). HLTH-01 is used for liveness and DB checks.
+- **Planned:** Sentry (`SENTRY_DSN`) and PostHog test project (D-12). Not installed yet, and a no-op until the keys exist (D-26).

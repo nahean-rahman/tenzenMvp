@@ -1,0 +1,41 @@
+{
+  "program": "tenzen-v1",
+  "config": {
+    "kickoffComplete": true,
+    "autoMerge": true
+  },
+  "milestones": {
+    "M0": {
+      "status": "verified",
+      "attempts": 1,
+      "branch": "m0-foundations",
+      "updated": "2026-11-30T02:58:31.879Z",
+      "note": "merged PR #5 into develop",
+      "pr": "5"
+    },
+    "M1": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M2": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M3": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M4": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M5": {
+      "status": "pending",
+      "attempts": 0
+    },
+    "M6": {
+      "status": "pending",
+      "attempts": 0
+    }
+  }
+}

@@ -1,0 +1,11 @@
+pnpm-lock.yaml
+.next
+.local
+design
+docs
+packages/db/src/generated
+packages/db/prisma/migrations
+packages/ui/src/tokens.generated.ts
+packages/ui/src/styles/tokens.css
+packages/ui/src/styles/theme.css
+packages/ui/src/fonts

@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+# Build scripts allowed to run (reviewed): platform PostgreSQL binary hydration, Prisma engines, esbuild binary.
+allowBuilds:
+  "@embedded-postgres/darwin-arm64": true
+  "@embedded-postgres/linux-x64": true
+  "@prisma/engines": true
+  prisma: true
+  esbuild: true
+# Security override: effect <=3.22.0 has a high ReDoS advisory (GHSA-7589-6fvf-x4pw); reached only via the prisma CLI config.
+# Security override (review M0 security M-7): zod <4.6.6 has a high memory-exhaustion advisory (GHSA-mrhx-c7xc-m3w5);
+# @vercel/blob > @vercel/oidc > @vercel/cli-config pins 4.1.11. Same major; aligned with the repo's pinned zod.
+overrides:
+  effect: 3.22.4
+  "@vercel/cli-config>zod": 4.6.7
+  "minimatch@10": 11.0.8

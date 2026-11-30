@@ -1,0 +1,3 @@
+@import "tailwindcss";
+/* Design tokens, fonts, theme and typography classes: generated from design/tokens by @tenzen/ui. */
+@import "@tenzen/ui/styles.css";

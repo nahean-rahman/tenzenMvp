@@ -1,0 +1,117 @@
+/* Hand-written motion and overlay styles for @tenzen/ui. Values come from tokens.css (D-16 motion):
+   120ms hover/press, 200ms dropdowns/tabs, 280ms drawers/modals. Only opacity and transform animate.
+   The global prefers-reduced-motion rule in theme.css shortens all of these to instant. */
+
+@keyframes tz-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes tz-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes tz-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tz-pop-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes tz-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes tz-drawer-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes tz-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tz-shimmer {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes tz-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@layer components {
+  .tz-overlay[data-state="open"] {
+    animation: tz-fade-in var(--duration-slow) var(--ease-enter);
+  }
+  .tz-overlay[data-state="closed"] {
+    animation: tz-fade-out var(--duration-base) var(--ease-exit) forwards;
+  }
+  .tz-modal[data-state="open"] {
+    animation: tz-pop-in var(--duration-slow) var(--ease-enter);
+  }
+  .tz-modal[data-state="closed"] {
+    animation: tz-pop-out var(--duration-base) var(--ease-exit) forwards;
+  }
+  .tz-drawer[data-state="open"] {
+    animation: tz-drawer-in var(--duration-slow) var(--ease-enter);
+  }
+  .tz-drawer[data-state="closed"] {
+    animation: tz-drawer-out var(--duration-base) var(--ease-exit) forwards;
+  }
+  .tz-menu[data-state="open"],
+  .tz-tooltip[data-state="delayed-open"],
+  .tz-tooltip[data-state="instant-open"] {
+    animation: tz-fade-in var(--duration-base) var(--ease-enter);
+  }
+  .tz-toast {
+    animation: tz-toast-in var(--duration-base) var(--ease-enter);
+  }
+  .tz-skeleton {
+    animation: tz-shimmer 1.6s ease-in-out infinite;
+  }
+  .tz-spinner {
+    animation: tz-spin 0.8s linear infinite;
+  }
+}

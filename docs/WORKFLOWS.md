@@ -1,0 +1,305 @@
+# Business workflows
+
+Owner: product-analyst. Source: spec 08 (journeys A, state machines B–K, notifications L), with actions from specs 04–07, permissions from `docs/ROLES_AND_PERMISSIONS.md`, and rules from `docs/BUSINESS_RULES.md`. Written 29 Nov 2026 on `m0-foundations`.
+
+Conventions:
+- **Every transition** writes an AuditLog row in the same transaction (BR-GEN-06) and checks the actor's permission and ownership (BR-GEN-09). A transition not listed here is rejected with 409 (BR-GEN-01).
+- **Notify** names recipients per spec 08 §L (BR-NOT-01…15). "Ops", "Finance", "Disputes", "Verification" and "Support" mean the staff role group.
+- **Timers** run in scheduled jobs with the injectable clock (F-PLAT-07). `system` is the job actor.
+- Rows marked *(proposed, B-xx)* run only when their flag is on.
+
+## Journeys (acceptance flows, spec 08 §A + GOALS)
+| Journey | Steps | Roles | WF-IDs | API IDs | E2E tag | Must pass by | Status |
+|---|---|---|---|---|---|---|---|
+| J1 | buyer search → product → supplier → inquiry → quotation → order → shipment tracking → delivery → payment clearance → completed | buyer.owner, supplier.owner/sales/logistics, staff.finance, system | WF-003, WF-113, WF-006, WF-007, WF-009, WF-019, WF-045, WF-047, WF-018, WF-118, WF-023, WF-050, WF-051, WF-052, WF-027, WF-095, WF-026, WF-071, WF-053 | TBD (api-architect) | @J1 | M5 | todo |
+| J2 | RFQ → supplier quotes → compare → revise/accept → order | buyer.owner, 2 × supplier.sales, staff.operations (monitor) | WF-014, WF-015, WF-016, WF-017, WF-046, WF-047, WF-048, WF-018, WF-118, WF-023, WF-025, WF-067 | TBD (api-architect) | @J2 | M3 | todo |
+| J3 | supplier onboarding → verification → products → moderation → inquiries → quote → accept order → ship → clearance → settlement | supplier.owner, staff.verification, staff.moderator, buyer.owner, staff.finance | WF-131, WF-031, WF-032, WF-033, WF-034, WF-085, WF-062, WF-086, WF-087, WF-040, WF-038, WF-063, WF-064, WF-039, WF-044, WF-045, WF-046, WF-047, WF-049, WF-050, WF-051, WF-052, WF-053, WF-054, WF-071, WF-102 | TBD (api-architect) | @J3 | M5 | todo |
+| J4 | admin operations: verification, moderation, monitoring, orders/shipments, disputes, tickets, audit | staff.super_admin, verification, moderator, operations, disputes, support | WF-056, WF-057, WF-058, WF-085, WF-062, WF-063, WF-064, WF-067, WF-068, WF-069, WF-070, WF-098, WF-072, WF-073, WF-108, WF-109, WF-076, WF-077, WF-078, WF-079, WF-074 | TBD (api-architect) | @J4 | M5 | todo |
+
+### J1: product → inquiry → quote → order → delivery → clearance (spec 08 §A Flow 1)
+| # | Actor | Step | Route | WF-ID | Result |
+|---|---|---|---|---|---|
+| 1 | Buyer | Search "jute shopping bag" | `/search?q=` | WF-113, WF-003 | Results (approved products of active, verified suppliers) |
+| 2 | Buyer | Open product | `/p/:slug-:id` | WF-006 (WF-007 mobile) | Product detail |
+| 3 | Buyer | View supplier | `/s/:slug-:id` | WF-009 | Supplier profile |
+| 4 | Buyer | **Send inquiry** (modal) | `/p/:slug-:id` | WF-006 | INQ `Sent`; supplier notified |
+| 5 | Supplier | Reply | `/supplier/inquiries/:id` | WF-045 | INQ `Replied`; buyer notified |
+| 6 | Buyer | **Request quotation** | `/buyer/inquiries/:id` | WF-019 | Supplier notified |
+| 7 | Supplier | Send quotation | `/supplier/quotations/new` | WF-047 | QT `Submitted`; INQ `Quoted`; buyer notified |
+| 8 | Buyer | Compare | `/buyer/quotations` | WF-018 | — |
+| 9 | Buyer | **Accept quotation** (confirm) | `/buyer/inquiries/:id` or compare | WF-118, WF-023 | QT `Accepted`; ORD `Pending Supplier Acceptance`; both notified |
+| 10 | Supplier | **Accept order**, start processing | `/supplier/orders/:id` | WF-050 | `Accepted` → `Processing` |
+| 11 | Supplier | Mark ready, create shipment, mark shipped, add tracking, update status | `/supplier/shipments/:id` | WF-051, WF-052 | `Ready for Shipment` → `Shipped` → `In Transit` |
+| 12 | Buyer | Track | `/buyer/shipments/:id` | WF-027 | — |
+| 13 | Buyer | **Confirm delivery** | `/buyer/orders/:id` | WF-095, WF-026 | `Delivered`, confirmed; payment `Pending Clearance`; eligible in 3 days |
+| 14 | Finance | Clear payment (after clock +3 days) | `/admin/finance` | WF-071 | `Payment Cleared`; all parties notified |
+| 15 | System | Close | — | WF-026, WF-053 | `Completed` (B-12 timing); both sides see clearance |
+
+### J2: RFQ → quotes → revision → award → order (spec 08 §A Flow 2)
+| # | Actor | Step | Route | WF-ID | Result |
+|---|---|---|---|---|---|
+| 1 | Buyer | Create RFQ (steps, preview, submit) | `/buyer/rfqs/new` | WF-014, WF-015 | RFQ `Published`, deadline default +30 days; matching suppliers notified |
+| 2 | Supplier A, B | Find in RFQ marketplace | `/supplier/rfqs` | WF-046 | — |
+| 3 | Supplier A, B | Submit quotations | `/supplier/quotations/new` | WF-047 | QT `Submitted`; RFQ `Quotes Received`; buyer notified |
+| 4 | Buyer | Review responses, shortlist | `/buyer/rfqs/:id` | WF-016, WF-017 | RFQ `Shortlisted` |
+| 5 | Buyer | Compare 2–4 | `/buyer/rfqs/:id/compare` | WF-018 | — |
+| 6 | Buyer | **Request revision** on A | compare | WF-018 | QT-A `Revision Requested`; A notified |
+| 7 | Supplier A | Revise (v2 with diff) | `/supplier/quotations/:id` | WF-048, WF-047 | QT-A v2 `Revised`; buyer notified |
+| 8 | Buyer | **Accept** A (confirm) | compare | WF-018, WF-118 | QT-A `Accepted`; RFQ `Awarded`; QT-B `Not Selected`; ORD `Pending Supplier Acceptance`; notifications |
+| 9 | Buyer | See order | `/buyer/orders/:id` | WF-023, WF-025 | Continue J1 step 10 |
+| 10 | Operations | Monitor | `/admin/rfqs` | WF-067 | Read-only view; flags |
+
+### J3: supplier lifecycle (spec 08 §A Flow 3)
+| # | Actor | Step | Route | WF-ID | Result |
+|---|---|---|---|---|---|
+| 1 | Supplier | Sign up (Supplier), verify email | `/auth/sign-up?type=supplier` | WF-131 (sign-in), WF-031 | User `active` |
+| 2 | Supplier | Registration steps: company, legal + bank, factory + team, submit | `/onboarding/supplier` | WF-031, WF-032, WF-033 | Company `pending`; verification case `Submitted` |
+| 3 | Supplier | Upload/complete documents | `/supplier/verification` | WF-034 | Documents `Pending Review` |
+| 4 | Verification | Review: assign → In Review; request info on one doc | `/admin/verification/:caseId` | WF-085, WF-062, WF-086 | Case `Info Requested`; supplier notified |
+| 5 | Supplier | Resubmit | `/supplier/verification` | WF-087 | Case `Resubmitted` |
+| 6 | Verification | Approve docs and level | `/admin/verification/:caseId` | WF-062 | Case `Approved`; level Verified; badge; supplier notified |
+| 7 | Supplier | Add product, submit | `/supplier/products/new` | WF-040, WF-038 | Product `Pending Review` |
+| 8 | Moderator | Approve | `/admin/moderation/:productId` | WF-063, WF-064 | Product `Approved` (live); supplier notified |
+| 9 | Supplier | Handle inquiry, quote RFQ | `/supplier/inquiries/:id`, `/supplier/rfqs` | WF-044, WF-045, WF-046, WF-047 | As J1/J2 |
+| 10 | Supplier | Accept order, process, ship, add tracking | `/supplier/orders/:id`, `/supplier/shipments/:id` | WF-049, WF-050, WF-051, WF-052 | Order through `In Transit` |
+| 11 | Buyer/system | Delivery confirmed; Finance clears | — | WF-095, WF-071 | `Payment Cleared` |
+| 12 | Finance | Create settlement, approve, mark Paid (ref) | `/admin/finance/settlements` | WF-071, WF-102 | Settlement `Paid`; payment `Settled`; supplier notified |
+| 13 | Supplier | Follow clearance and settlement | `/supplier/finance` | WF-053, WF-054 | Visible in ledger/history |
+
+### J4: admin operations (spec 08 §A Flow 4)
+| # | Actor | Step | Route | WF-ID | Result |
+|---|---|---|---|---|---|
+| 1 | Staff | Sign in + TOTP | `/admin/sign-in` | WF-056, WF-057 | Session (30-min idle) |
+| 2 | Super Admin | Dashboard | `/admin` | WF-058 | KPIs/queues from live data |
+| 3 | Verification | Review queue, approve one supplier, reject another (reason) | `/admin/verification` | WF-085, WF-062 | Case `Approved` / `Rejected` |
+| 4 | Moderator | Approve one product, reject one (reason code) | `/admin/moderation` | WF-063, WF-064 | `Approved` / `Rejected` |
+| 5 | Operations | Monitor inquiries/RFQs; escalate stale; flag spam | `/admin/rfqs` | WF-067 | Flags / escalations |
+| 6 | Operations | Monitor orders/shipments; hold an order; nudge on delay | `/admin/orders`, `/admin/shipments` | WF-068, WF-069, WF-070, WF-098 | `On Hold`; notes |
+| 7 | Disputes | Take dispute: investigate → request info → resolve with decision | `/admin/disputes/:id` | WF-072, WF-073, WF-108, WF-109 | `Resolved`; parties notified; hold released |
+| 8 | Support | Sign in, pick ticket, reply, escalate to Ops, resolve with summary | `/support/sign-in`, `/support/tickets/:id` | WF-076, WF-077, WF-078, WF-079 | Ticket `Resolved`; linked case |
+| 9 | Super Admin | Review audit trail of the above | `/admin/audit` | WF-074 | Every step has an audit row |
+
+---
+
+## Order (spec 08 §B; fixed, CLAUDE.md)
+`Draft → Pending Supplier Acceptance → Accepted → Processing → Ready for Shipment → Shipped → In Transit → Delivered → Payment Cleared → Completed`. Side states are `Cancelled`, `Rejected` and `On Hold`. Disputed is a flag (`has_open_dispute`), not a state.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Accept quotation (RFQ or inquiry) | Pending Supplier Acceptance | `buyer.quotations.accept` | Quotation `Accepted`; RFQ `Awarded`, others `Not Selected` (BR-RFQ-08); acceptance deadline = now + 5 d; `fx_rate_to_usd` stored; notify buyer + supplier (order created) |
+| — | Place direct order request (D-01, one order per supplier) | Pending Supplier Acceptance | `buyer.orders.place` | Payment terms recorded; deadline now + 5 d; notify buyer + supplier |
+| — | Supplier Convert inquiry to order | Draft | `supplier.inquiries.write` | Inquiry `Converted to Order`; notify buyer |
+| — | Reorder (from Completed) | Draft | `buyer.orders.place` | Items copied |
+| Draft | Edit | Draft | `buyer.orders.place` | — |
+| Draft | Submit | Pending Supplier Acceptance | `buyer.orders.place` | As direct order request |
+| Draft | Delete | (soft-deleted) | `buyer.orders.place` | — |
+| Draft | Cancel (reason) | Cancelled | `buyer.orders.place` | — |
+| Pending Supplier Acceptance | **Accept order** | Accepted | `supplier.orders.decide` | `accepted_at`; timer cleared; payment record (B-13); notify buyer + supplier |
+| Pending Supplier Acceptance | Reject (reason) | Rejected | `supplier.orders.decide` | Notify buyer + supplier + Ops |
+| Pending Supplier Acceptance | Request changes | Pending Supplier Acceptance | `supplier.orders.update` | Message to buyer *(semantics proposed, B-10)* |
+| Pending Supplier Acceptance | Cancel (reason) | Cancelled | `buyer.orders.place` | Notify supplier |
+| Pending Supplier Acceptance | Extend deadline (reason) | Pending Supplier Acceptance | `admin.orders.intervene` | New deadline *(≤ 14 d proposed, B-10)* |
+| Pending Supplier Acceptance | Cancel (reason) | Cancelled | `admin.orders.intervene` | Notify both |
+| Pending Supplier Acceptance | Deadline passed (5 d) | Cancelled | `system` | `cancel_reason = auto`; notify both (BR-ORD-05, BR-NOT-15) |
+| Accepted | Start processing (optional PI upload) | Processing | `supplier.orders.update` | — |
+| Accepted | Cancel (reason) | Cancelled | `admin.orders.intervene` | Notify both |
+| Processing | Update progress / upload documents | Processing | `supplier.orders.update` | Timeline event |
+| Processing | **Mark ready for shipment** | Ready for Shipment | `supplier.orders.update` or `supplier.shipments.write` | Shipment created/`Ready` |
+| Ready for Shipment | Create shipment + mark shipped (shipment → Picked Up / At Origin Port / Departed) | Shipped | `supplier.shipments.write` | Notify buyer (shipment status; tracking added if given) |
+| Shipped | Shipment → In Transit / Arrived / Customs Cleared / Out for Delivery | In Transit | `supplier.shipments.write`, `admin.shipments.manage` | Notify buyer |
+| In Transit | Shipment → Delivered | Delivered | `supplier.shipments.write` | `delivered_at`; 7-day auto-confirm timer; notify buyer |
+| In Transit | Mark delivered (evidence) | Delivered | `admin.shipments.manage` | As above |
+| In Transit, Delivered | **Confirm delivery** (condition, photo) | Delivered (confirmed) | `buyer.orders.confirm_delivery` | `delivery_confirmed_at`; payment `Pending Clearance`; `clearance_eligible_at` = +3 d; notify supplier + Finance |
+| Delivered (unconfirmed) | 7 d elapsed, no open dispute | Delivered (confirmed) | `system` | As confirm delivery (BR-ORD-16) |
+| Delivered (confirmed) | **Clear payment** (eligible, no open dispute) | Payment Cleared | `admin.finance.clear` | Payment `Cleared`; notify buyer + supplier + Finance |
+| Payment Cleared | System close | Completed | `system` | Immediately, or on settlement `Paid` *(proposed, B-12)* |
+| Any non-terminal except Draft | Put on hold (reason) | On Hold | `admin.orders.hold` | Prior status stored; ops flag |
+| On Hold | Release (force status, reason) | prior status | `admin.orders.intervene`, `admin.orders.hold` | — |
+| Any | Force status change (reason) | any lifecycle/side state | `admin.orders.intervene` | Audit with before/after; parties notified of the new status |
+| Any non-terminal | Dispute opened / resolved | (unchanged) | see Dispute | Sets/clears `has_open_dispute`; holds/releases clearance; blocks auto-confirm |
+
+Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order shows "Remind buyer" from day 3 (BR-ORD-17).
+
+## Inquiry (spec 08 §C)
+`Sent → Awaiting Supplier → Replied → Quoted → Closed`, plus `Converted to RFQ` and `Converted to Order`.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Send inquiry | Sent | `buyer.inquiries.write` | Notify supplier |
+| Sent | Supplier opens thread | Awaiting Supplier | system on read | *(proposed, B-05)* |
+| Sent, Awaiting Supplier | Supplier reply | Replied | `supplier.inquiries.write` | Notify buyer |
+| Replied | Buyer message | Awaiting Supplier | `buyer.inquiries.write` | *(proposed, B-05)*; otherwise status unchanged |
+| Any open | Buyer Request quotation | (unchanged) | `buyer.inquiries.write` | Notify supplier |
+| Sent, Awaiting Supplier, Replied | Supplier sends quotation | Quoted | `supplier.quotations.write` | Quotation `Submitted`; notify buyer |
+| Any open | Convert to RFQ | Converted to RFQ | `buyer.inquiries.write` | Draft RFQ prefilled |
+| Any open | Supplier Convert to order | Converted to Order | `supplier.inquiries.write` | Draft order for buyer |
+| Quoted | Order created from its quotation | Converted to Order | system | *(proposed, B-05)* |
+| Any open | Close (confirm) | Closed | `buyer.inquiries.write` / `supplier.inquiries.write` | Other party notified |
+
+"Open" means `Sent`, `Awaiting Supplier`, `Replied` or `Quoted`.
+
+## RFQ (spec 08 §D)
+`Draft → Published → Quotes Received → Shortlisted → Awarded → Closed`. Side states are `Expired`, `Cancelled` and `Removed`.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Save draft | Draft | `buyer.rfqs.write` | Autosave |
+| Draft | Submit | Published | `buyer.rfqs.write` | Deadline default publish + 30 d (J2); notify matching suppliers |
+| Draft | Delete | (soft-deleted) | `buyer.rfqs.write` | — |
+| Published | First quotation submitted | Quotes Received | system | Notify buyer |
+| Quotes Received | Shortlist a quotation | Shortlisted | `buyer.quotations.respond` | — |
+| Published, Quotes Received, Shortlisted | Edit / extend deadline | (unchanged) | `buyer.rfqs.write` | Edit limits *(proposed, B-06)* |
+| Quotes Received, Shortlisted | Accept a quotation | Awarded | `buyer.quotations.accept` | Other open quotations `Not Selected`; order `Pending Supplier Acceptance`; notifications |
+| Awarded | Close | Closed | `buyer.rfqs.write`; or system when order Accepted *(proposed, B-07)* | — |
+| Published, Quotes Received, Shortlisted | Cancel / Close before award | Cancelled | `buyer.rfqs.write` | Open quotations → `Not Selected` *(proposed, B-07)*; suppliers notified |
+| Published, Quotes Received, Shortlisted | Deadline passed, no award | Expired | `system` | Buyer notified |
+| Published, Quotes Received, Shortlisted | Remove (policy, reason) | Removed | `admin.trade.manage` | Buyer notified |
+
+## Quotation (spec 08 §E; CLAUDE.md)
+`Draft → Submitted → (Revision Requested → Revised) → Accepted | Rejected | Not Selected | Expired | Withdrawn`.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Create (RFQ_QUOTABLE for RFQ; inquiry party for inquiry) | Draft | `supplier.quotations.write` | Validity default +14 d (J1) |
+| Draft | Submit | Submitted | `supplier.quotations.write` | Notify buyer; inquiry → Quoted / RFQ → Quotes Received |
+| Draft | Delete | (deleted) | `supplier.quotations.write` | — |
+| Submitted, Revised | Request revision (fields + note) | Revision Requested | `buyer.quotations.respond` | Notify supplier |
+| Revision Requested | Submit revision (version n+1, diff) | Revised | `supplier.quotations.write` | Notify buyer |
+| Submitted, Revised | Accept (confirm) | Accepted | `buyer.quotations.accept` | Order created; RFQ Awarded; notify supplier |
+| Submitted, Revision Requested, Revised | Another quotation on same RFQ accepted | Not Selected | system | Notify supplier |
+| Submitted, Revision Requested, Revised | Reject (reason + note) | Rejected | `buyer.quotations.respond` | Notify supplier |
+| Submitted, Revised | Withdraw (reason) | Withdrawn | `supplier.quotations.write` | Notify buyer |
+| Submitted, Revision Requested, Revised | `valid_until` passed | Expired | `system` | Notify both |
+| Submitted, Revision Requested, Revised (RFQ quotes) | Supplier suspended | Withdrawn | `system` | Reason "Supplier suspended" (BR-SUP-03) |
+
+## Product moderation (spec 08 §F)
+`Draft → Pending Review → Approved (Live) | Rejected | Changes Requested → Archived`. Edits to a live product create a revision.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Create / save draft | Draft | `supplier.products.write` | — |
+| Draft | Delete | (deleted) | `supplier.products.manage` | Draft only |
+| Draft, Rejected, Changes Requested | Submit for review | Pending Review | `supplier.products.write` | Validation (BR-PRD-04…07); rule flags (D-09) |
+| Pending Review | Approve | Approved | `admin.moderation.decide` | `published_at`; notify supplier |
+| Pending Review | Reject (reason code) | Rejected | `admin.moderation.decide` | Notify supplier |
+| Pending Review | Request changes (field comments) | Changes Requested | `admin.moderation.decide` | Notify supplier |
+| Approved | Edit → submit revision | Approved (+ revision Pending Review) | `supplier.products.write` | Live version unchanged |
+| Revision Pending Review | Approve / Reject / Request changes | revision applied / revision closed | `admin.moderation.decide` | Notify supplier |
+| Draft, Approved, Rejected, Changes Requested | Archive | Archived | `supplier.products.manage` | Hidden from public |
+| Archived | Unarchive | Draft (or Approved, *proposed B-39*) | `supplier.products.manage` | — |
+| Rejected | Appeal with documents | Pending Review ("Appeal submitted") | `supplier.products.write` | *(D-10, FF_MODERATION_APPEALS)* |
+| Approved | Supplier suspended | (unchanged, hidden) | system | BR-SUP-01 |
+
+## Verification case and documents (spec 08 §G)
+Case: `Not Started → Submitted → In Review → (Info Requested ↔ Resubmitted) → Approved | Rejected → Escalated (optional)`.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| Not Started | Submit for verification (level requested) | Submitted | `supplier.verification.submit` | Legal fields lock; Verification notified |
+| Submitted, Resubmitted | Assign / start review | In Review | `admin.verification.review` | `assigned_to` |
+| In Review | Request information (template + message) | Info Requested | `admin.verification.review` | Supplier notified |
+| Info Requested | Resubmit (new files + note) | Resubmitted | `supplier.verification.submit` / `supplier.verification.documents.write` | Docs → Pending Review |
+| In Review | Approve level (all required docs Approved) | Approved | `admin.verification.review` | `verification_level` set; company `active`; badge; notify supplier |
+| In Review | Reject (reason) | Rejected | `admin.verification.review` | Notify supplier |
+| In Review, Info Requested | Escalate (reason) | Escalated | `admin.verification.review` | Senior/compliance lead assigned |
+| Escalated | Decide | Approved / Rejected | `admin.verification.review` | As above |
+| Approved | Legal field changed | In Review (affected fields only) | `supplier.company.legal.manage` | Level kept *(proposed, B-21)* |
+
+Documents: `Not Uploaded → Pending Review → Approved | Rejected | Info Requested`, then `Expiring → Expired`.
+
+| From | Event / action | To | Actor | Side effects |
+|---|---|---|---|---|
+| Not Uploaded, Rejected, Info Requested, Expiring, Expired | Upload / replace | Pending Review | `supplier.verification.documents.write` | — |
+| Pending Review | Approve | Approved | `admin.verification.review` | — |
+| Pending Review | Reject (reason code) | Rejected | `admin.verification.review` | Supplier notified |
+| Pending Review | Request info | Info Requested | `admin.verification.review` | Supplier notified |
+| Approved | Expiry within 30 d | Expiring | `system` | Banner + email; Verification notified |
+| Approved, Expiring | Expiry passed | Expired | `system` | Supplier notified; downgrade after grace *(proposed, B-21)* |
+
+Supplier account (user status): `Pending Email → Active → Suspended ↔ Active`, and `→ Deactivated`.
+
+| From | Event / action | To | Actor | Side effects |
+|---|---|---|---|---|
+| Pending Email | Verify email | Active | user | — |
+| Active | Suspend (reason) | Suspended | `admin.suppliers.decide` (company) / `admin.users.suspend` (user) | BR-SUP-01…06; sessions revoked for user suspension |
+| Suspended | Reactivate (reason) | Active | same | Visibility restored |
+| Active, Suspended | Deactivate | Deactivated | `admin.users.suspend` | No sign-in |
+
+## Shipment (spec 08 §H)
+`Preparing → Ready → Booked → Picked Up → At Origin Port → Departed → In Transit → Arrived → Customs Cleared → Out for Delivery → Delivered`. Flags are `Delayed`, `Missing Tracking` and `Exception`.
+
+| From | Event / action | To | Actor / permission | Order mapping / side effects |
+|---|---|---|---|---|
+| — | Create shipment (method, carrier, pickup date) | Preparing | `supplier.shipments.write` | — |
+| Preparing | Mark ready | Ready | `supplier.shipments.write` | Order → Ready for Shipment |
+| Ready | Booked | Booked | `supplier.shipments.write` | — |
+| Booked, Ready | Picked up | Picked Up | `supplier.shipments.write` | Order → Shipped; notify buyer |
+| Picked Up | At origin port / Departed | At Origin Port / Departed | `supplier.shipments.write` | Order stays Shipped |
+| Departed | In transit | In Transit | `supplier.shipments.write`, `admin.shipments.manage` | Order → In Transit; notify buyer |
+| In Transit | Arrived / Customs cleared / Out for delivery | next status | same | Order stays In Transit |
+| Any pre-Delivered | Delivered | Delivered | `supplier.shipments.write`; `admin.shipments.manage` (evidence) | Order → Delivered; notify buyer |
+| Any | Add/update tracking number, carrier link | (unchanged) | `supplier.shipments.write` | Clears Missing Tracking; notify buyer "tracking added" |
+| Any | Report delay (reason + new ETA) | (flag Delayed) | `supplier.shipments.write` | Notify buyer + Ops |
+| Any | Report exception (customs hold, lost, damaged) | (flag Exception) | `supplier.shipments.write`, `admin.shipments.manage` | Ops queue; incident record *(proposed, B-32)* |
+| Picked Up or later, no tracking | — | (flag Missing Tracking) | system | Buyer "Remind supplier"; Ops tab |
+
+Every update writes a ShipmentEvent (BR-SHP-07).
+
+## Payment and settlement (spec 08 §I; D-24 tracking only)
+Order payment: `Awaiting Payment → Payment Received → Pending Clearance → Cleared → Settled`, plus `On Hold`, `Refunded` and `Partially Refunded`.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Order accepted | Awaiting Payment | system | *(timing proposed, B-13)* |
+| Awaiting Payment | Record receipt (reference, date) | Payment Received | `admin.finance.clear` | Audit |
+| Payment Received | Delivery confirmed (buyer or auto) | Pending Clearance | system | `clearance_eligible_at` = confirmation + 3 d |
+| Pending Clearance | Clear (eligible, no open dispute) | Cleared | `admin.finance.clear` | Order → Payment Cleared; notify buyer + supplier + Finance |
+| Pending Clearance, Payment Received | Hold (reason) / dispute opened | On Hold | `admin.finance.clear` / system | Clearance blocked |
+| On Hold | Release / dispute resolved | prior status | `admin.finance.clear` / system | Eligibility recomputed |
+| Cleared | Included settlement Paid | Settled | system | — |
+| Any post-receipt | Record refund from dispute decision | Refunded / Partially Refunded | `admin.finance.refund_record` | Links dispute; notify parties |
+
+Settlement batch: `Scheduled → Processing → Paid | Failed (→ Retry)`.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Create batch (one supplier, Cleared payments) | Scheduled | `admin.finance.settle` | gross, fees, net; STL- ID |
+| Scheduled | Approve (≤ $50,000: one approval; > $50,000: second distinct Finance approval) | Processing | `admin.finance.settle` | Approver IDs recorded (BR-FIN-04/05) |
+| Processing | Mark paid (bank reference) | Paid | `admin.finance.settle` | Payments → Settled; notify supplier + buyer + Finance |
+| Processing | Mark failed (reason) | Failed | `admin.finance.settle` | System alert to Super Admin |
+| Failed | Retry | Processing | `admin.finance.settle` | — |
+
+## Dispute (spec 08 §J; 06 §12)
+`Open → Investigating → Waiting for Information → Resolved → Closed`.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Open (category, description, amount, evidence) within the window (BR-DSP-04/05) | Open | `buyer.disputes.manage` / `supplier.disputes.open` | Order `has_open_dispute`; clearance held; auto-confirm blocked; notify buyer + supplier + Disputes |
+| Open | Assign owner / start investigation | Investigating | `admin.disputes.manage` | Notify parties (updated) |
+| Investigating | Request info (from buyer/supplier) | Waiting for Information | `admin.disputes.manage` | Notify the party |
+| Waiting for Information | Party responds / staff resumes | Investigating | party reply *(auto, proposed B-31)* or `admin.disputes.manage` | Notify Disputes |
+| Investigating, Waiting for Information | Record decision (type, notes, refund amount) | Resolved | `admin.disputes.manage` | Clearance hold released; refund recorded by Finance (`admin.finance.refund_record`); notify all (WF-109) |
+| Resolved | 7 d with no appeal | Closed | `system` | — |
+| Resolved | Appeal within 7 d | Investigating | party *(proposed, B-31)* | Notify Disputes |
+| Any open | Escalate (reason) | (unchanged, escalated) | `admin.disputes.manage` | Senior/Super Admin assigned |
+| Any open | Evidence / message | (unchanged) | parties (`*.disputes.*`), `admin.disputes.manage` | Notify (updated) |
+
+## Support ticket (spec 07; 08 §K)
+`Open → Assigned → Pending → Resolved → Closed`, plus `Reopened → Assigned`.
+
+| From | Event / action | To | Actor / permission | Side effects |
+|---|---|---|---|---|
+| — | Create (customer or staff on behalf) | Open | `support.tickets.own` / `support.tickets.manage` | SLA due times from priority (BR-TKT-02) |
+| Open | Assign | Assigned | `support.tickets.manage` | Notify assignee |
+| Assigned | Waiting on customer/third party | Pending | `support.tickets.work` | SLA paused |
+| Pending | Customer reply / agent resumes | Assigned | system *(on reply, proposed B-30)* / `support.tickets.work` | SLA resumes |
+| Assigned, Pending | Resolve (type + summary) | Resolved | `support.tickets.work` | Notify requester |
+| Resolved | Customer reply | Assigned | system | Notify assignee |
+| Resolved | 5 d no reply | Closed | `system` | — |
+| Resolved, Closed (≤ 30 d) | Reopen | Assigned | requester (`support.tickets.own`) / `support.tickets.manage` | Notify assignee |
+| Closed (> 30 d) | Reopen request | new linked ticket `Open` | requester / `support.tickets.manage` | Link to original |
+| Any open | Escalate to Ops/Finance/Verification/Disputes | (unchanged) | `support.tickets.work` | Linked case created |
+| Any open | Merge into another ticket | Closed (merged) | `support.tickets.manage` | Messages linked |
+| Any open | Close | Closed | `support.tickets.manage` | — |
+
+SLA events (at risk at ≤ 25 % time left, breached) are logged on the ticket timeline (07).

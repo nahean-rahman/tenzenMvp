@@ -1,0 +1,62 @@
+// Seed entry point. FICTIONAL data only (docs/spec/11-sample-data.md, D-20). Idempotent: every row has a
+// deterministic id and is inserted with ON CONFLICT DO NOTHING, so running it twice changes nothing.
+// Never run against production: the script refuses when APP_ENV=production.
+import { getDb } from "../src/index";
+import { seedCatalog } from "./catalog";
+import { log, type Db } from "./helpers";
+import { resolveSeedPassword, seedIdentity } from "./identity";
+import { seedOps } from "./ops";
+import { seedTrade } from "./trade";
+
+const LOCAL_DEV_URL = "postgresql://postgres:postgres@localhost:54329/tenzen_dev";
+
+async function raiseCounters(db: Db): Promise<void> {
+  // Keep id_counter above every seeded public id so server-issued IDs never collide with seed IDs.
+  const tables: [string, string][] = [
+    ["BUY", "buyer_companies"],
+    ["SUP", "supplier_companies"],
+    ["PRD", "products"],
+    ["INQ", "inquiries"],
+    ["RFQ", "rfqs"],
+    ["QT", "quotations"],
+    ["ORD", "orders"],
+    ["SHP", "shipments"],
+    ["STL", "settlements"],
+    ["INV", "invoices"],
+    ["VC", "verification_cases"],
+    ["DSP", "disputes"],
+    ["TKT", "tickets"],
+    ["KB", "kb_articles"],
+    ["FR", "flag_rules"],
+  ];
+  for (const [prefix, table] of tables) {
+    await db.$executeRawUnsafe(
+      `INSERT INTO id_counter (prefix, value) SELECT $1, COALESCE(MAX(substring(public_id from '[0-9]+$')::bigint), 0) FROM ${table}
+       ON CONFLICT (prefix) DO UPDATE SET value = GREATEST(id_counter.value, EXCLUDED.value)`,
+      prefix,
+    );
+  }
+}
+
+async function main(): Promise<void> {
+  const appEnv = process.env.APP_ENV ?? "development";
+  if (appEnv === "production") throw new Error("seed: refusing to run with APP_ENV=production");
+  resolveSeedPassword(); // fail fast on staging without SEED_USER_PASSWORD
+  const db = getDb(process.env.DATABASE_URL ?? LOCAL_DEV_URL);
+  console.log(`seed: fictional sample data (docs/spec/11), APP_ENV=${appEnv}`);
+  try {
+    await seedIdentity(db);
+    await seedCatalog(db);
+    await seedTrade(db);
+    await seedOps(db);
+    await raiseCounters(db);
+    log("done", 0);
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+main().catch((e: unknown) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -1,0 +1,44 @@
+// Public asset route (ADR-004, UPL-09): streams a file only when its visibility is `public` (product, company and
+// category images, catalogs) and an entity has attached it (review M0 S5 / security L-1). Private, pending, ready-
+// but-unattached and deleted files are 404 here; private files go through UPL-05. The Blob store itself is private,
+// so raw storage URLs are never exposed. Short cache (no `immutable`): a file can be detached or deleted.
+import { ApiError, notFound } from "@/server/http/errors";
+import { uuidParam } from "@/server/http/params";
+import { clientIp, jsonError, requestIdFrom, type NextRouteContext } from "@/server/http/route";
+import { consumeRate } from "@/server/http/rate-limit";
+import { findPublicFile, refOf } from "@/server/services/uploads";
+import { contentDisposition, driverByName } from "@/server/storage";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: Request, ctx?: NextRouteContext) {
+  const requestId = requestIdFrom(req);
+  try {
+    const params = ctx ? await ctx.params : {};
+    const id = uuidParam(typeof params.uploadId === "string" ? params.uploadId : undefined, "File");
+    const rate = await consumeRate("public-read", `ip:${clientIp(req) ?? "unknown"}`);
+    if (rate && !rate.allowed) {
+      throw new ApiError("RATE_LIMITED", "Too many requests.", { retryAfterSeconds: rate.resetSeconds }, {
+        "Retry-After": String(rate.resetSeconds),
+      });
+    }
+    const f = await findPublicFile(id);
+    if (!f) throw notFound("File");
+    const bytes = await driverByName(f.driver).read(refOf(f));
+    if (!bytes) throw notFound("File");
+    return new Response(Buffer.from(bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": f.mime,
+        "Content-Length": String(bytes.byteLength),
+        "Content-Disposition": contentDisposition(f.mime, f.originalName),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=300, s-maxage=3600",
+        ...(f.sha256 ? { ETag: `"${f.sha256}"` } : {}),
+        "X-Request-Id": requestId,
+      },
+    });
+  } catch (e) {
+    return jsonError(e instanceof ApiError ? e : new ApiError("INTERNAL_ERROR", "File unavailable."), requestId);
+  }
+}

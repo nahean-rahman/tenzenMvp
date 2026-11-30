@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WF-007 Product Detail — Mobile Sticky Action Variant</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/tenzen/tokens.css">
+<link rel="stylesheet" href="ds/tenzen/components/bundle.css">
+<script src="ds/tenzen/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f7f9}
+a{color:#c34d00}a:hover{color:#923800}
+.root{font-family:var(--font-sans);color:var(--ink);background:var(--surface);min-height:100vh;box-sizing:border-box}
+.app{display:flex;flex-wrap:wrap;align-items:stretch}
+.side{flex:0 0 256px;display:flex}
+.side .tz-sidenav{min-height:100%}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.tz-topbar{flex-wrap:wrap;height:auto;min-height:64px;gap:24px;padding:12px 24px;row-gap:8px;background:var(--surface)}
+.ffoot{border-top:1px solid var(--line);margin-top:16px}
+.ffoot a{color:var(--ink);text-decoration:none}.ffoot a:hover{color:#c34d00}
+.content{padding:32px;box-sizing:border-box;width:100%;max-width:1440px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+.mk{max-width:1280px}
+.tz-tab{text-decoration:none}
+.navcap{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--on-night-muted);padding:12px 12px 4px}
+.mhead{background:var(--surface-raised);border-bottom:1px solid var(--line)}
+.mhead-in{max-width:1280px;margin:0 auto;padding:12px 32px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;box-sizing:border-box}
+.mnav{max-width:1280px;margin:0 auto;padding:0 32px 10px;display:flex;flex-wrap:wrap;gap:20px;font-size:14px;font-weight:600;box-sizing:border-box}
+.mnav a{color:var(--ink);text-decoration:none}
+.mnav a:hover{color:#c34d00}
+.foot{background:var(--night-deep);color:var(--on-night)}
+.foot a{color:var(--on-night);text-decoration:none}
+.foot a:hover{color:#fff;text-decoration:underline}
+@media (max-width:1100px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))!important}.g5,.g6{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+@media (max-width:900px){.split{grid-template-columns:minmax(0,1fr)!important}.g3{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media (max-width:767px){.side{flex-basis:100%}.side .tz-sidenav{width:100%;min-height:0;padding:12px}.tz-sidenav-list{flex-direction:row!important;flex-wrap:wrap}.navcap{display:none}.tz-sidenav-foot{display:none}
+.content{padding:16px}.g2,.g3,.g4,.g5,.g6{grid-template-columns:minmax(0,1fr)!important}.mhead-in,.mnav{padding-left:16px;padding-right:16px}.h1{font-size:26px;line-height:32px}.display{font-size:34px!important;line-height:40px!important}}
+</style>
+</helmet>
+<div class="root" style="width: 390px; height: 844px; min-height: 0; position: relative; overflow: hidden; background: var(--surface-raised);"><header style="height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid var(--line);"><a class="tz-btn tz-btn-ghost tz-btn-icon" href="WF-006-Product-Detail.dc.html" aria-label="Back" style="text-decoration: none;"><x-import component-from-global-scope="Tenzen.Icon" name="chevron-left"></x-import></a><x-import component-from-global-scope="Tenzen.Logo" size="{{ d.v1 }}"></x-import><div style="display: flex;"><a class="tz-btn tz-btn-ghost tz-btn-icon" href="WF-113-Global-Search-Overlay-Results-Modal.dc.html" aria-label="Search" style="text-decoration: none;"><x-import component-from-global-scope="Tenzen.Icon" name="search"></x-import></a><a class="tz-btn tz-btn-ghost tz-btn-icon" href="WF-020-Cart-Direct-Supplier-Checkout-Entry.dc.html" aria-label="Cart" style="text-decoration: none;"><x-import component-from-global-scope="Tenzen.Icon" name="shopping-cart"></x-import></a></div></header><div style="height: 640px; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px;"><img src="/_blob/460c9a0344a7c3bec207e5408f9b4b77" alt="Natural jute shopping bag — front (sample image)" style="display: block; width: 100%; height: 300px; object-fit: cover; border-radius: 8px;"><div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; "><x-import component-from-global-scope="Tenzen.Chip" variant="tint">Jute</x-import><x-import component-from-global-scope="Tenzen.Chip" variant="surface" icon="shield-check">Verified</x-import></div><h1 class="h3" style="margin: 0; font-size: 20px;">Natural Jute Shopping Bag with Cotton Web Handles</h1><div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; "><span class="kpi" style="color: var(--brand-orange);">$1.20 – $1.65</span><span style="font-size: 13px; color: var(--ink-muted);">/ Piece</span></div><section class="tz-card tz-card-warm" style="min-width: 0; padding: 16px;"><div class="g2" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;"><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;"><span class="label-caps" style="color: var(--ink-muted);">MOQ</span><span style="font-size: 14px; font-weight: 600; color: var(--ink);">1,000 Pieces</span></div><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;"><span class="label-caps" style="color: var(--ink-muted);">Lead Time</span><span style="font-size: 14px; font-weight: 600; color: var(--ink);">25–30 Days</span></div></div></section><div class="tz-table-wrap"><table class="tz-table"><thead><tr><th style="text-align: left;">Quantity</th><th style="text-align: right;">Unit Price (FOB)</th></tr></thead><tbody><tr><td style="text-align: left;">1,000 – 4,999 Pieces</td><td style="text-align: right;"><span style="font-weight: 700; color: var(--brand-orange-deep);">$1.65</span></td></tr><tr><td style="text-align: left;">5,000 – 9,999 Pieces</td><td style="text-align: right;"><span style="font-weight: 700; color: var(--brand-orange-deep);">$1.45</span></td></tr><tr><td style="text-align: left;">10,000+ Pieces</td><td style="text-align: right;"><span style="font-weight: 700; color: var(--brand-orange-deep);">$1.20</span></td></tr></tbody></table></div><section class="tz-card" style="min-width: 0; padding: 16px;"><div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; "><a href="WF-009-Supplier-Profile.dc.html" style="font-weight: 600; color: var(--ink);">Rupsha Jute Mills</a><x-import component-from-global-scope="Tenzen.Badge" tone="resolved">Verified Exporter (ERC)</x-import></div></section></div><div style="position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface-raised); border-top: 1px solid var(--line); box-shadow: var(--shadow-raised); padding: 12px 16px 24px; display: flex; gap: 8px;"><a class="tz-btn tz-btn-secondary tz-btn-lg tz-btn-icon" href="WF-019-Inquiry-Message-Thread.dc.html" aria-label="Send inquiry" style="text-decoration: none;"><x-import component-from-global-scope="Tenzen.Icon" name="message-square"></x-import></a><a class="tz-btn tz-btn-secondary tz-btn-lg" href="WF-020-Cart-Direct-Supplier-Checkout-Entry.dc.html" style="text-decoration: none;">Add to Cart</a><div style="flex: 1; display: flex;"><a class="tz-btn tz-btn-primary tz-btn-lg tz-btn-block" href="WF-020-Cart-Direct-Supplier-Checkout-Entry.dc.html" style="text-decoration: none;">Buy Now</a></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {"d": {"yes": true, "no": false, "v1": 28}};
+}
+}
+</script>
+</body>
+</html>
