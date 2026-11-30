@@ -76,6 +76,12 @@ describe("ProductCard", () => {
     expect(link).toMatch(/class="[^"]*\bunderline\b/);
     expect(link).toContain("z-10");
   });
+  it("puts the badge row under the image in narrow cards so the label is never clipped (UX-2)", () => {
+    const row = grid.match(/<div data-testid="product-card-badges" class="([^"]+)"/);
+    expect(row?.[1]).toContain("px-3");
+    expect(row?.[1]).toContain("@[15rem]/card:absolute");
+    expect(grid).toMatch(/^<article[^>]*class="[^"]*@container\/card/);
+  });
   it("hides price and actions when unavailable (BR-DISC-04) and shows the notice", () => {
     const html = renderToStaticMarkup(
       h(ProductCard, {
@@ -150,6 +156,21 @@ describe("SupplierCard, CategoryTile, CardGrid", () => {
     expect(html).toContain("Manufacturer · Gazipur · 12 yrs");
     expect(count(html, /—/g)).toBe(2);
     expect(html).toContain("(not available yet)");
+  });
+  it("supplier card inquiry is the orange outline, logo sits above the cover (UX-1, UX-3)", () => {
+    const html = renderToStaticMarkup(
+      h(SupplierCard, {
+        name: "Ananta Apparels",
+        href: "/s/ananta-apparels-SUP-1002",
+        verificationLevel: "audited",
+        cover: { src: "/sample/cover.svg", alt: "" },
+        primaryAction: { label: "Send Inquiry", onClick: noop },
+        secondaryAction: { label: "View Profile", href: "/s/ananta-apparels-SUP-1002" },
+      }),
+    );
+    expect(html).not.toContain('data-variant="primary"');
+    expect(html).toMatch(/data-variant="outline-brand"[^>]*>Send Inquiry</);
+    expect(html).toMatch(/data-testid="supplier-card-logo" class="relative /);
   });
   it("category tile is one link with name and pluralised count", () => {
     const html = renderToStaticMarkup(

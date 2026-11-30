@@ -51,7 +51,7 @@ function ActionButton({
   Link,
 }: {
   action: CardAction;
-  variant: "primary" | "outline";
+  variant: "primary" | "outline" | "outline-brand";
   describedBy: string;
   Link: LinkComponent;
 }) {
@@ -261,7 +261,7 @@ function ProductGridCard({
   const H = `h${headingLevel}` as "h2" | "h3" | "h4";
   return (
     <article
-      className={cn(cardShell, "h-full", className)}
+      className={cn(cardShell, "@container/card h-full", className)}
       data-variant="grid"
       data-unavailable={unavailable ? "true" : undefined}
       aria-labelledby={titleId}
@@ -283,7 +283,17 @@ function ProductGridCard({
         ) : (
           <MediaPlaceholder />
         )}
-        <div className="absolute top-2 left-2 flex flex-wrap gap-1 pr-14">
+        {saveSlot ? <div className="absolute top-2 right-2 z-10">{saveSlot}</div> : null}
+      </div>
+      {supplier.verificationLevel !== "unverified" || featured ? (
+        /*
+         * UX-2: overlaid on the image only when the card is wide enough for the badge text beside the save button;
+         * in narrow cards (2-column grid at 375) the row sits under the image so "Verified Exporter" is never cut.
+         */
+        <div
+          data-testid="product-card-badges"
+          className="flex flex-wrap gap-1 px-3 pt-3 @[15rem]/card:absolute @[15rem]/card:top-2 @[15rem]/card:left-2 @[15rem]/card:p-0 @[15rem]/card:pr-14"
+        >
           <VerificationBadge level={supplier.verificationLevel} className="shadow-card" />
           {featured ? (
             <Badge tone="info" className="shadow-card">
@@ -291,8 +301,7 @@ function ProductGridCard({
             </Badge>
           ) : null}
         </div>
-        {saveSlot ? <div className="absolute top-2 right-2 z-10">{saveSlot}</div> : null}
-      </div>
+      ) : null}
       <div className="flex flex-1 flex-col gap-2 p-3 md:p-4">
         {category ? <p className="t-label-caps text-ink-muted">{category}</p> : null}
         <H id={titleId} className="t-body-strong line-clamp-2 text-ink [overflow-wrap:anywhere]">
@@ -582,7 +591,10 @@ export function SupplierCard({
       </div>
       <div className="flex flex-1 flex-col gap-3 p-3 md:p-4">
         <div className="-mt-9 flex items-end gap-3">
-          <span className="rounded-pill border-2 border-surface-raised bg-surface-raised">
+          <span
+            data-testid="supplier-card-logo"
+            className="relative rounded-pill border-2 border-surface-raised bg-surface-raised"
+          >
             <Avatar name={name} src={logo?.src ?? null} size={48} />
           </span>
           {supplierId ? <RecordId id={supplierId} className="mb-1 text-ink-muted" /> : null}
@@ -644,7 +656,7 @@ export function SupplierCard({
               {primaryAction ? (
                 <ActionButton
                   action={primaryAction}
-                  variant="primary"
+                  variant="outline-brand"
                   describedBy={titleId}
                   Link={Link}
                 />
