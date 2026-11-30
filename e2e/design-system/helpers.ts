@@ -22,6 +22,10 @@ export async function expectNoAxeViolations(page: Page, scope?: string) {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
+  // After a client-side navigation (search, tab change) Next streams the new <title> in a moment later; axe must see
+  // the settled document, not the gap between titles (verify M1 run at 904911a: transient `document-title`). The
+  // title is still required: this waits for a non-empty one and fails if none appears.
+  await expect(page).toHaveTitle(/\S/);
   let b = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
   if (scope) b = b.include(scope);
   const { violations } = await b.analyze();
