@@ -2,7 +2,7 @@
 // the sidebar (main is a CSS container), not the viewport. At 768 px that area is about 450 px wide.
 import { expect, test } from "@playwright/test";
 import { NEEDS_DB, REMOTE } from "../remote";
-import { expectUsableInput, expectWithin } from "../design-system/helpers";
+import { expectTableFitsBox, expectUsableInput, expectWithin } from "../design-system/helpers";
 import {
   SUPPLIER_OWNER,
   createSupplier,
@@ -103,5 +103,20 @@ test.describe("supplier product list at 1280 px", () => {
       });
       expect(uncovered, `status badge ${i + 1} is fully visible`).toBe(true);
     }
+  });
+});
+
+// UX-34 (M1 UX review, round 3): the same check as the admin tables at both desktop widths.
+test.describe("supplier product list at 1280 and 1440 px", () => {
+  test("@WF-038 the table does not scroll sideways and each row's last action is inside the table box", async ({
+    page,
+  }, info) => {
+    test.skip(!["chromium-1280", "chromium-1440"].includes(info.project.name), "checks the 1280 and 1440 px layouts");
+    await signIn(page, SUPPLIER_OWNER);
+    await page.goto("/supplier/products");
+    const table = page.getByTestId("table-view");
+    await expect(table.getByTestId("product-link").first()).toBeVisible();
+    await expectTableFitsBox(table);
+    await expectNoHorizontalOverflow(page);
   });
 });

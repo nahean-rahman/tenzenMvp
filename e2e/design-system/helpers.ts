@@ -61,3 +61,31 @@ export async function expectWithin(inner: Locator, outer: Locator) {
   expect(a.x).toBeGreaterThanOrEqual(b.x - 0.5);
   expect(a.x + a.width).toBeLessThanOrEqual(b.x + b.width + 0.5);
 }
+
+/**
+ * A DataTable's table box (`table-view`) shows every column: it does not scroll sideways, and in every row the last
+ * row action (link or button in the last cell) lies fully inside the box (UX-22 at 768, UX-34 at 1280 and 1440).
+ */
+export async function expectTableFitsBox(table: Locator) {
+  await expect(table).toBeVisible();
+  await expect(table.locator("tbody tr").first()).toBeVisible();
+  const m = await table.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const left = box.left + el.clientLeft;
+    const right = left + el.clientWidth;
+    const rows = [...el.querySelectorAll("tbody tr")];
+    const outside = rows.flatMap((tr, i) => {
+      const cell = tr.lastElementChild;
+      const actions = cell ? [...cell.querySelectorAll("a, button")] : [];
+      const last = actions.at(-1);
+      if (!last) return [];
+      const r = last.getBoundingClientRect();
+      return r.left >= left - 0.5 && r.right <= right + 0.5 ? [] : [`row ${i + 1}: ${Math.round(r.left)}–${Math.round(r.right)} outside ${Math.round(left)}–${Math.round(right)}`];
+    });
+    const withActions = rows.filter((tr) => tr.lastElementChild?.querySelector("a, button")).length;
+    return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, outside, withActions };
+  });
+  expect(m.scrollWidth, `table content ${m.scrollWidth} px in a ${m.clientWidth} px box`).toBeLessThanOrEqual(m.clientWidth + 1);
+  expect(m.withActions, "rows with actions").toBeGreaterThan(0);
+  expect(m.outside).toEqual([]);
+}
