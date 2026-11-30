@@ -1,15 +1,18 @@
-// TEAM-01..05, TEAM-07 (supplier team, WF-037) and TEAM-06/08/09 (invitation acceptance for supplier, buyer and staff
+// TEAM-01..05, TEAM-07 (supplier team, WF-037), BTEAM-01..06 (buyer team, WF-029 /buyer/settings/team, CTO decision D5) and TEAM-06/08/09 (invitation acceptance for supplier, buyer and staff
 // invitations; route /auth/invite/[token], CTO decision 4).
 // Tokens: 32 random bytes (base64url) e-mailed once; only the SHA-256 is stored; single use (accept flips the row
 // from pending in a conditional update); expiry 7 days (BR-ACC-06, proposed default B-29); resend rotates the token.
-// Ownership: team endpoints act only on the caller's supplier company; another company's member or invitation is 404.
+// Ownership: team endpoints act only on the caller's own supplier or buyer company; another company's member or
+// invitation is 404.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
+  can,
   effectiveInvitationStatus,
   roleLabel,
   workspacesFor,
   type InvitationRegisterInput,
+  type BuyerRole,
   type InvitationStatusValue,
   type MembershipRole,
   type StaffRole,
@@ -92,18 +95,59 @@ async function sendInvitationEmail(i: InviteRow, token: string, inviterName: str
   });
 }
 
-// ---- TEAM-01 ---------------------------------------------------------------------------------------------------
+// ---- Company scope (supplier TEAM-*, buyer BTEAM-*, CTO decision D5) ----------------------------------------------
+// Both teams share one implementation; the scope names the company kind and the caller's company. Ownership: rows are
+// always filtered by the scope, so another company's member or invitation is 404.
 
-export async function listSupplierTeam(ctx: SessionContext) {
+interface TeamScope {
+  kind: "buyer" | "supplier";
+  companyId: string;
+  companyPublicId: string;
+}
+
+function supplierScope(ctx: SessionContext): TeamScope {
   const m = supplierMembership(ctx);
+  return { kind: "supplier", companyId: m.companyId, companyPublicId: m.companyPublicId };
+}
+
+/** The caller's buyer company (one buyer membership per user, BR-ACC-05); none → 403 like a missing key. */
+export function buyerMembership(ctx: SessionContext) {
+  const m = ctx.memberships.find((x) => x.companyKind === "buyer");
+  if (!m) throw forbidden("missing_permission");
+  return m;
+}
+
+function buyerScope(ctx: SessionContext): TeamScope {
+  const m = buyerMembership(ctx);
+  return { kind: "buyer", companyId: m.companyId, companyPublicId: m.companyPublicId };
+}
+
+function scopeWhere(s: TeamScope) {
+  return s.kind === "supplier"
+    ? { companyKind: "supplier" as const, supplierCompanyId: s.companyId }
+    : { companyKind: "buyer" as const, buyerCompanyId: s.companyId };
+}
+
+/** Locks the company's owner rows so two concurrent demotions/removals cannot both pass the last-owner check. */
+async function lockOwners(tx: DbOrTx, s: TeamScope): Promise<void> {
+  if (s.kind === "supplier") {
+    await tx.$queryRaw`SELECT id FROM memberships WHERE supplier_company_id = ${s.companyId}::uuid AND role = 'owner' FOR UPDATE`;
+  } else {
+    await tx.$queryRaw`SELECT id FROM memberships WHERE buyer_company_id = ${s.companyId}::uuid AND role = 'owner' FOR UPDATE`;
+  }
+}
+
+// ---- TEAM-01 / BTEAM-01 -------------------------------------------------------------------------------------------
+
+async function listTeam(s: TeamScope) {
   const [members, invites] = await Promise.all([
     db().membership.findMany({
-      where: { companyKind: "supplier", supplierCompanyId: m.companyId, user: { deletedAt: null } },
+      where: { ...scopeWhere(s), user: { deletedAt: null } },
       include: { user: { select: { id: true, name: true, email: true, lastLoginAt: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
     db().teamInvite.findMany({
-      where: { companyKind: "supplier", supplierCompanyId: m.companyId, status: { in: ["pending", "expired"] } },
+      where: { ...scopeWhere(s), status: { in: ["pending", "expired"] } },
       include: inviteInclude,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
@@ -112,6 +156,17 @@ export async function listSupplierTeam(ctx: SessionContext) {
     members: members.map(memberDto),
     invitations: invites.map((i) => invitationDto(i)),
   };
+}
+
+export async function listSupplierTeam(ctx: SessionContext) {
+  return listTeam(supplierScope(ctx));
+}
+
+/** BTEAM-01: every buyer role views the team; `canManage` mirrors buyer.team.manage for the caller's company. */
+export async function listBuyerTeam(ctx: SessionContext) {
+  const s = buyerScope(ctx);
+  const team = await listTeam(s);
+  return { ...team, canManage: can(ctx.principal, "buyer.team.manage", { buyerCompanyId: s.companyId }) };
 }
 
 function memberDto(x: { id: string; role: MembershipRole; createdAt: Date; user: { id: string; name: string; email: string; lastLoginAt: Date | null } }) {
@@ -126,24 +181,19 @@ function memberDto(x: { id: string; role: MembershipRole; createdAt: Date; user:
   };
 }
 
-// ---- TEAM-02 ---------------------------------------------------------------------------------------------------
+// ---- TEAM-02 / BTEAM-02 -------------------------------------------------------------------------------------------
 
-export async function inviteSupplierMember(
-  ctx: SessionContext,
-  input: { email: string; role: Exclude<MembershipRole, "owner"> },
-  meta: RequestMeta,
-) {
-  const m = supplierMembership(ctx);
+async function inviteMember(ctx: SessionContext, s: TeamScope, input: { email: string; role: Exclude<MembershipRole, "owner"> }, meta: RequestMeta) {
   const email = input.email.toLowerCase();
-  const actor = actorOf(ctx, "supplier");
+  const actor = actorOf(ctx, s.kind);
   const { token, tokenHash } = newInvitationToken();
   const invite = await db().$transaction(async (tx) => {
     const member = await tx.membership.count({
-      where: { companyKind: "supplier", supplierCompanyId: m.companyId, user: { email, deletedAt: null } },
+      where: { ...scopeWhere(s), user: { email, deletedAt: null } },
     });
     if (member) throw conflict("already_exists", "This person is already a member of your team.");
     const pending = await tx.teamInvite.findFirst({
-      where: { companyKind: "supplier", supplierCompanyId: m.companyId, email, status: "pending", expiresAt: { gt: now() } },
+      where: { ...scopeWhere(s), email, status: "pending", expiresAt: { gt: now() } },
       select: { id: true },
     });
     if (pending) throw conflict("already_exists", "An invitation is already pending for this email. Resend it instead.", { invitationId: pending.id });
@@ -151,8 +201,7 @@ export async function inviteSupplierMember(
     const row = await tx.teamInvite.create({
       data: {
         id: randomUUID(),
-        companyKind: "supplier",
-        supplierCompanyId: m.companyId,
+        ...scopeWhere(s),
         email,
         role: input.role,
         tokenHash,
@@ -169,8 +218,8 @@ export async function inviteSupplierMember(
       action: "invitation.created",
       entityType: "Invitation",
       entityId: row.id,
-      entityPublicId: m.companyPublicId,
-      after: { email, role: input.role, kind: "supplier", expiresAt: row.expiresAt.toISOString() },
+      entityPublicId: s.companyPublicId,
+      after: { email, role: input.role, kind: s.kind, expiresAt: row.expiresAt.toISOString() },
       meta,
     });
     return row;
@@ -179,43 +228,54 @@ export async function inviteSupplierMember(
   return invitationDto(invite);
 }
 
-// ---- TEAM-03 / TEAM-04 -----------------------------------------------------------------------------------------
+export async function inviteSupplierMember(
+  ctx: SessionContext,
+  input: { email: string; role: Exclude<MembershipRole, "owner"> },
+  meta: RequestMeta,
+) {
+  return inviteMember(ctx, supplierScope(ctx), input, meta);
+}
 
-async function findMember(tx: DbOrTx, companyId: string, membershipId: string) {
+/** BTEAM-02: `manager` or `viewer` (the owner role is not invitable, BR-ACC-11). */
+export async function inviteBuyerMember(ctx: SessionContext, input: { email: string; role: "manager" | "viewer" }, meta: RequestMeta) {
+  return inviteMember(ctx, buyerScope(ctx), input, meta);
+}
+
+// ---- TEAM-03 / TEAM-04 / BTEAM-03 / BTEAM-04 ------------------------------------------------------------------------
+
+async function findMember(tx: DbOrTx, s: TeamScope, membershipId: string) {
   const row = await tx.membership.findFirst({
-    where: { id: membershipId, companyKind: "supplier", supplierCompanyId: companyId },
+    where: { id: membershipId, ...scopeWhere(s) },
     include: { user: { select: { id: true, name: true, email: true, lastLoginAt: true } } },
   });
   if (!row) throw notFound("Team member");
   return row;
 }
 
-async function assertNotLastOwner(tx: DbOrTx, companyId: string, membershipId: string) {
+async function assertNotLastOwner(tx: DbOrTx, s: TeamScope, membershipId: string) {
   const others = await tx.membership.count({
-    where: { companyKind: "supplier", supplierCompanyId: companyId, role: "owner", id: { not: membershipId } },
+    where: { ...scopeWhere(s), role: "owner", id: { not: membershipId } },
   });
   if (others === 0) throw conflict("last_owner", "A company needs at least one Owner. Make someone else Owner first.");
 }
 
-export async function updateSupplierMember(ctx: SessionContext, membershipId: string, role: MembershipRole, meta: RequestMeta) {
-  const m = supplierMembership(ctx);
+async function updateMember(ctx: SessionContext, s: TeamScope, membershipId: string, role: MembershipRole, meta: RequestMeta) {
   return db().$transaction(async (tx) => {
-    // Lock the company's owner rows so two concurrent demotions cannot both pass the last-owner check.
-    await tx.$queryRaw`SELECT id FROM memberships WHERE supplier_company_id = ${m.companyId}::uuid AND role = 'owner' FOR UPDATE`;
-    const row = await findMember(tx, m.companyId, membershipId);
+    await lockOwners(tx, s);
+    const row = await findMember(tx, s, membershipId);
     if (row.role === role) return memberDto(row);
-    if (row.role === "owner") await assertNotLastOwner(tx, m.companyId, row.id);
+    if (row.role === "owner") await assertNotLastOwner(tx, s, row.id);
     const updated = await tx.membership.update({
       where: { id: row.id },
       data: { role },
       include: { user: { select: { id: true, name: true, email: true, lastLoginAt: true } } },
     });
     await audit(tx, {
-      actor: actorOf(ctx, "supplier"),
+      actor: actorOf(ctx, s.kind),
       action: "membership.role_changed",
       entityType: "Membership",
       entityId: row.id,
-      entityPublicId: m.companyPublicId,
+      entityPublicId: s.companyPublicId,
       before: { userId: row.userId, role: row.role },
       after: { userId: row.userId, role },
       meta,
@@ -224,49 +284,65 @@ export async function updateSupplierMember(ctx: SessionContext, membershipId: st
   });
 }
 
-export async function removeSupplierMember(ctx: SessionContext, membershipId: string, meta: RequestMeta) {
-  const m = supplierMembership(ctx);
+async function removeMember(ctx: SessionContext, s: TeamScope, membershipId: string, meta: RequestMeta) {
   await db().$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM memberships WHERE supplier_company_id = ${m.companyId}::uuid AND role = 'owner' FOR UPDATE`;
-    const row = await findMember(tx, m.companyId, membershipId);
-    if (row.role === "owner") await assertNotLastOwner(tx, m.companyId, row.id);
+    await lockOwners(tx, s);
+    const row = await findMember(tx, s, membershipId);
+    if (row.role === "owner") await assertNotLastOwner(tx, s, row.id);
     await tx.membership.delete({ where: { id: row.id } });
     await audit(tx, {
-      actor: actorOf(ctx, "supplier"),
+      actor: actorOf(ctx, s.kind),
       action: "membership.removed",
       entityType: "Membership",
       entityId: row.id,
-      entityPublicId: m.companyPublicId,
+      entityPublicId: s.companyPublicId,
       before: { userId: row.userId, email: row.user.email, role: row.role },
       meta,
     });
   });
 }
 
-// ---- TEAM-05 / TEAM-07 -----------------------------------------------------------------------------------------
+export async function updateSupplierMember(ctx: SessionContext, membershipId: string, role: MembershipRole, meta: RequestMeta) {
+  return updateMember(ctx, supplierScope(ctx), membershipId, role, meta);
+}
 
-async function findCompanyInvite(tx: DbOrTx, companyId: string, invitationId: string) {
+export async function removeSupplierMember(ctx: SessionContext, membershipId: string, meta: RequestMeta) {
+  return removeMember(ctx, supplierScope(ctx), membershipId, meta);
+}
+
+/** BTEAM-03: one role per membership (BR-ACC-03); the last Owner can't be demoted (BR-ACC-04 default, B-29). */
+export async function updateBuyerMember(ctx: SessionContext, membershipId: string, role: BuyerRole, meta: RequestMeta) {
+  return updateMember(ctx, buyerScope(ctx), membershipId, role, meta);
+}
+
+/** BTEAM-04: ends the membership; the last Owner can't be removed. */
+export async function removeBuyerMember(ctx: SessionContext, membershipId: string, meta: RequestMeta) {
+  return removeMember(ctx, buyerScope(ctx), membershipId, meta);
+}
+
+// ---- TEAM-05 / TEAM-07 / BTEAM-05 / BTEAM-06 ------------------------------------------------------------------------
+
+async function findCompanyInvite(tx: DbOrTx, s: TeamScope, invitationId: string) {
   const row = await tx.teamInvite.findFirst({
-    where: { id: invitationId, companyKind: "supplier", supplierCompanyId: companyId },
+    where: { id: invitationId, ...scopeWhere(s) },
     include: inviteInclude,
   });
   if (!row) throw notFound("Invitation");
   return row;
 }
 
-export async function revokeSupplierInvitation(ctx: SessionContext, invitationId: string, meta: RequestMeta) {
-  const m = supplierMembership(ctx);
+async function revokeInvitation(ctx: SessionContext, s: TeamScope, invitationId: string, meta: RequestMeta) {
   await db().$transaction(async (tx) => {
-    const row = await findCompanyInvite(tx, m.companyId, invitationId);
+    const row = await findCompanyInvite(tx, s, invitationId);
     const from = statusOf(row);
     await transition(tx, {
       entity: "invitation",
       entityId: row.id,
-      entityPublicId: m.companyPublicId,
+      entityPublicId: s.companyPublicId,
       from,
       to: "revoked",
       action: "revoke",
-      actor: actorOf(ctx, "supplier"),
+      actor: actorOf(ctx, s.kind),
       before: { email: row.email },
       meta,
     });
@@ -278,13 +354,12 @@ export async function revokeSupplierInvitation(ctx: SessionContext, invitationId
   });
 }
 
-export async function resendSupplierInvitation(ctx: SessionContext, invitationId: string, meta: RequestMeta) {
-  const m = supplierMembership(ctx);
+async function resendInvitation(ctx: SessionContext, s: TeamScope, invitationId: string, meta: RequestMeta) {
   const { token, tokenHash } = newInvitationToken();
   const updated = await db().$transaction(async (tx) => {
-    const row = await findCompanyInvite(tx, m.companyId, invitationId);
+    const row = await findCompanyInvite(tx, s, invitationId);
     const from = statusOf(row);
-    const actor = actorOf(ctx, "supplier");
+    const actor = actorOf(ctx, s.kind);
     const at = now();
     const expiresAt = new Date(at.getTime() + INVITATION_TTL_DAYS * DAY_MS);
     if (from === "pending") {
@@ -293,7 +368,7 @@ export async function resendSupplierInvitation(ctx: SessionContext, invitationId
         action: "invitation.resent",
         entityType: "Invitation",
         entityId: row.id,
-        entityPublicId: m.companyPublicId,
+        entityPublicId: s.companyPublicId,
         before: { status: from, expiresAt: row.expiresAt.toISOString(), sendCount: row.sendCount },
         after: { status: "pending", expiresAt: expiresAt.toISOString(), sendCount: row.sendCount + 1 },
         meta,
@@ -303,7 +378,7 @@ export async function resendSupplierInvitation(ctx: SessionContext, invitationId
       await transition(tx, {
         entity: "invitation",
         entityId: row.id,
-        entityPublicId: m.companyPublicId,
+        entityPublicId: s.companyPublicId,
         from,
         to: "pending",
         action: "resend",
@@ -322,6 +397,24 @@ export async function resendSupplierInvitation(ctx: SessionContext, invitationId
   });
   await sendInvitationEmail(updated, token, ctx.user.name);
   return invitationDto(updated);
+}
+
+export async function revokeSupplierInvitation(ctx: SessionContext, invitationId: string, meta: RequestMeta) {
+  return revokeInvitation(ctx, supplierScope(ctx), invitationId, meta);
+}
+
+export async function resendSupplierInvitation(ctx: SessionContext, invitationId: string, meta: RequestMeta) {
+  return resendInvitation(ctx, supplierScope(ctx), invitationId, meta);
+}
+
+/** BTEAM-05: only a pending, unexpired invitation can be revoked (409 invalid_state_transition otherwise). */
+export async function revokeBuyerInvitation(ctx: SessionContext, invitationId: string, meta: RequestMeta) {
+  return revokeInvitation(ctx, buyerScope(ctx), invitationId, meta);
+}
+
+/** BTEAM-06 (mirrors TEAM-07, BR-ACC-06 default B-29): new token, new 7-day expiry, new e-mail; not idempotent. */
+export async function resendBuyerInvitation(ctx: SessionContext, invitationId: string, meta: RequestMeta) {
+  return resendInvitation(ctx, buyerScope(ctx), invitationId, meta);
 }
 
 // ---- TEAM-08 / TEAM-06 / TEAM-09 ---------------------------------------------------------------------------------
