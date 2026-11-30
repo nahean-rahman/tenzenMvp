@@ -38,6 +38,7 @@ export default defineConfig({
         url: `${localURL}/api/health`,
         timeout: 240_000,
         reuseExistingServer: false,
-        env: { APP_ENV: process.env.APP_ENV ?? "test", ROBOTS_NOINDEX: "true" },
+        // Absolute public file URLs are built from APP_BASE_URL; point it at this server, not the 3000 default.
+        env: { APP_ENV: process.env.APP_ENV ?? "test", ROBOTS_NOINDEX: "true", APP_BASE_URL: localURL },
       },
 });
