@@ -299,21 +299,34 @@ const nonPublicProducts = (w: World) => [
 ];
 const nonListedSuppliers = (w: World) => [w.sSusp, w.sUnv];
 
+/**
+ * Every public read spends the public-read budget (120 per minute per client IP, SSR pages included), and one test
+ * here makes more than that (CTO verify M2 at a2ff242: RATE-LIMITED page loads). Each public API read gets its own
+ * client IP, and each page load re-isolates the browser context first. No assertion depends on the IP.
+ */
+const ownIp = () => ({
+  "x-forwarded-for": `10.${randomInt(1, 255)}.${randomInt(0, 256)}.${randomInt(1, 255)}`,
+});
+async function visit(page: Page, url: string) {
+  await isolateClient(page);
+  return page.goto(url);
+}
+
 async function json(page: Page, url: string, status = 200) {
-  const res = await page.request.get(url);
+  const res = await page.request.get(url, { headers: ownIp() });
   expect(res.status(), url).toBe(status);
   return res.text();
 }
 
 /** Text of every sitemap segment (index → segments). */
 async function sitemapText(page: Page) {
-  const index = await page.request.get("/sitemap.xml");
+  const index = await page.request.get("/sitemap.xml", { headers: ownIp() });
   expect(index.status()).toBe(200);
   const locs = [...(await index.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!);
   expect(locs.length).toBeGreaterThan(0);
   const parts: string[] = [];
   for (const loc of locs) {
-    const r = await page.request.get(new URL(loc).pathname);
+    const r = await page.request.get(new URL(loc).pathname, { headers: ownIp() });
     expect(r.status(), loc).toBe(200);
     parts.push(await r.text());
   }
@@ -363,6 +376,7 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     // The category filter on a hidden category finds nothing.
     const hiddenFilter = await page.request.get(
       `/api/v1/catalog/products?category=${w.hiddenCat.slug}`,
+      { headers: ownIp() },
     );
     if (hiddenFilter.status() === 200) none("CATL-02 category=hidden", await hiddenFilter.text());
 
@@ -393,7 +407,9 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     none("CATL-07 S_ok", cat);
     has("CATL-07 S_ok", cat, w.pOk.publicId);
     for (const s of nonListedSuppliers(w)) {
-      const r = await page.request.get(`/api/v1/catalog/suppliers/${s.publicId}/products`);
+      const r = await page.request.get(`/api/v1/catalog/suppliers/${s.publicId}/products`, {
+        headers: ownIp(),
+      });
       if (r.status() === 200) none(`CATL-07 ${s.publicId}`, await r.text());
       else if (r.status() !== 404) failures.push(`CATL-07 ${s.publicId}: ${r.status()}`);
     }
@@ -411,7 +427,7 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     // CAT-01 tree / CAT-02 node: no hidden category, its subtree or a public child of a hidden root.
     none("CAT-01", await json(page, "/api/v1/categories"));
     for (const slug of [w.hiddenCat.slug, w.childOfHidden.slug, w.hiddenRoot.slug]) {
-      const r = await page.request.get(`/api/v1/categories/${slug}`);
+      const r = await page.request.get(`/api/v1/categories/${slug}`, { headers: ownIp() });
       if (r.status() !== 404) failures.push(`CAT-02 ${slug}: ${r.status()}, expected 404`);
     }
 
@@ -433,14 +449,18 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     expect(live).toContain(w.pRev.name);
     expect(live).not.toContain(w.revTok);
     for (const p of [w.pDraft, w.pPending, w.pArchived, w.pUnv, w.pHid, w.pAnc]) {
-      const r = await page.request.get(`/api/v1/catalog/products/${p.publicId}`);
+      const r = await page.request.get(`/api/v1/catalog/products/${p.publicId}`, {
+        headers: ownIp(),
+      });
       if (r.status() !== 404) failures.push(`CATL-03 ${p.name}: ${r.status()}, expected 404`);
-      const pg = await page.goto(`/p/${p.slug}-${p.publicId}`);
+      const pg = await visit(page, `/p/${p.slug}-${p.publicId}`);
       if (pg?.status() !== 404) failures.push(`/p ${p.name}: ${pg?.status()}, expected 404`);
     }
-    const susp = await page.request.get(`/api/v1/catalog/products/${w.pSusp.publicId}`);
+    const susp = await page.request.get(`/api/v1/catalog/products/${w.pSusp.publicId}`, {
+      headers: ownIp(),
+    });
     if (![200, 404].includes(susp.status())) failures.push(`CATL-03 suspended: ${susp.status()}`);
-    await page.goto(`/p/${w.pSusp.slug}-${w.pSusp.publicId}`);
+    await visit(page, `/p/${w.pSusp.slug}-${w.pSusp.publicId}`);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
     await expect(page.getByRole("button", { name: /Send Inquiry/i })).toHaveCount(0);
     await expect(
@@ -450,16 +470,18 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     // CATL-06: S_ok 200; S_susp 404 (BR-SUP-02); S_unv reachable with unverified (BR-VER-15 grey notice) and no
     // contact or inquiry action.
     await json(page, `/api/v1/catalog/suppliers/${w.sOk.publicId}`);
-    const sr = await page.request.get(`/api/v1/catalog/suppliers/${w.sSusp.publicId}`);
+    const sr = await page.request.get(`/api/v1/catalog/suppliers/${w.sSusp.publicId}`, {
+      headers: ownIp(),
+    });
     if (sr.status() !== 404) failures.push(`CATL-06 suspended: ${sr.status()}, expected 404`);
-    const sp = await page.goto(`/s/${w.sSusp.slug}-${w.sSusp.publicId}`);
+    const sp = await visit(page, `/s/${w.sSusp.slug}-${w.sSusp.publicId}`);
     if (sp?.status() !== 404) failures.push(`/s suspended: ${sp?.status()}, expected 404`);
     const unv = JSON.parse(
       await json(page, `/api/v1/catalog/suppliers/${w.sUnv.publicId}`),
     ) as Record<string, unknown>;
     if (!JSON.stringify(unv).includes('"notice":"supplier_unverified"'))
       failures.push("CATL-06 unverified: no supplier_unverified notice");
-    await page.goto(`/s/${w.sUnv.slug}-${w.sUnv.publicId}`);
+    await visit(page, `/s/${w.sUnv.slug}-${w.sUnv.publicId}`);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
     // BR-VER-15: the grey notice is the only unverified signal (UX-5 removed the header badge this matched before).
     await expect(page.getByTestId("supplier-unverified-notice")).toBeVisible();
@@ -472,21 +494,21 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
       `/c/${w.hiddenRoot.slug}`,
       `/c/${w.hiddenRoot.slug}/${w.childOfHidden.slug}`,
     ]) {
-      const r = await page.goto(p);
+      const r = await visit(page, p);
       if (r?.status() !== 404) failures.push(`${p}: ${r?.status()}, expected 404`);
     }
 
     // The search page lists exactly the two public products; the collection page only P_ok.
-    await page.goto(`/search?q=${w.tok}`);
+    await visit(page, `/search?q=${w.tok}`);
     await expect(page.getByTestId("search-loading")).toHaveCount(0, { timeout: 20_000 });
     const results = page.getByTestId("search-results");
     await expect(results.getByText(w.pOk.name)).toBeVisible();
     await expect(results.getByText(w.pRev.name)).toBeVisible();
     for (const p of nonPublicProducts(w)) await expect(page.getByText(p.name)).toHaveCount(0);
-    await page.goto(`/collections/${w.collection!.slug}`);
+    await visit(page, `/collections/${w.collection!.slug}`);
     await expect(page.getByText(w.pOk.name).first()).toBeVisible();
     for (const p of nonPublicProducts(w)) await expect(page.getByText(p.name)).toHaveCount(0);
-    await page.goto(`/suppliers?q=${w.tok}`);
+    await visit(page, `/suppliers?q=${w.tok}`);
     await expect(page.getByText(w.sOk.legalName).first()).toBeVisible();
     for (const s of nonListedSuppliers(w)) await expect(page.getByText(s.legalName)).toHaveCount(0);
 
@@ -582,13 +604,13 @@ test.describe("@WF-006 @WF-009 BR-DISC-05 on public files (UPL-09)", () => {
 
     const failures: string[] = [];
     for (const c of cases) {
-      const r = await page.request.get(`/api/v1/files/${c.id}`);
+      const r = await page.request.get(`/api/v1/files/${c.id}`, { headers: ownIp() });
       if (r.status() !== c.want) failures.push(`${c.what}: ${r.status()}, expected ${c.want}`);
     }
     // Suspending S_ok takes its served files down on the next request (no stale cache in the app).
     await db.supplierCompany.update({ where: { id: w.sOk.id }, data: { status: "suspended" } });
     for (const c of cases.filter((x) => x.want === 200)) {
-      const r = await page.request.get(`/api/v1/files/${c.id}`);
+      const r = await page.request.get(`/api/v1/files/${c.id}`, { headers: ownIp() });
       if (r.status() !== 404)
         failures.push(`${c.what} after suspension: ${r.status()}, expected 404`);
     }

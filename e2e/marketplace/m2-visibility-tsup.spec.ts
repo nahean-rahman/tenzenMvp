@@ -4,7 +4,7 @@
 //   supplier_unverified_active and buyer_team (owner / manager / viewer), all in one namespace that TSUP-04 removes.
 // The namespace's search term matches exactly the fixture products, so every list can be checked for "exactly these".
 // Runs wherever TEST_SUPPORT_SECRET is available (remote, or locally when exported); server-side, so one width.
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { TEST_PASSWORD, isolateClient } from "../auth/helpers";
 import { NEEDS_TSUP, TSUP_AVAILABLE } from "../remote";
@@ -27,6 +27,19 @@ async function fixture(page: Page, fixture: string, namespace: string, extra: Re
   });
   expect(r.status(), `TSUP-03 ${fixture}: ${await r.text()}`).toBe(201);
   return (await r.json()) as Fixture;
+}
+
+/**
+ * The visibility test makes more public reads than one client IP's public-read budget allows per minute (120, SSR
+ * pages included; CTO verify M2 at a2ff242 hit RATE-LIMITED in the DB twin of this spec). Each public API read gets
+ * its own client IP and each page load re-isolates the context first (honoured locally; a deployed edge keys its own).
+ */
+const ownIp = () => ({
+  "x-forwarded-for": `10.${randomInt(1, 255)}.${randomInt(0, 256)}.${randomInt(1, 255)}`,
+});
+async function visit(page: Page, url: string) {
+  await isolateClient(page);
+  return page.goto(url);
 }
 
 async function signInAs(page: Page, email: string) {
@@ -68,7 +81,7 @@ test.describe("@WF-003 @WF-006 @WF-008 @WF-009 @WF-012 @WF-113 visibility and bu
         if (text.includes(revised.pendingRevisionName!)) failures.push(`${where}: shows the pending revision name`);
       };
       const get = async (url: string) => {
-        const r = await page.request.get(url);
+        const r = await page.request.get(url, { headers: ownIp() });
         if (r.status() !== 200) failures.push(`GET ${url}: ${r.status()}`);
         return r.text();
       };
@@ -91,42 +104,42 @@ test.describe("@WF-003 @WF-006 @WF-008 @WF-009 @WF-012 @WF-113 visibility and bu
 
       // Direct reads and pages.
       const unvProduct = unv.products[0]!;
-      const r1 = await page.request.get(`/api/v1/catalog/products/${unvProduct.id}`);
+      const r1 = await page.request.get(`/api/v1/catalog/products/${unvProduct.id}`, { headers: ownIp() });
       if (r1.status() !== 404) failures.push(`CATL-03 unverified product: ${r1.status()}, expected 404 (BR-DISC-13 off)`);
-      const p1 = await page.goto(unvProduct.path);
+      const p1 = await visit(page, unvProduct.path);
       if (p1?.status() !== 404) failures.push(`${unvProduct.path}: ${p1?.status()}, expected 404`);
       const suspProduct = susp.products[0]!;
-      await page.goto(suspProduct.path);
+      await visit(page, suspProduct.path);
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
       await expect(page.getByRole("button", { name: /Send Inquiry/i })).toHaveCount(0);
-      const s1 = await page.request.get(`/api/v1/catalog/suppliers/${sSusp.id}`);
+      const s1 = await page.request.get(`/api/v1/catalog/suppliers/${sSusp.id}`, { headers: ownIp() });
       if (s1.status() !== 404) failures.push(`CATL-06 suspended: ${s1.status()}, expected 404 (BR-SUP-02)`);
-      const sp = await page.goto(sSusp.profilePath!);
+      const sp = await visit(page, sSusp.profilePath!);
       if (sp?.status() !== 404) failures.push(`${sSusp.profilePath}: ${sp?.status()}, expected 404`);
       const u1 = await get(`/api/v1/catalog/suppliers/${sUnv.id}`);
       if (!u1.includes('"notice":"supplier_unverified"')) failures.push("CATL-06 unverified: no supplier_unverified notice");
-      await page.goto(sUnv.profilePath!);
+      await visit(page, sUnv.profilePath!);
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
-      await page.goto(`/search?q=${term}`);
+      await visit(page, `/search?q=${term}`);
       await expect(page.getByTestId("search-loading")).toHaveCount(0, { timeout: 20_000 });
       for (const p of ok) await expect(page.getByTestId("search-results").getByText(p.name)).toBeVisible();
       for (const p of bad) await expect(page.getByText(p.name)).toHaveCount(0);
 
       // UPL-09 images: public owner 200, suspended / unverified owner 404.
       for (const id of ok[0]!.imageUploadIds) {
-        const r = await page.request.get(`/api/v1/files/${id}`);
+        const r = await page.request.get(`/api/v1/files/${id}`, { headers: ownIp() });
         if (r.status() !== 200) failures.push(`image of ${ok[0]!.name}: ${r.status()}, expected 200`);
       }
       for (const p of bad)
         for (const id of p.imageUploadIds) {
-          const r = await page.request.get(`/api/v1/files/${id}`);
+          const r = await page.request.get(`/api/v1/files/${id}`, { headers: ownIp() });
           if (r.status() !== 404) failures.push(`image of ${p.name}: ${r.status()}, expected 404`);
         }
 
       // Sitemap: catalog products present, the rest absent.
-      const index = await (await page.request.get("/sitemap.xml")).text();
+      const index = await (await page.request.get("/sitemap.xml", { headers: ownIp() })).text();
       let xml = "";
-      for (const m of index.matchAll(/<loc>([^<]+)<\/loc>/g)) xml += await (await page.request.get(new URL(m[1]!).pathname)).text();
+      for (const m of index.matchAll(/<loc>([^<]+)<\/loc>/g)) xml += await (await page.request.get(new URL(m[1]!).pathname, { headers: ownIp() })).text();
       for (const p of ok) if (!xml.includes(p.path)) failures.push(`sitemap: missing ${p.path}`);
       for (const p of bad) if (xml.includes(p.id)) failures.push(`sitemap: lists ${p.path}`);
       if (xml.includes(sSusp.id) || xml.includes(sUnv.id)) failures.push("sitemap: lists a non-listable supplier");
