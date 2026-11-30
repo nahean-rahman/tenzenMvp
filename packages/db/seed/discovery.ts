@@ -25,9 +25,11 @@ import {
   SAVED_SEARCHES,
   SEARCH_SYNONYMS,
 } from "./data/discovery";
+import { KB_ARTICLES } from "./data/help";
 import { putSeedFile, seedStorageDriver } from "./files";
 import { addDays, insertMany, log, NOW, slugify, uid, type Db } from "./helpers";
 import { userId } from "./identity";
+import { labelledPlaceholder } from "./product-images";
 import { assertPublicIdsFree } from "./supply";
 import { supplierUser } from "./trade";
 
@@ -40,6 +42,8 @@ export async function seedDiscovery(db: Db): Promise<void> {
   await seedSupplierDiscovery(db);
   await seedBuyerDiscovery(db);
   await seedDiscoveryDocuments(db);
+  await seedSupplierMedia(db);
+  await seedKnowledgeBase(db);
 }
 
 // ---- products -------------------------------------------------------------------------------------------------------
@@ -372,4 +376,163 @@ async function seedDiscoveryDocuments(db: Db): Promise<void> {
   }
   log(`M2 document files (${driver})`, targets.length);
   if (repointed) log("M2 documents repointed", repointed);
+}
+
+// ---- supplier logo, cover and factory photos (WF-009 / WF-008 / WF-011) ---------------------------------------------
+
+/** Verified spec 11 suppliers (SUP-1014 is unverified: its media would stay unserved under B-61, so it gets none). */
+const MEDIA_SUPPLIERS = SUPPLIERS.filter((s) => s.level !== "unverified").map((s) => s.id);
+
+const MEDIA = [
+  { slot: "logo", purpose: "company_logo", width: 400, height: 400, label: "SAMPLE LOGO", shade: 0 },
+  { slot: "cover", purpose: "company_cover", width: 1600, height: 400, label: "SAMPLE COVER", shade: 1 },
+  { slot: "photo1", purpose: "company_photo", width: 1200, height: 900, label: "SAMPLE PHOTO 1/3", shade: 0, kind: "factory", caption: "Factory exterior (sample image)" },
+  { slot: "photo2", purpose: "company_photo", width: 1200, height: 900, label: "SAMPLE PHOTO 2/3", shade: 1, kind: "production", caption: "Production floor (sample image)" },
+  { slot: "photo3", purpose: "company_photo", width: 1200, height: 900, label: "SAMPLE PHOTO 3/3", shade: 2, kind: "office", caption: "Office and showroom (sample image)" },
+] as const;
+
+export const supplierMediaFileId = (supplier: string, slot: string): string => uid(`file:media:${supplier}:${slot}`);
+
+/**
+ * Stored PNG placeholders, put through the environment's storage driver exactly like an upload: public file_objects
+ * rows (purposes company_logo / company_cover / company_photo) attached to the SupplierCompany, and the company's
+ * logo_url / cover_url / photo_urls / photo_details pointing at /api/v1/files/<id> (the SUP-02 storage shape). UPL-09
+ * serves them only while the supplier is publicly visible. A supplier is touched only while it was never edited in
+ * the app (version 1) and its media columns are still empty or already exactly the seed's.
+ */
+async function seedSupplierMedia(db: Db): Promise<void> {
+  const driver = seedStorageDriver();
+  if (!driver) {
+    console.log("seed: supplier media skipped (no storage driver)");
+    return;
+  }
+  const bytes = MEDIA.map((m) => {
+    const b = labelledPlaceholder(m.width, m.height, m.label, m.shade);
+    return { b, sha256: createHash("sha256").update(b).digest("hex") };
+  });
+  let stored = 0;
+  let linked = 0;
+  for (const sup of MEDIA_SUPPLIERS) {
+    const id = uid(sup);
+    const ids = MEDIA.map((m) => supplierMediaFileId(sup, m.slot));
+    const url = (k: number) => `/api/v1/files/${ids[k]}`;
+    const photoUrls = [2, 3, 4].map(url);
+    const photoDetails = [2, 3, 4].map((k) => {
+      const m = MEDIA[k] as Extract<(typeof MEDIA)[number], { kind: string }>;
+      return { uploadId: ids[k]!, caption: m.caption, kind: m.kind };
+    });
+    const row = await db.supplierCompany.findUnique({
+      where: { id },
+      select: { version: true, logoUrl: true, coverUrl: true, photoUrls: true, photoDetails: true, createdAt: true },
+    });
+    if (!row || row.version !== 1) continue;
+    const empty = row.logoUrl === null && row.coverUrl === null && row.photoUrls.length === 0;
+    const seeded = row.logoUrl === url(0) && row.coverUrl === url(1) && row.photoUrls.join() === photoUrls.join();
+    if (!empty && !seeded) continue;
+    for (const [k, m] of MEDIA.entries()) {
+      const storageKey = `public/${m.purpose}/${ids[k]}.png`;
+      await putSeedFile(driver, storageKey, bytes[k]!.b, "image/png");
+      await db.fileObject.createMany({
+        skipDuplicates: true,
+        data: [
+          {
+            id: ids[k]!,
+            storageKey,
+            driver,
+            visibility: "public",
+            mime: "image/png",
+            sizeBytes: bytes[k]!.b.length,
+            sha256: bytes[k]!.sha256,
+            originalName: `sample-${m.slot}.png`,
+            purpose: m.purpose,
+            status: "attached",
+            ownerId: supplierUser(sup),
+            companyKind: "supplier",
+            companyId: id,
+            attachedType: "SupplierCompany",
+            attachedId: id,
+            createdAt: row.createdAt,
+            updatedAt: row.createdAt,
+          },
+        ],
+      });
+    }
+    stored += 1;
+    if (empty) {
+      linked += (
+        await db.supplierCompany.updateMany({
+          where: { id, version: 1, logoUrl: null, coverUrl: null, photoUrls: { isEmpty: true } },
+          data: { logoUrl: url(0), coverUrl: url(1), photoUrls, photoDetails },
+        })
+      ).count;
+    }
+  }
+  log(`supplier media (${driver})`, stored);
+  if (linked) log("supplier media linked", linked);
+}
+
+// ---- Help Center articles (WF-030, scope §6.7) -------------------------------------------------------------------------
+
+/**
+ * KB-0101..0113 in the WF-030 categories, all labelled DRAFT. M0 articles on an existing database are moved to the new
+ * category and DRAFT body only while they still hold the exact old seed category and body (edited articles are left
+ * alone). New articles keep their KB- number unless the app already issued it to another row; then the database
+ * issues a free number (same approach as the FR- rules).
+ */
+async function seedKnowledgeBase(db: Db): Promise<void> {
+  const mitu = user("mitu.chowdhury");
+  const slugTaken = await db.kbArticle.findMany({
+    where: { OR: KB_ARTICLES.map((k) => ({ slug: k.slug, NOT: { id: uid(k.id) } })) },
+    select: { slug: true },
+  });
+  if (slugTaken.length)
+    throw new Error(`seed: KB slugs already used by other articles: ${slugTaken.map((k) => k.slug).join(", ")}`);
+  const idsTaken = new Set(
+    (
+      await db.kbArticle.findMany({
+        where: { publicId: { in: KB_ARTICLES.map((k) => k.id) } },
+        select: { id: true, publicId: true },
+      })
+    )
+      .filter((r) => r.id !== uid(r.publicId))
+      .map((r) => r.publicId),
+  );
+  await insertMany("kb articles", KB_ARTICLES, async (batch) => {
+    let count = 0;
+    for (const [i, k] of batch.entries()) {
+      const exists = await db.kbArticle.findUnique({ where: { id: uid(k.id) }, select: { id: true } });
+      if (exists) continue;
+      await db.kbArticle.create({
+        data: {
+          id: uid(k.id),
+          ...(idsTaken.has(k.id) ? {} : { publicId: k.id }),
+          slug: k.slug,
+          title: k.title,
+          category: k.category,
+          body: k.body,
+          tags: k.tags,
+          status: "published",
+          authorId: mitu,
+          publishedAt: addDays(NOW, -40 + i),
+          helpfulYes: Math.max(0, 12 - i),
+          helpfulNo: i % 4,
+          createdAt: addDays(NOW, -45 + i),
+          updatedAt: addDays(NOW, -40 + i),
+        },
+      });
+      count += 1;
+    }
+    return { count };
+  });
+  let repaired = 0;
+  for (const k of KB_ARTICLES) {
+    if (!k.legacyCategory || !k.legacyBody) continue;
+    repaired += (
+      await db.kbArticle.updateMany({
+        where: { id: uid(k.id), category: k.legacyCategory, body: k.legacyBody },
+        data: { category: k.category, body: k.body },
+      })
+    ).count;
+  }
+  if (repaired) log("kb articles moved to WF-030 categories", repaired);
 }

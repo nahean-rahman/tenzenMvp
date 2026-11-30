@@ -47,6 +47,9 @@ const FONT: Record<string, string[]> = {
   T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
   O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
   N: ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+  H: ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+  R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+  V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
   "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
   "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
   "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
@@ -92,7 +95,16 @@ function png(width: number, height: number, pixel: (x: number, y: number) => Rgb
 
 /** A neutral placeholder: border, picture glyph, "SAMPLE IMAGE n/3" and "FICTIONAL". Unmistakably not a photo. */
 function placeholder(width: number, height: number, n: number, of: number): Buffer {
-  const bg = BG[(n - 1) % BG.length]!;
+  return labelledPlaceholder(width, height, `SAMPLE IMAGE ${n}/${of}`, n - 1);
+}
+
+/**
+ * The same neutral placeholder with any label made of the glyphs above (A C E F G H I L M N O P R S T V, 1-3, "/", space), used for
+ * supplier logos, covers and factory photos too (M2). `shade` picks one of the three background tints.
+ */
+export function labelledPlaceholder(width: number, height: number, label: string, shade = 0): Buffer {
+  for (const ch of label) if (!FONT[ch]) throw new Error(`seed: placeholder glyph "${ch}" missing`);
+  const bg = BG[shade % BG.length]!;
   const cx = Math.floor(width / 2);
   const cy = Math.floor(height * 0.4);
   const fw = Math.floor(Math.min(width, height) * 0.3);
@@ -104,7 +116,6 @@ function placeholder(width: number, height: number, n: number, of: number): Buff
   // 24 px margin inside the 12 px border on each side instead of running past the image edges.
   const fit = (text: string, preferred: number) =>
     Math.max(1, Math.min(preferred, Math.floor((width - 48) / (text.length * 6))));
-  const label = `SAMPLE IMAGE ${n}/${of}`;
   const lines: { text: string; scale: number; y: number }[] = [
     { text: label, scale: fit(label, Math.floor(Math.min(width, height) / 90)), y: fy + fh + Math.floor(height * 0.08) },
   ];

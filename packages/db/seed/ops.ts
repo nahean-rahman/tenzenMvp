@@ -67,6 +67,7 @@ export const FEATURE_FLAGS = [
   "FF_RFQ_CLOSE_RULES",
   "FF_RFQ_LIMITS",
   "FF_SAVED_LISTS",
+  "FF_SEARCH_RANKING_BOOSTS",
   "FF_SHIPMENT_INCIDENTS",
   "FF_SOURCING_INSIGHTS",
   "FF_STAFF_NO_COMPANY",
@@ -428,65 +429,7 @@ export async function seedOps(db: Db): Promise<void> {
     ],
   });
 
-  // ---- knowledge base (WF-082/083) --------------------------------------------------------------
-  const kb: [string, string, string, string, string][] = [
-    [
-      "KB-0101",
-      "how-to-confirm-delivery",
-      "How to confirm delivery",
-      "Orders",
-      "Open the order, check the shipment condition and select Confirm delivery. If you do nothing, delivery is confirmed automatically 7 days after it is marked delivered, unless a dispute is open.",
-    ],
-    [
-      "KB-0102",
-      "getting-verified",
-      "Getting your company verified",
-      "Verification",
-      "Upload your trade licence and TIN, then submit your case. A reviewer answers within 3 business days or asks for more information.",
-    ],
-    [
-      "KB-0103",
-      "understanding-incoterms",
-      "Understanding Incoterms on Tenzen",
-      "Shipping",
-      "FOB means the supplier delivers goods onto the vessel at the port of loading. After that, cost and risk pass to the buyer. Other terms are listed in the quotation form.",
-    ],
-    [
-      "KB-0104",
-      "opening-a-dispute",
-      "Opening a dispute",
-      "Disputes",
-      "Disputes can be opened from the order page. Describe the problem, upload evidence and state the amount you claim. An open dispute holds payment clearance.",
-    ],
-    [
-      "KB-0105",
-      "how-clearance-works",
-      "How payment clearance works",
-      "Payments",
-      "Three days after delivery is confirmed and with no open dispute, an order becomes eligible for clearance. Finance then clears it and the supplier settlement follows.",
-    ],
-  ];
-  await insertMany("kb articles", kb, (rows) =>
-    db.kbArticle.createMany({
-      skipDuplicates: true,
-      data: rows.map(([id, slug, title, category, body], i) => ({
-        id: uid(id),
-        publicId: id,
-        slug,
-        title,
-        category,
-        body,
-        tags: [category.toLowerCase()],
-        status: "published" as const,
-        authorId: mitu,
-        publishedAt: addDays(NOW, -40 + i),
-        helpfulYes: 12 - i,
-        helpfulNo: i,
-        createdAt: addDays(NOW, -45 + i),
-        updatedAt: addDays(NOW, -40 + i),
-      })),
-    }),
-  );
+  // ---- knowledge base (WF-030 Help Center, WF-082/083): seedKnowledgeBase() in discovery.ts (M2) ----------------
 
   // ---- notifications, preferences, saved items, searches, recent views ------------------------------
   const emma = u("emma.schneider");
