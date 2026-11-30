@@ -658,6 +658,26 @@ export const verificationAuditExportQuerySchema = verificationAuditQuerySchema.o
   cursor: true,
   limit: true,
 });
+/** Cursor + limit (VCASE-11, ASUP-06, ASUP-08). */
+export const pageQuerySchema = z.object({ cursor: cursorSchema.optional(), limit: limitSchema });
+/** VCASE-02 query (verification queue tabs; assignee `me` or a user UUID). */
+export const verificationCasesQuerySchema = z.object({
+  tab: z.enum(["new", "in_review", "info_requested", "escalated", "completed"]).optional(),
+  assignee: z.union([z.literal("me"), uuidSchema]).optional(),
+  levelRequested: levelSchema.optional(),
+  q: z.string().min(1).max(200).optional(),
+  sort: z.enum(["submitted_asc", "submitted_desc", "age_desc"]).optional(),
+  cursor: cursorSchema.optional(),
+  limit: limitSchema,
+});
+/** VCASE-12 query (expiring / expired documents). */
+export const verificationDocumentsQuerySchema = z.object({
+  status: z.enum(["expiring", "expired"]),
+  cursor: cursorSchema.optional(),
+  limit: limitSchema,
+});
+/** components/parameters/CronNow: injectable clock, honoured only when APP_ENV is development or test. */
+export const cronQuerySchema = z.object({ now: isoDateTime.optional() });
 
 // ---- Flag rules and hits (FLAG-01..06) -------------------------------------------------------------------------
 /** components/schemas/FlagRuleConfig */

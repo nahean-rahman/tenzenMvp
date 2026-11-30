@@ -11,6 +11,7 @@ import {
   flagHitMachine,
   invitationMachine,
   moderationAppealMachine,
+  supplierStatusMachine,
   productImportMachine,
   productMachine,
   productRevisionMachine,
@@ -33,6 +34,16 @@ export const TRANSITION_AUDIT_EVENTS = {
       reject: "verification_case.rejected",
       escalate: "verification_case.escalated",
       legal_field_changed: "verification_case.reopened",
+    },
+  },
+  supplier: {
+    machine: supplierStatusMachine,
+    entityType: "SupplierCompany",
+    events: {
+      // First approval activates the company (VCASE-07 / ASUP-05); the row also carries the level change.
+      approve: "supplier_company.level_changed",
+      suspend: "supplier_company.suspended",
+      reactivate: "supplier_company.reactivated",
     },
   },
   document: {

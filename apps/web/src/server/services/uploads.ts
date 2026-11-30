@@ -121,7 +121,20 @@ export async function findOwnedUpload(ctx: SessionContext, id: string): Promise<
  * "Caller may read the entity the upload is attached to" (UPL-05). No entity type accepts attachments in M0;
  * each milestone that attaches files registers its read check here.
  */
-export async function canReadAttachedEntity(_ctx: SessionContext, _f: FileRow): Promise<boolean> {
+export async function canReadAttachedEntity(ctx: SessionContext, f: FileRow): Promise<boolean> {
+  // M1 verification documents (VER-02/03, WF-062/086 viewer): staff holding admin.verification.view, or a member of
+  // the owning supplier company holding supplier.verification.view.
+  if (f.attachedType === "Document" && f.attachedId) {
+    const d = await db().document.findFirst({
+      where: { id: f.attachedId, fileObjectId: f.id, ownerType: "supplier_company", deletedAt: null },
+      select: { ownerId: true },
+    });
+    if (!d) return false;
+    return (
+      can(ctx.principal, "admin.verification.view") ||
+      can(ctx.principal, "supplier.verification.view", { supplierCompanyId: d.ownerId })
+    );
+  }
   return false;
 }
 

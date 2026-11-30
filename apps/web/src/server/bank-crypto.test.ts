@@ -71,7 +71,7 @@ describe("BANK_DETAILS_ENCRYPTION_KEY environment rules", () => {
     expect(parseEnv({ APP_ENV: "test" }).BANK_DETAILS_ENCRYPTION_KEY).toBe(DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY);
   });
   it("is required on Vercel / staging (fails closed by name, never by value)", () => {
-    const { BANK_DETAILS_ENCRYPTION_KEY: _omit, ...without } = staging;
+    const without: Record<string, string | undefined> = { ...staging, BANK_DETAILS_ENCRYPTION_KEY: undefined };
     expect(() => parseEnv({ ...without, VERCEL: "1", VERCEL_ENV: "preview" })).toThrow(
       /Missing required environment variables for staging: BANK_DETAILS_ENCRYPTION_KEY/,
     );
