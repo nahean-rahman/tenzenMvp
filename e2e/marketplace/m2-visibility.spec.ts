@@ -167,16 +167,14 @@ async function doc(
   return fileId;
 }
 
-/** Collections and featured slots this file created: withdrawn after each test so other specs' global lists settle. */
-const createdCollections: string[] = [];
+/**
+ * Featured slots this file created are withdrawn after each test so the WF-011 hub settles. Collections are kept
+ * published (archiving one would 404 a URL another spec may have just read from the sitemap); they only exist in the
+ * two tests that never suspend their supplier, so they always hold a public product.
+ */
 const createdSuppliers: string[] = [];
 
 test.afterEach(async () => {
-  if (createdCollections.length)
-    await db.collection.updateMany({
-      where: { id: { in: createdCollections.splice(0) } },
-      data: { status: "archived" },
-    });
   if (createdSuppliers.length)
     await db.supplierCompany.updateMany({
       where: { id: { in: createdSuppliers.splice(0) } },
@@ -262,7 +260,6 @@ async function world(opts: { collection?: boolean } = {}) {
       })
     : null;
   let pos = 0;
-  if (collection) createdCollections.push(collection.id);
   for (const p of collection ? [pOk, pSusp, pUnv, pDraft, pArchived, pHid, pAnc] : []) {
     await db.collectionItem.create({
       data: { id: randomUUID(), collectionId: collection!.id, productId: p.id, position: pos++ },
@@ -594,6 +591,7 @@ test.describe("@WF-006 @WF-009 BR-DISC-05 on public files (UPL-09)", () => {
       if (r.status() !== 404)
         failures.push(`${c.what} after suspension: ${r.status()}, expected 404`);
     }
+    await db.supplierCompany.update({ where: { id: w.sOk.id }, data: { status: "active" } });
     expect(failures, failures.join("\n")).toEqual([]);
   });
 });
