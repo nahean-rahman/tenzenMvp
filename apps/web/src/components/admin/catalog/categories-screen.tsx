@@ -46,13 +46,14 @@ import {
   type CategoryAttribute,
 } from "../common/api";
 import { LoadFailure, PageHeader, ReasonDialog, useResource } from "../common/ui";
+import { productCountText } from "./category-counts";
 
 function toNodes(list: AdminCategory[]): TreeNode[] {
   return list.map((c) => ({
     id: c.id,
     label: c.name,
     archived: c.status === "archived",
-    meta: `${c.productCount} ${c.productCount === 1 ? "product" : "products"}${c.visibility === "hidden" ? " · hidden" : ""}`,
+    meta: `${productCountText(c)}${c.visibility === "hidden" ? " · hidden" : ""}`,
     ...(c.children.length ? { children: toNodes(c.children) } : {}),
   }));
 }
@@ -295,7 +296,13 @@ function CategoryForm({
 
   const subColumns: Column<AdminCategory>[] = [
     { id: "name", header: "Name", mobile: "title", hideable: false, cell: (s) => s.name },
-    { id: "products", header: "Products", align: "right", mobile: "field", cell: (s) => s.productCount },
+    {
+      id: "products",
+      header: "Products",
+      align: "right",
+      mobile: "field",
+      cell: (s) => <span data-testid="sub-category-products">{productCountText(s, false)}</span>,
+    },
     { id: "hs", header: "Default HS", mobile: "field", cell: (s) => s.hsHint ?? "—" },
     {
       id: "status",
