@@ -22,7 +22,8 @@ async function expectImagesRendered(page: Page, testId: string) {
 }
 
 async function pendingProduct(page: Page, tag: string) {
-  const s = await createSupplier({ tag, level: "verified", caseStatus: "approved" });
+  // Verified level is enough to submit; no decided case, so the shared verification queue tabs stay as seeded.
+  const s = await createSupplier({ tag, level: "verified" });
   await signInFresh(page, s.owner.email);
   const { sub: category } = await jutebagsCategory(); // a leaf without required attributes
   const id = await apiCreateCompleteProduct(page, category.id, `Review image check ${tag} (fictional)`);
