@@ -126,6 +126,8 @@ interface Built {
   cte: Prisma.Sql;
   conds: Record<FacetGroup, Prisma.Sql>;
   parsed: ParsedQuery | null;
+  /** Browse-all: no text, no category, no filter of any kind (only the visibility predicate applies). */
+  unfiltered: boolean;
 }
 
 function build(q: ProductSearchInput, category: PublicCategory | null, deps: ProductSearchDeps): Built {
@@ -144,10 +146,13 @@ function build(q: ProductSearchInput, category: PublicCategory | null, deps: Pro
   if (q.moqMin !== undefined) always.push(Prisma.sql`p.moq >= ${q.moqMin}`);
   if (q.moqMax !== undefined) always.push(Prisma.sql`p.moq <= ${q.moqMax}`);
   if (q.featured !== undefined) always.push(Prisma.sql`p.featured = ${q.featured}`);
+  // Performance review M2 S2: the category facet only ever shows the selected category's subtree
+  // (`categoryFacet`), so counts outside it are never used; filtering it in `always` keeps the scan to the subtree.
+  if (category) always.push(Prisma.sql`p.category_id = ANY(${subtreeIds(category)}::uuid[])`);
 
   const cond = (sql: Prisma.Sql | null) => sql ?? Prisma.sql`TRUE`;
   const filters: Record<FacetGroup, Prisma.Sql> = {
-    cat: cond(category ? Prisma.sql`p.category_id = ANY(${subtreeIds(category)}::uuid[])` : null),
+    cat: Prisma.sql`TRUE`,
     ver: cond(q.verification ? Prisma.sql`s.verification_level::text = ANY(${textArray(q.verification)})` : null),
     type: cond(selectedTypes.length ? Prisma.sql`(${Prisma.join(selectedTypes.map((a) => a.sql), " OR ")})` : null),
     div: cond(q.division ? Prisma.sql`s.division = ANY(${textArray(q.division)})` : null),
@@ -178,7 +183,40 @@ function build(q: ProductSearchInput, category: PublicCategory | null, deps: Pro
       WHERE ${and(always)}
     )`;
   const conds = Object.fromEntries(FACET_GROUPS.map((g) => [g, Prisma.raw(`c_${g}`)])) as Record<FacetGroup, Prisma.Sql>;
-  return { cte, conds, parsed };
+  // `always` holds only the visibility predicate when there is no text, supplier, category, area, country, MOQ or
+  // featured filter; the facet-group filters must be absent too.
+  const facetFilters: unknown[] = [q.verification, q.supplierType, q.division, q.district, q.availability];
+  const unfiltered =
+    always.length === 1 &&
+    [...facetFilters, q.exportMarkets, q.certifications, q.incoterms, q.leadTimeMax, q.priceMin, q.priceMax].every(
+      (v) => v === undefined,
+    );
+  return { cte, conds, parsed, unfiltered };
+}
+
+/**
+ * Performance review M2 S2: the browse-all facet response (no q, no category, no filter) scans every public product
+ * and exceeded the ADR-006 300 ms budget at 50k products, so it is reused in process for BROWSE_FACETS_TTL_MS per
+ * visibility state, display currency, FX table and supplier-type arms. Items and totals stay live.
+ */
+export const BROWSE_FACETS_TTL_MS = 60_000;
+let browseFacets: { at: number; key: string; fx: FxTable; rows: FacetRow[] } | undefined;
+
+/** Drops the browse-all facet cache (tests). */
+export function resetBrowseFacetCache(): void {
+  browseFacets = undefined;
+}
+
+async function facetRowsFor(built: Built, deps: ProductSearchDeps, typeCount: number): Promise<{ rows: FacetRow[]; cached: boolean }> {
+  if (!built.unfiltered) return { rows: await timed<FacetRow[]>(facetSql(built, typeCount)), cached: false };
+  const key = [deps.display, deps.ctx.nonPublicCategoryIds.join(","), supplierTypeArms(deps.flags).map((a) => a.value).join(",")].join("|");
+  const t = nowMs();
+  if (browseFacets && browseFacets.key === key && browseFacets.fx === deps.fx && t - browseFacets.at < BROWSE_FACETS_TTL_MS) {
+    return { rows: browseFacets.rows, cached: true };
+  }
+  const rows = await timed<FacetRow[]>(facetSql(built, typeCount));
+  browseFacets = { at: t, key, fx: deps.fx, rows };
+  return { rows, cached: false };
 }
 
 const allBut = (conds: Record<FacetGroup, Prisma.Sql>, except: FacetGroup | null) =>
@@ -300,12 +338,15 @@ export async function searchProducts(q: ProductSearchInput, deps: ProductSearchD
   const category = checkProductQuery(q, deps);
   const built = build(q, category, deps);
   const typeArms = supplierTypeArms(deps.flags);
-  const [items, facetRows] = await Promise.all([
+  const [items, facetResult] = await Promise.all([
     timed<{ id: string; total: bigint }[]>(itemsSql(built, q)),
-    q.facets ? timed<FacetRow[]>(facetSql(built, typeArms.length)) : Promise.resolve(null),
+    q.facets ? facetRowsFor(built, deps, typeArms.length) : Promise.resolve(null),
   ]);
+  const facetRows = facetResult?.rows ?? null;
   let total: number;
-  if (facetRows) total = num(facetRows.find((r) => r.g === "total")?.n);
+  // A cached browse-all facet response may be up to a minute old: the page's total comes from the live items.
+  if (facetResult?.cached && items.length) total = num(items[0]!.total);
+  else if (facetRows) total = num(facetRows.find((r) => r.g === "total")?.n);
   else if (items.length) total = num(items[0]!.total);
   else total = q.page > 1 ? num((await timed<{ n: bigint }[]>(totalSql(built)))[0]?.n) : 0;
 

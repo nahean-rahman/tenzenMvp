@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET as products } from "../../apps/web/src/app/api/v1/catalog/products/route";
 import { resetSynonymCache } from "../../apps/web/src/server/services/search/query";
 import { loadFxTable, resetFxCache } from "../../apps/web/src/server/catalog/fx";
+import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
+import { BROWSE_FACETS_TTL_MS, resetBrowseFacetCache } from "../../apps/web/src/server/services/catalog/product-search";
 import { call, db, json, type Json } from "./_helpers";
 import { withFlag } from "./_products";
 import { category, guest, product, supplier, token } from "./_catalog";
@@ -206,6 +208,64 @@ describe("CATL-02 search and listing", () => {
       min: { amountMinor: Number(fx.convert(12000n, "BDT", "USD")), currency: "USD" },
       max: { amountMinor: 500, currency: "USD" },
     });
+  });
+
+  it("perf S2: with a category selected, every facet count equals the total of the same search filtered by that value", async () => {
+    const c = `category=${root.id}`;
+    const { body } = await search(c);
+    const f = body.facets;
+    expect(body.total).toBe(4);
+    const groups: [string, string][] = [
+      ["verification", "verification"],
+      ["division", "division"],
+      ["district", "district"],
+      ["availability", "availability"],
+      ["exportMarkets", "exportMarkets"],
+      ["certifications", "certifications"],
+      ["incoterms", "incoterms"],
+      ["leadTime", "leadTimeMax"],
+    ];
+    let checked = 0;
+    for (const [facet, param] of groups) {
+      for (const v of f[facet] as { value: string; count: number }[]) {
+        const filtered = await search(`${c}&${param}=${encodeURIComponent(v.value)}&facets=false`);
+        expect(filtered.body.total, `${facet}=${v.value}`).toBe(v.count);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(10);
+    // Category nodes count their subtree exactly as a search scoped to that node does.
+    for (const node of f.categories as { id: string; count: number }[]) {
+      expect((await search(`category=${node.id}&facets=false`)).body.total).toBe(node.count);
+    }
+    // The leaf selected: its own facets count only its 3 public products.
+    const leafFacets = (await search(`category=${leaf.id}`)).body.facets;
+    expect((leafFacets.verification as { count: number }[]).reduce((n, v) => n + v.count, 0)).toBe(3);
+  });
+
+  it("perf S2: browse-all facets (no q, no filter) are reused for BROWSE_FACETS_TTL_MS while items and total stay live", async () => {
+    resetBrowseFacetCache();
+    try {
+      const first = await search("pageSize=1");
+      const before = first.body.facets.verification as { value: string; count: number }[];
+      const sup = await supplier({ level: "audited" });
+      const cat = await category({ name: `Browse ${T}` });
+      await product(sup.id, cat.id, { name: `Browse cache ${T}`, keywords: [T] });
+      const second = await search("pageSize=1");
+      expect(second.body.total).toBe(first.body.total + 1);
+      expect(second.body.facets.verification).toEqual(before);
+      // A filtered search is never cached.
+      expect((await search(`category=${cat.id}`)).body.facets.verification).toEqual([
+        { value: "audited", label: "Audited Factory", count: 1, selected: false },
+      ]);
+      advanceClock(BROWSE_FACETS_TTL_MS + 1);
+      const third = await search("pageSize=1");
+      const audited = (v: { value: string; count: number }[]) => v.find((x) => x.value === "audited")?.count ?? 0;
+      expect(audited(third.body.facets.verification)).toBe(audited(before) + 1);
+    } finally {
+      resetClock();
+      resetBrowseFacetCache();
+    }
   });
 
   it("zero results add suggestions (closest spellings and categories)", async () => {
