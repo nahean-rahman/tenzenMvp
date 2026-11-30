@@ -6,7 +6,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
-  STAFF_ROLES,
   effectiveInvitationStatus,
   roleLabel,
   workspacesFor,
