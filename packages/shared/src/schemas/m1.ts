@@ -859,7 +859,16 @@ export const TEST_FIXTURES = [
   "supplier_verified",
   "supplier_team",
   "staff",
+  // M2 discovery fixtures (T2-28 / T2-30 remote runs): suppliers with approved products and stored images, and a
+  // buyer company with one user per buyer role.
+  "supplier_catalog",
+  "supplier_suspended",
+  "supplier_unverified_active",
+  "buyer_team",
 ] as const;
+/** TSUP-03 fixtures that create products (approved, BR-PRD-04 stored images); `categorySlug` applies to these. */
+export const TEST_PRODUCT_FIXTURES = ["supplier_catalog", "supplier_suspended", "supplier_unverified_active"] as const;
+export const TEST_FIXTURE_MAX_PRODUCTS = 6;
 /**
  * Security M-4: fixture namespaces are reserved as `ns-…`, so fixture addresses `<role>.ns-…@example.test` never
  * overlap the seed accounts (`first.last@example.test`). TSUP-01/02/04/05 serve and touch only that shape.
@@ -895,10 +904,22 @@ export const testSupportFixtureSchema = z
     namespace: namespaceSchema,
     password: z.string().min(10).max(128),
     staffRoles: staffRolesSchema.optional(),
+    /** supplier_catalog only: number of approved products (default 3). */
+    productCount: z.number().int().min(1).max(TEST_FIXTURE_MAX_PRODUCTS).optional(),
+    /** Product fixtures only: the category of the products (default: the first active public leaf category). */
+    categorySlug: slugSchema.optional(),
   })
   .refine((v) => v.fixture !== "staff" || v.staffRoles !== undefined, {
     message: "staffRoles is required for the staff fixture",
     path: ["staffRoles"],
+  })
+  .refine((v) => v.productCount === undefined || v.fixture === "supplier_catalog", {
+    message: "productCount applies to the supplier_catalog fixture only",
+    path: ["productCount"],
+  })
+  .refine((v) => v.categorySlug === undefined || (TEST_PRODUCT_FIXTURES as readonly string[]).includes(v.fixture), {
+    message: "categorySlug applies to product fixtures only",
+    path: ["categorySlug"],
   });
 export const testSupportResetSchema = z.strictObject({ namespace: namespaceSchema });
 export const testSupportTotpSchema = z.strictObject({ email: fixtureEmailSchema });

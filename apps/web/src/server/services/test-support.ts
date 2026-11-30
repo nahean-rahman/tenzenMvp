@@ -5,24 +5,29 @@
 // fixture domain, RFC 2606) are ever read or written; every call writes an audit row.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { symmetricEncrypt } from "better-auth/crypto";
+import sharp from "sharp";
 import { Prisma } from "@tenzen/db";
 import {
   STAFF_ROLES,
+  TEST_PRODUCT_FIXTURES,
   TEST_FIXTURE_EMAIL_DOMAIN,
   TEST_FIXTURE_NAMESPACE_RE,
   TEST_SUPPORT_SECRET_HEADER,
   inTestFixtureNamespace,
   isTestFixtureEmail,
+  productImageDimensionIssue,
   type StaffRole,
+  type TEST_FIXTURES,
 } from "@tenzen/shared";
 import { getEnv } from "@/env";
 import { audit, type RequestMeta } from "../audit";
 import { getAuth } from "../auth";
+import { loadVisibility, publicCategoryWhere } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
-import { conflict, notFound } from "../http/errors";
+import { conflict, notFound, validationFailed } from "../http/errors";
 import { hashPassword } from "../password";
-import { driverByName, type DriverName } from "../storage";
+import { driverByName, selectStorage, type DriverName, type StorageDriver, type StoredObjectRef } from "../storage";
 
 const TEST_ACTOR = { id: null, role: "test-support" } as const;
 export const MIN_TEST_SUPPORT_SECRET_LENGTH = 32;
@@ -129,96 +134,399 @@ export async function latestOtp(q: { email: string; purpose: "email-verification
 
 // ---- TSUP-03 -----------------------------------------------------------------------------------------------------
 
-type Fixture = "buyer" | "supplier_owner" | "supplier_verified" | "supplier_team" | "staff";
+type Fixture = (typeof TEST_FIXTURES)[number];
+type ProductFixture = (typeof TEST_PRODUCT_FIXTURES)[number];
 const SUPPLIER_MEMBER_ROLES = ["manager", "sales", "logistics", "finance", "viewer"] as const;
+const BUYER_TEAM_ROLES = ["owner", "manager", "viewer"] as const;
+export const DEFAULT_CATALOG_PRODUCTS = 3;
 
 /** `<role>.<namespace>@example.test`; the role part carries the fixture kind so one namespace can hold every fixture. */
 export const fixtureEmail = (role: string, namespace: string) => `${role}.${namespace}@${TEST_FIXTURE_EMAIL_DOMAIN}`;
 
-export async function createFixture(
-  input: { fixture: Fixture; namespace: string; password: string; staffRoles?: StaffRole[] },
-  meta: RequestMeta,
-) {
-  const ns = input.namespace;
-  const passwordHash = await hashPassword(input.password);
-  const users: { id: string; email: string; role: string }[] = [];
-  const companies: { id: string; kind: "buyer" | "supplier"; name: string; verificationLevel: string | null }[] = [];
-  try {
-    await db().$transaction(async (tx) => {
-      const mkUser = async (role: string, label: string, opts: { staffRole?: StaffRole } = {}) => {
-        const id = randomUUID();
-        const email = fixtureEmail(role, ns);
-        await tx.user.create({
-          data: { id, email, name: `[TEST] ${label} ${ns}`, emailVerified: true, status: "active", termsAcceptedAt: now() },
-        });
-        await tx.account.create({ data: { id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: passwordHash } });
-        if (opts.staffRole) await tx.staffRoleAssignment.create({ data: { id: randomUUID(), userId: id, role: opts.staffRole } });
-        users.push({ id, email, role: opts.staffRole ?? role.replace(/^(buyer|supplier)-/, "") });
-        return id;
-      };
+/** One lowercase alphanumeric word unique to the namespace; every fixture product and supplier carries it (search). */
+export const fixtureSearchTerm = (namespace: string) => `tsup${namespace.replace(/^ns-/, "").replace(/[^a-z0-9]/g, "")}`;
 
-      if (input.fixture === "buyer") {
-        const userId = await mkUser("buyer-owner", "Buyer owner");
-        const company = await tx.buyerCompany.create({
-          data: { id: randomUUID(), name: `[TEST] Buyer ${ns} GmbH`, businessType: "importer", country: "DE", city: "Berlin", contactUserId: userId },
-        });
-        await tx.membership.create({ data: { id: randomUUID(), userId, companyKind: "buyer", buyerCompanyId: company.id, role: "owner" } });
-        companies.push({ id: company.publicId, kind: "buyer", name: company.name, verificationLevel: null });
-      } else if (input.fixture === "staff") {
-        for (const role of input.staffRoles ?? []) await mkUser(`staff-${role.replace(/_/g, "-")}`, `Staff ${role}`, { staffRole: role });
-      } else {
-        const verified = input.fixture !== "supplier_owner";
-        const prefix = input.fixture === "supplier_owner" ? "supplier-owner" : input.fixture === "supplier_verified" ? "verified-owner" : "team-owner";
-        const ownerId = await mkUser(prefix, "Supplier owner");
-        const company = await tx.supplierCompany.create({
-          data: {
-            id: randomUUID(),
-            legalName: `[TEST] Supplier ${ns} ${input.fixture.replace("supplier_", "")} Ltd`,
-            slug: `test-${input.fixture.replace(/_/g, "-")}-${ns}`,
-            companyType: "manufacturer",
-            status: verified ? "active" : "pending",
-            verificationLevel: verified ? "verified" : "unverified",
-            division: "Dhaka",
-            district: "Gazipur",
-            onboardingStep: 3,
-            onboardingCompletedAt: now(),
-          },
-        });
-        await tx.membership.create({ data: { id: randomUUID(), userId: ownerId, companyKind: "supplier", supplierCompanyId: company.id, role: "owner" } });
-        await tx.verificationCase.create({
-          data: {
-            id: randomUUID(),
-            supplierId: company.id,
-            levelRequested: "verified",
-            status: verified ? "approved" : "not_started",
-            ...(verified ? { submittedAt: now(), decidedAt: now(), levelGranted: "verified", decisionReason: "[TEST] fixture" } : {}),
-          },
-        });
-        if (input.fixture === "supplier_team") {
-          for (const role of SUPPLIER_MEMBER_ROLES) {
-            const id = await mkUser(`team-${role}`, `Supplier ${role}`);
-            users[users.length - 1]!.role = role;
-            await tx.membership.create({ data: { id: randomUUID(), userId: id, companyKind: "supplier", supplierCompanyId: company.id, role } });
+/** The namespace as a slug part (`ns-a--b-` → `ns-a-b`), so fixture slugs pass products_slug_ck. */
+const slugPart = (namespace: string) => namespace.replace(/-+/g, "-").replace(/-$/, "");
+
+const isProductFixture = (f: Fixture): f is ProductFixture => (TEST_PRODUCT_FIXTURES as readonly string[]).includes(f);
+
+/** Supplier fixtures: owner address prefix, company status and level, case status, product names. */
+const SUPPLIER_FIXTURES: Record<
+  Exclude<Fixture, "buyer" | "buyer_team" | "staff">,
+  { owner: string; status: "pending" | "active" | "suspended"; level: "unverified" | "verified"; products: readonly string[] }
+> = {
+  supplier_owner: { owner: "supplier-owner", status: "pending", level: "unverified", products: [] },
+  supplier_verified: { owner: "verified-owner", status: "active", level: "verified", products: [] },
+  supplier_team: { owner: "team-owner", status: "active", level: "verified", products: [] },
+  supplier_catalog: {
+    owner: "catalog-owner",
+    status: "active",
+    level: "verified",
+    products: ["Canvas tote bag", "Jute shopping bag", "Cotton kitchen apron", "Ceramic coffee mug", "Bamboo serving tray", "Leather card wallet"],
+  },
+  supplier_suspended: { owner: "suspended-owner", status: "suspended", level: "verified", products: ["Stoneware dinner bowl"] },
+  supplier_unverified_active: { owner: "unverified-owner", status: "active", level: "unverified", products: ["Handwoven jute rug"] },
+};
+
+/** What the public product page (CATL-03) shows for a fixture product (BR-DISC-05, BR-SUP-01, BR-DISC-13). */
+const EXPECTED_PRODUCT_STATE: Record<ProductFixture, string> = {
+  supplier_catalog: "available",
+  supplier_suspended: "supplier_suspended",
+  supplier_unverified_active: "unavailable_or_unverified_notice",
+};
+
+// BR-PRD-04 placeholder images: 4:3 landscape, square, 3:4 portrait, each >= 800 px on the shortest side.
+const IMAGE_SIZES: readonly (readonly [number, number])[] = [
+  [1200, 900],
+  [1000, 1000],
+  [900, 1200],
+];
+const IMAGE_COLOURS = [
+  { r: 0xe3, g: 0xe9, b: 0xec },
+  { r: 0xe8, g: 0xed, b: 0xf0 },
+  { r: 0xdd, g: 0xe4, b: 0xe8 },
+];
+interface FixtureImage {
+  width: number;
+  height: number;
+  bytes: Buffer;
+  sha256: string;
+}
+let imageCache: Promise<FixtureImage[]> | null = null;
+
+/** Plain neutral PNGs (fictional placeholders, no text). Each must pass the BR-PRD-04 rule the upload pipeline applies. */
+export function fixtureProductImages(): Promise<FixtureImage[]> {
+  imageCache ??= Promise.all(
+    IMAGE_SIZES.map(async ([width, height], i) => {
+      if (productImageDimensionIssue(width, height)) throw new Error(`fixture image ${width}x${height} breaks BR-PRD-04`);
+      const bytes = await sharp({ create: { width, height, channels: 3, background: IMAGE_COLOURS[i]! } }).png().toBuffer();
+      return { width, height, bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+    }),
+  );
+  return imageCache;
+}
+
+async function fixtureCategory(slug: string | undefined) {
+  const select = { id: true, slug: true, name: true } as const;
+  if (slug) {
+    const c = await db().category.findUnique({ where: { slug }, select });
+    if (!c) throw validationFailed([{ path: "categorySlug", code: "not_found", message: "No category has this slug." }]);
+    return c;
+  }
+  const c = await db().category.findFirst({
+    where: { ...publicCategoryWhere(await loadVisibility()), children: { none: {} } },
+    orderBy: [{ position: "asc" }, { slug: "asc" }],
+    select,
+  });
+  if (!c) throw conflict("no_public_category", "No active public leaf category exists. Pass categorySlug.");
+  return c;
+}
+
+interface PlannedProduct {
+  id: string;
+  name: string;
+  slug: string;
+  pendingRevisionName: string | null;
+  files: { id: string; storageKey: string; image: FixtureImage }[];
+}
+
+export interface FixtureResult {
+  fixture: Fixture;
+  namespace: string;
+  users: { id: string; email: string; role: string }[];
+  companies: {
+    id: string;
+    kind: "buyer" | "supplier";
+    name: string;
+    verificationLevel: string | null;
+    status: string | null;
+    slug: string | null;
+    profilePath: string | null;
+  }[];
+  products: {
+    id: string;
+    supplierId: string;
+    name: string;
+    slug: string;
+    path: string;
+    category: { slug: string; name: string };
+    imageUploadIds: string[];
+    pendingRevisionName: string | null;
+    expectedState: string;
+  }[];
+  searchTerm: string | null;
+}
+
+export async function createFixture(
+  input: {
+    fixture: Fixture;
+    namespace: string;
+    password: string;
+    staffRoles?: StaffRole[];
+    productCount?: number;
+    categorySlug?: string;
+  },
+  meta: RequestMeta,
+): Promise<FixtureResult> {
+  const ns = input.namespace;
+  const fixture = input.fixture;
+  const users: FixtureResult["users"] = [];
+  const companies: FixtureResult["companies"] = [];
+  const products: FixtureResult["products"] = [];
+  const term = fixtureSearchTerm(ns);
+  const alreadyExists = () => conflict("already_exists", "This fixture already exists in the namespace. Reset the namespace first.");
+
+  // Product fixtures store files before the transaction; plan them (and refuse a repeat) first.
+  let category: { id: string; slug: string; name: string } | null = null;
+  let planned: PlannedProduct[] = [];
+  let storage: StorageDriver | null = null;
+  const written: StoredObjectRef[] = [];
+  if (isProductFixture(fixture)) {
+    const owner = fixtureEmail(SUPPLIER_FIXTURES[fixture].owner, ns);
+    if (await db().user.findUnique({ where: { email: owner }, select: { id: true } })) throw alreadyExists();
+    category = await fixtureCategory(input.categorySlug);
+    storage = selectStorage();
+    const images = await fixtureProductImages();
+    const names = SUPPLIER_FIXTURES[fixture].products.slice(0, fixture === "supplier_catalog" ? (input.productCount ?? DEFAULT_CATALOG_PRODUCTS) : 1);
+    planned = names.map((base, i) => ({
+      id: randomUUID(),
+      name: `[TEST] ${base} ${term}`,
+      slug: `test-${base.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${slugPart(ns)}`,
+      // The last catalog product (of two or more) has a pending revision: the public page keeps the live row (BR-PRD-03).
+      pendingRevisionName: fixture === "supplier_catalog" && names.length >= 2 && i === names.length - 1 ? `[TEST] Pending rename ${term}` : null,
+      files: images.map((image) => {
+        const id = randomUUID();
+        return { id, storageKey: `public/product_image/${id}.png`, image };
+      }),
+    }));
+  }
+  const removeWritten = async () => {
+    for (const ref of written) {
+      try {
+        await storage!.remove(ref);
+      } catch {
+        // Best effort: an object left behind is an orphan blob only.
+      }
+    }
+  };
+
+  const passwordHash = await hashPassword(input.password);
+  try {
+    for (const p of planned) {
+      for (const f of p.files) {
+        const ref: StoredObjectRef = { id: f.id, storageKey: f.storageKey, access: "public" };
+        await storage!.overwrite(ref, f.image.bytes, "image/png");
+        written.push(ref);
+      }
+    }
+    await db().$transaction(
+      async (tx) => {
+        const mkUser = async (role: string, label: string, opts: { staffRole?: StaffRole; reportedRole?: string } = {}) => {
+          const id = randomUUID();
+          const email = fixtureEmail(role, ns);
+          await tx.user.create({
+            data: { id, email, name: `[TEST] ${label} ${ns}`, emailVerified: true, status: "active", termsAcceptedAt: now() },
+          });
+          await tx.account.create({ data: { id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: passwordHash } });
+          if (opts.staffRole) await tx.staffRoleAssignment.create({ data: { id: randomUUID(), userId: id, role: opts.staffRole } });
+          users.push({ id, email, role: opts.reportedRole ?? opts.staffRole ?? role.replace(/^(buyer|supplier)-/, "") });
+          return id;
+        };
+        const mkBuyer = async (label: string, roles: readonly (typeof BUYER_TEAM_ROLES)[number][], prefix: string) => {
+          let company: { id: string; publicId: string; name: string } | null = null;
+          for (const role of roles) {
+            const userId = await mkUser(`${prefix}-${role}`, `Buyer ${role}`, { reportedRole: role });
+            company ??= await tx.buyerCompany.create({
+              data: { id: randomUUID(), name: `[TEST] ${label} ${ns} GmbH`, businessType: "importer", country: "DE", city: "Berlin", contactUserId: userId },
+              select: { id: true, publicId: true, name: true },
+            });
+            await tx.membership.create({ data: { id: randomUUID(), userId, companyKind: "buyer", buyerCompanyId: company.id, role } });
+          }
+          companies.push({ id: company!.publicId, kind: "buyer", name: company!.name, verificationLevel: null, status: null, slug: null, profilePath: null });
+        };
+
+        if (fixture === "buyer") {
+          await mkBuyer("Buyer", ["owner"], "buyer");
+        } else if (fixture === "buyer_team") {
+          await mkBuyer("Buyer team", BUYER_TEAM_ROLES, "buyer-team");
+        } else if (fixture === "staff") {
+          for (const role of input.staffRoles ?? []) await mkUser(`staff-${role.replace(/_/g, "-")}`, `Staff ${role}`, { staffRole: role });
+        } else {
+          const def = SUPPLIER_FIXTURES[fixture];
+          const verified = def.level === "verified";
+          const kind = fixture.replace("supplier_", "").replace(/_/g, " ");
+          const ownerId = await mkUser(def.owner, "Supplier owner", { reportedRole: "owner" });
+          const withCatalog = planned.length > 0;
+          const company = await tx.supplierCompany.create({
+            data: {
+              id: randomUUID(),
+              legalName: `[TEST] Supplier ${ns} ${kind} Ltd`,
+              slug: `test-${fixture.replace(/_/g, "-")}-${slugPart(ns)}`,
+              companyType: "manufacturer",
+              status: def.status,
+              verificationLevel: def.level,
+              division: "Dhaka",
+              district: "Gazipur",
+              onboardingStep: 3,
+              onboardingCompletedAt: now(),
+              ...(withCatalog
+                ? {
+                    establishedYear: 2012,
+                    employeeRange: "51-200",
+                    exportMarkets: ["US", "EU"],
+                    mainProducts: planned.map((p) => p.name.replace(/^\[TEST\] /, "")),
+                    about: `[TEST] Fictional fixture supplier for automated tests (${term}). Not a real company.`,
+                  }
+                : {}),
+            },
+          });
+          await tx.membership.create({ data: { id: randomUUID(), userId: ownerId, companyKind: "supplier", supplierCompanyId: company.id, role: "owner" } });
+          await tx.verificationCase.create({
+            data: {
+              id: randomUUID(),
+              supplierId: company.id,
+              levelRequested: "verified",
+              status: verified ? "approved" : "not_started",
+              ...(verified ? { submittedAt: now(), decidedAt: now(), levelGranted: "verified", decisionReason: "[TEST] fixture" } : {}),
+            },
+          });
+          if (fixture === "supplier_team") {
+            for (const role of SUPPLIER_MEMBER_ROLES) {
+              const id = await mkUser(`team-${role}`, `Supplier ${role}`, { reportedRole: role });
+              await tx.membership.create({ data: { id: randomUUID(), userId: id, companyKind: "supplier", supplierCompanyId: company.id, role } });
+            }
+          }
+          companies.push({
+            id: company.publicId,
+            kind: "supplier",
+            name: company.legalName,
+            verificationLevel: company.verificationLevel,
+            status: company.status,
+            slug: company.slug,
+            profilePath: `/s/${company.slug}-${company.publicId}`,
+          });
+
+          for (const p of planned) {
+            const created = await tx.product.create({
+              data: {
+                id: p.id,
+                supplierId: company.id,
+                categoryId: category!.id,
+                name: p.name,
+                slug: p.slug,
+                keywords: [term, "fixture"],
+                description: `<p>[TEST] Fictional fixture product for automated tests (${term}). Not for sale.</p>`,
+                materials: "Fictional material",
+                priceType: "range",
+                priceMinMinor: 450n,
+                priceMaxMinor: 620n,
+                currency: "USD",
+                moq: 100,
+                unit: "pc",
+                stockType: "made_to_order",
+                leadTimeMinDays: 20,
+                leadTimeDays: 30,
+                packaging: "Fictional carton packing",
+                certifications: [],
+                exportMarkets: ["US", "EU"],
+                portOfLoading: "Chattogram",
+                incoterms: ["FOB"],
+                samplePolicy: "[TEST] Fictional sample policy.",
+                status: "approved",
+                publishedAt: now(),
+              },
+              select: { publicId: true },
+            });
+            await tx.productRevision.create({
+              data: {
+                id: randomUUID(),
+                productId: p.id,
+                revisionNo: 1,
+                snapshot: { name: p.name },
+                status: "approved",
+                submittedById: ownerId,
+                submittedAt: now(),
+                reviewedAt: now(),
+              },
+            });
+            if (p.pendingRevisionName) {
+              await tx.productRevision.create({
+                data: {
+                  id: randomUUID(),
+                  productId: p.id,
+                  revisionNo: 2,
+                  snapshot: { name: p.pendingRevisionName },
+                  status: "pending_review",
+                  submittedById: ownerId,
+                  submittedAt: now(),
+                },
+              });
+            }
+            await tx.fileObject.createMany({
+              data: p.files.map((f, k) => ({
+                id: f.id,
+                storageKey: f.storageKey,
+                driver: storage!.name,
+                visibility: "public" as const,
+                mime: "image/png",
+                sizeBytes: f.image.bytes.length,
+                sha256: f.image.sha256,
+                originalName: `fixture-image-${k + 1}.png`,
+                purpose: "product_image",
+                status: "attached",
+                ownerId,
+                companyKind: "supplier" as const,
+                companyId: company.id,
+                attachedType: "Product",
+                attachedId: p.id,
+              })),
+            });
+            await tx.productImage.createMany({
+              data: p.files.map((f, k) => ({
+                id: randomUUID(),
+                productId: p.id,
+                fileObjectId: f.id,
+                url: `/api/v1/files/${f.id}`,
+                position: k,
+                alt: `[TEST] Image ${k + 1} of ${p.name}`,
+              })),
+            });
+            products.push({
+              id: created.publicId,
+              supplierId: company.publicId,
+              name: p.name,
+              slug: p.slug,
+              path: `/p/${p.slug}-${created.publicId}`,
+              category: { slug: category!.slug, name: category!.name },
+              imageUploadIds: p.files.map((f) => f.id),
+              pendingRevisionName: p.pendingRevisionName,
+              expectedState: EXPECTED_PRODUCT_STATE[fixture as ProductFixture],
+            });
           }
         }
-        users[0]!.role = "owner";
-        companies.push({ id: company.publicId, kind: "supplier", name: company.legalName, verificationLevel: company.verificationLevel });
-      }
-      await audit(tx, {
-        actor: TEST_ACTOR,
-        action: "test_support.fixture_created",
-        entityType: "TestFixture",
-        metadata: { fixture: input.fixture, namespace: ns, users: users.map((u) => u.email), companies: companies.map((c) => c.id) },
-        meta,
-      });
-    });
+        await audit(tx, {
+          actor: TEST_ACTOR,
+          action: "test_support.fixture_created",
+          entityType: "TestFixture",
+          metadata: {
+            fixture,
+            namespace: ns,
+            users: users.map((u) => u.email),
+            companies: companies.map((c) => c.id),
+            products: products.map((p) => p.id),
+          },
+          meta,
+        });
+      },
+      { timeout: 30_000 },
+    );
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      throw conflict("already_exists", "This fixture already exists in the namespace. Reset the namespace first.");
-    }
+    await removeWritten();
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw alreadyExists();
     throw e;
   }
-  return { fixture: input.fixture, namespace: ns, users, companies };
+  return { fixture, namespace: ns, users, companies, products, searchTerm: planned.length ? term : null };
 }
 
 // ---- TSUP-04 -----------------------------------------------------------------------------------------------------
@@ -255,6 +563,30 @@ export async function resetNamespace(namespace: string, meta: RequestMeta) {
       await count("ImpersonationSession", tx.impersonationSession.deleteMany({ where: { OR: [{ staffId: { in: userIds } }, { targetId: { in: userIds } }] } }));
       const products = await tx.product.findMany({ where: { supplierId: { in: ownSuppliers } }, select: { id: true } });
       const productIds = products.map((p) => p.id);
+      // M2 discovery runs: inquiries to or from the namespace's companies (INQ-01) with their messages, tickets the
+      // namespace's users raised, and saved items of anyone that point at the namespace's products or suppliers.
+      const inquiries = await tx.inquiry.findMany({
+        where: { OR: [{ supplierId: { in: ownSuppliers } }, { buyerCompanyId: { in: ownBuyers } }, { createdById: { in: userIds } }] },
+        select: { id: true },
+      });
+      const inquiryIds = inquiries.map((i) => i.id);
+      await count("Message", tx.message.deleteMany({ where: { threadType: "inquiry", threadId: { in: inquiryIds } } }));
+      await count("Inquiry", tx.inquiry.deleteMany({ where: { id: { in: inquiryIds } } }));
+      await count("Ticket", tx.ticket.deleteMany({ where: { requesterId: { in: userIds } } }));
+      await count(
+        "SavedItem",
+        tx.savedItem.deleteMany({
+          where: {
+            OR: [
+              { userId: { in: userIds } },
+              { itemType: "product", itemId: { in: productIds } },
+              { itemType: "supplier", itemId: { in: ownSuppliers } },
+            ],
+          },
+        }),
+      );
+      await count("SavedSearch", tx.savedSearch.deleteMany({ where: { userId: { in: userIds } } }));
+      await count("RecentView", tx.recentView.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { productId: { in: productIds } }] } }));
       await count("ProductRevision", tx.productRevision.deleteMany({ where: { productId: { in: productIds } } }));
       await count("ProductImage", tx.productImage.deleteMany({ where: { productId: { in: productIds } } }));
       await count("Product", tx.product.deleteMany({ where: { id: { in: productIds } } }));
@@ -266,7 +598,13 @@ export async function resetNamespace(namespace: string, meta: RequestMeta) {
           where: { OR: [{ invitedById: { in: userIds } }, { email: { endsWith: suffix } }, { supplierCompanyId: { in: ownSuppliers } }, { buyerCompanyId: { in: ownBuyers } }] },
         }),
       );
-      const uploadWhere = { OR: [{ ownerId: { in: userIds } }, { companyId: { in: [...ownSuppliers, ...ownBuyers] } }] };
+      const uploadWhere = {
+        OR: [
+          { ownerId: { in: userIds } },
+          { companyId: { in: [...ownSuppliers, ...ownBuyers] } },
+          { attachedType: "Product", attachedId: { in: productIds } },
+        ],
+      };
       blobs.push(...(await tx.fileObject.findMany({ where: uploadWhere, select: { driver: true, id: true, storageKey: true, visibility: true } })));
       await count("Upload", tx.fileObject.deleteMany({ where: uploadWhere }));
       await count("Membership", tx.membership.deleteMany({ where: { userId: { in: userIds } } }));
