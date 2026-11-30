@@ -35,3 +35,6 @@ Only record runs that actually happened.
 | 2026-11-30 | 9bb9a41 | local | `./scripts/verify.sh M1` (qa): lint, typecheck, migrations, docs | pass | 0 | — | VERIFY M1: FAIL (e2e, traceability) |
 | 2026-11-30 | 9bb9a41 | local | unit (vitest) / api (vitest, real PG) | 414 / 357 | 0 | 0 | verify.sh M1 |
 | 2026-11-30 | 9bb9a41 | local | e2e M1 grep (cumulative), 5 widths | 1351 | 3 | 156 | 3 = J3/J4 journey stopped by defect B1 (WF-062, blocking); traceability 49/50 (WF-062 in_progress) — docs/reviews/M1/qa.md |
+| 2026-11-30 | 661494f + rule tests | local (QA worktree, throwaway DB) | api: tests/api/product-image-rules.api.test.ts + tests/api/db/seed.api.test.ts (BR-PRD-04, BR-CAT-03) | 11 | 0 | 0 | — |
+| 2026-11-30 | 661494f + rule tests | local (QA worktree, port 3391, throwaway DB) | e2e licence-format (WF-036/032, BR-ADM-09), verification-level-badge (WF-061, BR-VER-14), moderation-age (WF-063, BR-PRD-16), 5 widths | 20 | 0 | 0 | 2 of the 20 are expected failures (test.fail) at 375/390: queue cards show no age (BR-PRD-16 defect). First run: 5 failed on a wrong `ready()` wait in the new WF-036 test (test fixed) |
+| 2026-11-30 | 661494f + rule tests | local (QA worktree) | eslint + tsc (root project: tests, e2e) on the changed files | pass | 0 | — | — |

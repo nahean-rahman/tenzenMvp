@@ -78,6 +78,32 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     expect(await db.auditLog.count()).toBe(auditBefore);
   }, 180_000);
 
+  it("BR-CAT-03: the top-level categories are exactly the 12 launch categories of spec 01, active and public", async () => {
+    const top = await db.category.findMany({
+      where: { parentId: null },
+      orderBy: { position: "asc" },
+      select: { name: true, status: true, visibility: true, _count: { select: { children: true } } },
+    });
+    expect(top.map((c) => c.name)).toEqual([
+      "Garments & Textiles",
+      "Home Textiles",
+      "Jute Products",
+      "Leather Goods",
+      "Footwear",
+      "Handicrafts",
+      "Agro-products",
+      "Light Engineering",
+      "Ceramics",
+      "Packaging",
+      "Furniture",
+      "Seafood & Processed Food",
+    ]);
+    for (const c of top) {
+      expect(c).toMatchObject({ status: "active", visibility: "public" });
+      expect(c._count.children).toBeGreaterThan(0);
+    }
+  });
+
   it("seeds the spec 11 companies, buyers and records with consistent statuses", async () => {
     const sup = await db.supplierCompany.findMany({
       orderBy: { publicId: "asc" },
