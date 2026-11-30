@@ -8,7 +8,8 @@ const BASE = "http://tenzen.invalid";
 function isExcluded(pathname: string): boolean {
   return (
     pathname === "/auth" ||
-    pathname.startsWith("/auth/") ||
+    // The invitation page (/auth/invite/:token) is the one auth page a signed-in user returns to: "Sign in to accept".
+    (pathname.startsWith("/auth/") && !/^\/auth\/invite\/[A-Za-z0-9_-]+$/.test(pathname)) ||
     pathname.startsWith("/api/") ||
     pathname === "/admin/sign-in" ||
     pathname === "/support/sign-in"

@@ -9,6 +9,7 @@ import type {
   SupplierOnboardingStepInput,
   UploadPurpose,
 } from "@tenzen/shared";
+import type { Workspace } from "@tenzen/shared";
 import type { UploadContext } from "@tenzen/ui";
 import { SESSION_EXPIRED_EVENT } from "@/components/shell/client-api";
 
@@ -284,18 +285,254 @@ export interface TeamMember {
   userId: string;
   name: string;
   email: string;
-  role: string;
+  role: SupplierRoleValue;
   joinedAt: string;
   lastActiveAt: string | null;
 }
 export interface TeamInvitation {
   id: string;
   email: string;
-  role: string | null;
+  kind?: "supplier" | "buyer" | "staff";
+  role: SupplierRoleValue | null;
   status: "pending" | "accepted" | "revoked" | "expired";
+  invitedBy?: { id: string; name: string };
   expiresAt: string;
   createdAt: string;
 }
+export type SupplierRoleValue = "owner" | "manager" | "sales" | "logistics" | "finance" | "viewer";
+export type InviteRoleValue = Exclude<SupplierRoleValue, "owner">;
+
+/** components/schemas/InvitationPreview (TEAM-08). */
+export interface InvitationPreview {
+  kind: "supplier" | "buyer" | "staff";
+  status: "pending" | "accepted" | "revoked" | "expired";
+  email: string;
+  company: { id: string; name: string; kind: "supplier" | "buyer" } | null;
+  role: string | null;
+  staffRoles: string[];
+  invitedBy: { name: string };
+  expiresAt: string;
+  accountExists: boolean;
+  requiresTwoFactorEnrolment: boolean;
+}
+/** components/schemas/InvitationRegisterResult (TEAM-09). */
+export interface InvitationRegisterResult {
+  userId: string;
+  email: string;
+  kind: "supplier" | "buyer" | "staff";
+  next: "sign_in" | "staff_sign_in";
+  requiresTwoFactorEnrolment: boolean;
+}
+/** components/schemas/InvitationAcceptResult (TEAM-06). */
+export interface InvitationAcceptResult {
+  membership: { companyKind: "supplier" | "buyer"; companyId: string; role: string } | null;
+  staffRoles: string[];
+  workspace: Workspace;
+}
+
+// ---- Products (PRD-*, HS-06, CAT-02) ---------------------------------------------------------------------------
+
+export type ProductStatus =
+  | "draft"
+  | "pending_review"
+  | "approved"
+  | "rejected"
+  | "changes_requested"
+  | "archived";
+export type ProductAction =
+  | "edit"
+  | "submit"
+  | "archive"
+  | "unarchive"
+  | "delete"
+  | "duplicate"
+  | "appeal";
+export interface MoneyValue {
+  amountMinor: number;
+  currency: "USD" | "BDT";
+}
+
+/** One row of PRD-01. */
+export interface ProductListItem {
+  id: string;
+  name: string;
+  sku: string | null;
+  status: ProductStatus;
+  category: { id: string; name: string };
+  thumbnailUrl: string | null;
+  priceMin: MoneyValue | null;
+  priceMax: MoneyValue | null;
+  moq: number | null;
+  unit: string | null;
+  hasPendingRevision: boolean;
+  rejectionReason: string | null;
+  views30d: number;
+  inquiries30d: number;
+  updatedAt: string;
+}
+export type ProductCounts = Record<ProductStatus | "all", number>;
+export interface ProductList {
+  items: ProductListItem[];
+  nextCursor: string | null;
+  counts: ProductCounts;
+}
+
+/** The editable fields (components/schemas/ProductFields) as the API returns them. */
+export interface ProductFieldsValue {
+  name: string;
+  description: string | null;
+  keywords: string[];
+  hsCode: string | null;
+  images: { uploadId: string; url: string; alt: string | null; position: number }[];
+  videoUrl: string | null;
+  documents: { uploadId: string; title: string; kind: ProductDocumentKind; contentUrl: string }[];
+  attributes: Record<string, unknown>;
+  customSpecs: { name: string; value: string }[];
+  materials: string | null;
+  certifications: string[];
+  currency: "USD" | "BDT";
+  priceType: "fixed" | "range" | "tiered" | null;
+  priceMin: MoneyValue | null;
+  priceMax: MoneyValue | null;
+  priceTiers: { minQty: number; unitPrice: MoneyValue }[];
+  moq: number | null;
+  unit: string | null;
+  availableQty: number | null;
+  monthlyCapacity: number | null;
+  leadTimeDays: number | null;
+  leadTimeTiers: { minQty: number; days: number }[];
+  packaging: string | null;
+  exportMarkets: string[];
+  portOfLoading: string | null;
+  incoterms: string[];
+  samplePolicy: string | null;
+}
+export type ProductDocumentKind = "spec_sheet" | "test_report" | "certificate" | "other";
+
+export interface ModerationOutcome {
+  decision: "approved" | "rejected" | "changes_requested";
+  reasonCode: string | null;
+  note: string | null;
+  fieldComments?: Record<string, string>;
+  decidedAt: string;
+}
+
+/** components/schemas/Product (PRD-03). */
+export interface Product extends ProductFieldsValue {
+  id: string;
+  version: number;
+  slug: string;
+  status: ProductStatus;
+  supplierId: string;
+  sku: string | null;
+  category: { id: string; name: string; path: string[] };
+  featured: boolean;
+  publishedAt: string | null;
+  /** The working revision of a live product (BR-PRD-03); `snapshot` holds the edited fields. */
+  pendingRevision: {
+    id: string;
+    status: "draft" | "pending_review" | "rejected" | "changes_requested";
+    submittedAt: string | null;
+    snapshot: Record<string, unknown>;
+  } | null;
+  moderation: ModerationOutcome | null;
+  stats: { views30d: number; inquiries30d: number };
+  allowedActions: ProductAction[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProductHistoryItem {
+  at: string;
+  type: string;
+  actor: { id: string | null; name: string; kind: "user" | "staff" | "system"; role: string | null };
+  reasonCode: string | null;
+  note: string | null;
+  fieldComments: Record<string, string> | null;
+}
+
+export interface CategoryAttribute {
+  id?: string;
+  key: string;
+  name: string;
+  type: "text" | "number" | "select" | "multiselect" | "unit";
+  options?: string[];
+  unit?: string | null;
+  required: boolean;
+}
+/** components/schemas/CategoryDetail (CAT-02). */
+export interface CategoryDetail {
+  id: string;
+  slug: string;
+  name: string;
+  hsHint: string | null;
+  path: { id: string; slug: string; name: string }[];
+  attributes: CategoryAttribute[];
+  children: { id: string; slug: string; name: string }[];
+}
+
+export interface HsCode {
+  id: string;
+  code: string;
+  description: string;
+}
+
+/** components/schemas/ProductImport (PRD-12..14). */
+export interface ProductImport {
+  id: string;
+  status: "validating" | "ready" | "committed" | "failed";
+  rowsTotal: number;
+  rowsValid: number;
+  rowsInvalid: number;
+  errors: { row: number; field: string; message: string }[];
+  createdProductIds: string[];
+  createdAt: string;
+}
+
+/** components/schemas/ModerationAppeal (PRD-16). */
+export interface ModerationAppeal {
+  id: string;
+  product: { id: string; name: string };
+  status: string;
+  message: string;
+  originalReason: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  decisionDueAt?: string | null;
+}
+
+/** PRD-02 / PRD-04 request body (money as JSON numbers in minor units). */
+export type ProductBody = Partial<{
+  name: string;
+  categoryId: string;
+  description: string;
+  keywords: string[];
+  hsCode: string;
+  images: { uploadId: string; alt?: string }[];
+  videoUrl: string;
+  documents: { uploadId: string; title: string; kind: ProductDocumentKind }[];
+  attributes: Record<string, string | number | boolean | (string | number)[]>;
+  customSpecs: { name: string; value: string }[];
+  materials: string;
+  certifications: string[];
+  currency: "USD" | "BDT";
+  priceType: "fixed" | "range" | "tiered";
+  priceMin: MoneyValue;
+  priceMax: MoneyValue;
+  priceTiers: { minQty: number; unitPrice: MoneyValue }[];
+  moq: number;
+  unit: string;
+  availableQty: number;
+  monthlyCapacity: number;
+  leadTimeDays: number;
+  leadTimeTiers: { minQty: number; days: number }[];
+  packaging: string;
+  exportMarkets: string[];
+  portOfLoading: string;
+  incoterms: string[];
+  samplePolicy: string;
+}>;
 
 export interface CategoryNode {
   id: string;
@@ -363,10 +600,119 @@ export const submitVerification = (body: { levelRequested: RequestableLevel; not
 export const getTeam = () =>
   request<{ members: TeamMember[]; invitations: TeamInvitation[] }>("/api/v1/supplier/team");
 /** TEAM-02 */
-export const inviteMember = (body: {
-  email: string;
-  role: "manager" | "sales" | "logistics" | "finance" | "viewer";
-}) => request<TeamInvitation>("/api/v1/supplier/team/invitations", { body, idempotent: true });
+export const inviteMember = (body: { email: string; role: InviteRoleValue }) =>
+  request<TeamInvitation>("/api/v1/supplier/team/invitations", { body, idempotent: true });
+const enc = encodeURIComponent;
+/** TEAM-03 */
+export const changeMemberRole = (membershipId: string, role: SupplierRoleValue) =>
+  request<TeamMember>(`/api/v1/supplier/team/members/${enc(membershipId)}`, {
+    method: "PATCH",
+    body: { role },
+  });
+/** TEAM-04 */
+export const removeMember = (membershipId: string) =>
+  request<null>(`/api/v1/supplier/team/members/${enc(membershipId)}`, { method: "DELETE" });
+/** TEAM-05 */
+export const revokeInvitation = (invitationId: string) =>
+  request<null>(`/api/v1/supplier/team/invitations/${enc(invitationId)}`, { method: "DELETE" });
+/** TEAM-07 */
+export const resendInvitation = (invitationId: string) =>
+  request<TeamInvitation>(`/api/v1/supplier/team/invitations/${enc(invitationId)}/resend`, {
+    body: {},
+  });
+
+/** TEAM-08 (public; the token travels in the body). */
+export const lookupInvitation = (token: string) =>
+  request<InvitationPreview>("/api/v1/invitations/lookup", { body: { token } });
+/** TEAM-09 (public; creates the account and accepts). */
+export const registerFromInvitation = (body: {
+  token: string;
+  name: string;
+  password: string;
+  phone?: string;
+  acceptTerms: true;
+}) => request<InvitationRegisterResult>("/api/v1/invitations/register", { body });
+/** TEAM-06 (signed in as the invited email). */
+export const acceptInvitation = (token: string) =>
+  request<InvitationAcceptResult>("/api/v1/invitations/accept", { body: { token } });
+
+/** PRD-01 */
+export function listProducts(q: {
+  status?: ProductStatus;
+  categoryId?: string;
+  certification?: string;
+  q?: string;
+  sort?: "updated_desc" | "created_desc" | "name_asc";
+  cursor?: string;
+  limit?: number;
+}) {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") sp.set(k, String(v));
+  const qs = sp.toString();
+  return request<ProductList>(`/api/v1/supplier/products${qs ? `?${qs}` : ""}`);
+}
+/** PRD-02 */
+export const createProduct = (body: ProductBody) =>
+  request<Product>("/api/v1/supplier/products", { body, idempotent: true });
+/** PRD-03 */
+export const getProduct = (id: string) =>
+  request<Product>(`/api/v1/supplier/products/${enc(id)}`);
+/** PRD-04 (ADR-005: the version read is sent back; 409 stale_version on a concurrent change) */
+export const updateProduct = (id: string, body: ProductBody & { version: number }) =>
+  request<Product>(`/api/v1/supplier/products/${enc(id)}`, { method: "PATCH", body });
+/** PRD-05 */
+export const submitProduct = (id: string) =>
+  request<Product>(`/api/v1/supplier/products/${enc(id)}/submit`, { body: {} });
+/** PRD-06 */
+export const archiveProduct = (id: string) =>
+  request<Product>(`/api/v1/supplier/products/${enc(id)}/archive`, { body: {} });
+/** PRD-07 */
+export const unarchiveProduct = (id: string) =>
+  request<Product>(`/api/v1/supplier/products/${enc(id)}/unarchive`, { body: {} });
+/** PRD-08 */
+export const deleteProduct = (id: string) =>
+  request<null>(`/api/v1/supplier/products/${enc(id)}`, { method: "DELETE" });
+/** PRD-09 */
+export const duplicateProduct = (id: string) =>
+  request<Product>(`/api/v1/supplier/products/${enc(id)}/duplicate`, { body: {}, idempotent: true });
+/** PRD-10 */
+export const getProductHistory = (id: string) =>
+  request<{ items: ProductHistoryItem[]; nextCursor: string | null }>(
+    `/api/v1/supplier/products/${enc(id)}/history?limit=50`,
+  );
+/** PRD-11 */
+export const bulkProducts = (action: "archive" | "submit", productIds: string[]) =>
+  request<{ results: { id: string; ok: boolean; error: { code: string; message: string } | null }[] }>(
+    "/api/v1/supplier/products/bulk",
+    { body: { action, productIds } },
+  );
+/** PRD-12 (FF_PRODUCT_CSV_IMPORT) */
+export const createProductImport = (body: { uploadId: string; categoryId: string }) =>
+  request<ProductImport>("/api/v1/supplier/product-imports", { body, idempotent: true });
+/** PRD-14 */
+export const commitProductImport = (importId: string) =>
+  request<ProductImport>(`/api/v1/supplier/product-imports/${enc(importId)}/commit`, { body: {} });
+/** PRD-15: CSV template URL for a category (a plain download link). */
+export const importTemplateUrl = (categoryId: string) =>
+  `/api/v1/supplier/product-import-template?categoryId=${enc(categoryId)}`;
+/** PRD-16 (FF_MODERATION_APPEALS) */
+export const createAppeal = (id: string, body: { message: string; uploadIds?: string[] }) =>
+  request<ModerationAppeal>(`/api/v1/supplier/products/${enc(id)}/appeals`, {
+    body,
+    idempotent: true,
+  });
+/** HS-06 (FF_HS_CODE_MAPPING) */
+export function searchHsCodes(q: { q?: string; categoryId?: string }) {
+  const sp = new URLSearchParams({ limit: "8" });
+  if (q.q) sp.set("q", q.q);
+  if (q.categoryId) sp.set("categoryId", q.categoryId);
+  return request<{ items: HsCode[] }>(`/api/v1/hs-codes?${sp.toString()}`);
+}
+/** CAT-01 with sub-categories (product forms). */
+export const getCategoryTree = () =>
+  request<{ items: CategoryNode[] }>("/api/v1/categories?depth=3");
+/** CAT-02 */
+export const getCategory = (id: string) => request<CategoryDetail>(`/api/v1/categories/${enc(id)}`);
 
 /** CAT-01 */
 export const getCategories = () => request<{ items: CategoryNode[] }>("/api/v1/categories?depth=1");
