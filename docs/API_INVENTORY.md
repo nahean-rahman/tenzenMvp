@@ -2,9 +2,9 @@
 Owner: api-architect. One row per operation for all of V1 (M0–M5). The contract lives in [`docs/api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1); conventions are in [`API_REFERENCE.md`](API_REFERENCE.md). `scripts/trace-check.mjs` reads the API ID, Milestone, Scope, Status and Tests columns of the table below, so keep the header exactly as it is and keep the table contiguous.
 
 ## How to read this table
-- **Roles**: `public` (no session), `authenticated` (any signed-in user), `cron` (Vercel Cron with `CRON_SECRET`), `buyer:<role>` (buyer company role: owner, manager, viewer), `supplier:<role>` (owner, manager, sales, logistics, finance, viewer), `staff:<role>` (super_admin, verification, moderator, operations, finance, disputes, support). Source: spec 12. Staff calls also require a 2FA-verified session.
+- **Roles**: `public` (no session), `authenticated` (any signed-in user), `cron` (Vercel Cron with `CRON_SECRET`), `buyer:<role>` (buyer company role: owner, manager, viewer), `supplier:<role>` (owner, manager, sales, logistics, finance, viewer), `staff:<role>` (super_admin, verification, moderator, operations, finance, disputes, support), `test-support` (NON-PRODUCTION harness: `X-Test-Support-Secret` header equal to `TEST_SUPPORT_SECRET`, only when `APP_ENV` is test or staging, 404 otherwise). Source: spec 12; where this table and `ROLES_AND_PERMISSIONS.md` differ, the spec 12 permission key wins. The key each operation checks is `x-permission` in OpenAPI. Staff calls also require a 2FA-verified session.
 - **Ownership rule**: the resource-ownership check the server runs after the role check. "Active … company" is the company of the caller's active workspace (`ME-02`). A failed ownership check returns 404, not 403.
-- **Scope**: `in`; `proposed` = D-10 screen behind a named feature flag (OpenAPI `x-feature-flag`); `tracking-only` / `manual` = built only in the approved reduced form (D-01, D-02, D-03). No API exists for deferred screens WF-092, 093, 094, 096, 097, 104.
+- **Scope**: `in`; `proposed` = D-10 screen or proposed business rule behind a named feature flag (OpenAPI `x-feature-flag`; D-10 flags on in staging, other proposed flags off until founder approval, 404 while off); `test-only` = T1-01 e2e harness under `/api/test-support/*`, never served in production; `tracking-only` / `manual` = built only in the approved reduced form (D-01, D-02, D-03). No API exists for deferred screens WF-092, 093, 094, 096, 097, 104.
 - **Idempotent**: `safe` (read), `yes` (naturally idempotent PUT/DELETE or set-style POST), `key-required` (`Idempotency-Key` header mandatory: orders, quotations, settlements, invoices, refunds, shipments), `key-optional`, `guarded` (state transition; a repeat returns 409 `invalid_state_transition`), `no`.
 - **Audit**: `yes` = writes an AuditLog row (every state change); `yes (access)` / `yes (export)` = the read itself is logged; `no` = read or a per-user preference/read-receipt.
 - **Status**: `todo` → `contract` (detailed in OpenAPI) → `in-progress` → `done` (implemented, API test passing in this session; Tests lists the test file and name).
@@ -14,14 +14,14 @@ Owner: api-architect. One row per operation for all of V1 (M0–M5). The contrac
 | Milestone | Operations |
 |---|---|
 | M0 | 30 |
-| M1 | 94 |
-| M2 | 39 |
+| M1 | 116 |
+| M2 | 45 |
 | M3 | 63 |
 | M4 | 56 |
-| M5 | 108 |
-| **Total** | **390** |
+| M5 | 99 |
+| **Total** | **409** |
 
-Scope split: in 342, proposed 36, tracking-only 5, manual 7.
+Scope split: in 351, proposed 41, test-only 5, tracking-only 5, manual 7. M1 = 97 rows at milestone start (94 + IMP-01..03, moved from M5) + 19 added on 30 Nov 2026 (TEAM-07..09, AUSR-10..13, ASUP-09, VCASE-13/14, FLAG-05/06, ACAT-08, HS-07, TSUP-01..05). M2 and M5 reflect the 29 Nov moves (NPREF-01/02, RTKT-01..04 → M2; IMP-01..03 → M1).
 
 ## Domains (row order of the table)
 | Domain (OpenAPI tag) | API ID prefixes | Milestones | Operations |
@@ -35,15 +35,15 @@ Scope split: in 342, proposed 36, tracking-only 5, manual 7.
 | Categories | CAT | M0, M1 | 2 |
 | Supplier onboarding | SONB | M1 | 4 |
 | Supplier company | SUP | M1 | 5 |
-| Supplier team | TEAM | M1 | 6 |
+| Supplier team | TEAM | M1 | 9 |
 | Supplier verification | VER, VPOL | M1 | 6 |
 | Supplier products | PRD | M1 | 16 |
-| HS codes | HS | M1 | 6 |
-| Admin users | AUSR | M1 | 9 |
-| Admin suppliers | ASUP | M1 | 8 |
-| Verification console | VCASE, FLAG | M1 | 16 |
+| HS codes | HS | M1 | 7 |
+| Admin users | AUSR | M1 | 13 |
+| Admin suppliers | ASUP | M1 | 9 |
+| Verification console | VCASE, FLAG | M1 | 20 |
 | Moderation | MOD | M1 | 9 |
-| Category admin | ACAT | M1 | 7 |
+| Category admin | ACAT | M1 | 8 |
 | Cron | CRON | M1, M3, M4, M5 | 8 |
 | Catalog | CATL, SRCH, FX | M2 | 11 |
 | Saved and recent | SAVE, RECV | M2 | 9 |
@@ -60,7 +60,8 @@ Scope split: in 342, proposed 36, tracking-only 5, manual 7.
 | Disputes | DSP, ADSP, NTPL | M5 | 22 |
 | Support | TKT, RTKT, SLA, SSET | M5 | 29 |
 | Knowledge base | KB | M5 | 11 |
-| Admin system | ADASH, AUD, SET, IMP | M5 | 9 |
+| Admin system | ADASH, AUD, SET, IMP | M1, M5 | 9 |
+| Test support (non-production) | TSUP | M1 | 5 |
 
 ## Operations
 | API ID | Method | Path | Milestone | Scope | Roles | Ownership rule | WF-IDs | Entities | Idempotent | Audit | Status | Tests |
@@ -105,10 +106,10 @@ Scope split: in 342, proposed 36, tracking-only 5, manual 7.
 | CAT-02 | GET | `/api/v1/categories/{categoryKey}` | M1 | in | public | none (public resource) | WF-040, WF-041, WF-002 | Category, CategoryAttribute | safe | no | todo |  |
 | SONB-01 | POST | `/api/v1/onboarding/supplier` | M1 | in | authenticated | caller has verified email and no supplier membership; caller becomes owner | WF-031 | SupplierCompany, Membership, VerificationCase | key-optional | yes | todo |  |
 | SONB-02 | GET | `/api/v1/onboarding/supplier` | M1 | in | supplier:owner | caller's supplier company in onboarding | WF-031, WF-032, WF-033 | SupplierCompany | safe | no | todo |  |
-| SONB-03 | PATCH | `/api/v1/onboarding/supplier` | M1 | in | supplier:owner | caller's supplier company in onboarding | WF-031, WF-032, WF-033 | SupplierCompany, SupplierBankAccount | yes | yes | todo |  |
+| SONB-03 | PATCH | `/api/v1/onboarding/supplier` | M1 | in | supplier:owner | caller's supplier company in onboarding; body `version` (ADR-005) | WF-031, WF-032, WF-033 | SupplierCompany, SupplierBankAccount | yes | yes | todo |  |
 | SONB-04 | POST | `/api/v1/onboarding/supplier/complete` | M1 | in | supplier:owner | caller's supplier company in onboarding | WF-033 | SupplierCompany, VerificationCase | guarded | yes | todo |  |
 | SUP-01 | GET | `/api/v1/supplier/company` | M1 | in | supplier:owner,manager,sales,logistics,finance,viewer | caller's active supplier membership company = target supplier company | WF-036, WF-035 | SupplierCompany | safe | no | todo |  |
-| SUP-02 | PATCH | `/api/v1/supplier/company` | M1 | in | supplier:owner,manager | caller's active supplier membership company = target supplier company; legal fields locked while case in review | WF-036 | SupplierCompany | yes | yes | todo |  |
+| SUP-02 | PATCH | `/api/v1/supplier/company` | M1 | in | supplier:owner,manager | caller's active supplier membership company = target supplier company; legal fields (legalName, legal.*) need `supplier.company.legal.manage` (Owner only, 403 otherwise) and are locked while the case is in review; body `version` (ADR-005) | WF-036 | SupplierCompany | yes | yes | todo |  |
 | SUP-03 | GET | `/api/v1/supplier/company/bank-account` | M1 | in | supplier:owner,finance | caller's active supplier membership company = target supplier company (D-25 J4: Owner + Finance only) | WF-032, WF-053 | SupplierBankAccount | safe | yes (access) | todo |  |
 | SUP-04 | PUT | `/api/v1/supplier/company/bank-account` | M1 | in | supplier:owner,finance | caller's active supplier membership company = target supplier company (D-25 J4) | WF-032 | SupplierBankAccount | yes | yes | todo |  |
 | SUP-05 | GET | `/api/v1/supplier/dashboard` | M1 | in | supplier:owner,manager,sales,logistics,finance,viewer | caller's active supplier membership company = target supplier company; finance tiles masked for roles without finance access | WF-035 | SupplierCompany, Product, VerificationCase | safe | no | todo |  |
@@ -117,28 +118,31 @@ Scope split: in 342, proposed 36, tracking-only 5, manual 7.
 | TEAM-03 | PATCH | `/api/v1/supplier/team/members/{membershipId}` | M1 | in | supplier:owner | membership.company_id = caller's active supplier company; caller is owner | WF-037 | Membership | yes | yes | todo |  |
 | TEAM-04 | DELETE | `/api/v1/supplier/team/members/{membershipId}` | M1 | in | supplier:owner | membership.company_id = caller's active supplier company; caller is owner; last owner cannot be removed | WF-037 | Membership | yes | yes | todo |  |
 | TEAM-05 | DELETE | `/api/v1/supplier/team/invitations/{invitationId}` | M1 | in | supplier:owner | invitation.company_id = caller's active supplier company | WF-037 | Invitation | yes | yes | todo |  |
+| TEAM-07 | POST | `/api/v1/supplier/team/invitations/{invitationId}/resend` | M1 | in | supplier:owner | invitation.company_id = caller's active supplier company; pending or expired only | WF-037 | Invitation | no | yes | todo |  |
 | TEAM-06 | POST | `/api/v1/invitations/accept` | M1 | in | authenticated | invitation.email = caller verified email; token valid and pending | WF-037, WF-029, WF-059 | Invitation, Membership, StaffRole | guarded | yes | todo |  |
+| TEAM-08 | POST | `/api/v1/invitations/lookup` | M1 | in | public | possession of a valid invitation token (token hash match); no session | WF-037, WF-059, WF-131 | Invitation | safe | no | todo |  |
+| TEAM-09 | POST | `/api/v1/invitations/register` | M1 | in | public | possession of a valid pending invitation token; account created for invitation.email only | WF-037, WF-059, WF-131, WF-132 | User, Invitation, Membership, StaffRole | guarded | yes | todo |  |
 | VER-01 | GET | `/api/v1/supplier/verification` | M1 | in | supplier:owner,manager,sales,logistics,finance,viewer | caller's active supplier membership company = target supplier company | WF-034, WF-087 | VerificationCase, Document | safe | no | todo |  |
 | VER-02 | POST | `/api/v1/supplier/verification/documents` | M1 | in | supplier:owner,manager | caller's active supplier membership company = target supplier company; upload owned by caller | WF-034, WF-032 | Document, Upload | key-optional | yes | todo |  |
 | VER-03 | PUT | `/api/v1/supplier/verification/documents/{documentId}` | M1 | in | supplier:owner,manager | document.owner = caller's active supplier company | WF-034, WF-087 | Document, Upload | yes | yes | todo |  |
 | VER-04 | DELETE | `/api/v1/supplier/verification/documents/{documentId}` | M1 | in | supplier:owner,manager | document.owner = caller's active supplier company; not approved; case not in review | WF-034 | Document | yes | yes | todo |  |
-| VER-05 | POST | `/api/v1/supplier/verification/submit` | M1 | in | supplier:owner,manager | caller's active supplier membership company = target supplier company | WF-034, WF-087 | VerificationCase | guarded | yes | todo |  |
+| VER-05 | POST | `/api/v1/supplier/verification/submit` | M1 | in | supplier:owner | caller's active supplier membership company = target supplier company (`supplier.verification.submit`, Owner only); also the WF-036 "Submit profile for review" action (no SUP-06) | WF-034, WF-087 | VerificationCase | guarded | yes | todo |  |
 | VPOL-01 | GET | `/api/v1/verification/criteria` | M1 | in | public | none (public resource) | WF-089, WF-034 | SystemSetting | safe | no | todo |  |
 | PRD-01 | GET | `/api/v1/supplier/products` | M1 | in | supplier:owner,manager,sales,logistics,finance,viewer | caller's active supplier membership owns product.supplier_id | WF-038 | Product | safe | no | todo |  |
 | PRD-02 | POST | `/api/v1/supplier/products` | M1 | in | supplier:owner,manager,sales | product.supplier_id := caller's active supplier company | WF-040 | Product | key-optional | yes | todo |  |
 | PRD-03 | GET | `/api/v1/supplier/products/{productId}` | M1 | in | supplier:owner,manager,sales,logistics,finance,viewer | caller's active supplier membership owns product.supplier_id | WF-039, WF-041 | Product, ProductRevision | safe | no | todo |  |
-| PRD-04 | PATCH | `/api/v1/supplier/products/{productId}` | M1 | in | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id | WF-041 | Product, ProductRevision | yes | yes | todo |  |
+| PRD-04 | PATCH | `/api/v1/supplier/products/{productId}` | M1 | in | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id; body `version` (ADR-005) | WF-041 | Product, ProductRevision | yes | yes | todo |  |
 | PRD-05 | POST | `/api/v1/supplier/products/{productId}/submit` | M1 | in | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id | WF-040, WF-041, WF-038 | Product, ProductRevision | guarded | yes | todo |  |
-| PRD-06 | POST | `/api/v1/supplier/products/{productId}/archive` | M1 | in | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id | WF-038, WF-039 | Product | guarded | yes | todo |  |
-| PRD-07 | POST | `/api/v1/supplier/products/{productId}/unarchive` | M1 | in | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id | WF-038 | Product | guarded | yes | todo |  |
-| PRD-08 | DELETE | `/api/v1/supplier/products/{productId}` | M1 | in | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id; drafts only | WF-038 | Product | yes | yes | todo |  |
+| PRD-06 | POST | `/api/v1/supplier/products/{productId}/archive` | M1 | in | supplier:owner,manager | caller's active supplier membership owns product.supplier_id | WF-038, WF-039 | Product | guarded | yes | todo |  |
+| PRD-07 | POST | `/api/v1/supplier/products/{productId}/unarchive` | M1 | in | supplier:owner,manager | caller's active supplier membership owns product.supplier_id | WF-038 | Product | guarded | yes | todo |  |
+| PRD-08 | DELETE | `/api/v1/supplier/products/{productId}` | M1 | in | supplier:owner,manager | caller's active supplier membership owns product.supplier_id; drafts only | WF-038 | Product | yes | yes | todo |  |
 | PRD-09 | POST | `/api/v1/supplier/products/{productId}/duplicate` | M1 | in | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id | WF-038 | Product | key-optional | yes | todo |  |
 | PRD-10 | GET | `/api/v1/supplier/products/{productId}/history` | M1 | in | supplier:owner,manager,sales,logistics,finance,viewer | caller's active supplier membership owns product.supplier_id | WF-039, WF-038 | ProductRevision, AuditLog | safe | no | todo |  |
-| PRD-11 | POST | `/api/v1/supplier/products/bulk` | M1 | in | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id for every id | WF-038 | Product | guarded | yes | todo |  |
-| PRD-12 | POST | `/api/v1/supplier/product-imports` | M1 | proposed | supplier:owner,manager,sales | caller's active supplier membership company = target supplier company; upload owned by caller | WF-042 | ProductImport, Upload | key-optional | yes | todo |  |
-| PRD-13 | GET | `/api/v1/supplier/product-imports/{importId}` | M1 | proposed | supplier:owner,manager,sales | import.supplier_id = caller's active supplier company | WF-042 | ProductImport | safe | no | todo |  |
-| PRD-14 | POST | `/api/v1/supplier/product-imports/{importId}/commit` | M1 | proposed | supplier:owner,manager,sales | import.supplier_id = caller's active supplier company | WF-042 | ProductImport, Product | key-optional | yes | todo |  |
-| PRD-15 | GET | `/api/v1/supplier/product-import-template` | M1 | proposed | supplier:owner,manager,sales | caller's active supplier membership company = target supplier company | WF-042 | — | safe | no | todo |  |
+| PRD-11 | POST | `/api/v1/supplier/products/bulk` | M1 | in | supplier:owner,manager | caller's active supplier membership owns product.supplier_id for every id | WF-038 | Product | guarded | yes | todo |  |
+| PRD-12 | POST | `/api/v1/supplier/product-imports` | M1 | proposed | supplier:owner,manager | caller's active supplier membership company = target supplier company; upload owned by caller | WF-042 | ProductImport, Upload | key-optional | yes | todo |  |
+| PRD-13 | GET | `/api/v1/supplier/product-imports/{importId}` | M1 | proposed | supplier:owner,manager | import.supplier_id = caller's active supplier company | WF-042 | ProductImport | safe | no | todo |  |
+| PRD-14 | POST | `/api/v1/supplier/product-imports/{importId}/commit` | M1 | proposed | supplier:owner,manager | import.supplier_id = caller's active supplier company | WF-042 | ProductImport, Product | key-optional | yes | todo |  |
+| PRD-15 | GET | `/api/v1/supplier/product-import-template` | M1 | proposed | supplier:owner,manager | caller's active supplier membership company = target supplier company | WF-042 | — | safe | no | todo |  |
 | PRD-16 | POST | `/api/v1/supplier/products/{productId}/appeals` | M1 | proposed | supplier:owner,manager,sales | caller's active supplier membership owns product.supplier_id; product rejected | WF-043 | ModerationAppeal | key-optional | yes | todo |  |
 | HS-06 | GET | `/api/v1/hs-codes` | M1 | proposed | supplier:owner,manager,sales,logistics,finance,viewer | none (public resource) | WF-040, WF-041, WF-066 | HsCode | safe | no | todo |  |
 | HS-01 | GET | `/api/v1/admin/hs-codes` | M1 | proposed | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-066 | HsCode | safe | no | todo |  |
@@ -146,23 +150,29 @@ Scope split: in 342, proposed 36, tracking-only 5, manual 7.
 | HS-03 | PATCH | `/api/v1/admin/hs-codes/{hsCodeId}` | M1 | proposed | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-066 | HsCode | yes | yes | todo |  |
 | HS-04 | DELETE | `/api/v1/admin/hs-codes/{hsCodeId}` | M1 | proposed | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-066 | HsCode | yes | yes | todo |  |
 | HS-05 | PUT | `/api/v1/admin/categories/{categoryId}/hs-codes` | M1 | proposed | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-066 | HsCode, Category | yes | yes | todo |  |
+| HS-07 | POST | `/api/v1/admin/hs-codes/import` | M1 | proposed | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-066 | HsCode, CategoryHsCode | key-optional | yes | todo |  |
 | AUSR-01 | GET | `/api/v1/admin/users` | M1 | in | staff:super_admin,verification,moderator,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-059 | User, Membership, StaffRole | safe | no | todo |  |
 | AUSR-02 | GET | `/api/v1/admin/users/{userId}` | M1 | in | staff:super_admin,verification,moderator,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-060 | User, Membership, Session, AuditLog | safe | no | todo |  |
 | AUSR-03 | POST | `/api/v1/admin/users/{userId}/suspend` | M1 | in | staff:super_admin,operations | staff role check only (cross-tenant console); not self; not last super_admin | WF-060, WF-059 | User, Session | guarded | yes | todo |  |
 | AUSR-04 | POST | `/api/v1/admin/users/{userId}/reactivate` | M1 | in | staff:super_admin,operations | staff role check only (cross-tenant console) | WF-060 | User | guarded | yes | todo |  |
 | AUSR-05 | POST | `/api/v1/admin/users/{userId}/reset-access` | M1 | in | staff:super_admin,operations,support | staff role check only (cross-tenant console); support may only send a reset link | WF-060 | User, Session | no | yes | todo |  |
 | AUSR-06 | PUT | `/api/v1/admin/users/{userId}/staff-roles` | M1 | in | staff:super_admin | staff role check only (cross-tenant console); target is staff; keeps at least one super_admin | WF-060 | StaffRole | yes | yes | todo |  |
-| AUSR-07 | GET | `/api/v1/admin/users/export` | M1 | in | staff:super_admin,operations | staff role check only (cross-tenant console) | WF-059 | User | safe | yes (export) | todo |  |
+| AUSR-07 | GET | `/api/v1/admin/users/export` | M1 | in | staff:super_admin | staff role check only (cross-tenant console) | WF-059 | User | safe | yes (export) | todo |  |
 | AUSR-08 | POST | `/api/v1/admin/users/bulk-suspend` | M1 | in | staff:super_admin,operations | staff role check only (cross-tenant console) | WF-059 | User, Session | guarded | yes | todo |  |
 | AUSR-09 | POST | `/api/v1/admin/staff-invitations` | M1 | in | staff:super_admin | staff role check only (cross-tenant console) | WF-059 | Invitation, StaffRole | key-optional | yes | todo |  |
-| ASUP-01 | GET | `/api/v1/admin/suppliers` | M1 | in | staff:super_admin,verification,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-061 | SupplierCompany | safe | no | todo |  |
-| ASUP-02 | GET | `/api/v1/admin/suppliers/{supplierId}` | M1 | in | staff:super_admin,verification,operations,finance,disputes,support | staff role check only (cross-tenant console); bank last4 only for super_admin/finance | WF-061, WF-062 | SupplierCompany, VerificationCase, Membership | safe | no | todo |  |
+| AUSR-10 | POST | `/api/v1/admin/users/{userId}/deactivate` | M1 | in | staff:super_admin | staff role check only (cross-tenant console); target is staff; not self; not the last active super_admin | WF-059, WF-060 | User, Session | guarded | yes | todo |  |
+| AUSR-11 | GET | `/api/v1/admin/staff-invitations` | M1 | in | staff:super_admin | staff role check only (cross-tenant console); staff invitations only | WF-059 | Invitation | safe | no | todo |  |
+| AUSR-12 | DELETE | `/api/v1/admin/staff-invitations/{invitationId}` | M1 | in | staff:super_admin | staff role check only (cross-tenant console); invitation.kind = staff | WF-059 | Invitation | yes | yes | todo |  |
+| AUSR-13 | POST | `/api/v1/admin/staff-invitations/{invitationId}/resend` | M1 | in | staff:super_admin | staff role check only (cross-tenant console); invitation.kind = staff; pending or expired only | WF-059 | Invitation | no | yes | todo |  |
+| ASUP-01 | GET | `/api/v1/admin/suppliers` | M1 | in | staff:super_admin,verification,moderator,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-061 | SupplierCompany | safe | no | todo |  |
+| ASUP-02 | GET | `/api/v1/admin/suppliers/{supplierId}` | M1 | in | staff:super_admin,verification,moderator,operations,finance,disputes,support | staff role check only (cross-tenant console); bank last4 only for super_admin/finance | WF-061, WF-062 | SupplierCompany, VerificationCase, Membership | safe | no | todo |  |
 | ASUP-03 | POST | `/api/v1/admin/suppliers/{supplierId}/suspend` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-061 | SupplierCompany, Product | guarded | yes | todo |  |
 | ASUP-04 | POST | `/api/v1/admin/suppliers/{supplierId}/reactivate` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-061 | SupplierCompany | guarded | yes | todo |  |
 | ASUP-05 | PUT | `/api/v1/admin/suppliers/{supplierId}/verification-level` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-061, WF-086 | SupplierCompany | yes | yes | todo |  |
-| ASUP-06 | GET | `/api/v1/admin/suppliers/{supplierId}/notes` | M1 | in | staff:super_admin,verification,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-061 | InternalNote | safe | no | todo |  |
-| ASUP-07 | POST | `/api/v1/admin/suppliers/{supplierId}/notes` | M1 | in | staff:super_admin,verification,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-061 | InternalNote | key-optional | yes | todo |  |
-| ASUP-08 | GET | `/api/v1/admin/suppliers/{supplierId}/activity` | M1 | in | staff:super_admin,verification,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-061 | AuditLog | safe | no | todo |  |
+| ASUP-06 | GET | `/api/v1/admin/suppliers/{supplierId}/notes` | M1 | in | staff:super_admin,verification,moderator,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-061 | InternalNote | safe | no | todo |  |
+| ASUP-07 | POST | `/api/v1/admin/suppliers/{supplierId}/notes` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-061 | InternalNote | key-optional | yes | todo |  |
+| ASUP-08 | GET | `/api/v1/admin/suppliers/{supplierId}/activity` | M1 | in | staff:super_admin,verification,moderator,operations,finance,disputes,support | staff role check only (cross-tenant console) | WF-061 | AuditLog | safe | no | todo |  |
+| ASUP-09 | GET | `/api/v1/admin/suppliers/export` | M1 | proposed | staff:super_admin | staff role check only (cross-tenant console); `FF_EXTRA_EXPORTS` (BR-ADM-11, B-53; off) | WF-061 | SupplierCompany | safe | yes (export) | todo |  |
 | VCASE-01 | GET | `/api/v1/admin/verification/dashboard` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-085 | VerificationCase, Document | safe | no | todo |  |
 | VCASE-02 | GET | `/api/v1/admin/verification/cases` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-085, WF-062 | VerificationCase | safe | no | todo |  |
 | VCASE-03 | GET | `/api/v1/admin/verification/cases/{caseId}` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-062, WF-086 | VerificationCase, Document, SupplierCompany | safe | no | todo |  |
@@ -173,28 +183,33 @@ Scope split: in 342, proposed 36, tracking-only 5, manual 7.
 | VCASE-08 | POST | `/api/v1/admin/verification/cases/{caseId}/reject` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-062, WF-086, WF-061 | VerificationCase | guarded | yes | todo |  |
 | VCASE-09 | POST | `/api/v1/admin/verification/cases/{caseId}/escalate` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-062, WF-086 | VerificationCase | guarded | yes | todo |  |
 | VCASE-10 | POST | `/api/v1/admin/verification/cases/{caseId}/notes` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-086 | InternalNote | key-optional | yes | todo |  |
-| VCASE-11 | GET | `/api/v1/admin/verification/cases/{caseId}/history` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-088 | AuditLog | safe | no | todo |  |
+| VCASE-11 | GET | `/api/v1/admin/verification/cases/{caseId}/history` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-062, WF-086, WF-088 | AuditLog | safe | no | todo |  |
 | VCASE-12 | GET | `/api/v1/admin/verification/documents` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-085 | Document | safe | no | todo |  |
-| FLAG-01 | GET | `/api/v1/admin/flag-rules` | M1 | in | staff:super_admin,verification,moderator | staff role check only (cross-tenant console) | WF-090 | FlagRule | safe | no | todo |  |
+| VCASE-13 | GET | `/api/v1/admin/verification/audit` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console); verification entity types only | WF-088, WF-085 | AuditLog, SupplierCompany, VerificationCase, Document | safe | no | todo |  |
+| VCASE-14 | GET | `/api/v1/admin/verification/audit/export` | M1 | proposed | staff:super_admin | staff role check only (cross-tenant console); `admin.audit.export`; `FF_EXTRA_EXPORTS` (B-38; off) | WF-088 | AuditLog | safe | yes (export) | todo |  |
+| FLAG-01 | GET | `/api/v1/admin/flag-rules` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-090 | FlagRule | safe | no | todo |  |
 | FLAG-02 | POST | `/api/v1/admin/flag-rules` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-090 | FlagRule | key-optional | yes | todo |  |
 | FLAG-03 | PATCH | `/api/v1/admin/flag-rules/{ruleId}` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-090 | FlagRule | yes | yes | todo |  |
 | FLAG-04 | DELETE | `/api/v1/admin/flag-rules/{ruleId}` | M1 | in | staff:super_admin,verification | staff role check only (cross-tenant console) | WF-090 | FlagRule | yes | yes | todo |  |
+| FLAG-05 | POST | `/api/v1/admin/flag-rules/dry-run` | M1 | proposed | staff:super_admin,verification | staff role check only (cross-tenant console); `FF_FLAG_RULE_EXTRAS` (BR-PRD-22, B-51; off) | WF-090 | FlagRule, Product, SupplierCompany | safe | no | todo |  |
+| FLAG-06 | POST | `/api/v1/admin/flag-hits/{flagHitId}/resolve` | M1 | in | staff:super_admin,verification,moderator | staff role check only (cross-tenant console); product hits need `admin.moderation.decide`, supplier hits `admin.verification.review` | WF-064, WF-062, WF-086, WF-061 | FlagHit | guarded | yes | todo |  |
 | MOD-01 | GET | `/api/v1/admin/moderation/queue` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-063 | Product, ProductRevision, FlagRule | safe | no | todo |  |
 | MOD-02 | GET | `/api/v1/admin/moderation/products/{productId}` | M1 | in | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-064 | Product, ProductRevision | safe | no | todo |  |
 | MOD-03 | POST | `/api/v1/admin/moderation/products/{productId}/approve` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-064 | Product, ProductRevision | guarded | yes | todo |  |
 | MOD-04 | POST | `/api/v1/admin/moderation/products/{productId}/reject` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-064 | Product, ProductRevision | guarded | yes | todo |  |
 | MOD-05 | POST | `/api/v1/admin/moderation/products/{productId}/request-changes` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-064 | Product, ProductRevision | guarded | yes | todo |  |
-| MOD-06 | PUT | `/api/v1/admin/moderation/products/{productId}/category` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-064 | Product | yes | yes | todo |  |
+| MOD-06 | PUT | `/api/v1/admin/moderation/products/{productId}/category` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console); body `version` (ADR-005) | WF-064 | Product | yes | yes | todo |  |
 | MOD-07 | PUT | `/api/v1/admin/moderation/products/{productId}/featured` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-064 | Product | yes | yes | todo |  |
 | MOD-08 | GET | `/api/v1/admin/moderation/appeals` | M1 | proposed | staff:super_admin,verification,moderator,operations,disputes,support | staff role check only (cross-tenant console) | WF-043, WF-063 | ModerationAppeal | safe | no | todo |  |
 | MOD-09 | POST | `/api/v1/admin/moderation/appeals/{appealId}/decide` | M1 | proposed | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-043, WF-064 | ModerationAppeal, Product | guarded | yes | todo |  |
 | ACAT-01 | GET | `/api/v1/admin/categories` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-065 | Category, CategoryAttribute | safe | no | todo |  |
 | ACAT-02 | POST | `/api/v1/admin/categories` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-065 | Category | key-optional | yes | todo |  |
-| ACAT-03 | PATCH | `/api/v1/admin/categories/{categoryId}` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-065 | Category | yes | yes | todo |  |
+| ACAT-03 | PATCH | `/api/v1/admin/categories/{categoryId}` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console); body `version` (ADR-005) | WF-065 | Category | yes | yes | todo |  |
 | ACAT-04 | POST | `/api/v1/admin/categories/reorder` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-065 | Category | yes | yes | todo |  |
 | ACAT-05 | POST | `/api/v1/admin/categories/{categoryId}/merge` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-065 | Category, Product | guarded | yes | todo |  |
 | ACAT-06 | POST | `/api/v1/admin/categories/{categoryId}/archive` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-065 | Category | guarded | yes | todo |  |
-| ACAT-07 | PUT | `/api/v1/admin/categories/{categoryId}/attributes` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console) | WF-065 | CategoryAttribute | yes | yes | todo |  |
+| ACAT-07 | PUT | `/api/v1/admin/categories/{categoryId}/attributes` | M1 | in | staff:super_admin,moderator | staff role check only (cross-tenant console); body `version` (ADR-005) | WF-065 | CategoryAttribute | yes | yes | todo |  |
+| ACAT-08 | DELETE | `/api/v1/admin/categories/{categoryId}` | M1 | proposed | staff:super_admin,moderator | staff role check only (cross-tenant console); no products and no sub-categories; query `version` (ADR-005); `FF_CATEGORY_DELETE` (BR-CAT-05, B-52; off) | WF-065 | Category, CategoryAttribute | yes | yes | todo |  |
 | CRON-01 | GET | `/api/cron/documents-expiry` | M1 | in | cron | Authorization: Bearer CRON_SECRET; no user context | WF-034, WF-085 | Document, Notification | yes | yes | todo |  |
 | CRON-02 | GET | `/api/cron/quotations-expire` | M3 | in | cron | Authorization: Bearer CRON_SECRET; no user context | WF-048, WF-018 | Quotation | yes | yes | todo |  |
 | CRON-03 | GET | `/api/cron/rfqs-expire` | M3 | in | cron | Authorization: Bearer CRON_SECRET; no user context | WF-016, WF-046 | RFQ | yes | yes | todo |  |
@@ -452,9 +467,14 @@ Scope split: in 342, proposed 36, tracking-only 5, manual 7.
 | AUD-03 | GET | `/api/v1/admin/audit-logs/export` | M5 | in | staff:super_admin | staff role check only (cross-tenant console) | WF-074 | AuditLog | safe | yes (export) | todo |  |
 | SET-01 | GET | `/api/v1/admin/settings/{section}` | M5 | in | staff:super_admin,verification,moderator,operations,finance | staff role check only (cross-tenant console); section-level role per spec 12 (verification: verification; moderator: categories; operations: orders; finance: marketplace) | WF-075, WF-090, WF-091 | SystemSetting | safe | no | todo |  |
 | SET-02 | PUT | `/api/v1/admin/settings/{section}` | M5 | in | staff:super_admin,verification,moderator,operations,finance | staff role check only (cross-tenant console); section-level role per spec 12; language locked to English (D-04) | WF-075 | SystemSetting | yes | yes | todo |  |
-| IMP-01 | POST | `/api/v1/admin/impersonation` | M1 | in | staff:super_admin,support | staff role check only (cross-tenant console); target not staff; read-only session | WF-060 | ImpersonationSession | no | yes | todo |  |
+| IMP-01 | POST | `/api/v1/admin/impersonation` | M1 | in | staff:super_admin,support | staff role check only (cross-tenant console); target not staff and active; one active session per staff user; read-only overlay, 30 min | WF-060 | ImpersonationSession | no | yes | todo |  |
 | IMP-02 | GET | `/api/v1/admin/impersonation` | M1 | in | staff:super_admin,support | impersonation.staff_user_id = caller | WF-060, WF-115 | ImpersonationSession | safe | no | todo |  |
 | IMP-03 | DELETE | `/api/v1/admin/impersonation` | M1 | in | staff:super_admin,support | impersonation.staff_user_id = caller | WF-060 | ImpersonationSession | yes | yes | todo |  |
+| TSUP-01 | GET | `/api/test-support/outbox/latest` | M1 | test-only | test-support | X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV ∈ {test, staging}, else 404 (never in production); example.test addresses only | — (T1-01) | EmailOutbox | safe | yes (access) | todo |  |
+| TSUP-02 | GET | `/api/test-support/otp/latest` | M1 | test-only | test-support | X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV ∈ {test, staging}, else 404 (never in production); example.test addresses only | — (T1-01) | EmailOutbox | safe | yes (access) | todo |  |
+| TSUP-03 | POST | `/api/test-support/fixtures` | M1 | test-only | test-support | X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV ∈ {test, staging}, else 404 (never in production); writes example.test fixture records of one namespace | — (T1-01) | User, BuyerCompany, SupplierCompany, Membership, StaffRole, VerificationCase | no | yes | todo |  |
+| TSUP-04 | POST | `/api/test-support/fixtures/reset` | M1 | test-only | test-support | X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV ∈ {test, staging}, else 404 (never in production); namespace fixture records only (audit rows kept) | — (T1-01) | User, BuyerCompany, SupplierCompany, Membership, Invitation, Product, VerificationCase, Document, Upload, EmailOutbox | yes | yes | todo |  |
+| TSUP-05 | POST | `/api/test-support/staff-totp` | M1 | test-only | test-support | X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV ∈ {test, staging}, else 404 (never in production); target is a staff user with an example.test address | — (T1-01) | User, TwoFactor | no | yes | todo |  |
 
 ## Entities referenced that are not in spec 09 (for database-engineer)
 Upload, Invitation, SupplierBankAccount (encrypted, D-25 J4), FlagRule (D-09), InternalNote, ProductImport (D-10), ModerationAppeal (D-10), HsCode (D-10), SavedSearch (D-10), Collection (D-10), Address, KbArticle, ContactRequest, FxRate (D-07), QuotationTemplate, TradeFlag, Carrier (D-02), ShipmentException, SettlementApproval, NotificationPreference, NotificationTemplate, SlaPolicy, EscalationRule (D-10), CannedResponse, SupportAgentProfile (D-10), SystemSetting, ImpersonationSession. Session is owned by Better Auth.
@@ -469,3 +489,13 @@ Upload, Invitation, SupplierBankAccount (encrypted, D-25 J4), FlagRule (D-09), I
 - **ME-02**: audited (`session.workspace_switched`).
 - **CFG-01**: `auth.passwordMinLength` and `auth.otpExpiryMinutes` expose the active policy to the auth screens.
 - **UPL-07 / UPL-08**: local storage driver only (development and test; 404 in production), authorised by HMAC tokens, not cookies. **UPL-09**: public files only, cached for a day at the edge.
+
+## Contract notes (M1, 30 Nov 2026)
+- **SUP-06 is not an endpoint** (CTO decision 2). WF-036 "Submit profile for review" calls **VER-05**, which is Owner only (`supplier.verification.submit`).
+- **ADR-005 optimistic concurrency.** SupplierCompany, Product and Category responses carry `version`. SONB-03, SUP-02, PRD-04, ACAT-03, ACAT-07 and MOD-06 bodies require it; ACAT-08 takes it as a query parameter. A stale value answers 409 `CONFLICT` with `details.reason = stale_version` and `details.currentVersion`.
+- **Role fixes (spec 12 wins):** VER-05 → owner; PRD-06/07/08/11 and PRD-12..15 → owner, manager (`supplier.products.manage`); SUP-02 legal fields need `supplier.company.legal.manage` (Owner; Manager gets 403 `missing_permission`); AUSR-07 → super_admin (`admin.users.export`); ASUP-01/02/06/08 add moderator (`admin.suppliers.view`); ASUP-07 → super_admin, verification (`admin.suppliers.decide`). Also FLAG-01 → super_admin, verification: spec 12 puts the flag-rules editor in `admin.settings.verification`, which Moderator does not hold.
+- **Invite acceptance (CTO decision 4, M-8).** `/auth/invite/[token]` calls TEAM-08 (lookup, public), then TEAM-09 (create the account and accept, public) or AUTH-02 + TEAM-06 (existing account). One flow serves supplier, buyer and staff invitations. No session is created by TEAM-09; staff then sign in on the staff portal and enrol TOTP (AUTH-09, WF-057). Resend: TEAM-07 (team) and AUSR-13 (staff); list and revoke staff invitations: AUSR-11 and AUSR-12.
+- **Flag hits.** FLAG-06 resolves a hit (`dismissed` / `actioned`) and never changes the target. FlagRule gains `action` (flag, hold, warn); `warn` and FLAG-05 dry run are behind `FF_FLAG_RULE_EXTRAS`.
+- **VCASE-13** is the cross-supplier audit trail for WF-088 at `/admin/verification/audit`; VCASE-11 stays the per-case history tab. Both exports (ASUP-09, VCASE-14) are behind `FF_EXTRA_EXPORTS` (off). ASUP-09 reuses `admin.users.export` because spec 12 has no supplier export key.
+- **Behaviour flags.** Endpoints that are always served but change with a proposed flag list them in OpenAPI `x-behaviour-flags`: VER-05 (FF_VERIFICATION_SUBMIT_CHECK, FF_VERIFICATION_NEW_CASE), VCASE-07 (FF_VERIFICATION_PARTIAL_APPROVE), PRD-04 (FF_PRODUCT_REVISION_REPLACE), MOD-01 (FF_MODERATION_PRIORITY), PRD-02/PRD-04/ACAT-03 (FF_CATEGORY_HIDDEN_RULES), PRD-05 (FF_UNVERIFIED_SUPPLIER_LISTING), PRD-07 (FF_PRODUCT_LIFECYCLE_EXT), FLAG-02/03 (FF_FLAG_RULE_EXTRAS), VER-01 (FF_BANK_CERT_REQUIRED), CRON-01 (FF_AUTO_DOWNGRADE).
+- **TSUP-01..05 (T1-01)** live outside `/api/v1` under `/api/test-support/*`. They are tagged `x-internal` and `x-non-production`, and they act only on `example.test` addresses. They answer 404 unless `APP_ENV` is test or staging **and** `X-Test-Support-Secret` matches `TEST_SUPPORT_SECRET`. A wrong secret also gets 404, never 401 or 403. They are never available in production.

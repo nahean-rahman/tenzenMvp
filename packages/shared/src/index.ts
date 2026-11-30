@@ -8,3 +8,4 @@ export * from "./uploads";
 export * from "./auth-policy";
 export * from "./workspaces";
 export * from "./schemas/m0";
+export * from "./schemas/m1";
