@@ -5527,7 +5527,7 @@ paths:
       operationId: adminCreateFlagRule
       summary: Create flag rule
       tags: [Verification console]
-      description: "D-09 / BR-PRD-12: rules flag or hold for human review, never auto-ban, no scoring. `action: warn` only while FF_FLAG_RULE_EXTRAS is on (BR-PRD-22; 422 otherwise). Rules for targets whose entities ship later (buyer, inquiry, rfq, message) are saved but run only from their milestone (B-51 default).\n\nPermission: `admin.settings.verification`. Audit: `flag_rule.created`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "D-09 / BR-PRD-12: rules flag or hold for human review, never auto-ban, no scoring. `action: warn` only while FF_FLAG_RULE_EXTRAS is on (BR-PRD-22; 422 otherwise). `action: hold` with `target: inquiry` is 422 (`not_available` on `action`) until M3 ships inquiry moderation (reviewer R-4); the editor offers `flagRuleActionsFor(target)` from the shared schema. Rules for targets whose entities ship later (buyer, inquiry, rfq, message) are saved but run only from their milestone (B-51 default).\n\nPermission: `admin.settings.verification`. Audit: `flag_rule.created`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -5570,7 +5570,7 @@ paths:
       operationId: adminUpdateFlagRule
       summary: Update / enable / disable flag rule
       tags: [Verification console]
-      description: "`action: warn` only while FF_FLAG_RULE_EXTRAS is on (422 otherwise). Existing hits are kept when a rule changes.\n\nPermission: `admin.settings.verification`. Audit: `flag_rule.updated`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "`action: warn` only while FF_FLAG_RULE_EXTRAS is on (422 otherwise). `action: hold` on an `inquiry` rule is 422 (`not_available`) until M3 (reviewer R-4). Existing hits are kept when a rule changes.\n\nPermission: `admin.settings.verification`. Audit: `flag_rule.updated`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: ruleId
           in: path
@@ -21746,7 +21746,7 @@ components:
     FlagRuleAction:
       type: string
       enum: [flag, hold, warn]
-      description: "flag = record an open FlagHit for review; hold = record a hit and hold the item for human review (for M1 targets, products and suppliers, every item is human-reviewed anyway, so hold behaves like flag; it holds delivery for messages from M3); warn = also send the sender an in-app notice, item still delivered (BR-PRD-22, only while FF_FLAG_RULE_EXTRAS is on, 422 otherwise)"
+      description: "flag = record an open FlagHit for review; hold = record a hit and hold the item for human review (for M1 targets, products and suppliers, every item is human-reviewed anyway, so hold behaves like flag; it holds delivery for messages from M3). Not accepted for `inquiry` rules until M3 (422 `not_available`); an inquiry rule stored with hold before that is evaluated and recorded as flag; warn = also send the sender an in-app notice, item still delivered (BR-PRD-22, only while FF_FLAG_RULE_EXTRAS is on, 422 otherwise)"
     FlagRuleDryRunRequest:
       type: object
       required: [target, matchType, config]

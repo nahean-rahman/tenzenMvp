@@ -5,6 +5,7 @@ import {
   documentDecisionSchema,
   escalateSchema,
   fixtureEmailSchema,
+  flagRuleActionsFor,
   flagRuleCreateSchema,
   invitationRegisterSchema,
   productInputSchema,
@@ -118,5 +119,14 @@ describe("M1 request schemas", () => {
     expect(ok({ fixture: "buyer_team", categorySlug: "home-textiles" })).toBe(false);
     expect(ok({ fixture: "supplier_verified", categorySlug: "home-textiles" })).toBe(false);
     expect(ok({ fixture: "supplier_catalog", categorySlug: "Home Textiles" })).toBe(false);
+  });
+});
+
+describe("flagRuleActionsFor (reviewer R-4)", () => {
+  it("offers hold for products and suppliers but not for inquiries; warn only with extras", () => {
+    expect(flagRuleActionsFor("product", { extras: false })).toEqual(["flag", "hold"]);
+    expect(flagRuleActionsFor("supplier", { extras: true })).toEqual(["flag", "hold", "warn"]);
+    expect(flagRuleActionsFor("inquiry", { extras: false })).toEqual(["flag"]);
+    expect(flagRuleActionsFor("inquiry", { extras: true })).toEqual(["flag", "warn"]);
   });
 });

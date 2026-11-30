@@ -213,6 +213,22 @@ describe("INQ-01 send", () => {
     expect((await call(content, `/api/v1/uploads/${xlsx.uploadId}/content`, { jar: otherSup.jar, params: { uploadId: xlsx.uploadId } })).status).toBe(404);
   });
 
+  it("a legacy inquiry rule stored with hold is recorded as flag and the inquiry is still delivered (reviewer R-4)", async () => {
+    const rule = await db.flagRule.create({
+      data: { name: `Legacy hold ${T}`, target: "inquiry", action: "hold", conditions: { matchType: "keyword_any", config: { keywords: [`hold-${T}`] } }, severity: "medium" },
+    });
+    try {
+      const { res, body: out } = await post(buyer.jar, body({ message: `${MESSAGE} hold-${T}` }));
+      expect(res.status).toBe(201);
+      expect(out.status).toBe("sent");
+      const inq = await db.inquiry.findUniqueOrThrow({ where: { publicId: out.id } });
+      const hits = await db.flagHit.findMany({ where: { targetType: "inquiry", targetId: inq.id, ruleId: rule.id } });
+      expect(hits).toEqual([expect.objectContaining({ action: "flag", status: "open" })]);
+    } finally {
+      await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
+    }
+  });
+
   it("an inquiry without a product or attachments", async () => {
     const { res, body: out } = await post(buyer.jar, body());
     expect(res.status).toBe(201);

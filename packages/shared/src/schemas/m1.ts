@@ -139,6 +139,21 @@ export const FLAG_MATCH_TYPES = [
 export const FLAG_SEVERITIES = ["low", "medium", "high"] as const;
 /** components/schemas/FlagRuleAction; `warn` only while FF_FLAG_RULE_EXTRAS is on (BR-PRD-22). */
 export const FLAG_RULE_ACTIONS = ["flag", "hold", "warn"] as const;
+/**
+ * Targets whose rules may not use `hold` yet (reviewer R-4): inquiry moderation ships in M3, so until then a held
+ * inquiry would still be delivered. FLAG-02/03 refuse `hold` for these targets (422 `not_available`) and the inquiry
+ * evaluator treats any stored `hold` rule as `flag`.
+ */
+export const FLAG_RULE_HOLD_UNAVAILABLE_TARGETS = ["inquiry"] as const;
+
+/** The FlagRuleAction values the WF-090 editor may offer for a target (`warn` only while FF_FLAG_RULE_EXTRAS is on). */
+export function flagRuleActionsFor(
+  target: (typeof FLAG_TARGETS)[number],
+  opts: { extras: boolean },
+): (typeof FLAG_RULE_ACTIONS)[number][] {
+  const holdOff = (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS as readonly string[]).includes(target);
+  return FLAG_RULE_ACTIONS.filter((a) => (a === "hold" ? !holdOff : a === "warn" ? opts.extras : true));
+}
 export const INVITATION_STATUSES = ["pending", "accepted", "revoked", "expired"] as const;
 export const VERIFICATION_AUDIT_ACTIONS = [
   "verification_case.created",

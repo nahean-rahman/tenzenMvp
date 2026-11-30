@@ -13,6 +13,7 @@
 import { type Prisma, type DbOrTx } from "@tenzen/db";
 import {
   can,
+  FLAG_RULE_HOLD_UNAVAILABLE_TARGETS,
   richTextPlain,
   type flagRuleCreateSchema,
   type flagRuleDryRunSchema,
@@ -257,8 +258,9 @@ export async function recordProductHits(
 /**
  * INQ-01 (D-09, CTO decision D11b): evaluates every enabled `inquiry` rule against a new inquiry and stores one open
  * FlagHit per matching rule (target_type `inquiry`, target_id the inquiry). Rules only flag for human review: the
- * inquiry is delivered either way (BR-PRD-12, no auto-ban); `hold` and `warn` are recorded as the rule's action and
- * have no further effect in M2 (inquiry monitoring ships with the M3 screens). `document_expired` never matches an
+ * inquiry is delivered either way (BR-PRD-12, no auto-ban). `hold` is refused for inquiry rules until M3 builds inquiry
+ * moderation (reviewer R-4, FLAG_RULE_HOLD_UNAVAILABLE_TARGETS); a rule stored with `hold` before that is evaluated
+ * and recorded as `flag`. `warn` is recorded as the rule's action and has no further effect in M2. `document_expired` never matches an
  * inquiry. The hit carries no product or supplier link, so it never shows on the WF-061/063 supplier or product lists.
  */
 export async function recordInquiryHits(
@@ -271,12 +273,13 @@ export async function recordInquiryHits(
     const def = definitionOf(r);
     const matched = evaluate(def, i.facts, "inquiry", false);
     if (matched === null) continue;
+    const action = r.action === "hold" ? "flag" : r.action;
     const hit = await tx.flagHit.create({
       data: {
         ruleId: r.id,
         targetType: "inquiry",
         targetId: i.id,
-        action: r.action,
+        action,
         severity: r.severity,
         reason: r.name,
         matched,
@@ -284,7 +287,7 @@ export async function recordInquiryHits(
       },
       select: { id: true },
     });
-    out.push({ id: hit.id, ruleId: r.id, action: r.action });
+    out.push({ id: hit.id, ruleId: r.id, action });
   }
   return out;
 }
@@ -380,9 +383,19 @@ export async function listFlagRules(q: { target?: string; enabled?: boolean; cur
   };
 }
 
-async function assertActionAllowed(action: string | undefined) {
+async function assertActionAllowed(action: string | undefined, target: string) {
   if (action === "warn" && !(await getFlags()).FF_FLAG_RULE_EXTRAS) {
     throw validationFailed([{ path: "action", code: "not_available", message: "Warn sender is not available." }]);
+  }
+  // Reviewer R-4: holding an inquiry needs the M3 inquiry moderation queue; until then a hold would not hold anything.
+  if (action === "hold" && (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS as readonly string[]).includes(target)) {
+    throw validationFailed([
+      {
+        path: "action",
+        code: "not_available",
+        message: `Hold for review is not available for ${target} rules yet. Use Flag for review.`,
+      },
+    ]);
   }
 }
 
@@ -392,7 +405,7 @@ function targetWhere(target: string): Prisma.FlagRuleWhereInput {
 }
 
 export async function createFlagRule(ctx: SessionContext, input: z.infer<typeof flagRuleCreateSchema>, meta: RequestMeta) {
-  await assertActionAllowed(input.action);
+  await assertActionAllowed(input.action, input.target);
   const def: RuleDefinition = { matchType: input.matchType, config: input.config };
   assertRuleDefinition(input.target, def);
   const row = await db().$transaction(async (tx) => {
@@ -432,10 +445,10 @@ export async function updateFlagRule(
   input: z.infer<typeof flagRuleUpdateSchema>,
   meta: RequestMeta,
 ) {
-  await assertActionAllowed(input.action);
   const row = await db().$transaction(async (tx) => {
     const r = await tx.flagRule.findUnique({ where: { id: ruleId } });
     if (!r) throw notFound("Flag rule");
+    await assertActionAllowed(input.action, r.target);
     const before = definitionOf(r);
     const apiTarget = r.target;
     const def: RuleDefinition = { matchType: before.matchType, config: input.config ?? before.config };
