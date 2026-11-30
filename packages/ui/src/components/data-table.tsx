@@ -1,6 +1,6 @@
 "use client";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3 } from "lucide-react";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../cn";
 import { nextSort, sortRows, type SortState } from "../lib/sort";
 import { Button } from "./button";
@@ -15,6 +15,27 @@ import {
 } from "./misc";
 import { LoadingRegion, SkeletonTableRows, Skeleton } from "./skeleton";
 import { focusRing } from "./ui-classes";
+
+/**
+ * True while the element's content is larger than its box (it scrolls). Re-checked on resize of the box or its first
+ * child (the table), so column toggles and viewport changes are followed.
+ */
+function useOverflows<E extends HTMLElement>() {
+  const ref = useRef<E>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setOverflows(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, overflows] as const;
+}
 
 export interface Column<T> {
   id: string;
@@ -136,6 +157,7 @@ export function DataTable<T>({
   const statusCol = columns.find((c) => c.mobile === "status");
   const fieldCols = columns.filter((c) => c.mobile === "field" && !hidden.has(c.id)).slice(0, 3);
   const selectedList = [...selected].filter((id) => ids.includes(id));
+  const [scrollRef, scrolls] = useOverflows<HTMLDivElement>();
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
@@ -202,8 +224,13 @@ export function DataTable<T>({
 
       {/* Desktop and tablet: real table. */}
       <div
+        ref={scrollRef}
         data-testid="table-view"
+        // WCAG 2.1.1 (axe scrollable-region-focusable): while the table overflows its box, the box is a named,
+        // focusable region so keyboard users can scroll it even when the cells hold no focusable control.
+        {...(scrolls ? { role: "region", tabIndex: 0, "aria-label": `${label} (scrollable)` } : {})}
         className={cn(
+          scrolls && focusRing,
           // `relative`: absolutely positioned descendants (sr-only text in cells) are contained by the scroll box
           // instead of the page, so they can't widen the document past the viewport.
           "relative hidden overflow-auto rounded-lg border border-line bg-surface md:block",

@@ -135,6 +135,10 @@ test.describe("@WF-127 wide tables scroll inside their box", () => {
       expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
       // ...and the box is the containing block of the sr-only spans, so they can't reach the document.
       expect(await box.evaluate((el) => getComputedStyle(el).position)).toBe("relative");
+      // Keyboard users can scroll it: a named, focusable region while it overflows (WCAG 2.1.1).
+      await expect(box).toHaveAttribute("tabindex", "0");
+      await expect(box).toHaveAttribute("role", "region");
+      await expect(box).toHaveAccessibleName("Order lines (scrollable)");
     }
     await expectNoHorizontalOverflow(page);
   });
