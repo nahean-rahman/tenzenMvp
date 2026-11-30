@@ -251,7 +251,7 @@ async function world(opts: { collection?: boolean } = {}) {
         data: {
           id: randomUUID(),
           slug: `qa-vis-${tok}`,
-          title: `${tok} QA collection (fictional)`,
+          title: `${tok} QA collection fictional`,
           status: "published",
           position: 9000,
           startsAt: new Date(Date.now() - 86_400_000),
