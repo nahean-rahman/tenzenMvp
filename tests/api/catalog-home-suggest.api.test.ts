@@ -18,7 +18,7 @@ import { GET as categoryDetail } from "../../apps/web/src/app/api/v1/categories/
 import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
 import { loadVisibility } from "../../apps/web/src/server/catalog/visibility";
 import { resetFxCache } from "../../apps/web/src/server/catalog/fx";
-import { loadPublicCategoryTree } from "../../apps/web/src/server/services/catalog/categories";
+import { loadPublicCategoryTree, loadPublicCategoryTreeWithoutCounts, resolveCategoryPath } from "../../apps/web/src/server/services/catalog/categories";
 import { catalogDeps } from "../../apps/web/src/server/services/catalog/deps";
 import { featuredProducts, sitemapEntries } from "../../apps/web/src/server/services/catalog/home";
 import { call, createBuyer, db, json } from "./_helpers";
@@ -149,6 +149,24 @@ describe("CAT-01 / CAT-02 counts use the visibility module", () => {
     const d = await get(categoryDetail, `/api/v1/categories/${root.slug}`, { categoryKey: root.slug });
     expect(d.body).toMatchObject({ productCount: 2, children: [{ id: leaf.id, productCount: 2, children: [] }], path: [{ id: root.id }] });
     expect((await get(categoryDetail, `/api/v1/categories/${hidden.id}`, { categoryKey: hidden.id })).res.status).toBe(404);
+  });
+});
+
+describe("perf S3: counts-free category tree for path resolution", () => {
+  it("has the same nodes, paths and path resolutions as the counted tree, with every count 0", async () => {
+    const ctx = await loadVisibility();
+    const [counted, bare] = await Promise.all([loadPublicCategoryTree(ctx), loadPublicCategoryTreeWithoutCounts(ctx)]);
+    expect([...bare.byId.keys()].sort()).toEqual([...counted.byId.keys()].sort());
+    for (const [id, n] of bare.byId) {
+      expect(n.path).toEqual(counted.byId.get(id)!.path);
+      expect([n.count, n.ownCount]).toEqual([0, 0]);
+    }
+    expect(counted.byId.get(leaf.id)!.count).toBeGreaterThan(0);
+    for (const args of [[root.slug, []], [root.slug, [leaf.slug]], [leaf.slug, []], ["no-such-category", []]] as [string, string[]][]) {
+      const shape = (r: ReturnType<typeof resolveCategoryPath>) =>
+        r.kind === "ok" ? { kind: r.kind, root: r.root.id, node: r.node.id, canonicalPath: r.canonicalPath } : r;
+      expect(shape(resolveCategoryPath(bare, ...args))).toEqual(shape(resolveCategoryPath(counted, ...args)));
+    }
   });
 });
 

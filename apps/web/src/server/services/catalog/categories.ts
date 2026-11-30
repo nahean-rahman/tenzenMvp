@@ -1,6 +1,7 @@
 // The public category tree with BR-DISC-05 product counts (ADR-006 §7, §9). One source for CAT-01 / CAT-02 counts and
 // children, the CATL-02 / CATL-05 category filter and facet, CATL-01 launch categories and SRCH-01 category
 // suggestions. Hidden or archived categories (and their subtrees) are absent (BR-CAT-06 off-behaviour, scope C8).
+import { cache } from "react";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import { db } from "../../db";
 import { validationFailed } from "../../http/errors";
@@ -54,15 +55,31 @@ function publicCountsByCategory(ctx: VisibilityContext, client: DbOrTx): Promise
   return run;
 }
 
-/** Public categories (each with every ancestor active + public) with subtree counts of public products. */
-export async function loadPublicCategoryTree(ctx: VisibilityContext, client: DbOrTx = db()): Promise<PublicCategoryTree> {
+/**
+ * Public categories (each with every ancestor active + public) with subtree counts of public products. Performance
+ * review M2 S3: wrapped in React `cache()`, so the shell and the page of one Server Component render share one load
+ * (same `ctx` object from the cached `loadVisibility`); outside a render (route handlers, jobs, tests) it is a plain call.
+ */
+export const loadPublicCategoryTree = cache(
+  (ctx: VisibilityContext, client: DbOrTx = db()): Promise<PublicCategoryTree> => buildTree(ctx, client, true),
+);
+
+/**
+ * The same tree without product counts (every `ownCount` / `count` is 0): for callers that only resolve paths or
+ * slugs, such as the proxy's 404 probe (performance review M2 S3), so they skip the full-catalogue count.
+ */
+export const loadPublicCategoryTreeWithoutCounts = cache(
+  (ctx: VisibilityContext, client: DbOrTx = db()): Promise<PublicCategoryTree> => buildTree(ctx, client, false),
+);
+
+async function buildTree(ctx: VisibilityContext, client: DbOrTx, withCounts: boolean): Promise<PublicCategoryTree> {
   const [cats, counts] = await Promise.all([
     client.category.findMany({
       where: publicCategoryWhere(ctx),
       select: { id: true, slug: true, name: true, icon: true, imageUploadId: true, parentId: true, position: true, updatedAt: true },
       orderBy: [{ position: "asc" }, { name: "asc" }, { id: "asc" }],
     }),
-    publicCountsByCategory(ctx, client),
+    withCounts ? publicCountsByCategory(ctx, client) : Promise.resolve([] as CategoryCountRow[]),
   ]);
   const own = new Map(counts.map((c) => [c.category_id, c.n]));
   const byId = new Map<string, PublicCategory>();

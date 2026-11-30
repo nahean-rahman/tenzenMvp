@@ -19,6 +19,7 @@
 // - Product public: `status = approved`, not archived, not deleted, supplier listable, category public
 //   (BR-PRD-02, BR-SUP-01, BR-VER-15, D11e). Public reads take the live `products` row, never a ProductRevision
 //   (BR-PRD-03), so a pending revision never changes what the public sees.
+import { cache } from "react";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import { db } from "../db";
 
@@ -182,11 +183,12 @@ export function publicProductSql(ctx: VisibilityContext, p = "p"): Prisma.Sql {
 
 /**
  * Reads the facts the forms need (the category table; small). Not cached across requests: visibility changes such
- * as hiding a category must apply on the next request (ADR-007 §1).
+ * as hiding a category must apply on the next request (ADR-007 §1). Within one Server Component render it is loaded
+ * once (React `cache()`, performance review M2 S3); route handlers, jobs and tests get a fresh read on every call.
  */
-export async function loadVisibility(client: DbOrTx = db()): Promise<VisibilityContext> {
-  return visibilityContextOf(await categoryRows(client));
-}
+export const loadVisibility = cache(
+  async (client: DbOrTx = db()): Promise<VisibilityContext> => visibilityContextOf(await categoryRows(client)),
+);
 
 function categoryRows(client: DbOrTx): Promise<CategoryVisibilityRow[]> {
   return client.category.findMany({

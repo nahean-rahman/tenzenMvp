@@ -20,7 +20,7 @@ import {
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { consumePublicPageRead } from "../http/page-rate-limit";
-import { loadPublicCategoryTree, resolveCategoryPath } from "../services/catalog/categories";
+import { loadPublicCategoryTreeWithoutCounts, resolveCategoryPath } from "../services/catalog/categories";
 import { optionalSession } from "../services/catalog/deps";
 import { productPageState } from "../services/catalog/detail";
 import { isCollectionServed } from "../services/discovery-hub";
@@ -61,7 +61,8 @@ async function supplierMissing(segment: string): Promise<boolean> {
 
 async function categoryMissing(category: string, sub: string[]): Promise<boolean> {
   if (sub.length > 1) return true;
-  const tree = await loadPublicCategoryTree(await loadVisibility());
+  // Path resolution needs no product counts (performance review M2 S3).
+  const tree = await loadPublicCategoryTreeWithoutCounts(await loadVisibility());
   return resolveCategoryPath(tree, category, sub).kind === "not_found";
 }
 
