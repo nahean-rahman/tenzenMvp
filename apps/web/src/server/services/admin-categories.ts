@@ -81,7 +81,7 @@ function nodeDto(c: CategoryRow, counts: Counts, children: AdminCategoryDto[] = 
     parentId: c.parentId,
     position: c.position,
     icon: c.icon,
-    imageUploadId: null,
+    imageUploadId: c.imageUploadId,
     description: c.description,
     hsHint: c.hsHint,
     visibility: toApiVisibility(c.visibility),
@@ -184,10 +184,43 @@ const slugTaken = (e: unknown) =>
     ? conflict("already_exists", "Another category already uses this slug.")
     : null;
 
-function noImageColumn(imageUploadId: string | null | undefined): void {
-  // categories has no image column yet (schema request: categories.image_upload_id); refuse rather than drop it.
-  if (imageUploadId) {
-    throw validationFailed([{ path: "imageUploadId", code: "not_supported", message: "Category images can't be set yet." }]);
+const CATEGORY_ATTACH = "Category";
+
+/**
+ * ACAT-02/03 `imageUploadId`: a completed `category_image` upload (UPL-01..02, admin.categories.manage) that the caller
+ * uploaded, not attached to anything else (re-sending this category's own image is fine). 422 `invalid_upload`
+ * otherwise, so another staff member's or another entity's file can't be borrowed.
+ */
+async function assertCategoryImage(tx: DbOrTx, ctx: SessionContext, uploadId: string, categoryId: string | null): Promise<void> {
+  const f = await tx.fileObject.findFirst({
+    where: {
+      id: uploadId,
+      deletedAt: null,
+      purpose: "category_image",
+      status: { in: ["ready", "attached"] },
+      OR: [
+        { ownerId: ctx.user.id, attachedId: null },
+        ...(categoryId ? [{ attachedType: CATEGORY_ATTACH, attachedId: categoryId }] : []),
+      ],
+    },
+    select: { id: true },
+  });
+  if (!f) {
+    throw validationFailed([{ path: "imageUploadId", code: "invalid_upload", message: "Upload the image again and use the new upload." }]);
+  }
+}
+
+/** Keeps exactly `keep` attached to the category as its image (UPL-09 serves it while the category is public). */
+async function syncCategoryImage(tx: DbOrTx, categoryId: string, keep: string | null): Promise<void> {
+  await tx.fileObject.updateMany({
+    where: { attachedType: CATEGORY_ATTACH, attachedId: categoryId, ...(keep ? { id: { not: keep } } : {}) },
+    data: { attachedType: null, attachedId: null, status: "ready" },
+  });
+  if (keep) {
+    await tx.fileObject.updateMany({
+      where: { id: keep },
+      data: { attachedType: CATEGORY_ATTACH, attachedId: categoryId, status: "attached" },
+    });
   }
 }
 
@@ -205,10 +238,10 @@ export async function createCategory(
   input: { name: string; slug?: string; parentId?: string | null; icon?: string; imageUploadId?: string; description?: string; hsHint?: string; visibility?: Visibility },
   meta: RequestMeta,
 ) {
-  noImageColumn(input.imageUploadId);
   try {
     return await db().$transaction(async (tx) => {
       await assertParent(tx, input.parentId);
+      if (input.imageUploadId) await assertCategoryImage(tx, ctx, input.imageUploadId, null);
       const last = await tx.category.findFirst({ where: { parentId: input.parentId ?? null }, orderBy: { position: "desc" }, select: { position: true } });
       const row = await tx.category.create({
         data: {
@@ -218,17 +251,26 @@ export async function createCategory(
           parentId: input.parentId ?? null,
           position: (last?.position ?? -1) + 1,
           icon: input.icon ?? null,
+          imageUploadId: input.imageUploadId ?? null,
           description: input.description ?? null,
           hsHint: input.hsHint ?? null,
           visibility: toDbVisibility(input.visibility ?? "visible"),
         },
       });
+      if (input.imageUploadId) await syncCategoryImage(tx, row.id, input.imageUploadId);
       await audit(tx, {
         actor: actorOf(ctx),
         action: "category.created",
         entityType: "Category",
         entityId: row.id,
-        after: { name: row.name, slug: row.slug, parentId: row.parentId, visibility: input.visibility ?? "visible", position: row.position },
+        after: {
+          name: row.name,
+          slug: row.slug,
+          parentId: row.parentId,
+          visibility: input.visibility ?? "visible",
+          position: row.position,
+          ...(row.imageUploadId ? { imageUploadId: row.imageUploadId } : {}),
+        },
         meta,
       });
       return categoryWithSubtree(tx, row.id);
@@ -256,11 +298,12 @@ export async function updateCategory(
   },
   meta: RequestMeta,
 ) {
-  noImageColumn(input.imageUploadId);
   try {
     return await db().$transaction(async (tx) => {
       const c = await findCategory(tx, id);
       if (c.version !== input.version) throw staleVersion(c.version, "category");
+      const imageChanged = input.imageUploadId !== undefined && input.imageUploadId !== c.imageUploadId;
+      if (imageChanged && input.imageUploadId) await assertCategoryImage(tx, ctx, input.imageUploadId, id);
       const data: Prisma.CategoryUncheckedUpdateManyInput = {};
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
@@ -275,6 +318,11 @@ export async function updateCategory(
       set("icon", input.icon);
       set("description", input.description);
       set("hsHint", input.hsHint);
+      if (imageChanged) {
+        before.imageUploadId = c.imageUploadId;
+        after.imageUploadId = input.imageUploadId;
+        data.imageUploadId = input.imageUploadId;
+      }
       if (input.visibility !== undefined && toDbVisibility(input.visibility) !== c.visibility) {
         before.visibility = toApiVisibility(c.visibility);
         after.visibility = input.visibility;
@@ -303,6 +351,7 @@ export async function updateCategory(
         update: () => tx.category.updateMany({ where: { id, version: input.version }, data: { ...data, ...bumpVersion } }),
         current: async () => (await tx.category.findUnique({ where: { id }, select: { version: true } }))?.version ?? null,
       });
+      if (imageChanged) await syncCategoryImage(tx, id, input.imageUploadId ?? null);
       await audit(tx, {
         actor: actorOf(ctx),
         action: "category.updated",

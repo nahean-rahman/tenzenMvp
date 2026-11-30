@@ -10,9 +10,11 @@ import { POST as merge } from "../../apps/web/src/app/api/v1/admin/categories/[c
 import { POST as archive } from "../../apps/web/src/app/api/v1/admin/categories/[categoryId]/archive/route";
 import { PUT as attrs } from "../../apps/web/src/app/api/v1/admin/categories/[categoryId]/attributes/route";
 import { GET as publicTree } from "../../apps/web/src/app/api/v1/categories/route";
+import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
+import { localDriver } from "../../apps/web/src/server/storage";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { call, createBuyer, createSupplier, db, json, type Jar } from "./_helpers";
-import { makeCategory } from "./_supplier";
+import { makeCategory, makeUpload } from "./_supplier";
 import { auditActions, staffWith2fa, staffWithout2fa } from "./_staff";
 
 afterEach(() => resetFlagCache());
@@ -247,5 +249,74 @@ describe("ACAT-08 delete (FF_CATEGORY_DELETE, BR-CAT-05 proposed)", () => {
     } finally {
       await restore();
     }
+  });
+});
+
+describe("ACAT-02 / ACAT-03 category image (categories.image_upload_id)", () => {
+  const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  async function image(ownerId: string) {
+    const f = await makeUpload(ownerId, "category_image");
+    await localDriver.write({ id: f.id, storageKey: f.storageKey, access: "public" }, PNG);
+    return f;
+  }
+  const served = async (id: string) => (await call(publicFile, `/api/v1/files/${id}`, { params: { uploadId: id } })).status;
+
+  it("create with an image attaches it; the public file route serves it only while the category is public; replace and clear detach", async () => {
+    const mod = await staffWith2fa(["moderator"]);
+    const img = await image(mod.id);
+    const r = await call(create, "/x", { jar: mod.jar, body: { name: `Image cat ${randomUUID().slice(0, 6)}`, imageUploadId: img.id } });
+    expect(r.status).toBe(201);
+    const cat = await json(r);
+    expect(cat.imageUploadId).toBe(img.id);
+    expect(await db.fileObject.findUniqueOrThrow({ where: { id: img.id } })).toMatchObject({ attachedType: "Category", attachedId: cat.id, status: "attached" });
+    expect((await db.auditLog.findFirstOrThrow({ where: { entityId: cat.id, action: "category.created" } })).after).toMatchObject({ imageUploadId: img.id });
+    expect(await served(img.id)).toBe(200);
+    const tree = await json(await call(publicTree, "/api/v1/categories?depth=1"));
+    expect(tree.items.find((n: { id: string }) => n.id === cat.id)?.imageUrl).toBe(`/api/v1/files/${img.id}`);
+
+    // Hidden category: its image is no longer public.
+    const hidden = await json(await call(patch, "/x", { method: "PATCH", jar: mod.jar, body: { version: 1, visibility: "hidden" }, ...cp(cat.id) }));
+    expect(await served(img.id)).toBe(404);
+    const shown = await json(await call(patch, "/x", { method: "PATCH", jar: mod.jar, body: { version: hidden.version, visibility: "visible" }, ...cp(cat.id) }));
+    expect(await served(img.id)).toBe(200);
+
+    // Replace: the new image is attached, the old one detached (and no longer served); audited before/after.
+    const next = await image(mod.id);
+    const rep = await call(patch, "/x", { method: "PATCH", jar: mod.jar, body: { version: shown.version, imageUploadId: next.id }, ...cp(cat.id) });
+    expect(rep.status).toBe(200);
+    const replaced = await json(rep);
+    expect(replaced.imageUploadId).toBe(next.id);
+    expect(await db.fileObject.findUniqueOrThrow({ where: { id: img.id } })).toMatchObject({ attachedId: null, status: "ready" });
+    expect(await served(img.id)).toBe(404);
+    expect(await served(next.id)).toBe(200);
+    const upd = await db.auditLog.findFirstOrThrow({ where: { entityId: cat.id, action: "category.updated" }, orderBy: { createdAt: "desc" } });
+    expect(upd.before).toMatchObject({ imageUploadId: img.id });
+    expect(upd.after).toMatchObject({ imageUploadId: next.id });
+
+    // Clear.
+    const cleared = await json(await call(patch, "/x", { method: "PATCH", jar: mod.jar, body: { version: replaced.version, imageUploadId: null }, ...cp(cat.id) }));
+    expect(cleared.imageUploadId).toBeNull();
+    expect(await served(next.id)).toBe(404);
+  });
+
+  it("422 invalid_upload for another user's upload, a file attached elsewhere, a wrong purpose or an unknown id (no borrowing)", async () => {
+    const mod = await staffWith2fa(["moderator"]);
+    const other = await staffWith2fa(["super_admin"]);
+    const theirs = await image(other.id);
+    const bad = async (imageUploadId: string) => {
+      const res = await call(create, "/x", { jar: mod.jar, body: { name: `Bad ${randomUUID().slice(0, 6)}`, imageUploadId } });
+      expect(res.status).toBe(422);
+      expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "imageUploadId", code: "invalid_upload" });
+    };
+    await bad(theirs.id);
+    await bad(randomUUID());
+    await bad((await makeUpload(mod.id, "product_image")).id);
+    const used = await image(mod.id);
+    const owner = await json(await call(create, "/x", { jar: mod.jar, body: { name: `Owner ${randomUUID().slice(0, 6)}`, imageUploadId: used.id } }));
+    await bad(used.id);
+    // ...while re-sending a category's own image on that category is fine.
+    const again = await call(patch, "/x", { method: "PATCH", jar: mod.jar, body: { version: owner.version, imageUploadId: used.id }, ...cp(owner.id) });
+    expect(again.status).toBe(200);
+    expect(await db.category.count({ where: { name: { startsWith: "Bad " }, imageUploadId: { not: null } } })).toBe(0);
   });
 });
