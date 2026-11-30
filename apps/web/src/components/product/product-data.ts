@@ -3,6 +3,7 @@
 // module as the /api/v1 handlers. `cache` shares one read between generateMetadata and the page.
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
+import { assertPublicPageRead, loaderErrorRef } from "@/server/http/page-rate-limit";
 import { can } from "@tenzen/shared";
 import { getCurrentUser } from "@/server/guards";
 import { ApiError } from "@/server/http/errors";
@@ -28,14 +29,14 @@ export type ProductLoad =
 export const loadProduct = cache(
   async (publicId: string, currency: string | undefined): Promise<ProductLoad> => {
     try {
+      await assertPublicPageRead();
       const session = await getCurrentUser();
       const deps = await catalogDeps(currency ?? session?.user.currency);
       return { kind: "ok", detail: await productDetail(publicId, deps), deps };
     } catch (e) {
       if (e instanceof ApiError && (e.status === 404 || e.status === 422))
         return { kind: "not_found" };
-      const ref = errorRef();
-      console.error(`[product] ${ref}`, e);
+      const ref = loaderErrorRef("product", e, errorRef);
       return { kind: "error", ref };
     }
   },
@@ -48,8 +49,7 @@ export const loadRelated = cache(async (publicId: string, currency: string | und
   try {
     return { ok: true as const, data: await relatedFor(publicId, r.deps) };
   } catch (e) {
-    const ref = errorRef();
-    console.error(`[product:related] ${ref}`, e);
+    const ref = loaderErrorRef("product:related", e, errorRef);
     return { ok: false as const, ref };
   }
 });

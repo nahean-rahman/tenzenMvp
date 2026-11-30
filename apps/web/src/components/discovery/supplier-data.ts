@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
+import { loaderErrorRef } from "@/server/http/page-rate-limit";
 import {
   can,
   catalogSuppliersQuerySchema,
@@ -160,8 +161,7 @@ export const loadDirectory = cache(async (qs: string): Promise<DirectoryLoad> =>
       typeBuckets: deps.flags.FF_SUPPLIER_TYPE_BUCKETS,
     };
   } catch (e) {
-    const ref = errorRef();
-    console.error(`[suppliers] ${ref}`, e);
+    const ref = loaderErrorRef("suppliers", e, errorRef);
     return { ok: false, ref };
   }
 });
@@ -182,8 +182,7 @@ export const loadSupplierProfile = cache(async (id: string): Promise<ProfileLoad
     return { kind: "ok", profile: await supplierProfile(id, deps, session) };
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return { kind: "not_found" };
-    const ref = errorRef();
-    console.error(`[supplier-profile] ${ref}`, e);
+    const ref = loaderErrorRef("supplier-profile", e, errorRef);
     return { kind: "error", ref };
   }
 });
@@ -225,8 +224,7 @@ export const loadSupplierCatalog = cache(async (id: string, qs: string): Promise
     }
     return { ok: true, products, invalidFilters };
   } catch (e) {
-    const ref = errorRef();
-    console.error(`[supplier-catalog] ${ref}`, e);
+    const ref = loaderErrorRef("supplier-catalog", e, errorRef);
     return { ok: false, ref };
   }
 });

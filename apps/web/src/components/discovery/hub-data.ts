@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
+import { loaderErrorRef } from "@/server/http/page-rate-limit";
 import { collectionQuerySchema, featuredSuppliersQuerySchema } from "@tenzen/shared";
 import { getFlags } from "@/server/flags";
 import { ApiError } from "@/server/http/errors";
@@ -65,8 +66,7 @@ export const loadCollection = cache(
       };
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return { kind: "not_found" };
-      const ref = errorRef();
-      console.error(`[collection] ${ref}`, e);
+      const ref = loaderErrorRef("collection", e, errorRef);
       return { kind: "error", ref };
     }
   },
@@ -120,8 +120,7 @@ export const loadHub = cache(async (category: string | undefined): Promise<HubLo
       categories,
     };
   } catch (e) {
-    const ref = errorRef();
-    console.error(`[featured-suppliers] ${ref}`, e);
+    const ref = loaderErrorRef("featured-suppliers", e, errorRef);
     return { kind: "error", ref };
   }
 });

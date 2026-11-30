@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
+import { assertPublicPageRead, loaderErrorRef } from "@/server/http/page-rate-limit";
 import { catalogProductsQuerySchema, type CatalogProductsQuery } from "@tenzen/shared";
 import { getFlags } from "@/server/flags";
 import { getCurrentUser } from "@/server/guards";
@@ -76,6 +77,8 @@ const errorRef = () => `ERR-${randomUUID().slice(0, 8).toUpperCase()}`;
 
 /** Per-request catalog context (visibility, category tree, FX, flags) in the viewer's display currency. */
 export const loadCatalogContext = cache(async (currency?: string) => {
+  // Security review M2 M-2: one `public-read` unit per page request, shared with /api/v1/catalog/*.
+  await assertPublicPageRead();
   const ctx = await getCurrentUser();
   const deps = await catalogDeps(currency ?? ctx?.user.currency);
   return { session: ctx, deps };
@@ -182,8 +185,7 @@ async function categoryListing(
     })) as SupplierPage | null;
     return { ok: true, products, suppliers, query, invalidFilters };
   } catch (e) {
-    const ref = errorRef();
-    console.error(`[category] ${ref}`, e);
+    const ref = loaderErrorRef("category", e, errorRef);
     return { ok: false, ref };
   }
 }

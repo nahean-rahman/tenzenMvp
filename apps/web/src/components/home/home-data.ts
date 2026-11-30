@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
+import { assertPublicPageRead, loaderErrorRef } from "@/server/http/page-rate-limit";
 import { getFlags } from "@/server/flags";
 import { getCurrentUser } from "@/server/guards";
 import { catalogDeps } from "@/server/services/catalog/deps";
@@ -14,12 +15,12 @@ export type HomeLoad = { ok: true; data: CatalogHome } | { ok: false; ref: strin
 
 export const loadHome = cache(async (): Promise<HomeLoad> => {
   try {
+    await assertPublicPageRead();
     const ctx = await getCurrentUser();
     const deps = await catalogDeps(ctx?.user.currency);
     return { ok: true, data: await catalogHome(deps, ctx) };
   } catch (e) {
-    const ref = `ERR-${randomUUID().slice(0, 8).toUpperCase()}`;
-    console.error(`[home] ${ref}`, e);
+    const ref = loaderErrorRef("home", e, () => `ERR-${randomUUID().slice(0, 8).toUpperCase()}`);
     return { ok: false, ref };
   }
 });

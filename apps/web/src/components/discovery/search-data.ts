@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
+import { loaderErrorRef } from "@/server/http/page-rate-limit";
 import {
   can,
   catalogProductsQuerySchema,
@@ -163,8 +164,7 @@ export const loadSearch = cache(async (type: SearchType, qs: string): Promise<Se
     }
     return { ok: true, type, result, query, invalid };
   } catch (e) {
-    const ref = errorRef();
-    console.error(`[search] ${ref}`, e);
+    const ref = loaderErrorRef("search", e, errorRef);
     return { ok: false, ref };
   }
 });
