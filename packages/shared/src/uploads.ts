@@ -1,6 +1,7 @@
-// Upload rules (D-25 J5 approved; BR-FILE-01/02/05/06; OpenAPI UploadIntentRequest / UploadPurpose).
+// Upload rules (D-25 J5 approved; BR-FILE-01/02/03/05/06; OpenAPI UploadIntentRequest / UploadPurpose).
 // Images jpg/png/webp <= 10 MB; documents pdf <= 20 MB; text/csv only for product_import_csv behind the D-10
-// flag FF_PRODUCT_CSV_IMPORT. The server sniffs magic bytes; the declared type must match the content.
+// flag FF_PRODUCT_CSV_IMPORT; XLSX spreadsheets <= 20 MB for inquiry attachments (BR-FILE-03, INQ-01). The server
+// sniffs the content; the declared type must match it.
 import type { PermissionKey } from "./permissions";
 
 export const MB = 1024 * 1024;
@@ -11,7 +12,10 @@ export const CSV_MAX_BYTES = 20 * MB;
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export const DOCUMENT_TYPES = ["application/pdf"] as const;
 export const CSV_TYPES = ["text/csv"] as const;
-export const UPLOAD_CONTENT_TYPES = [...IMAGE_TYPES, ...DOCUMENT_TYPES, ...CSV_TYPES] as const;
+export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" as const;
+/** BR-FILE-03 message attachments: PDF, JPG, XLSX (Office Open XML workbook; macro-enabled workbooks are refused). */
+export const SPREADSHEET_TYPES = [XLSX_TYPE] as const;
+export const UPLOAD_CONTENT_TYPES = [...IMAGE_TYPES, ...DOCUMENT_TYPES, ...CSV_TYPES, ...SPREADSHEET_TYPES] as const;
 export type UploadContentType = (typeof UPLOAD_CONTENT_TYPES)[number];
 
 export const UPLOAD_PURPOSES = [
@@ -85,8 +89,9 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
     permissions: { supplier: "supplier.verification.documents.write" },
   },
   rfq_attachment: { contentTypes: DOC_OR_IMG, visibility: "private", permissions: { buyer: "buyer.rfqs.write" } },
+  // BR-FILE-03 (approved): inquiry attachments are PDF, JPG or XLSX (PNG / WEBP kept from the M0 image set).
   inquiry_attachment: {
-    contentTypes: DOC_OR_IMG,
+    contentTypes: [...DOC_OR_IMG, ...SPREADSHEET_TYPES],
     visibility: "private",
     permissions: { buyer: "buyer.inquiries.write", supplier: "supplier.inquiries.write" },
   },
@@ -219,6 +224,7 @@ export function sniffContentType(bytes: Uint8Array): UploadContentType | null {
   const b = (i: number) => bytes[i] ?? -1;
   const ascii = (start: number, text: string) =>
     [...text].every((ch, i) => b(start + i) === ch.charCodeAt(0));
+  if (isZip(bytes)) return isXlsxWorkbook(bytes) ? XLSX_TYPE : null;
   if (b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) return "image/jpeg";
   if (
     [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b(i) === v)
@@ -228,6 +234,36 @@ export function sniffContentType(bytes: Uint8Array): UploadContentType | null {
   if (ascii(0, "%PDF-")) return "application/pdf";
   if (bytes.length > 0 && looksLikeText(bytes)) return "text/csv";
   return null;
+}
+
+/** ZIP local file header `PK\x03\x04` (XLSX and every other Office Open XML file). */
+export function isZip(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+}
+
+function containsAscii(bytes: Uint8Array, text: string): boolean {
+  const needle = [...text].map((c) => c.charCodeAt(0));
+  const first = needle[0]!;
+  for (let i = bytes.indexOf(first); i !== -1 && i <= bytes.length - needle.length; i = bytes.indexOf(first, i + 1)) {
+    let k = 1;
+    while (k < needle.length && bytes[i + k] === needle[k]) k++;
+    if (k === needle.length) return true;
+  }
+  return false;
+}
+
+/**
+ * An XLSX workbook: a ZIP whose entry names (local headers and central directory, both stored uncompressed) include the
+ * OOXML content-types part and `xl/workbook.xml`, and no VBA project (macro-enabled `.xlsm` is refused). Pass the whole
+ * file: the central directory sits at the end.
+ */
+export function isXlsxWorkbook(bytes: Uint8Array): boolean {
+  return (
+    isZip(bytes) &&
+    containsAscii(bytes, "[Content_Types].xml") &&
+    containsAscii(bytes, "xl/workbook.xml") &&
+    !containsAscii(bytes, "vbaProject.bin")
+  );
 }
 
 function looksLikeText(bytes: Uint8Array): boolean {
