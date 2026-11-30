@@ -30,7 +30,7 @@ export async function searchSuggest(input: SuggestInput, deps: ProductSearchDeps
     ? timed<{ id: string }[]>(Prisma.sql`
         WITH sq AS (SELECT ${tsq} AS tsq)
         SELECT p.id::text AS id FROM products p CROSS JOIN sq
-        WHERE ${publicProductSql(deps.ctx, "p")} AND ${textMatchSql(parsed, "p", "search_vector", ["name"])}
+        WHERE ${publicProductSql(deps.ctx, "p")} AND ${textMatchSql(parsed, "p", "search_vector", ["name"], { prefix: true })}
         ORDER BY ${rankSql(parsed, "p", "search_vector", ["name"])} DESC, p.published_at DESC NULLS LAST, p.id
         LIMIT ${input.limit}`)
     : Promise.resolve([]);
@@ -38,7 +38,7 @@ export async function searchSuggest(input: SuggestInput, deps: ProductSearchDeps
     ? timed<{ id: string }[]>(Prisma.sql`
         WITH sq AS (SELECT ${tsq} AS tsq)
         SELECT s.id::text AS id FROM supplier_companies s CROSS JOIN sq
-        WHERE ${listableSupplierSql("s")} AND ${textMatchSql(parsed, "s", "search_vector", ["legal_name", "brand_name"])}
+        WHERE ${listableSupplierSql("s")} AND ${textMatchSql(parsed, "s", "search_vector", ["legal_name", "brand_name"], { prefix: true })}
         ORDER BY ${rankSql(parsed, "s", "search_vector", ["legal_name", "brand_name"])} DESC, s.id
         LIMIT ${input.limit}`)
     : Promise.resolve([]);

@@ -12,65 +12,101 @@ function alias(a: string): Prisma.Sql {
 const phrase = (text: string) => Prisma.sql`phraseto_tsquery('english', ${text})`;
 
 /**
- * The tsquery for a parsed query: alternatives OR-ed (`||`) within a group, groups AND-ed (`&&`). With `prefix`, the
- * last group also matches the last token as a prefix (suggest, ADR-006 §3). Null when the query has no tokens.
+ * One tsquery per group: the group's alternatives OR-ed (`||`). With `prefix`, the last group also matches the last
+ * token as a prefix (suggest, ADR-006 §3).
  */
-export function tsQuerySql(parsed: ParsedQuery, opts: { prefix?: boolean } = {}): Prisma.Sql | null {
-  if (parsed.groups.length === 0) return null;
-  const groups = parsed.groups.map((alts, i) => {
+export function groupTsQueriesSql(parsed: ParsedQuery, opts: { prefix?: boolean } = {}): Prisma.Sql[] {
+  return parsed.groups.map((alts, i) => {
     const arms = alts.map(phrase);
     if (opts.prefix && i === parsed.groups.length - 1 && parsed.prefix) {
       arms.push(Prisma.sql`to_tsquery('english', ${`${parsed.prefix}:*`})`);
     }
     return Prisma.sql`(${Prisma.join(arms, " || ")})`;
   });
-  return Prisma.sql`(${Prisma.join(groups, " && ")})`;
 }
 
-/** True when the trigram arm applies (the normalised query has at least 3 characters). */
-export const trigramApplies = (parsed: ParsedQuery) => parsed.q.length >= TRIGRAM_MIN_CHARS;
+/** The tsquery for a parsed query: the group tsqueries AND-ed (`&&`). Null when the query has no tokens. */
+export function tsQuerySql(parsed: ParsedQuery, opts: { prefix?: boolean } = {}): Prisma.Sql | null {
+  if (parsed.groups.length === 0) return null;
+  return Prisma.sql`(${Prisma.join(groupTsQueriesSql(parsed, opts), " && ")})`;
+}
+
+/** True when the trigram arm applies to some text (at least 3 characters). */
+export const trigramApplies = (parsed: ParsedQuery | string) =>
+  (typeof parsed === "string" ? parsed : parsed.q).length >= TRIGRAM_MIN_CHARS;
 
 /**
- * ADR-006 §5 word-similarity thresholds. pg_trgm's default 0.6 misses the commonest typo class on short words: one
- * extra, missing or doubled letter in a 4-6 letter word scores 4/7 ≈ 0.571 ("jutte" vs "Jute") or 0.5 ("lether" vs
- * "Leather"). Queries of 4+ characters therefore use 0.5. A 3-character query has only 4 trigrams, so 0.5 accepts
- * any word sharing its first two letters ("cat" vs "Carton"); those keep 0.6.
+ * ADR-006 §5 word-similarity thresholds, per query word. pg_trgm's default 0.6 misses the commonest typo class on
+ * short words: one extra, missing or doubled letter in a 4-6 letter word scores 4/7 ≈ 0.571 ("jutte" vs "Jute") or
+ * 0.5 ("lether" vs "Leather"). Words of 4+ characters therefore use 0.5. A 3-character word has only 4 trigrams, so
+ * 0.5 accepts any word sharing its first two letters ("cat" vs "Carton"); those keep 0.6.
  */
 export const TRIGRAM_THRESHOLD = 0.5;
 export const TRIGRAM_SHORT_THRESHOLD = 0.6;
+/** Whole-query similarity for multi-word queries (pg_trgm's default; see `textMatchSql`). */
+export const TRIGRAM_PHRASE_THRESHOLD = 0.6;
 
-/** The word-similarity threshold for this query (see TRIGRAM_THRESHOLD). */
-export const trigramThreshold = (parsed: ParsedQuery): number =>
-  parsed.q.length >= TRIGRAM_RELAXED_MIN_CHARS ? TRIGRAM_THRESHOLD : TRIGRAM_SHORT_THRESHOLD;
+/** The word-similarity threshold for one query word (or the whole query; see TRIGRAM_THRESHOLD). */
+export const trigramThreshold = (text: ParsedQuery | string): number =>
+  (typeof text === "string" ? text : text.q).length >= TRIGRAM_RELAXED_MIN_CHARS ? TRIGRAM_THRESHOLD : TRIGRAM_SHORT_THRESHOLD;
 
 /**
  * Lowers `pg_trgm.word_similarity_threshold` (the `<%` operator's cut-off) to the floor TRIGRAM_THRESHOLD for the
  * current transaction only (`set_config(..., true)` = SET LOCAL), so a pooled connection never keeps it. Every
  * search statement runs it first in the same transaction (`timed` in catalog/product-search.ts). Without it the
  * operator falls back to the pg_trgm default 0.6, which only loses typo recall: `textMatchSql` re-checks the exact
- * per-query threshold itself.
+ * per-word threshold itself.
  */
 export const trigramThresholdSql = (): Prisma.Sql =>
   Prisma.sql`SELECT set_config('pg_trgm.word_similarity_threshold', ${String(TRIGRAM_THRESHOLD)}, true)`;
 
 /**
- * Text match on one row: `<vector> @@ tsq` OR pg_trgm word similarity of q against each name column. The trigram arm
- * is `q <% name` (GIN-indexed, cut-off = the transaction's `word_similarity_threshold`, see `trigramThresholdSql`)
- * AND `word_similarity(q, name) >= trigramThreshold(q)` (the exact per-query threshold, independent of session state).
- * `tsq` is the alias of a column holding the tsquery (CTE `sq`).
+ * Text match on one row, per query group (ADR-006 §5): EVERY group must match, and a group matches when
+ *   - `<vector> @@ <group tsquery>` (its own word, its synonyms, the suggest prefix), or
+ *   - the user's own word for the group (3+ characters) is word-similar to a name column: `w <% name` (GIN-indexed,
+ *     cut-off = the transaction's `word_similarity_threshold`, see `trigramThresholdSql`) AND
+ *     `word_similarity(w, name) >= trigramThreshold(w)` (exact, independent of session state), or
+ *   - its tsquery is empty (an English stop word such as "of") while the whole query's is not, as in `&&`.
+ * A multi-word query also matches when the whole query is word-similar to a name at TRIGRAM_PHRASE_THRESHOLD (0.6).
+ * Matching per word at 0.5, and the whole query only at 0.6, keeps multi-word queries precise: one exact word
+ * ("zq… hessian" vs "zq… Cotton Polo", ≈ 0.58) cannot carry an unrelated one. `tsq` is the alias of a column holding
+ * the whole tsquery (CTE `sq`); pass `prefix` when that tsquery was built with it (suggest).
  */
-export function textMatchSql(parsed: ParsedQuery, row: string, vector: string, names: readonly string[], tsq = "sq.tsq"): Prisma.Sql {
+export function textMatchSql(
+  parsed: ParsedQuery,
+  row: string,
+  vector: string,
+  names: readonly string[],
+  opts: { prefix?: boolean; tsq?: string } = {},
+): Prisma.Sql {
   const r = alias(row);
-  const t = Prisma.raw(tsq.replace(/[^a-z_.]/g, ""));
-  const arms: Prisma.Sql[] = [Prisma.sql`${r}.${alias(vector)} @@ ${t}`];
-  if (trigramApplies(parsed)) {
-    const threshold = trigramThreshold(parsed);
-    for (const n of names) {
-      const col = Prisma.sql`${r}.${alias(n)}`;
-      arms.push(Prisma.sql`(${parsed.q} <% ${col} AND word_similarity(${parsed.q}, ${col}) >= ${threshold}::real)`);
+  const t = Prisma.raw((opts.tsq ?? "sq.tsq").replace(/[^a-z_.]/g, ""));
+  const v = Prisma.sql`${r}.${alias(vector)}`;
+  if (parsed.groups.length === 0) return Prisma.sql`(${v} @@ ${t})`;
+  const groupTsq = groupTsQueriesSql(parsed, opts);
+  const groups = parsed.groups.map((alts, i) => {
+    const g = groupTsq[i]!;
+    const arms: Prisma.Sql[] = [Prisma.sql`${v} @@ ${g}`, Prisma.sql`(numnode(${g}) = 0 AND numnode(${t}) > 0)`];
+    const word = alts[0]!;
+    if (trigramApplies(word)) {
+      const threshold = trigramThreshold(word);
+      for (const n of names) {
+        const col = Prisma.sql`${r}.${alias(n)}`;
+        arms.push(Prisma.sql`(${word} <% ${col} AND word_similarity(${word}, ${col}) >= ${threshold}::real)`);
+      }
     }
-  }
-  return Prisma.sql`(${Prisma.join(arms, " OR ")})`;
+    return Prisma.sql`(${Prisma.join(arms, " OR ")})`;
+  });
+  const perWord = Prisma.sql`(${Prisma.join(groups, " AND ")})`;
+  if (parsed.groups.length < 2 || !trigramApplies(parsed)) return perWord;
+  // Multi-word: the whole query may also match a name at the strict 0.6 (the original ADR-006 rule), which keeps a
+  // transposed word anchored by an exact one ("bravo brnad" vs "Bravo Brand"); 0.6 stops a single exact word from
+  // carrying an unrelated one ("zq… hessian" vs "zq… Cotton Polo" scores ≈ 0.58).
+  const whole = names.map((n) => {
+    const col = Prisma.sql`${r}.${alias(n)}`;
+    return Prisma.sql`(${parsed.q} <% ${col} AND word_similarity(${parsed.q}, ${col}) >= ${TRIGRAM_PHRASE_THRESHOLD}::real)`;
+  });
+  return Prisma.sql`(${perWord} OR ${Prisma.join(whole, " OR ")})`;
 }
 
 /**

@@ -20,6 +20,8 @@ describe("trigramThreshold", () => {
     expect(trigramThreshold(parse("jute"))).toBe(0.5);
     expect(trigramThreshold(parse("cat"))).toBe(0.6);
     expect(trigramThreshold(parse("  LETHER "))).toBe(0.5);
+    expect(trigramThreshold("bag")).toBe(0.6);
+    expect(trigramThreshold("sack")).toBe(0.5);
   });
 
   it("the trigram arm applies from 3 characters", () => {
@@ -37,20 +39,44 @@ describe("trigramThresholdSql", () => {
 });
 
 describe("textMatchSql", () => {
-  it("ORs the tsquery arm with an indexed `<%` arm re-checked against the per-query threshold, per name column", () => {
+  const syn = (q: string) => parseQuery(q, buildSynonymIndex([{ term: "hessian", synonyms: ["jute"] }]));
+
+  it("one group: tsquery arm, stop-word arm, and an indexed `<%` arm re-checked at the word's threshold, per name", () => {
     const sql = textMatchSql(parse("jutte"), "s", "search_vector", ["legal_name", "brand_name"]);
     expect(sql.sql).toBe(
-      "(s.search_vector @@ sq.tsq OR (? <% s.legal_name AND word_similarity(?, s.legal_name) >= ?::real)" +
-        " OR (? <% s.brand_name AND word_similarity(?, s.brand_name) >= ?::real))",
+      "((s.search_vector @@ (phraseto_tsquery('english', ?))" +
+        " OR (numnode((phraseto_tsquery('english', ?))) = 0 AND numnode(sq.tsq) > 0)" +
+        " OR (? <% s.legal_name AND word_similarity(?, s.legal_name) >= ?::real)" +
+        " OR (? <% s.brand_name AND word_similarity(?, s.brand_name) >= ?::real)))",
     );
-    expect(sql.values).toEqual(["jutte", "jutte", 0.5, "jutte", "jutte", 0.5]);
+    expect(sql.values).toEqual(["jutte", "jutte", "jutte", "jutte", 0.5, "jutte", "jutte", 0.5]);
   });
 
-  it("uses 0.6 for a 3-character query and skips the trigram arm below 3", () => {
-    expect(textMatchSql(parse("cat"), "p", "search_vector", ["name"]).values).toEqual(["cat", "cat", 0.6]);
+  it("multi-word: every group must match on its own (AND), so one exact word cannot carry the others", () => {
+    const sql = textMatchSql(syn("zqtok hessian"), "p", "search_vector", ["name"]);
+    expect(sql.sql.split(") AND (")).toHaveLength(2);
+    // ... or the whole query is word-similar to the name at the strict 0.6.
+    expect(sql.sql).toMatch(/ OR \(\? <% p\.name AND word_similarity\(\?, p\.name\) >= \?::real\)\)$/);
+    // The synonym only widens the tsquery arm; the trigram arm uses the user's own word.
+    expect(sql.values).toEqual([
+      "zqtok", "zqtok", "zqtok", "zqtok", 0.5,
+      "hessian", "jute", "hessian", "jute", "hessian", "hessian", 0.5,
+      "zqtok hessian", "zqtok hessian", 0.6,
+    ]);
+  });
+
+  it("per-word thresholds: 0.6 for a 3-character word, no trigram arm below 3", () => {
+    const sql = textMatchSql(parse("cat of jutte"), "p", "search_vector", ["name"]);
+    expect(sql.values.filter((x) => typeof x === "number")).toEqual([0.6, 0.5, 0.6]);
+    expect(sql.values).not.toContain(undefined);
     const short = textMatchSql(parse("qz"), "p", "search_vector", ["name"]);
-    expect(short.sql).toBe("(p.search_vector @@ sq.tsq)");
-    expect(short.values).toEqual([]);
+    expect(short.sql).not.toContain("<%");
+  });
+
+  it("suggest: the prefix match joins the last group's tsquery arm", () => {
+    const sql = textMatchSql(parse("jute ba"), "p", "search_vector", ["name"], { prefix: true });
+    expect(sql.values).toContain("ba:*");
+    expect(textMatchSql(parse("jute ba"), "p", "search_vector", ["name"]).values).not.toContain("ba:*");
   });
 
   it("rejects an alias that is not a plain identifier", () => {

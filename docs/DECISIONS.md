@@ -102,10 +102,19 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
      - Enabled rows are cached in process for 60 s. The cache affects matching only, never visibility.
      - Seed carries the two spec pairs plus launch-category terms for founder review (scope §6.8).
   5. **Typo tolerance.**
-     - A product matches when `search_vector @@ tsq` **or** `$q <% name AND word_similarity($q, name) >= $threshold`. The second test is pg_trgm word similarity; the GIN index supports `<%`, so Postgres combines the two with a BitmapOr.
-     - **Threshold (amended 30 Nov 2026, M2 search bug fix):** 0.5 for normalised queries of 4 or more characters, 0.6 (pg_trgm's default) for 3-character queries. The original 0.6 for every query missed the commonest one-letter typos of short seeded words: a doubled or dropped letter scores 4/7 ≈ 0.571 (`jutte` vs "Jute") or 0.5 (`lether` vs "Leather"). A 3-character query has only 4 trigrams, so 0.5 would accept any word sharing its first two letters (`cat` vs "Carton", `bag` vs "Basket"); those keep 0.6. Every search statement runs in a short transaction that first sets `pg_trgm.word_similarity_threshold` to 0.5 with `set_config(..., true)` (transaction-local, so pooled connections never keep it); the explicit `word_similarity >= $threshold` re-check makes the per-query threshold independent of session state. `help.ts` (HELP search) already uses 0.5.
+     - **Matching (amended 30 Nov 2026, M2 search bug fixes).** A product matches when **every** query group (a word, or a synonym n-gram) matches on its own, as in the `&&` of §3. A group matches when:
+       - `search_vector @@ <group tsquery>` (the word, its synonyms, and the suggest prefix), or
+       - the user's own word for that group (3 or more characters) is word-similar to the name: `$w <% name AND word_similarity($w, name) >= $threshold($w)` (pg_trgm; the GIN index supports `<%`), or
+       - its tsquery is empty (an English stop word such as "of") while the whole query's is not.
+     - A query with 2 or more groups **also** matches when the whole query is word-similar to the name at 0.6 (`$q <% name AND word_similarity($q, name) >= 0.6`, the original rule). This keeps a transposed word that sits next to an exact one ("bravo brnad" → "Bravo Brand"), which per-word trigrams cannot catch (0.2).
+     - **Thresholds.** Per word: 0.5 for words of 4 or more characters, 0.6 (pg_trgm's default) for 3-character words. Whole query (multi-word only): 0.6.
+       - Why 0.5: the original 0.6 missed the commonest one-letter typos of short seeded words. A doubled or dropped letter scores 4/7 ≈ 0.571 (`jutte` vs "Jute") or 0.5 (`lether` vs "Leather").
+       - Why 3-character words keep 0.6: they have only 4 trigrams, so 0.5 would accept any word that shares their first two letters (`cat` vs "Carton", `bag` vs "Basket").
+       - Why per word and not the whole query at 0.5: one exact word in a multi-word query would carry an unrelated one. "<token> hessian" scores ≈ 0.58 against "<token> Cotton Polo" (WF-003 e2e). At 0.6 for the whole query it no longer matches, as before.
+       - Accepted limit: the whole-query arm can still let a long exact word carry a typo'd neighbour once the pair scores 0.6 or more ("<token> cottn" also returns the token's other rows). The original rule had the same limit.
+     - **Session state.** Every search statement runs in a short transaction that first sets `pg_trgm.word_similarity_threshold` to 0.5 with `set_config(..., true)`. The setting is transaction-local, so pooled connections never keep it. The explicit `word_similarity >= $threshold` re-checks make the thresholds independent of session state. `help.ts` (HELP search) already uses 0.5.
      - Suppliers use the same pattern on `legal_name` and `brand_name`.
-     - Queries shorter than 3 characters skip the trigram arm.
+     - Words (and whole queries) shorter than 3 characters skip the trigram arm.
   6. **Ranking ("Relevance" / "Best match").**
      - `score = ts_rank_cd('{0.1,0.2,0.4,1.0}', search_vector, tsq, 32) + 0.3 * word_similarity($q, name)`
      - Normalisation 32 bounds the FTS part to 0–1, so a full-text hit outranks a trigram-only hit.

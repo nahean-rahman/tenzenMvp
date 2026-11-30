@@ -11,7 +11,7 @@ import { resetSynonymCache } from "../../apps/web/src/server/services/search/que
 import { PRODUCTS } from "../../packages/db/seed/data/products";
 import { M2_PRODUCTS } from "../../packages/db/seed/data/discovery";
 import { call, db, json, type Json } from "./_helpers";
-import { guest } from "./_catalog";
+import { category, guest, product, supplier } from "./_catalog";
 import { runSeed } from "./db/_helpers";
 
 afterAll(async () => db.$disconnect());
@@ -111,5 +111,35 @@ describe("ADR-006 §5 typo tolerance in SRCH-01 suggest", () => {
     const cp = await call(products, `/api/v1/catalog/products?q=jutte&facets=false`, { jar: guest() });
     const cs = await call(suppliers, `/api/v1/catalog/suppliers?q=jutte&facets=false`, { jar: guest() });
     expect(body.totals).toEqual({ products: (await json(cp)).total, suppliers: (await json(cs)).total });
+  });
+});
+
+describe("ADR-006 §5 multi-word typo stays precise (WF-003 'hesian sack')", () => {
+  it("finds the Hessian Sack, not the jute tote or the cotton polo of the same supplier; one exact word cannot carry an unrelated one", async () => {
+    const letters = "bcdfghjkmnpqrstvwxz";
+    const tok = `zq${Array.from({ length: 8 }, () => letters[Math.floor(Math.random() * letters.length)]).join("")}`;
+    const district = `E2E ${tok}`;
+    const cat = await category({ name: `Typo ${tok}` });
+    const sup = await supplier({ legalName: `${tok} main Exports Ltd (fictional)`, district, division: "Khulna" });
+    const mk = (name: string, description: string) => product(sup.id, cat.id, { name: `${tok} ${name} (fictional)`, description });
+    const [tote, sack, polo] = [
+      await mk("Natural Jute Tote", "Laminated jute tote with cotton handles."),
+      await mk("Hessian Sack", "Heavy hessian sack for grain."),
+      await mk("Cotton Polo", "Pique cotton polo shirt."),
+    ];
+    const find = async (q: string) => {
+      const res = await call(products, `/api/v1/catalog/products?${new URLSearchParams({ q, district })}`, { jar: guest() });
+      expect(res.status).toBe(200);
+      return ((await json(res)).items as Item[]).map((i) => i.id).sort();
+    };
+    expect(await find("hesian sack")).toEqual([sack.publicId]);
+    // Every word must match on its own: the exact token alone must not carry "hessian" (whole-query word similarity
+    // of "<tok> hessian" vs "<tok> Cotton Polo" is ≈ 0.58). The tote is found through the seeded synonym jute.
+    expect(await find(`${tok} hessian`)).toEqual([sack.publicId, tote.publicId].sort());
+    expect(await find(`${tok} hesian`)).toContain(sack.publicId);
+    // A typo next to the exact token: found by the per-word arm. (The whole-query arm at 0.6 may also admit the
+    // token's other rows here, as the original ADR-006 rule did; that is what keeps "bravo brnad" working.)
+    expect(await find(`${tok} cottn`)).toContain(polo.publicId);
+    expect(await find(`${tok} of jutte`)).toEqual([tote.publicId]);
   });
 });
