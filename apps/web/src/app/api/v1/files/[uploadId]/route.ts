@@ -16,7 +16,8 @@ export async function GET(req: Request, ctx?: NextRouteContext) {
   try {
     const params = ctx ? await ctx.params : {};
     const id = uuidParam(typeof params.uploadId === "string" ? params.uploadId : undefined, "File");
-    const rate = await consumeRate("public-read", `ip:${clientIp(req) ?? "unknown"}`);
+    // D-28: its own per-IP class (600/min), separate from the catalogue's `public-read` (120/min).
+    const rate = await consumeRate("public-file", `ip:${clientIp(req) ?? "unknown"}`);
     if (rate && !rate.allowed) {
       throw new ApiError("RATE_LIMITED", "Too many requests.", { retryAfterSeconds: rate.resetSeconds }, {
         "Retry-After": String(rate.resetSeconds),
@@ -37,6 +38,8 @@ export async function GET(req: Request, ctx?: NextRouteContext) {
         "Content-Security-Policy": FILE_CSP,
         "Cache-Control": "public, max-age=300, s-maxage=3600",
         ...(f.sha256 ? { ETag: `"${f.sha256}"` } : {}),
+        // Perf N5: the bytes do not depend on Next's router headers; one CDN cache entry per file.
+        Vary: "Accept-Encoding",
         "X-Request-Id": requestId,
       },
     });

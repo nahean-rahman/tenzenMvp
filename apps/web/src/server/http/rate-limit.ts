@@ -3,7 +3,7 @@
 import { nowMs } from "../clock";
 import { db } from "../db";
 
-export type RateClass = "public-read" | "read" | "write" | "upload" | "export" | "contact" | "auth" | "none";
+export type RateClass = "public-read" | "public-file" | "read" | "write" | "upload" | "export" | "contact" | "auth" | "none";
 
 export const RATE_CLASSES: Record<Exclude<RateClass, "none">, { max: number; windowSec: number }> = {
   auth: { max: 10, windowSec: 60 },
@@ -11,6 +11,9 @@ export const RATE_CLASSES: Record<Exclude<RateClass, "none">, { max: number; win
   upload: { max: 30, windowSec: 60 },
   export: { max: 5, windowSec: 60 },
   "public-read": { max: 120, windowSec: 60 },
+  // UPL-09 public file bytes (CTO decision D-28): immutable, CDN-cacheable bytes, one request per image on a listing,
+  // so they get their own per-IP budget instead of spending the catalogue's `public-read` units.
+  "public-file": { max: 600, windowSec: 60 },
   read: { max: 300, windowSec: 60 },
   write: { max: 60, windowSec: 60 },
 };
