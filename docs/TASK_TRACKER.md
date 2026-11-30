@@ -90,6 +90,7 @@ Owner: project-manager (CTO maintains during M0).
 | T2-32 | M2 | **Fix loop.** Route blocking findings to builders, re-run affected checks until BLOCKING=0 / CRITICAL=0 HIGH=0 | CTO → builders | per findings | T2-31 | todo | |
 | T2-33 | M2 | **Docs sync** (docs-sync skill: API_INVENTORY, TRACEABILITY evidence, BUSINESS_RULES, FEATURE_INVENTORY, WEB_ROUTE_INVENTORY, KNOWN_ISSUES, CHANGELOG); `node scripts/docs-check.mjs M2` | tech-writer | all M2 | T2-32 | todo | |
 | T2-34 | M2 | **Gate + ship.** `./scripts/verify.sh M2` and `./scripts/verify.sh M1`, push, PR `m2-discovery` → develop, `./scripts/merge-milestone.sh M2`, checkpoint, PROGRAM_STATE verified | CTO | — | T2-33 | todo | |
+| T3-PERF-S4 | M3 | **Image renditions + srcset (performance review M2 S4).** Re-encode uploaded images into 320/640/1200 px WebP renditions at upload (`server/images/reencode.ts`), serve them with `srcset`/`sizes` in `components/discovery/public-image.tsx`, keep the original for PDP zoom only. Required before production and before real supplier uploads; seed images are small synthetic PNGs, so Lighthouse does not show the cost today | backend-engineer + frontend-engineer | UPL-01/02, UPL-09; WF-001..012 cards, WF-006 gallery | — | todo | Deferred from the M2 fix loop T2-32 (too large); KNOWN_ISSUES "Perf S4 (M2)" |
 
 ## M1 parallel batches
 Tasks in one batch touch non-overlapping files and can run at the same time on `m1-supply`.
