@@ -16,6 +16,7 @@ import {
   SUPPLIER_OWNER,
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
+  pickOption,
   jutebagsCategory,
   originHeader,
   signIn,
@@ -301,6 +302,36 @@ test.describe("@WF-012 @WF-013 empty states", () => {
 // ---- WF-012 saved products and suppliers ----------------------------------------------------------------------------
 
 test.describe("@WF-012 saved products and suppliers", () => {
+  test("@WF-012 products sort by Recently Saved or Price: Low to High (SAVE-01 sort, review R-3)", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    const f = await fixtureSupplier(3);
+    const prices = [900n, 100n, 500n];
+    for (const [i, p] of f.products.entries())
+      await db.product.update({
+        where: { id: p.id },
+        data: { priceMinMinor: prices[i]!, priceMaxMinor: prices[i]! + 50n },
+      });
+    await freshBuyer(page, "wf012-sort");
+    for (const p of f.products) await apiSave(page, "product", p.publicId);
+    await openTab(page, "products");
+    const items = page.getByTestId("saved-item");
+    const ids = () => items.evaluateAll((els) => els.map((e) => e.getAttribute("data-item-id")));
+    const [p0, p1, p2] = f.products.map((p) => p.publicId);
+    await expect.poll(ids).toEqual([p2, p1, p0]);
+    await expect(page.getByTestId("saved-count")).toContainText("Most recently saved first.");
+    await pickOption(page, "Sort by", "Price: Low to High");
+    await expect.poll(ids).toEqual([p1, p2, p0]);
+    await expect(page.getByTestId("saved-count")).toContainText("Lowest price first.");
+    await expect(page.getByRole("combobox", { name: "Sort by" })).toBeFocused();
+    await pickOption(page, "Sort by", "Recently Saved");
+    await expect.poll(ids).toEqual([p2, p1, p0]);
+    // Suppliers keep the saved order: no sort control there.
+    await openTab(page, "suppliers");
+    await expect(page.getByTestId("saved-sort")).toHaveCount(0);
+  });
+
   test("@WF-012 list from SAVE-01, unsave with focus on the next card, Undo, then the empty state", async ({
     page,
   }) => {

@@ -13,6 +13,7 @@ import type {
   MyTicketCreateInput,
   MyTicketReplyInput,
   NotificationPreferencesUpdateInput,
+  SAVED_ITEM_SORTS,
   SavedSearchUpdateInput,
   SearchQueryInput,
 } from "@tenzen/shared";
@@ -431,13 +432,18 @@ export interface RecentViewPage {
   nextCursor: string | null;
 }
 
+export type SavedItemSort = (typeof SAVED_ITEM_SORTS)[number];
+
 export function listSavedItems(q: {
   itemType: SavedItemType;
   cursor?: string | null;
   limit?: number;
   currency?: string | null;
+  /** SAVE-01 `sort` (products only; a cursor is valid only with the sort that issued it). */
+  sort?: SavedItemSort;
 }) {
   const p = new URLSearchParams({ itemType: q.itemType, limit: String(q.limit ?? 24) });
+  if (q.sort && q.sort !== "recent") p.set("sort", q.sort);
   if (q.cursor) p.set("cursor", q.cursor);
   if (q.currency) p.set("currency", q.currency);
   return request<SavedItemPage>(`/api/v1/me/saved-items?${p.toString()}`);

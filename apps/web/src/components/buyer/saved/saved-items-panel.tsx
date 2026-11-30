@@ -9,6 +9,7 @@ import {
   InlineAlert,
   ProductCard,
   SaveToggle,
+  SortSelect,
   SupplierCard,
   useToast,
 } from "@tenzen/ui";
@@ -31,12 +32,18 @@ import {
   unsaveItem,
   type ApiFailure,
   type SavedItem,
+  type SavedItemSort,
   type SavedItemType,
 } from "../api";
 import { PanelLoadFailure, SessionExpired } from "../states";
 import { focusItemSoon } from "./focus";
 
 const PAGE = 24;
+
+const SORT_OPTIONS = [
+  { value: "recent", label: "Recently Saved" },
+  { value: "price_asc", label: "Price: Low to High" },
+] as const satisfies readonly { value: SavedItemSort; label: string }[];
 
 type Load =
   | { state: "loading" }
@@ -155,6 +162,8 @@ export function SavedItemsPanel({
     failure: null,
   });
   const [sessionEnded, setSessionEnded] = useState(false);
+  // R-3 (WF-012): products sort by recently saved or by price; suppliers keep the saved order.
+  const [sort, setSort] = useState<SavedItemSort>("recent");
   const rootRef = useRef<HTMLDivElement>(null);
   const focusNext = useRef<string | "empty" | null>(null);
   const seq = useRef(0);
@@ -164,7 +173,12 @@ export function SavedItemsPanel({
   /** SAVE-01 first page (the caller shows the skeleton first when retrying). */
   const fetchFirst = useCallback(async () => {
     const n = ++seq.current;
-    const r = await listSavedItems({ itemType: type, limit: PAGE, currency });
+    const r = await listSavedItems({
+      itemType: type,
+      limit: PAGE,
+      currency,
+      ...(type === "product" ? { sort } : {}),
+    });
     if (n !== seq.current) return;
     setLoad(
       r.ok
@@ -176,7 +190,7 @@ export function SavedItemsPanel({
           }
         : { state: "error", failure: r },
     );
-  }, [type, currency]);
+  }, [type, currency, sort]);
 
   useEffect(() => {
     void fetchFirst();
@@ -205,6 +219,8 @@ export function SavedItemsPanel({
       limit: PAGE,
       currency,
       cursor: cur.nextCursor,
+      // The cursor is only valid with the sort that issued it.
+      ...(type === "product" ? { sort } : {}),
     });
     if (!r.ok) {
       if (r.status === 401) setSessionEnded(true);
@@ -315,12 +331,33 @@ export function SavedItemsPanel({
   return (
     <div ref={rootRef} className="flex flex-col gap-4" data-testid={`saved-${noun.many}`}>
       {sessionEnded ? <SessionExpired next={next} /> : null}
-      <p className="t-body text-ink-muted" aria-live="polite" data-testid="saved-count">
-        {total === 1
-          ? `1 ${noun.one} saved.`
-          : `${total.toLocaleString("en-US")} ${noun.many} saved.`}
-        {total > 0 ? " Most recently saved first." : ""}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="t-body text-ink-muted" aria-live="polite" data-testid="saved-count">
+          {total === 1
+            ? `1 ${noun.one} saved.`
+            : `${total.toLocaleString("en-US")} ${noun.many} saved.`}
+          {total > 0
+            ? sort === "price_asc"
+              ? " Lowest price first."
+              : " Most recently saved first."
+            : ""}
+        </p>
+        {type === "product" && total > 1 ? (
+          <div data-testid="saved-sort">
+            <SortSelect
+              options={SORT_OPTIONS}
+              value={sort}
+              onValueChange={(v) => {
+                const next: SavedItemSort = v === "price_asc" ? "price_asc" : "recent";
+                if (next === sort) return;
+                // Keep the list (and focus on this control) until the re-sorted first page arrives.
+                setMore({ busy: false, failure: null });
+                setSort(next);
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
       {items.length === 0 ? (
         <div
           tabIndex={-1}
