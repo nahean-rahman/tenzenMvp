@@ -139,4 +139,4 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-131 | Sign In Buyers Suppliers | shared | /auth/sign-in | M0 | in |  | done |
 | WF-132 | Buyer Sign up Create Buyer Account | shared | /auth/sign-up?type=buyer → /onboarding/buyer | M0 | in |  | done |
 
-Counts: 132 screens; M2=17, M3=12, M4=23, M5=29, M1=27, M0=24; deferred=6 (WF-092, 093, 094, 096, 097, 104); in scope=126.
+Counts: 132 screens; M2=18, M3=12, M4=23, M5=29, M1=27, M0=23 (WF-113 moved M0 → M2 by D-27; recounted 30 Nov 2026); deferred=6 (WF-092, 093, 094, 096, 097, 104); in scope=126.

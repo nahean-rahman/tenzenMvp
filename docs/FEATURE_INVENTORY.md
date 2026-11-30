@@ -120,6 +120,9 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-DISC-15 | Recently viewed (strip + `/buyer/recent`) | buyer | M2 | — (spec-only) | 03 §C, 04 §2, 09 RecentView | in | — | todo |
 | F-DISC-16 | Guest auth modal that resumes the gated action | marketplace | M2 | WF-006 | 04 §3 | in | — | todo |
 | F-DISC-17 | Supplier trust score, ratings/reviews display, "sourcing insights" price band | marketplace | M2 | WF-006, WF-009 | WF only (B-23) | proposed | FF_TRUST_SCORE | todo |
+| F-DISC-18 | Personalised recommended categories and popular-search chips (homepage) | marketplace | M2 | WF-001 | 04 §1 (rule undefined, B-60) | proposed | FF_DISCOVERY_PERSONALIZATION | todo |
+| F-DISC-19 | Homepage buyer testimonials | marketplace | M2 | WF-001 | 04 §1 item 11 (no content source, B-60) | proposed | FF_HOME_TESTIMONIALS | todo |
+| F-DISC-20 | Product page FAQ from Help Center articles tagged `product-faq` | marketplace | M2 | WF-006 | 04 §3 (no data model, B-60) | proposed | FF_PRODUCT_FAQ | todo |
 | F-INQ-01 | Send inquiry modal (product/supplier, qty, message, attachments, business card toggle) | marketplace | M2 | WF-006, WF-009 | 04 §3, 13 Phase 2 | in | — | todo |
 | F-BUY-01 | Buyer profile & account settings (personal, company, addresses, team, security, notifications, region) | buyer | M2 | WF-029 | 04 §13, 12 Buyer | in | — | todo |
 | F-BUY-02 | Help center + knowledge base articles + contact support + my tickets | buyer | M2 | WF-030 | 03 §A, §C, 07 | in | — | todo |
@@ -224,15 +227,15 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | Milestone | in | proposed | deferred | Total |
 |---|---|---|---|---|
 | M0 | 43 | 1 | 0 | 44 |
-| M1 | 27 | 9 | 0 | 36 |
-| M2 | 20 | 6 | 0 | 26 |
+| M1 | 27 | 11 | 0 | 38 |
+| M2 | 20 | 9 | 0 | 29 |
 | M3 | 16 | 2 | 0 | 18 |
 | M4 | 24 | 2 | 5 | 31 |
 | M5 | 32 | 8 | 1 | 41 |
 | post-V1 (marketing, D-11) | 0 | 0 | 6 | 6 |
-| **Total** | **162** | **28** | **12** | **202** |
+| **Total** | **162** | **33** | **12** | **207** |
 
-Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_INVENTORY.md` (202 rows).
+Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_INVENTORY.md` (207 rows; recounted 30 Nov 2026 at M2 start: the table said 202 while the file held 204, because M1 has 11 proposed features, not 9).
 
 ## Coverage notes
 - All 132 WF-IDs appear in at least one row. The 6 deferred screens map to F-DEF-01…06.
