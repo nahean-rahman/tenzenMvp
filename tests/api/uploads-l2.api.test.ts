@@ -5,9 +5,11 @@ import { afterAll, describe, expect, it } from "vitest";
 import { POST as createIntent } from "../../apps/web/src/app/api/v1/uploads/route";
 import { POST as complete } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/complete/route";
 import { GET as content } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/content/route";
+import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
 import { GET as localGet, PUT as localPut } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/local-content/route";
 import { call, createBuyer, createSupplier, db, json, type Jar } from "./_helpers";
 import { JPEG_WITH_EXIF, PNG, sharp } from "./_images";
+import { makeCategory } from "./_supplier";
 
 afterAll(async () => db.$disconnect());
 
@@ -83,5 +85,58 @@ describe("UPL-05 Content-Disposition", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("content-security-policy")).toContain("sandbox");
     expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+  });
+});
+
+describe("UPL-09 serves a public file only while its owner entity is public", () => {
+  async function attached(type: "Product" | "SupplierCompany" | "Category" | "Document", attachedId: string) {
+    const s = await createSupplier("l2-pub");
+    const id = await put(s.jar, "product_image", "image/png", PNG, "pub.png");
+    await call(complete, "/x", { jar: s.jar, body: {}, params: { uploadId: id } });
+    await db.fileObject.update({ where: { id }, data: { status: "attached", attachedType: type, attachedId } });
+    return id;
+  }
+  const serve = (id: string) => call(publicFile, `/api/v1/files/${id}`, { params: { uploadId: id } });
+
+  it("product images: approved only (draft, pending, rejected, changes requested, archived, deleted → 404)", async () => {
+    const s = await createSupplier("l2-prod");
+    const cat = await makeCategory();
+    const p = await db.product.create({
+      data: { id: crypto.randomUUID(), supplierId: s.company.id, categoryId: cat.id, name: "Fictional bag", slug: `bag-${crypto.randomUUID().slice(0, 8)}`, moq: 10, unit: "pcs", status: "draft" },
+    });
+    const id = await attached("Product", p.id);
+    for (const status of ["draft", "pending_review", "rejected", "changes_requested"] as const) {
+      await db.product.update({ where: { id: p.id }, data: { status } });
+      expect((await serve(id)).status, status).toBe(404);
+    }
+    await db.product.update({ where: { id: p.id }, data: { status: "archived", archivedAt: new Date(), archivedFromStatus: "approved" } });
+    expect((await serve(id)).status).toBe(404);
+    await db.product.update({ where: { id: p.id }, data: { status: "approved", archivedAt: null, archivedFromStatus: null } });
+    expect((await serve(id)).status).toBe(200);
+    await db.product.update({ where: { id: p.id }, data: { deletedAt: new Date() } });
+    expect((await serve(id)).status).toBe(404);
+    // An approved product of a suspended supplier is not public either.
+    await db.product.update({ where: { id: p.id }, data: { deletedAt: null } });
+    await db.supplierCompany.update({ where: { id: s.company.id }, data: { status: "suspended" } });
+    expect((await serve(id)).status).toBe(404);
+  });
+
+  it("company assets need an active supplier, category images an active visible category; other owners are 404", async () => {
+    const s = await createSupplier("l2-co");
+    const coFile = await attached("SupplierCompany", s.company.id);
+    expect((await serve(coFile)).status).toBe(200);
+    await db.supplierCompany.update({ where: { id: s.company.id }, data: { status: "pending" } });
+    expect((await serve(coFile)).status).toBe(404);
+
+    const cat = await makeCategory();
+    const catFile = await attached("Category", cat.id);
+    expect((await serve(catFile)).status).toBe(200);
+    await db.category.update({ where: { id: cat.id }, data: { visibility: "hidden" } });
+    expect((await serve(catFile)).status).toBe(404);
+    await db.category.update({ where: { id: cat.id }, data: { visibility: "public", status: "archived", archivedAt: new Date() } });
+    expect((await serve(catFile)).status).toBe(404);
+
+    const doc = await attached("Document", crypto.randomUUID());
+    expect((await serve(doc)).status).toBe(404);
   });
 });

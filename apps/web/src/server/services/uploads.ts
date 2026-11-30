@@ -387,14 +387,36 @@ export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta):
 }
 
 /**
- * Public-file route (UPL-09): only files with visibility=public that an entity has attached (published product,
- * company or category images and catalogs). Ready-but-unattached uploads are not public yet (review M0 S5, L-1);
- * no entity attaches files in M0, so the route serves nothing until M1 attaches them.
+ * Public-file route (UPL-09): only files with visibility=public that an entity has attached (review M0 S5, L-1), and
+ * only while that entity is itself public (security L-2 follow-up): a product image needs an approved, not archived,
+ * not deleted product of an active supplier; a company asset an active supplier company; a category image an active,
+ * visible category. Any other owner type, or a draft / pending / rejected / archived owner, is 404.
  */
 export async function findPublicFile(id: string): Promise<FileRow | null> {
-  return db().fileObject.findFirst({
+  const f = await db().fileObject.findFirst({
     where: { id, deletedAt: null, visibility: "public", status: "attached", attachedId: { not: null } },
   });
+  if (!f || !f.attachedId) return null;
+  return (await isPubliclyVisible(f.attachedType, f.attachedId)) ? f : null;
+}
+
+const activeSupplier = { status: "active", deletedAt: null } as const;
+
+async function isPubliclyVisible(type: string | null, entityId: string): Promise<boolean> {
+  switch (type) {
+    case "Product":
+      return (
+        (await db().product.count({
+          where: { id: entityId, status: "approved", archivedAt: null, deletedAt: null, supplier: activeSupplier },
+        })) === 1
+      );
+    case "SupplierCompany":
+      return (await db().supplierCompany.count({ where: { id: entityId, ...activeSupplier } })) === 1;
+    case "Category":
+      return (await db().category.count({ where: { id: entityId, status: "active", visibility: "public" } })) === 1;
+    default:
+      return false;
+  }
 }
 
 // ---- local driver upload endpoint ----------------------------------------------------------------------

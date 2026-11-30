@@ -2,6 +2,7 @@
 // sniffing, ownership (cross-tenant 404), private download through a short-lived URL with an audit row, the
 // token-authorised local-content endpoints (UPL-07/08) and the cached public file route (UPL-09: attached public
 // files only, review M0 S5). Permission per purpose (B3) is in uploads-permissions.api.test.ts.
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
 import { POST as createIntent, GET as listUploads } from "../../apps/web/src/app/api/v1/uploads/route";
@@ -11,6 +12,7 @@ import { GET as content } from "../../apps/web/src/app/api/v1/uploads/[uploadId]
 import { GET as localGet, PUT as localPut } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/local-content/route";
 import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
 import { call, createBuyer, createSupplier, createUser, db, json, signIn, uniqueEmail, type Jar } from "./_helpers";
+import { makeCategory } from "./_supplier";
 import { PNG } from "./_images";
 
 afterEach(() => resetClock());
@@ -19,12 +21,27 @@ afterAll(async () => db.$disconnect());
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
 // A real PNG: UPL-02 re-encodes images (security L-2), so magic bytes followed by junk no longer pass.
 
-/** Stand-in for M1 attachment (products/companies attach their images then): marks the upload attached. */
+/**
+ * Attaches the upload to an approved product of its supplier company (as PRD-* does). UPL-09 serves a public file
+ * only while its owner entity is publicly visible, so the owner must be a real, approved product.
+ */
 async function attach(id: string) {
-  await db.fileObject.update({
-    where: { id },
-    data: { status: "attached", attachedType: "Product", attachedId: "00000000-0000-4000-8000-0000000000aa" },
+  const f = await db.fileObject.findUniqueOrThrow({ where: { id } });
+  const cat = await makeCategory();
+  const product = await db.product.create({
+    data: {
+      id: randomUUID(),
+      supplierId: f.companyId!,
+      categoryId: cat.id,
+      name: "Fictional tote",
+      slug: `tote-${randomUUID().slice(0, 8)}`,
+      moq: 100,
+      unit: "pcs",
+      status: "approved",
+    },
   });
+  await db.fileObject.update({ where: { id }, data: { status: "attached", attachedType: "Product", attachedId: product.id } });
+  return product;
 }
 
 async function upload(jar: Jar, purpose: string, contentType: string, bytes: Buffer, fileName = "file.bin") {
