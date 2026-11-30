@@ -67,7 +67,7 @@ const csvCell = (v: string | number) => {
 /**
  * WF-042 Bulk Product Upload (D-10, FF_PRODUCT_CSV_IMPORT; PRD-12..15, UPL-01/02). Owner and Manager
  * (supplier.products.manage). Template per category → upload → server validation with row errors → import the
- * valid rows. Imported rows are created as drafts by PRD-14 (see the summary for the gap with BR-PRD-18).
+ * valid rows. PRD-14 creates each valid row and submits it to Pending Review (BR-PRD-18).
  */
 export function ProductImport({ workspaceKey }: { workspaceKey: string | null }) {
   const toast = useToast();
@@ -126,8 +126,8 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
     setResult(r.data);
     toast.toast({
       tone: "success",
-      title: `${r.data.createdProductIds.length} products imported as drafts`,
-      description: "Complete each one and submit it for review.",
+      title: `${r.data.createdProductIds.length} products submitted for review`,
+      description: "Our moderators review each one before it goes live.",
     });
   };
 
@@ -139,8 +139,7 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
       <header className="flex flex-col gap-2">
         <h1 className="t-h1 text-ink">Bulk Product Upload</h1>
         <p className="t-body text-ink-muted">
-          Import up to 500 products from a CSV file. Imported products are saved as drafts: add images, then submit
-          them for review.
+          Import up to 500 products from a CSV file. Imported products start as Pending Review.
         </p>
         <Stepper steps={STEPS} current={step} />
       </header>
@@ -257,8 +256,8 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
               </h2>
               {result.status === "committed" ? (
                 <>
-                  <InlineAlert tone="success" title={`${result.createdProductIds.length} products imported as drafts`}>
-                    Add at least 3 images to each and submit it for review. Rows with errors were skipped.
+                  <InlineAlert tone="success" title={`${result.createdProductIds.length} products submitted for review`}>
+                    Each one is now Pending Review. Rows with errors were skipped.
                   </InlineAlert>
                   <ul className="flex flex-wrap gap-2" aria-label="Imported products" data-testid="import-created">
                     {result.createdProductIds.map((pid) => (
@@ -274,7 +273,7 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
                   </ul>
                   <div className="flex flex-wrap gap-2">
                     <Button asChild variant="primary">
-                      <Link href="/supplier/products?status=draft">Review Drafts</Link>
+                      <Link href="/supplier/products?status=pending_review">View Pending Review</Link>
                     </Button>
                     <Button variant="secondary" onClick={reset}>
                       Import Another File
@@ -365,7 +364,10 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
               </li>
               <li>Separate list values (keywords, markets, incoterms) with semicolons.</li>
               <li>Rows with errors are skipped; fix them and upload again.</li>
-              <li>Images are added on each product afterwards.</li>
+              <li>
+                List at least 3 image upload ids in <span className="t-mono-id">images</span>, separated by
+                semicolons. Each row must be complete enough to submit for review.
+              </li>
             </ul>
           </Card>
         </aside>
@@ -374,7 +376,7 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
         open={confirm}
         onOpenChange={setConfirm}
         title={`Import ${result?.rowsValid ?? 0} products?`}
-        description="Each valid row becomes a draft product. Rows with errors are skipped."
+        description="Each valid row becomes a product submitted for review. Rows with errors are skipped."
         confirmLabel="Import Products"
         onConfirm={commit}
       />
