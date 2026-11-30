@@ -1540,7 +1540,7 @@ paths:
       operationId: startSupplierOnboarding
       summary: Start supplier registration (step 1 company basics)
       tags: [Supplier onboarding]
-      description: "Requires verified email (403 details.reason=email_not_verified). Duplicate legal name is allowed but returned as a warning in details (spec 05 §1, BR-ACC-08). Creates the SupplierCompany (status pending, version 1), the caller's owner Membership and a VerificationCase in not_started.\n\nPermission: `none (any signed-in user with a verified email)`. Audit: `supplier_company.created`, `membership.created`, `verification_case.created`.\n\nOwnership: caller has verified email and no supplier membership; caller becomes owner."
+      description: "Requires verified email (403 details.reason=email_not_verified). Duplicate legal name is allowed but returned in `warnings` (code `duplicate_legal_name`; spec 05 §1, BR-ACC-08). Creates the SupplierCompany (status pending, version 1), the caller's owner Membership and a VerificationCase in not_started.\n\nPermission: `none (any signed-in user with a verified email)`. Audit: `supplier_company.created`, `membership.created`, `verification_case.created`.\n\nOwnership: caller has verified email and no supplier membership; caller becomes owner."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -18457,6 +18457,18 @@ components:
           anyOf:
             - $ref: "#/components/schemas/BankAccountMasked"
             - type: "null"
+        warnings:
+          type: array
+          description: "SONB-01 only: non-blocking warnings, e.g. code duplicate_legal_name (BR-ACC-08)"
+          items:
+            type: object
+            required: [code, message]
+            properties:
+              code:
+                type: string
+                enum: [duplicate_legal_name]
+              message:
+                type: string
     SupplierOnboardingStepUpdate:
       oneOf:
         - type: object
