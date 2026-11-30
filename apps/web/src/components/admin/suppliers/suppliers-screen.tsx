@@ -4,6 +4,7 @@
 // Admin and Verification) and a link to the verification case (WF-062). Export CSV (ASUP-09) is behind
 // FF_EXTRA_EXPORTS and Super Admin (BR-ADM-11, B-53).
 import Link from "next/link";
+import { focusAfter } from "@/lib/focus-after";
 import { useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
 import {
@@ -116,7 +117,7 @@ export function SuppliersScreen({
         hideable: false,
         mobile: "title",
         cell: (s) => (
-          <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 flex-col md:min-w-44">
             <span className="t-body-strong text-ink">{s.brandName ?? s.legalName}</span>
             <RecordId id={s.id} className="text-ink-muted" />
           </span>
@@ -126,7 +127,17 @@ export function SuppliersScreen({
         id: "location",
         header: "Location",
         mobile: "field",
-        cell: (s) => [s.district, s.division].filter(Boolean).join(", ") || "—",
+        cell: (s) =>
+          s.district || s.division ? (
+            <span className="flex flex-col">
+              <span>{s.district ?? s.division}</span>
+              {s.district && s.division && s.division !== s.district ? (
+                <span className="t-small text-ink-muted">{s.division}</span>
+              ) : null}
+            </span>
+          ) : (
+            "—"
+          ),
       },
       {
         id: "level",
@@ -144,7 +155,7 @@ export function SuppliersScreen({
         header: "Products",
         align: "right",
         mobile: "field",
-        cell: (s) => `${s.products.approved} / ${s.products.total}`,
+        cell: (s) => <span className="whitespace-nowrap">{`${s.products.approved} / ${s.products.total}`}</span>,
       },
       {
         id: "response",
@@ -153,17 +164,20 @@ export function SuppliersScreen({
         cell: (s) => (s.responseRate === null ? "—" : `${Math.round(s.responseRate)}%`),
       },
       {
-        id: "flags",
-        header: "Risk flags",
-        align: "right",
-        cell: (s) =>
-          s.riskFlags.length ? <Badge tone="error">{s.riskFlags.length}</Badge> : <span className="text-ink-muted">0</span>,
-      },
-      {
+        // Status and open risk flags share a column so every WF-061 column fits at 1280 (UX-3).
         id: "status",
-        header: "Status",
+        header: "Status / Risk",
         mobile: "status",
-        cell: (s) => <SupplierStatusBadge status={s.status} />,
+        cell: (s) => (
+          <span className="flex flex-col items-start gap-1" data-testid="supplier-status">
+            <SupplierStatusBadge status={s.status} />
+            {s.riskFlags.length ? (
+              <Badge tone="error" data-testid="supplier-risk-flags">
+                {s.riskFlags.length} {s.riskFlags.length === 1 ? "risk flag" : "risk flags"}
+              </Badge>
+            ) : null}
+          </span>
+        ),
       },
     ],
     [],
@@ -190,10 +204,12 @@ export function SuppliersScreen({
           ) : null
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+      {/* The filter rail sits beside the table only at xl (1440); below that it is a bar above the table so the
+          table keeps the full content width at 1280 (UX-3). */}
+      <div className="grid gap-6 xl:grid-cols-[260px_minmax(0,1fr)]">
         <form
           aria-label="Supplier filters"
-          className="flex h-fit flex-col gap-4 rounded-lg border border-line bg-surface p-4"
+          className="grid h-fit gap-4 rounded-lg border border-line bg-surface p-4 md:grid-cols-2 md:items-end lg:grid-cols-4 xl:grid-cols-1 xl:items-stretch"
           data-testid="supplier-filters"
           onSubmit={(e) => {
             e.preventDefault();
@@ -201,7 +217,7 @@ export function SuppliersScreen({
             resetPage();
           }}
         >
-          <h2 className="t-h3 text-ink">Filters</h2>
+          <h2 className="t-h3 text-ink md:col-span-2 lg:col-span-4 xl:col-span-1">Filters</h2>
           <FormField label="Verification level">
             <Select options={LEVELS} value={draft.level} onValueChange={(v) => setDraft({ ...draft, level: v })} />
           </FormField>
@@ -209,6 +225,7 @@ export function SuppliersScreen({
             <Select options={STATUSES} value={draft.status} onValueChange={(v) => setDraft({ ...draft, status: v })} />
           </FormField>
           <Checkbox
+            className="md:pb-2.5 xl:pb-0"
             label="Open risk flags only"
             checked={draft.flagged}
             onCheckedChange={(c) => setDraft({ ...draft, flagged: c === true })}
@@ -282,6 +299,8 @@ export function SuppliersScreen({
                 getRowLabel={(s) => s.brandName ?? s.legalName}
                 columnToggle={false}
                 maxHeightClass="max-h-none"
+                // The Open column stays in view if the table ever scrolls sideways.
+                className="[&_tr>*:last-child]:sticky [&_tr>*:last-child]:right-0 [&_tr>td:last-child]:bg-surface [&_tr>th:last-child]:bg-slate-teal-25"
                 rowActions={(s) => (
                   <Button
                     variant="outline"
@@ -386,7 +405,7 @@ function SupplierDetail({
         <span className="t-h3 text-ink">{name}</span>
         <SupplierStatusBadge status={d.company.status} />
       </div>
-      <dl className="grid gap-3 sm:grid-cols-2">
+      <dl className="grid gap-3 md:grid-cols-2">
         <div>
           <dt className="t-small text-ink-muted">Legal name</dt>
           <dd className="t-body">{d.company.legalName}</dd>
@@ -492,6 +511,10 @@ function SupplierDetail({
           const r = dialog === "suspend" ? await suspendSupplier(id, reason) : await reactivateSupplier(id, reason);
           if (!r.ok) return r;
           toast.toast({ tone: "success", title: dialog === "suspend" ? `${name} suspended` : `${name} reactivated` });
+          // A11Y-04: Suspend and Reactivate swap, so focus the action that replaced the dialog's trigger.
+          focusAfter(() =>
+            document.querySelector<HTMLElement>('[data-testid="supplier-reactivate"],[data-testid="supplier-suspend"]'),
+          );
           void reload({ quiet: true });
           onChanged();
           return null;

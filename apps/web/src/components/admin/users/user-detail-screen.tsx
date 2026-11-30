@@ -4,6 +4,7 @@
 // roles (AUSR-06), deactivate staff (AUSR-10) and read-only impersonation (IMP-01; Super Admin and Support only,
 // BR-IMP-01). Starting a view-as session opens the target's workspace with the read-only banner and End Session.
 import Link from "next/link";
+import { focusAfter, pickShown } from "@/lib/focus-after";
 import { useState, type ReactNode } from "react";
 import { Eye, ShieldCheck } from "lucide-react";
 import { STAFF_ROLES, roleLabel, type StaffRole } from "@tenzen/shared";
@@ -99,6 +100,9 @@ export function UserDetailScreen({
     canManageStaff && u.type === "staff" && u.id !== selfId && u.status !== "deactivated";
   const done = (title: string, description?: string) => {
     toast.toast({ tone: "success", title, ...(description ? { description } : {}) });
+    // A11Y-04: Suspend turns into Reactivate (and back), so the dialog's trigger is gone: focus the first action
+    // left in the panel, or the panel heading.
+    focusAfter(() => pickShown('[data-testid="admin-actions"] button', 0, "#actions-h"));
     void reload({ quiet: true });
   };
 
@@ -166,7 +170,7 @@ export function UserDetailScreen({
             <h2 id="profile-h" className="t-h3 mb-4 text-ink">
               Profile
             </h2>
-            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2" data-testid="user-profile">
+            <dl className="grid gap-x-6 gap-y-3 md:grid-cols-2" data-testid="user-profile">
               <Field label="Email">
                 <span className="break-all">{u.email}</span>{" "}
                 {u.emailVerified ? null : <Badge tone="warning">Unverified</Badge>}
@@ -184,7 +188,15 @@ export function UserDetailScreen({
                 <DateText value={u.joinedAt} />
               </Field>
               <Field label="Last active">{shortDate(u.lastActiveAt)}</Field>
-              <Field label="2FA">{u.twoFactorEnabled ? "On" : "Off"}</Field>
+              <Field label="2FA">
+                {u.twoFactorEnabled ? (
+                  "On"
+                ) : u.type === "staff" ? (
+                  <Badge tone="warning">Not enrolled</Badge>
+                ) : (
+                  "Off"
+                )}
+              </Field>
             </dl>
           </Card>
 

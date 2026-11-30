@@ -265,8 +265,15 @@ function UsersPanel({
       {
         id: "twofa",
         header: "2FA",
+        // 2FA is mandatory for staff, so a staff account without it is flagged, not shown as a neutral "Off" (UX-16).
         cell: (u) =>
-          u.twoFactorEnabled ? <Badge tone="teal">On</Badge> : <Badge tone="neutral">Off</Badge>,
+          u.twoFactorEnabled ? (
+            <Badge tone="teal">On</Badge>
+          ) : u.type === "staff" ? (
+            <Badge tone="warning">Not enrolled</Badge>
+          ) : (
+            <Badge tone="neutral">Off</Badge>
+          ),
       },
       {
         id: "lastActive",

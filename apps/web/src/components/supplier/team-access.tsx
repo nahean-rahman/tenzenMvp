@@ -1,6 +1,7 @@
 "use client";
 import { Mail, RotateCw, Send, Trash2, UserX } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
+import { focusAfter, pickShown } from "@/lib/focus-after";
 import {
   SUPPLIER_ROLES,
   roleGrants,
@@ -83,7 +84,9 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
       />
     );
   }
-  const { members, invitations } = team.res.data;
+  const { invitations } = team.res.data;
+  // The Owner is listed first (UX-13); everyone else keeps the API order.
+  const members = [...team.res.data.members].sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner"));
 
   /** Throws the plain-language message so ConfirmDialog keeps itself open and shows it. */
   const failOrThrow = (r: ApiFailure, what: string): never => {
@@ -113,7 +116,11 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
       if (!r.ok) failOrThrow(r, "revoke that invitation");
       toast.toast({ tone: "success", title: `Invitation to ${pending.invite.email} revoked` });
     }
-    void team.reload({ quiet: true });
+    if (pending.kind !== "role") {
+      // A11Y-04: the row (and the button that opened the dialog) is gone; focus the team table's first row action.
+      focusAfter(() => pickShown('[data-testid="team-table"] tbody button', 0, "h1"));
+    }
+    await team.reload({ quiet: true });
   };
 
   const resend = async (i: TeamInvitation) => {
@@ -189,7 +196,9 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
                       {m.name}
                       {self ? <span className="t-small text-ink-muted"> (you)</span> : null}
                     </span>
-                    <span className="t-small block break-all text-ink-muted">{m.email}</span>
+                    <span className="t-small block max-w-full truncate text-ink-muted lg:max-w-64" title={m.email}>
+                      {m.email}
+                    </span>
                   </td>
                   <td className="px-4 py-3 align-middle max-lg:p-0">
                     {self ? (
@@ -245,7 +254,9 @@ export function TeamAccess({ currentUserId }: { currentUserId: string }) {
                 <td className="px-4 py-3 align-middle max-lg:p-0">
                   <span className="t-body-strong flex items-center gap-2 text-ink">
                     <Mail aria-hidden="true" size={16} className="text-ink-muted" />
-                    <span className="break-all">{i.email}</span>
+                    <span className="min-w-0 truncate lg:max-w-64" title={i.email}>
+                      {i.email}
+                    </span>
                   </span>
                   <span className="t-small block text-ink-muted">
                     {i.status === "expired" ? "Expired " : "Expires "}

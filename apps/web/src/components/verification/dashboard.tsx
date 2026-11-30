@@ -45,9 +45,8 @@ const TABS: { value: QueueTab | "expiring"; label: string }[] = [
 ];
 const LEVELS: { value: VerificationLevel | "all"; label: string }[] = [
   { value: "all", label: "Any level" },
-  { value: "verified", label: "Verified" },
-  { value: "verified_exporter", label: "Verified Exporter" },
-  { value: "audited", label: "Audited Factory" },
+  // Shared level names (spec 08), the same as every badge and case header.
+  ...(["verified", "verified_exporter", "audited"] as const).map((value) => ({ value, label: levelLabel(value) })),
 ];
 const PAGE = 20;
 
@@ -118,7 +117,7 @@ export function VerificationDashboardView() {
       </div>
 
       {res.state === "loading" ? (
-        <LoadingRegion label="Loading verification figures" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <LoadingRegion label="Loading verification figures" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-24 w-full" />
           ))}
@@ -132,7 +131,7 @@ export function VerificationDashboardView() {
           headingLevel={2}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-kpis">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-kpis">
           <StatTile
             testId="kpi-pending"
             label="Pending Review"
@@ -191,7 +190,7 @@ export function VerificationDashboardView() {
                 {[
                   ["New", res.data.counts.new, "new"],
                   ["In Review", res.data.counts.inReview, "in_review"],
-                  ["Info requested", res.data.counts.infoRequested, "info_requested"],
+                  ["Info Requested", res.data.counts.infoRequested, "info_requested"],
                   ["Escalated", res.data.counts.escalated, "escalated"],
                   ["Completed (30 days)", res.data.counts.completed30d, "completed"],
                 ].map(([label, n, t]) => (
@@ -360,7 +359,7 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
             data-testid="queue-search"
           />
         </FormField>
-        <FormField label="Assignee" className="w-full sm:w-44">
+        <FormField label="Assignee" className="w-full md:w-44">
           <Select
             options={[
               { value: "all", label: "Anyone" },
@@ -370,7 +369,7 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
             onValueChange={(v) => setParam("assignee", v === "me" ? "me" : null)}
           />
         </FormField>
-        <FormField label="Requested level" className="w-full sm:w-48">
+        <FormField label="Requested level" className="w-full md:w-48">
           <Select options={LEVELS} value={level} onValueChange={(v) => setParam("level", v === "all" ? null : v)} />
         </FormField>
         <Button type="submit" variant="outline">
@@ -390,7 +389,7 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
           loading={res.state === "loading"}
           manualSort
           rowActions={(r) => (
-            <Button asChild size="sm" variant={tab === "new" ? "primary" : "outline"}>
+            <Button asChild size="sm" variant="outline">
               <Link href={`/admin/verification/${r.id}`} aria-label={`Review ${r.supplier.name}`} data-testid="queue-review">
                 Review
               </Link>
@@ -480,7 +479,7 @@ function ExpiringDocs() {
   ];
   return (
     <div className="flex flex-col gap-4" data-testid="expiring-docs">
-      <FormField label="Show" className="w-full sm:w-56">
+      <FormField label="Show" className="w-full md:w-56">
         <Select
           options={[
             { value: "expiring", label: "Expiring within 30 days" },

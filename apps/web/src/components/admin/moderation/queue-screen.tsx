@@ -4,6 +4,7 @@
 // only with FF_MODERATION_PRIORITY, BR-PRD-21). Moderators (admin.moderation.decide) get quick Approve / Reject;
 // everyone else with view access reads the queue.
 import Link from "next/link";
+import { focusAfter, pickShown } from "@/lib/focus-after";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { CircleCheckBig, CircleX, Search } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   IconButton,
   Input,
   RecordId,
+  StatusBadge,
   Select,
   Tabs,
   useToast,
@@ -184,7 +186,7 @@ function QueuePanel({
             {
               id: "priority",
               header: "Priority",
-              mobile: "status" as const,
+              mobile: "field" as const,
               cell: (p: ModerationQueueItem) =>
                 p.priority === "high" ? <Badge tone="error">High</Badge> : <Badge tone="neutral">Normal</Badge>,
             },
@@ -193,17 +195,23 @@ function QueuePanel({
             {
               id: "flags",
               header: "Flags",
-              mobile: "status" as const,
+              mobile: "field" as const,
+              // A zero count is left blank rather than a "None" badge (UX-14).
               cell: (p: ModerationQueueItem) =>
                 p.flags.length ? (
                   <Badge tone={SEVERITY[p.flags[0]!.severity]?.tone ?? "warning"}>
                     {p.flags.length} {p.flags.length === 1 ? "flag" : "flags"}
                   </Badge>
-                ) : (
-                  <Badge tone="neutral">None</Badge>
-                ),
+                ) : null,
             },
           ]),
+      {
+        // Every queue item waits for review; the badge gives mobile cards their status (UX-14).
+        id: "status",
+        header: "Status",
+        mobile: "status",
+        cell: () => <StatusBadge domain="product" status="pending_review" />,
+      },
       {
         id: "waiting",
         header: "Waiting",
@@ -218,6 +226,13 @@ function QueuePanel({
     ],
     [priorityOn],
   );
+
+  // A11Y-03: the decided row leaves the queue, so focus moves to the row that takes its place (its Review link), or
+  // to the queue heading when the list is now empty.
+  const refocusFrom = (productId: string) => {
+    const i = res.state === "ready" ? Math.max(0, res.data.items.findIndex((x) => x.productId === productId)) : 0;
+    focusAfter(() => pickShown('[data-testid="queue-review"]', i, "h1"));
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -306,7 +321,7 @@ function QueuePanel({
             rowActions={(p) => (
               <div className="flex items-center justify-end gap-1">
                 <Button asChild variant="outline" size="sm">
-                  <Link href={`/admin/moderation/${p.productId}`} aria-label={`Review ${p.name}`}>
+                  <Link href={`/admin/moderation/${p.productId}`} aria-label={`Review ${p.name}`} data-testid="queue-review">
                     Review
                   </Link>
                 </Button>
@@ -375,7 +390,8 @@ function QueuePanel({
           const r = await approveProduct(approving.productId);
           if (!r.ok) throw new Error(describeFailure(r));
           toast.toast({ tone: "success", title: `${approving.productId} approved`, description: "The supplier was told." });
-          void reload({ quiet: true });
+          refocusFrom(approving.productId);
+          await reload({ quiet: true });
         }}
       />
       <RejectDialog
@@ -391,7 +407,8 @@ function QueuePanel({
             title: `${rejecting.productId} rejected`,
             description: `Reason: ${REASON_LABEL[body.reasonCode as keyof typeof REASON_LABEL]}. The supplier was told.`,
           });
-          void reload({ quiet: true });
+          refocusFrom(rejecting.productId);
+          await reload({ quiet: true });
           return null;
         }}
       />

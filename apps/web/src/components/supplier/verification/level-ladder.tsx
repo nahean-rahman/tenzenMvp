@@ -22,7 +22,7 @@ export function LevelLadder({
   return (
     <div className="flex flex-col gap-4">
       <ol
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4"
         aria-label="Verification levels"
       >
         {LADDER.map((l, i) => {
@@ -37,7 +37,7 @@ export function LevelLadder({
               className={cn(
                 "flex items-start gap-3 rounded-lg border p-3",
                 isCurrent
-                  ? "border-brand-orange bg-orange-tint-200"
+                  ? "border-slate-teal-700 bg-slate-teal-50"
                   : "border-line bg-surface-raised",
               )}
             >
@@ -46,7 +46,8 @@ export function LevelLadder({
                 className={cn(
                   "t-body-strong flex size-7 shrink-0 items-center justify-center rounded-pill border",
                   done && "border-success-strong bg-success-strong text-on-brand",
-                  isCurrent && "border-brand-orange bg-brand-orange text-ink",
+                  // Orange is for actions only (spec 02): the current level is marked in teal plus text.
+                  isCurrent && "border-slate-teal-700 bg-slate-teal-700 text-on-brand",
                   !done && !isCurrent && "border-ink-subtle text-ink-muted",
                 )}
               >
@@ -72,7 +73,7 @@ export function LevelLadder({
         <div className="t-small mb-1 flex justify-between text-ink-muted">
           <span id="level-progress-label">Verification level progress</span>
           <span>
-            {idx} of {LADDER.length - 1} levels
+            Level {idx + 1} of {LADDER.length}
           </span>
         </div>
         <div
@@ -81,7 +82,7 @@ export function LevelLadder({
           aria-valuemin={0}
           aria-valuemax={LADDER.length - 1}
           aria-valuenow={idx}
-          aria-valuetext={`${levelLabel(current)}, ${idx} of ${LADDER.length - 1} levels`}
+          aria-valuetext={`${levelLabel(current)}, level ${idx + 1} of ${LADDER.length}`}
           className="h-2 overflow-hidden rounded-pill bg-neutral-100"
         >
           <div

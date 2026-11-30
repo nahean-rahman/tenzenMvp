@@ -27,6 +27,7 @@ import { productFieldLabel } from "@/lib/product-field-labels";
 import { LoadFailure, PageSkeleton, useResource } from "../states";
 import { ACTION_LABELS, ProductNotFound, useProductActions, type RowAction } from "./actions";
 import { DOC_KIND_LABELS, PRICE_TYPE_LABELS, historyLabel, priceRange, qty, reasonLabel } from "./copy";
+import { fieldLabel, submitErrors, valuesFromProduct } from "./product-form-model";
 
 const STATUS_LINE: Record<Product["status"], string> = {
   draft: "Draft · not visible to buyers",
@@ -123,6 +124,15 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
   const pageActions = (["submit", "duplicate", "archive", "unarchive", "delete"] as RowAction[]).filter((a) =>
     allowed.has(a),
   );
+  // The submit rules the server enforces (PRD-05) checked up front, so Submit is disabled with the reason instead of
+  // failing after the click (UX-6). The top-level category only matters for the form's picker, not for these rules.
+  const missing = allowed.has("submit")
+    ? [...new Set(Object.keys(submitErrors(valuesFromProduct(p, () => ""), attrs)).map((k) => fieldLabel(k, attrs)))]
+    : [];
+  const fixFlow = p.status === "rejected" || p.status === "changes_requested";
+  // One primary (orange) action per view (spec 02): Submit when the listing is ready, otherwise Edit / Fix and
+  // Resubmit.
+  const submitPrimary = allowed.has("submit") && missing.length === 0 && !fixFlow;
 
   return (
     <div className="flex flex-col gap-6" data-testid="product-detail" data-status={p.status}>
@@ -142,9 +152,13 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
         </div>
         <div className="flex flex-wrap gap-2">
           {allowed.has("edit") ? (
-            <Button asChild variant="primary" iconLeft={<Pencil aria-hidden="true" size={16} />}>
+            <Button
+              asChild
+              variant={submitPrimary ? "outline" : "primary"}
+              iconLeft={fixFlow ? <Wrench aria-hidden="true" size={16} /> : <Pencil aria-hidden="true" size={16} />}
+            >
               <Link href={`/supplier/products/${encodeURIComponent(p.id)}/edit`} data-testid="product-edit">
-                {p.status === "rejected" || p.status === "changes_requested" ? "Fix and Resubmit" : "Edit Product"}
+                {fixFlow ? "Fix and Resubmit" : "Edit Product"}
               </Link>
             </Button>
           ) : null}
@@ -193,13 +207,9 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
             </ul>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            {allowed.has("edit") ? (
-              <Button asChild variant="primary" iconLeft={<Wrench aria-hidden="true" size={16} />}>
-                <Link href={`/supplier/products/${encodeURIComponent(p.id)}/edit`}>Fix and Resubmit</Link>
-              </Button>
-            ) : null}
+            {/* Fix and Resubmit is the page's primary action in the header; the card only adds the appeal. */}
             {appealsEnabled && allowed.has("appeal") ? (
-              <Button asChild variant="secondary" iconLeft={<Scale aria-hidden="true" size={16} />}>
+              <Button asChild variant="outline" iconLeft={<Scale aria-hidden="true" size={16} />}>
                 <Link
                   href={`/supplier/products/${encodeURIComponent(p.id)}/appeal`}
                   data-testid="product-appeal-link"
@@ -212,7 +222,7 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
         </Card>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Stat label="Views (30d)" value={p.stats.views30d} icon={<Eye size={20} />} testId="product-stat-views" />
         <Stat
           label="Inquiries (30d)"
@@ -242,7 +252,7 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
             ) : (
               <p className="t-body text-ink-muted">No images yet. Add at least 3 before submitting.</p>
             )}
-            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               <Fact label="Category">{p.category.path.join(" › ") || p.category.name}</Fact>
               <Fact label="HS Code">{p.hsCode ?? "Not set"}</Fact>
               <Fact label="MOQ">{p.moq ? `${qty(p.moq)} ${p.unit ?? ""}`.trim() : "Not set"}</Fact>
@@ -305,7 +315,7 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
           <Card className="flex flex-col gap-4">
             <h2 className="t-h3 text-ink">Specifications</h2>
             {Object.keys(p.attributes).length || p.customSpecs.length || p.materials ? (
-              <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <dl className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {Object.entries(p.attributes).map(([k, v]) => (
                   <Fact key={k} label={attrName.get(k)?.name ?? k}>
                     {attrText(v, attrName.get(k)?.unit)}
@@ -363,18 +373,29 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
             <Card className="flex flex-col gap-3" data-testid="product-actions">
               <h2 className="t-h3 text-ink">Actions</h2>
               <div className="flex flex-col gap-2">
-                {pageActions.map((a) => (
-                  <Button
-                    key={a}
-                    variant={a === "submit" ? "primary" : a === "delete" || a === "archive" ? "outline" : "secondary"}
-                    className={a === "delete" || a === "archive" ? "text-error-strong" : undefined}
-                    fullWidth
-                    loading={busy === `${a}:${p.id}`}
-                    onClick={() => void run(a, p)}
-                  >
-                    {a === "submit" && p.status === "approved" ? "Submit Changes for Review" : ACTION_LABELS[a]}
-                  </Button>
-                ))}
+                {pageActions.map((a) => {
+                  const blocked = a === "submit" && missing.length > 0;
+                  return (
+                    <div key={a} className="flex flex-col gap-1">
+                      <Button
+                        variant={a === "submit" && submitPrimary ? "primary" : "outline"}
+                        className={a === "delete" || a === "archive" ? "text-error-strong" : undefined}
+                        fullWidth
+                        {...(blocked ? { disabledReason: `Complete ${missing.join(", ")} first.` } : {})}
+                        loading={busy === `${a}:${p.id}`}
+                        onClick={() => void run(a, p)}
+                        data-testid={a === "submit" ? "product-submit" : undefined}
+                      >
+                        {a === "submit" && p.status === "approved" ? "Submit Changes for Review" : ACTION_LABELS[a]}
+                      </Button>
+                      {blocked ? (
+                        <p className="t-small text-ink-muted" data-testid="product-submit-blocked">
+                          Complete before submitting: {missing.join(", ")}.
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             </Card>
           ) : null}

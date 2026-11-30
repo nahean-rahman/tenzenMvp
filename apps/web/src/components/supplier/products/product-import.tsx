@@ -1,6 +1,7 @@
 "use client";
 import { CircleAlert, CircleCheckBig, CircleX, Copy, Download, FileSpreadsheet, ImageUp } from "lucide-react";
 import Link from "next/link";
+import { focusAfter, pickShown } from "@/lib/focus-after";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Badge,
@@ -110,7 +111,9 @@ function ImageReferences({ workspaceKey }: { workspaceKey: string | null }) {
   return (
     <Card className="flex flex-col gap-4" data-testid="import-images">
       <div className="flex flex-col gap-1">
-        <h2 className="t-h3 text-ink">Upload product images</h2>
+        <h2 id="import-images-h" className="t-h3 text-ink">
+          Upload product images
+        </h2>
         <p className="t-small text-ink-muted">
           Each row needs at least 3 images in the <span className="t-mono-id">images</span> column. Upload the photos
           for one product, then paste their references into that row. An image can be used on one row only, so clear
@@ -120,6 +123,7 @@ function ImageReferences({ workspaceKey }: { workspaceKey: string | null }) {
       <div data-testid="import-images-upload">
         <FileUpload
           key={uploadKey}
+          label="product images"
           rules={[IMAGE_RULE]}
           maxFiles={10}
           onItemsChange={(next) => {
@@ -167,7 +171,7 @@ function ImageReferences({ workspaceKey }: { workspaceKey: string | null }) {
               Add {3 - refs.length} more {3 - refs.length === 1 ? "image" : "images"}: a row needs at least 3.
             </p>
           ) : null}
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex flex-col gap-2 md:flex-row">
             <Button
               variant="secondary"
               iconLeft={<Copy aria-hidden="true" size={16} />}
@@ -182,6 +186,8 @@ function ImageReferences({ workspaceKey }: { workspaceKey: string | null }) {
                 currentKey.current = uploadKey + 1;
                 setUploadKey(uploadKey + 1);
                 setItems([]);
+                // A11Y-04: this button goes away with the list; continue at the section heading.
+                focusAfter(() => document.getElementById("import-images-h"));
               }}
               data-testid="import-images-clear"
             >
@@ -239,6 +245,8 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
     setFileName(null);
     setFailure(null);
     setUploadKey((k) => k + 1);
+    // A11Y-04: Replace / Cancel / Import Another File unmount with the result; focus the new file picker.
+    focusAfter(() => pickShown('[data-testid="import-upload"] button', 0, "h1"));
   };
 
   const downloadErrors = () => {
@@ -357,6 +365,7 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
               <div data-testid="import-upload">
                 <FileUpload
                   key={uploadKey}
+                  label="CSV file"
                   multiple={false}
                   rules={[CSV_RULE]}
                   disabled={!categoryId}
@@ -424,7 +433,7 @@ export function ProductImport({ workspaceKey }: { workspaceKey: string | null })
                 </>
               ) : (
                 <>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <Stat label="Valid Rows" value={result.rowsValid} icon={<CircleCheckBig size={20} />} testId="import-valid" />
                     <Stat label="Rows with Errors" value={result.rowsInvalid} icon={<CircleX size={20} />} testId="import-invalid" />
                     <Stat label="Rows in File" value={result.rowsTotal} icon={<CircleAlert size={20} />} testId="import-total" />

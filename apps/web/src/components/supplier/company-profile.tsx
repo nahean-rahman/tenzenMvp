@@ -339,11 +339,23 @@ function ProfileForm({
           <h1 className="t-h1 text-ink">Company Profile</h1>
           <p className="t-body-lg mt-1 text-ink-muted">What buyers see on your public profile.</p>
         </div>
-        {canEdit ? (
-          <SubmitButton variant="primary" size="lg" loading={busy} data-testid="company-save">
-            Save Changes
-          </SubmitButton>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* WF-036 "Preview Public Profile": the public supplier profile pages are not built yet, so the action is
+              shown with the reason instead of being left out (UX-12). */}
+          <Button
+            variant="outline"
+            size="lg"
+            disabledReason="Your public profile page isn't available yet. It opens with the marketplace supplier pages."
+            data-testid="company-preview"
+          >
+            Preview Public Profile
+          </Button>
+          {canEdit ? (
+            <SubmitButton variant="primary" size="lg" loading={busy} data-testid="company-save">
+              Save Changes
+            </SubmitButton>
+          ) : null}
+        </div>
       </header>
 
       {!canEdit ? (

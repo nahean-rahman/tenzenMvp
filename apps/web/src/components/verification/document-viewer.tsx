@@ -1,6 +1,6 @@
 "use client";
 import { ChevronLeft, ChevronRight, Download, FileText, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, IconButton, InlineAlert, LoadingRegion, Skeleton, StatusBadge } from "@tenzen/ui";
 import { isSessionFailure, type VerificationDocument } from "./api";
 import { PREVIEW_MIME, dateText, docKindLabel, fileSizeText, sniffPreviewKind } from "./labels";
@@ -81,20 +81,15 @@ export function DocumentViewer({
     );
   }
 
-  return (
-    <ViewerBody
-      key={doc.id}
-      doc={doc}
-      index={index}
-      count={documents.length}
-      onIndexChange={onIndexChange}
-      actions={actions}
-    />
-  );
+  return <Viewer doc={doc} index={index} count={documents.length} onIndexChange={onIndexChange} actions={actions} />;
 }
 
-/** One document (keyed by id, so zoom and rotation start fresh for every document). */
-function ViewerBody({
+/**
+ * Title, Previous / Next and the position live region stay mounted across documents (A11Y-01), so focus stays on
+ * the button that was pressed and the new position is announced. Only the keyed body (zoom, rotation, preview)
+ * starts fresh per document.
+ */
+function Viewer({
   doc,
   index,
   count,
@@ -107,45 +102,66 @@ function ViewerBody({
   onIndexChange: (i: number) => void;
   actions?: ReactNode;
 }) {
+  const prevRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const title = `${docKindLabel(doc.kind)}${doc.number ? ` — ${doc.number}` : ""}`;
+  const go = (to: number) => {
+    onIndexChange(to);
+    // The pressed button becomes disabled at either end: keep focus in the bar on the other one.
+    if (to <= 0) setTimeout(() => nextRef.current?.focus(), 0);
+    else if (to >= count - 1) setTimeout(() => prevRef.current?.focus(), 0);
+  };
+  return (
+    <div className="flex flex-col gap-3" data-testid="doc-viewer" data-doc-id={doc.id} data-doc-kind={doc.kind}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="t-body-strong min-w-0 text-ink" data-testid="doc-viewer-title" tabIndex={-1}>
+          {title}
+        </h3>
+        <div className="flex items-center gap-1">
+          <IconButton
+            ref={prevRef}
+            variant="ghost"
+            label="Previous document"
+            icon={<ChevronLeft aria-hidden="true" size={18} />}
+            disabled={index <= 0}
+            onClick={() => go(index - 1)}
+          />
+          <span className="t-mono-caps text-ink-muted" aria-live="polite" data-testid="doc-viewer-position">
+            <span className="sr-only">{docKindLabel(doc.kind)}, document </span>
+            {index + 1} / {count}
+          </span>
+          <IconButton
+            ref={nextRef}
+            variant="ghost"
+            label="Next document"
+            icon={<ChevronRight aria-hidden="true" size={18} />}
+            disabled={index >= count - 1}
+            onClick={() => go(index + 1)}
+          />
+        </div>
+      </div>
+      <ViewerBody key={doc.id} doc={doc} title={title} actions={actions} />
+    </div>
+  );
+}
+
+/** One document (keyed by id, so zoom and rotation start fresh for every document). */
+function ViewerBody({ doc, title, actions }: { doc: VerificationDocument; title: string; actions?: ReactNode }) {
   const preview = usePreview(doc);
   const [zoom, setZoom] = useState(2); // index into ZOOMS (100%)
   const [rotation, setRotation] = useState(0);
-  const title = `${docKindLabel(doc.kind)}${doc.number ? ` — ${doc.number}` : ""}`;
   const scale = ZOOMS[zoom] ?? 1;
   const isImage = preview.state === "ready" && preview.kind !== "pdf";
   const downloadHref = preview.state === "ready" || preview.state === "unsupported" ? preview.url : null;
 
   return (
-    <div className="flex flex-col gap-3" data-testid="doc-viewer" data-doc-id={doc.id} data-doc-kind={doc.kind}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="t-body-strong min-w-0 text-ink" data-testid="doc-viewer-title">
-          {title}
-        </h3>
-        <div className="flex items-center gap-1">
-          <IconButton
-            variant="ghost"
-            label="Previous document"
-            icon={<ChevronLeft aria-hidden="true" size={18} />}
-            disabled={index <= 0}
-            onClick={() => onIndexChange(index - 1)}
-          />
-          <span className="t-mono-caps text-ink-muted" aria-live="polite" data-testid="doc-viewer-position">
-            {index + 1} / {count}
-          </span>
-          <IconButton
-            variant="ghost"
-            label="Next document"
-            icon={<ChevronRight aria-hidden="true" size={18} />}
-            disabled={index >= count - 1}
-            onClick={() => onIndexChange(index + 1)}
-          />
-        </div>
-      </div>
-
+    <>
       <div
         role="region"
         aria-label={`Document preview — ${docKindLabel(doc.kind)}`}
-        className="relative flex h-[420px] items-center justify-center overflow-auto rounded-lg border border-line bg-neutral-100 md:h-[520px]"
+        // A11Y-02: the preview scrolls once an image is zoomed in, so keyboard users can focus it and scroll.
+        tabIndex={0}
+        className="relative flex h-[420px] items-center justify-center overflow-auto rounded-lg border border-line bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent md:h-[520px]"
         data-testid="doc-preview"
         data-state={preview.state}
       >
@@ -171,13 +187,30 @@ function ViewerBody({
             <p className="t-body text-ink">This file type can&apos;t be shown in the page. Download it to review.</p>
           </div>
         ) : preview.kind === "pdf" ? (
-          <iframe
-            src={preview.url}
-            title={`${title} (PDF)`}
+          // <object> shows its children when the browser has no PDF viewer (UX-7: no blank box), so the reviewer
+          // gets "Preview unavailable" with the download instead.
+          <object
+            data={preview.url}
+            type="application/pdf"
+            aria-label={`${title} (PDF)`}
             className="h-full w-full border-0 bg-surface-raised"
             style={{ transform: `rotate(${rotation}deg)` }}
             data-testid="doc-preview-pdf"
-          />
+          >
+            <div
+              className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
+              data-testid="doc-preview-unavailable"
+            >
+              <FileText aria-hidden="true" size={28} className="text-ink-muted" />
+              <p className="t-body-strong text-ink">Preview unavailable</p>
+              <p className="t-body text-ink-muted">This browser can&apos;t show PDFs in the page. Download it to review.</p>
+              <Button asChild size="sm" variant="outline" iconLeft={<Download aria-hidden="true" size={14} />}>
+                <a href={preview.url} download={doc.fileName}>
+                  Download {docKindLabel(doc.kind)}
+                </a>
+              </Button>
+            </div>
+          </object>
         ) : (
           // Blob URLs from a sniffed image; next/image can't optimise them.
           // eslint-disable-next-line @next/next/no-img-element
@@ -240,7 +273,7 @@ function ViewerBody({
         )}
       </div>
 
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-lg border border-line p-4 sm:grid-cols-2" data-testid="doc-meta">
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-lg border border-line p-4 md:grid-cols-2 lg:grid-cols-3" data-testid="doc-meta">
         <div className="flex flex-col">
           <dt className="t-label-caps text-ink-muted uppercase">Status</dt>
           <dd className="m-0">
@@ -271,19 +304,19 @@ function ViewerBody({
           <dd className="t-body m-0 text-ink">{doc.expiresAt ? dateText(doc.expiresAt) : "No expiry"}</dd>
         </div>
         {doc.supplierNote ? (
-          <div className="flex flex-col sm:col-span-2">
+          <div className="flex flex-col md:col-span-2 lg:col-span-3">
             <dt className="t-label-caps text-ink-muted uppercase">Supplier note</dt>
             <dd className="t-body m-0 text-ink">{doc.supplierNote}</dd>
           </div>
         ) : null}
         {doc.adminComment ? (
-          <div className="flex flex-col sm:col-span-2">
+          <div className="flex flex-col md:col-span-2 lg:col-span-3">
             <dt className="t-label-caps text-ink-muted uppercase">Reviewer comment</dt>
             <dd className="t-body m-0 text-ink">{doc.adminComment}</dd>
           </div>
         ) : null}
       </dl>
       {actions}
-    </div>
+    </>
   );
 }

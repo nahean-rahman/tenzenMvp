@@ -57,6 +57,28 @@ test.describe("@WF-038 supplier product list", () => {
     await expectNoAxeViolations(page);
   });
 
+  // UX-1 (UX review M1): at 375 a rejected card put the reason beside the title and squeezed the name to one
+  // character per line. Status and reason now sit under the title, which keeps a readable width.
+  test("@WF-038 at 375 a rejected product card keeps a readable title with the reason below it", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await signIn(page, SUPPLIER_OWNER);
+    await page.goto("/supplier/products?status=rejected");
+    await page.getByTestId("product-tab-rejected").click();
+    const cards = page.getByTestId("card-view");
+    const reason = cards.getByTestId("product-rejection").first();
+    await expect(reason).toBeVisible();
+    const card = cards.locator("li").filter({ has: page.getByTestId("product-rejection") }).first();
+    const title = card.getByTestId("product-link");
+    const titleBox = (await title.boundingBox())!;
+    expect(titleBox.width).toBeGreaterThanOrEqual(120);
+    // The reason is on its own row under the title, not beside it.
+    const reasonBox = (await reason.boundingBox())!;
+    expect(reasonBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+    // A readable card, not one letter per line (it was about 900 px tall).
+    expect((await card.boundingBox())!.height).toBeLessThan(400);
+    await expectNoHorizontalOverflow(page);
+  });
+
   test("@WF-038 filtered-empty state with Clear Filters; empty state for a supplier with no products", async ({
     page,
   }) => {

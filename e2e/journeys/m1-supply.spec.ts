@@ -171,7 +171,14 @@ test.describe("@J3 @J4 M1 supply-side journey", () => {
       await expect(
         shown(verifier.getByTestId("queue").getByText(supplierId, { exact: true })),
       ).toBeVisible();
-      await shown(verifier.getByTestId("queue-review")).click();
+      // Open this supplier's row (not whichever row is first while the search result is still loading).
+      await shown(
+        verifier
+          .getByTestId("queue")
+          .locator("tr, li")
+          .filter({ hasText: supplierId })
+          .getByTestId("queue-review"),
+      ).click();
       await expect(verifier).toHaveURL(/\/admin\/verification\/[0-9a-f-]{36}$/);
       const caseUrl = new URL(verifier.url()).pathname;
       await expect(verifier.getByTestId("case-title")).toHaveText(
@@ -305,8 +312,7 @@ test.describe("@J3 @J4 M1 supply-side journey", () => {
       await adminLoaded(moderator);
       await expect(moderator.getByTestId("listing")).toContainText(productName);
       const panel = moderator.getByTestId("action-panel");
-      await panel.getByRole("combobox").first().click();
-      await moderator.getByRole("option", { name: "Request changes" }).click();
+      await panel.getByRole("radio", { name: "Request Changes" }).check();
       await moderator
         .getByTestId("field-comment-0")
         .fill("Add the fabric weight and handle length.");
@@ -338,6 +344,7 @@ test.describe("@J3 @J4 M1 supply-side journey", () => {
       await hydrated(moderator);
       await adminLoaded(moderator);
       await expect(moderator.getByTestId("listing")).toContainText("10 oz fabric");
+      await moderator.getByTestId("action-panel").getByRole("radio", { name: "Approve Listing" }).check();
       await moderator.getByTestId("decision-note").fill("Thanks for the details (fictional e2e).");
       await moderator.getByTestId("decision-submit").click();
       await expect(moderator.getByText(`${productId} approved`)).toBeVisible();

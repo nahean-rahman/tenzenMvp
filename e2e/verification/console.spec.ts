@@ -141,12 +141,26 @@ test.describe("@WF-062 case detail: triage", () => {
     // L-2: the PDF is fetched and shown from a blob: URL in the page (never the attachment URL itself).
     const preview = page.getByTestId("doc-preview");
     await expect(preview).toHaveAttribute("data-state", "ready");
-    await expect(page.getByTestId("doc-preview-pdf")).toHaveAttribute("src", /^blob:/);
+    // The PDF is an <object> (UX-7): a browser without a PDF viewer (headless Chromium) shows "Preview unavailable"
+    // with a download instead of a blank box.
+    await expect(page.getByTestId("doc-preview-pdf")).toHaveAttribute("data", /^blob:/);
+    if (!(await page.evaluate(() => navigator.pdfViewerEnabled))) {
+      await expect(page.getByTestId("doc-preview-unavailable")).toBeVisible();
+      await expect(page.getByTestId("doc-preview-unavailable").getByRole("link", { name: /^Download/ })).toHaveAttribute(
+        "href",
+        /^blob:/,
+      );
+    }
     await expect(page.getByTestId("doc-download")).toHaveAttribute("href", /^blob:/);
-    await expect(page.getByTestId("doc-viewer-position")).toHaveText("1 / 4");
+    await expect(page.getByTestId("doc-viewer-position")).toHaveText(/1 \/ 4/);
     // Next document is an image scan: rendered as <img> from a blob, with zoom and rotate.
-    await page.getByRole("button", { name: "Next document" }).click();
+    const next = page.getByRole("button", { name: "Next document" });
+    await next.focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("doc-viewer")).toHaveAttribute("data-doc-kind", "tin_bin");
+    // A11Y-01: the navigation bar stays mounted, so focus stays on Next and the position is announced.
+    await expect(next).toBeFocused();
+    await expect(page.getByTestId("doc-viewer-position")).toHaveText(/2 \/ 4/);
     await expect(page.getByTestId("doc-preview-image")).toHaveAttribute("src", /^blob:/);
     await page.getByRole("button", { name: "Zoom In" }).click();
     await page.getByTestId("doc-rotate").click();
@@ -172,6 +186,8 @@ test.describe("@WF-062 case detail: triage", () => {
     await page.getByTestId("decision-note").fill("");
     await page.getByTestId("decision-submit").click();
     await expect(page.getByTestId("decision-panel").getByRole("alert").first()).toBeVisible();
+    // A11Y-08: focus moves to the first invalid control (the message), not left on Continue.
+    await expect(page.getByTestId("decision-note")).toBeFocused();
     await choose(page, "Template", "Document unclear or cut off");
     await expect(page.getByTestId("decision-note")).not.toHaveValue("");
     await page.getByRole("checkbox", { name: "Ownership proof" }).click();

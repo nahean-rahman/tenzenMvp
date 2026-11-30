@@ -82,6 +82,12 @@ export interface DataTableProps<T> {
   toolbar?: ReactNode;
   /** Scroll area height so the header can stick (tables scroll themselves, never the page). */
   maxHeightClass?: string;
+  /**
+   * Where the `status` column sits on mobile cards. `aside` (default): top right, beside the title. `below`: on its
+   * own row under the title, for status cells that carry more than a badge (e.g. a rejection reason), so the title
+   * keeps the full card width at 375px.
+   */
+  mobileStatus?: "aside" | "below";
   className?: string;
 }
 
@@ -111,6 +117,7 @@ export function DataTable<T>({
   columnToggle = true,
   toolbar,
   maxHeightClass = "max-h-[560px]",
+  mobileStatus = "aside",
   className,
 }: DataTableProps<T>) {
   const uid = useId();
@@ -394,7 +401,7 @@ export function DataTable<T>({
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-start gap-3">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
                       {selectable ? (
                         <RowCheck
                           label={`Select ${rowLabel(row)}`}
@@ -402,10 +409,19 @@ export function DataTable<T>({
                           onChange={() => toggleRow(id)}
                         />
                       ) : null}
-                      <div className="t-body-strong min-w-0 text-ink">{titleCol?.cell(row)}</div>
+                      <div className="t-body-strong min-w-0 flex-1 text-ink" data-testid="card-title">
+                        {titleCol?.cell(row)}
+                      </div>
                     </div>
-                    {statusCol ? <div className="shrink-0">{statusCol.cell(row)}</div> : null}
+                    {statusCol && mobileStatus === "aside" ? (
+                      <div className="shrink-0">{statusCol.cell(row)}</div>
+                    ) : null}
                   </div>
+                  {statusCol && mobileStatus === "below" ? (
+                    <div className="mt-3 min-w-0" data-testid="card-status">
+                      {statusCol.cell(row)}
+                    </div>
+                  ) : null}
                   {fieldCols.length > 0 ? (
                     <dl className="mt-3 grid grid-cols-1 gap-1">
                       {fieldCols.map((c) => (
@@ -472,10 +488,17 @@ function RowCheck({
         if (el) el.indeterminate = Boolean(indeterminate);
       }}
       onChange={onChange}
-      className={cn("size-5 cursor-pointer rounded-sm accent-ink max-md:size-6", focusRing)}
+      className={cn("size-5 shrink-0 cursor-pointer rounded-sm accent-ink max-md:size-6", focusRing)}
     />
   );
-  if (!text) return input;
+  // A11Y-06: on mobile cards the row checkbox gets a 44 px hit area (the label) without moving the layout.
+  if (!text) {
+    return (
+      <label className="flex shrink-0 cursor-pointer items-center justify-center max-md:-m-2.5 max-md:size-11 md:contents">
+        {input}
+      </label>
+    );
+  }
   return (
     <label className="t-body inline-flex min-h-11 items-center gap-3 text-ink">
       {input}

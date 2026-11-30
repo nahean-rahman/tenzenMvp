@@ -47,6 +47,11 @@ export interface FileUploadProps {
   maxFiles?: number;
   disabled?: boolean;
   onItemsChange?: (items: readonly UploadItem[]) => void;
+  /**
+   * What is uploaded here ("CSV file", "product images"). Names the Browse button and the upload list, so two
+   * uploaders on one page are told apart (A11Y-11).
+   */
+  label?: string;
   className?: string;
 }
 
@@ -60,6 +65,7 @@ export function FileUpload({
   maxFiles = 20,
   disabled,
   onItemsChange,
+  label,
   className,
 }: FileUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -203,7 +209,7 @@ export function FileUpload({
           type="file"
           className="sr-only"
           tabIndex={-1}
-          aria-label="Choose files to upload"
+          aria-label={label ? `Choose ${label} to upload` : "Choose files to upload"}
           aria-describedby={`${uid}-help`}
           accept={accept}
           multiple={multiple}
@@ -218,6 +224,7 @@ export function FileUpload({
           disabled={disabled}
           onClick={() => inputRef.current?.click()}
           aria-describedby={`${uid}-help`}
+          {...(label ? { "aria-label": `Browse Files: ${label}` } : {})}
         >
           Browse Files
         </Button>
@@ -228,7 +235,7 @@ export function FileUpload({
       </div>
 
       {items.length > 0 ? (
-        <ul aria-label="Uploads" className="flex flex-col gap-2">
+        <ul aria-label={label ? `Uploads: ${label}` : "Uploads"} className="flex flex-col gap-2">
           {items.map((it) => (
             <li
               key={it.id}
@@ -327,7 +334,7 @@ export function AssetList({
     );
   }
   return (
-    <ul className={cn("grid gap-3 sm:grid-cols-2 xl:grid-cols-3", className)}>
+    <ul className={cn("grid gap-3 md:grid-cols-2 xl:grid-cols-3", className)}>
       {assets.map((a) => {
         const image = a.mime.startsWith("image/");
         const kind = image ? "Image" : (a.name.split(".").pop() ?? "File").toUpperCase();

@@ -1,5 +1,5 @@
 "use client";
-import { Download } from "lucide-react";
+import { Eye } from "lucide-react";
 import { useCallback } from "react";
 import {
   Button,
@@ -102,7 +102,7 @@ export function documentItems(
                   aria-label={`View ${row.label ?? docLabel(row.kind)} (${doc.fileName})`}
                   data-testid={`doc-view-${row.kind}`}
                 >
-                  <Download aria-hidden="true" size={14} />
+                  <Eye aria-hidden="true" size={14} />
                   View
                 </a>
               </Button>

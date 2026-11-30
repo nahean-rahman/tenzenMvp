@@ -34,6 +34,20 @@ test.describe("@WF-061 supplier management", () => {
     await expect(drawer).toHaveCount(0);
   });
 
+  // UX-3 (UX review M1): at 1280 the Status, Risk and Open columns were off-screen inside the table's scroll box.
+  test("@WF-061 at 1280 every column and the Open action fit without sideways scrolling", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await staffPage(page, ["support"]);
+    await page.goto("/admin/suppliers");
+    await ready(page);
+    await loaded(page);
+    const table = page.getByTestId("table-view");
+    await expect(table.getByRole("columnheader", { name: "Status / Risk" })).toBeInViewport();
+    await expect(table.getByTestId("supplier-open").first()).toBeInViewport({ ratio: 1 });
+    const fits = await table.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    expect(fits).toBe(true);
+  });
+
   test("@WF-061 filters narrow the list and the filtered-empty state clears them", async ({ page }) => {
     await staffPage(page, ["support"]);
     const tag = Date.now().toString(36);

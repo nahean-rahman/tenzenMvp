@@ -21,6 +21,7 @@ import {
   FormField,
   IconButton,
   InlineAlert,
+  RadioGroup,
   RecordId,
   Select,
   StatusBadge,
@@ -51,6 +52,7 @@ import {
   type MoneyJ,
 } from "../common/api";
 import { DetailSkeleton, LoadFailure, PageHeader, ReasonDialog, SEVERITY, useResource } from "../common/ui";
+import { focusFirstInvalid } from "@/lib/focus-after";
 import { PRODUCT_FIELD_LABEL } from "@/lib/product-field-labels";
 import { KIND_LABEL, REASON_LABEL, REASON_OPTIONS, richTextToPlain } from "./shared";
 
@@ -260,7 +262,7 @@ function Detail({
             ) : (
               <p className="t-small mb-4 text-ink-muted">No images.</p>
             )}
-            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            <dl className="grid gap-x-6 gap-y-3 md:grid-cols-2">
               <Info label="Category">{p.category.path.join(" › ") || p.category.name}</Info>
               <Info label="Price">
                 {priceText(p)}
@@ -419,7 +421,7 @@ function FlagsCard({
                   <Button variant="outline" size="sm" onClick={() => setResolving({ hit: h, resolution: "dismissed" })}>
                     Dismiss Flag
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setResolving({ hit: h, resolution: "actioned" })}>
+                  <Button variant="outline" size="sm" onClick={() => setResolving({ hit: h, resolution: "actioned" })}>
                     Mark Actioned
                   </Button>
                 </div>
@@ -465,7 +467,8 @@ function ActionPanel({
   onReload: () => Promise<unknown>;
 }) {
   const toast = useToast();
-  const [decision, setDecision] = useState<Decision>("approve");
+  // No default decision (UX-4): approving, requesting changes and rejecting are each a deliberate choice.
+  const [decision, setDecision] = useState<Decision | null>(null);
   const [reasonCode, setReasonCode] = useState("");
   const [note, setNote] = useState("");
   const [comments, setComments] = useState<{ field: string; text: string }[]>([{ field: "description", text: "" }]);
@@ -474,9 +477,12 @@ function ActionPanel({
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmReject, setConfirmReject] = useState(false);
+  const [confirmApprove, setConfirmApprove] = useState(false);
+  const openFlags = d.flags.filter((f) => f.status === "open");
   const [reloading, setReloading] = useState(false);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const dirty = note.trim() !== "" || comments.some((c) => c.text.trim() !== "");
   const guard = useUnsavedChangesGuard(dirty && !busy);
 
@@ -490,6 +496,7 @@ function ActionPanel({
 
   const validate = (): boolean => {
     const e: Record<string, string> = {};
+    if (!decision) e.decision = "Choose a decision.";
     if (decision === "reject") {
       if (!reasonCode) e.reasonCode = "Choose a reason.";
       if (note.trim().length < 3) e.note = "Tell the supplier what to fix (at least 3 characters).";
@@ -500,7 +507,11 @@ function ActionPanel({
       if (new Set(filled.map((c) => c.field)).size !== filled.length) e.comments = "Each field can have one comment.";
     }
     setErrors(e);
-    if (e.note) noteRef.current?.focus();
+    // A11Y-08: focus the first invalid control (decision, reason, then message).
+    if (Object.keys(e).length) {
+      if (e.comments) setTimeout(() => formRef.current?.querySelector<HTMLElement>('[data-testid="field-comment-0"]')?.focus(), 0);
+      else focusFirstInvalid(() => formRef.current);
+    }
     return Object.keys(e).length === 0;
   };
 
@@ -545,7 +556,14 @@ function ActionPanel({
     onDecided(r.data);
   };
 
-  const submitLabel = decision === "approve" ? "Approve Listing" : decision === "reject" ? "Reject Listing" : "Request Changes";
+  const submitLabel =
+    decision === "approve"
+      ? "Approve Listing"
+      : decision === "reject"
+        ? "Reject Listing"
+        : decision === "request_changes"
+          ? "Request Changes"
+          : "Submit Decision";
 
   return (
     <Card as="section" aria-labelledby="panel-h" className="p-4 md:p-6" data-testid="action-panel">
@@ -570,23 +588,26 @@ function ActionPanel({
         </ConflictBanner>
       ) : null}
       <form
+        ref={formRef}
         noValidate
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (!validate()) return;
           if (decision === "reject") setConfirmReject(true);
+          else if (decision === "approve" && openFlags.length > 0) setConfirmApprove(true);
           else void run();
         }}
       >
-        <FormField label="Decision">
-          <Select
+        <FormField label="Decision" required error={errors.decision}>
+          <RadioGroup
+            name="decision"
             options={[
-              { value: "approve", label: "Approve" },
-              { value: "request_changes", label: "Request changes" },
-              { value: "reject", label: "Reject" },
+              { value: "request_changes", label: "Request Changes", hint: "The supplier fixes the fields you comment on." },
+              { value: "reject", label: "Reject Listing", hint: "Stays off the marketplace, with a policy reason." },
+              { value: "approve", label: "Approve Listing", hint: "Goes live in the marketplace now." },
             ]}
-            value={decision}
+            value={decision ?? ""}
             onValueChange={(v) => {
               setDecision(v as Decision);
               setErrors({});
@@ -594,6 +615,11 @@ function ActionPanel({
             }}
           />
         </FormField>
+        {decision === "approve" && openFlags.length > 0 ? (
+          <InlineAlert tone="warning" title={`${openFlags.length} open ${openFlags.length === 1 ? "flag" : "flags"}`}>
+            Dismiss or action the flags first, or confirm that you approve with them open.
+          </InlineAlert>
+        ) : null}
         {decision === "reject" ? (
           <FormField label="Policy reason" required error={errors.reasonCode}>
             <Select options={REASON_OPTIONS} value={reasonCode} onValueChange={setReasonCode} placeholder="Choose a reason" />
@@ -655,10 +681,12 @@ function ActionPanel({
           </fieldset>
         ) : null}
         <FormField
-          label={decision === "approve" ? "Note (optional)" : "Message to supplier"}
+          label={decision === "approve" || decision === null ? "Note (optional)" : "Message to supplier"}
           required={decision === "reject"}
           error={errors.note}
-          hint={decision === "approve" ? "Kept in the history." : "The supplier sees this with the decision."}
+          hint={
+            decision === "approve" || decision === null ? "Kept in the history." : "The supplier sees this with the decision."
+          }
         >
           <Textarea ref={noteRef} rows={4} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="decision-note" />
         </FormField>
@@ -682,6 +710,14 @@ function ActionPanel({
         onOpenChange={setConfirmReject}
         productId={productId}
         reason={REASON_LABEL[reasonCode as keyof typeof REASON_LABEL] ?? ""}
+        onConfirm={run}
+      />
+      <ConfirmDialog
+        open={confirmApprove}
+        onOpenChange={setConfirmApprove}
+        title={`Approve ${productId} with ${openFlags.length} open ${openFlags.length === 1 ? "flag" : "flags"}?`}
+        description={`Open: ${openFlags.map((f) => `${f.label} (${SEVERITY[f.severity]?.label ?? f.severity})`).join("; ")}. The listing goes live and the flags stay open in the history.`}
+        confirmLabel="Approve Anyway"
         onConfirm={run}
       />
       <UnsavedChangesDialog {...guard.dialogProps} formName={`Moderation — ${productId}`} />

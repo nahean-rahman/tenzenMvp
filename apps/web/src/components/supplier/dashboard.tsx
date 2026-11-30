@@ -84,6 +84,22 @@ export function SupplierDashboard({
   const k = d.kpis;
   const registrationOpen = d.todos.some((t) => t.type === "onboarding");
   const clearance = k.pendingClearance;
+  // Required documents still missing are always a task (UX-9), also while the case is under review, where the
+  // server lists no upload task.
+  const missingDocs = d.verification.missingItems;
+  const todos =
+    missingDocs.length && !d.todos.some((t) => t.type === "verification_documents")
+      ? [
+          ...d.todos,
+          {
+            type: "verification_documents",
+            label: `Provide ${missingDocs.length} required verification ${missingDocs.length === 1 ? "document" : "documents"}`,
+            link: "/supplier/verification",
+            priority: 2,
+            dueAt: null,
+          },
+        ].sort((a, b) => a.priority - b.priority)
+      : d.todos;
 
   return (
     <div className="flex flex-col gap-6" data-testid="supplier-dashboard">
@@ -123,7 +139,7 @@ export function SupplierDashboard({
 
       <section
         aria-label="Key figures"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
+        className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
       >
         <StatCard
           testId="kpi-products"
@@ -142,14 +158,14 @@ export function SupplierDashboard({
           testId="kpi-rfqs"
           label="Open RFQ opportunities"
           value={k.openMatchingRfqs}
-          detail={`${k.submittedQuotations} quotations awaiting the buyer`}
+          detail={`${k.submittedQuotations} ${k.submittedQuotations === 1 ? "quotation" : "quotations"} awaiting the buyer`}
           icon={<FileText size={20} />}
         />
         <StatCard
           testId="kpi-orders"
           label="Active orders"
           value={k.activeOrders}
-          detail={`${k.shipmentsNeedingUpdate} shipments to update`}
+          detail={`${k.shipmentsNeedingUpdate} ${k.shipmentsNeedingUpdate === 1 ? "shipment" : "shipments"} to update`}
           icon={<ShoppingCart size={20} />}
         />
         <StatCard
@@ -217,9 +233,9 @@ export function SupplierDashboard({
           <h2 id="dash-tasks" className="t-h3 mb-3 text-ink">
             Pending Tasks
           </h2>
-          {d.todos.length ? (
+          {todos.length ? (
             <ul className="flex flex-col divide-y divide-line">
-              {d.todos.map((t) => (
+              {todos.map((t) => (
                 <li key={`${t.type}-${t.link}`} className="flex items-center gap-3 py-3">
                   <ClipboardList aria-hidden="true" size={18} className="shrink-0 text-ink-muted" />
                   <Link

@@ -33,6 +33,9 @@ test.describe("@WF-063 moderation queue", () => {
     await confirm.getByRole("button", { name: "Approve Listing" }).click();
     await expect(page.getByText(`${product.publicId} approved`)).toBeVisible();
     await expect(page.getByRole("heading", { name: "No listings match these filters" })).toBeVisible();
+    // A11Y-03: the decided row left the queue; focus lands on the next row's Review link, here (the filtered list
+    // is now empty) the page heading, never <body>.
+    await expect(page.getByRole("heading", { level: 1, name: "Product Moderation Queue" })).toBeFocused();
     expect((await db.product.findUniqueOrThrow({ where: { id: product.id } })).status).toBe("approved");
     expect(await auditRows("product.approved", { entityId: product.id })).toHaveLength(1);
   });
@@ -79,11 +82,19 @@ test.describe("@WF-064 moderation detail and action panel", () => {
     await expectNoAxeViolations(page);
 
     const panel = page.getByTestId("action-panel");
-    await panel.getByRole("combobox").first().click();
-    await page.getByRole("option", { name: "Reject" }).click();
+    // UX-4: no decision is preselected; submitting without one is a validation error, focused (A11Y-08).
+    for (const name of ["Request Changes", "Reject Listing", "Approve Listing"]) {
+      await expect(panel.getByRole("radio", { name })).not.toBeChecked();
+    }
+    await page.getByTestId("decision-submit").click();
+    await expect(panel.getByText("Choose a decision.")).toBeVisible();
+    await expect(panel.getByRole("radio", { name: "Request Changes" })).toBeFocused();
+    await panel.getByRole("radio", { name: "Reject Listing" }).check();
     await page.getByTestId("decision-submit").click();
     await expect(panel.getByText("Choose a reason.")).toBeVisible();
     await expect(panel.getByText("Tell the supplier what to fix (at least 3 characters).")).toBeVisible();
+    // A11Y-08: focus goes to the first invalid control, the reason.
+    await expect(panel.getByRole("combobox", { name: "Policy reason" })).toBeFocused();
     await panel.getByRole("combobox", { name: "Policy reason" }).click();
     await page.getByRole("option", { name: "Brand or IP concern" }).click();
     await page.getByTestId("decision-note").fill("Remove references to third-party brands (fictional e2e).");
@@ -107,8 +118,7 @@ test.describe("@WF-064 moderation detail and action panel", () => {
     await ready(page);
     await loaded(page);
     const panel = page.getByTestId("action-panel");
-    await panel.getByRole("combobox").first().click();
-    await page.getByRole("option", { name: "Request changes" }).click();
+    await panel.getByRole("radio", { name: "Request Changes" }).check();
     await page.getByTestId("decision-submit").click();
     await expect(panel.getByText("Comment on at least one field.")).toBeVisible();
     await page.getByTestId("field-comment-0").fill("Add the fabric weight and handle length (fictional e2e).");
@@ -128,6 +138,7 @@ test.describe("@WF-064 moderation detail and action panel", () => {
     await loaded(page);
     // Someone else decides first (another moderator via the API).
     await db.product.update({ where: { id: product.id }, data: { status: "approved" } });
+    await page.getByTestId("action-panel").getByRole("radio", { name: "Approve Listing" }).check();
     await page.getByTestId("decision-submit").click();
     await expect(page.locator("[data-conflict]")).toBeVisible();
     await expect(page.locator("[data-conflict]")).toContainText(`Someone else changed listing ${product.publicId}`);
@@ -138,10 +149,43 @@ test.describe("@WF-064 moderation detail and action panel", () => {
     await page.goto(`/admin/moderation/${second.product.publicId}`);
     await ready(page);
     await loaded(page);
+    await page.getByTestId("action-panel").getByRole("radio", { name: "Approve Listing" }).check();
     await page.getByTestId("decision-note").fill("Looks good (fictional e2e).");
     await page.getByTestId("decision-submit").click();
     await expect(page.getByText(`${second.product.publicId} approved`)).toBeVisible();
     expect((await db.product.findUniqueOrThrow({ where: { id: second.product.id } })).status).toBe("approved");
+  });
+
+  test("@WF-064 approving with an open flag warns and asks for confirmation first", async ({ page }) => {
+    await staffPage(page, ["moderator"]);
+    const { product } = await makePendingProduct("flagged");
+    await db.flagHit.create({
+      data: {
+        targetType: "product",
+        targetId: product.id,
+        productId: product.id,
+        supplierId: product.supplierId,
+        severity: "high",
+        reason: "Restricted keyword (fictional e2e)",
+        matched: "replica",
+      },
+    });
+    await page.goto(`/admin/moderation/${product.publicId}`);
+    await ready(page);
+    await loaded(page);
+    const panel = page.getByTestId("action-panel");
+    await panel.getByRole("radio", { name: "Approve Listing" }).check();
+    await expect(panel.getByText("1 open flag")).toBeVisible();
+    await page.getByTestId("decision-submit").click();
+    const confirm = page.getByRole("alertdialog");
+    await expect(confirm.getByRole("heading", { name: `Approve ${product.publicId} with 1 open flag?` })).toBeVisible();
+    // Cancelling keeps the listing pending.
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    expect((await db.product.findUniqueOrThrow({ where: { id: product.id } })).status).toBe("pending_review");
+    await page.getByTestId("decision-submit").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Approve Anyway" }).click();
+    await expect(page.getByText(`${product.publicId} approved`)).toBeVisible();
+    expect((await db.product.findUniqueOrThrow({ where: { id: product.id } })).status).toBe("approved");
   });
 
   test("@WF-064 verification and support view the listing read-only; the API refuses their decisions", async ({ page }) => {

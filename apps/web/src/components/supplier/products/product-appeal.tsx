@@ -78,13 +78,14 @@ export function ProductAppeal({ productId, workspaceKey }: { productId: string; 
   const canEdit = p.allowedActions.includes("edit");
   const timeline: TimelineEntry[] =
     history.res.state === "ready"
-      ? [...history.res.data.items].reverse().map((h, i, all) => ({
+      ? // Newest first, as on WF-039 (the API returns newest first) (UX-15).
+        history.res.data.items.map((h, i) => ({
           id: `${h.at}-${i}`,
           action: historyLabel(h.type),
           actor: h.actor.name,
           at: h.at,
           ...(h.note || h.reasonCode ? { note: [reasonLabel(h.reasonCode), h.note].filter(Boolean).join(" · ") } : {}),
-          current: i === all.length - 1,
+          current: i === 0,
         }))
       : [];
 

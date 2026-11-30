@@ -167,7 +167,7 @@ export function ProductList({
                 <Package size={20} />
               </span>
             )}
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 md:min-w-44">
               <Link
                 href={`/supplier/products/${encodeURIComponent(p.id)}`}
                 className="t-body-strong block rounded-sm break-words text-ink underline-offset-2 hover:text-brand-orange-ink hover:underline focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
@@ -188,13 +188,17 @@ export function ProductList({
         id: "price",
         header: "Price",
         mobile: "field",
-        cell: (p) => <span className="tabular-nums">{priceRange(p.priceMin, p.priceMax) ?? "Not set"}</span>,
+        cell: (p) => (
+          <span className="whitespace-nowrap tabular-nums">{priceRange(p.priceMin, p.priceMax) ?? "Not set"}</span>
+        ),
       },
       {
         id: "moq",
         header: "MOQ",
         mobile: "field",
-        cell: (p) => (p.moq ? `${qty(p.moq)} ${p.unit ?? ""}`.trim() : "Not set"),
+        cell: (p) => (
+          <span className="whitespace-nowrap">{p.moq ? `${qty(p.moq)} ${p.unit ?? ""}`.trim() : "Not set"}</span>
+        ),
       },
       {
         id: "status",
@@ -202,13 +206,17 @@ export function ProductList({
         mobile: "status",
         hideable: false,
         cell: (p) => (
-          <div className="flex flex-col items-start gap-1" data-testid="product-status" data-status={p.status}>
+          <div
+            className="flex min-w-0 flex-col items-start gap-1 md:max-w-48"
+            data-testid="product-status"
+            data-status={p.status}
+          >
             <StatusBadge domain="product" status={p.status} />
             {p.hasPendingRevision ? (
               <span className="t-small text-ink-muted">Changes not yet live</span>
             ) : null}
             {p.status === "rejected" && p.rejectionReason ? (
-              <span className="t-small text-error-strong" data-testid="product-rejection">
+              <span className="t-small line-clamp-2 text-error-strong" data-testid="product-rejection">
                 {reasonLabel(p.rejectionReason)}
               </span>
             ) : null}
@@ -225,7 +233,11 @@ export function ProductList({
           </span>
         ),
       },
-      { id: "updated", header: "Updated", cell: (p) => <DateText value={p.updatedAt} /> },
+      {
+        id: "updated",
+        header: "Updated",
+        cell: (p) => <DateText value={p.updatedAt} className="whitespace-nowrap" />,
+      },
     ],
     [],
   );
@@ -456,7 +468,11 @@ export function ProductList({
           <DataTable
             // Positioned cells keep the visually hidden labels inside the table's scroll area (they would otherwise
             // widen the page at 768 px; DataTable's scroll wrapper isn't a containing block).
-            className="[&_td]:relative [&_th]:relative"
+            className="[&_td]:relative [&_th]:relative [&_tr>*:last-child]:sticky [&_tr>*:last-child]:right-0 [&_tr>td:last-child]:bg-surface [&_tr>th:last-child]:bg-slate-teal-25"
+            // 20 rows a page: the page scrolls, not a nested box (UX-8). Status + rejection reason sit under the
+            // title on mobile cards so the name keeps the card width at 375 px (UX-1).
+            maxHeightClass=""
+            mobileStatus="below"
             label="Products"
             columns={columns}
             rows={items}

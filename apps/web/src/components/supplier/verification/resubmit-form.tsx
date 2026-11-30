@@ -99,9 +99,11 @@ export function ResubmitForm({
   const header = (
     <header>
       <h1 className="t-h1 text-ink">Verification Resubmission</h1>
-      <p className="t-body-lg mt-1 text-ink-muted">
-        Fix the items below and resubmit.
-        {v.currentLevel !== "unverified" ? " Your current level stays active during review." : ""}
+      <p className="t-body-lg mt-1 text-ink-muted" data-testid="resubmit-subtitle">
+        {/* The instruction only applies while the team has asked for changes (UX-19). */}
+        {v.status === "info_requested"
+          ? `Fix the items below and resubmit.${v.currentLevel !== "unverified" ? " Your current level stays active during review." : ""}`
+          : "Documents the verification team asks you to fix appear here."}
       </p>
     </header>
   );
