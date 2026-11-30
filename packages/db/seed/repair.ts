@@ -36,3 +36,49 @@ export async function repairSeedCompanies(db: Db): Promise<void> {
   }
   log("seed repairs (supplier categories, employee ranges)", fixed);
 }
+
+/**
+ * UX review M1 UX-26: seeded flag hits carried labels of rules that no longer exist in that form, and the SUP-1014
+ * risk flag pointed at FR-0002 although no rule tests response rate. Converge rows still holding the old seed values.
+ */
+export async function repairSeedFlagHits(db: Db): Promise<void> {
+  const hits: { id: string; oldReason: string; reason: string; matched: string; matchType: string }[] = [
+    {
+      id: uid("hit:PRD-6303:FR-0003"),
+      oldReason: "Price is 41% of the category median",
+      reason: "Unusually low unit price",
+      matched: "priceMin = 0.38",
+      matchType: "numeric_range",
+    },
+    {
+      id: uid("hit:PRD-6304:FR-0005"),
+      oldReason: "Image text matches the protected brand list",
+      reason: "Brand or logo keywords",
+      matched: "brand print",
+      matchType: "keyword_any",
+    },
+    {
+      id: uid("hit:SUP-1014:FR-0001"),
+      oldReason: "Unverified for more than 14 days",
+      reason: "Supplier profile missing key details",
+      matched: "Missing: website, certifications",
+      matchType: "field_missing",
+    },
+  ];
+  let fixed = 0;
+  for (const h of hits) {
+    fixed += (
+      await db.flagHit.updateMany({
+        where: { id: h.id, reason: h.oldReason },
+        data: { reason: h.reason, matched: h.matched, details: { matchType: h.matchType } },
+      })
+    ).count;
+  }
+  fixed += (
+    await db.supplierFlag.updateMany({
+      where: { id: uid("flag:1014:fr2"), ruleId: uid("FR-0002"), reason: "Response rate 72% is below 80%" },
+      data: { ruleId: null },
+    })
+  ).count;
+  log("seed repairs (flag hits)", fixed);
+}

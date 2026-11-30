@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { D10_FLAGS, FLAG_KEYS } from "@tenzen/shared";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  D10_FLAGS,
+  FLAG_KEYS,
+  productImageDimensionIssue,
+  requiredDocumentKinds,
+  type VerificationLevelValue,
+} from "@tenzen/shared";
 import type { PrismaClient } from "@tenzen/db";
 import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
 
@@ -21,7 +29,7 @@ const EXPECTED: Record<string, number> = {
   category_hs_codes: 39,
   products: 21,
   product_revisions: 21,
-  product_images: 42,
+  product_images: 61, // 42 sample rows + a 3rd stored image for 19 non-draft products (UX-25; PRD-6305 keeps 2)
   collections: 2,
   inquiries: 6,
   messages: 14,
@@ -35,7 +43,7 @@ const EXPECTED: Record<string, number> = {
   settlements: 2,
   invoices: 6,
   verification_cases: 21,
-  documents: 69,
+  documents: 95, // + ownership proof and factory evidence for the 13 verified spec-11 suppliers (UX-33)
   disputes: 1,
   evidence: 2,
   tickets: 3,
@@ -253,5 +261,69 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     const tri = await db.$queryRaw<{ public_id: string }[]>`
       SELECT public_id FROM supplier_companies WHERE legal_name % 'Ananta Aparels' ORDER BY public_id`;
     expect(tri.map((r) => r.public_id)).toContain("SUP-1002");
+  });
+
+  it("UX-25 / BR-PRD-04: every non-draft product has stored images (>= 800 px, 1:1 or 4:3) served by upload id", async () => {
+    const products = await db.product.findMany({
+      where: { status: { not: "draft" } },
+      select: { publicId: true, id: true, images: { include: { fileObject: true }, orderBy: { position: "asc" } } },
+    });
+    expect(products).toHaveLength(20);
+    for (const p of products) {
+      const stored = p.images.filter((i) => i.fileObject);
+      // PRD-6305 is "changes requested" with the moderator asking for a third image.
+      expect(stored.length, p.publicId).toBe(p.publicId === "PRD-6305" ? 2 : 3);
+      for (const i of stored) {
+        const f = i.fileObject!;
+        expect(f, p.publicId).toMatchObject({
+          purpose: "product_image",
+          visibility: "public",
+          status: "attached",
+          attachedType: "Product",
+          attachedId: p.id,
+          mime: "image/png",
+          deletedAt: null,
+        });
+        expect(i.url).toBe(`/api/v1/files/${f.id}`);
+        const bytes = readFileSync(resolve(import.meta.dirname, "..", "..", "..", ".local", "uploads", f.storageKey));
+        expect(bytes.length).toBe(f.sizeBytes);
+        const width = bytes.readUInt32BE(16);
+        const height = bytes.readUInt32BE(20);
+        expect(productImageDimensionIssue(width, height), `${p.publicId} ${width}x${height}`).toBeNull();
+      }
+    }
+  });
+
+  it("UX-26: every seeded flag rule has a renderable { matchType, config } condition", async () => {
+    const rules = await db.flagRule.findMany({ select: { publicId: true, conditions: true, description: true } });
+    expect(rules).toHaveLength(6);
+    for (const r of rules) {
+      const c = r.conditions as { matchType?: string; config?: Record<string, unknown> };
+      const cfg = (c.config ?? {}) as { keywords?: string[]; fields?: string[]; field?: string; min?: number; max?: number };
+      expect(["keyword_any", "field_missing", "numeric_range", "document_expired"], r.publicId).toContain(c.matchType);
+      if (c.matchType === "keyword_any") expect(cfg.keywords?.length, r.publicId).toBeGreaterThan(0);
+      if (c.matchType === "field_missing") expect(cfg.fields?.length, r.publicId).toBeGreaterThan(0);
+      if (c.matchType === "numeric_range") {
+        expect(cfg.field, r.publicId).toBeTruthy();
+        expect(cfg.min !== undefined || cfg.max !== undefined, r.publicId).toBe(true);
+      }
+      expect(r.description ?? "", r.publicId).not.toMatch(/FF_[A-Z_]+/);
+    }
+  });
+
+  it("UX-33: spec 11 suppliers hold an approved document for every kind their level requires", async () => {
+    const sups = await db.supplierCompany.findMany({
+      where: { publicId: { lte: "SUP-1014" } },
+      select: { publicId: true, id: true, verificationLevel: true },
+    });
+    for (const s of sups) {
+      const docs = await db.document.findMany({
+        where: { ownerType: "supplier_company", ownerId: s.id, deletedAt: null, status: { in: ["approved", "expiring"] } },
+        select: { kind: true },
+      });
+      const have = new Set(docs.map((d) => d.kind as string));
+      const missing = requiredDocumentKinds(s.verificationLevel as VerificationLevelValue).filter((k) => !have.has(k));
+      expect(missing, s.publicId).toEqual([]);
+    }
   });
 });

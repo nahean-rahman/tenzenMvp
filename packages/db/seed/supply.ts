@@ -39,7 +39,7 @@ const unusableTokenHash = () => createHash("sha256").update(randomBytes(32)).dig
 /** Fails loudly when a seed public ID is already held by a different row (e.g. issued by the app on staging). */
 async function assertPublicIdsFree(
   db: Db,
-  table: "supplier_companies" | "products" | "verification_cases" | "flag_rules",
+  table: "supplier_companies" | "products" | "verification_cases",
   rows: { id: string; publicId: string }[],
 ): Promise<void> {
   const taken = await db.$queryRawUnsafe<{ id: string; public_id: string }[]>(
@@ -497,55 +497,7 @@ export async function seedSupply(db: Db): Promise<void> {
   log("moderation appeals", 1);
 
   // ---- flagging rules (WF-090) and rule hits (WF-063/064) ----------------------------------------------------
-  const rules: Prisma.FlagRuleCreateManyInput[] = [
-    {
-      id: uid("FR-0004"),
-      publicId: "FR-0004",
-      name: "Prohibited words",
-      description: "Title or description contains a blocked term.",
-      target: "product",
-      conditions: {
-        any: [{ field: "title|description", op: "contains_any", list: "prohibited_terms" }],
-      },
-      action: "hold",
-      severity: "high",
-      createdById: tanvir,
-    },
-    {
-      id: uid("FR-0005"),
-      publicId: "FR-0005",
-      name: "Brand keywords",
-      description: "Matches the protected brand list.",
-      target: "product",
-      conditions: {
-        any: [{ field: "title|description|image_text", op: "matches_list", list: "brands" }],
-      },
-      action: "flag",
-      severity: "medium",
-      createdById: tanvir,
-    },
-    {
-      id: uid("FR-0006"),
-      publicId: "FR-0006",
-      name: "Off-platform contact",
-      description:
-        "Phone number or e-mail in a first message. Warn sender needs FF_FLAG_RULE_EXTRAS.",
-      target: "message",
-      conditions: { any: [{ field: "body", op: "contains_contact" }] },
-      action: "warn",
-      severity: "low",
-      enabled: false,
-      createdById: farhana,
-    },
-  ];
-  await assertPublicIdsFree(
-    db,
-    "flag_rules",
-    rules.map((r) => ({ id: r.id!, publicId: r.publicId! })),
-  );
-  await insertMany("flag rules (M1)", rules, (rows) =>
-    db.flagRule.createMany({ skipDuplicates: true, data: rows }),
-  );
+  // Rules FR-0004..0006 are seeded with FR-0001..0003 by seedFlagRules() (seed/flag-rules.ts, called from seedOps).
   const hits: Prisma.FlagHitCreateManyInput[] = [
     {
       id: uid("hit:PRD-6303:FR-0003"),
@@ -557,8 +509,9 @@ export async function seedSupply(db: Db): Promise<void> {
       supplierId: uid("SUP-1001"),
       action: "flag",
       severity: "high",
-      reason: "Price is 41% of the category median",
-      details: { priceVsCategoryMedianPct: 41 },
+      reason: "Unusually low unit price", // hit label = rule name at hit time (recordProductHits)
+      matched: "priceMin = 0.38",
+      details: { matchType: "numeric_range" },
       status: "open",
       createdAt: at(-2),
       updatedAt: at(-2),
@@ -573,8 +526,9 @@ export async function seedSupply(db: Db): Promise<void> {
       supplierId: uid("SUP-1001"),
       action: "flag",
       severity: "medium",
-      reason: "Image text matches the protected brand list",
-      matched: "sample club crest",
+      reason: "Brand or logo keywords",
+      matched: "brand print",
+      details: { matchType: "keyword_any" },
       status: "actioned",
       resolvedById: tanvir,
       resolvedAt: at(-5),
@@ -590,7 +544,9 @@ export async function seedSupply(db: Db): Promise<void> {
       supplierId: uid("SUP-1014"),
       action: "flag",
       severity: "low",
-      reason: "Unverified for more than 14 days",
+      reason: "Supplier profile missing key details",
+      matched: "Missing: website, certifications",
+      details: { matchType: "field_missing" },
       status: "open",
       createdAt: at(-3),
       updatedAt: at(-3),
