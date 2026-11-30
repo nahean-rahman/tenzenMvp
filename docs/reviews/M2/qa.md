@@ -38,6 +38,7 @@ Gate run: `./scripts/verify.sh M2` at `bb1faae` (all app commits up to the secur
 | **Re-check B1 / B4**: `e2e/security/csp-nonce.spec.ts` (with the new JSON-LD pages test) + `e2e/marketplace/seo.spec.ts`, 5 widths | `58bfe5b` + `6262857` | **36 passed, 0 failed, 44 skipped** (per-width guards). The nonce test passes on `/` and on the category, PDP and supplier pages; the sampled sitemap pages render 200 with their canonical |
 | T2-30 journey `e2e/journeys/m2-discovery.spec.ts`, 5 projects | `58bfe5b` + `222af45` | 3 passed (375, 768, 1280), 2 skipped (390, 1440 by design) |
 | All journeys (`e2e/journeys`, M1 J3/J4 + M2 J1), `--repeat-each=2` | `58bfe5b` + `222af45` | **12 passed, 0 failed, 8 skipped**: no flakes in two repetitions |
+| Gate follow-up: `m2-visibility.spec.ts:421` failed in the CTO's verify at `a2ff242` (RATE-LIMITED page load, same class as B4). Fixed in tests `39486e9`: own client IP per public read and page load in both visibility specs, no assertion changed. `m2-visibility.spec.ts` + `m2-visibility-tsup.spec.ts`, all projects, two separate runs | `54c1516` + `39486e9` | 5 passed / 20 skipped, twice (skips = one-width guards) |
 | Remote (preview) run of the journeys | — | **not run**: the runner has no B-54 secrets (TEST_SUPPORT_SECRET, PLAYWRIGHT_BASE_URL for preview). Without the secret the journey skips itself (`JOURNEY_NEEDS_HARNESS`); with it, only the DB assertions skip (`REMOTE`) |
 
 Skips are by design: per-width "one width is enough" guards and `REMOTE`-only skips.

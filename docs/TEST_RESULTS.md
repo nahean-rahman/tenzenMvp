@@ -48,3 +48,4 @@ Only record runs that actually happened.
 | 2026-11-30 | 58bfe5b + 222af45 | local (QA worktree) | e2e/journeys (M1 J3/J4 + M2 J1, T2-30), --repeat-each=2 | 12 | 0 | 8 | docs/reviews/M2/qa.md |
 | 2026-11-30 | 6134944 code (main tree, docs-only commits on top) | local (tech-writer, throwaway DB via with-db) | api (`pnpm test:api`) | 637 | 0 | 19 | 3 suites that reseed in beforeAll (search-typo-tolerance, seeded-verification, db/constraints) failed to seed on the shared run DB (FK error, no test ran, counted as skipped); re-run alone: next row |
 | 2026-11-30 | 6134944 code | local (tech-writer, throwaway DB) | api: the 3 reseeding suites alone | 19 | 0 | 0 | evidence for the M2 rows in API_INVENTORY (T2-33) |
+| 2026-11-30 | 54c1516 + 39486e9 | local (QA worktree) | e2e/marketplace/m2-visibility.spec.ts + m2-visibility-tsup.spec.ts, all projects, two separate runs (gate failure at a2ff242: RATE-LIMITED) | 5 + 5 | 0 | 20 + 20 | docs/reviews/M2/qa.md |
