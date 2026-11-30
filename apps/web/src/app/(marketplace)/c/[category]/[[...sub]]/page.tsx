@@ -13,17 +13,11 @@ import {
   ErrorState,
   FacetPanelSkeleton,
   InlineAlert,
-  ProductCard,
   SectionHeader,
   Skeleton,
-  SupplierCard,
   formatCount,
 } from "@tenzen/ui";
-import {
-  categoryHref,
-  productCardProps,
-  supplierCardProps,
-} from "@/components/discovery/catalog-view";
+import { categoryHref } from "@/components/discovery/catalog-view";
 import {
   CATEGORY_FILTER_PARAMS,
   listingQuery,
@@ -42,6 +36,11 @@ import {
   ProductFilters,
   type FilterGroupSpec,
 } from "@/components/discovery/product-filters";
+import { ActionProductGrid } from "@/components/discovery/product-card-actions";
+import { SavedItemsProvider } from "@/components/discovery/save-actions";
+import { loadDiscoveryViewers } from "@/components/discovery/supplier-data";
+import { SupplierCardGrid } from "@/components/discovery/supplier-results";
+import { InquiryProvider } from "@/components/inquiry";
 import { JsonLd } from "@/components/seo/json-ld";
 import {
   absoluteUrl,
@@ -232,7 +231,8 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   }
   const { root, node, canonicalPath } = r;
   const qs = queryString(raw);
-  const flags = await loadListingFlags();
+  // UX-4: the same card actions as /search and home: save heart (SAVE-01..03) and the INQ-01 inquiry modal.
+  const [flags, viewers] = await Promise.all([loadListingFlags(), loadDiscoveryViewers()]);
   const crumbs = [
     { label: "Home", href: "/" },
     ...node.path.map((p, i) =>
@@ -246,117 +246,121 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const children = node.children;
 
   return (
-    <div
-      className="mx-auto flex w-full max-w-[1280px] flex-col gap-8 px-4 py-6 md:px-8 md:py-10"
-      data-testid="category-page"
-      data-category={node.slug}
-    >
-      <JsonLd
-        id="jsonld-breadcrumbs"
-        data={breadcrumbJsonLd([
-          { name: "Home", url: absoluteUrl("/") },
-          ...node.path.map((p, i) => ({
-            name: p.name,
-            url: absoluteUrl(categoryHref(node.path.slice(0, i + 1))),
-          })),
-        ])}
-      />
-      <Breadcrumbs items={crumbs} />
-
-      <header
-        className="flex flex-col gap-4 rounded-xl bg-slate-teal-100 p-4 md:flex-row md:items-end md:justify-between md:p-8"
-        data-testid="category-header"
-      >
-        <div className="flex min-w-0 flex-col gap-2">
-          <h1 className="t-h1 text-ink [overflow-wrap:anywhere]">{node.name}</h1>
-          <p className="t-body-lg max-w-2xl text-ink">
-            {node.id === root.id
-              ? `${node.name} from verified manufacturers and exporters in Bangladesh.`
-              : `${node.name} in ${root.name}, from verified manufacturers and exporters in Bangladesh.`}
-          </p>
-          <dl
-            className="t-body flex flex-wrap gap-x-6 gap-y-1 text-ink"
-            data-testid="category-stats"
-          >
-            <div className="flex gap-1">
-              <dt className="sr-only">Products</dt>
-              <dd>
-                <strong>{formatCount(node.count)}</strong>{" "}
-                {node.count === 1 ? "product" : "products"}
-              </dd>
-            </div>
-            <Suspense fallback={<Skeleton className="h-5 w-40" />}>
-              <SupplierStat nodeId={node.id} qs={qs} />
-            </Suspense>
-          </dl>
-        </div>
-        <div className="flex flex-col gap-2 md:flex-row">
-          {flags.rfq ? (
-            <Button asChild variant="primary">
-              <Link href={rfqHref} data-testid="category-post-rfq">
-                <FileText aria-hidden="true" size={16} />
-                Post RFQ in {node.name}
-              </Link>
-            </Button>
-          ) : null}
-          <Button asChild variant="secondary">
-            <Link href={browseHref} data-testid="category-browse-all">
-              <SearchIcon aria-hidden="true" size={16} />
-              Browse All Products
-            </Link>
-          </Button>
-        </div>
-      </header>
-
-      {children.length ? (
-        <section
-          aria-labelledby="category-subs"
-          className="flex flex-col gap-3"
-          data-testid="category-subcategories"
+    <SavedItemsProvider viewer={viewers.save}>
+      <InquiryProvider viewer={viewers.inquiry} quoteRequestEnabled={flags.quoteRequest}>
+        <div
+          className="mx-auto flex w-full max-w-[1280px] flex-col gap-8 px-4 py-6 md:px-8 md:py-10"
+          data-testid="category-page"
+          data-category={node.slug}
         >
-          <h2 id="category-subs" className="t-h3 text-ink">
-            Sub-categories
-          </h2>
-          <CardGrid kind="categories" label={`${node.name} sub-categories`}>
-            {children.map((c) => (
-              <CategoryTile
-                key={c.id}
-                variant="compact"
-                name={c.name}
-                href={categoryHref(c.path)}
-                productCount={c.count}
-              />
-            ))}
-          </CardGrid>
-        </section>
-      ) : null}
-
-      <section
-        aria-labelledby="category-products"
-        className="flex flex-col gap-4"
-        data-testid="category-products"
-      >
-        <h2 id="category-products" className="t-h2 text-ink">
-          Products in {node.name}
-        </h2>
-        <Suspense fallback={<ListingSkeleton />}>
-          <ProductsBody
-            nodeId={node.id}
-            qs={qs}
-            path={canonicalPath}
-            raw={raw}
-            categoryName={node.name}
-            browseHref={browseHref}
-            rfq={flags.rfq ? rfqHref : null}
-            metrics={flags.metrics}
+          <JsonLd
+            id="jsonld-breadcrumbs"
+            data={breadcrumbJsonLd([
+              { name: "Home", url: absoluteUrl("/") },
+              ...node.path.map((p, i) => ({
+                name: p.name,
+                url: absoluteUrl(categoryHref(node.path.slice(0, i + 1))),
+              })),
+            ])}
           />
-        </Suspense>
-      </section>
+          <Breadcrumbs items={crumbs} />
 
-      <Suspense fallback={null}>
-        <SuppliersRail nodeId={node.id} qs={qs} name={node.name} slug={node.slug} />
-      </Suspense>
-    </div>
+          <header
+            className="flex flex-col gap-4 rounded-xl bg-slate-teal-100 p-4 md:flex-row md:items-end md:justify-between md:p-8"
+            data-testid="category-header"
+          >
+            <div className="flex min-w-0 flex-col gap-2">
+              <h1 className="t-h1 text-ink [overflow-wrap:anywhere]">{node.name}</h1>
+              <p className="t-body-lg max-w-2xl text-ink">
+                {node.id === root.id
+                  ? `${node.name} from verified manufacturers and exporters in Bangladesh.`
+                  : `${node.name} in ${root.name}, from verified manufacturers and exporters in Bangladesh.`}
+              </p>
+              <dl
+                className="t-body flex flex-wrap gap-x-6 gap-y-1 text-ink"
+                data-testid="category-stats"
+              >
+                <div className="flex gap-1">
+                  <dt className="sr-only">Products</dt>
+                  <dd>
+                    <strong>{formatCount(node.count)}</strong>{" "}
+                    {node.count === 1 ? "product" : "products"}
+                  </dd>
+                </div>
+                <Suspense fallback={<Skeleton className="h-5 w-40" />}>
+                  <SupplierStat nodeId={node.id} qs={qs} />
+                </Suspense>
+              </dl>
+            </div>
+            <div className="flex flex-col gap-2 md:flex-row">
+              {flags.rfq ? (
+                <Button asChild variant="primary">
+                  <Link href={rfqHref} data-testid="category-post-rfq">
+                    <FileText aria-hidden="true" size={16} />
+                    Post RFQ in {node.name}
+                  </Link>
+                </Button>
+              ) : null}
+              <Button asChild variant="secondary">
+                <Link href={browseHref} data-testid="category-browse-all">
+                  <SearchIcon aria-hidden="true" size={16} />
+                  Browse All Products
+                </Link>
+              </Button>
+            </div>
+          </header>
+
+          {children.length ? (
+            <section
+              aria-labelledby="category-subs"
+              className="flex flex-col gap-3"
+              data-testid="category-subcategories"
+            >
+              <h2 id="category-subs" className="t-h3 text-ink">
+                Sub-categories
+              </h2>
+              <CardGrid kind="categories" label={`${node.name} sub-categories`}>
+                {children.map((c) => (
+                  <CategoryTile
+                    key={c.id}
+                    variant="compact"
+                    name={c.name}
+                    href={categoryHref(c.path)}
+                    productCount={c.count}
+                  />
+                ))}
+              </CardGrid>
+            </section>
+          ) : null}
+
+          <section
+            aria-labelledby="category-products"
+            className="flex flex-col gap-4"
+            data-testid="category-products"
+          >
+            <h2 id="category-products" className="t-h2 text-ink">
+              Products in {node.name}
+            </h2>
+            <Suspense fallback={<ListingSkeleton />}>
+              <ProductsBody
+                nodeId={node.id}
+                qs={qs}
+                path={canonicalPath}
+                raw={raw}
+                categoryName={node.name}
+                browseHref={browseHref}
+                rfq={flags.rfq ? rfqHref : null}
+                metrics={flags.metrics}
+              />
+            </Suspense>
+          </section>
+
+          <Suspense fallback={null}>
+            <SuppliersRail nodeId={node.id} qs={qs} name={node.name} slug={node.slug} />
+          </Suspense>
+        </div>
+      </InquiryProvider>
+    </SavedItemsProvider>
   );
 }
 
@@ -445,11 +449,7 @@ function Listing({
       </div>
     ) : (
       <div className="flex flex-col gap-6">
-        <CardGrid kind="products" label={`Products in ${categoryName}`}>
-          {products.items.map((p) => (
-            <ProductCard key={p.id} {...productCardProps(p)} />
-          ))}
-        </CardGrid>
+        <ActionProductGrid items={products.items} label={`Products in ${categoryName}`} />
         <LinkPagination
           path={path}
           query={qs}
@@ -556,18 +556,11 @@ async function SuppliersRail({
           href: `/suppliers?category=${encodeURIComponent(slug)}`,
         }}
       />
-      <CardGrid kind="suppliers" label={`Suppliers in ${name}`}>
-        {listing.suppliers.items.map((s) => {
-          const props = supplierCardProps(s);
-          return (
-            <SupplierCard
-              key={s.id}
-              {...props}
-              secondaryAction={{ label: "View Profile", href: props.href }}
-            />
-          );
-        })}
-      </CardGrid>
+      <SupplierCardGrid
+        items={listing.suppliers.items}
+        label={`Suppliers in ${name}`}
+        testId="category-supplier-cards"
+      />
     </section>
   );
 }

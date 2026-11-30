@@ -316,14 +316,15 @@ test.describe("@WF-012 saved products and suppliers", () => {
       f.products[1]!.publicId,
       f.products[0]!.publicId,
     ]);
-    // Card content and actions: title links to the PDP, Send Inquiry enabled for the owner.
+    // Card content and actions: title links to the PDP, Contact Supplier (the product-card inquiry label, UX-10)
+    // enabled for the owner.
     const first = items.first();
     await expect(first.getByRole("heading", { level: 2, name: f.products[2]!.name })).toBeVisible();
     await expect(first.getByRole("link", { name: f.products[2]!.name })).toHaveAttribute(
       "href",
       `/p/${f.products[2]!.slug}-${f.products[2]!.publicId}`,
     );
-    await expect(first.getByRole("button", { name: "Send Inquiry" })).not.toHaveAttribute(
+    await expect(first.getByRole("button", { name: "Contact Supplier" })).not.toHaveAttribute(
       "aria-disabled",
       "true",
     );
@@ -424,7 +425,7 @@ test.describe("@WF-012 saved products and suppliers", () => {
     await expect(page.getByTestId("saved-item")).toHaveCount(2);
   });
 
-  test("@WF-012 manager and viewer see their own saved products; the viewer's Send Inquiry is disabled", async ({
+  test("@WF-012 manager and viewer see their own saved products; the viewer's Contact Supplier is disabled", async ({
     page,
   }) => {
     test.skip(REMOTE, NEEDS_DB);
@@ -438,7 +439,7 @@ test.describe("@WF-012 saved products and suppliers", () => {
       const trigger = page
         .getByTestId("saved-item")
         .first()
-        .getByRole("button", { name: "Send Inquiry" });
+        .getByRole("button", { name: "Contact Supplier" });
       if (role === "viewer") {
         await expect(trigger).toHaveAttribute("aria-disabled", "true");
         const describedBy = await trigger.getAttribute("aria-describedby");

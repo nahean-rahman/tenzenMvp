@@ -9,7 +9,11 @@ import {
   type ProductCardDto,
 } from "@/components/discovery/catalog-view";
 import { SaveButton } from "@/components/discovery/save-actions";
-import { useInquiryAction, type InquiryTarget } from "@/components/inquiry";
+import {
+  PRODUCT_CARD_INQUIRY_LABEL,
+  useInquiryAction,
+  type InquiryTarget,
+} from "@/components/inquiry";
 import { describeFailure, listRecentlyViewed, type ApiFailure, type RecentView } from "../api";
 import { PanelLoadFailure, SessionExpired } from "../states";
 import { focusItemSoon } from "./focus";
@@ -30,7 +34,7 @@ function RecentCard({ p, canSave }: { p: ProductCardDto; canSave: boolean }) {
     }),
     [p],
   );
-  const inquiry = useInquiryAction(target, { resume: false });
+  const inquiry = useInquiryAction(target, { resume: false, label: PRODUCT_CARD_INQUIRY_LABEL });
   return (
     <ProductCard
       {...productCardProps(p)}

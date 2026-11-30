@@ -293,6 +293,65 @@ test.describe("@WF-002 category landing", () => {
     await expectNoAxeViolations(page);
   });
 
+  test("@WF-002 @WF-005 category cards carry the save heart and inquiry actions; supplier cards stay in the orange budget", async ({
+    page,
+  }) => {
+    // UX-4: the same card actions as /search and home. UX-10: product cards say "Contact Supplier".
+    // UX-3: supplier-card "Send Inquiry" is the orange outline (spec 02 orange budget). UX-1: the logo is not hidden
+    // under the cover. UX-2: the verification badge is not clipped in the 2-column grid at 375.
+    const cat = await richRoot(page);
+    await page.goto(`/c/${cat.slug}`);
+    const product = page.getByTestId("results-region").getByRole("article").first();
+    await expect(product.getByRole("button", { name: /^Save / })).toBeVisible();
+    const contact = product.getByRole("button", { name: "Contact Supplier" });
+    await expect(contact).toBeVisible();
+    await expect(product.getByRole("button", { name: "Send Inquiry" })).toHaveCount(0);
+
+    const supplier = page.getByTestId("category-suppliers").getByRole("article").first();
+    await expect(supplier.getByRole("button", { name: /^Save / })).toBeVisible();
+    await expect(supplier.getByRole("link", { name: "View Profile" })).toBeVisible();
+    const send = supplier.getByRole("button", { name: "Send Inquiry" });
+    await expect(send).toHaveAttribute("data-variant", "outline-brand");
+    await expect(
+      page.getByTestId("category-suppliers").locator('[data-variant="primary"]'),
+    ).toHaveCount(0);
+    const logo = supplier.getByTestId("supplier-card-logo");
+    await logo.scrollIntoViewIfNeeded();
+    const logoOnTop = await logo.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      // Sample the top quarter of the logo, which overlaps the cover.
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 4);
+      return !!hit && el.contains(hit);
+    });
+    expect(logoOnTop, "supplier logo paints above the cover").toBe(true);
+
+    // Every visible badge row fits its card (no clipped "Verified Exporter").
+    const clipped = await page
+      .getByTestId("results-region")
+      .getByTestId("product-card-badges")
+      .evaluateAll((rows) =>
+        rows.flatMap((row) => {
+          const card = row.closest("article")!.getBoundingClientRect();
+          return [...row.children]
+            .filter((b) => {
+              const r = b.getBoundingClientRect();
+              return r.right > card.right + 0.5 || b.scrollWidth > b.clientWidth + 0.5;
+            })
+            .map((b) => b.textContent);
+        }),
+      );
+    expect(clipped).toEqual([]);
+
+    // Guest: the shared inquiry flow asks to sign in, and focus returns to the card action.
+    await contact.click();
+    const prompt = page.getByRole("dialog", { name: "Sign in to send an inquiry" });
+    await expect(prompt).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(prompt).toBeHidden();
+    await expect(contact).toBeFocused();
+    await expectNoHorizontalOverflow(page);
+  });
+
   test("@WF-002 filters live in the URL, are noindex with the bare canonical, and clear", async ({
     page,
   }) => {

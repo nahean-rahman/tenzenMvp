@@ -1,18 +1,28 @@
 "use client";
 import Link from "next/link";
+import { useMemo } from "react";
 import { CardGrid, ProductCard } from "@tenzen/ui";
-import { useInquiryAction } from "@/components/inquiry";
+import {
+  PRODUCT_CARD_INQUIRY_LABEL,
+  useInquiryAction,
+  type InquiryTarget,
+} from "@/components/inquiry";
 import { productCardProps, supplierHref, type ProductCardDto } from "./catalog-view";
 import { SaveButton } from "./save-actions";
 
-// Product cards (WF-005) for the collection page (WF-010): the save heart (SAVE-01..03 through SavedItemsProvider) and
-// "Send Inquiry" to the product's supplier (INQ-01 through InquiryProvider). Server rules decide who may act.
+// Product cards (WF-005) for the homepage (WF-001), category (WF-002) and collection (WF-010) pages: the save heart
+// (SAVE-01..03 through SavedItemsProvider) and "Contact Supplier" (UX-10, the product-card label) to the product's
+// supplier (INQ-01 through InquiryProvider). Server rules decide who may act.
 
 function ActionProductCard({ p }: { p: ProductCardDto }) {
-  const inquiry = useInquiryAction({
-    supplier: { id: p.supplier.id, name: p.supplier.name, href: supplierHref(p.supplier) },
-    product: { id: p.id, name: p.name, imageUrl: p.thumbnailUrl, unit: p.unit, moq: p.moq },
-  });
+  const target = useMemo<InquiryTarget>(
+    () => ({
+      supplier: { id: p.supplier.id, name: p.supplier.name, href: supplierHref(p.supplier) },
+      product: { id: p.id, name: p.name, imageUrl: p.thumbnailUrl, unit: p.unit, moq: p.moq },
+    }),
+    [p],
+  );
+  const inquiry = useInquiryAction(target, { label: PRODUCT_CARD_INQUIRY_LABEL });
   return (
     <ProductCard
       {...productCardProps(p)}

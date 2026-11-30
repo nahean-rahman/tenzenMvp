@@ -212,8 +212,12 @@ export const loadCategoryListing = cache(
 export const loadListingFlags = cache(async () => {
   try {
     const f = await getFlags();
-    return { rfq: f.FF_RELEASE_M3_QUOTING, metrics: f.FF_SUPPLIER_METRICS };
+    return {
+      rfq: f.FF_RELEASE_M3_QUOTING,
+      metrics: f.FF_SUPPLIER_METRICS,
+      quoteRequest: f.FF_PDP_REQUEST_QUOTE,
+    };
   } catch {
-    return { rfq: false, metrics: false };
+    return { rfq: false, metrics: false, quoteRequest: false };
   }
 });

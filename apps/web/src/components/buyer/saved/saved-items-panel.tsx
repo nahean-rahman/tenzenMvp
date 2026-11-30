@@ -19,7 +19,11 @@ import {
   type ProductCardDto,
   type SupplierCardDto,
 } from "@/components/discovery/catalog-view";
-import { useInquiryAction, type InquiryTarget } from "@/components/inquiry";
+import {
+  PRODUCT_CARD_INQUIRY_LABEL,
+  useInquiryAction,
+  type InquiryTarget,
+} from "@/components/inquiry";
 import {
   describeFailure,
   listSavedItems,
@@ -60,7 +64,7 @@ function SavedProductCard({
     }),
     [p],
   );
-  const inquiry = useInquiryAction(target, { resume: false });
+  const inquiry = useInquiryAction(target, { resume: false, label: PRODUCT_CARD_INQUIRY_LABEL });
   return (
     <ProductCard
       {...productCardProps(p)}

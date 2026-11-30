@@ -6,7 +6,11 @@ import {
   type ProductCardProps,
   type SupplierCardProps,
 } from "@tenzen/ui";
-import { useInquiryAction, type InquiryTarget } from "@/components/inquiry";
+import {
+  PRODUCT_CARD_INQUIRY_LABEL,
+  useInquiryAction,
+  type InquiryTarget,
+} from "@/components/inquiry";
 
 type ProductCardData = Omit<
   ProductCardProps,
@@ -25,7 +29,7 @@ export function InquiryProductCard({
   card: ProductCardData;
   target: InquiryTarget;
 }) {
-  const action = useInquiryAction(target, { label: "Contact Supplier" });
+  const action = useInquiryAction(target, { label: PRODUCT_CARD_INQUIRY_LABEL });
   return <ProductCard {...card} primaryAction={action} linkComponent={Link} />;
 }
 

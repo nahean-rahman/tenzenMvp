@@ -164,6 +164,12 @@ export function useInquiry(): InquiryContextValue {
 }
 
 /**
+ * UX-10: one label for the inquiry action on every product card (WF-003/004/005/010/012 use "Contact Supplier");
+ * supplier cards and the product page keep "Send Inquiry".
+ */
+export const PRODUCT_CARD_INQUIRY_LABEL = "Contact Supplier";
+
+/**
  * A card / bar action for `ProductCard`, `SupplierCard` or `StickyActionBar`: `{ label, onClick, disabledReason }`.
  * Also resumes the inquiry after sign-in when the URL carries this target (BR-AUTH-16).
  */

@@ -21,6 +21,7 @@ export {
 } from "./inquiry-modal";
 export {
   InquiryProvider,
+  PRODUCT_CARD_INQUIRY_LABEL,
   SendInquiryButton,
   useInquiry,
   useInquiryAction,

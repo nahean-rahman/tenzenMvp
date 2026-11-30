@@ -12,7 +12,11 @@ import {
   ViewToggle,
   formatPriceRange,
 } from "@tenzen/ui";
-import { useInquiryAction, type InquiryTarget } from "@/components/inquiry";
+import {
+  PRODUCT_CARD_INQUIRY_LABEL,
+  useInquiryAction,
+  type InquiryTarget,
+} from "@/components/inquiry";
 import {
   productCardProps,
   supplierCardProps,
@@ -51,7 +55,7 @@ function SearchProductCard({
     ? `${formatPriceRange(props.price)}${props.price.unit ? ` / ${props.price.unit}` : ""}`
     : null;
   const target = useMemo(() => productTarget(p, priceText), [p, priceText]);
-  const contact = useInquiryAction(target, { label: "Contact Supplier" });
+  const contact = useInquiryAction(target, { label: PRODUCT_CARD_INQUIRY_LABEL });
   return (
     <ProductCard
       {...props}
