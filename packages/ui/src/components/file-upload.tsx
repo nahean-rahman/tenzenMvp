@@ -175,6 +175,7 @@ export function FileUpload({
     <div className={cn("flex flex-col gap-4", className)}>
       <div
         data-testid="dropzone"
+        aria-disabled={disabled || undefined}
         data-dragging={dragging || undefined}
         onDragOver={(e) => {
           e.preventDefault();
@@ -184,8 +185,12 @@ export function FileUpload({
         onDrop={onDropFiles}
         className={cn(
           "flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-6 py-8 text-center",
-          dragging ? "border-brand-orange bg-orange-tint-100" : "border-line-strong bg-surface",
-          disabled && "opacity-60",
+          // Disabled: a muted surface instead of opacity, so the text keeps AA contrast (axe, M1 WF-042).
+          disabled
+            ? "cursor-not-allowed border-line bg-neutral-100"
+            : dragging
+              ? "border-brand-orange bg-orange-tint-100"
+              : "border-line-strong bg-surface",
         )}
       >
         <UploadCloud aria-hidden="true" size={28} className="text-ink-muted" />
