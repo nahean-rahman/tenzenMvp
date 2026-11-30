@@ -23,7 +23,7 @@ const ago = (days: number) => new Date(Date.now() - days * DAY);
 /** A made-up word only this test's products contain, so the stored query matches nothing else in the database. */
 function token(): string {
   const letters = "bcdfghjklmnpqrstvwxz";
-  return `zor${Array.from({ length: 8 }, () => letters[randomInt(letters.length)]).join("")}`;
+  return `zor${Array.from({ length: 16 }, () => letters[randomInt(letters.length)]).join("")}`;
 }
 
 async function search(userId: string, over: { q?: string; kind?: "search" | "filter_set"; alerts?: boolean; query?: Record<string, unknown>; createdAt?: Date; lastRunAt?: Date | null; deleted?: boolean } = {}) {

@@ -34,7 +34,9 @@ function base() {
 function token(): string {
   const letters = "bcdfghjkmnpqrstvwxz";
   let t = "zq";
-  for (let i = 0; i < 8; i++) t += letters[randomInt(letters.length)];
+  // 16 random letters: with 8, two of the hundreds of fixtures in a full run often shared a 4–6 letter prefix, enough
+  // for typo-tolerant (trigram) search to match one fixture's query on another's product (verify M2, merge run 2).
+  for (let i = 0; i < 16; i++) t += letters[randomInt(letters.length)];
   return t;
 }
 
