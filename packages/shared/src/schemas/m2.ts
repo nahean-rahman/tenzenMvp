@@ -94,6 +94,8 @@ export const SUPPLIER_SORTS = [
 export const SUPPLIER_CATALOG_SORTS = ["newest", "price_asc", "price_desc", "moq_asc"] as const;
 export const SUGGEST_SCOPES = ["all", "products", "suppliers", "categories"] as const;
 export const SAVED_ITEM_TYPES = ["product", "supplier"] as const;
+/** SAVE-01 `sort` (WF-012 "Recently Saved" / "Price: Low to High"); `price_asc` only for `itemType=product`. */
+export const SAVED_ITEM_SORTS = ["recent", "price_asc"] as const;
 export const SAVED_SEARCH_KINDS = ["search", "filter_set"] as const;
 export const ADDRESS_TYPES = ["ship_to", "bill_to"] as const;
 export const UNIT_SYSTEMS = ["metric", "imperial"] as const;
@@ -252,6 +254,7 @@ export const searchSuggestQuerySchema = z.object({
 export const savedItemsQuerySchema = z.object({
   itemType: z.enum(SAVED_ITEM_TYPES),
   itemIds: queryArray(savedItemPublicIdSchema, 100).optional(),
+  sort: z.enum(SAVED_ITEM_SORTS).default("recent"),
   currency: currencyCodeSchema.optional(),
   cursor: cursorSchema.optional(),
   limit: limitSchema,

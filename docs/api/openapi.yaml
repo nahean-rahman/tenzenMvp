@@ -8155,7 +8155,7 @@ paths:
       operationId: listSavedItems
       summary: My saved products or suppliers (also the heart state for a set of ids)
       tags: [Saved and recent]
-      description: "WF-012 `/buyer/saved?tab=products|suppliers`, and the save heart on cards and pages (WF-005, WF-006, WF-009): pass `itemIds` (public ids of the given `itemType`) to learn which of them the caller has saved and their `savedItemId` for SAVE-03.\n\nBR-DISC-02: only the caller's own rows; items that no longer pass BR-DISC-05 are not returned (the row is kept and reappears if the item becomes public again). `counts` counts returned-visible items per type. Newest first, cursor pagination. `rfq` saved items (supplier RFQ marketplace) are not served here.\n\nSaved items belong to the user, not the company: the caller needs `account.saved.manage`, which only buyer memberships grant (any buyer role; the active workspace does not matter). Supplier-only and staff-only accounts get 403.\n\nPermission: `account.saved.manage`. Audit: none (read).\n\nOwnership: saved_item.user_id = caller."
+      description: "WF-012 `/buyer/saved?tab=products|suppliers`, and the save heart on cards and pages (WF-005, WF-006, WF-009): pass `itemIds` (public ids of the given `itemType`) to learn which of them the caller has saved and their `savedItemId` for SAVE-03.\n\nBR-DISC-02: only the caller's own rows; items that no longer pass BR-DISC-05 are not returned (the row is kept and reappears if the item becomes public again). `counts` counts returned-visible items per type. `sort=recent` (default) is newest saved first; `sort=price_asc` (WF-012 \"Price: Low to High\", products only, 422 `not_allowed` for `itemType=supplier`) orders by the lowest unit price converted to the display currency like CATL-02 `price_asc`, products without a price (or without an FX rate) last, ties newest saved first. Cursor pagination (the cursor is only valid for the sort that issued it). `rfq` saved items (supplier RFQ marketplace) are not served here.\n\nSaved items belong to the user, not the company: the caller needs `account.saved.manage`, which only buyer memberships grant (any buyer role; the active workspace does not matter). Supplier-only and staff-only accounts get 403.\n\nPermission: `account.saved.manage`. Audit: none (read).\n\nOwnership: saved_item.user_id = caller."
       parameters:
         - name: itemType
           in: query
@@ -8175,12 +8175,20 @@ paths:
               pattern: "^(PRD|SUP)-[0-9]{4,8}$"
             maxItems: 100
             uniqueItems: true
+        - name: sort
+          in: query
+          required: false
+          description: "recent = newest saved first (default); price_asc = lowest price first in the display currency, unpriced last (products only). Ignored when `itemIds` is present."
+          schema:
+            type: string
+            enum: [recent, price_asc]
+            default: recent
         - $ref: "#/components/parameters/DisplayCurrency"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Saved items, newest first
+          description: Saved items in the requested order (newest first by default)
           content:
             application/json:
               schema:

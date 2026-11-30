@@ -144,6 +144,43 @@ describe("SAVE-01 list", () => {
     }
   });
 
+  it("sort=price_asc orders by lowest price (display currency) with unpriced products last; recent is the default (WF-012, review R-3)", async () => {
+    const b = await createBuyer("save-sort");
+    const rate = await db.fxRate.create({ data: { base: "USD", quote: "BDT", rate: "120.00000000", effectiveAt: new Date(Date.now() - 60_000), source: "test" } });
+    resetFxCache();
+    try {
+      const cheap = await product({ priceMinMinor: 500n });
+      const unpriced = await product();
+      await db.product.update({ where: { id: unpriced.id }, data: { priceMinMinor: null, priceMaxMinor: null } });
+      const dear = await product({ priceMinMinor: 9000n });
+      // 1,200.00 BDT at 120 BDT/USD = 10.00 USD: between 5.00 and 90.00 USD in either display currency.
+      const bdt = await product({ priceMinMinor: 120000n, currency: "BDT" });
+      for (const p of [cheap, unpriced, dear, bdt]) expect((await saveIt(b.jar, "product", p.publicId)).status).toBe(201);
+
+      const recent = await json(await call(listSaved, `${S}?itemType=product`, { jar: b.jar }));
+      expect(ids(recent)).toEqual([bdt.publicId, dear.publicId, unpriced.publicId, cheap.publicId]);
+      const byPrice = await json(await call(listSaved, `${S}?itemType=product&sort=price_asc`, { jar: b.jar }));
+      expect(ids(byPrice)).toEqual([cheap.publicId, bdt.publicId, dear.publicId, unpriced.publicId]);
+      expect(byPrice.counts.products).toBe(4);
+      const inBdt = await json(await call(listSaved, `${S}?itemType=product&sort=price_asc&currency=BDT`, { jar: b.jar }));
+      expect(ids(inBdt)).toEqual([cheap.publicId, bdt.publicId, dear.publicId, unpriced.publicId]);
+
+      // Cursor pages keep the price order.
+      const p1 = await json(await call(listSaved, `${S}?itemType=product&sort=price_asc&limit=3`, { jar: b.jar }));
+      expect(ids(p1)).toEqual([cheap.publicId, bdt.publicId, dear.publicId]);
+      const p2 = await json(await call(listSaved, `${S}?itemType=product&sort=price_asc&limit=3&cursor=${p1.nextCursor}`, { jar: b.jar }));
+      expect(ids(p2)).toEqual([unpriced.publicId]);
+      expect(p2.nextCursor).toBeNull();
+
+      // Price sort is for products only; unknown sorts are 422.
+      expect((await call(listSaved, `${S}?itemType=supplier&sort=price_asc`, { jar: b.jar })).status).toBe(422);
+      expect((await call(listSaved, `${S}?itemType=product&sort=price_desc`, { jar: b.jar })).status).toBe(422);
+    } finally {
+      await db.fxRate.delete({ where: { id: rate.id } });
+      resetFxCache();
+    }
+  });
+
   it("422 for bad parameters, including ids of the other type", async () => {
     const b = await createBuyer("save-list-422");
     for (const qs of ["", "itemType=rfq", "itemType=product&itemIds=SUP-1001", "itemType=product&itemIds=nope", "itemType=product&limit=0", "itemType=product&cursor=bad", "itemType=product&currency=EUR"]) {

@@ -231,7 +231,7 @@ Scope split: in 351, proposed 44, test-only 5, tracking-only 5, manual 7. M1 = 9
 | CATL-09 | GET | `/api/v1/catalog/featured-suppliers` | M2 | proposed | public | none (public resource); BR-DISC-05 public suppliers only | WF-011 | SupplierCompany, Inquiry | safe | no | contract |  |
 | SRCH-01 | GET | `/api/v1/search/suggest` | M2 | in | public | none (public resource); BR-DISC-05 public records only | WF-113, WF-110, WF-001 | Product, SupplierCompany, Category | safe | no | contract |  |
 | FX-01 | GET | `/api/v1/fx-rates` | M2 | in | public | none (public resource) | WF-110, WF-006, WF-029 | FxRate | safe | no | contract |  |
-| SAVE-01 | GET | `/api/v1/me/saved-items` | M2 | in | buyer:owner,manager,viewer | saved_item.user_id = caller | WF-012, WF-005, WF-006, WF-009, WF-029 | SavedItem, Product, SupplierCompany | safe | no | contract |  |
+| SAVE-01 | GET | `/api/v1/me/saved-items` | M2 | in | buyer:owner,manager,viewer | saved_item.user_id = caller | WF-012, WF-005, WF-006, WF-009, WF-029 | SavedItem, Product, SupplierCompany | safe | no | done | tests/api/saved-items-recent.api.test.ts ("SAVE-01 list", incl. "sort=price_asc orders by lowest price …") |
 | SAVE-02 | POST | `/api/v1/me/saved-items` | M2 | in | buyer:owner,manager,viewer | saved_item.user_id := caller | WF-012, WF-005, WF-006, WF-009 | SavedItem | yes | yes | contract |  |
 | SAVE-03 | DELETE | `/api/v1/me/saved-items/{savedItemId}` | M2 | in | buyer:owner,manager,viewer | saved_item.user_id = caller | WF-012, WF-005, WF-006, WF-009 | SavedItem | yes | yes | contract |  |
 | SAVE-04 | GET | `/api/v1/me/saved-searches` | M2 | proposed | buyer:owner,manager,viewer | saved_search.user_id = caller | WF-013 | SavedSearch | safe | no | contract |  |

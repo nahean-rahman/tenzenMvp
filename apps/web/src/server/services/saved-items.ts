@@ -10,7 +10,7 @@
 import { Prisma } from "@tenzen/db";
 import type { SavedItemCreateInput } from "@tenzen/shared";
 import { actorOf, audit, type RequestMeta } from "../audit";
-import { loadFxTable } from "../catalog/fx";
+import { convertedMinPriceSql, loadFxTable } from "../catalog/fx";
 import {
   isProductPublic,
   isSupplierListable,
@@ -25,6 +25,7 @@ import { notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { displayCurrency, productCards, supplierCards } from "./catalog/cards";
 import { loadPublicCategoryTree } from "./catalog/categories";
+import { offsetCursor, readOffset } from "./paging";
 import { decodeCursor, encodeCursor } from "./uploads";
 
 type ItemType = "product" | "supplier";
@@ -96,8 +97,18 @@ async function savedItemDtos(rows: readonly Row[], currency: string | undefined,
 
 export async function listSavedItems(
   ctx: SessionContext,
-  q: { itemType: ItemType; itemIds?: string[]; currency?: string; cursor?: string; limit: number },
+  q: {
+    itemType: ItemType;
+    itemIds?: string[];
+    sort?: "recent" | "price_asc";
+    currency?: string;
+    cursor?: string;
+    limit: number;
+  },
 ) {
+  if (q.sort === "price_asc" && q.itemType !== "product") {
+    throw validationFailed([{ path: "sort", code: "not_allowed", message: "Only saved products can be sorted by price." }]);
+  }
   const wrong = (q.itemIds ?? []).flatMap((id, i) => (id.startsWith(PREFIX[q.itemType]) ? [] : [i]));
   if (wrong.length) {
     throw validationFailed(
@@ -116,6 +127,19 @@ export async function listSavedItems(
       SELECT si.id, si.item_type::text AS item_type, si.item_id, ${publicIdSql(q.itemType)} AS public_id, si.created_at FROM saved_items si
       WHERE ${own(q.itemType)} AND ${visibleItemSql(q.itemType, vis)} AND ${publicIdInSql(q.itemType, q.itemIds)}
       ORDER BY si.created_at DESC, si.id DESC`;
+  } else if (q.sort === "price_asc") {
+    // WF-012 "Price: Low to High": the lowest unit price converted to the display currency (as CATL-02 `price_asc`);
+    // products without a price (or without a rate) last, then newest saved first. Offset cursor: the key is not unique.
+    const offset = readOffset(q.cursor);
+    const price = convertedMinPriceSql(await loadFxTable(), displayCurrency(q.currency), "p");
+    const page = await db().$queryRaw<Row[]>`
+      SELECT si.id, si.item_type::text AS item_type, si.item_id, p.public_id, si.created_at
+      FROM saved_items si JOIN products p ON p.id = si.item_id
+      WHERE ${own("product")} AND ${visibleItemSql("product", vis)}
+      ORDER BY ${price} ASC NULLS LAST, si.created_at DESC, si.id DESC
+      LIMIT ${q.limit + 1} OFFSET ${offset}`;
+    rows = page.slice(0, q.limit);
+    if (page.length > q.limit) nextCursor = offsetCursor(offset + q.limit);
   } else {
     const after = decodeCursor(q.cursor);
     const keyset = after
