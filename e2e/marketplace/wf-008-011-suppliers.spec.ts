@@ -348,7 +348,12 @@ test.describe("@WF-008 supplier directory", () => {
     await pages.getByRole("link", { name: "Next page" }).click();
     await expect(page).toHaveURL(/page=2/);
     await expect(page.getByTestId("supplier-results").getByRole("article")).toHaveCount(2);
-    await page.goto("/suppliers?pageSize=2&page=100");
+    // Past the end = a few pages after the last. A fixed `pageSize=2&page=100` stops being past the end once a full
+    // M0..M2 run has created 200+ listable suppliers (page is capped at 100), so use the largest page size.
+    const big = await getJson<SupplierPage>(page, "/api/v1/catalog/suppliers?pageSize=48");
+    const pastEnd = big.totalPages + 5;
+    expect(pastEnd, "page cap 100 leaves room past the end").toBeLessThanOrEqual(100);
+    await page.goto(`/suppliers?pageSize=48&page=${pastEnd}`);
     await expect(page.getByTestId("suppliers-past-end")).toBeVisible();
 
     // Filtered empty → Clear Filters.

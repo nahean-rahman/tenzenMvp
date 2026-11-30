@@ -19,7 +19,13 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createUser, db, isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
-import { PNG_BYTES, PDF_BYTES, jutebagsCategory, originHeader, signInFresh } from "../supplier/helpers";
+import {
+  PNG_BYTES,
+  PDF_BYTES,
+  jutebagsCategory,
+  originHeader,
+  signInFresh,
+} from "../supplier/helpers";
 
 const ONCE = "chromium-1280";
 const base = () => test.info().project.use.baseURL ?? "http://localhost:3100";
@@ -38,7 +44,11 @@ function token(): string {
   return t;
 }
 
-async function supplier(tok: string, tag: string, over: { status?: "active" | "suspended" | "pending"; level?: "verified" | "unverified" }) {
+async function supplier(
+  tok: string,
+  tag: string,
+  over: { status?: "active" | "suspended" | "pending"; level?: "verified" | "unverified" },
+) {
   return db.supplierCompany.create({
     data: {
       id: randomUUID(),
@@ -91,7 +101,8 @@ async function product(
       status,
       featured: true,
       ...(status === "archived" ? { archivedAt: new Date(), archivedFromStatus: "approved" } : {}),
-      publishedAt: status === "approved" || status === "archived" ? (over.publishedAt ?? new Date()) : null,
+      publishedAt:
+        status === "approved" || status === "archived" ? (over.publishedAt ?? new Date()) : null,
     },
     select: { id: true, publicId: true, slug: true, name: true },
   });
@@ -116,7 +127,9 @@ async function file(
       visibility: over.visibility ?? "public",
       mime: over.pdf ? "application/pdf" : "image/png",
       sizeBytes: (over.pdf ? PDF_BYTES : PNG_BYTES).byteLength,
-      sha256: createHash("sha256").update(over.pdf ? PDF_BYTES : PNG_BYTES).digest("hex"),
+      sha256: createHash("sha256")
+        .update(over.pdf ? PDF_BYTES : PNG_BYTES)
+        .digest("hex"),
       originalName: over.pdf ? "qa-document.pdf" : "qa-image.png",
       purpose: over.purpose ?? (attachedType === "Product" ? "product_image" : "company_photo"),
       status: "attached",
@@ -130,7 +143,8 @@ async function file(
 async function doc(
   ownerType: "supplier_company" | "product",
   ownerId: string,
-  kind: "catalog" | "brochure" | "trade_license" | "certification" | "spec_sheet" | "bank_certificate",
+  kind:
+    "catalog" | "brochure" | "trade_license" | "certification" | "spec_sheet" | "bank_certificate",
   visibility: "public" | "private" = "public",
 ) {
   const fileId = await file(ownerType === "product" ? "Product" : "SupplierCompany", ownerId, {
@@ -153,12 +167,30 @@ async function doc(
   return fileId;
 }
 
-async function world() {
+/** Collections and featured slots this file created: withdrawn after each test so other specs' global lists settle. */
+const createdCollections: string[] = [];
+const createdSuppliers: string[] = [];
+
+test.afterEach(async () => {
+  if (createdCollections.length)
+    await db.collection.updateMany({
+      where: { id: { in: createdCollections.splice(0) } },
+      data: { status: "archived" },
+    });
+  if (createdSuppliers.length)
+    await db.supplierCompany.updateMany({
+      where: { id: { in: createdSuppliers.splice(0) } },
+      data: { featured: false, featuredAt: null, featuredPosition: null },
+    });
+});
+
+async function world(opts: { collection?: boolean } = {}) {
   const tok = token();
   const { top, sub } = await jutebagsCategory();
   const sOk = await supplier(tok, "ok", {});
   const sSusp = await supplier(tok, "susp", { status: "suspended" });
   const sUnv = await supplier(tok, "unv", { status: "active", level: "unverified" });
+  createdSuppliers.push(sOk.id, sSusp.id, sUnv.id);
   const hiddenCat = await db.category.create({
     data: {
       id: randomUUID(),
@@ -171,7 +203,14 @@ async function world() {
     },
   });
   const hiddenRoot = await db.category.create({
-    data: { id: randomUUID(), name: `${tok} Hidden Root`, slug: `qa-vis-root-${tok}`, status: "active", visibility: "hidden", position: 9002 },
+    data: {
+      id: randomUUID(),
+      name: `${tok} Hidden Root`,
+      slug: `qa-vis-root-${tok}`,
+      status: "active",
+      visibility: "hidden",
+      position: 9002,
+    },
   });
   const childOfHidden = await db.category.create({
     data: {
@@ -203,24 +242,30 @@ async function world() {
       revisionNo: 1,
       status: "pending_review",
       submittedAt: new Date(),
-      snapshot: { name: `${revTok} Renamed Sack (fictional)`, description: `${revTok} pending wording` },
+      snapshot: {
+        name: `${revTok} Renamed Sack (fictional)`,
+        description: `${revTok} pending wording`,
+      },
     },
   });
-  const collection = await db.collection.create({
-    data: {
-      id: randomUUID(),
-      slug: `qa-vis-${tok}`,
-      title: `${tok} QA collection (fictional)`,
-      status: "published",
-      position: 9000,
-      startsAt: new Date(Date.now() - 86_400_000),
-      endsAt: new Date(Date.now() + 7 * 86_400_000),
-    },
-  });
+  const collection = opts.collection
+    ? await db.collection.create({
+        data: {
+          id: randomUUID(),
+          slug: `qa-vis-${tok}`,
+          title: `${tok} QA collection (fictional)`,
+          status: "published",
+          position: 9000,
+          startsAt: new Date(Date.now() - 86_400_000),
+          endsAt: new Date(Date.now() + 7 * 86_400_000),
+        },
+      })
+    : null;
   let pos = 0;
-  for (const p of [pOk, pSusp, pUnv, pDraft, pArchived, pHid, pAnc]) {
+  if (collection) createdCollections.push(collection.id);
+  for (const p of collection ? [pOk, pSusp, pUnv, pDraft, pArchived, pHid, pAnc] : []) {
     await db.collectionItem.create({
-      data: { id: randomUUID(), collectionId: collection.id, productId: p.id, position: pos++ },
+      data: { id: randomUUID(), collectionId: collection!.id, productId: p.id, position: pos++ },
     });
   }
   return {
@@ -246,7 +291,15 @@ async function world() {
 }
 
 type World = Awaited<ReturnType<typeof world>>;
-const nonPublicProducts = (w: World) => [w.pDraft, w.pPending, w.pArchived, w.pSusp, w.pUnv, w.pHid, w.pAnc];
+const nonPublicProducts = (w: World) => [
+  w.pDraft,
+  w.pPending,
+  w.pArchived,
+  w.pSusp,
+  w.pUnv,
+  w.pHid,
+  w.pAnc,
+];
 const nonListedSuppliers = (w: World) => [w.sSusp, w.sUnv];
 
 async function json(page: Page, url: string, status = 200) {
@@ -275,14 +328,24 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     page,
   }) => {
     test.setTimeout(120_000);
-    const w = await world();
-    const bad = [...nonPublicProducts(w).map((p) => p.publicId), ...nonListedSuppliers(w).map((s) => s.publicId)];
-    const badNames = [...nonPublicProducts(w).map((p) => p.name), ...nonListedSuppliers(w).map((s) => s.legalName)];
+    const w = await world({ collection: true });
+    const bad = [
+      ...nonPublicProducts(w).map((p) => p.publicId),
+      ...nonListedSuppliers(w).map((s) => s.publicId),
+    ];
+    const badNames = [
+      ...nonPublicProducts(w).map((p) => p.name),
+      ...nonListedSuppliers(w).map((s) => s.legalName),
+    ];
     const failures: string[] = [];
     const none = (where: string, text: string) => {
       for (const id of bad) if (text.includes(`"${id}"`)) failures.push(`${where}: lists ${id}`);
       for (const n of badNames) if (text.includes(n)) failures.push(`${where}: shows ${n}`);
-      if (text.includes(w.hiddenCat.slug) || text.includes(w.childOfHidden.slug) || text.includes(w.hiddenRoot.slug))
+      if (
+        text.includes(w.hiddenCat.slug) ||
+        text.includes(w.childOfHidden.slug) ||
+        text.includes(w.hiddenRoot.slug)
+      )
         failures.push(`${where}: exposes a hidden category`);
     };
     const has = (where: string, text: string, id: string) => {
@@ -301,7 +364,9 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     const rev = await json(page, `/api/v1/catalog/products?q=${w.revTok}`);
     if (rev.includes(w.pRev.publicId)) failures.push("CATL-02: matched an open revision's text");
     // The category filter on a hidden category finds nothing.
-    const hiddenFilter = await page.request.get(`/api/v1/catalog/products?category=${w.hiddenCat.slug}`);
+    const hiddenFilter = await page.request.get(
+      `/api/v1/catalog/products?category=${w.hiddenCat.slug}`,
+    );
     if (hiddenFilter.status() === 200) none("CATL-02 category=hidden", await hiddenFilter.text());
 
     // CATL-05 directory: exactly S_ok.
@@ -324,7 +389,10 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     none("CATL-04", await json(page, `/api/v1/catalog/products/${w.pOk.publicId}/related`));
 
     // CATL-07 catalogue of S_ok: P_ok and P_rev only (no draft, pending, archived, hidden-category product).
-    const cat = await json(page, `/api/v1/catalog/suppliers/${w.sOk.publicId}/products?pageSize=48`);
+    const cat = await json(
+      page,
+      `/api/v1/catalog/suppliers/${w.sOk.publicId}/products?pageSize=48`,
+    );
     none("CATL-07 S_ok", cat);
     has("CATL-07 S_ok", cat, w.pOk.publicId);
     for (const s of nonListedSuppliers(w)) {
@@ -334,7 +402,7 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     }
 
     // CATL-08 collection holds all seven; only P_ok is shown.
-    const coll = await json(page, `/api/v1/catalog/collections/${w.collection.slug}?pageSize=48`);
+    const coll = await json(page, `/api/v1/catalog/collections/${w.collection!.slug}?pageSize=48`);
     none("CATL-08", coll);
     has("CATL-08", coll, w.pOk.publicId);
 
@@ -353,9 +421,11 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     expect(failures, failures.join("\n")).toEqual([]);
   });
 
-  test("@WF-006 @WF-009 direct reads: CATL-03 / CATL-06 states, pages, and the sitemap", async ({ page }) => {
+  test("@WF-006 @WF-009 direct reads: CATL-03 / CATL-06 states, pages, and the sitemap", async ({
+    page,
+  }) => {
     test.setTimeout(120_000);
-    const w = await world();
+    const w = await world({ collection: true });
     const failures: string[] = [];
 
     // CATL-03: P_ok 200 with its live name (not the revision); not-public products 404, except the suspended
@@ -376,7 +446,9 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     await page.goto(`/p/${w.pSusp.slug}-${w.pSusp.publicId}`);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
     await expect(page.getByRole("button", { name: /Send Inquiry/i })).toHaveCount(0);
-    await expect(page.locator('script[type="application/ld+json"]', { hasText: '"Product"' })).toHaveCount(0);
+    await expect(
+      page.locator('script[type="application/ld+json"]', { hasText: '"Product"' }),
+    ).toHaveCount(0);
 
     // CATL-06: S_ok 200; S_susp 404 (BR-SUP-02); S_unv reachable with unverified (BR-VER-15 grey notice) and no
     // contact or inquiry action.
@@ -385,8 +457,11 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     if (sr.status() !== 404) failures.push(`CATL-06 suspended: ${sr.status()}, expected 404`);
     const sp = await page.goto(`/s/${w.sSusp.slug}-${w.sSusp.publicId}`);
     if (sp?.status() !== 404) failures.push(`/s suspended: ${sp?.status()}, expected 404`);
-    const unv = JSON.parse(await json(page, `/api/v1/catalog/suppliers/${w.sUnv.publicId}`)) as Record<string, unknown>;
-    if (!JSON.stringify(unv).includes('"notice":"supplier_unverified"')) failures.push("CATL-06 unverified: no supplier_unverified notice");
+    const unv = JSON.parse(
+      await json(page, `/api/v1/catalog/suppliers/${w.sUnv.publicId}`),
+    ) as Record<string, unknown>;
+    if (!JSON.stringify(unv).includes('"notice":"supplier_unverified"'))
+      failures.push("CATL-06 unverified: no supplier_unverified notice");
     await page.goto(`/s/${w.sUnv.slug}-${w.sUnv.publicId}`);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
     await expect(page.getByText(/unverified/i).first()).toBeVisible();
@@ -410,7 +485,7 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     await expect(results.getByText(w.pOk.name)).toBeVisible();
     await expect(results.getByText(w.pRev.name)).toBeVisible();
     for (const p of nonPublicProducts(w)) await expect(page.getByText(p.name)).toHaveCount(0);
-    await page.goto(`/collections/${w.collection.slug}`);
+    await page.goto(`/collections/${w.collection!.slug}`);
     await expect(page.getByText(w.pOk.name).first()).toBeVisible();
     for (const p of nonPublicProducts(w)) await expect(page.getByText(p.name)).toHaveCount(0);
     await page.goto(`/suppliers?q=${w.tok}`);
@@ -421,8 +496,10 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     const xml = await sitemapText(page);
     expect(xml).toContain(`/p/${w.pOk.slug}-${w.pOk.publicId}`);
     expect(xml).toContain(`/s/${w.sOk.slug}-${w.sOk.publicId}`);
-    for (const p of nonPublicProducts(w)) if (xml.includes(p.publicId)) failures.push(`sitemap lists ${p.name}`);
-    for (const s of nonListedSuppliers(w)) if (xml.includes(s.publicId)) failures.push(`sitemap lists ${s.legalName}`);
+    for (const p of nonPublicProducts(w))
+      if (xml.includes(p.publicId)) failures.push(`sitemap lists ${p.name}`);
+    for (const s of nonListedSuppliers(w))
+      if (xml.includes(s.publicId)) failures.push(`sitemap lists ${s.legalName}`);
     for (const c of [w.hiddenCat, w.hiddenRoot, w.childOfHidden])
       if (xml.includes(c.slug)) failures.push(`sitemap lists category ${c.slug}`);
     expect(xml).not.toContain(w.revTok);
@@ -431,22 +508,33 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
 });
 
 test.describe("@WF-006 @WF-009 BR-DISC-05 on public files (UPL-09)", () => {
-  test("@WF-006 @WF-009 images and documents are served only for public owners and public kinds", async ({ page }) => {
+  test("@WF-006 @WF-009 images and documents are served only for public owners and public kinds", async ({
+    page,
+  }) => {
     test.setTimeout(120_000);
     const w = await world();
     const cases: { what: string; id: string; want: number }[] = [];
-    const add = async (what: string, want: number, id: Promise<string>) => cases.push({ what, want, id: await id });
+    const add = async (what: string, want: number, id: Promise<string>) =>
+      cases.push({ what, want, id: await id });
 
     // Product images.
     await add("P_ok image", 200, file("Product", w.pOk.id));
     for (const p of nonPublicProducts(w)) await add(`${p.name} image`, 404, file("Product", p.id));
-    await add("P_ok private-visibility image", 404, file("Product", w.pOk.id, { visibility: "private" }));
+    await add(
+      "P_ok private-visibility image",
+      404,
+      file("Product", w.pOk.id, { visibility: "private" }),
+    );
     // An image attached only to the open revision (BR-PRD-03, security M1 M-1).
     const rev = await db.productRevision.findFirstOrThrow({ where: { productId: w.pRev.id } });
     await add("revision-only image", 404, file("ProductRevision", rev.id));
     // Product documents: spec sheet public; private kind never; certificate only with FF_PUBLIC_CERTIFICATE_DOWNLOAD.
     await add("P_ok spec sheet", 200, doc("product", w.pOk.id, "spec_sheet"));
-    await add("P_ok spec sheet (private row)", 404, doc("product", w.pOk.id, "spec_sheet", "private"));
+    await add(
+      "P_ok spec sheet (private row)",
+      404,
+      doc("product", w.pOk.id, "spec_sheet", "private"),
+    );
     await add("P_ok certificate (flag off)", 404, doc("product", w.pOk.id, "certification"));
     await add("P_susp spec sheet", 404, doc("product", w.pSusp.id, "spec_sheet"));
     // Supplier media and documents.
@@ -454,17 +542,45 @@ test.describe("@WF-006 @WF-009 BR-DISC-05 on public files (UPL-09)", () => {
     await add("S_ok logo", 200, file("SupplierCompany", w.sOk.id, { purpose: "company_logo" }));
     await add("S_ok catalog", 200, doc("supplier_company", w.sOk.id, "catalog"));
     await add("S_ok brochure", 200, doc("supplier_company", w.sOk.id, "brochure"));
-    await add("S_ok catalog (private row)", 404, doc("supplier_company", w.sOk.id, "catalog", "private"));
-    await add("S_ok trade licence marked public", 404, doc("supplier_company", w.sOk.id, "trade_license"));
-    await add("S_ok bank certificate marked public", 404, doc("supplier_company", w.sOk.id, "bank_certificate"));
-    await add("S_ok certificate (flag off)", 404, doc("supplier_company", w.sOk.id, "certification"));
+    await add(
+      "S_ok catalog (private row)",
+      404,
+      doc("supplier_company", w.sOk.id, "catalog", "private"),
+    );
+    await add(
+      "S_ok trade licence marked public",
+      404,
+      doc("supplier_company", w.sOk.id, "trade_license"),
+    );
+    await add(
+      "S_ok bank certificate marked public",
+      404,
+      doc("supplier_company", w.sOk.id, "bank_certificate"),
+    );
+    await add(
+      "S_ok certificate (flag off)",
+      404,
+      doc("supplier_company", w.sOk.id, "certification"),
+    );
     await add("S_susp logo", 404, file("SupplierCompany", w.sSusp.id, { purpose: "company_logo" }));
     await add("S_susp catalog", 404, doc("supplier_company", w.sSusp.id, "catalog"));
-    await add("S_unv logo (FF_UNVERIFIED_PROFILE_MEDIA off)", 404, file("SupplierCompany", w.sUnv.id, { purpose: "company_logo" }));
+    await add(
+      "S_unv logo (FF_UNVERIFIED_PROFILE_MEDIA off)",
+      404,
+      file("SupplierCompany", w.sUnv.id, { purpose: "company_logo" }),
+    );
     await add("S_unv catalog", 404, doc("supplier_company", w.sUnv.id, "catalog"));
     // Category images: hidden categories never.
-    await add("hidden category image", 404, file("Category", w.hiddenCat.id, { purpose: "category_image" }));
-    await add("child of hidden root image", 404, file("Category", w.childOfHidden.id, { purpose: "category_image" }));
+    await add(
+      "hidden category image",
+      404,
+      file("Category", w.hiddenCat.id, { purpose: "category_image" }),
+    );
+    await add(
+      "child of hidden root image",
+      404,
+      file("Category", w.childOfHidden.id, { purpose: "category_image" }),
+    );
 
     const failures: string[] = [];
     for (const c of cases) {
@@ -475,7 +591,8 @@ test.describe("@WF-006 @WF-009 BR-DISC-05 on public files (UPL-09)", () => {
     await db.supplierCompany.update({ where: { id: w.sOk.id }, data: { status: "suspended" } });
     for (const c of cases.filter((x) => x.want === 200)) {
       const r = await page.request.get(`/api/v1/files/${c.id}`);
-      if (r.status() !== 404) failures.push(`${c.what} after suspension: ${r.status()}, expected 404`);
+      if (r.status() !== 404)
+        failures.push(`${c.what} after suspension: ${r.status()}, expected 404`);
     }
     expect(failures, failures.join("\n")).toEqual([]);
   });
@@ -487,14 +604,28 @@ test.describe("@WF-012 @WF-006 @WF-009 BR-DISC-02 / INQ-01 targets follow visibi
   }) => {
     test.setTimeout(120_000);
     const w = await world();
-    const buyer = await createUser({ tag: "qa-vis-buyer", name: "Mira Jansen (fictional)", buyerCompany: true });
+    const buyer = await createUser({
+      tag: "qa-vis-buyer",
+      name: "Mira Jansen (fictional)",
+      buyerCompany: true,
+    });
     await signInFresh(page, buyer.email);
     const headers = originHeader(page);
     const post = (url: string, data: unknown) => page.request.post(url, { headers, data });
 
-    expect((await post("/api/v1/me/saved-items", { itemType: "product", itemId: w.pOk.publicId })).status()).toBe(201);
-    expect((await post("/api/v1/me/saved-items", { itemType: "supplier", itemId: w.sOk.publicId })).status()).toBe(201);
-    expect((await post("/api/v1/me/recently-viewed", { productId: w.pOk.publicId })).status()).toBe(204);
+    expect(
+      (
+        await post("/api/v1/me/saved-items", { itemType: "product", itemId: w.pOk.publicId })
+      ).status(),
+    ).toBe(201);
+    expect(
+      (
+        await post("/api/v1/me/saved-items", { itemType: "supplier", itemId: w.sOk.publicId })
+      ).status(),
+    ).toBe(201);
+    expect((await post("/api/v1/me/recently-viewed", { productId: w.pOk.publicId })).status()).toBe(
+      204,
+    );
     // Saving or viewing a non-public record is refused (never stored for a later leak).
     for (const p of nonPublicProducts(w)) {
       const s = await post("/api/v1/me/saved-items", { itemType: "product", itemId: p.publicId });
@@ -523,7 +654,11 @@ test.describe("@WF-012 @WF-006 @WF-009 BR-DISC-02 / INQ-01 targets follow visibi
       const r = await inquiry(sid, pid);
       expect(r.status(), what).toBe(422);
     }
-    expect(await db.inquiry.count({ where: { buyerCompany: { memberships: { some: { userId: buyer.id } } } } })).toBe(0);
+    expect(
+      await db.inquiry.count({
+        where: { buyerCompany: { memberships: { some: { userId: buyer.id } } } },
+      }),
+    ).toBe(0);
     expect((await inquiry(w.sOk.publicId, w.pOk.publicId)).status()).toBe(201);
 
     // Suspend S_ok: the saved product, saved supplier and the recent view are no longer returned (BR-DISC-02), and
