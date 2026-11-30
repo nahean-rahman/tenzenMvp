@@ -16,6 +16,10 @@ import {
   effectiveInvitationStatus,
   invitationMachine,
   productMachine,
+  productRevisionMachine,
+  moderationAppealMachine,
+  flagHitMachine,
+  productImportMachine,
   verificationCaseMachine,
   type StatusMachine,
 } from "./status-machines";
@@ -182,6 +186,19 @@ describe("M1 supply-side machines", () => {
     expect(canTransition(productMachine, "pending_review", "archived")).toBe(false);
     expect(canTransition(productMachine, "archived", "draft", "unarchive")).toBe(true);
     expect(canTransition(productMachine, "archived", "approved")).toBe(false);
+  });
+
+  it("product revisions, appeals, flag hits and imports (T1-13..T1-15)", () => {
+    expect(canTransition(productRevisionMachine, "draft", "pending_review", "submit")).toBe(true);
+    expect(canTransition(productRevisionMachine, "rejected", "draft", "edit")).toBe(true);
+    expect(canTransition(productRevisionMachine, "pending_review", "draft")).toBe(false);
+    expect(nextStatuses(productRevisionMachine, "approved")).toEqual([]);
+    expect(canTransition(moderationAppealMachine, "submitted", "approved", "overturn")).toBe(true);
+    expect(canTransition(moderationAppealMachine, "rejected", "approved")).toBe(false);
+    expect(nextStatuses(flagHitMachine, "open").sort()).toEqual(["actioned", "dismissed"]);
+    expect(nextStatuses(flagHitMachine, "dismissed")).toEqual([]);
+    expect(canTransition(productImportMachine, "validated", "completed", "commit")).toBe(true);
+    expect(canTransition(productImportMachine, "completed", "validated")).toBe(false);
   });
 
   it("category archive/merge is one-way and invitations are single-use", () => {

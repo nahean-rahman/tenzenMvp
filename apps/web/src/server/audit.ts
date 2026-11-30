@@ -8,8 +8,12 @@ import {
   assertTransition,
   categoryMachine,
   documentMachine,
+  flagHitMachine,
   invitationMachine,
+  moderationAppealMachine,
+  productImportMachine,
   productMachine,
+  productRevisionMachine,
   verificationCaseMachine,
   type StatusMachine,
 } from "@tenzen/shared";
@@ -55,6 +59,32 @@ export const TRANSITION_AUDIT_EVENTS = {
       unarchive: "product.unarchived",
       appeal: "product.submitted",
     },
+  },
+  product_revision: {
+    machine: productRevisionMachine,
+    entityType: "ProductRevision",
+    events: {
+      submit: "product_revision.submitted",
+      edit: "product_revision.updated",
+      approve: "product_revision.approved",
+      reject: "product_revision.rejected",
+      request_changes: "product_revision.changes_requested",
+    },
+  },
+  moderation_appeal: {
+    machine: moderationAppealMachine,
+    entityType: "ModerationAppeal",
+    events: { overturn: "moderation_appeal.decided", uphold: "moderation_appeal.decided" },
+  },
+  flag_hit: {
+    machine: flagHitMachine,
+    entityType: "FlagHit",
+    events: { dismiss: "flag_hit.dismissed", action: "flag_hit.actioned" },
+  },
+  product_import: {
+    machine: productImportMachine,
+    entityType: "ProductImport",
+    events: { validate: "product_import.validated", fail: "product_import.failed", commit: "product_import.committed" },
   },
   category: {
     machine: categoryMachine,
