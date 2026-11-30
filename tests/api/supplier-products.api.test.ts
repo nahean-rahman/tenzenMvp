@@ -74,6 +74,17 @@ describe("PRD-02 create draft", () => {
     expect(audit?.actorRole).toBe("supplier:sales");
   });
 
+  it("stores customSpecs in products.custom_specs and a draft's missing MOQ / unit as NULL (no reserved attribute keys)", async () => {
+    const specs = [{ name: "GSM", value: "180" }];
+    const p = await draft(A.owner.jar, { name: "Spec Tee", categoryId: category.id, customSpecs: specs });
+    expect(p).toMatchObject({ moq: null, unit: null, customSpecs: specs });
+    const row = await db.product.findUniqueOrThrow({ where: { publicId: p.id } });
+    expect(row).toMatchObject({ moq: null, unit: null, customSpecs: specs });
+    expect(Object.keys(row.attributes as object).filter((k) => k.startsWith("$"))).toEqual([]);
+    // The database refuses a submitted product without MOQ / unit (products_moq_unit_ck).
+    await expect(db.product.update({ where: { id: row.id }, data: { status: "pending_review" } })).rejects.toThrow();
+  });
+
   it("replays with the same Idempotency-Key", async () => {
     const key = `prd02-${Date.now()}`;
     const body = { name: "Idem Tee", categoryId: category.id };

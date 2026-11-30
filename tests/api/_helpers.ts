@@ -10,9 +10,9 @@ export const BASE = "http://localhost:3000";
 export const db = getDb();
 
 // Companies created by these tests take public IDs far above the spec 11 seed range, so the seed test
-// (which may run later in the same database) still finds BUY-2001…, SUP-1001… free.
+// (which may run later in the same database) still finds BUY-2001…, SUP-1001…, PRD-… free.
 await db.$executeRaw`
-  INSERT INTO id_counter (prefix, value) VALUES ('BUY', 900000), ('SUP', 900000)
+  INSERT INTO id_counter (prefix, value) VALUES ('BUY', 900000), ('SUP', 900000), ('PRD', 900000)
   ON CONFLICT (prefix) DO UPDATE SET value = GREATEST(id_counter.value, EXCLUDED.value)`;
 
 // Each test file starts at its own random offset: files share one database (and so Better Auth's rate_limits rows),

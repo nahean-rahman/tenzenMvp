@@ -5,10 +5,9 @@
 // membership), so another tenant's product is a 404 by construction. Status changes go only through transition()
 // (status machines in @tenzen/shared, 409 invalid_state_transition) and every write bumps the ADR-005 version.
 //
-// Storage notes (schema gaps reported to the CTO, kept out of the public columns):
-// - `customSpecs` and "moq not set yet" live under reserved `$`-keys of products.attributes (category attribute keys
-//   are `^[a-z][a-z0-9_]*$`, so they can never collide); products.moq/unit are NOT NULL, so a draft without them
-//   stores moq 1 / unit "" and the DTO reports null.
+// Storage notes:
+// - `customSpecs` is products.custom_specs; products.moq / unit are NULL while a draft omits them (migration
+//   20261130000000_m1_supply_fields, CHECK products_moq_unit_ck requires both outside draft / archived).
 // - Editing an Approved product writes a ProductRevision (snapshot = the full API field set); approval applies it.
 // - Moderation history (PRD-10, Product.moderation) is read from the audit log rows of the product, its revisions
 //   and its appeals (all carry entity_public_id = the PRD- id).
@@ -97,8 +96,6 @@ const DOC_KIND_TO_DB: Record<string, Prisma.DocumentCreateInput["kind"]> = {
 const DOC_KIND_TO_API: Record<string, string> = { spec_sheet: "spec_sheet", test_report: "test_report", certification: "certificate", other: "other" };
 export const ATTACH_TYPE = "Product";
 const FILE_ROUTE = "/api/v1/files/";
-const CUSTOM_SPECS_KEY = "$customSpecs";
-const MOQ_UNSET_KEY = "$moqUnset";
 const DAY_MS = 86_400_000;
 
 // ---- context ------------------------------------------------------------------------------------------------------
@@ -140,7 +137,7 @@ export function stateFromRow(p: ProductRow, docs: DocRow[]): ProductState {
       .filter((d) => d.fileObjectId)
       .map((d) => ({ uploadId: d.fileObjectId!, title: d.fileName ?? "Document", kind: DOC_KIND_TO_API[d.kind] ?? "other" })),
     attributes,
-    customSpecs: asArray<{ name: string; value: string }>(raw[CUSTOM_SPECS_KEY]),
+    customSpecs: asArray<{ name: string; value: string }>(p.customSpecs),
     materials: p.materials,
     certifications: p.certifications,
     currency: p.currency,
@@ -148,8 +145,8 @@ export function stateFromRow(p: ProductRow, docs: DocRow[]): ProductState {
     priceMin: money(p.priceMinMinor, p.currency),
     priceMax: money(p.priceMaxMinor, p.currency),
     priceTiers: asArray<{ minQty: number; unitPrice: MoneyJ }>(p.priceTiers),
-    moq: raw[MOQ_UNSET_KEY] === true ? null : p.moq,
-    unit: p.unit === "" ? null : p.unit,
+    moq: p.moq,
+    unit: p.unit || null,
     availableQty: p.availableQty,
     monthlyCapacity: p.monthlyCapacity,
     leadTimeDays: p.leadTimeDays,
@@ -264,7 +261,8 @@ async function columnsOf(tx: DbOrTx, s: ProductState): Promise<Prisma.ProductUnc
     description: s.description,
     keywords: s.keywords,
     videoUrl: s.videoUrl,
-    attributes: { ...s.attributes, [CUSTOM_SPECS_KEY]: s.customSpecs, [MOQ_UNSET_KEY]: s.moq === null } as Prisma.InputJsonValue,
+    attributes: s.attributes as Prisma.InputJsonValue,
+    customSpecs: s.customSpecs as unknown as Prisma.InputJsonValue,
     materials: s.materials,
     certifications: s.certifications,
     currency: s.currency,
@@ -272,8 +270,8 @@ async function columnsOf(tx: DbOrTx, s: ProductState): Promise<Prisma.ProductUnc
     priceMinMinor: priceMin === null ? null : BigInt(priceMin),
     priceMaxMinor: priceMax === null ? null : BigInt(priceMax),
     priceTiers: s.priceTiers.length ? (s.priceTiers as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
-    moq: s.moq ?? 1,
-    unit: s.unit ?? "",
+    moq: s.moq,
+    unit: s.unit,
     availableQty: s.availableQty,
     monthlyCapacity: s.monthlyCapacity,
     leadTimeDays: s.leadTimeDays,
@@ -864,7 +862,6 @@ export async function listSupplierProducts(ctx: SessionContext, q: z.infer<typeo
   }
   return {
     items: page.map((p) => {
-      const raw = (p.attributes ?? {}) as Record<string, unknown>;
       const st = statFor(p.id);
       return {
         id: p.publicId,
@@ -875,8 +872,8 @@ export async function listSupplierProducts(ctx: SessionContext, q: z.infer<typeo
         thumbnailUrl: p.images[0]?.fileObjectId ? fileUrl(p.images[0].fileObjectId) : null,
         priceMin: money(p.priceMinMinor, p.currency),
         priceMax: money(p.priceMaxMinor, p.currency),
-        moq: raw[MOQ_UNSET_KEY] === true ? null : p.moq,
-        unit: p.unit === "" ? null : p.unit,
+        moq: p.moq,
+        unit: p.unit || null,
         hasPendingRevision: p.status === "approved" && hasRev.has(p.id),
         rejectionReason: rejection.get(p.id) ?? null,
         views30d: st.views30d,

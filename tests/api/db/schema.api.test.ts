@@ -85,6 +85,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261129040000_feature_flag_names",
       "20261129050000_m1_supply",
       "20261130000000_m1_supply_fields",
+      "20261130000100_m1_flag_target_inquiry",
     ]);
   });
 

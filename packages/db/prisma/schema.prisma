@@ -474,6 +474,7 @@ enum FlagTarget {
   order
   buyer
   message
+  inquiry
 
   @@map("flag_target")
 }
@@ -978,6 +979,8 @@ model HsCode {
   // WF-066 "Duty Notes (EU / US)": informational, maintained manually (BR-CAT-04).
   dutyNotesEu String?  @map("duty_notes_eu")
   dutyNotesUs String?  @map("duty_notes_us")
+  // HS-02/03 free-text notes (HsCode.notes), migration 20261130000000_m1_supply_fields.
+  notes       String?
   parentId    String?  @map("parent_id") @db.Uuid
   parent      HsCode?  @relation("HsCode_parent", fields: [parentId], references: [id], onDelete: SetNull)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1024,14 +1027,17 @@ model Product {
   description        String?
   videoUrl           String?                  @map("video_url")
   attributes         Json                     @default("{}")
+  // Supplier-defined specs [{ name, value }] (PRD-02 customSpecs), migration 20261130000000_m1_supply_fields.
+  customSpecs        Json                     @default("[]") @map("custom_specs")
   materials          String?
   priceType          PriceType                @default(range) @map("price_type")
   priceMinMinor      BigInt?                  @map("price_min_minor")
   priceMaxMinor      BigInt?                  @map("price_max_minor")
   priceTiers         Json?                    @map("price_tiers")
   currency           String                   @default("USD") @db.Char(3)
-  moq                Int
-  unit               String
+  // Nullable for drafts (PRD-02 autosave); a DB CHECK requires both outside draft / archived.
+  moq                Int?
+  unit               String?
   stockType          StockType                @default(made_to_order) @map("stock_type")
   availableQty       Int?                     @map("available_qty")
   monthlyCapacity    Int?                     @map("monthly_capacity")
