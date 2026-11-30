@@ -63,6 +63,32 @@ test.describe("@WF-090 flagging rules editor", () => {
     expect(await db.flagRule.count({ where: { id: rule.id } })).toBe(0);
   });
 
+  test("@WF-090 inquiry rules offer no Hold until M3; switching to Inquiries resets Hold to Flag (review R-4)", async ({ page }) => {
+    await staffPage(page, ["super_admin"]);
+    await page.goto("/admin/settings/verification");
+    await ready(page);
+    await loaded(page);
+    await page.getByTestId("rule-new").click();
+    const editor = page.getByTestId("rule-editor");
+    await editor.getByRole("combobox", { name: "Action" }).click();
+    await page.getByRole("option", { name: "Hold for moderation" }).click();
+    await expect(editor.getByRole("combobox", { name: "Action" })).toContainText("Hold for moderation");
+    await editor.getByRole("combobox", { name: "Applies to" }).click();
+    await page.getByRole("option", { name: "Inquiries" }).click();
+    // The shared flagRuleActionsFor() list (the server answers 422 not_available for hold on inquiries).
+    await expect(editor.getByRole("combobox", { name: "Action" })).not.toContainText("Hold for moderation");
+    await editor.getByRole("combobox", { name: "Action" }).click();
+    await expect(page.getByRole("option", { name: "Hold for moderation" })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "Flag for review" })).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    // Products still offer Hold.
+    await editor.getByRole("combobox", { name: "Applies to" }).click();
+    await page.getByRole("option", { name: "Products" }).click();
+    await editor.getByRole("combobox", { name: "Action" }).click();
+    await expect(page.getByRole("option", { name: "Hold for moderation" })).toHaveCount(1);
+    await page.keyboard.press("Escape");
+  });
+
   test("@WF-090 a numeric-range rule validates its range", async ({ page }) => {
     await staffPage(page, ["super_admin"]);
     await page.goto("/admin/settings/verification");
