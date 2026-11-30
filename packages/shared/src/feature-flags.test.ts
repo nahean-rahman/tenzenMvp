@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { D10_FLAGS, FLAG_KEYS, RELEASE_FLAGS, defaultFlagValue, resolveFlags } from "./feature-flags";
+import {
+  D10_FLAGS,
+  FLAG_KEYS,
+  RELEASE_FLAGS,
+  defaultFlagValue,
+  flagKind,
+  isOverridable,
+  resolveFlags,
+} from "./feature-flags";
 
 describe("feature flag defaults (BR-GEN-19, D-10)", () => {
   it("D-10 flags are on outside production and off in production", () => {
@@ -31,12 +39,13 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 70 unique flags, without the retired duplicate names", () => {
+  it("registers 71 unique flags, without the retired duplicate names", () => {
     // 45 at M0 kickoff + FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) + FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46)
     // + 8 M1 proposed flags (scope §2, B-49..B-52) + 2 from the M1 review (B-56, B-57)
-    // + 11 M2 proposed flags (scope §2, B-60..B-64) + 2 M2 release switches (scope D2).
-    expect(FLAG_KEYS).toHaveLength(70);
-    expect(new Set(FLAG_KEYS).size).toBe(70);
+    // + 11 M2 proposed flags (scope §2, B-60..B-64) + 2 M2 release switches (scope D2)
+    // + FF_SEARCH_RANKING_BOOSTS (ADR-006 §6, BR-DISC-20, B-66).
+    expect(FLAG_KEYS).toHaveLength(71);
+    expect(new Set(FLAG_KEYS).size).toBe(71);
     for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL"]) expect(FLAG_KEYS).not.toContain(retired);
     expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
   });
@@ -93,5 +102,33 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     for (const { key } of RELEASE_FLAGS)
       for (const env of ["development", "test", "staging", "production"] as const)
         expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
+  });
+
+  it("release switches ignore feature_flags override rows (ADR-007 §8)", () => {
+    for (const { key } of RELEASE_FLAGS) {
+      expect(flagKind(key)).toBe("release");
+      expect(isOverridable(key)).toBe(false);
+      for (const env of ["development", "test", "staging", "production"] as const)
+        expect(resolveFlags(env, [{ key, enabled: true }])[key], `${key} ${env}`).toBe(false);
+    }
+    // Other kinds stay overridable.
+    expect(isOverridable("FF_COLLECTIONS")).toBe(true);
+    expect(isOverridable("FF_SUPPLIER_METRICS")).toBe(true);
+    expect(resolveFlags("staging", [{ key: "FF_SUPPLIER_METRICS", enabled: true }]).FF_SUPPLIER_METRICS).toBe(true);
+  });
+
+  it("FF_SEARCH_RANKING_BOOSTS is a proposed flag, off everywhere (ADR-006 §6, BR-DISC-20, B-66)", () => {
+    expect(flagKind("FF_SEARCH_RANKING_BOOSTS")).toBe("proposed");
+    for (const env of ["development", "test", "staging", "production"] as const)
+      expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(false);
+  });
+
+  it("staging: only the D-10 flags are on by default (M2 scope §2: FF_COLLECTIONS, FF_FEATURED_SUPPLIERS_HUB, FF_SAVED_SEARCHES on)", () => {
+    const on = Object.entries(resolveFlags("staging", []))
+      .filter(([, v]) => v)
+      .map(([k]) => k)
+      .sort();
+    expect(on).toEqual(D10_FLAGS.map((f) => f.key).sort());
+    expect(on).toEqual(expect.arrayContaining(["FF_COLLECTIONS", "FF_FEATURED_SUPPLIERS_HUB", "FF_SAVED_SEARCHES"]));
   });
 });

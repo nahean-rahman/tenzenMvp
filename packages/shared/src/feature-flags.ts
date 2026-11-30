@@ -39,6 +39,7 @@ export const D10_FLAGS = [
  * M2 (scope §2, B-60..B-64) added FF_DISCOVERY_PERSONALIZATION, FF_HOME_TESTIMONIALS, FF_PRODUCT_ORDER_COUNT,
  * FF_PRODUCT_FAQ, FF_UNVERIFIED_PRODUCT_PAGE, FF_UNVERIFIED_PROFILE_MEDIA, FF_PUBLIC_CERTIFICATE_DOWNLOAD,
  * FF_SUPPLIER_TYPE_BUCKETS, FF_GUEST_RECENTLY_VIEWED, FF_UNIT_PREFERENCE and FF_TICKET_CUSTOMER_REOPEN (all off).
+ * ADR-006 §6 added FF_SEARCH_RANKING_BOOSTS (BR-DISC-20, B-66, off): verification-level and freshness ranking boosts.
  */
 export const PROPOSED_FLAGS = [
   "FF_ANNOUNCEMENTS",
@@ -80,6 +81,7 @@ export const PROPOSED_FLAGS = [
   "FF_RFQ_CLOSE_RULES",
   "FF_RFQ_LIMITS",
   "FF_SAVED_LISTS",
+  "FF_SEARCH_RANKING_BOOSTS",
   "FF_SHIPMENT_INCIDENTS",
   "FF_SOURCING_INSIGHTS",
   "FF_STAFF_NO_COMPANY",
@@ -105,6 +107,8 @@ export const PROPOSED_FLAGS = [
 /**
  * Release switches (M2 scope, CTO decision D2): hide entry points to screens of a later milestone (Post RFQ, Request
  * quote, Request order) until that milestone ships and re-tests the M2 screens. Off everywhere by default.
+ * ADR-007 §8: the value is code-only. `feature_flags` rows for these keys are ignored, so no database toggle can expose
+ * a call to action whose target screen does not exist; the milestone that ships the target flips the code default.
  */
 export const RELEASE_FLAGS = [
   { key: "FF_RELEASE_M3_QUOTING", kind: "release", source: "M2 scope D2/D3 (RFQ and quote entry points, M3)" },
@@ -129,20 +133,35 @@ export function isFlagKey(key: string): key is FlagKey {
   return FLAG_KEYS.includes(key as FlagKey);
 }
 
-/** The value a flag has when no `feature_flags` row overrides it. */
-export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
-  const def = FLAG_DEFS.find((f) => f.key === key);
-  if (!def) return false;
-  return def.kind === "d10" && appEnv !== "production";
+export function flagKind(key: FlagKey): FlagKind | undefined {
+  return FLAG_DEFS.find((f) => f.key === key)?.kind;
 }
 
-/** Resolves every registered flag: override rows win; unknown rows are ignored. */
+/** Release switches whose target milestone has shipped (code default on). Empty in M2 (ADR-007 §8). */
+const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = [];
+
+/** The value a flag has when no `feature_flags` row overrides it. */
+export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
+  const kind = flagKind(key);
+  if (kind === "release") return SHIPPED_RELEASES.includes(key as ReleaseFlagKey);
+  return kind === "d10" && appEnv !== "production";
+}
+
+/** Whether a `feature_flags` row may override the default (release switches are code-only, ADR-007 §8). */
+export function isOverridable(key: FlagKey): boolean {
+  return flagKind(key) !== "release";
+}
+
+/** Resolves every registered flag: override rows win (except for release switches); unknown rows are ignored. */
 export function resolveFlags(
   appEnv: AppEnv,
   overrides: readonly { key: string; enabled: boolean }[],
 ): Record<FlagKey, boolean> {
   const byKey = new Map(overrides.map((o) => [o.key, o.enabled]));
   const out = {} as Record<FlagKey, boolean>;
-  for (const key of FLAG_KEYS) out[key] = byKey.get(key) ?? defaultFlagValue(key, appEnv);
+  for (const key of FLAG_KEYS) {
+    const override = isOverridable(key) ? byKey.get(key) : undefined;
+    out[key] = override ?? defaultFlagValue(key, appEnv);
+  }
   return out;
 }
