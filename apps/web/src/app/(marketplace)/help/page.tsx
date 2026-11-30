@@ -136,6 +136,7 @@ export default async function HelpCenterPage({
           action="/help"
           method="get"
           role="search"
+          aria-label="Search help articles"
           className="flex w-full max-w-2xl flex-col gap-2 md:flex-row"
           data-testid="help-search"
         >

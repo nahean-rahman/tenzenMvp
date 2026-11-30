@@ -63,6 +63,10 @@ test.describe("@WF-029 buyer settings", () => {
       await page.goto(`/buyer/settings/${t.path}`);
       await expect(page.getByRole("heading", { level: 1, name: "Account Settings" })).toBeVisible();
       await expect(page.getByTestId(t.testId)).toBeVisible();
+      if (t.path === "notifications") {
+        // A11Y-08: the card's region name does not repeat another landmark's ("Notifications").
+        await expect(page.getByRole("region", { name: "Notification preferences" })).toHaveCount(1);
+      }
       const current = page.getByTestId("settings-nav").locator('a[aria-current="page"]');
       await expect(current).toHaveAttribute("href", `/buyer/settings/${t.path}`);
       // UX-16: the open tab is scrolled fully into the strip's visible part at every width (375 included).

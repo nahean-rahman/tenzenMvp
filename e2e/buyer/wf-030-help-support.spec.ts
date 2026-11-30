@@ -40,6 +40,10 @@ test.describe("@WF-030 help center", () => {
     const help = page.getByTestId("help-center");
     await expect(help.getByRole("heading", { level: 1, name: "Help Center" })).toBeVisible();
     await expect(help.getByTestId("draft-label")).toHaveText("Draft");
+    // A11Y-07: each search landmark has its own name (axe landmark-unique).
+    await expect(page.getByRole("search", { name: "Search help articles" })).toHaveCount(1);
+    if ((page.viewportSize()?.width ?? 1280) >= 768)
+      await expect(page.getByRole("search", { name: "Site search" })).toHaveCount(1);
     await expect(help.getByTestId("help-category")).toHaveCount(data.categories.length);
     for (const c of data.categories)
       await expect(help.getByTestId("help-categories")).toContainText(c.name);

@@ -629,6 +629,7 @@ export function HeaderSearchForm({ action = "/search" }: { action?: string }) {
     >
       <form
         role="search"
+        aria-label="Site search"
         action={action}
         method="get"
         onSubmit={(e) => {

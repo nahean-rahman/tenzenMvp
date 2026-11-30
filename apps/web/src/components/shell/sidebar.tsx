@@ -44,6 +44,7 @@ export function Sidebar({ groups, appLabel }: { groups: NavGroup[]; appLabel: st
   // Remembered per browser; the server (and first paint) always renders the expanded sidebar.
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
   const current = activeHref(groups, pathname);
+  const navId = useId();
 
   const toggle = () => {
     try {
@@ -65,17 +66,22 @@ export function Sidebar({ groups, appLabel }: { groups: NavGroup[]; appLabel: st
       )}
     >
       <div className="flex-1 overflow-y-auto px-3 py-4">
-        {groups.map((g) => (
+        {groups.map((g, gi) => (
           <div key={g.label} className="mb-4">
-            <h2
+            {/*
+             * A11Y-09: group titles are list labels, not headings, so the page's h1 is the first heading (the
+             * sidebar precedes <main>). Each list is named by its title.
+             */}
+            <p
+              id={`${navId}-g${gi}`}
               className={cn(
                 "t-label-caps px-3 pb-1 text-on-night-muted uppercase",
                 collapsed && "sr-only",
               )}
             >
               {g.label}
-            </h2>
-            <ul className="flex flex-col gap-0.5">
+            </p>
+            <ul aria-labelledby={`${navId}-g${gi}`} className="flex flex-col gap-0.5">
               {g.items.map((it) => {
                 const active = current === it.href;
                 const link = (

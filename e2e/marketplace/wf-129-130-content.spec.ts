@@ -207,6 +207,13 @@ test.describe("@WF-129 @WF-130 info pages", () => {
       await expect(root.getByRole("heading", { level: 1 })).toBeVisible();
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await expect(root.getByTestId("draft-label")).toHaveText("DRAFT – not legal advice");
+      // A11Y-06: no heading level is skipped inside the page (axe heading-order).
+      const levels = await root
+        .locator("h1, h2, h3, h4")
+        .evaluateAll((hs) => hs.map((h) => Number(h.tagName.slice(1))));
+      levels.forEach((l, i) => {
+        if (i > 0) expect(l - levels[i - 1]!, `heading ${i} on ${p.path}`).toBeLessThanOrEqual(1);
+      });
       await expectNoRejectedContent(page);
       await expectPublicMeta(page, p.path, p.title);
       await expectNoHorizontalOverflow(page);

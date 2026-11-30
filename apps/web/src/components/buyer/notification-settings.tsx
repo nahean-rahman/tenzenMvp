@@ -195,7 +195,7 @@ function NotificationForm({
       ) : null}
       <Card as="section" aria-labelledby="npref-title" className="flex flex-col gap-4">
         <CardHeader
-          title={<span id="npref-title">Notifications</span>}
+          title={<span id="npref-title">Notification preferences</span>}
           subtitle="Choose where each update reaches you. Sign-in codes, password resets and invitations are always emailed."
         />
         {rows.length === 0 ? (

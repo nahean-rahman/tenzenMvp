@@ -43,7 +43,13 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     }
     const side = page.getByTestId("portal-sidebar");
     await expect(side).toBeVisible();
-    await expect(side.getByRole("heading", { level: 2 })).toHaveText(groups);
+    // A11Y-09 (M2 accessibility review): group titles name their lists instead of being h2s that preceded the
+    // page h1, so the groups are checked as named lists (same titles, same order).
+    await expect(side.getByRole("heading")).toHaveCount(0);
+    const lists = side.getByRole("list");
+    await expect(lists).toHaveCount(groups.length);
+    for (const [i, g] of groups.entries())
+      await expect(lists.nth(i)).toHaveAccessibleName(new RegExp(`^${g}$`, "i"));
     const active = side.getByRole("link", { name: "Dashboard" });
     await expect(active).toHaveAttribute("aria-current", "page");
     await expect(active.getByTestId("nav-active-indicator")).toHaveCSS(

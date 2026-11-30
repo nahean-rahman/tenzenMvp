@@ -43,6 +43,8 @@ export default function TradeAssurancePage() {
           insurance product, legal advice or part of any agreement.
         </DraftNotice>
       </div>
+      {/* A11Y-06: the topic cards' h3s sit under a section h2, not directly under the h1. */}
+      <h2 className="sr-only">How trade assurance works</h2>
       <ul className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="assurance-topics">
         <li className="min-w-0">
           <FeatureCard icon={BadgeCheck} title="Verification levels">
