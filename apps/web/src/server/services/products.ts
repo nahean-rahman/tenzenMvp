@@ -29,7 +29,6 @@ import {
 } from "@tenzen/shared";
 import type { z } from "zod";
 import { actorOf, audit, transition, type RequestMeta } from "../audit";
-import { primaryBaseUrl } from "../base-url";
 import { now } from "../clock";
 import { bumpVersion, versionedUpdate } from "../concurrency";
 import { db } from "../db";
@@ -37,6 +36,7 @@ import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, toApiError, validationFailed, type ValidationIssue } from "../http/errors";
 import type { MembershipInfo, SessionContext } from "../session";
 import { recordProductHits } from "./flag-rules";
+import { servingUrls } from "./uploads";
 import { offsetCursor, readOffset } from "./paging";
 
 // ---- types --------------------------------------------------------------------------------------------------------
@@ -95,6 +95,7 @@ const DOC_KIND_TO_DB: Record<string, Prisma.DocumentCreateInput["kind"]> = {
 };
 const DOC_KIND_TO_API: Record<string, string> = { spec_sheet: "spec_sheet", test_report: "test_report", certification: "certificate", other: "other" };
 export const ATTACH_TYPE = "Product";
+export const REVISION_ATTACH_TYPE = "ProductRevision";
 const FILE_ROUTE = "/api/v1/files/";
 const DAY_MS = 86_400_000;
 
@@ -317,13 +318,45 @@ export async function writeState(tx: DbOrTx, productId: string, s: ProductState,
   await writeChildren(tx, productId, s, userId);
 }
 
-/** Files used by a product (live or in its open revision) are attached to it so UPL-09 may serve them. */
+/**
+ * Files of the live product state are attached to the product (UPL-09 serves them while the product is public).
+ * Files that an approved revision brought in move from the revision to the product here (security M-1).
+ */
 export async function attachFiles(tx: DbOrTx, productId: string, ids: string[]): Promise<void> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return;
+  const revIds = (await tx.productRevision.findMany({ where: { productId }, select: { id: true } })).map((r) => r.id);
+  await tx.fileObject.updateMany({
+    where: {
+      id: { in: unique },
+      OR: [{ attachedId: null }, ...(revIds.length ? [{ attachedType: REVISION_ATTACH_TYPE, attachedId: { in: revIds } }] : [])],
+    },
+    data: { attachedType: ATTACH_TYPE, attachedId: productId, status: "attached" },
+  });
+}
+
+/**
+ * Security M-1: files added in a revision of an approved product attach to the ProductRevision, which is never public,
+ * so UPL-09 does not serve unmoderated files. Files the revision no longer uses are released.
+ */
+export async function attachRevisionFiles(tx: DbOrTx, revisionId: string, ids: string[]): Promise<void> {
+  const unique = [...new Set(ids)];
+  await tx.fileObject.updateMany({
+    where: { attachedType: REVISION_ATTACH_TYPE, attachedId: revisionId, ...(unique.length ? { id: { notIn: unique } } : {}) },
+    data: { attachedType: null, attachedId: null, status: "ready" },
+  });
+  if (unique.length === 0) return;
   await tx.fileObject.updateMany({
     where: { id: { in: unique }, attachedId: null },
-    data: { attachedType: ATTACH_TYPE, attachedId: productId, status: "attached" },
+    data: { attachedType: REVISION_ATTACH_TYPE, attachedId: revisionId, status: "attached" },
+  });
+}
+
+/** Releases the files still attached to a decided revision (rejected, or left over after approval). */
+export async function releaseRevisionFiles(tx: DbOrTx, revisionId: string): Promise<void> {
+  await tx.fileObject.updateMany({
+    where: { attachedType: REVISION_ATTACH_TYPE, attachedId: revisionId },
+    data: { attachedType: null, attachedId: null, status: "ready" },
   });
 }
 
@@ -451,7 +484,19 @@ async function uploadIssues(tx: DbOrTx, v: ValidationContext, field: string, pur
         (await tx.product.findMany({ where: { id: { in: attachedTo }, supplierId: v.supplierId }, select: { id: true } })).map((p) => p.id),
       )
     : new Set<string>();
-  const ok = rows.filter((r) => !r.attachedId || (r.attachedType === ATTACH_TYPE && ownProducts.has(r.attachedId)));
+  const ownRevisions = attachedTo.length
+    ? new Set(
+        (
+          await tx.productRevision.findMany({ where: { id: { in: attachedTo }, product: { supplierId: v.supplierId } }, select: { id: true } })
+        ).map((r) => r.id),
+      )
+    : new Set<string>();
+  const ok = rows.filter(
+    (r) =>
+      !r.attachedId ||
+      (r.attachedType === ATTACH_TYPE && ownProducts.has(r.attachedId)) ||
+      (r.attachedType === REVISION_ATTACH_TYPE && ownRevisions.has(r.attachedId)),
+  );
   return ok.length === unique.length
     ? []
     : [{ path: field, code: "invalid_upload", message: "Upload the file again and use the new upload." }];
@@ -545,7 +590,13 @@ export async function dryRunFacts(since: Date) {
 
 // ---- DTOs ---------------------------------------------------------------------------------------------------------
 
-export const fileUrl = (uploadId: string) => `${primaryBaseUrl()}${FILE_ROUTE}${uploadId}`;
+/**
+ * Display URLs for product files (review M1 R2): public UPL-09 URL only while the file is publicly servable, else the
+ * authorised UPL-05 path (drafts, pending / rejected / archived products, open revisions, suspended suppliers).
+ */
+export async function productFileUrls(tx: DbOrTx, ids: readonly string[]): Promise<Map<string, string>> {
+  return servingUrls(tx, ids);
+}
 
 export async function categoryPath(tx: DbOrTx, categoryId: string): Promise<{ id: string; name: string; path: string[] }> {
   const names: string[] = [];
@@ -651,6 +702,7 @@ export async function productDto(
   state: ProductState,
   opts: { ctx?: SessionContext; revision?: RevisionRow | null; includeRevision?: boolean } = {},
 ) {
+  const urls = await productFileUrls(tx, [...state.images.map((i) => i.uploadId), ...state.documents.map((d) => d.uploadId)]);
   const [category, decision, statFor, rev, appealOpen, flags] = await Promise.all([
     categoryPath(tx, state.categoryId),
     latestDecision(tx, p.publicId),
@@ -675,9 +727,9 @@ export async function productDto(
     description: state.description,
     keywords: state.keywords,
     hsCode: state.hsCode,
-    images: state.images.map((im, i) => ({ uploadId: im.uploadId, url: fileUrl(im.uploadId), alt: im.alt, position: i })),
+    images: state.images.map((im, i) => ({ uploadId: im.uploadId, url: urls.get(im.uploadId)!, alt: im.alt, position: i })),
     videoUrl: state.videoUrl,
-    documents: state.documents.map((d) => ({ ...d, contentUrl: fileUrl(d.uploadId) })),
+    documents: state.documents.map((d) => ({ ...d, contentUrl: urls.get(d.uploadId)! })),
     attributes: state.attributes,
     customSpecs: state.customSpecs,
     materials: state.materials,
@@ -855,6 +907,7 @@ export async function listSupplierProducts(ctx: SessionContext, q: z.infer<typeo
   ]);
   const hasRev = new Set(openRevs.map((r) => r.productId));
   const rejection = new Map(rejections);
+  const thumbs = await productFileUrls(tx, page.flatMap((p) => (p.images[0]?.fileObjectId ? [p.images[0].fileObjectId] : [])));
   const counts = { all: 0, draft: 0, pending_review: 0, approved: 0, rejected: 0, changes_requested: 0, archived: 0 };
   for (const g of grouped) {
     counts[g.status] = g._count._all;
@@ -869,7 +922,7 @@ export async function listSupplierProducts(ctx: SessionContext, q: z.infer<typeo
         sku: p.sku,
         status: p.status,
         category: { id: p.category.id, name: p.category.name },
-        thumbnailUrl: p.images[0]?.fileObjectId ? fileUrl(p.images[0].fileObjectId) : null,
+        thumbnailUrl: p.images[0]?.fileObjectId ? (thumbs.get(p.images[0].fileObjectId) ?? null) : null,
         priceMin: money(p.priceMinMinor, p.currency),
         priceMax: money(p.priceMaxMinor, p.currency),
         moq: p.moq,
@@ -966,11 +1019,13 @@ export async function updateSupplierProduct(ctx: SessionContext, publicId: strin
     await validateDraft(tx, next, vctx);
     await bump();
     const snapshot = next as unknown as Prisma.InputJsonValue;
+    let revisionId = rev?.id ?? null;
     if (!rev) {
       const last = await tx.productRevision.aggregate({ where: { productId: p.id }, _max: { revisionNo: true } });
       const created = await tx.productRevision.create({
         data: { productId: p.id, revisionNo: (last._max.revisionNo ?? 0) + 1, snapshot, status: "draft", submittedById: ctx.user.id },
       });
+      revisionId = created.id;
       await audit(tx, {
         actor: productActor(ctx),
         action: "product_revision.updated",
@@ -1012,7 +1067,7 @@ export async function updateSupplierProduct(ctx: SessionContext, publicId: strin
       }
       await tx.productRevision.update({ where: { id: rev.id }, data });
     }
-    await attachFiles(tx, p.id, [...next.images.map((i) => i.uploadId), ...next.documents.map((d) => d.uploadId)]);
+    await attachRevisionFiles(tx, revisionId!, [...next.images.map((i) => i.uploadId), ...next.documents.map((d) => d.uploadId)]);
     return liveDto(tx, await reload(tx, p.id), ctx);
   });
 }

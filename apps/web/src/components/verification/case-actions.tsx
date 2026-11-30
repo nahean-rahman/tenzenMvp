@@ -130,6 +130,8 @@ export function DocumentDecisions({
   const submit = async (decision: "approve" | "reject" | "request_info") => {
     const body = {
       decision,
+      // Security M-3: the file the reviewer is looking at; the server answers 409 if it was replaced meanwhile.
+      ...(doc.uploadId ? { uploadId: doc.uploadId } : {}),
       ...(decision === "reject" && reasonCode ? { reasonCode: reasonCode as never } : {}),
       ...(decision !== "approve" && comment.trim() ? { comment: comment.trim() } : {}),
     };

@@ -6,7 +6,15 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { symmetricEncrypt } from "better-auth/crypto";
 import { Prisma } from "@tenzen/db";
-import { STAFF_ROLES, TEST_FIXTURE_EMAIL_DOMAIN, TEST_SUPPORT_SECRET_HEADER, type StaffRole } from "@tenzen/shared";
+import {
+  STAFF_ROLES,
+  TEST_FIXTURE_EMAIL_DOMAIN,
+  TEST_FIXTURE_NAMESPACE_RE,
+  TEST_SUPPORT_SECRET_HEADER,
+  inTestFixtureNamespace,
+  isTestFixtureEmail,
+  type StaffRole,
+} from "@tenzen/shared";
 import { getEnv } from "@/env";
 import { audit, type RequestMeta } from "../audit";
 import { getAuth } from "../auth";
@@ -14,6 +22,7 @@ import { now } from "../clock";
 import { db } from "../db";
 import { conflict, notFound } from "../http/errors";
 import { hashPassword } from "../password";
+import { driverByName, type DriverName } from "../storage";
 
 const TEST_ACTOR = { id: null, role: "test-support" } as const;
 export const MIN_TEST_SUPPORT_SECRET_LENGTH = 32;
@@ -35,7 +44,10 @@ export function testSupportAllowed(
   return given.length > 0 && timingSafeEqual(a, b);
 }
 
-const isFixtureEmail = (email: string) => email.toLowerCase().endsWith(`@${TEST_FIXTURE_EMAIL_DOMAIN}`);
+/** Security M-4: only fixture-shaped addresses (`<role>.ns-…@example.test`), never a seed account. */
+const isFixtureEmail = (email: string) => isTestFixtureEmail(email);
+
+
 
 // ---- TSUP-01 / TSUP-02 -------------------------------------------------------------------------------------------
 
@@ -215,9 +227,15 @@ export async function createFixture(
 export async function resetNamespace(namespace: string, meta: RequestMeta) {
   const suffix = `.${namespace}@${TEST_FIXTURE_EMAIL_DOMAIN}`;
   const deleted: Record<string, number> = {};
+  // Security L-6b: stored objects of deleted uploads are removed after the commit.
+  const blobs: { driver: string; id: string; storageKey: string; visibility: string }[] = [];
+  // Security M-4: anything but a reserved `ns-…` namespace matches nothing (the schema refuses it too).
+  if (!TEST_FIXTURE_NAMESPACE_RE.test(namespace)) return { namespace, deleted };
   await db().$transaction(
     async (tx) => {
-      const users = await tx.user.findMany({ where: { email: { endsWith: suffix } }, select: { id: true, email: true } });
+      const users = (await tx.user.findMany({ where: { email: { endsWith: suffix } }, select: { id: true, email: true } })).filter((u) =>
+        inTestFixtureNamespace(u.email, namespace),
+      );
       const userIds = users.map((u) => u.id);
       const emails = users.map((u) => u.email);
       const memberships = await tx.membership.findMany({ where: { userId: { in: userIds } }, select: { buyerCompanyId: true, supplierCompanyId: true } });
@@ -248,7 +266,9 @@ export async function resetNamespace(namespace: string, meta: RequestMeta) {
           where: { OR: [{ invitedById: { in: userIds } }, { email: { endsWith: suffix } }, { supplierCompanyId: { in: ownSuppliers } }, { buyerCompanyId: { in: ownBuyers } }] },
         }),
       );
-      await count("Upload", tx.fileObject.deleteMany({ where: { OR: [{ ownerId: { in: userIds } }, { companyId: { in: [...ownSuppliers, ...ownBuyers] } }] } }));
+      const uploadWhere = { OR: [{ ownerId: { in: userIds } }, { companyId: { in: [...ownSuppliers, ...ownBuyers] } }] };
+      blobs.push(...(await tx.fileObject.findMany({ where: uploadWhere, select: { driver: true, id: true, storageKey: true, visibility: true } })));
+      await count("Upload", tx.fileObject.deleteMany({ where: uploadWhere }));
       await count("Membership", tx.membership.deleteMany({ where: { userId: { in: userIds } } }));
       await count("SupplierCompany", tx.supplierCompany.deleteMany({ where: { id: { in: ownSuppliers } } }));
       await count("BuyerCompany", tx.buyerCompany.deleteMany({ where: { id: { in: ownBuyers } } }));
@@ -266,6 +286,13 @@ export async function resetNamespace(namespace: string, meta: RequestMeta) {
     },
     { timeout: 30_000 },
   );
+  for (const b of blobs) {
+    try {
+      await driverByName(b.driver as DriverName).remove({ id: b.id, storageKey: b.storageKey, access: b.visibility as never });
+    } catch {
+      // Best effort: an object that is already gone, or a driver not available here, leaves only an orphan blob.
+    }
+  }
   return { namespace, deleted };
 }
 

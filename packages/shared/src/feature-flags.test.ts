@@ -31,11 +31,11 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 55 unique flags, without the retired duplicate names", () => {
+  it("registers 57 unique flags, without the retired duplicate names", () => {
     // 45 at M0 kickoff + FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) + FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46)
-    // + 8 M1 proposed flags (scope §2, B-49..B-52).
-    expect(FLAG_KEYS).toHaveLength(55);
-    expect(new Set(FLAG_KEYS).size).toBe(55);
+    // + 8 M1 proposed flags (scope §2, B-49..B-52) + 2 from the M1 review (B-56, B-57).
+    expect(FLAG_KEYS).toHaveLength(57);
+    expect(new Set(FLAG_KEYS).size).toBe(57);
     for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL"]) expect(FLAG_KEYS).not.toContain(retired);
     expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
   });
@@ -58,6 +58,8 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       "FF_MODERATION_PRIORITY",
       "FF_CATEGORY_DELETE",
       "FF_CATEGORY_HIDDEN_RULES",
+      "FF_VERIFICATION_REREVIEW_RESTORE",
+      "FF_VERIFICATION_DOCUMENT_RENEWAL",
     ] as const;
     expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m1]));
     for (const key of m1)

@@ -102,6 +102,7 @@ export function documentDto(d: DocRow) {
     supplierNote: typeof rd.supplierNote === "string" ? rd.supplierNote : null,
     uploadedAt: typeof rd.uploadedAt === "string" ? rd.uploadedAt : d.createdAt.toISOString(),
     reviewedAt: d.reviewedAt ? d.reviewedAt.toISOString() : null,
+    renewalOf: renewalOf(d),
   };
 }
 
@@ -437,10 +438,23 @@ export async function replaceVerificationDocument(ctx: SessionContext, documentI
   const m = supplierMembership(ctx);
   assertDates(input);
   const actor = actorOf(ctx, "supplier");
+  const flags = await getFlags();
   return db().$transaction(async (tx) => {
     const d = await ownDoc(tx, m.companyId, documentId);
     const vcase = await latestCase(tx, m.companyId);
+    // Security M-3: while a reviewer owns the document set, the file under review can't be swapped.
+    if (vcase && (CASE_IN_REVIEW as readonly string[]).includes(vcase.status)) {
+      throw conflict("case_in_review", "Documents can't be replaced while verification is in review.", {
+        currentStatus: vcase.status,
+        attemptedAction: "replace",
+      });
+    }
     const f = await usableUpload(tx, ctx, m.companyId, input.uploadId);
+    // Review M1 S1 (BR-VER-26, proposed, FF_VERIFICATION_DOCUMENT_RENEWAL, B-57): renewing a document of an approved
+    // case keeps the current one valid and sends the new file to a document-only review.
+    if (flags.FF_VERIFICATION_DOCUMENT_RENEWAL && vcase?.status === "approved" && (RENEWABLE as readonly string[]).includes(d.status)) {
+      return renewDocument(tx, ctx, m, vcase, d, f, input, meta);
+    }
     const metadata = { supplierId: m.companyPublicId, caseId: vcase?.id ?? null, previousUploadId: d.fileObjectId };
     if (d.status === "pending_review") {
       // Not yet reviewed: a new file, no status change.
@@ -496,6 +510,85 @@ export async function replaceVerificationDocument(ctx: SessionContext, documentI
     await attach(tx, f.id, d.id);
     return documentDto((await loadDoc(tx, d.id))!);
   });
+}
+
+/** Document statuses a renewal replaces (BR-VER-26). */
+const RENEWABLE = ["approved", "expiring", "expired"] as const;
+
+/** reviewData.renewalOf of a renewal document (BR-VER-26), else null. */
+export function renewalOf(d: { reviewData: Prisma.JsonValue }): string | null {
+  const v = (d.reviewData as { renewalOf?: unknown } | null)?.renewalOf;
+  return typeof v === "string" ? v : null;
+}
+
+/**
+ * BR-VER-26 (proposed, FF_VERIFICATION_DOCUMENT_RENEWAL): a renewal is a new `pending_review` document of the same kind
+ * that points at the document it renews; the renewed one keeps its status (and keeps counting for BR-VER-04) until a
+ * reviewer decides the renewal on the approved case (VCASE-05). Verification is notified (BR-NOT-10).
+ */
+async function renewDocument(
+  tx: Prisma.TransactionClient,
+  ctx: SessionContext,
+  m: ReturnType<typeof supplierMembership>,
+  vcase: CaseRow,
+  d: DocRow,
+  f: Prisma.FileObjectGetPayload<object>,
+  input: ReplaceInput,
+  meta: RequestMeta,
+) {
+  const open = await tx.document.findFirst({
+    where: { ownerType: "supplier_company", ownerId: m.companyId, deletedAt: null, reviewData: { path: ["renewalOf"], equals: d.id } },
+  });
+  if (open) {
+    throw conflict("renewal_pending", "A renewal of this document is already waiting for review. Replace that one instead.", {
+      currentStatus: open.status,
+      attemptedAction: "replace",
+    });
+  }
+  const at = now();
+  const id = randomUUID();
+  await tx.document.create({
+    data: {
+      id,
+      ownerType: "supplier_company",
+      ownerId: m.companyId,
+      verificationCaseId: vcase.id,
+      kind: d.kind,
+      status: "pending_review",
+      visibility: "private",
+      fileObjectId: f.id,
+      fileName: f.originalName ?? null,
+      sizeBytes: f.sizeBytes,
+      uploadedById: ctx.user.id,
+      number: input.number !== undefined ? input.number : d.number,
+      issuer: input.issuer !== undefined ? input.issuer : d.issuer,
+      issuedAt: input.issuedAt !== undefined ? dateOrNull(input.issuedAt) : d.issuedAt,
+      expiresAt: input.expiresAt !== undefined ? dateOrNull(input.expiresAt) : d.expiresAt,
+      reviewData: { supplierNote: input.note ?? null, uploadedAt: at.toISOString(), renewalOf: d.id },
+    },
+  });
+  await audit(tx, {
+    actor: actorOf(ctx, "supplier"),
+    action: "verification_document.uploaded",
+    entityType: "Document",
+    entityId: id,
+    after: { status: "pending_review", kind: d.kind, uploadId: f.id, renewalOf: d.id },
+    metadata: { supplierId: m.companyPublicId, caseId: vcase.id, renewal: true },
+    meta,
+  });
+  await attach(tx, f.id, id);
+  await notifyStaff(
+    tx,
+    { roles: ["verification"] },
+    {
+      type: "verification.document_renewed",
+      title: `${m.companyName} renewed a verification document`,
+      body: `${DOCUMENT_KIND_LABELS[d.kind] ?? d.kind} is waiting for review.`,
+      link: `/admin/verification/${vcase.id}`,
+      data: { caseId: vcase.id, supplierId: m.companyPublicId, documentId: id, renewalOf: d.id },
+    },
+  );
+  return documentDto((await loadDoc(tx, id))!);
 }
 
 export async function deleteVerificationDocument(ctx: SessionContext, documentId: string, meta: RequestMeta) {

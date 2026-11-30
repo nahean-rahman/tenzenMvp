@@ -1,6 +1,7 @@
 // ME-01 / ME-02: current user, memberships, staff context and the role-aware workspace switcher (D-13).
 import { writeAudit } from "@tenzen/db";
 import { STAFF_IDLE_TIMEOUT_SECONDS, type FlagKey, type Workspace } from "@tenzen/shared";
+import { auditMetadata, requestActor } from "../audit";
 import { db } from "../db";
 import { forbidden } from "../http/errors";
 import type { MembershipInfo, SessionContext } from "../session";
@@ -73,8 +74,10 @@ export async function setActiveWorkspace(
   if (before !== ws.key) {
     await db().$transaction(async (tx) => {
       await tx.session.update({ where: { id: ctx.session.id }, data: { activeWorkspace: ws.key } });
+      const actor = requestActor(ctx, { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" });
       await writeAudit(tx, {
-        actor: { id: ctx.user.id, role: ctx.isStaff ? "staff" : "self" },
+        actor,
+        metadata: auditMetadata(actor, undefined),
         action: "session.workspace_switched",
         entityType: "Session",
         entityId: ctx.session.id,

@@ -137,7 +137,12 @@ describe("SUP-02 update company profile", () => {
     const logo = await makeUpload(ownerA.id, "company_logo", a.company.id);
     const res = await call(patchCompany, C, { method: "PATCH", jar: ownerA.jar, body: { version: 1, logoUploadId: logo.id } });
     expect(res.status).toBe(200);
-    expect((await json(res)).logoUrl).toMatch(new RegExp(`^https?://[^/]+/api/v1/files/${logo.id}$`));
+    // Review M1 R2: a pending (not public) company's logo is shown through the authorised UPL-05 path; once the
+    // company is public the cacheable UPL-09 URL is returned.
+    expect((await json(res)).logoUrl).toBe(`/api/v1/uploads/${logo.id}/content`);
+    await db.supplierCompany.update({ where: { id: a.company.id }, data: { status: "active" } });
+    expect((await json(await call(getCompany, C, { jar: ownerA.jar }))).logoUrl).toMatch(new RegExp(`^https?://[^/]+/api/v1/files/${logo.id}$`));
+    await db.supplierCompany.update({ where: { id: a.company.id }, data: { status: "pending" } });
     expect(await db.fileObject.findUniqueOrThrow({ where: { id: logo.id } })).toMatchObject({
       status: "attached",
       attachedType: "SupplierCompany",

@@ -42,6 +42,7 @@ import {
   isoDay,
   levelRank,
   missingForLevel,
+  renewalOf,
   verificationDocs,
 } from "./verification";
 import { notifyStaff, notifySupplierMembers, sendQueuedEmails, type QueuedEmail } from "./verification-notify";
@@ -380,13 +381,23 @@ export async function decideVerificationDocument(
   meta: RequestMeta,
 ) {
   const actor = actorOf(ctx);
+  const flags = await getFlags();
   const result = await db().$transaction(async (tx) => {
     const c = await loadCase(tx, caseId);
     const d = await tx.document.findFirst({
       where: { id: documentId, ownerType: "supplier_company", ownerId: c.supplierId, deletedAt: null, fileObjectId: { not: null } },
     });
     if (!d) throw notFound("Document");
-    if (c.status !== "in_review" && c.status !== "escalated") {
+    // Security M-3: decide only the file the reviewer viewed.
+    if (body.uploadId && body.uploadId !== d.fileObjectId) {
+      throw conflict("stale_version", "This document's file was replaced after you opened it. Reload to review the new file.", {
+        currentUploadId: d.fileObjectId,
+      });
+    }
+    // BR-VER-26 (proposed, FF_VERIFICATION_DOCUMENT_RENEWAL): a renewal on an approved case is decided on its own.
+    const renewed = renewalOf(d);
+    const renewalReview = flags.FF_VERIFICATION_DOCUMENT_RENEWAL && c.status === "approved" && !!renewed && d.verificationCaseId === c.id;
+    if (!renewalReview && c.status !== "in_review" && c.status !== "escalated") {
       throw conflict("invalid_state_transition", "Documents are decided while the case is in review or escalated.", {
         currentStatus: c.status,
         attemptedAction: body.decision,
@@ -415,6 +426,23 @@ export async function decideVerificationDocument(
       },
     });
     if (r.count !== 1) throw conflict("stale_version", "This document changed meanwhile. Reload to see the changes.");
+    // BR-VER-26: an approved renewal supersedes the document it renews (soft-deleted, its file kept for the record).
+    if (renewed && to === "approved") {
+      const old = await tx.document.findFirst({ where: { id: renewed, ownerType: "supplier_company", ownerId: c.supplierId, deletedAt: null } });
+      if (old) {
+        await tx.document.update({ where: { id: old.id }, data: { deletedAt: now() } });
+        await audit(tx, {
+          actor,
+          action: "verification_document.superseded",
+          entityType: "Document",
+          entityId: old.id,
+          before: { status: old.status, uploadId: old.fileObjectId },
+          after: { supersededBy: d.id },
+          metadata: { caseId: c.id, kind: old.kind },
+          meta,
+        });
+      }
+    }
     return d.id;
   });
   const d = await db().document.findUniqueOrThrow({ where: { id: result }, include: { fileObject: true } });
@@ -471,6 +499,11 @@ export async function requestVerificationInfo(ctx: SessionContext, caseId: strin
       data: { caseId: c.id },
     });
   });
+}
+
+/** Legal fields held on the case for re-review (BR-VER-08); non-empty only for a re-review. */
+function pendingFields(c: CaseRow): string[] {
+  return c.pendingChanges && typeof c.pendingChanges === "object" && !Array.isArray(c.pendingChanges) ? Object.keys(c.pendingChanges) : [];
 }
 
 // ---- VCASE-07 approve ----------------------------------------------------------------------------------------------
@@ -600,10 +633,14 @@ export async function approveVerificationCase(ctx: SessionContext, caseId: strin
       },
     });
     if (r.count !== 1) throw conflict("stale_version", "This case changed meanwhile. Reload to see the changes.");
-    // T1-09 carry-over: approving a re-review applies the held legal changes.
+    // T1-09 carry-over: approving a re-review applies the held legal changes. A re-review is about those fields only:
+    // the level is kept (BR-VER-09; level changes go through ASUP-05), so it can't silently re-verify a company.
+    const reReview = pendingFields(c).length > 0;
     await applyPendingChanges(tx, c, ctx.user.id, actor, meta);
-    const company = await supplierOf(tx, c);
-    await setCompanyLevel(tx, company, body.level, actor, { reason: body.note ?? null, caseId: c.id }, meta);
+    if (!reReview) {
+      const company = await supplierOf(tx, c);
+      await setCompanyLevel(tx, company, body.level, actor, { reason: body.note ?? null, caseId: c.id }, meta);
+    }
     return notifySupplierMembers(tx, c.supplierId, {
       type: "verification.approved",
       title: `Verification approved: ${LEVEL_LABEL[body.level]}`,
@@ -617,32 +654,50 @@ export async function approveVerificationCase(ctx: SessionContext, caseId: strin
 // ---- VCASE-08 reject ----------------------------------------------------------------------------------------------
 
 export async function rejectVerificationCase(ctx: SessionContext, caseId: string, body: Q<typeof caseRejectSchema>, meta: RequestMeta) {
+  const flags = await getFlags();
   const actor = actorOf(ctx);
   return caseWrite(ctx, caseId, async (tx, c) => {
-    const discarded = c.pendingChanges && typeof c.pendingChanges === "object" ? Object.keys(c.pendingChanges) : [];
+    const discarded = pendingFields(c);
+    // Review M1 R1 (BR-VER-25, proposed, FF_VERIFICATION_REREVIEW_RESTORE, B-56): rejecting the re-review of an
+    // approved case returns it to Approved; the held changes are discarded and the level is unchanged. Off: the case
+    // is Rejected (level kept, BR-VER-09); the next legal edit opens a new re-review case (BR-VER-08).
+    // "Approved before" = it carries an earlier decision (re-reviews opened on a not-started / new case have none).
+    const wasApproved = c.levelGranted !== null || c.decidedAt !== null;
+    const restore = flags.FF_VERIFICATION_REREVIEW_RESTORE && discarded.length > 0 && wasApproved;
     await transition(tx, {
       entity: "verification_case",
       entityId: c.id,
       entityPublicId: c.publicId,
       from: c.status,
-      to: "rejected",
-      action: "reject",
+      to: restore ? "approved" : "rejected",
+      action: restore ? "reject_re_review" : "reject",
       actor,
-      after: { reasonCode: body.reasonCode, comment: body.comment },
+      after: { reasonCode: body.reasonCode, comment: body.comment, ...(restore ? { levelKept: true } : {}) },
       metadata: discarded.length ? { discardedPendingChanges: discarded } : undefined,
       meta,
     });
     const r = await tx.verificationCase.updateMany({
       where: { id: c.id, status: c.status },
-      data: {
-        status: "rejected",
-        decidedAt: now(),
-        decidedById: ctx.user.id,
-        decisionReason: `${body.reasonCode}: ${body.comment}`,
-        pendingChanges: Prisma.DbNull,
-      },
+      data: restore
+        ? { status: "approved", decidedAt: now(), decidedById: ctx.user.id, pendingChanges: Prisma.DbNull }
+        : {
+            status: "rejected",
+            decidedAt: now(),
+            decidedById: ctx.user.id,
+            decisionReason: `${body.reasonCode}: ${body.comment}`,
+            pendingChanges: Prisma.DbNull,
+          },
     });
     if (r.count !== 1) throw conflict("stale_version", "This case changed meanwhile. Reload to see the changes.");
+    if (restore) {
+      return notifySupplierMembers(tx, c.supplierId, {
+        type: "verification.re_review_rejected",
+        title: "Your legal detail changes were not approved",
+        body: body.comment,
+        link: "/supplier/verification",
+        data: { caseId: c.id, reasonCode: body.reasonCode, fields: discarded },
+      });
+    }
     return notifySupplierMembers(tx, c.supplierId, {
       type: "verification.rejected",
       title: "Verification was not approved",

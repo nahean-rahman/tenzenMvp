@@ -32,6 +32,8 @@ import { bumpVersion, versionedUpdate } from "../concurrency";
 import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { MembershipInfo, SessionContext } from "../session";
+import { servingUrls } from "./uploads";
+import { notifyStaff } from "./verification-notify";
 
 type BankInput = z.infer<typeof bankAccountInputSchema>;
 type LegalInput = z.infer<typeof supplierLegalSchema>;
@@ -75,8 +77,14 @@ function legalLocked(c: CaseRow | null): boolean {
 
 // ---- DTOs ------------------------------------------------------------------------------------------------------
 
-const fileUrl = (path: string | null): string | null => {
+/**
+ * Display URL of a stored profile image path (review M1 R2): an upload is shown with the URL `servingUrls` picked
+ * (public UPL-09 only while the company is public, else the authorised UPL-05 path); other stored URLs unchanged.
+ */
+const fileUrl = (path: string | null, urls: Map<string, string>): string | null => {
   if (!path) return null;
+  const id = uploadIdOf(path);
+  if (id && urls.has(id)) return urls.get(id)!;
   return path.startsWith("/") ? `${primaryBaseUrl()}${path}` : path;
 };
 const uploadIdOf = (path: string): string | null => {
@@ -168,6 +176,7 @@ function companyDto(
   docs: DocRow[],
   vcase: CaseRow | null,
   bank: Prisma.SupplierBankAccountGetPayload<object> | null | undefined,
+  urls: Map<string, string>,
 ) {
   return {
     id: c.publicId,
@@ -211,13 +220,13 @@ function companyDto(
     exportMarkets: c.exportMarkets,
     annualExportRange: c.annualExportRange,
     about: c.about,
-    logoUrl: fileUrl(c.logoUrl),
-    coverUrl: fileUrl(c.coverUrl),
+    logoUrl: fileUrl(c.logoUrl, urls),
+    coverUrl: fileUrl(c.coverUrl, urls),
     photos: c.photoUrls.flatMap((p) => {
       const id = uploadIdOf(p);
       if (!id) return [];
       const d = photoDetailsOf(c).get(id);
-      return [compact({ uploadId: id, url: fileUrl(p)!, caption: d?.caption, kind: d?.kind })];
+      return [compact({ uploadId: id, url: fileUrl(p, urls)!, caption: d?.caption, kind: d?.kind })];
     }),
     certifications: certificationsDto(c, docs),
     catalogs: docs
@@ -251,7 +260,12 @@ export async function companyView(tx: DbOrTx, companyId: string, includeBank: bo
     latestCase(tx, companyId),
     includeBank ? primaryBank(tx, companyId) : Promise.resolve(undefined),
   ]);
-  return { row: c, dto: companyDto(c, docs, vcase, bank) };
+  const imageIds = [c.logoUrl, c.coverUrl, ...c.photoUrls].flatMap((p) => {
+    const id = p ? uploadIdOf(p) : null;
+    return id ? [id] : [];
+  });
+  const urls = await servingUrls(tx, imageIds);
+  return { row: c, dto: companyDto(c, docs, vcase, bank, urls) };
 }
 
 function onboardingDto(view: Awaited<ReturnType<typeof companyView>>, extra: Record<string, unknown> = {}) {
@@ -646,10 +660,20 @@ export async function saveSupplierOnboardingStep(ctx: SessionContext, input: Sup
       if (input.data.legalName !== c.legalName && legalLocked(vcase)) {
         throw conflict("locked", "Legal details are locked while verification is in review.", { fields: ["legalName"] });
       }
+      if (input.data.legalName !== c.legalName && (await everVerified(tx, c))) throw verifiedLegalLock(["legalName"]);
       data = basicsData({ ...input.data, mainCategoryIds: categoryIds });
     } else if (input.step === "legal_bank") {
       if (legalLocked(vcase)) {
         throw conflict("locked", "Legal details are locked while verification is in review.", { fields: ["legal"] });
+      }
+      if (await everVerified(tx, c)) {
+        // Review M1 R1: a company verified before finishing registration (ASUP-05) changes legal details only through
+        // the profile, where they are held for re-review (BR-VER-08).
+        const before = legalDto(c, await companyDocs(tx, c.id)) as Record<string, unknown>;
+        const fields = Object.entries(input.data.legal)
+          .filter(([k, v]) => JSON.stringify(before[k] ?? null) !== JSON.stringify(v ?? null))
+          .map(([k]) => `legal.${k}`);
+        if (fields.length) throw verifiedLegalLock(fields);
       }
       await writeLegal(tx, c.id, vcase?.id ?? null, input.data.legal, ctx.user.id);
       if (input.data.bankAccount) {
@@ -800,8 +824,10 @@ export async function updateSupplierCompany(ctx: SessionContext, input: Supplier
         fields: Object.keys(changed),
       });
     }
-    // BR-VER-08: after approval, legal changes are held for re-review; the live profile keeps the approved values.
-    const holdForReview = legalChanged && vcase?.status === "approved";
+    // BR-VER-08 (review M1 R1): once the company has been verified, legal changes are held for re-review and the live
+    // profile keeps the approved values. Decided on the company state (current level or any approved case), not on
+    // the latest case alone: a rejected re-review or an ASUP-05 manual level must not open a bypass.
+    const holdForReview = legalChanged && (await everVerified(tx, c));
 
     if (input.mainCategoryIds) input.mainCategoryIds = await assertCategories(tx, input.mainCategoryIds, "mainCategoryIds");
     if (input.logoUploadId) await assertUploads(tx, ctx, c.id, "logoUploadId", [input.logoUploadId]);
@@ -876,27 +902,96 @@ export async function updateSupplierCompany(ctx: SessionContext, input: Supplier
         meta,
       });
     }
-    if (holdForReview && vcase) {
-      await transition(tx, {
-        entity: "verification_case",
-        entityId: vcase.id,
-        entityPublicId: vcase.publicId,
-        from: "approved",
-        to: "in_review",
-        action: "legal_field_changed",
-        actor,
-        after: { fields: Object.keys(changed), levelKept: c.verificationLevel },
-        meta,
-      });
-      const pending = { ...((vcase.pendingChanges as Record<string, unknown> | null) ?? {}), ...changed };
-      const r = await tx.verificationCase.updateMany({
-        where: { id: vcase.id, status: "approved" },
-        data: { status: "in_review", pendingChanges: pending as Prisma.InputJsonValue },
-      });
-      if (r.count !== 1) throw conflict("stale_version", "Verification changed meanwhile. Reload to see the changes.", { currentVersion: version + 1 });
-    }
+    if (holdForReview) await openReReview(tx, c, vcase, changed, actor, m.companyName, meta, version + 1);
     return (await companyView(tx, c.id, holds(ctx, m, "supplier.bank.manage"))).dto;
   });
+}
+
+const verifiedLegalLock = (fields: string[]) =>
+  conflict("locked", "Your company is verified: change legal details in the company profile, where they go to re-review.", { fields });
+
+/** True once the company has been verified: a level above Unverified, or any approved verification case (BR-VER-08). */
+async function everVerified(tx: DbOrTx, c: CompanyRow): Promise<boolean> {
+  if (c.verificationLevel !== "unverified") return true;
+  return (await tx.verificationCase.count({ where: { supplierId: c.id, OR: [{ status: "approved" }, { levelGranted: { not: null } }] } })) > 0;
+}
+
+/**
+ * BR-VER-08 re-review (review M1 R1, S2): sends only the changed legal fields to review and keeps the level (BR-VER-09).
+ * - latest case Approved → reopened (approved → in_review);
+ * - latest case Not Started (e.g. level set by ASUP-05) → that case, for the current level (not_started → in_review);
+ * - latest case Rejected, or none → a new case for the current level (not_started → in_review).
+ * The case re-enters the queue unassigned with `submittedAt` = now (queue age counts from the re-review), and the
+ * Verification team is notified (BR-NOT-10).
+ */
+async function openReReview(
+  tx: Prisma.TransactionClient,
+  c: CompanyRow,
+  latest: CaseRow | null,
+  changed: Record<string, { from: unknown; to: unknown }>,
+  actor: ReturnType<typeof actorOf>,
+  companyName: string,
+  meta: RequestMeta,
+  currentVersion: number,
+): Promise<void> {
+  const at = now();
+  const currentLevel = c.verificationLevel === "unverified" ? (latest?.levelGranted ?? latest?.levelRequested ?? "verified") : c.verificationLevel;
+  let vcase = latest;
+  if (!vcase || vcase.status === "rejected") {
+    const created = await tx.verificationCase.create({
+      data: { id: randomUUID(), supplierId: c.id, levelRequested: currentLevel, status: "not_started", createdAt: at },
+    });
+    await audit(tx, {
+      actor,
+      action: "verification_case.created",
+      entityType: "VerificationCase",
+      entityId: created.id,
+      entityPublicId: created.publicId,
+      after: { status: "not_started", supplierId: c.publicId, previousCaseId: latest?.id ?? null, reason: "legal_field_changed" },
+      meta,
+    });
+    vcase = created;
+  }
+  const from = vcase.status;
+  if (from !== "approved" && from !== "not_started") {
+    // Only reachable if the case moved meanwhile (the lock check ran first): same 409 the machine gives.
+    throw conflict("locked", "Legal details are locked while verification is in review.", { fields: Object.keys(changed) });
+  }
+  await transition(tx, {
+    entity: "verification_case",
+    entityId: vcase.id,
+    entityPublicId: vcase.publicId,
+    from,
+    to: "in_review",
+    action: "legal_field_changed",
+    actor,
+    before: { assigneeUserId: vcase.assignedToId },
+    after: { fields: Object.keys(changed), levelKept: c.verificationLevel, assigneeUserId: null, reReviewAt: at.toISOString() },
+    meta,
+  });
+  const pending = { ...((vcase.pendingChanges as Record<string, unknown> | null) ?? {}), ...changed };
+  const r = await tx.verificationCase.updateMany({
+    where: { id: vcase.id, status: from },
+    data: {
+      status: "in_review",
+      pendingChanges: pending as Prisma.InputJsonValue,
+      assignedToId: null,
+      submittedAt: at,
+      ...(from === "not_started" ? { levelRequested: currentLevel } : {}),
+    },
+  });
+  if (r.count !== 1) throw conflict("stale_version", "Verification changed meanwhile. Reload to see the changes.", { currentVersion });
+  await notifyStaff(
+    tx,
+    { roles: ["verification"] },
+    {
+      type: "verification.case_reopened",
+      title: `${companyName} changed legal details`,
+      body: `Re-review: ${Object.keys(changed).join(", ")}.`,
+      link: `/admin/verification/${vcase.id}`,
+      data: { caseId: vcase.id, supplierId: c.publicId, fields: Object.keys(changed) },
+    },
+  );
 }
 
 // ---- SUP-03 / SUP-04 ---------------------------------------------------------------------------------------------

@@ -28,8 +28,10 @@ import type { SessionContext } from "../session";
 import { flagHitDto, hitsForProduct } from "./flag-rules";
 import { offsetCursor, readOffset } from "./paging";
 import {
+  assertSupplierMaySubmit,
   categoryPath,
-  fileUrl,
+  productFileUrls,
+  releaseRevisionFiles,
   loadOwned,
   openRevision,
   productActor,
@@ -47,8 +49,10 @@ import {
   type ProductState,
 } from "./products";
 import { flushEmails, notifySupplier, type PendingEmail } from "./supplier-notify";
+import { servingUrls } from "./uploads";
 
 const HOUR_MS = 3_600_000;
+const APPEAL_ATTACH_TYPE = "ModerationAppeal";
 const REASON_LABELS: Record<string, string> = {
   prohibited_item: "Prohibited item",
   misleading_claims: "Misleading claims",
@@ -154,6 +158,7 @@ export async function listModerationQueue(q: z.infer<typeof moderationQueueQuery
   const offset = readOffset(q.cursor);
   const page = entries.slice(offset, offset + q.limit);
   const t = now().getTime();
+  const thumbs = await productFileUrls(db(), page.flatMap((e) => (e.p.images[0]?.fileObjectId ? [e.p.images[0].fileObjectId] : [])));
   return {
     items: page.map((e) => ({
       productId: e.p.publicId,
@@ -164,7 +169,7 @@ export async function listModerationQueue(q: z.infer<typeof moderationQueueQuery
       ...(flags.FF_MODERATION_PRIORITY ? { priority: priorityOf(e.p.id) } : {}),
       submittedAt: e.submittedAt.toISOString(),
       ageHours: Math.max(0, Math.floor((t - e.submittedAt.getTime()) / HOUR_MS)),
-      thumbnailUrl: e.p.images[0]?.fileObjectId ? fileUrl(e.p.images[0].fileObjectId) : null,
+      thumbnailUrl: e.p.images[0]?.fileObjectId ? (thumbs.get(e.p.images[0].fileObjectId) ?? null) : null,
       flags: (hitsBy.get(e.p.id) ?? []).map(flagHitDto),
     })),
     nextCursor: offset + q.limit < entries.length ? offsetCursor(offset + q.limit) : null,
@@ -337,6 +342,9 @@ async function decide(ctx: SessionContext, publicId: string, d: Decision, meta: 
         const live = stateFromRow(p, await productDocs(tx, p.id));
         await applySnapshot(tx, p, stateFromSnapshot(rev!.snapshot, live), ctx.user.id);
       }
+      // Security M-1: approval moved the revision's files onto the product (applySnapshot → attachFiles); a rejection
+      // releases them. Files of a "changes requested" revision stay on it for the supplier's next edit.
+      if (d.kind !== "request_changes") await releaseRevisionFiles(tx, rev!.id);
       await tx.product.update({ where: { id: p.id }, data: bumpVersion });
     } else {
       if (p.status === "pending_review" && (await openAppeal(tx, p.id))) {
@@ -461,6 +469,23 @@ async function originalReason(tx: DbOrTx, a: AppealRow): Promise<string | null> 
   return ((row?.after ?? {}) as { reasonCode?: string }).reasonCode ?? null;
 }
 
+/** Review M1 S3: the files sent with an appeal (authorised UPL-05 URLs; moderators and the supplier may read them). */
+async function appealAttachments(tx: DbOrTx, a: AppealRow) {
+  if (!a.attachmentFileIds.length) return [];
+  const [rows, urls] = await Promise.all([
+    tx.fileObject.findMany({
+      where: { id: { in: a.attachmentFileIds }, deletedAt: null },
+      select: { id: true, originalName: true, mime: true, sizeBytes: true },
+    }),
+    servingUrls(tx, a.attachmentFileIds),
+  ]);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return a.attachmentFileIds.flatMap((id) => {
+    const f = byId.get(id);
+    return f ? [{ uploadId: f.id, fileName: f.originalName ?? "file", contentType: f.mime, sizeBytes: f.sizeBytes, url: urls.get(f.id)! }] : [];
+  });
+}
+
 async function appealDto(tx: DbOrTx, a: AppealRow) {
   return {
     id: a.id,
@@ -469,6 +494,7 @@ async function appealDto(tx: DbOrTx, a: AppealRow) {
     status: APPEAL_STATUS_API[a.status],
     message: a.reason,
     originalReason: await originalReason(tx, a),
+    attachments: await appealAttachments(tx, a),
     decisionNote: a.decisionNote,
     createdAt: a.createdAt.toISOString(),
     decidedAt: a.decidedAt ? a.decidedAt.toISOString() : null,
@@ -491,6 +517,9 @@ export async function createAppeal(ctx: SessionContext, publicId: string, b: z.i
   const m = supplierOf(ctx);
   return db().$transaction(async (tx) => {
     const p = await loadOwned(tx, ctx, publicId);
+    // Review M1 S4: a suspended (or, with FF_UNVERIFIED_SUPPLIER_LISTING off, unverified) supplier can't appeal, as it
+    // can't submit: an overturn would otherwise publish its product.
+    await assertSupplierMaySubmit(tx, p.supplierId);
     if (await openAppeal(tx, p.id)) {
       throw conflict("appeal_open", "An appeal for this product is already open.", { currentStatus: p.status, attemptedAction: "appeal" });
     }
@@ -536,6 +565,14 @@ export async function createAppeal(ctx: SessionContext, publicId: string, b: z.i
       },
       include: appealInclude,
     });
+    // Review M1 S3: unattached files belong to the appeal from now on (UPL-05 for moderators and the supplier); files
+    // already on one of the supplier's products stay there and are readable through the product.
+    if (ids.length) {
+      await tx.fileObject.updateMany({
+        where: { id: { in: ids }, attachedId: null },
+        data: { attachedType: APPEAL_ATTACH_TYPE, attachedId: a.id, status: "attached" },
+      });
+    }
     await audit(tx, {
       actor,
       action: "moderation_appeal.created",

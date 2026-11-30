@@ -35,6 +35,7 @@ export const TRANSITION_AUDIT_EVENTS = {
       reject: "verification_case.rejected",
       escalate: "verification_case.escalated",
       legal_field_changed: "verification_case.reopened",
+      reject_re_review: "verification_case.re_review_rejected",
     },
   },
   supplier: {
@@ -135,14 +136,49 @@ export interface RequestMeta {
   userAgent: string | null;
 }
 
-/** Actor label for audit rows: `staff:<roles>`, `supplier:<role>`, `buyer:<role>` or `user`. */
-export function actorOf(ctx: SessionContext, companyKind?: "buyer" | "supplier"): AuditActor {
+/**
+ * Audit actor during a read-only "view as" overlay (BR-IMP-04, review M1 S5 / security M-2): the row names the STAFF
+ * member (id, `staff:<roles>`, `impersonatorId`), never the viewed user; audit()/transition() add
+ * `metadata.impersonationId` and `metadata.viewingAsUserId`.
+ */
+export interface ContextActor extends AuditActor {
+  impersonationId?: string;
+  viewingAsUserId?: string;
+}
+
+/** The staff actor of an impersonation overlay, else `fallback`. Use for every audit row written from a request. */
+export function requestActor(ctx: SessionContext, fallback: AuditActor): ContextActor {
+  const imp = ctx.impersonation;
+  if (!imp) return fallback;
+  const s = imp.staff;
+  return {
+    id: s.user.id,
+    role: `staff:${s.staffRoles.join(",")}`,
+    impersonatorId: s.user.id,
+    impersonationId: imp.id,
+    viewingAsUserId: imp.targetUserId,
+  };
+}
+
+/** Actor label for audit rows: `staff:<roles>`, `supplier:<role>`, `buyer:<role>` or `user` (staff while impersonating). */
+export function actorOf(ctx: SessionContext, companyKind?: "buyer" | "supplier"): ContextActor {
+  if (ctx.impersonation) return requestActor(ctx, { id: ctx.user.id, role: "user" });
   if (companyKind) {
     const m = ctx.memberships.find((x) => x.companyKind === companyKind);
     if (m) return { id: ctx.user.id, role: `${companyKind}:${m.role}` };
   }
   if (ctx.isStaff) return { id: ctx.user.id, role: `staff:${ctx.staffRoles.join(",")}` };
   return { id: ctx.user.id, role: "user" };
+}
+
+/** Adds the impersonation ids of a ContextActor to the row's metadata. */
+export function auditMetadata(actor: AuditActor, metadata: unknown): unknown {
+  const a = actor as ContextActor;
+  if (!a.impersonationId) return metadata;
+  const extra = { impersonationId: a.impersonationId, viewingAsUserId: a.viewingAsUserId ?? null };
+  if (metadata === undefined || metadata === null) return extra;
+  if (typeof metadata === "object" && !Array.isArray(metadata)) return { ...(metadata as Record<string, unknown>), ...extra };
+  return { value: metadata, ...extra };
 }
 
 export const SYSTEM_ACTOR: AuditActor = { id: null, role: "system" };
@@ -180,7 +216,7 @@ export async function transition<E extends AuditedEntity>(tx: DbOrTx, t: Transit
     entityPublicId: t.entityPublicId ?? null,
     before: { status: t.from, ...(t.before ?? {}) },
     after: { status: t.to, ...(t.after ?? {}) },
-    metadata: t.metadata,
+    metadata: auditMetadata(t.actor, t.metadata),
     ip: t.meta?.ip ?? null,
     userAgent: t.meta?.userAgent ?? null,
   });
@@ -210,7 +246,7 @@ export async function audit(
     entityPublicId: e.entityPublicId ?? null,
     before: e.before,
     after: e.after,
-    metadata: e.metadata,
+    metadata: auditMetadata(e.actor, e.metadata),
     ip: e.meta?.ip ?? null,
     userAgent: e.meta?.userAgent ?? null,
   });

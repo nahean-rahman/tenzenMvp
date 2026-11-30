@@ -165,11 +165,16 @@ describe("M1 supply-side machines", () => {
       ["info_requested", "escalated", "escalate"],
       ["escalated", "approved", "approve"],
       ["approved", "in_review", "legal_field_changed"],
+      ["not_started", "in_review", "legal_field_changed"],
+      ["in_review", "approved", "reject_re_review"],
+      ["escalated", "approved", "reject_re_review"],
     ] as const)
       expect(canTransition(verificationCaseMachine, from, to, action), `${from}→${to}`).toBe(true);
     expect(canTransition(verificationCaseMachine, "not_started", "approved")).toBe(false);
     expect(canTransition(verificationCaseMachine, "submitted", "approved")).toBe(false);
     expect(nextStatuses(verificationCaseMachine, "rejected")).toEqual([]);
+    expect(canTransition(verificationCaseMachine, "rejected", "in_review", "legal_field_changed")).toBe(false);
+    expect(canTransition(verificationCaseMachine, "submitted", "approved", "reject_re_review")).toBe(false);
   });
 
   it("product moderation follows spec 08 §F, including the D-10 appeal", () => {

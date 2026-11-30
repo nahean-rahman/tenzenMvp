@@ -12,7 +12,10 @@ import {
   supplierCompanyUpdateSchema,
   supplierInvitationCreateSchema,
   supplierOnboardingStepSchema,
+  isTestFixtureEmail,
+  testFixtureNamespaceOf,
   testSupportFixtureSchema,
+  testSupportResetSchema,
   verificationSubmitSchema,
 } from "./m1";
 
@@ -86,10 +89,17 @@ describe("M1 request schemas", () => {
   it("test support only accepts example.test addresses and needs staff roles for the staff fixture", () => {
     expect(fixtureEmailSchema.safeParse("owner.run1@example.test").success).toBe(true);
     expect(fixtureEmailSchema.safeParse("someone@gmail.com").success).toBe(false);
-    const f = { fixture: "staff", namespace: "run-123", password: "fixture-pass-1" };
+    // Security M-4: namespaces are reserved as `ns-…` so fixtures never overlap seed accounts.
+    const f = { fixture: "staff", namespace: "ns-run-123", password: "fixture-pass-1" };
     expect(testSupportFixtureSchema.safeParse(f).success).toBe(false);
     expect(testSupportFixtureSchema.safeParse({ ...f, staffRoles: ["verification"] }).success).toBe(
       true,
     );
+    for (const namespace of ["run-123", "admin", "ns-", "NS-abc"])
+      expect(testSupportResetSchema.safeParse({ namespace }).success, namespace).toBe(false);
+    expect(isTestFixtureEmail("staff-super-admin.ns-run-123@example.test")).toBe(true);
+    expect(testFixtureNamespaceOf("owner.ns-run-123@example.test")).toBe("ns-run-123");
+    for (const seed of ["kamal.hossain@example.test", "admin@example.test", "owner.run1@example.test", "a.ns-x@tenzen.shop"])
+      expect(isTestFixtureEmail(seed), seed).toBe(false);
   });
 });

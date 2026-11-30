@@ -20,8 +20,11 @@ export const JOURNEY_NEEDS_HARNESS =
 
 const tsupHeaders = () => ({ "x-test-support-secret": SECRET });
 
-/** A namespace for this test's records: `<role>.<ns>@example.test` (TSUP-04 deletes by that suffix). */
-export const newNamespace = (prefix: string) => `${prefix}-${randomUUID().slice(0, 8)}`;
+/**
+ * A namespace for this test's records: `<role>.<ns>@example.test` (TSUP-04 deletes by that suffix). Namespaces are
+ * reserved as `ns-…` (security M-4) so fixture addresses never overlap seed accounts.
+ */
+export const newNamespace = (prefix: string) => `ns-${prefix}-${randomUUID().slice(0, 8)}`;
 export const nsEmail = (role: string, ns: string) => `${role}.${ns}@example.test`;
 
 /** Same-origin header for writes from a page's session. */

@@ -637,6 +637,8 @@ export const documentDecisionSchema = z
     decision: z.enum(["approve", "reject", "request_info"]),
     reasonCode: z.enum(DOCUMENT_REJECT_REASONS).optional(),
     comment: z.string().trim().max(2000).optional(),
+    /** Security M-3: the upload the reviewer viewed; a different current file → 409 stale_version. */
+    uploadId: z.uuid().optional(),
   })
   .refine((v) => v.decision !== "reject" || v.reasonCode !== undefined, {
     message: "A reason is required to reject",
@@ -855,9 +857,24 @@ export const TEST_FIXTURES = [
   "supplier_team",
   "staff",
 ] as const;
+/**
+ * Security M-4: fixture namespaces are reserved as `ns-…`, so fixture addresses `<role>.ns-…@example.test` never
+ * overlap the seed accounts (`first.last@example.test`). TSUP-01/02/04/05 serve and touch only that shape.
+ */
+export const TEST_FIXTURE_NAMESPACE_RE = /^ns-[a-z0-9][a-z0-9-]{1,36}$/;
+const FIXTURE_EMAIL_RE = /^[a-z0-9][a-z0-9-]*\.(ns-[a-z0-9][a-z0-9-]{1,36})@example\.test$/;
+/** The namespace of a test-support fixture address, or null for any other address (seed users included). */
+export function testFixtureNamespaceOf(email: string): string | null {
+  return FIXTURE_EMAIL_RE.exec(email.trim().toLowerCase())?.[1] ?? null;
+}
+export const isTestFixtureEmail = (email: string): boolean => testFixtureNamespaceOf(email) !== null;
+/** TSUP-04's predicate: the address belongs to `namespace`, which must itself be a reserved `ns-…` name. */
+export function inTestFixtureNamespace(email: string, namespace: string): boolean {
+  return TEST_FIXTURE_NAMESPACE_RE.test(namespace) && testFixtureNamespaceOf(email) === namespace;
+}
 const namespaceSchema = z
   .string()
-  .regex(/^[a-z0-9][a-z0-9-]{2,39}$/, "Use 3–40 lowercase letters, digits or hyphens");
+  .regex(TEST_FIXTURE_NAMESPACE_RE, "Use ns- followed by 2–37 lowercase letters, digits or hyphens");
 export const testSupportEmailQuerySchema = z.object({
   email: fixtureEmailSchema,
   template: z.string().max(60).optional(),

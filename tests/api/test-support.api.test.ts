@@ -9,7 +9,8 @@ import { GET as latestOtp } from "../../apps/web/src/app/api/test-support/otp/la
 import { POST as staffTotp } from "../../apps/web/src/app/api/test-support/staff-totp/route";
 import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
 import { parseEnv, resetEnvCache } from "../../apps/web/src/env";
-import { testSupportAllowed } from "../../apps/web/src/server/services/test-support";
+import { resetNamespace, testSupportAllowed } from "../../apps/web/src/server/services/test-support";
+import { driverByName } from "../../apps/web/src/server/storage";
 import { Jar, authCall, call, db, json, signIn, totpFromUri, uniqueEmail } from "./_helpers";
 
 const SECRET = "test-support-secret-for-api-tests-only-0123456789";
@@ -110,11 +111,40 @@ describe("TSUP-03 / TSUP-04 fixtures", () => {
     const empty = await json(await call(resetFixtures, "/x", { headers: H(), body: { namespace: n } }));
     expect(empty.deleted.User).toBe(0);
   });
+
+  it("security M-4: namespace 'admin' is refused (422) and, called directly, matches no seed account", async () => {
+    const plain = await db.user.create({ data: { id: crypto.randomUUID(), email: uniqueEmail("seed-like"), name: "Seed-like" } });
+    expect((await call(resetFixtures, "/x", { headers: H(), body: { namespace: "admin" } })).status).toBe(422);
+    const direct = await resetNamespace("admin", { ip: null, userAgent: null });
+    expect(direct.deleted).toEqual({});
+    // A user whose address merely ends with ".admin@example.test" is not a fixture and is never touched.
+    const lookalike = await db.user.create({ data: { id: crypto.randomUUID(), email: `${crypto.randomUUID().slice(0, 6)}.admin@example.test`, name: "Look-alike" } });
+    await resetNamespace("admin", { ip: null, userAgent: null });
+    expect(await db.user.count({ where: { id: lookalike.id } })).toBe(1);
+    expect(await db.user.count({ where: { id: plain.id } })).toBe(1);
+  });
+
+  it("security L-6b: reset removes the stored objects of the namespace's uploads after the commit", async () => {
+    const n = ns();
+    const fx = await json(await call(createFixture, "/x", { headers: H(), body: { fixture: "supplier_owner", namespace: n, password: PASSWORD } }));
+    const id = crypto.randomUUID();
+    const ref = { id, storageKey: `private/verification_document/${id}.pdf`, access: "private" as const };
+    await db.fileObject.create({
+      data: { id, storageKey: ref.storageKey, driver: "local", visibility: "private", mime: "application/pdf", sizeBytes: 4, sha256: "0".repeat(64), purpose: "verification_document", status: "ready", ownerId: fx.users[0].id },
+    });
+    const local = driverByName("local");
+    await local.overwrite(ref, new Uint8Array([37, 80, 68, 70]), "application/pdf");
+    expect(await local.read(ref)).not.toBeNull();
+    const r = await json(await call(resetFixtures, "/x", { headers: H(), body: { namespace: n } }));
+    expect(r.deleted.Upload).toBe(1);
+    expect(await local.read(ref)).toBeNull();
+  });
 });
 
 describe("TSUP-01 / TSUP-02 outbox and codes", () => {
   it("returns the newest email and the sign-up code for an example.test address only", async () => {
-    const email = uniqueEmail("tsup-otp");
+    // Security M-4: only fixture-shaped addresses (`<role>.ns-…@example.test`) are served.
+    const email = `buyer-owner.${ns()}@example.test`;
     const jar = new Jar();
     const up = await authCall("/sign-up/email", {
       jar,
@@ -136,7 +166,12 @@ describe("TSUP-01 / TSUP-02 outbox and codes", () => {
 
     expect((await call(latestOtp, `/x?email=${encodeURIComponent(email)}&purpose=sign-in`, { headers: H() })).status).toBe(404);
     expect((await call(latestEmail, "/x?email=someone@tenzen.shop", { headers: H() })).status).toBe(422);
-    expect((await call(latestEmail, `/x?email=${encodeURIComponent(uniqueEmail("nobody"))}`, { headers: H() })).status).toBe(404);
+    expect((await call(latestEmail, `/x?email=${encodeURIComponent(`nobody.${ns()}@example.test`)}`, { headers: H() })).status).toBe(404);
+    // A real outbox row of a non-fixture (seed-shaped) address is never served.
+    const seedShaped = uniqueEmail("tsup-seed");
+    expect((await authCall("/sign-up/email", { jar: new Jar(), body: { name: "Fictional Buyer", email: seedShaped, password: "Correct-Horse-42!", accountType: "buyer", country: "DE", acceptTerms: true } })).status).toBe(200);
+    expect((await call(latestEmail, `/x?email=${encodeURIComponent(seedShaped)}`, { headers: H() })).status).toBe(404);
+    expect((await call(latestOtp, `/x?email=${encodeURIComponent(seedShaped)}`, { headers: H() })).status).toBe(404);
     expect((await call(latestEmail, `/x?email=${encodeURIComponent(email)}&since=2999-01-01T00:00:00.000Z`, { headers: H() })).status).toBe(404);
     expect(await db.auditLog.count({ where: { action: "test_support.otp_read", metadata: { path: ["email"], equals: email } } })).toBe(1);
   });
@@ -165,6 +200,9 @@ describe("TSUP-05 staff TOTP", () => {
     const buyer = await json(await call(createFixture, "/x", { headers: H(), body: { fixture: "buyer", namespace: n, password: PASSWORD } }));
     expect((await call(staffTotp, "/x", { headers: H(), body: { email: buyer.users[0].email } })).status).toBe(404);
     expect((await call(staffTotp, "/x", { headers: H(), body: { email: "admin@tenzen.shop" } })).status).toBe(422);
+    // Security M-4: a seeded staff account (example.test, not fixture-shaped) is never re-enrolled.
+    const plainStaff = await db.user.create({ data: { id: crypto.randomUUID(), email: uniqueEmail("plain-staff"), name: "Plain staff", staffRoles: { create: { id: crypto.randomUUID(), role: "super_admin" } } } });
+    expect((await call(staffTotp, "/x", { headers: H(), body: { email: plainStaff.email } })).status).toBe(404);
     expect(await db.auditLog.count({ where: { action: "test_support.totp_enrolled", entityId: t.userId } })).toBe(1);
     await call(resetFixtures, "/x", { headers: H(), body: { namespace: n } });
   });

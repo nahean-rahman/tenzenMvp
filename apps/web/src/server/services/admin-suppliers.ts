@@ -20,7 +20,7 @@ import { bumpVersion } from "../concurrency";
 import { db } from "../db";
 import { conflict, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
-import { bankAccountDto, companyView, latestCase } from "./supplier-company";
+import { companyView, latestCase } from "./supplier-company";
 import { decodeCursor, encodeCursor } from "./uploads";
 import { actorNames, auditEventDto, decodeOffset, encodeOffset, levelRank, missingForLevel, verificationDocs } from "./verification";
 import { addInternalNote, setCompanyLevel, supplierEntityIds, supplierFlagHits, toCsv } from "./verification-review";
@@ -163,11 +163,12 @@ export async function getAdminSupplier(ctx: SessionContext, publicId: string, me
   const rfqQuotes = await tx.quotation.count({ where: { supplierId: c.id } });
 
   // D-25 J4: bank last4 only for Super Admin / Finance (admin.finance.amounts.view); the access is audited.
-  let bankAccount = null;
+  // BR-FIN-14 (security L-2): staff see the bank name and last 4 only, never holder name, branch or SWIFT.
+  let bankAccount: { bankName: string; last4: string; updatedAt: string } | null = null;
   if (can(ctx.principal, "admin.finance.amounts.view")) {
     const bank = await tx.supplierBankAccount.findFirst({ where: { supplierId: c.id, isPrimary: true, deletedAt: null }, orderBy: { createdAt: "desc" } });
     if (bank) {
-      bankAccount = bankAccountDto(bank);
+      bankAccount = { bankName: bank.bankName, last4: bank.last4, updatedAt: bank.updatedAt.toISOString() };
       await audit(tx, {
         actor: actorOf(ctx),
         action: "supplier_bank_account.accessed",

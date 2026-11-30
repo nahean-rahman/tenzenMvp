@@ -396,6 +396,12 @@ export const verificationCaseMachine = machine<VerificationStatus>(
     ["escalated", "approved", "approve", ["admin.verification.review"]],
     ["escalated", "rejected", "reject", ["admin.verification.review"]],
     ["approved", "in_review", "legal_field_changed", ["supplier.company.legal.manage"]],
+    // Review M1 R1 (BR-VER-08): a verified company whose latest case is not Approved (ASUP-05 manual level, or a
+    // rejected re-review) sends held legal changes to review on an unsubmitted / new case.
+    ["not_started", "in_review", "legal_field_changed", ["supplier.company.legal.manage"]],
+    // Review M1 R1 (BR-VER-25, proposed, FF_VERIFICATION_REREVIEW_RESTORE, B-56): rejecting a legal-field re-review of an
+    // approved case returns it to Approved; the held changes are discarded and the level is unchanged.
+    [["in_review", "escalated"], "approved", "reject_re_review", ["admin.verification.review"]],
   ],
 );
 
