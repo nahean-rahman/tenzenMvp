@@ -22,10 +22,10 @@
       "pr": "8"
     },
     "M2": {
-      "status": "verified",
-      "attempts": 1,
-      "updated": "2026-11-30T22:31:00.151Z",
-      "note": "merged PR #9 into develop",
+      "status": "in_progress",
+      "attempts": 2,
+      "updated": "2026-11-30T23:11:55.827Z",
+      "note": "merge blocked: remote e2e on the preview failed (site URL vs deployment URL in M2 SEO assertions; CDN-consumed s-maxage)",
       "branch": "m2-discovery",
       "pr": "9"
     },
