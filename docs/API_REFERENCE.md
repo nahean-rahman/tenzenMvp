@@ -210,7 +210,8 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
 | `contact` | 5 / hour | IP |
 | `upload` | 30 / min | user |
 | `export` | 5 / min | user |
-| `public-read` | 120 / min | IP |
+| `public-read` | 120 / min (SSR catalogue pages and `/api/v1/catalog/*` share it) | IP |
+| `public-file` | 600 / min (UPL-09 public file bytes only, D-28) | IP |
 | `read` | 300 / min | user |
 | `write` | 60 / min | user |
 | `none` | not limited (cron, secret-protected) | — |
