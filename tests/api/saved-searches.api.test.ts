@@ -70,16 +70,27 @@ describe("SAVE-05 create", () => {
   it("every seeded saved search and filter set (incl. Emma's filter set without q, review R-2) is accepted by SAVE-05", async () => {
     const b = await createBuyer("ss-seed");
     expect(SAVED_SEARCHES.some((s) => s.user === "emma.schneider" && s.kind === "filter_set" && !("q" in s.query))).toBe(true);
-    // The API test database is not seeded: make the seeded category slugs exist (public, active roots).
-    for (const slug of new Set(SAVED_SEARCHES.flatMap((s) => (typeof s.query.category === "string" ? [s.query.category] : [])))) {
-      if (!(await db.category.findFirst({ where: { slug } }))) {
-        await db.category.create({ data: { id: randomUUID(), name: `Seed ${slug}`, slug, status: "active", visibility: "public" } });
+    // The shared API database may or may not hold the seed yet (suites that reseed it run in file order). When a seeded
+    // category slug is missing, a stand-in row is created for this test only and removed afterwards: a leftover row
+    // with a seed slug but another id makes a later runSeed() skip the seed parent (slug unique) and fail its children
+    // on categories_parent_id_fkey.
+    const standIns: string[] = [];
+    try {
+      for (const slug of new Set(SAVED_SEARCHES.flatMap((s) => (typeof s.query.category === "string" ? [s.query.category] : [])))) {
+        if (!(await db.category.findFirst({ where: { slug } }))) {
+          const id = randomUUID();
+          await db.category.create({ data: { id, name: `Seed ${slug}`, slug, status: "active", visibility: "public" } });
+          standIns.push(id);
+        }
       }
+      for (const s of SAVED_SEARCHES) {
+        const res = await call(create, P, { jar: b.jar, body: { name: s.name, kind: s.kind, query: s.query, alertsEnabled: s.alerts } });
+        expect(res.status, `${s.key}: ${JSON.stringify(await res.clone().json())}`).toBe(201);
+      }
+    } finally {
+      await db.category.deleteMany({ where: { id: { in: standIns } } });
     }
-    for (const s of SAVED_SEARCHES) {
-      const res = await call(create, P, { jar: b.jar, body: { name: s.name, kind: s.kind, query: s.query, alertsEnabled: s.alerts } });
-      expect(res.status, `${s.key}: ${JSON.stringify(await res.clone().json())}`).toBe(201);
-    }
+    expect(await db.category.count({ where: { id: { in: standIns } } })).toBe(0);
   });
 
   it("422 for invalid bodies and queries that would not replay", async () => {
