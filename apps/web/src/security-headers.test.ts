@@ -39,6 +39,22 @@ describe("nonce-based CSP (security R2-02, T1-20)", () => {
     expect(() => contentSecurityPolicy("x'; script-src *")).toThrow();
   });
 
+  it("WF-086 viewer: blob: documents may be framed (no default-src / frame-src / child-src) and object-src stays 'none'", async () => {
+    // The document viewer frames a sniffed PDF as a blob: URL. A blob: document inherits this policy; framing is only
+    // limited by frame-src (falling back to child-src, then default-src), none of which is set, and Chrome's PDF viewer
+    // renders under object-src 'none' (checked against Chrome 158 while fixing the M1 integration gap). If one of
+    // these directives is ever added, it must allow blob: or the viewer breaks.
+    const { CONTENT_SECURITY_POLICY, contentSecurityPolicy, newCspNonce } = await import("./security-headers");
+    for (const csp of [CONTENT_SECURITY_POLICY, contentSecurityPolicy(newCspNonce())]) {
+      const directives = csp.split(";").map((d) => d.trim());
+      for (const name of ["default-src", "frame-src", "child-src"]) {
+        const d = directives.find((x) => x.startsWith(`${name} `));
+        if (d) expect(d, name).toMatch(/\bblob:/);
+      }
+      expect(directives).toContain("object-src 'none'");
+    }
+  });
+
   it("the proxy sets a fresh policy on the request (for Next.js) and the response (for the browser)", async () => {
     const { NextRequest } = await import("next/server");
     const { proxy } = await import("./proxy");
