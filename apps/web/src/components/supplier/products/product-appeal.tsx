@@ -137,7 +137,7 @@ export function ProductAppeal({ productId, workspaceKey }: { productId: string; 
       </header>
       {expired ? <SessionExpired next={`/supplier/products/${p.id}/appeal`} /> : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card className="flex flex-col gap-3" data-testid="appeal-decision">
             <h2 className="t-h3 text-ink">Moderation Decision</h2>
@@ -256,7 +256,7 @@ export function ProductAppeal({ productId, workspaceKey }: { productId: string; 
                       }}
                     />
                   </div>
-                  <div className="flex flex-col-reverse gap-2 md:flex-row md:justify-end">
+                  <div className="flex flex-col-reverse gap-2 @2xl:flex-row @2xl:justify-end">
                     {canEdit ? (
                       <Button asChild variant="ghost">
                         <Link href={`/supplier/products/${encodeURIComponent(p.id)}/edit`}>Edit Listing Instead</Link>

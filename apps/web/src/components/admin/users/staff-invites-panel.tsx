@@ -47,7 +47,11 @@ export function StaffInvitesPanel() {
         header: "Email",
         hideable: false,
         mobile: "title",
-        cell: (i) => <span className="t-body-strong break-all">{i.email}</span>,
+        cell: (i) => (
+          <span className="t-body-strong block max-w-64 truncate" title={i.email}>
+            {i.email}
+          </span>
+        ),
       },
       { id: "roles", header: "Roles", mobile: "field", cell: (i) => rolesText(i.staffRoles) },
       { id: "by", header: "Invited By", mobile: "field", cell: (i) => i.invitedBy.name },
@@ -81,8 +85,8 @@ export function StaffInvitesPanel() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="staff-invites">
-      <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:flex-row md:items-end">
-        <FormField label="Invitation status" className="md:w-64">
+      <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 @2xl:flex-row @2xl:items-end">
+        <FormField label="Invitation status" className="@2xl:w-64">
           <Select
             options={(Object.keys(STATUS) as StaffInvitation["status"][]).map((s) => ({
               value: s,

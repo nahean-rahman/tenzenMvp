@@ -118,8 +118,8 @@ export function CategoriesScreen({ deleteOn, hsOn }: { deleteOn: boolean; hsOn: 
       {res.state === "error" ? (
         <LoadFailure failure={res.failure} onRetry={() => void reload()} resource="the category tree" next="/admin/categories" />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-          <Card as="section" aria-labelledby="tree-h" className="min-w-0 p-4 md:p-6">
+        <div className="grid gap-6 @3xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+          <Card as="section" aria-labelledby="tree-h" className="min-w-0 p-4 @2xl:p-6">
             <h2 id="tree-h" className="t-h3 mb-4 text-ink">
               Taxonomy
             </h2>
@@ -308,7 +308,7 @@ function CategoryForm({
 
   const archived = c.status === "archived";
   return (
-    <Card as="section" aria-labelledby="edit-h" className="flex flex-col gap-6 p-4 md:p-6" data-testid="category-form">
+    <Card as="section" aria-labelledby="edit-h" className="flex flex-col gap-6 p-4 @2xl:p-6" data-testid="category-form">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="edit-h" className="t-h3 text-ink">
           Edit Category
@@ -341,7 +341,7 @@ function CategoryForm({
           void save();
         }}
       >
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 @2xl:grid-cols-2">
           <FormField label="Category name" required error={errors.name}>
             <Input ref={nameRef} value={f.name} maxLength={80} disabled={archived} onChange={(e) => set("name", e.target.value)} data-testid="category-name" />
           </FormField>
@@ -370,8 +370,8 @@ function CategoryForm({
             {formError}
           </InlineAlert>
         ) : null}
-        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 md:flex-row md:flex-wrap md:justify-between">
-          <div className="flex flex-col gap-2 md:flex-row">
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 @2xl:flex-row @2xl:flex-wrap @2xl:justify-between">
+          <div className="flex flex-col gap-2 @2xl:flex-row">
             {!archived ? (
               deleteOn && c.productCount === 0 && c.children.length === 0 ? (
                 <Button type="button" variant="ghost" className="text-error-strong" onClick={() => setDeleteOpen(true)} data-testid="category-delete">
@@ -384,7 +384,7 @@ function CategoryForm({
               )
             ) : null}
           </div>
-          <div className="flex flex-col gap-2 md:flex-row">
+          <div className="flex flex-col gap-2 @2xl:flex-row">
             {hsOn ? (
               <Button asChild variant="outline">
                 <Link href={`/admin/categories/hs-codes?categoryId=${encodeURIComponent(c.id)}`}>Map HS Codes</Link>

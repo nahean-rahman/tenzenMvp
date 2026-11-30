@@ -48,11 +48,25 @@ export interface Column<T> {
   hideable?: boolean;
   defaultHidden?: boolean;
   /**
-   * Card layout under 768px (spec 10): `title` (one, bold), `status` (one, top right), `field` (up to 3 key fields).
+   * Card layout (spec 10): `title` (one, bold), `status` (one, top right), `field` (up to 3 key fields).
    * Columns without a role are not shown on cards.
    */
   mobile?: "title" | "status" | "field";
 }
+
+/**
+ * Container widths (Tailwind `@container` sizes) from which the real table replaces the card list. The switch follows
+ * the table's own width, not the viewport: beside the console sidebar a 768 px viewport leaves about 450 px, too
+ * narrow for a multi-column table (UX-21/UX-22, M1 UX review).
+ */
+export type DataTableBreakpoint = "2xl" | "3xl" | "4xl" | "5xl";
+// Static class strings so Tailwind generates them.
+const VIEW: Record<DataTableBreakpoint, { table: string; cards: string }> = {
+  "2xl": { table: "@2xl:block", cards: "@2xl:hidden" }, // 672 px
+  "3xl": { table: "@3xl:block", cards: "@3xl:hidden" }, // 768 px
+  "4xl": { table: "@4xl:block", cards: "@4xl:hidden" }, // 896 px
+  "5xl": { table: "@5xl:block", cards: "@5xl:hidden" }, // 1024 px
+};
 
 export interface DataTableProps<T> {
   columns: readonly Column<T>[];
@@ -90,6 +104,11 @@ export interface DataTableProps<T> {
   mobileStatus?: "aside" | "below";
   /** How many `mobile: "field"` columns a card shows (default 3). Raise it only when every field is short. */
   mobileFieldLimit?: number;
+  /**
+   * The table shows once the DataTable itself is at least this wide (container query); below it, the card list.
+   * Default `2xl` (672 px). Use a wider one for tables with many columns.
+   */
+  tableFrom?: DataTableBreakpoint;
   className?: string;
 }
 
@@ -97,7 +116,8 @@ const alignCls = { left: "text-left", right: "text-right tabular-nums" } as cons
 
 /**
  * WF-127 data table: sortable headers (aria-sort), column visibility toggle, row selection with bulk bar,
- * sticky header, skeleton + empty states, and a card list under 768px (spec 10) instead of a scrolling table.
+ * sticky header, skeleton + empty states, and a card list (spec 10) instead of a scrolling table while the table's own
+ * width is below `tableFrom`.
  */
 export function DataTable<T>({
   columns,
@@ -121,6 +141,7 @@ export function DataTable<T>({
   maxHeightClass = "max-h-[560px]",
   mobileStatus = "aside",
   mobileFieldLimit = 3,
+  tableFrom = "2xl",
   className,
 }: DataTableProps<T>) {
   const uid = useId();
@@ -170,7 +191,10 @@ export function DataTable<T>({
   const [scrollRef, scrolls] = useOverflows<HTMLDivElement>();
 
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
+    <div
+      className={cn("@container flex w-full min-w-0 flex-col gap-3", className)}
+      data-table-from={tableFrom}
+    >
       {(columnToggle && toggleable.length > 0) || toolbar ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">{toolbar}</div>
@@ -243,7 +267,8 @@ export function DataTable<T>({
           scrolls && focusRing,
           // `relative`: absolutely positioned descendants (sr-only text in cells) are contained by the scroll box
           // instead of the page, so they can't widen the document past the viewport.
-          "relative hidden overflow-auto rounded-lg border border-line bg-surface md:block",
+          "relative hidden overflow-auto rounded-lg border border-line bg-surface",
+          VIEW[tableFrom].table,
           maxHeightClass,
         )}
       >
@@ -361,8 +386,8 @@ export function DataTable<T>({
         </table>
       </div>
 
-      {/* Mobile (< 768px): card list. Tables never scroll the page. */}
-      <div data-testid="card-view" className="md:hidden">
+      {/* Narrow (below `tableFrom`): card list. Tables never scroll the page. */}
+      <div data-testid="card-view" className={VIEW[tableFrom].cards}>
         {loading ? (
           <LoadingRegion>
             <ul className="flex flex-col gap-3">
@@ -410,6 +435,7 @@ export function DataTable<T>({
                           label={`Select ${rowLabel(row)}`}
                           checked={isSel}
                           onChange={() => toggleRow(id)}
+                          card
                         />
                       ) : null}
                       <div className="t-body-strong min-w-0 flex-1 text-ink" data-testid="card-title">
@@ -425,16 +451,24 @@ export function DataTable<T>({
                       {statusCol.cell(row)}
                     </div>
                   ) : null}
-                  {fieldCols.length > 0 ? (
-                    <dl className="mt-3 grid grid-cols-1 gap-1">
-                      {fieldCols.map((c) => (
-                        <div key={c.id} className="flex justify-between gap-3">
-                          <dt className="t-small text-ink-muted">{c.header}</dt>
-                          <dd className="t-body text-right text-ink">{c.cell(row)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : null}
+                  {(() => {
+                    // A field whose cell renders nothing (null, false, "") is left off the card, not shown as an
+                    // empty row (UX-32).
+                    const fields = fieldCols.flatMap((c) => {
+                      const v = c.cell(row);
+                      return v === null || v === undefined || v === false || v === "" ? [] : [{ c, v }];
+                    });
+                    return fields.length > 0 ? (
+                      <dl className="mt-3 grid grid-cols-1 gap-1">
+                        {fields.map(({ c, v }) => (
+                          <div key={c.id} className="flex justify-between gap-3">
+                            <dt className="t-small text-ink-muted">{c.header}</dt>
+                            <dd className="t-body text-right text-ink">{v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : null;
+                  })()}
                   {rowActions ? (
                     <div className="mt-3 flex justify-end">{rowActions(row)}</div>
                   ) : null}
@@ -471,6 +505,7 @@ function RowCheck({
   disabled,
   text,
   idPrefix,
+  card,
 }: {
   label: string;
   checked: boolean;
@@ -479,6 +514,8 @@ function RowCheck({
   disabled?: boolean;
   text?: string;
   idPrefix?: string;
+  /** On a card: a 44 px hit area (A11Y-06), whatever the viewport. */
+  card?: boolean;
 }) {
   const input = (
     <input
@@ -491,13 +528,18 @@ function RowCheck({
         if (el) el.indeterminate = Boolean(indeterminate);
       }}
       onChange={onChange}
-      className={cn("size-5 shrink-0 cursor-pointer rounded-sm accent-ink max-md:size-6", focusRing)}
+      className={cn("shrink-0 cursor-pointer rounded-sm accent-ink", card || text ? "size-6" : "size-5", focusRing)}
     />
   );
-  // A11Y-06: on mobile cards the row checkbox gets a 44 px hit area (the label) without moving the layout.
+  // A11Y-06: on cards the row checkbox gets a 44 px hit area (the label) without moving the layout.
   if (!text) {
     return (
-      <label className="flex shrink-0 cursor-pointer items-center justify-center max-md:-m-2.5 max-md:size-11 md:contents">
+      <label
+        className={cn(
+          "shrink-0 cursor-pointer",
+          card ? "-m-2.5 flex size-11 items-center justify-center" : "contents",
+        )}
+      >
         {input}
       </label>
     );

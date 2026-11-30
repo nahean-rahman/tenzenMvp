@@ -87,7 +87,7 @@ export {
   type UploadItem,
   type UploadResult,
 } from "./components/file-upload";
-export { DataTable, type Column, type DataTableProps } from "./components/data-table";
+export { DataTable, type Column, type DataTableBreakpoint, type DataTableProps } from "./components/data-table";
 export {
   LoadingRegion,
   Skeleton,

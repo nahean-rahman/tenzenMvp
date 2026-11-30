@@ -1,5 +1,5 @@
 "use client";
-import { FileText, Upload } from "lucide-react";
+import { FileText, Upload, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatDate } from "@tenzen/shared";
 import { cn } from "../cn";
@@ -203,16 +203,19 @@ export function DocumentChecklist({
                   <Button
                     size="sm"
                     variant={it.status === "not_uploaded" ? "outline" : "info"}
-                    iconLeft={<Upload aria-hidden="true" size={14} />}
+                    // UX-29: an open upload panel is closed with "Hide Upload" and an X, not "Close" with an upload icon.
+                    iconLeft={
+                      isOpen ? <X aria-hidden="true" size={14} /> : <Upload aria-hidden="true" size={14} />
+                    }
                     aria-expanded={isOpen}
                     aria-controls={panelId}
-                    aria-label={`${isOpen ? "Close" : action} ${it.label}`}
+                    aria-label={`${isOpen ? "Hide Upload" : action} ${it.label}`}
                     {...(disabled
                       ? { disabledReason: disabledReason ?? "Uploads are not available right now." }
                       : {})}
                     onClick={() => setOpen(isOpen ? null : it.id)}
                   >
-                    {isOpen ? "Close" : action}
+                    {isOpen ? "Hide Upload" : action}
                   </Button>
                 ) : null}
               </div>

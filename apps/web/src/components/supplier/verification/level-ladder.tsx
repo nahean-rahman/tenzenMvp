@@ -22,7 +22,7 @@ export function LevelLadder({
   return (
     <div className="flex flex-col gap-4">
       <ol
-        className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @3xl:grid-cols-4"
         aria-label="Verification levels"
       >
         {LADDER.map((l, i) => {

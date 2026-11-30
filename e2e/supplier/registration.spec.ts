@@ -67,9 +67,10 @@ test.describe("@WF-031 @WF-032 @WF-033 supplier registration journey", () => {
     await card.getByTestId("registration-continue").click();
     const summary = page.getByTestId("error-summary");
     await expect(summary).toBeVisible();
+    // In the form's order (UX-28): Legal company name is the first field, Business type comes after it.
     await expect(summary.getByTestId("error-summary-item")).toContainText([
-      "Business type",
       "Legal company name",
+      "Business type",
       "Primary category",
       "Division",
       "District",

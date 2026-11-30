@@ -118,9 +118,10 @@ export function StepCompany({
 
   const form = useForm<Key>(
     {
-      companyType: c?.companyType ?? "",
+      // Key order is the error summary's order (UX-28): the order the fields appear in the form.
       legalName: c?.legalName ?? "",
       brandName: c?.brandName ?? "",
+      companyType: c?.companyType ?? "",
       primaryCategory: c?.mainCategoryIds[0] ?? "",
       establishedYear: c?.establishedYear ? String(c.establishedYear) : "",
       employeeRange: c?.factory.employeeRange ?? "",
@@ -509,7 +510,7 @@ export function StepCompany({
           <Input
             type="tel"
             autoComplete="tel"
-            placeholder="+880 1711 223344"
+            placeholder="e.g. +880 1711 223344"
             {...field("contactPerson.phone")}
           />
         </FormField>

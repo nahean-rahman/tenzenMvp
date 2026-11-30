@@ -173,7 +173,7 @@ export function ResubmitForm({
         </InlineAlert>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card
           as="section"
           aria-labelledby="resubmit-heading"
@@ -230,7 +230,7 @@ export function ResubmitForm({
               Still to upload: {stillOpen.map((r) => r.label).join(", ")}.
             </p>
           ) : null}
-          <div className="flex flex-col-reverse gap-3 md:flex-row md:justify-end">
+          <div className="flex flex-col-reverse gap-3 @2xl:flex-row @2xl:justify-end">
             <Button
               variant="outline"
               size="lg"

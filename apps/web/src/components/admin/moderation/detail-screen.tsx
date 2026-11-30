@@ -239,9 +239,9 @@ function Detail({
           </>
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid gap-6 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
-          <Card as="section" aria-labelledby="listing-h" className="p-4 md:p-6" data-testid="listing">
+          <Card as="section" aria-labelledby="listing-h" className="p-4 @2xl:p-6" data-testid="listing">
             <h2 id="listing-h" className="t-h3 text-ink">
               Listing — {productId}
             </h2>
@@ -262,7 +262,7 @@ function Detail({
             ) : (
               <p className="t-small mb-4 text-ink-muted">No images.</p>
             )}
-            <dl className="grid gap-x-6 gap-y-3 md:grid-cols-2">
+            <dl className="grid gap-x-6 gap-y-3 @2xl:grid-cols-2">
               <Info label="Category">{p.category.path.join(" › ") || p.category.name}</Info>
               <Info label="Price">
                 {priceText(p)}
@@ -282,7 +282,7 @@ function Detail({
           </Card>
 
           {d.kind === "edit" ? (
-            <Card as="section" aria-labelledby="diff-h" className="p-4 md:p-6" data-testid="moderation-diff">
+            <Card as="section" aria-labelledby="diff-h" className="p-4 @2xl:p-6" data-testid="moderation-diff">
               <h2 id="diff-h" className="t-h3 mb-4 text-ink">
                 Proposed changes
               </h2>
@@ -311,7 +311,7 @@ function Detail({
           ) : reviewable ? (
             <ActionPanel d={d} productId={productId} onDecided={onDecided} onReload={onReload} />
           ) : (
-            <Card as="section" aria-labelledby="panel-h" className="p-4 md:p-6" data-testid="action-panel-readonly">
+            <Card as="section" aria-labelledby="panel-h" className="p-4 @2xl:p-6" data-testid="action-panel-readonly">
               <h2 id="panel-h" className="t-h3 mb-2 text-ink">
                 Action Panel
               </h2>
@@ -325,7 +325,7 @@ function Detail({
             </Card>
           )}
 
-          <Card as="section" aria-labelledby="supplier-h" className="p-4 md:p-6">
+          <Card as="section" aria-labelledby="supplier-h" className="p-4 @2xl:p-6">
             <h2 id="supplier-h" className="t-h3 mb-3 text-ink">
               Supplier
             </h2>
@@ -348,7 +348,7 @@ function Detail({
             </p>
           </Card>
 
-          <Card as="section" aria-labelledby="history-h" className="p-4 md:p-6">
+          <Card as="section" aria-labelledby="history-h" className="p-4 @2xl:p-6">
             <h2 id="history-h" className="t-h3 mb-3 text-ink">
               History
             </h2>
@@ -383,7 +383,7 @@ function FlagsCard({
   const toast = useToast();
   const [resolving, setResolving] = useState<{ hit: FlagHit; resolution: "dismissed" | "actioned" } | null>(null);
   return (
-    <Card as="section" aria-labelledby="flags-h" className="p-4 md:p-6" data-testid="flags">
+    <Card as="section" aria-labelledby="flags-h" className="p-4 @2xl:p-6" data-testid="flags">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 id="flags-h" className="t-h3 text-ink">
           Automated Flags
@@ -566,7 +566,7 @@ function ActionPanel({
           : "Submit Decision";
 
   return (
-    <Card as="section" aria-labelledby="panel-h" className="p-4 md:p-6" data-testid="action-panel">
+    <Card as="section" aria-labelledby="panel-h" className="p-4 @2xl:p-6" data-testid="action-panel">
       <h2 id="panel-h" className="t-h3 mb-4 text-ink">
         Action Panel
       </h2>
@@ -762,7 +762,7 @@ function AppealPanel({ productId, onDecided }: { productId: string; onDecided: (
   }
   const appeal: ModerationAppeal | undefined = res.data.items.find((a) => a.product.id === productId);
   return (
-    <Card as="section" aria-labelledby="appeal-h" className="p-4 md:p-6" data-testid="appeal-panel">
+    <Card as="section" aria-labelledby="appeal-h" className="p-4 @2xl:p-6" data-testid="appeal-panel">
       <h2 id="appeal-h" className="t-h3 mb-3 text-ink">
         Appeal
       </h2>

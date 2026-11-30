@@ -276,7 +276,7 @@ export function CaseWorkspace({
       ) : null}
 
       <Card as="section" aria-label="Case summary" data-testid="case-summary">
-        <dl className="m-0 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <dl className="m-0 grid grid-cols-1 gap-4 @2xl:grid-cols-2 @3xl:grid-cols-4">
           <Summary label="Supplier" value={c.supplier.legalName} />
           <Summary label="ID" value={<span className="t-mono">{c.supplier.id}</span>} />
           <Summary label="Company type" value={c.supplier.companyType.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase())} />
@@ -311,9 +311,9 @@ export function CaseWorkspace({
         </dl>
       </Card>
 
-      {/* Two panes from lg (1200): the viewer on the left, checklist and decision beside it in a column that stays
-          in view while the left side scrolls (UX-7). */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start xl:grid-cols-[minmax(0,1fr)_420px]">
+      {/* Two panes from 768 px of content (main is an @container, UX-21): the viewer on the left, decision and
+          checklist beside it in a column that stays in view while the left side scrolls (UX-7). */}
+      <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_380px] @3xl:items-start @5xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card as="section" aria-labelledby="doc-viewer-h">
             <h2 id="doc-viewer-h" className="sr-only">
@@ -380,15 +380,10 @@ export function CaseWorkspace({
         </div>
 
         <div
-          className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain"
+          className="flex min-w-0 flex-col gap-6 @3xl:sticky @3xl:top-20 @3xl:max-h-[calc(100dvh-6rem)] @3xl:overflow-y-auto @3xl:overscroll-contain"
           data-testid="case-side"
         >
-          <Card as="section" aria-labelledby="checklist-h">
-            <CardHeader title={<span id="checklist-h">Checklist</span>} subtitle={`For ${levelLabel(c.levelRequested)}`} />
-            <div data-testid="case-checklist">
-              <DocumentChecklist items={checklistItems} label="Verification documents" />
-            </div>
-          </Card>
+          {/* UX-23: the Decision panel (Start Review, approve / reject) comes first in the column. */}
           <Card as="section" aria-labelledby="decision-h">
             <CardHeader title={<span id="decision-h">Decision</span>} />
             <div className="flex flex-col gap-5">
@@ -401,6 +396,12 @@ export function CaseWorkspace({
                 userId={viewer.userId}
                 handlers={handlers}
               />
+            </div>
+          </Card>
+          <Card as="section" aria-labelledby="checklist-h">
+            <CardHeader title={<span id="checklist-h">Checklist</span>} subtitle={`For ${levelLabel(c.levelRequested)}`} />
+            <div data-testid="case-checklist">
+              <DocumentChecklist items={checklistItems} label="Verification documents" />
             </div>
           </Card>
           {variant === "compliance" ? (

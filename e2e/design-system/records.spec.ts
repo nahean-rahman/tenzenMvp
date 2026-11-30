@@ -80,7 +80,7 @@ test.describe("@WF-126 @T1-06 records components", () => {
     });
     await expect(replace).toHaveAttribute("aria-expanded", "false");
     await replace.click();
-    await expect(erc.getByRole("button", { name: /Close Export Registration/ })).toHaveAttribute(
+    await expect(erc.getByRole("button", { name: /Hide Upload Export Registration/ })).toHaveAttribute(
       "aria-expanded",
       "true",
     );

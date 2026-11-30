@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export const SG = "/__styleguide";
 
@@ -35,3 +35,29 @@ export async function expectNoAxeViolations(page: Page, scope?: string) {
 }
 
 export const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
+
+/**
+ * A text input is usable: at least `minWidth` px wide and not covered by another element at its centre
+ * (UX-21: at 768 px the console content beside the sidebar is about 450 px, and squeezed filter rows let a select
+ * sit on top of the search box).
+ */
+export async function expectUsableInput(input: Locator, minWidth = 200) {
+  await input.scrollIntoViewIfNeeded();
+  const box = await input.boundingBox();
+  expect(box, "input is rendered").not.toBeNull();
+  expect(box!.width).toBeGreaterThanOrEqual(minWidth);
+  const onTop = await input.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return hit === el;
+  });
+  expect(onTop, "nothing covers the input at its centre").toBe(true);
+}
+
+/** `inner` lies inside `outer` horizontally (nothing runs past a card's edge). */
+export async function expectWithin(inner: Locator, outer: Locator) {
+  const a = (await inner.boundingBox())!;
+  const b = (await outer.boundingBox())!;
+  expect(a.x).toBeGreaterThanOrEqual(b.x - 0.5);
+  expect(a.x + a.width).toBeLessThanOrEqual(b.x + b.width + 0.5);
+}

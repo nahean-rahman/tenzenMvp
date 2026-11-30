@@ -18,6 +18,7 @@ import {
   RecordId,
   Select,
   StatusBadge,
+  Tooltip,
   cn,
   useToast,
   type Column,
@@ -157,17 +158,17 @@ export function ProductList({
               <img
                 src={p.thumbnailUrl}
                 alt=""
-                className="size-12 shrink-0 rounded-md border border-line object-cover"
+                className="size-10 shrink-0 rounded-md border border-line object-cover"
               />
             ) : (
               <span
                 aria-hidden="true"
-                className="flex size-12 shrink-0 items-center justify-center rounded-md bg-neutral-100 text-ink-muted"
+                className="flex size-10 shrink-0 items-center justify-center rounded-md bg-neutral-100 text-ink-muted"
               >
                 <Package size={20} />
               </span>
             )}
-            <div className="min-w-0 flex-1 md:min-w-44">
+            <div className="min-w-0 flex-1 @2xl:min-w-44">
               <Link
                 href={`/supplier/products/${encodeURIComponent(p.id)}`}
                 className="t-body-strong block rounded-sm break-words text-ink underline-offset-2 hover:text-brand-orange-ink hover:underline focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
@@ -179,11 +180,22 @@ export function ProductList({
                 <RecordId id={p.id} className="text-ink-muted" />
                 {p.sku ? <span>SKU {p.sku}</span> : null}
               </span>
+              {/* UX-24: the update date sits under the name, so the table fits 1280 px without the actions
+                  column covering Status (the Updated column is still in the Columns menu). */}
+              <span className="t-small block text-ink-muted" data-testid="product-updated">
+                Updated <DateText value={p.updatedAt} className="whitespace-nowrap" />
+              </span>
             </div>
           </div>
         ),
       },
-      { id: "category", header: "Category", mobile: "field", cell: (p) => p.category.name },
+      {
+        id: "category",
+        header: "Category",
+        mobile: "field",
+        // Narrow (wraps to two lines) so the product name keeps the room (UX-24).
+        cell: (p) => <span className="block @4xl:max-w-28">{p.category.name}</span>,
+      },
       {
         id: "price",
         header: "Price",
@@ -207,7 +219,9 @@ export function ProductList({
         hideable: false,
         cell: (p) => (
           <div
-            className="flex min-w-0 flex-col items-start gap-1 md:max-w-48"
+            // UX-24: wide enough for the longest badge ("Changes Requested"); the reason is clamped to 2 lines
+            // with the full text in a tooltip.
+            className="flex min-w-0 flex-col items-start gap-1 @4xl:w-40"
             data-testid="product-status"
             data-status={p.status}
           >
@@ -216,9 +230,15 @@ export function ProductList({
               <span className="t-small text-ink-muted">Changes not yet live</span>
             ) : null}
             {p.status === "rejected" && p.rejectionReason ? (
-              <span className="t-small line-clamp-2 text-error-strong" data-testid="product-rejection">
-                {reasonLabel(p.rejectionReason)}
-              </span>
+              <Tooltip content={reasonLabel(p.rejectionReason)}>
+                <span
+                  tabIndex={0}
+                  className="t-small line-clamp-2 rounded-sm text-error-strong focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+                  data-testid="product-rejection"
+                >
+                  {reasonLabel(p.rejectionReason)}
+                </span>
+              </Tooltip>
             ) : null}
           </div>
         ),
@@ -236,6 +256,7 @@ export function ProductList({
       {
         id: "updated",
         header: "Updated",
+        defaultHidden: true,
         cell: (p) => <DateText value={p.updatedAt} className="whitespace-nowrap" />,
       },
     ],
@@ -415,7 +436,7 @@ export function ProductList({
           <form
             role="search"
             aria-label="Search products"
-            className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_220px_200px]"
+            className="grid grid-cols-1 gap-3 @2xl:grid-cols-[minmax(0,1fr)_220px_200px]"
             onSubmit={(e) => {
               e.preventDefault();
               setSearch(q.trim());
@@ -466,9 +487,10 @@ export function ProductList({
           </form>
 
           <DataTable
+            tableFrom="4xl"
             // Positioned cells keep the visually hidden labels inside the table's scroll area (they would otherwise
             // widen the page at 768 px; DataTable's scroll wrapper isn't a containing block).
-            className="[&_td]:relative [&_th]:relative [&_tr>*:last-child]:sticky [&_tr>*:last-child]:right-0 [&_tr>td:last-child]:bg-surface [&_tr>th:last-child]:bg-slate-teal-25"
+            className="[&_td]:relative [&_td]:px-2.5 [&_th]:relative [&_th]:px-2.5 [&_tr>*:last-child]:sticky [&_tr>*:last-child]:right-0 [&_tr>td:last-child]:bg-surface [&_tr>th:last-child]:bg-slate-teal-25"
             // 20 rows a page: the page scrolls, not a nested box (UX-8). Status + rejection reason sit under the
             // title on mobile cards so the name keeps the card width at 375 px (UX-1).
             maxHeightClass=""

@@ -216,7 +216,7 @@ export async function PortalShell({
           <main
             id="main"
             tabIndex={-1}
-            className="min-w-0 flex-1 px-4 py-6 outline-none md:px-8 md:py-8"
+            className="@container min-w-0 flex-1 px-4 py-6 outline-none md:px-8 md:py-8"
             data-testid="portal-main"
           >
             {allowed ? (

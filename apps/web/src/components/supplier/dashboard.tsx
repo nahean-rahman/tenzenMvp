@@ -125,7 +125,7 @@ export function SupplierDashboard({
 
       <section
         aria-label="Key figures"
-        className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+        className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3"
       >
         <StatCard
           testId="kpi-products"
@@ -168,7 +168,7 @@ export function SupplierDashboard({
         />
       </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-2">
         <Card as="section" aria-labelledby="dash-verification" data-testid="dashboard-verification">
           <h2 id="dash-verification" className="t-h3 mb-3 text-ink">
             Verification Status

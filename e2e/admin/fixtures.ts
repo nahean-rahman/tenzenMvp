@@ -112,7 +112,7 @@ export async function ready(page: Page) {
 
 export const unique = (prefix: string) => `${prefix} ${randomUUID().slice(0, 6)}`;
 
-/** DataTable renders a table (>= 768px) and a card list (< 768px); only one is visible. First visible match. */
+/** DataTable renders a table or a card list depending on its own width; only one is visible. First visible match. */
 export const shown = (l: Locator) => l.filter({ visible: true }).first();
 
 /** A same-origin API write from the page's session (the app refuses cross-origin writes with origin_mismatch). */

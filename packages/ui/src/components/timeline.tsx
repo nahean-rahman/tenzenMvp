@@ -128,7 +128,8 @@ export function StatusTimeline({
                 <p className="t-body-strong text-ink">{e.action}</p>
                 {e.status ? <StatusBadge domain={e.status.domain} status={e.status.value} /> : null}
                 {e.current ? (
-                  <span className="t-mono-caps rounded-sm bg-orange-tint-100 px-1.5 text-brand-orange-ink uppercase">
+                  // UX-31: orange badges mean "needs action" (spec 02 orange budget); "Current" is a neutral fact.
+                  <span className="t-mono-caps rounded-sm bg-slate-teal-100 px-1.5 text-slate-teal-700 uppercase">
                     Current
                   </span>
                 ) : null}

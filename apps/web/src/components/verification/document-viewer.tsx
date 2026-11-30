@@ -273,7 +273,7 @@ function ViewerBody({ doc, title, actions }: { doc: VerificationDocument; title:
         )}
       </div>
 
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-lg border border-line p-4 md:grid-cols-2 lg:grid-cols-3" data-testid="doc-meta">
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-lg border border-line p-4 @2xl:grid-cols-2 @3xl:grid-cols-3" data-testid="doc-meta">
         <div className="flex flex-col">
           <dt className="t-label-caps text-ink-muted uppercase">Status</dt>
           <dd className="m-0">
@@ -304,13 +304,13 @@ function ViewerBody({ doc, title, actions }: { doc: VerificationDocument; title:
           <dd className="t-body m-0 text-ink">{doc.expiresAt ? dateText(doc.expiresAt) : "No expiry"}</dd>
         </div>
         {doc.supplierNote ? (
-          <div className="flex flex-col md:col-span-2 lg:col-span-3">
+          <div className="flex flex-col @2xl:col-span-2 @3xl:col-span-3">
             <dt className="t-label-caps text-ink-muted uppercase">Supplier note</dt>
             <dd className="t-body m-0 text-ink">{doc.supplierNote}</dd>
           </div>
         ) : null}
         {doc.adminComment ? (
-          <div className="flex flex-col md:col-span-2 lg:col-span-3">
+          <div className="flex flex-col @2xl:col-span-2 @3xl:col-span-3">
             <dt className="t-label-caps text-ink-muted uppercase">Reviewer comment</dt>
             <dd className="t-body m-0 text-ink">{doc.adminComment}</dd>
           </div>

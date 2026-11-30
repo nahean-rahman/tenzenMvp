@@ -208,7 +208,7 @@ export function VerificationCenter({
         <LevelLadder current={v.currentLevel} requested={v.levelRequested} />
       </Card>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-1 gap-6 @5xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card as="section" aria-labelledby="ver-docs">
             <CardHeader

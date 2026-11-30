@@ -61,7 +61,8 @@ export function TeamPanel({ ownerName, ownerEmail }: { ownerName: string; ownerE
           })),
           ...team.res.data.invitations.map((i) => ({
             key: i.id,
-            name: "Invited",
+            // UX-29: an invitation has no name yet; the email is the row's label (the badge says it is pending).
+            name: null,
             email: i.email,
             role: roleLabel(i.role ?? "viewer"),
             pending: true,
@@ -97,10 +98,19 @@ export function TeamPanel({ ownerName, ownerEmail }: { ownerName: string; ownerE
         >
           {rows.map((r) => (
             <li key={r.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-              <span className="t-body-strong min-w-0 flex-1 basis-40 text-ink">{r.name}</span>
-              <span className="t-body min-w-0 flex-1 basis-48 break-all text-ink-muted">
-                {r.email}
-              </span>
+              {r.name ? (
+                <>
+                  <span className="t-body-strong min-w-0 flex-1 basis-40 text-ink">{r.name}</span>
+                  {/* UX-29 (as UX-13): one line with an ellipsis and the full address on hover, no mid-word break. */}
+                  <span className="t-body min-w-0 flex-1 basis-48 truncate text-ink-muted" title={r.email}>
+                    {r.email}
+                  </span>
+                </>
+              ) : (
+                <span className="t-body-strong min-w-0 flex-[2] basis-48 truncate text-ink" title={r.email}>
+                  {r.email}
+                </span>
+              )}
               <span className="flex items-center gap-2">
                 <span className="t-body text-ink">{r.role}</span>
                 {r.pending ? <Badge tone="info">Invitation Pending</Badge> : null}

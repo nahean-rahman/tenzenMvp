@@ -1,6 +1,6 @@
 "use client";
 import { File as FileIcon, FileImage, RotateCw, UploadCloud, X } from "lucide-react";
-import { useCallback, useId, useRef, useState, type DragEvent } from "react";
+import { useCallback, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { cn } from "../cn";
 import {
   DEFAULT_FILE_RULES,
@@ -52,6 +52,11 @@ export interface FileUploadProps {
    * uploaders on one page are told apart (A11Y-11).
    */
   label?: string;
+  /**
+   * Extra content under a file's row in the upload list (e.g. the reference to copy once it is uploaded), so a
+   * screen doesn't repeat every file in a second list (UX-27, M1 UX review).
+   */
+  itemExtra?: (item: UploadItem) => ReactNode;
   className?: string;
 }
 
@@ -66,6 +71,7 @@ export function FileUpload({
   disabled,
   onItemsChange,
   label,
+  itemExtra,
   className,
 }: FileUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -295,6 +301,7 @@ export function FileUpload({
                 size="sm"
                 onClick={() => remove(it.id)}
               />
+              {itemExtra ? <div className="min-w-0 basis-full empty:hidden">{itemExtra(it)}</div> : null}
             </li>
           ))}
         </ul>

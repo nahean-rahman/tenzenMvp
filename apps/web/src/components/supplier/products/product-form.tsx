@@ -469,7 +469,7 @@ function FormBody({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="flex min-w-0 flex-col gap-5">
           <h2 ref={headingRef} tabIndex={-1} className="t-h2 text-ink outline-none" data-testid="product-step">
             {STEPS[step].label}
@@ -488,7 +488,7 @@ function FormBody({
                   />
                 </FormField>
               </F>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
                 <F k="categoryId">
                   <FormField label="Category" required error={err("categoryId")}>
                     <Select
@@ -584,7 +584,7 @@ function FormBody({
           {step === 1 ? (
             <>
               {attrDefs.length ? (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
                   {attrDefs.map((d) => (
                     <F key={d.key} k={`attributes.${d.key}`}>
                       <AttributeField
@@ -718,7 +718,7 @@ function FormBody({
 
           {step === 2 ? (
             <>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
                 <F k="currency">
                   <FormField label="Currency" required error={err("currency")}>
                     <Select
@@ -750,7 +750,7 @@ function FormBody({
                 </F>
               </div>
               {v.priceType === "fixed" || v.priceType === "range" ? (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
                   <F k="priceMin">
                     <FormField
                       label={v.priceType === "fixed" ? `Unit price (${v.currency})` : `Minimum unit price (${v.currency})`}
@@ -849,7 +849,7 @@ function FormBody({
                   </fieldset>
                 </F>
               ) : null}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-3">
                 <F k="unit">
                   <FormField label="Unit" required error={err("unit")}>
                     <Select
@@ -966,8 +966,8 @@ function FormBody({
                   {v.documents.length ? (
                     <ul className="flex flex-col gap-3" aria-label="Documents added">
                       {v.documents.map((d, i) => (
-                        <li key={d.uploadId} className="grid grid-cols-1 items-end gap-2 rounded-md border border-line p-3 md:grid-cols-[auto_minmax(0,1fr)_200px_auto]">
-                          <FileText aria-hidden="true" size={20} className="text-ink-muted max-md:hidden md:mb-2.5" />
+                        <li key={d.uploadId} className="grid grid-cols-1 items-end gap-2 rounded-md border border-line p-3 @2xl:grid-cols-[auto_minmax(0,1fr)_200px_auto]">
+                          <FileText aria-hidden="true" size={20} className="text-ink-muted @max-2xl:hidden @2xl:mb-2.5" />
                           <FormField label={`Document ${i + 1} title`}>
                             <Input
                               value={d.title}
@@ -996,7 +996,7 @@ function FormBody({
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="text-error-strong md:mb-1"
+                            className="text-error-strong @2xl:mb-1"
                             iconLeft={<Trash2 aria-hidden="true" size={14} />}
                             onClick={() => set("documents", v.documents.filter((x) => x.uploadId !== d.uploadId))}
                           >
@@ -1025,7 +1025,7 @@ function FormBody({
                   ) : null}
                 </div>
               </F>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
                 <F k="leadTimeDays">
                   <FormField label="Lead time (days)" required error={err("leadTimeDays")}>
                     <Input
@@ -1092,11 +1092,11 @@ function FormBody({
             </>
           ) : null}
 
-          <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 md:flex-row md:flex-wrap md:items-center">
+          <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 @2xl:flex-row @2xl:flex-wrap @2xl:items-center">
             <Button asChild variant="ghost">
               <Link href={id ? `/supplier/products/${encodeURIComponent(id)}` : "/supplier/products"}>Cancel</Link>
             </Button>
-            <div className="flex flex-col-reverse gap-2 md:ml-auto md:flex-row md:flex-wrap">
+            <div className="flex flex-col-reverse gap-2 @2xl:ml-auto @2xl:flex-row @2xl:flex-wrap">
               {step > 0 ? (
                 <Button
                   variant="outline"

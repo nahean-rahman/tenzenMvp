@@ -389,11 +389,11 @@ function ProfileForm({
       ) : null}
       <ErrorSummary items={form.summary(LABELS)} />
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-6 @5xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card as="section" aria-labelledby="cp-overview">
             <CardHeader title={<span id="cp-overview">Public Overview</span>} />
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 @2xl:grid-cols-2">
               <FormField label="Trading name" optional error={form.error("brandName")}>
                 <Input {...field("brandName")} />
               </FormField>
@@ -415,7 +415,7 @@ function ProfileForm({
                   label="More categories"
                   optional
                   hint="Up to 4 more (5 in total)"
-                  className="md:col-span-2"
+                  className="@2xl:col-span-2"
                 >
                   <Combobox
                     name="moreCategories"
@@ -435,7 +435,7 @@ function ProfileForm({
               ) : null}
               {extraCategories.length ? (
                 <ul
-                  className="flex flex-wrap gap-2 md:col-span-2"
+                  className="flex flex-wrap gap-2 @2xl:col-span-2"
                   aria-label="Additional categories"
                 >
                   {extraCategories.map((id) => (
@@ -459,11 +459,11 @@ function ProfileForm({
                 label="About"
                 optional
                 error={form.error("about")}
-                className="md:col-span-2"
+                className="@2xl:col-span-2"
               >
                 <Textarea rows={5} {...field("about")} />
               </FormField>
-              <div className="flex flex-col gap-2 md:col-span-2">
+              <div className="flex flex-col gap-2 @2xl:col-span-2">
                 <p className="t-body-strong text-ink" id="cp-logo-label">
                   Logo
                 </p>
@@ -509,7 +509,7 @@ function ProfileForm({
 
           <Card as="section" aria-labelledby="cp-factory">
             <CardHeader title={<span id="cp-factory">Factory & Capacity</span>} />
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 @2xl:grid-cols-2">
               <FormField
                 label="Monthly capacity"
                 optional
@@ -574,7 +574,7 @@ function ProfileForm({
                 <Input inputMode="numeric" {...field("factory.factoryAreaSqft")} />
               </FormField>
               {canEdit ? (
-                <FormField label="Export markets" optional className="md:col-span-2">
+                <FormField label="Export markets" optional className="@2xl:col-span-2">
                   <Combobox
                     name="exportMarkets"
                     options={countries.filter((o) => !markets.includes(o.value))}
@@ -586,10 +586,10 @@ function ProfileForm({
                   />
                 </FormField>
               ) : (
-                <p className="t-body-strong text-ink md:col-span-2">Export markets</p>
+                <p className="t-body-strong text-ink @2xl:col-span-2">Export markets</p>
               )}
               {markets.length ? (
-                <ul className="flex flex-wrap gap-2 md:col-span-2" aria-label="Export markets">
+                <ul className="flex flex-wrap gap-2 @2xl:col-span-2" aria-label="Export markets">
                   {markets.map((m) => {
                     const label = countries.find((o) => o.value === m)?.label ?? m;
                     return (
@@ -628,7 +628,7 @@ function ProfileForm({
                 Only the company Owner can change legal details.
               </p>
             ) : null}
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 @2xl:grid-cols-2">
               <FormField
                 label={
                   <span className="inline-flex flex-wrap items-center gap-2">

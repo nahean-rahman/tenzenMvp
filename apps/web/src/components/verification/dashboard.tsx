@@ -106,18 +106,18 @@ export function VerificationDashboardView() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" iconLeft={<FileText aria-hidden="true" size={16} />}>
-            <Link href="/legal/verification-criteria">Criteria</Link>
+            <Link href="/legal/verification-criteria">View Criteria</Link>
           </Button>
           <Button asChild variant="outline" iconLeft={<Clock aria-hidden="true" size={16} />}>
             <Link href="/admin/verification/audit" data-testid="dashboard-audit-link">
-              Audit Trail
+              View Audit Trail
             </Link>
           </Button>
         </div>
       </div>
 
       {res.state === "loading" ? (
-        <LoadingRegion label="Loading verification figures" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <LoadingRegion label="Loading verification figures" className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-24 w-full" />
           ))}
@@ -131,7 +131,7 @@ export function VerificationDashboardView() {
           headingLevel={2}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-kpis">
+        <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-4" data-testid="dashboard-kpis">
           <StatTile
             testId="kpi-pending"
             label="Pending Review"
@@ -163,7 +163,7 @@ export function VerificationDashboardView() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-6 @5xl:grid-cols-[minmax(0,1fr)_340px]">
         <Card as="section" aria-labelledby="queue-h" className="min-w-0">
           <CardHeader title={<span id="queue-h">Review Queue</span>} subtitle={`Oldest first. Target: a decision within ${TURNAROUND_TARGET_DAYS} business days.`} />
           <Tabs
@@ -359,7 +359,7 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
             data-testid="queue-search"
           />
         </FormField>
-        <FormField label="Assignee" className="w-full md:w-44">
+        <FormField label="Assignee" className="w-full @2xl:w-44">
           <Select
             options={[
               { value: "all", label: "Anyone" },
@@ -369,7 +369,7 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
             onValueChange={(v) => setParam("assignee", v === "me" ? "me" : null)}
           />
         </FormField>
-        <FormField label="Requested level" className="w-full md:w-48">
+        <FormField label="Requested level" className="w-full @2xl:w-48">
           <Select options={LEVELS} value={level} onValueChange={(v) => setParam("level", v === "all" ? null : v)} />
         </FormField>
         <Button type="submit" variant="outline">
@@ -479,7 +479,7 @@ function ExpiringDocs() {
   ];
   return (
     <div className="flex flex-col gap-4" data-testid="expiring-docs">
-      <FormField label="Show" className="w-full md:w-56">
+      <FormField label="Show" className="w-full @2xl:w-56">
         <Select
           options={[
             { value: "expiring", label: "Expiring within 30 days" },

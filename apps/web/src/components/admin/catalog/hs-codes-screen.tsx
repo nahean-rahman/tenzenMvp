@@ -155,7 +155,7 @@ export function HsCodesScreen({ initialCategoryId }: { initialCategoryId: string
       <form
         role="search"
         aria-label="Filter HS codes"
-        className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:flex-row md:items-end"
+        className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 @2xl:flex-row @2xl:items-end"
         onSubmit={(e) => {
           e.preventDefault();
           setQ(draftQ.trim());
@@ -172,7 +172,7 @@ export function HsCodesScreen({ initialCategoryId }: { initialCategoryId: string
             data-testid="hs-search"
           />
         </FormField>
-        <FormField label="Category" className="md:w-72">
+        <FormField label="Category" className="@2xl:w-72">
           <Select
             options={[{ value: "any", label: "All" }, ...options.map((o) => ({ value: o.id, label: o.label }))]}
             value={categoryId}

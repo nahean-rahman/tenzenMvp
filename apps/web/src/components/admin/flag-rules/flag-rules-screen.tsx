@@ -200,6 +200,7 @@ export function FlagRulesScreen({ extrasOn }: { extrasOn: boolean }) {
         <LoadFailure failure={res.failure} onRetry={() => void reload()} resource="flagging rules" next="/admin/settings/verification" />
       ) : (
         <DataTable
+          tableFrom="3xl"
           label="Flagging rules"
           columns={columns}
           rows={res.data.items}
@@ -431,7 +432,7 @@ function RuleEditor({
   ];
 
   return (
-    <Card as="section" aria-labelledby="editor-h" className="flex flex-col gap-4 p-4 md:p-6" data-testid="rule-editor">
+    <Card as="section" aria-labelledby="editor-h" className="flex flex-col gap-4 p-4 @2xl:p-6" data-testid="rule-editor">
       <h2 id="editor-h" className="t-h3 text-ink">
         {rule ? `Edit Rule ${rule.name}` : "New Rule"}
       </h2>
@@ -449,7 +450,7 @@ function RuleEditor({
         }}
       >
         <ErrorSummary items={summary} />
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 @2xl:grid-cols-2">
           <FormField label="Rule name" required error={errors.name}>
             <Input ref={nameRef} value={d.name} maxLength={120} onChange={(e) => set("name", e.target.value)} data-testid="rule-name" />
           </FormField>
@@ -499,7 +500,7 @@ function RuleEditor({
           <FieldPicker label="Fields that must be filled" options={fieldsFor.presence} value={d.fields} onChange={(v) => set("fields", v)} error={errors.fields} />
         ) : null}
         {d.matchType === "numeric_range" && fieldsFor ? (
-          <div className="grid gap-4 md:grid-cols-3" data-testid="rule-field">
+          <div className="grid gap-4 @2xl:grid-cols-3" data-testid="rule-field">
             <FormField label="Field" required error={errors.field}>
               <Select
                 options={fieldsFor.numeric.map((f) => ({ value: f, label: fieldLabel(f) }))}
@@ -520,7 +521,7 @@ function RuleEditor({
           <p className="t-small text-ink-muted">Field conditions are available for products and suppliers only.</p>
         ) : null}
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 @2xl:grid-cols-2">
           <FormField label="Action" hint="Hold keeps the listing out of the marketplace until a moderator decides.">
             <Select
               options={(["flag", "hold", ...(extrasOn ? (["warn"] as const) : [])] as FlagAction[]).map((a) => ({ value: a, label: ACTION_LABEL[a] }))}
@@ -556,7 +557,7 @@ function RuleEditor({
             {formError}
           </InlineAlert>
         ) : null}
-        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 md:flex-row md:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 @2xl:flex-row @2xl:justify-end">
           <Button type="button" variant="ghost" onClick={() => guard.requestLeave(onCancel)}>
             Cancel
           </Button>
@@ -591,7 +592,7 @@ function FieldPicker({
   return (
     <fieldset className="flex flex-col gap-2" data-testid="rule-fields">
       <legend className="t-body-strong mb-1 text-ink">{label}</legend>
-      <div className="grid gap-1 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-1 @2xl:grid-cols-2 @3xl:grid-cols-3">
         {options.map((f) => (
           <Checkbox
             key={f}

@@ -216,7 +216,7 @@ export function VerificationAuditTrail({ exportEnabled, canExport }: { exportEna
 
       <Card className="flex flex-col gap-4">
         <form
-          className="grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]"
+          className="grid grid-cols-1 items-end gap-3 @2xl:grid-cols-2 @5xl:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]"
           role="search"
           aria-label="Filter the audit trail"
           onSubmit={(e) => {
@@ -284,6 +284,7 @@ export function VerificationAuditTrail({ exportEnabled, canExport }: { exportEna
         <LoadFailure failure={res.failure} onRetry={() => void reload()} resource="the verification audit trail" next="/admin/verification/audit" headingLevel={2} />
       ) : (
         <DataTable
+          tableFrom="3xl"
           label="Verification audit trail"
           columns={columns}
           rows={res.state === "ready" ? res.data.items : []}

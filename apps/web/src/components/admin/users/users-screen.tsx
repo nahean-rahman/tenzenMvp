@@ -240,7 +240,10 @@ function UsersPanel({
             >
               {u.name}
             </Link>
-            <span className="t-small break-all text-ink-muted">{u.email}</span>
+            {/* UX-29 (as UX-13 on WF-037): one line with an ellipsis and the full address on hover. */}
+            <span className="t-small block max-w-64 truncate text-ink-muted" title={u.email}>
+              {u.email}
+            </span>
           </div>
         ),
       },
@@ -317,7 +320,7 @@ function UsersPanel({
       <form
         role="search"
         aria-label="Filter users"
-        className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:flex-row md:items-end"
+        className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 @2xl:flex-row @2xl:items-end"
         onSubmit={(e) => {
           e.preventDefault();
           setQ(draftQ.trim());
@@ -334,7 +337,7 @@ function UsersPanel({
             data-testid="users-search"
           />
         </FormField>
-        <FormField label="Status" className="md:w-56">
+        <FormField label="Status" className="@2xl:w-56">
           <Select
             options={STATUS_OPTIONS}
             value={status}
@@ -361,6 +364,7 @@ function UsersPanel({
       ) : (
         <>
           <DataTable
+            tableFrom="3xl"
             label="Users"
             columns={columns}
             rows={res.data.items}

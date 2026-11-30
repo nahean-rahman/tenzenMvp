@@ -251,7 +251,7 @@ function QueuePanel({
       <form
         role="search"
         aria-label="Filter the queue"
-        className="grid gap-3 rounded-lg border border-line bg-surface p-4 md:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto] xl:items-end"
+        className="grid gap-3 rounded-lg border border-line bg-surface p-4 @2xl:grid-cols-2 @5xl:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto] @5xl:items-end"
         onSubmit={(e) => {
           e.preventDefault();
           setQ(draftQ.trim());
@@ -324,6 +324,7 @@ function QueuePanel({
         <>
           <DataTable
             label="Products waiting for review"
+            tableFrom="3xl"
             mobileFieldLimit={4}
             columns={columns}
             rows={res.data.items}
@@ -471,7 +472,7 @@ function AppealsPanel() {
   return (
     <div className="flex flex-col gap-4" data-testid="appeals">
       <div className="rounded-lg border border-line bg-surface p-4">
-        <FormField label="Appeal status" className="md:w-64">
+        <FormField label="Appeal status" className="@2xl:w-64">
           <Select
             options={[
               { value: "open", label: "Open" },

@@ -222,7 +222,7 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
         </Card>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
         <Stat label="Views (30d)" value={p.stats.views30d} icon={<Eye size={20} />} testId="product-stat-views" />
         <Stat
           label="Inquiries (30d)"
@@ -232,12 +232,12 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card className="flex flex-col gap-4">
             <h2 className="t-h3 text-ink">Listing</h2>
             {p.images.length ? (
-              <ul className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Product images">
+              <ul className="grid grid-cols-2 gap-3 @2xl:grid-cols-4" aria-label="Product images">
                 {p.images.map((im, i) => (
                   <li key={im.uploadId}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- served by the app's file route */}
@@ -250,9 +250,14 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
                 ))}
               </ul>
             ) : (
-              <p className="t-body text-ink-muted">No images yet. Add at least 3 before submitting.</p>
+              // UX-25: the "add 3" hint only where the supplier is about to (re)submit; elsewhere it would be wrong.
+              <p className="t-body text-ink-muted" data-testid="product-images-empty">
+                {p.status === "draft" || p.status === "changes_requested" || p.status === "rejected"
+                  ? "No images yet. Add at least 3 before submitting."
+                  : "No images on this listing."}
+              </p>
             )}
-            <dl className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @3xl:grid-cols-3">
               <Fact label="Category">{p.category.path.join(" › ") || p.category.name}</Fact>
               <Fact label="HS Code">{p.hsCode ?? "Not set"}</Fact>
               <Fact label="MOQ">{p.moq ? `${qty(p.moq)} ${p.unit ?? ""}`.trim() : "Not set"}</Fact>
@@ -315,7 +320,7 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
           <Card className="flex flex-col gap-4">
             <h2 className="t-h3 text-ink">Specifications</h2>
             {Object.keys(p.attributes).length || p.customSpecs.length || p.materials ? (
-              <dl className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <dl className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
                 {Object.entries(p.attributes).map(([k, v]) => (
                   <Fact key={k} label={attrName.get(k)?.name ?? k}>
                     {attrText(v, attrName.get(k)?.unit)}

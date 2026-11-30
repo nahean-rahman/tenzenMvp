@@ -386,6 +386,9 @@ export async function pickOption(page: Page, trigger: string | RegExp, option: s
   await page.getByRole("option", { name: option, exact: typeof option === "string" }).click();
 }
 
-/** The DataTable view for the viewport (table on 768+, cards below). */
+/**
+ * The DataTable view on screen. DataTable switches on its own width (container query, UX-21/UX-22), not on the
+ * viewport: the product list shows cards until it is 896 px wide, so cards at 375 and 768, the table at 1280.
+ */
 export const tableView = (page: Page) =>
-  page.getByTestId((page.viewportSize()?.width ?? 1280) < 768 ? "card-view" : "table-view");
+  page.locator('[data-testid="table-view"]:visible, [data-testid="card-view"]:visible').first();

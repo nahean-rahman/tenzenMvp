@@ -164,13 +164,13 @@ export function UserDetailScreen({
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid gap-6 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
-          <Card as="section" aria-labelledby="profile-h" className="p-4 md:p-6">
+          <Card as="section" aria-labelledby="profile-h" className="p-4 @2xl:p-6">
             <h2 id="profile-h" className="t-h3 mb-4 text-ink">
               Profile
             </h2>
-            <dl className="grid gap-x-6 gap-y-3 md:grid-cols-2" data-testid="user-profile">
+            <dl className="grid gap-x-6 gap-y-3 @2xl:grid-cols-2" data-testid="user-profile">
               <Field label="Email">
                 <span className="break-all">{u.email}</span>{" "}
                 {u.emailVerified ? null : <Badge tone="warning">Unverified</Badge>}
@@ -200,11 +200,11 @@ export function UserDetailScreen({
             </dl>
           </Card>
 
-          <Card as="section" aria-labelledby="linked-h" className="p-4 md:p-6">
+          <Card as="section" aria-labelledby="linked-h" className="p-4 @2xl:p-6">
             <h2 id="linked-h" className="t-h3 mb-4 text-ink">
               Linked records
             </h2>
-            <ul className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="user-linked">
+            <ul className="grid grid-cols-2 gap-3 @2xl:grid-cols-4" data-testid="user-linked">
               {(
                 [
                   ["Orders", d.linked.orders],
@@ -221,7 +221,7 @@ export function UserDetailScreen({
             </ul>
           </Card>
 
-          <Card as="section" aria-labelledby="activity-h" className="p-4 md:p-6">
+          <Card as="section" aria-labelledby="activity-h" className="p-4 @2xl:p-6">
             <h2 id="activity-h" className="t-h3 mb-4 text-ink">
               Recent Activity
             </h2>
@@ -236,7 +236,7 @@ export function UserDetailScreen({
             />
           </Card>
 
-          <Card as="section" aria-labelledby="sessions-h" className="p-4 md:p-6">
+          <Card as="section" aria-labelledby="sessions-h" className="p-4 @2xl:p-6">
             <h2 id="sessions-h" className="t-h3 mb-4 text-ink">
               Active sessions
             </h2>
@@ -259,7 +259,7 @@ export function UserDetailScreen({
         </div>
 
         <div className="flex min-w-0 flex-col gap-6">
-          <Card as="section" aria-labelledby="actions-h" className="p-4 md:p-6" data-testid="admin-actions">
+          <Card as="section" aria-labelledby="actions-h" className="p-4 @2xl:p-6" data-testid="admin-actions">
             <h2 id="actions-h" className="t-h3 mb-4 text-ink">
               Admin Actions
             </h2>
@@ -304,7 +304,7 @@ export function UserDetailScreen({
           </Card>
 
           {u.type === "staff" ? (
-            <Card as="section" aria-labelledby="roles-h" className="p-4 md:p-6">
+            <Card as="section" aria-labelledby="roles-h" className="p-4 @2xl:p-6">
               <h2 id="roles-h" className="t-h3 mb-3 text-ink">
                 Staff roles
               </h2>
@@ -319,7 +319,7 @@ export function UserDetailScreen({
           ) : null}
 
           {d.memberships.length ? (
-            <Card as="section" aria-labelledby="memberships-h" className="p-4 md:p-6">
+            <Card as="section" aria-labelledby="memberships-h" className="p-4 @2xl:p-6">
               <h2 id="memberships-h" className="t-h3 mb-3 text-ink">
                 Companies
               </h2>

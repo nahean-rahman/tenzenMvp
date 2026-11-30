@@ -125,7 +125,7 @@ export function DocumentDecisions({
   const reason = !canReviewAtAll
     ? "Your staff role can view verification but not decide."
     : ["submitted", "resubmitted"].includes(caseDetail.status)
-      ? "Assign the case to start the review."
+      ? "Start the review to decide documents."
       : "Documents are decided while the case is in review or escalated.";
 
   const dialogBodyRef = useRef<HTMLDivElement>(null);
@@ -173,6 +173,12 @@ export function DocumentDecisions({
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-line p-4" data-testid="doc-decisions">
       <p className="t-body-strong text-ink">Decide this document</p>
+      {/* UX-23: say why the three actions are unavailable, not only in their tooltips. */}
+      {canDecide ? null : (
+        <p className="t-small text-ink-muted" data-testid="doc-decisions-reason">
+          {reason}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
