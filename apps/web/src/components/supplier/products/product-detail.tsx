@@ -24,7 +24,7 @@ import {
   type ProductHistoryItem,
 } from "../api";
 import { LoadFailure, PageSkeleton, useResource } from "../states";
-import { ACTION_LABELS, useProductActions, type RowAction } from "./actions";
+import { ACTION_LABELS, ProductNotFound, useProductActions, type RowAction } from "./actions";
 import { DOC_KIND_LABELS, PRICE_TYPE_LABELS, historyLabel, priceRange, qty, reasonLabel } from "./copy";
 
 const STATUS_LINE: Record<Product["status"], string> = {
@@ -91,6 +91,7 @@ export function ProductDetail({ productId, appealsEnabled }: { productId: string
   if (product.res.state === "loading") return <PageSkeleton label="Loading the product" cards={3} />;
   if (product.res.state === "error") {
     const f = product.res.failure;
+    if (f.status === 404) return <ProductNotFound />;
     return (
       <LoadFailure
         failure={f}

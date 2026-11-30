@@ -1,7 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ConfirmDialog, useToast } from "@tenzen/ui";
+import { Button, ConfirmDialog, EmptyState, useToast } from "@tenzen/ui";
 import {
   archiveProduct,
   deleteProduct,
@@ -165,3 +166,21 @@ export const ACTION_LABELS: Record<RowAction, string> = {
   delete: "Delete Draft",
   duplicate: "Duplicate",
 };
+
+/** A product that doesn't exist or belongs to another company (the API answers 404 for both; no enumeration). */
+export function ProductNotFound() {
+  return (
+    <div data-testid="product-not-found">
+      <EmptyState
+        headingLevel={1}
+        title="We couldn't find this product"
+        description="It may have been deleted, or the link is wrong."
+        action={
+          <Button asChild variant="primary">
+            <Link href="/supplier/products">Go to Products</Link>
+          </Button>
+        }
+      />
+    </div>
+  );
+}

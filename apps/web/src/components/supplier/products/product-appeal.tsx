@@ -29,7 +29,7 @@ import {
   type ModerationAppeal,
 } from "../api";
 import { LoadFailure, PageSkeleton, SessionExpired, useResource } from "../states";
-import { productFailure } from "./actions";
+import { ProductNotFound, productFailure } from "./actions";
 import { historyLabel, reasonLabel } from "./copy";
 
 const STEPS = [
@@ -62,6 +62,7 @@ export function ProductAppeal({ productId, workspaceKey }: { productId: string; 
 
   if (product.res.state === "loading") return <PageSkeleton label="Loading the moderation decision" cards={2} />;
   if (product.res.state === "error") {
+    if (product.res.failure.status === 404) return <ProductNotFound />;
     return (
       <LoadFailure
         failure={product.res.failure}

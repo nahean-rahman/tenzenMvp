@@ -47,7 +47,7 @@ import {
   type Product,
 } from "../api";
 import { LoadFailure, PageSkeleton, SessionExpired } from "../states";
-import { productFailure } from "./actions";
+import { ProductNotFound, productFailure } from "./actions";
 import { DOC_KIND_LABELS, PRICE_TYPE_LABELS, UNIT_OPTIONS, qty } from "./copy";
 import {
   STEPS,
@@ -133,6 +133,7 @@ export function ProductForm({
   }, [productId, epoch]);
 
   const next = productId ? `/supplier/products/${productId}/edit` : "/supplier/products/new";
+  if (failure?.status === 404) return <ProductNotFound />;
   if (failure) {
     return (
       <LoadFailure
