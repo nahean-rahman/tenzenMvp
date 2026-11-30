@@ -14,11 +14,19 @@
 // tested) but robots.txt does not reference it and proxy.ts marks it `noindex, nofollow` (BR-MKT-04).
 import { LEGAL_DOCS } from "@/components/content/legal-docs";
 import { categoryHref } from "@/components/discovery/catalog-view";
-import { loadVisibility } from "../catalog/visibility";
+import { Prisma } from "@tenzen/db";
+import {
+  listableSupplierSql,
+  loadVisibility,
+  publicProductSql,
+  type VisibilityContext,
+} from "../catalog/visibility";
+import { nowMs } from "../clock";
 import { getFlags } from "../flags";
 import { listCollections } from "../services/discovery-hub";
 import { listHelpArticles } from "../services/help";
-import { loadPublicCategoryTree } from "../services/catalog/categories";
+import { loadPublicCategoryTree, type PublicCategoryTree } from "../services/catalog/categories";
+import { timed } from "../services/catalog/timed";
 import { sitemapEntries, type SitemapEntry } from "../services/catalog/home";
 import { absoluteUrl } from "./metadata";
 
@@ -28,6 +36,8 @@ export const SITEMAP_CHUNK = 10_000;
 const PAGE = 5_000;
 /** `s-maxage` for every sitemap response (ADR-007 §1: a stale entry only leads to a 404 or a notice page). */
 export const SITEMAP_CACHE_CONTROL = "public, s-maxage=3600";
+/** A missing segment (unknown file, chunk past the end, flag off) is cached briefly too (security review M2 M-3). */
+export const SITEMAP_404_CACHE_CONTROL = "public, s-maxage=300";
 
 export interface SitemapUrl {
   loc: string;
@@ -126,43 +136,82 @@ async function hubFlags() {
   return { collections: f.FF_COLLECTIONS, featuredHub: f.FF_FEATURED_SUPPLIERS_HUB };
 }
 
-/** Walks one keyset-chunked kind; `onPage` returns false to stop early. */
-async function walk(
-  kind: "product" | "supplier",
-  onPage: (rows: SitemapEntry[]) => boolean,
-): Promise<void> {
+// Security review M2 M-3: the products / suppliers segments never walk the table. Counts are one `count(*)` under the
+// ADR-006 §10 statement timeout (`timed`), memoised briefly; a chunk past the end is a 404 before any row is read; a
+// chunk seeks its start with one timed `OFFSET` over the id-ordered predicate (bounded by the count) and then reads at
+// most two 5,000-row keyset pages.
+
+/** How long the products / suppliers counts are reused within one server instance. */
+export const SITEMAP_COUNT_TTL_MS = 60_000;
+
+const EMPTY_TREE: PublicCategoryTree = { roots: [], byId: new Map(), bySlug: new Map() };
+
+function predicateSql(kind: "product" | "supplier", vis: VisibilityContext): { table: Prisma.Sql; where: Prisma.Sql } {
+  return kind === "product"
+    ? { table: Prisma.sql`products p`, where: publicProductSql(vis, "p") }
+    : { table: Prisma.sql`supplier_companies p`, where: listableSupplierSql("p") };
+}
+
+let countMemo: { at: number; product: number; supplier: number } | null = null;
+
+/** Test hook: forget the memoised counts. */
+export function resetSitemapCounts(): void {
+  countMemo = null;
+}
+
+/** Public products and listable suppliers right now (one timed count each; memoised for SITEMAP_COUNT_TTL_MS). */
+export async function sitemapCounts(): Promise<{ product: number; supplier: number }> {
+  const t = nowMs();
+  if (countMemo && t - countMemo.at < SITEMAP_COUNT_TTL_MS) return countMemo;
   const vis = await loadVisibility();
-  const tree = await loadPublicCategoryTree(vis);
-  let after: string | null = null;
-  for (;;) {
-    const rows = await sitemapEntries(vis, tree, kind, after, PAGE);
-    if (rows.length === 0 || !onPage(rows) || rows.length < PAGE) return;
+  const count = async (kind: "product" | "supplier") => {
+    const { table, where } = predicateSql(kind, vis);
+    const rows = await timed<{ n: bigint | number }[]>(Prisma.sql`SELECT count(*) AS n FROM ${table} WHERE ${where}`);
+    return Number(rows[0]?.n ?? 0);
+  };
+  const [product, supplier] = await Promise.all([count("product"), count("supplier")]);
+  countMemo = { at: t, product, supplier };
+  return countMemo;
+}
+
+/** The id the chunk starts after (the last id of the previous chunk), or null for chunk 0. One timed statement. */
+async function chunkStart(
+  kind: "product" | "supplier",
+  chunk: number,
+  size: number,
+  vis: VisibilityContext,
+): Promise<string | null> {
+  if (chunk === 0) return null;
+  const { table, where } = predicateSql(kind, vis);
+  const rows = await timed<{ id: string }[]>(
+    Prisma.sql`SELECT p.id FROM ${table} WHERE ${where} ORDER BY p.id OFFSET ${chunk * size - 1} LIMIT 1`,
+  );
+  return rows[0]?.id ?? null;
+}
+
+/**
+ * File `chunk` of a keyset kind: rows [chunk × 10,000, (chunk + 1) × 10,000) in id order, or null when the chunk is
+ * past the end (checked against the count before any row is read). Chunk 0 always exists (possibly empty).
+ */
+export async function chunkOf(
+  kind: "product" | "supplier",
+  chunk: number,
+  /** URLs per file; only tests pass a smaller size. */
+  size: number = SITEMAP_CHUNK,
+): Promise<SitemapEntry[] | null> {
+  const total = (await sitemapCounts())[kind];
+  if (chunk > 0 && chunk * size >= total) return null;
+  const vis = await loadVisibility();
+  let after = await chunkStart(kind, chunk, size, vis);
+  if (chunk > 0 && after === null) return null; // rows went away since the count
+  const out: SitemapEntry[] = [];
+  while (out.length < size) {
+    const want = Math.min(PAGE, size - out.length);
+    const rows = await sitemapEntries(vis, EMPTY_TREE, kind, after, want);
+    out.push(...rows);
+    if (rows.length < want) break;
     after = rows[rows.length - 1]!.cursor;
   }
-}
-
-async function countOf(kind: "product" | "supplier"): Promise<number> {
-  let n = 0;
-  await walk(kind, (rows) => {
-    n += rows.length;
-    return true;
-  });
-  return n;
-}
-
-/** File `chunk` of a keyset kind: rows [chunk × 10,000, (chunk + 1) × 10,000) in id order. */
-async function chunkOf(kind: "product" | "supplier", chunk: number): Promise<SitemapEntry[]> {
-  const start = chunk * SITEMAP_CHUNK;
-  const end = start + SITEMAP_CHUNK;
-  const out: SitemapEntry[] = [];
-  let seen = 0;
-  await walk(kind, (rows) => {
-    for (const r of rows) {
-      if (seen >= start && seen < end) out.push(r);
-      seen++;
-    }
-    return seen < end;
-  });
   return out;
 }
 
@@ -173,11 +222,9 @@ const toUrl = (e: SitemapEntry): SitemapUrl => ({
 
 /** The sitemap index: every segment that exists right now. */
 export async function sitemapIndex(): Promise<SitemapUrl[]> {
-  const [flags, products, suppliers] = await Promise.all([
-    hubFlags(),
-    countOf("product"),
-    countOf("supplier"),
-  ]);
+  const [flags, counts] = await Promise.all([hubFlags(), sitemapCounts()]);
+  const products = counts.product;
+  const suppliers = counts.supplier;
   const segments: Segment[] = [
     { kind: "static" },
     { kind: "categories" },
@@ -219,8 +266,7 @@ export async function segmentUrls(s: Segment): Promise<SitemapUrl[] | null> {
     case "suppliers": {
       const kind = s.kind === "products" ? "product" : "supplier";
       const rows = await chunkOf(kind, s.chunk);
-      if (rows.length === 0 && s.chunk > 0) return null;
-      return rows.map(toUrl);
+      return rows ? rows.map(toUrl) : null;
     }
     case "help": {
       const out: SitemapUrl[] = [];

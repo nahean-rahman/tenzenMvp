@@ -7,22 +7,20 @@ import {
   segmentUrls,
   urlsetXml,
 } from "@/server/seo/sitemap";
-import { sitemapError, xmlResponse } from "../respond";
+import { sitemapError, sitemapNotFound, sitemapPreflight, xmlResponse } from "../respond";
 
 export const dynamic = "force-dynamic";
 
-const notFound = () =>
-  new Response("Not found", {
-    status: 404,
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
-  });
-
-export async function GET(_req: Request, { params }: { params: Promise<{ file: string }> }) {
+// Security review M2 M-3: query strings redirect to the bare path, each request spends one `public-read` unit, a chunk
+// past the end is a 404 before any row is read (count(*) under the statement timeout), and 404s are cached for 5 min.
+export async function GET(req: Request, { params }: { params: Promise<{ file: string }> }) {
   const segment = parseSegmentFile((await params).file);
-  if (!segment) return notFound();
+  if (!segment) return sitemapNotFound();
   try {
+    const early = await sitemapPreflight(req);
+    if (early) return early;
     const urls = await segmentUrls(segment);
-    return urls ? xmlResponse(urlsetXml(urls), SITEMAP_CACHE_CONTROL) : notFound();
+    return urls ? xmlResponse(urlsetXml(urls), SITEMAP_CACHE_CONTROL) : sitemapNotFound();
   } catch (e) {
     return sitemapError(segment.kind, e);
   }
