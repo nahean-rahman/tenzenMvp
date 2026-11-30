@@ -112,7 +112,9 @@ describe("M2 saved and recent (SAVE-01..07, RECV-02)", () => {
         sort: "recent",
       },
     );
-    expect(savedItemsQuerySchema.parse({ itemType: "product", sort: "price_asc" }).sort).toBe("price_asc");
+    expect(savedItemsQuerySchema.parse({ itemType: "product", sort: "price_asc" }).sort).toBe(
+      "price_asc",
+    );
     bad(savedItemsQuerySchema, { itemType: "product", sort: "price_desc" });
     bad(savedItemsQuerySchema, {});
     bad(savedItemsQuerySchema, { itemType: "rfq" });
