@@ -19,14 +19,11 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await page.goto("/supplier");
     await hydrated(page);
     await expect(page.getByTestId("app-chip")).toHaveText("Supplier");
-    await expect(page.getByRole("heading", { level: 1, name: "Supplier dashboard" })).toBeVisible();
-    // UX WF-110: plain "coming soon" copy (no internal milestone codes) and one next step.
+    // M1 replaced the placeholder with the WF-035 dashboard (e2e/supplier/dashboard.spec.ts covers its content).
     await expect(
-      page.getByRole("heading", { name: "Your dashboard is coming soon" }),
+      page.getByRole("heading", { level: 1, name: "Welcome back, Kamal" }),
     ).toBeVisible();
     await expect(page.getByTestId("portal-main")).not.toContainText(/\bM\d\b/);
-    await expect(page.getByTestId("placeholder-action")).toHaveText("Visit the Help Center");
-    await expect(page.getByTestId("placeholder-action")).toHaveAttribute("href", "/help");
     await expectNoHorizontalOverflow(page);
 
     const groups = ["Overview", "Sell", "Fulfil", "Money", "Company", "Help"];
