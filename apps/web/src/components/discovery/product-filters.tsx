@@ -38,6 +38,8 @@ export interface ProductFiltersProps {
   page: number;
   pageSize: number;
   noun?: string;
+  /** Name of the filter landmark (default "Product filters"). */
+  label?: string;
   children: ReactNode;
 }
 
@@ -123,6 +125,7 @@ export function ProductFilters({
   page,
   pageSize,
   noun = "products",
+  label = "Product filters",
   children,
 }: ProductFiltersProps) {
   const router = useRouter();
@@ -186,7 +189,7 @@ export function ProductFilters({
 
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[280px_minmax(0,1fr)]">
-      <aside className="hidden min-w-0 md:block" aria-label="Product filters">
+      <aside className="hidden min-w-0 md:block" aria-label={label}>
         <FacetFilterPanel
           groups={withState(groups, current)}
           onChange={(c) => mutate((sp) => applyChange(groups, sp, c))}
