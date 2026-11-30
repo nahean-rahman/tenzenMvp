@@ -32,6 +32,8 @@ const rawSchema = z.object({
   NEXT_PUBLIC_POSTHOG_KEY: optional,
   NEXT_PUBLIC_POSTHOG_HOST: optional,
   APP_BASE_URL: z.url().optional(),
+  // T1-01 test-support API (/api/test-support/*): APP_ENV test or staging only, 32+ characters, never in production.
+  TEST_SUPPORT_SECRET: optional,
 });
 
 export type Env = {
@@ -52,6 +54,8 @@ export type Env = {
   NEXT_PUBLIC_POSTHOG_KEY?: string | undefined;
   NEXT_PUBLIC_POSTHOG_HOST?: string | undefined;
   APP_BASE_URL?: string | undefined;
+  /** T1-01 only (TSUP-01..05). Unset except on test/staging; refused with APP_ENV=production. Never logged. */
+  TEST_SUPPORT_SECRET?: string | undefined;
 };
 
 /** Treats empty strings (as in an unfilled variable) as unset. */
@@ -75,6 +79,10 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   if (raw.VERCEL === "1") {
     if (!raw.APP_ENV) throw new Error("APP_ENV must be set explicitly on Vercel deployments");
     if (local) throw new Error(`APP_ENV=${e.APP_ENV} is not allowed on Vercel deployments`);
+  }
+
+  if (e.TEST_SUPPORT_SECRET && e.APP_ENV === "production") {
+    throw new Error("TEST_SUPPORT_SECRET must not be set when APP_ENV=production");
   }
 
   if (e.MARKETING_MODE === "live" && e.APP_ENV !== "production") {
