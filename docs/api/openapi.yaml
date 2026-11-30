@@ -7352,7 +7352,7 @@ paths:
       operationId: testSupportCreateFixture
       summary: "NON-PRODUCTION: create a named fixture set in a namespace"
       tags: [Test support]
-      description: "Same guard as TSUP-01 (404 otherwise). Creates fictional records (D-20, spec 11 style, labelled `[TEST]`) for one e2e run under `namespace`, so parallel runs on the shared staging database do not collide. Every created user gets an `@example.test` address `<role>.<namespace>@example.test`, a verified email and the caller-chosen `password` (not stored or logged anywhere else; never returned). Fixtures: `buyer` (buyer owner + company); `supplier_owner` (supplier owner, onboarding complete, case not_started); `supplier_verified` (as supplier_owner, case approved at level verified, company active); `supplier_team` (supplier_verified plus one member per supplier role); `staff` (one staff user per role in `staffRoles`, TOTP not enrolled; enrol with TSUP-05). Creating a fixture that already exists in the namespace returns 409 `already_exists`; reset first with TSUP-04.\n\nPermission: `none (test-support secret header)`. Audit: `test_support.fixture_created`.\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); writes only example.test fixture records in the namespace."
+      description: "Same guard as TSUP-01 (404 otherwise). Creates fictional records (D-20, spec 11 style, labelled `[TEST]`) for one e2e run under `namespace`, so parallel runs on the shared staging database do not collide. Every created user gets an `@example.test` address `<role>.<namespace>@example.test`, a verified email and the caller-chosen `password` (not stored or logged anywhere else; never returned). Fixtures: `buyer` (buyer owner + company); `supplier_owner` (supplier owner, onboarding complete, case not_started); `supplier_verified` (as supplier_owner, case approved at level verified, company active); `supplier_team` (supplier_verified plus one member per supplier role); `staff` (one staff user per role in `staffRoles`, TOTP not enrolled; enrol with TSUP-05). M2 discovery fixtures (T2-28 / T2-30): `supplier_catalog` (owner `catalog-owner`; supplier active at level verified with a public profile; `productCount` approved products, default 3, max 6; the last product of two or more has a `pending_review` revision with another name, which the public never sees, BR-PRD-03); `supplier_suspended` (owner `suspended-owner`; supplier suspended at level verified; one approved product: CATL-03 answers the `supplier_suspended` notice state, the profile, lists, search and UPL-09 answer 404 or leave it out, BR-SUP-01/02); `supplier_unverified_active` (owner `unverified-owner`; supplier active but `unverified`; one approved product: 404 while FF_UNVERIFIED_PRODUCT_PAGE is off, the unverified notice while it is on, never listed, BR-DISC-13); `buyer_team` (one buyer company with `buyer-team-owner`, `buyer-team-manager` and `buyer-team-viewer`). Every fixture product is approved, in `categorySlug` (default: the first active public leaf category; 422 `not_found` for an unknown slug, 409 `no_public_category` when there is none) and has three stored PNG images (1200×900, 1000×1000, 900×1200; BR-PRD-04) written through the environment's storage driver as public `product_image` uploads attached to the product, so UPL-09 serves them while the product is public (503 `storage_unavailable` without a driver). Product and supplier names, keywords and the supplier's main products carry `searchTerm`, one word unique to the namespace, so a search for it returns exactly the public fixture products of the namespace. Creating a fixture that already exists in the namespace returns 409 `already_exists`; reset first with TSUP-04. Stored files of a failed create are removed.\n\nPermission: `none (test-support secret header)`. Audit: `test_support.fixture_created`.\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); writes only example.test fixture records in the namespace."
       security:
         - testSupportSecret: []
       requestBody:
@@ -7371,7 +7371,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: fixture already exists in this namespace (already_exists)"
+          description: "Conflict: fixture already exists in this namespace (already_exists), or no active public leaf category exists for a product fixture without categorySlug (no_public_category)"
           content:
             application/json:
               schema:
@@ -7380,6 +7380,12 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "A product fixture was requested and no storage driver is configured for this environment (storage_unavailable)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
       x-api-id: TSUP-03
       x-milestone: M1
       x-scope: test-only
@@ -7387,7 +7393,7 @@ paths:
       x-wf-ids: []
       x-roles: [test-support]
       x-ownership: "X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); writes only example.test fixture records in the namespace"
-      x-entities: [User, BuyerCompany, SupplierCompany, Membership, StaffRole, VerificationCase]
+      x-entities: [User, BuyerCompany, SupplierCompany, Membership, StaffRole, VerificationCase, Product, ProductRevision, ProductImage, Upload]
       x-audit: "yes"
       x-idempotency: "no"
       x-rate-limit: write
@@ -7400,7 +7406,7 @@ paths:
       operationId: testSupportResetFixtures
       summary: "NON-PRODUCTION: delete every fixture record of a namespace"
       tags: [Test support]
-      description: "Same guard as TSUP-01 (404 otherwise). Deletes users, sessions, companies, memberships, invitations, products, verification cases, documents, uploads and outbox emails created for `namespace` (users whose address ends `.<namespace>@example.test`, and records owned by their companies). Never touches seed data from database/seed or records outside the namespace. AuditLog rows are append-only (spec 06 §13) and are kept. Idempotent: resetting an empty namespace returns zero counts.\n\nPermission: `none (test-support secret header)`. Audit: `test_support.fixtures_reset`.\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace fixture records only."
+      description: "Same guard as TSUP-01 (404 otherwise). Deletes users, sessions, companies, memberships, invitations, products (with their images and revisions), verification cases, documents, uploads (and their stored files, after the commit) and outbox emails created for `namespace` (users whose address ends `.<namespace>@example.test`, and records owned by their companies). It also deletes what an M2 discovery run leaves around them: inquiries to or from the namespace's companies or created by its users, with their messages; tickets its users raised; saved searches of its users; saved items and recently viewed rows of its users, and those of any user that point at the namespace's products or suppliers. Never touches seed data from database/seed or records outside the namespace. AuditLog rows are append-only (spec 06 §13) and are kept. Idempotent: resetting an empty namespace returns zero counts.\n\nPermission: `none (test-support secret header)`. Audit: `test_support.fixtures_reset`.\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace fixture records only."
       security:
         - testSupportSecret: []
       requestBody:
@@ -7429,7 +7435,7 @@ paths:
       x-wf-ids: []
       x-roles: [test-support]
       x-ownership: "X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace fixture records only"
-      x-entities: [User, BuyerCompany, SupplierCompany, Membership, Invitation, Product, VerificationCase, Document, Upload, EmailOutbox]
+      x-entities: [User, BuyerCompany, SupplierCompany, Membership, Invitation, Product, ProductRevision, ProductImage, VerificationCase, Document, Upload, EmailOutbox, Inquiry, Message, Ticket, SavedItem, SavedSearch, RecentView]
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
@@ -22009,7 +22015,7 @@ components:
       properties:
         fixture:
           type: string
-          enum: [buyer, supplier_owner, supplier_verified, supplier_team, staff]
+          enum: [buyer, supplier_owner, supplier_verified, supplier_team, staff, supplier_catalog, supplier_suspended, supplier_unverified_active, buyer_team]
         namespace:
           type: string
           pattern: "^ns-[a-z0-9][a-z0-9-]{1,36}$"
@@ -22026,10 +22032,20 @@ components:
           minItems: 1
           uniqueItems: true
           description: Required when fixture = staff
+        productCount:
+          type: integer
+          minimum: 1
+          maximum: 6
+          description: "supplier_catalog only (422 otherwise): number of approved products, default 3"
+        categorySlug:
+          type: string
+          maxLength: 80
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+          description: "Product fixtures only (supplier_catalog, supplier_suspended, supplier_unverified_active; 422 otherwise): category of the products; any existing category, so a hidden one gives the hidden-category case. Default: the first active public leaf category."
       additionalProperties: false
     TestSupportFixture:
       type: object
-      required: [fixture, namespace, users, companies]
+      required: [fixture, namespace, users, companies, products, searchTerm]
       properties:
         fixture:
           type: string
@@ -22065,6 +22081,59 @@ components:
                 anyOf:
                   - $ref: "#/components/schemas/VerificationLevel"
                   - type: "null"
+              status:
+                type: [string, "null"]
+                description: "Supplier status (pending, active, suspended); null for a buyer company"
+              slug:
+                type: [string, "null"]
+                description: Supplier slug; null for a buyer company
+              profilePath:
+                type: [string, "null"]
+                description: "Public profile path /s/<slug>-<SUP id>; null for a buyer company"
+        products:
+          type: array
+          description: Approved products of a product fixture; empty for every other fixture
+          items:
+            type: object
+            required: [id, supplierId, name, slug, path, category, imageUploadIds, pendingRevisionName, expectedState]
+            properties:
+              id:
+                type: string
+                description: Public id (PRD-)
+              supplierId:
+                type: string
+                description: Public id (SUP-)
+              name:
+                type: string
+                description: "Live name: `[TEST] <product> <searchTerm>`"
+              slug:
+                type: string
+              path:
+                type: string
+                description: "Product page path /p/<slug>-<PRD id>"
+              category:
+                type: object
+                required: [slug, name]
+                properties:
+                  slug:
+                    type: string
+                  name:
+                    type: string
+              imageUploadIds:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Uuid"
+                description: Upload ids of the three stored images in position order (UPL-09 /api/v1/files/{uploadId})
+              pendingRevisionName:
+                type: [string, "null"]
+                description: Name in the open pending_review revision (never shown publicly), or null
+              expectedState:
+                type: string
+                enum: [available, supplier_suspended, unavailable_or_unverified_notice]
+                description: "What CATL-03 shows: available; supplier_suspended notice; 404 while FF_UNVERIFIED_PRODUCT_PAGE is off, else the supplier_unverified notice"
+        searchTerm:
+          type: [string, "null"]
+          description: "One word unique to the namespace (`tsup` + the namespace without `ns-` and hyphens) carried by every fixture product and product-fixture supplier; null for fixtures without products"
     TestSupportResetRequest:
       type: object
       required: [namespace]
