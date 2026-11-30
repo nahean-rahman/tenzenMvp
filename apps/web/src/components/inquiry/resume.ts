@@ -60,3 +60,54 @@ export function withoutResume(pathname: string, search: string, hash = ""): stri
 export function signInForResume(pathname: string, search: string, a: ResumeAction): string {
   return `/auth/sign-in?${new URLSearchParams({ next: resumeNext(pathname, search, a) }).toString()}`;
 }
+
+// ---- one-time sign-in marker for writes (security review M2 L-5) ---------------------------------------------------
+// `resume=save.…` performs a write (SAVE-02). A crafted link must not make a signed-in buyer save something without a
+// click, so the save runs only when this tab started the sign-in for exactly that action: a marker is put in
+// sessionStorage when the sign-in prompt is built and taken (removed) once on return. Without it the page highlights
+// the Save button and waits for a click. `resume=inquiry…` only opens the modal and needs no marker.
+
+const MARKER_KEY = "tenzen.resume-marker";
+/** A marker older than this is ignored (the sign-in took too long or was abandoned). */
+export const RESUME_MARKER_TTL_MS = 30 * 60_000;
+
+type MarkerStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+function sessionStore(): MarkerStore | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null; // storage disabled: resumes fall back to highlight-and-click
+  }
+}
+
+/** Records that this tab is sending the user to sign in to finish `resume` (an encoded ResumeAction). */
+export function markResumeIntent(resume: string, store: MarkerStore | null = sessionStore(), now = Date.now()): void {
+  try {
+    store?.setItem(MARKER_KEY, JSON.stringify({ resume, at: now }));
+  } catch {
+    // quota or privacy mode: the resume will ask for a click instead
+  }
+}
+
+/**
+ * True once when this tab marked `resume` within RESUME_MARKER_TTL_MS. The marker is removed whatever the outcome, so a
+ * second visit (or a link opened later) never auto-runs the action.
+ */
+export function takeResumeIntent(resume: string, store: MarkerStore | null = sessionStore(), now = Date.now()): boolean {
+  if (!store) return false;
+  let raw: string | null = null;
+  try {
+    raw = store.getItem(MARKER_KEY);
+    store.removeItem(MARKER_KEY);
+  } catch {
+    return false;
+  }
+  if (!raw) return false;
+  try {
+    const m = JSON.parse(raw) as { resume?: unknown; at?: unknown };
+    return m.resume === resume && typeof m.at === "number" && now - m.at >= 0 && now - m.at <= RESUME_MARKER_TTL_MS;
+  } catch {
+    return false;
+  }
+}

@@ -11,13 +11,14 @@ import {
   type ReactNode,
 } from "react";
 import { SaveToggle, useToast } from "@tenzen/ui";
-import { AuthPrompt } from "@/components/inquiry";
+import { AuthPrompt, markResumeIntent, takeResumeIntent } from "@/components/inquiry";
 
 // Save heart wiring for discovery cards (WF-005 on WF-003/004 and other lists): SAVE-01 `itemIds` for the heart state
 // of the cards on screen, SAVE-02 to save, SAVE-03 to unsave. The server enforces `account.saved.manage` (buyer
 // owner, manager, viewer) and ownership; this module only reflects it:
 // - guests get the sign-in prompt and, after signing in, come back to the same URL with `resume=save.<id>`, and
-//   the save completes there (BR-AUTH-16);
+//   the save completes there (BR-AUTH-16) — only when this tab started that sign-in (security review M2 L-5: a
+//   one-time sessionStorage marker); a `resume=save…` link opened any other way focuses the heart and waits;
 // - signed-in users without a buyer role (supplier-only, staff, read-only "view as") get an explanation instead;
 // - an ended session (401) reopens the sign-in prompt; other failures revert the heart and show a reference.
 
@@ -186,6 +187,7 @@ export function SavedItemsProvider({
       returnParams?: Record<string, string>;
     }) => {
       const back = currentUrl(returnParams);
+      if (returnParams?.resume?.startsWith("save.")) markResumeIntent(returnParams.resume);
       setPrompt({ title, body, next: back });
     },
     [currentUrl],
@@ -312,12 +314,27 @@ export function SavedItemsProvider({
     if (!m) return;
     resumed.current = true;
     router.replace(currentUrl(), { scroll: false });
+    const intended = takeResumeIntent(m[0]);
     if (!viewer.signedIn) return;
     const id = m[1]!;
     const type: SavedItemType = m[2] === "SUP" ? "supplier" : "product";
     // After this render: the toast and the save update state outside the effect body.
-    window.setTimeout(() => toggle(type, id, id, true), 0);
-  }, [searchParams, router, currentUrl, viewer, toggle]);
+    if (intended) {
+      window.setTimeout(() => toggle(type, id, id, true), 0);
+      return;
+    }
+    // Not from this tab's sign-in (e.g. a link someone sent): point at the heart and wait for a click.
+    window.setTimeout(() => {
+      const heart = document.querySelector<HTMLElement>(`[data-testid="save-toggle"][data-item-id="${id}"] button`);
+      heart?.scrollIntoView({ block: "center" });
+      heart?.focus();
+      toast({
+        tone: "info",
+        title: `Save ${id}?`,
+        description: "Select the heart to save it. Nothing was saved yet.",
+      });
+    }, 0);
+  }, [searchParams, router, currentUrl, viewer, toggle, toast]);
 
   const api = useMemo<SavedItemsApi>(
     () => ({

@@ -4,8 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, SaveToggle, StickyActionBar, useToast, type BarAction } from "@tenzen/ui";
 import {
   AuthPrompt,
+  encodeResume,
+  markResumeIntent,
   parseResume,
   signInForResume,
+  takeResumeIntent,
   useInquiryAction,
   withoutResume,
   type ActionViewer,
@@ -27,11 +30,14 @@ const here = () => ({
 /**
  * SAVE-02/03 heart for one product with the caller's state from SAVE-01. Guests get the auth prompt and the save
  * resumes after sign-in (`?resume=save.PRD-…`, BR-AUTH-16). 404 on unsave means it is no longer saved.
+ * Security review M2 L-5: the save runs on return only when this tab started that sign-in (one-time sessionStorage
+ * marker); a `resume=save…` link opened any other way highlights the Save button and waits for a click.
  */
 function useProductSave(productId: string, viewer: ActionViewer, initialSavedId: string | null) {
   const toast = useToast();
   const [savedId, setSavedId] = useState<string | null>(initialSavedId);
   const [pending, setPending] = useState(false);
+  const [highlight, setHighlight] = useState(false);
   const [auth, setAuth] = useState<{ open: boolean; href: string }>({
     open: false,
     href: "/auth/sign-in",
@@ -90,13 +96,16 @@ function useProductSave(productId: string, viewer: ActionViewer, initialSavedId:
     if (pending) return;
     if (viewer.kind === "guest") {
       const loc = here();
+      const action = { action: "save" as const, itemId: productId };
+      markResumeIntent(encodeResume(action));
       setAuth({
         open: true,
-        href: signInForResume(loc.pathname, loc.search, { action: "save", itemId: productId }),
+        href: signInForResume(loc.pathname, loc.search, action),
       });
       return;
     }
     if (viewer.kind !== "allowed") return;
+    setHighlight(false);
     if (savedId) void unsave(savedId);
     else void save();
   }, [pending, viewer, productId, savedId, save, unsave]);
@@ -114,13 +123,26 @@ function useProductSave(productId: string, viewer: ActionViewer, initialSavedId:
       "",
       withoutResume(loc.pathname, loc.search, loc.hash),
     );
-    // After the commit, not inside it (save() updates state).
-    if (viewer.kind === "allowed" && !initialSavedId) void Promise.resolve().then(save);
-  }, [productId, viewer, initialSavedId, save]);
+    const intended = takeResumeIntent(encodeResume(r));
+    if (viewer.kind !== "allowed" || initialSavedId) return;
+    // After the commit, not inside it (save() and the highlight update state).
+    if (intended) void Promise.resolve().then(save);
+    else
+      void Promise.resolve().then(() => {
+        setHighlight(true);
+        toast.toast({
+          tone: "info",
+          title: "Save this product?",
+          description: "Select the heart to add it to your saved products.",
+        });
+      });
+  }, [productId, viewer, initialSavedId, save, toast]);
 
   return {
     saved: savedId !== null,
     pending,
+    /** A `resume=save…` link arrived without this tab's sign-in marker: point at Save, do not save. */
+    highlight,
     toggle,
     disabledReason: viewer.kind === "denied" ? viewer.reason : null,
     auth,
@@ -273,7 +295,7 @@ export function ProductActions({
             pending={save.pending}
             onToggle={save.toggle}
             size="md"
-            className="size-12"
+            className={save.highlight ? "size-12 outline-2 outline-offset-2 outline-ink" : "size-12"}
           />
         )}
       </div>

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { safeNext } from "@/lib/safe-next";
-import { encodeResume, parseResume, resumeNext, signInForResume, withoutResume } from "./resume";
+import {
+  RESUME_MARKER_TTL_MS,
+  encodeResume,
+  markResumeIntent,
+  parseResume,
+  resumeNext,
+  signInForResume,
+  takeResumeIntent,
+  withoutResume,
+} from "./resume";
 
 describe("BR-AUTH-16 resume parameter", () => {
   it("round-trips inquiry, quote and save actions", () => {
@@ -50,5 +59,57 @@ describe("BR-AUTH-16 resume parameter", () => {
       "/p/x-PRD-1?currency=BDT#reviews",
     );
     expect(withoutResume("/p/x-PRD-1", "?resume=save.PRD-1")).toBe("/p/x-PRD-1");
+  });
+});
+
+describe("one-time resume marker for writes (security review M2 L-5)", () => {
+  const memory = () => {
+    const m = new Map<string, string>();
+    return {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+      removeItem: (k: string) => void m.delete(k),
+      size: () => m.size,
+    };
+  };
+
+  it("a crafted link without this tab's marker does not run the save", () => {
+    expect(takeResumeIntent("save.PRD-5201", memory())).toBe(false);
+    expect(takeResumeIntent("save.PRD-5201", null)).toBe(false);
+  });
+
+  it("the marker set when the sign-in prompt was built is taken exactly once", () => {
+    const s = memory();
+    markResumeIntent("save.PRD-5201", s, 1_000);
+    expect(takeResumeIntent("save.PRD-5201", s, 2_000)).toBe(true);
+    expect(takeResumeIntent("save.PRD-5201", s, 2_000)).toBe(false);
+    expect(s.size()).toBe(0);
+  });
+
+  it("a marker for another action, a stale marker or a garbled one does not count (and is cleared)", () => {
+    const s = memory();
+    markResumeIntent("save.PRD-5201", s, 0);
+    expect(takeResumeIntent("save.PRD-9999", s, 1)).toBe(false);
+    expect(s.size()).toBe(0);
+    markResumeIntent("save.PRD-5201", s, 0);
+    expect(takeResumeIntent("save.PRD-5201", s, RESUME_MARKER_TTL_MS + 1)).toBe(false);
+    s.setItem("tenzen.resume-marker", "{not json");
+    expect(takeResumeIntent("save.PRD-5201", s, 1)).toBe(false);
+    markResumeIntent("save.PRD-5201", s, 10);
+    expect(takeResumeIntent("save.PRD-5201", s, 5)).toBe(false); // clock went backwards
+  });
+
+  it("a throwing storage never breaks the page", () => {
+    const broken = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+      removeItem: () => undefined,
+    };
+    expect(() => markResumeIntent("save.PRD-5201", broken)).not.toThrow();
+    expect(takeResumeIntent("save.PRD-5201", broken)).toBe(false);
   });
 });

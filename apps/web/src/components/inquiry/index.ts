@@ -29,9 +29,11 @@ export {
 } from "./inquiry-provider";
 export {
   encodeResume,
+  markResumeIntent,
   parseResume,
   resumeNext,
   signInForResume,
+  takeResumeIntent,
   withoutResume,
   type ResumeAction,
 } from "./resume";
