@@ -99,10 +99,19 @@ function placeholder(width: number, height: number, n: number, of: number): Buff
   const fx = cx - Math.floor(fw / 2);
   const fy = cy - Math.floor(fh / 2);
   const t = Math.max(6, Math.floor(fw / 40));
+  // UX-35: a glyph cell is 6 px wide at scale 1, so the scale is also capped by the text width: the label keeps a
+  // 24 px margin inside the 12 px border on each side instead of running past the image edges.
+  const fit = (text: string, preferred: number) =>
+    Math.max(1, Math.min(preferred, Math.floor((width - 48) / (text.length * 6))));
+  const label = `SAMPLE IMAGE ${n}/${of}`;
   const lines: { text: string; scale: number; y: number }[] = [
-    { text: `SAMPLE IMAGE ${n}/${of}`, scale: Math.floor(Math.min(width, height) / 90), y: fy + fh + Math.floor(height * 0.08) },
+    { text: label, scale: fit(label, Math.floor(Math.min(width, height) / 90)), y: fy + fh + Math.floor(height * 0.08) },
   ];
-  lines.push({ text: "FICTIONAL", scale: Math.floor(Math.min(width, height) / 150), y: lines[0]!.y + lines[0]!.scale * 7 + Math.floor(height * 0.04) });
+  lines.push({
+    text: "FICTIONAL",
+    scale: fit("FICTIONAL", Math.floor(Math.min(width, height) / 150)),
+    y: lines[0]!.y + lines[0]!.scale * 7 + Math.floor(height * 0.04),
+  });
   const textAt = (x: number, y: number): boolean => {
     for (const l of lines) {
       const w = l.text.length * 6 * l.scale - l.scale;
@@ -205,7 +214,7 @@ export async function seedProductImageFiles(db: Db): Promise<void> {
       const v = variants[k]!;
       const fileId = seedFileIds[k]!;
       const storageKey = `public/product_image/${fileId}.png`;
-      await putSeedFile(driver, storageKey, v.bytes, "image/png");
+      const put = await putSeedFile(driver, storageKey, v.bytes, "image/png");
       await db.fileObject.createMany({
         skipDuplicates: true,
         data: [
@@ -230,6 +239,13 @@ export async function seedProductImageFiles(db: Db): Promise<void> {
           },
         ],
       });
+      if (put === "written") {
+        // The stored bytes were (re)written, e.g. after the UX-35 label change: keep this seed file's own row in step.
+        await db.fileObject.updateMany({
+          where: { id: fileId, storageKey, NOT: { sha256: v.sha256 } },
+          data: { sha256: v.sha256, sizeBytes: v.bytes.length },
+        });
+      }
       const url = `/api/v1/files/${fileId}`;
       const existing = rows.find((r) => r.id === seedRowIds[k]);
       if (existing) {
