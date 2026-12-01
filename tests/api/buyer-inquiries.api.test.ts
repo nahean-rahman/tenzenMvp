@@ -14,6 +14,7 @@ import { POST as markRead } from "../../apps/web/src/app/api/v1/buyer/inquiries/
 import { POST as requestQuote } from "../../apps/web/src/app/api/v1/buyer/inquiries/[inquiryId]/request-quotation/route";
 import { POST as closeInq } from "../../apps/web/src/app/api/v1/buyer/inquiries/[inquiryId]/close/route";
 import { POST as report } from "../../apps/web/src/app/api/v1/buyer/inquiries/[inquiryId]/report/route";
+import { POST as convert } from "../../apps/web/src/app/api/v1/buyer/inquiries/[inquiryId]/convert-to-rfq/route";
 import { POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonation/route";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { call, createBuyer, db, json, type Jar, type Json } from "./_helpers";
@@ -586,5 +587,56 @@ describe("INQ-01 D-09 inquiry hold (FF_TRADE_HOLD, B-70)", () => {
     } finally {
       await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
     }
+  });
+});
+
+// ---- INQ-08 ---------------------------------------------------------------------------------------------------------
+
+describe("INQ-08 convert to RFQ", () => {
+  it("open inquiry → Draft RFQ prefilled (source_inquiry_id) and inquiry converted_rfq, two audit rows; repeat 409", async () => {
+    const w = await world();
+    const inq = await makeInquiry(w, { status: "replied", body: `Line one <b>${T}</b>\nline two\n\nSecond paragraph` });
+    const file = await inquiryUpload(w.owner.id);
+    await supplierMessage(inq.id, w.supSales.id, { files: [file.id] });
+    const r = await post(convert, w.manager.jar, inq.publicId, "/convert-to-rfq");
+    expect(r.status).toBe(201);
+    const out = await json(r);
+    expect(out.inquiry).toEqual({ id: inq.publicId, status: "converted_rfq" });
+    expect(out.rfq).toMatchObject({ status: "draft", title: w.prod.name, sourceInquiryId: inq.publicId, attachments: [] });
+    const rfq = await db.rfq.findUniqueOrThrow({ where: { publicId: out.rfq.id } });
+    expect(rfq).toMatchObject({
+      buyerCompanyId: w.company.id, createdById: w.manager.id, sourceInquiryId: inq.id, categoryId: w.cat.id,
+      quantity: 2000, unit: "pcs", status: "draft", visibility: "all_verified", deadline: null, attachmentFileIds: [],
+    });
+    expect(rfq.description).toBe(`<p>Line one &lt;b&gt;${T}&lt;/b&gt;<br>line two</p><p>Second paragraph</p>`);
+    expect((await auditRows(inq.id)).map((a) => a.action)).toEqual(["inquiry.converted_to_rfq"]);
+    expect((await auditRows(rfq.id)).map((a) => a.action)).toEqual(["rfq.created"]);
+    expect((await json(await get(detail, w.viewer.jar, inq.publicId))).rfq).toEqual({ id: rfq.publicId, status: "draft" });
+
+    const again = await post(convert, w.manager.jar, inq.publicId, "/convert-to-rfq");
+    expect(again.status).toBe(409);
+    expect((await json(again)).error.details).toMatchObject({ currentStatus: "converted_rfq", attemptedAction: "convert_to_rfq", entity: "inquiry" });
+    expect(await db.rfq.count({ where: { sourceInquiryId: inq.id } })).toBe(1);
+  });
+
+  it("closed 409 with nothing written; no product → title from the inquiry id and no category; viewer 403; IDOR 404", async () => {
+    const w = await world();
+    const closed = await makeInquiry(w, { status: "closed" });
+    const c = await post(convert, w.owner.jar, closed.publicId, "/convert-to-rfq");
+    expect(c.status).toBe(409);
+    expect((await json(c)).error.details).toMatchObject({ currentStatus: "closed", attemptedAction: "convert_to_rfq" });
+    expect(await db.rfq.count({ where: { sourceInquiryId: closed.id } })).toBe(0);
+    expect(await auditRows(closed.id)).toHaveLength(0);
+
+    const bare = await makeInquiry(w, { productId: null });
+    const out = await json(await post(convert, w.owner.jar, bare.publicId, "/convert-to-rfq"));
+    expect(out.rfq).toMatchObject({ title: `Inquiry ${bare.publicId}`, status: "draft" });
+    expect((await db.rfq.findUniqueOrThrow({ where: { publicId: out.rfq.id } })).categoryId).toBeNull();
+
+    const open = await makeInquiry(w);
+    expect((await post(convert, w.viewer.jar, open.publicId, "/convert-to-rfq")).status).toBe(403);
+    const stranger = await createBuyer("inq08-stranger");
+    expect((await post(convert, stranger.jar, open.publicId, "/convert-to-rfq")).status).toBe(404);
+    expect((await db.inquiry.findUniqueOrThrow({ where: { id: open.id } })).status).toBe("sent");
   });
 });

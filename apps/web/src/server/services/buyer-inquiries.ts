@@ -14,6 +14,7 @@ import {
   effectiveQuotationStatus,
   effectiveRfqStatus,
   inquiryIdSchema,
+  sanitizeRichText,
   type BUYER_INQUIRY_TABS,
   type InquiryMessageCreateInput,
   type InquiryStatus,
@@ -38,6 +39,7 @@ import {
   type ThreadMessageRow,
 } from "./inquiry-threads";
 import { offsetCursor, readOffset } from "./paging";
+import { getBuyerRfq } from "./rfqs";
 import {
   buyerCanReadInquiry,
   buyerInquiryScopeSql,
@@ -558,6 +560,103 @@ export async function requestInquiryQuotation(ctx: SessionContext, publicId: str
     { flags },
   );
   return buyerInquiryDto(ctx, access.id);
+}
+
+// ---- INQ-08 convert to RFQ ---------------------------------------------------------------------------------------
+
+const escapeHtml = (v: string) =>
+  v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** The buyer's first message as plain paragraphs (blank line = new paragraph, line break kept), sanitised. */
+export function plainToParagraphs(text: string): string | null {
+  const html = text
+    .replace(/\r\n?/g, "\n")
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+  return sanitizeRichText(html) || null;
+}
+
+export async function convertInquiryToRfq(ctx: SessionContext, publicId: string, meta: RequestMeta) {
+  const access = await writable(ctx, publicId);
+  // RFQ-01 rights as well (held by the same roles; contract INQ-08).
+  if (!can(ctx.principal, "buyer.rfqs.write", { buyerCompanyId: access.buyerCompanyId })) throw forbidden("missing_permission");
+  const flags = await getFlags();
+  const actor = actorOf(ctx, "buyer");
+  const source = await db().inquiry.findUniqueOrThrow({
+    where: { id: access.id },
+    select: {
+      quantity: true,
+      unit: true,
+      product: { select: { name: true, category: { select: { id: true, status: true, visibility: true } } } },
+    },
+  });
+  const [first] = await db().$queryRaw<{ body: string }[]>`
+    SELECT m.body FROM inquiries i JOIN messages m ON ${visibleInquiryMessageSql("buyer", "m", "i")}
+     WHERE i.id = ${access.id}::uuid AND ${messageSideSql("m", "i")} = 'buyer'
+     ORDER BY m.created_at ASC, m.id ASC LIMIT 1`;
+  // `categoryId` = the product's category while it is still selectable for an RFQ (RFQ-01 rule: active; a Hidden
+  // category only while FF_CATEGORY_HIDDEN_RULES is off, B-52), else null.
+  const c = source.product?.category;
+  const categoryId = c && c.status === "active" && !(flags.FF_CATEGORY_HIDDEN_RULES && c.visibility === "hidden") ? c.id : null;
+  const productName = source.product?.name.trim();
+  const title = (productName && productName.length >= 3 ? productName : `Inquiry ${access.publicId}`).slice(0, 200);
+
+  const { rfqPublicId } = await runTradeTransaction(
+    async (t) => {
+      const inq = await lockInquiry(t, access.id);
+      if (inq.deletedAt) throw notFound("Inquiry");
+      const rfqId = randomUUID();
+      // ADR-008: open → converted_rfq (BR-INQ-06); any other status, including a repeat, is 409 before anything is written.
+      await move(t, "inquiry", inq, {
+        to: "converted_rfq",
+        action: "convert_to_rfq",
+        actor,
+        metadata: { rfqId },
+        meta,
+      });
+      const rfq = await t.tx.rfq.create({
+        data: {
+          id: rfqId,
+          buyerCompanyId: inq.buyerCompanyId,
+          createdById: ctx.user.id,
+          title,
+          categoryId,
+          description: first ? plainToParagraphs(first.body) : null,
+          quantity: source.quantity,
+          unit: source.unit,
+          sourceInquiryId: inq.id,
+          status: "draft",
+          version: 1,
+        },
+        select: { publicId: true },
+      });
+      await audit(t.tx, {
+        actor,
+        action: "rfq.created",
+        entityType: "Rfq",
+        entityId: rfqId,
+        entityPublicId: rfq.publicId,
+        after: {
+          status: "draft",
+          title,
+          categoryId,
+          quantity: source.quantity,
+          unit: source.unit,
+          sourceInquiryId: inq.publicId,
+        },
+        meta,
+      });
+      return { rfqPublicId: rfq.publicId };
+    },
+    { flags },
+  );
+  return {
+    inquiry: { id: access.publicId, status: "converted_rfq" as const },
+    rfq: await getBuyerRfq(ctx, rfqPublicId),
+  };
 }
 
 // ---- INQ-09 close -------------------------------------------------------------------------------------------------
