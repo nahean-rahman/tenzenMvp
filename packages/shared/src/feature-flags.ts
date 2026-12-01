@@ -40,8 +40,13 @@ export const D10_FLAGS = [
  * FF_PRODUCT_FAQ, FF_UNVERIFIED_PRODUCT_PAGE, FF_UNVERIFIED_PROFILE_MEDIA, FF_PUBLIC_CERTIFICATE_DOWNLOAD,
  * FF_SUPPLIER_TYPE_BUCKETS, FF_GUEST_RECENTLY_VIEWED, FF_UNIT_PREFERENCE and FF_TICKET_CUSTOMER_REOPEN (all off).
  * ADR-006 §6 added FF_SEARCH_RANKING_BOOSTS (BR-DISC-20, B-66, off): verification-level and freshness ranking boosts.
+ * M3 (scope §2/§9, T3-08) added FF_NOTIFY_TRADE_EVENTS (B-68, BR-NOT-20), FF_ACCEPT_SHIP_TO (B-69, BR-ORD-32),
+ * FF_TRADE_HOLD (B-70, BR-ADM-16), FF_RFQ_MESSAGES (B-71, BR-RFQ-18), FF_RFQ_FEED_RULES (B-72, BR-RFQ-19),
+ * FF_SAVED_REPLIES (B-73, BR-INQ-17), FF_QUOTATION_REASON_CODES (B-74, BR-QT-12), FF_TRADE_ESCALATION (B-75, BR-ADM-15),
+ * FF_NOTIFY_INQUIRY_MESSAGES (B-78, BR-NOT-21) and FF_SUSPENDED_SUPPLIER_QUOTES (B-79, BR-QT-14), all off.
  */
 export const PROPOSED_FLAGS = [
+  "FF_ACCEPT_SHIP_TO",
   "FF_ANNOUNCEMENTS",
   "FF_ASSET_LIBRARY",
   "FF_AUTH_POLICY",
@@ -67,6 +72,8 @@ export const PROPOSED_FLAGS = [
   "FF_INVOICE_PDF",
   "FF_MODERATION_PRIORITY",
   "FF_NOTIFY_EXTRA",
+  "FF_NOTIFY_INQUIRY_MESSAGES",
+  "FF_NOTIFY_TRADE_EVENTS",
   "FF_ORDER_CHANGE_REQUESTS",
   "FF_PAYMENT_INSTALMENTS",
   "FF_PAYMENT_RECEIPTS",
@@ -77,10 +84,14 @@ export const PROPOSED_FLAGS = [
   "FF_PRODUCT_ORDER_COUNT",
   "FF_PRODUCT_REVISION_REPLACE",
   "FF_PUBLIC_CERTIFICATE_DOWNLOAD",
+  "FF_QUOTATION_REASON_CODES",
   "FF_QUOTATION_TEMPLATES",
   "FF_RFQ_CLOSE_RULES",
+  "FF_RFQ_FEED_RULES",
   "FF_RFQ_LIMITS",
+  "FF_RFQ_MESSAGES",
   "FF_SAVED_LISTS",
+  "FF_SAVED_REPLIES",
   "FF_SEARCH_RANKING_BOOSTS",
   "FF_SHIPMENT_INCIDENTS",
   "FF_SOURCING_INSIGHTS",
@@ -90,8 +101,11 @@ export const PROPOSED_FLAGS = [
   "FF_SUPPLIER_TYPE_BUCKETS",
   "FF_SUPPORT_NO_ADMIN_CONSOLE",
   "FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS",
+  "FF_SUSPENDED_SUPPLIER_QUOTES",
   "FF_TICKET_AUTO_ROUTING",
   "FF_TICKET_CUSTOMER_REOPEN",
+  "FF_TRADE_ESCALATION",
+  "FF_TRADE_HOLD",
   "FF_TRUST_SCORE",
   "FF_UNIT_PREFERENCE",
   "FF_UNVERIFIED_PRODUCT_PAGE",
@@ -109,10 +123,16 @@ export const PROPOSED_FLAGS = [
  * quote, Request order) until that milestone ships and re-tests the M2 screens. Off everywhere by default.
  * ADR-007 §8: the value is code-only. `feature_flags` rows for these keys are ignored, so no database toggle can expose
  * a call to action whose target screen does not exist; the milestone that ships the target flips the code default.
+ * M3 CTO decision D4 adds FF_RELEASE_M5_MONEY_SUPPORT (supplier, admin and support links to M5 pages), off.
  */
 export const RELEASE_FLAGS = [
   { key: "FF_RELEASE_M3_QUOTING", kind: "release", source: "M2 scope D2/D3 (RFQ and quote entry points, M3)" },
   { key: "FF_RELEASE_M4_ORDERS", kind: "release", source: "M2 scope D2 (Request order, M4)" },
+  {
+    key: "FF_RELEASE_M5_MONEY_SUPPORT",
+    kind: "release",
+    source: "M3 scope D4 (M5 finance, disputes, audit, admin settings and support console pages)",
+  },
 ] as const satisfies readonly FlagDef[];
 
 export type D10FlagKey = (typeof D10_FLAGS)[number]["key"];
@@ -137,7 +157,10 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
   return FLAG_DEFS.find((f) => f.key === key)?.kind;
 }
 
-/** Release switches whose target milestone has shipped (code default on). Empty in M2 (ADR-007 §8). */
+/**
+ * Release switches whose target milestone has shipped (code default on). Empty until the M3 flip: T3-30 sets
+ * `["FF_RELEASE_M3_QUOTING"]` once every M3 screen exists, so no entry point links to a 404 (ADR-007 §8 amendment).
+ */
 const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = [];
 
 /** The value a flag has when no `feature_flags` row overrides it. */
