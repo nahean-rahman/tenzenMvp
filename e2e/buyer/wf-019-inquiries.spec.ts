@@ -415,6 +415,14 @@ test.describe("@WF-019 inquiry thread", () => {
     await expect(card.getByRole("button", { name: "Request Changes" })).toBeVisible();
     await checkPage(page);
 
+    // Request Changes: an inquiry quotation has no shortlist, so the dialog doesn't promise one (T3-30).
+    await card.getByRole("button", { name: "Request Changes" }).click();
+    const rev = page.getByRole("dialog", { name: new RegExp(`Request a revision of ${qt}`) });
+    await expect(rev).toContainText("The supplier is notified and can send a revised quotation.");
+    await expect(rev).not.toContainText("shortlist");
+    await rev.getByRole("button", { name: "Go Back" }).click();
+    await expect(rev).toBeHidden();
+
     // View: the T3-23 drawer, read-only here.
     await card.getByRole("button", { name: `View quotation ${qt} from ${s.companyName}` }).click();
     await expect(page.getByTestId("quotation-drawer")).toContainText(qt);
@@ -606,40 +614,36 @@ test.describe("@WF-019 C9 inquiry modal link", () => {
       return page.getByRole("dialog", { name: "Inquiry sent" });
     };
 
-    // Switch off (the shipped state): INQ-01 answers threadPath null, the modal keeps the supplier link.
-    const created = page.waitForResponse(
-      (r) => r.url().endsWith("/api/v1/buyer/inquiries") && r.request().method() === "POST",
-    );
-    let done = await send(`Please share your MOQ for ${tok} jute totes (fictional).`);
-    const body = (await (await created).json()) as { id: string; threadPath: string | null };
-    expect(body.threadPath).toBeNull();
-    await expect(done.getByTestId("inquiry-success-supplier")).toHaveAttribute("href", profile);
-    await expect(done.getByTestId("inquiry-success-thread")).toHaveCount(0);
-    await expect(done.locator('a[href^="/buyer/inquiries"]')).toHaveCount(0);
-    await done.getByTestId("inquiry-success-close").click();
-
-    // Switch on: FF_RELEASE_M3_QUOTING is a code-only release switch (ADR-007 §8) that tests cannot turn on, so the
-    // real INQ-01 response is given the `threadPath` it carries with the switch on (services/inquiries.ts).
+    // Switch off: FF_RELEASE_M3_QUOTING is a code-only release switch (ADR-007 §8) that tests cannot turn off, so the
+    // real INQ-01 response is given the `threadPath: null` it carries with the switch off (services/inquiries.ts).
     await page.route("**/api/v1/buyer/inquiries", async (route) => {
       if (route.request().method() !== "POST") return route.continue();
       const res = await route.fetch();
       const json = (await res.json()) as { id: string };
-      await route.fulfill({
-        response: res,
-        json: { ...json, threadPath: `/buyer/inquiries/${json.id}` },
-      });
+      await route.fulfill({ response: res, json: { ...json, threadPath: null } });
     });
+    let done = await send(`Please share your MOQ for ${tok} jute totes (fictional).`);
+    await expect(done.getByTestId("inquiry-success-supplier")).toHaveAttribute("href", profile);
+    await expect(done.getByTestId("inquiry-success-thread")).toHaveCount(0);
+    await expect(done.locator('a[href^="/buyer/inquiries"]')).toHaveCount(0);
+    await done.getByTestId("inquiry-success-close").click();
+    await page.unroute("**/api/v1/buyer/inquiries");
+
+    // Switch on (the shipped state since T3-30, ADR-007 §8 amendment): the real INQ-01 answers the thread path and
+    // the modal links to the thread instead of the supplier.
+    const created = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/buyer/inquiries") && r.request().method() === "POST",
+    );
     done = await send(`Please share your lead time for ${tok} jute totes (fictional).`);
-    const id = (await done.getByTestId("inquiry-success-message").textContent())!.match(
-      /INQ-\d+/,
-    )![0];
+    const body = (await (await created).json()) as { id: string; threadPath: string | null };
+    expect(body.threadPath).toBe(`/buyer/inquiries/${body.id}`);
     await expect(done.getByTestId("inquiry-success-thread")).toHaveAttribute(
       "href",
-      `/buyer/inquiries/${id}`,
+      `/buyer/inquiries/${body.id}`,
     );
     await expect(done.getByTestId("inquiry-success-supplier")).toHaveCount(0);
     await done.getByTestId("inquiry-success-thread").click();
-    await expect(page).toHaveURL(new RegExp(`/buyer/inquiries/${id}$`));
+    await expect(page).toHaveURL(new RegExp(`/buyer/inquiries/${body.id}$`));
     await expect(page.getByTestId("inquiry-detail")).toBeVisible();
   });
 });

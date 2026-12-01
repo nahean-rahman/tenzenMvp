@@ -347,8 +347,12 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                   <p className="t-body text-ink-muted">
                     Send {p.name} a request with your size, print and packing needs.
                   </p>
+                  {/* Signed in: straight to the wizard with the invite pre-selected; guests: /rfq/new prompts sign-in. */}
                   <Button asChild variant="outline">
-                    <Link href={`/rfq/new?${new URLSearchParams({ supplier: p.id }).toString()}`}>
+                    <Link
+                      href={`${viewers.signedIn ? "/buyer/rfqs/new" : "/rfq/new"}?${new URLSearchParams({ supplier: p.id }).toString()}`}
+                      data-testid="profile-custom-rfq-link"
+                    >
                       Request Custom RFQ
                     </Link>
                   </Button>

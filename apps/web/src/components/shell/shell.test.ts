@@ -138,6 +138,71 @@ describe("release gates on shell links (D2, review UX-6)", () => {
   });
 });
 
+describe("supplier, admin and support release gates (ADR-007 §8 amendment, M3 D4)", () => {
+  const hrefs = (kind: "supplier" | "admin" | "support", g: Parameters<typeof gatedNav>[1]) =>
+    gatedNav(SIDEBARS[kind], g).flatMap((x) => x.items.map((i) => i.href));
+  // The code defaults after T3-30: M3 on, M4 off, M5 off.
+  const shipped = { rfq: true, orders: false, money: false };
+  const M3 = {
+    supplier: ["/supplier/inquiries", "/supplier/rfqs", "/supplier/quotations"],
+    admin: ["/admin/inquiries", "/admin/rfqs", "/admin/quotations"],
+    support: [],
+  } as const;
+  const M4 = {
+    supplier: ["/supplier/orders", "/supplier/shipments"],
+    admin: ["/admin/orders", "/admin/shipments"],
+    support: [],
+  } as const;
+  const M5 = {
+    supplier: ["/supplier/finance"],
+    admin: ["/admin/disputes", "/admin/finance", "/admin/audit", "/admin/settings/roles"],
+    support: ["/support/tickets", "/support/search", "/support/kb"],
+  } as const;
+
+  it.each(["supplier", "admin", "support"] as const)(
+    "%s: each switch shows only its own entry points",
+    (kind) => {
+      const off = hrefs(kind, {});
+      for (const h of [...M3[kind], ...M4[kind], ...M5[kind]]) expect(off, h).not.toContain(h);
+      expect(hrefs(kind, { rfq: true })).toEqual(expect.arrayContaining([...M3[kind]]));
+      expect(hrefs(kind, { orders: true })).toEqual(expect.arrayContaining([...M4[kind]]));
+      expect(hrefs(kind, { money: true })).toEqual(expect.arrayContaining([...M5[kind]]));
+      const now = hrefs(kind, shipped);
+      expect(now).toEqual(expect.arrayContaining([...M3[kind]]));
+      for (const h of [...M4[kind], ...M5[kind]]) expect(now, h).not.toContain(h);
+    },
+  );
+
+  it("keeps the built supplier, admin and support links ungated", () => {
+    expect(hrefs("supplier", {})).toEqual([
+      "/supplier",
+      "/supplier/products",
+      "/supplier/company",
+      "/supplier/verification",
+      "/supplier/settings/team",
+      "/supplier/support",
+    ]);
+    expect(hrefs("admin", {})).toEqual([
+      "/admin",
+      "/admin/verification",
+      "/admin/moderation",
+      "/admin/settings/verification",
+      "/admin/users",
+      "/admin/suppliers",
+      "/admin/categories",
+      "/admin/categories/hs-codes",
+    ]);
+    // The support console keeps only its dashboard until M5; empty groups disappear.
+    expect(gatedNav(SIDEBARS.support, shipped).map((g) => g.label)).toEqual(["Overview"]);
+    expect(gatedNav(SIDEBARS.admin, shipped).map((g) => g.label)).toEqual([
+      "Overview",
+      "Trust",
+      "Marketplace",
+      "Trade",
+    ]);
+  });
+});
+
 describe("footer gates (D2, D-10)", () => {
   const hrefs = (g?: Parameters<typeof footerColumns>[0]) =>
     footerColumns(g).flatMap((c) => c.links.map((l) => l.href));
@@ -152,11 +217,17 @@ describe("footer gates (D2, D-10)", () => {
     expect(company.links.find((l) => l.label === "Contact")?.href).toBe("/contact");
   });
   it("reads the gates from CFG-01 features, off when missing", () => {
-    expect(marketplaceGates(null)).toEqual({ rfq: false, orders: false, featuredHub: false });
+    expect(marketplaceGates(null)).toEqual({
+      rfq: false,
+      orders: false,
+      money: false,
+      featuredHub: false,
+    });
     expect(
       marketplaceGates({ FF_RELEASE_M3_QUOTING: true, FF_FEATURED_SUPPLIERS_HUB: false }),
-    ).toEqual({ rfq: true, orders: false, featuredHub: false });
+    ).toEqual({ rfq: true, orders: false, money: false, featuredHub: false });
     expect(marketplaceGates({ FF_RELEASE_M4_ORDERS: true }).orders).toBe(true);
+    expect(marketplaceGates({ FF_RELEASE_M5_MONEY_SUPPORT: true }).money).toBe(true);
   });
 });
 

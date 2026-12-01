@@ -72,7 +72,7 @@ beforeAll(async () => {
 });
 
 describe("CATL-03 product detail", () => {
-  it("available: full live product, supplier rail, server actions (release switches off), trust and faq off", async () => {
+  it("available: full live product, supplier rail, server actions (M3 switch on, M4 off), trust and faq off", async () => {
     await db.productRevision.create({ data: { productId: P.live!.id, revisionNo: 1, status: "pending_review", snapshot: { name: `Revised ${T}` } } });
     const { res, body } = await pdp(P.live!.publicId);
     expect(res.status).toBe(200);
@@ -80,7 +80,8 @@ describe("CATL-03 product detail", () => {
     expect(body).toMatchObject({
       state: "available",
       notice: null,
-      actions: { sendInquiry: true, save: true, requestQuote: false, requestOrder: false },
+      // FF_RELEASE_M3_QUOTING shipped (T3-30, ADR-007 §8 amendment): Request quote shows; Request order is M4.
+      actions: { sendInquiry: true, save: true, requestQuote: true, requestOrder: false },
       trust: { orderCount: null },
       faq: [],
       alternatives: [],
@@ -239,7 +240,7 @@ describe("CATL-06 supplier profile", () => {
       about: "<p>Fictional jute mill.</p>",
       mainProducts: ["Jute bags"],
       contact: { mode: "via_tenzen", person: null, website: null },
-      actions: { sendInquiry: true, save: true, requestQuote: false },
+      actions: { sendInquiry: true, save: true, requestQuote: true }, // M3 switch on (T3-30)
       trust: { orderCount: null },
       metrics: null,
       companyDocumentBadges: [{ kind: "trade_license", label: "Trade licence verified" }],

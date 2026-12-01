@@ -116,19 +116,22 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
       label: "Sell",
       items: [
         { label: "Products", href: "/supplier/products", icon: "package" },
-        { label: "Inquiries", href: "/supplier/inquiries", icon: "message" },
-        { label: "RFQ Marketplace", href: "/supplier/rfqs", icon: "file-text" },
-        { label: "Quotations", href: "/supplier/quotations", icon: "quote" },
+        { label: "Inquiries", href: "/supplier/inquiries", icon: "message", gate: "rfq" },
+        { label: "RFQ Marketplace", href: "/supplier/rfqs", icon: "file-text", gate: "rfq" },
+        { label: "Quotations", href: "/supplier/quotations", icon: "quote", gate: "rfq" },
       ],
     },
     {
       label: "Fulfil",
       items: [
-        { label: "Orders", href: "/supplier/orders", icon: "check-square" },
-        { label: "Shipping", href: "/supplier/shipments", icon: "truck" },
+        { label: "Orders", href: "/supplier/orders", icon: "check-square", gate: "orders" },
+        { label: "Shipping", href: "/supplier/shipments", icon: "truck", gate: "orders" },
       ],
     },
-    { label: "Money", items: [{ label: "Finance", href: "/supplier/finance", icon: "wallet" }] },
+    {
+      label: "Money",
+      items: [{ label: "Finance", href: "/supplier/finance", icon: "wallet", gate: "money" }],
+    },
     {
       label: "Company",
       items: [
@@ -173,6 +176,7 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/disputes",
           icon: "scale",
           requires: "admin.disputes.view",
+          gate: "money",
         },
       ],
     },
@@ -209,25 +213,40 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/inquiries",
           icon: "message",
           requires: "admin.trade.view",
+          gate: "rfq",
         },
-        { label: "RFQs", href: "/admin/rfqs", icon: "file-text", requires: "admin.trade.view" },
+        {
+          label: "RFQs",
+          href: "/admin/rfqs",
+          icon: "file-text",
+          requires: "admin.trade.view",
+          gate: "rfq",
+        },
         {
           label: "Quotations",
           href: "/admin/quotations",
           icon: "quote",
           requires: "admin.trade.view",
+          gate: "rfq",
         },
       ],
     },
     {
       label: "Operations",
       items: [
-        { label: "Orders", href: "/admin/orders", icon: "package", requires: "admin.orders.view" },
+        {
+          label: "Orders",
+          href: "/admin/orders",
+          icon: "package",
+          requires: "admin.orders.view",
+          gate: "orders",
+        },
         {
           label: "Shipments",
           href: "/admin/shipments",
           icon: "truck",
           requires: "admin.shipments.view",
+          gate: "orders",
         },
       ],
     },
@@ -239,19 +258,27 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/finance",
           icon: "wallet",
           requires: "admin.finance.view",
+          gate: "money",
         },
       ],
     },
     {
       label: "System",
       items: [
-        { label: "Audit logs", href: "/admin/audit", icon: "scroll", requires: "admin.audit.view" },
+        {
+          label: "Audit logs",
+          href: "/admin/audit",
+          icon: "scroll",
+          requires: "admin.audit.view",
+          gate: "money",
+        },
         {
           label: "Settings",
           href: "/admin/settings/roles",
           icon: "settings",
           match: "/admin/settings",
           requires: ADMIN_SETTINGS_KEYS,
+          gate: "money",
         },
       ],
     },
@@ -276,6 +303,7 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/tickets",
           icon: "ticket",
           requires: "support.tickets.view",
+          gate: "money",
         },
       ],
     },
@@ -287,21 +315,28 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/search",
           icon: "search",
           requires: "support.lookup",
+          gate: "money",
         },
       ],
     },
     {
       label: "Knowledge",
       items: [
-        { label: "Knowledge base", href: "/support/kb", icon: "book", requires: "support.kb.view" },
+        {
+          label: "Knowledge base",
+          href: "/support/kb",
+          icon: "book",
+          requires: "support.kb.view",
+          gate: "money",
+        },
       ],
     },
   ],
 };
 
 /**
- * D2: drops items whose release switch is off (`gate`), then groups left empty. Every switch defaults to off, so a
- * missing value hides the item. The header, footer and menu use the same gates (`marketplaceGates`).
+ * D2: drops items whose release switch is off (`gate`), then groups left empty. A missing value hides the item (the
+ * caller passes the CFG-01 values, whose code defaults are in `SHIPPED_RELEASES`, packages/shared feature-flags.ts). The header, footer and menu use the same gates (`marketplaceGates`).
  */
 export function gatedNav(
   groups: readonly NavGroup[],
@@ -454,8 +489,12 @@ export function footerColumns(gates: Partial<Record<FooterGate, boolean>> = {}) 
   }));
 }
 
-/** D2 release switches: `rfq` = FF_RELEASE_M3_QUOTING (M3 sourcing pages), `orders` = FF_RELEASE_M4_ORDERS (M4). */
-export type ReleaseGate = "rfq" | "orders";
+/**
+ * Release switches (D2; ADR-007 §8 amendment, M3 D4): `rfq` = FF_RELEASE_M3_QUOTING (M3 inquiry, RFQ and quotation
+ * pages in every app), `orders` = FF_RELEASE_M4_ORDERS (M4 order and shipment pages), `money` =
+ * FF_RELEASE_M5_MONEY_SUPPORT (M5 finance, disputes, audit, admin settings and support console pages).
+ */
+export type ReleaseGate = "rfq" | "orders" | "money";
 
 /** Marketplace gates the public shell reads from CFG-01 flags (D2 release switch, D-10 discovery flags). */
 export interface MarketplaceGates {
@@ -463,6 +502,8 @@ export interface MarketplaceGates {
   rfq: boolean;
   /** FF_RELEASE_M4_ORDERS: order and shipment pages (D2). */
   orders: boolean;
+  /** FF_RELEASE_M5_MONEY_SUPPORT: finance, disputes, audit, admin settings and support console pages (M3 D4). */
+  money: boolean;
   /** FF_FEATURED_SUPPLIERS_HUB: `/suppliers/featured` (WF-011). */
   featuredHub: boolean;
 }
@@ -473,6 +514,7 @@ export function marketplaceGates(
   return {
     rfq: features?.FF_RELEASE_M3_QUOTING === true,
     orders: features?.FF_RELEASE_M4_ORDERS === true,
+    money: features?.FF_RELEASE_M5_MONEY_SUPPORT === true,
     featuredHub: features?.FF_FEATURED_SUPPLIERS_HUB === true,
   };
 }

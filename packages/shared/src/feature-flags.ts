@@ -120,7 +120,7 @@ export const PROPOSED_FLAGS = [
 
 /**
  * Release switches (M2 scope, CTO decision D2): hide entry points to screens of a later milestone (Post RFQ, Request
- * quote, Request order) until that milestone ships and re-tests the M2 screens. Off everywhere by default.
+ * quote, Request order) until that milestone ships and re-tests the M2 screens. Off until listed in SHIPPED_RELEASES.
  * ADR-007 §8: the value is code-only. `feature_flags` rows for these keys are ignored, so no database toggle can expose
  * a call to action whose target screen does not exist; the milestone that ships the target flips the code default.
  * M3 CTO decision D4 adds FF_RELEASE_M5_MONEY_SUPPORT (supplier, admin and support links to M5 pages), off.
@@ -158,10 +158,10 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
 }
 
 /**
- * Release switches whose target milestone has shipped (code default on). Empty until the M3 flip: T3-30 sets
- * `["FF_RELEASE_M3_QUOTING"]` once every M3 screen exists, so no entry point links to a 404 (ADR-007 §8 amendment).
+ * Release switches whose target milestone has shipped (code default on). M3 (T3-30) ships FF_RELEASE_M3_QUOTING: every
+ * M3 screen exists, so its entry points link to built pages (ADR-007 §8 amendment). M4 and M5 stay off.
  */
-const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = [];
+const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = ["FF_RELEASE_M3_QUOTING"];
 
 /** The value a flag has when no `feature_flags` row overrides it. */
 export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {

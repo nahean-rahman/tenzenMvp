@@ -107,6 +107,7 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Help link per app. The support knowledge base (WF-082) is M5: while FF_RELEASE_M5_MONEY_SUPPORT is off, /help. */
 const HELP: Record<WorkspaceKind, string> = {
   buyer: "/help",
   supplier: "/help",
@@ -183,7 +184,7 @@ function PortalTopBar({
           ) : null}
           {nav ? <NotificationsButton workspace={kind} signInHref={signInHref} /> : null}
           <Link
-            href={HELP[kind]}
+            href={kind === "support" && !gates.money ? "/help" : HELP[kind]}
             aria-label="Help"
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-md text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:hidden"
           >

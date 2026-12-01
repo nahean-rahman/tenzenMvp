@@ -164,7 +164,8 @@ describe("INQ-01 send", () => {
       status: "sent",
       supplier: { id: target.publicId, slug: target.slug, name: `Target ${T}` },
       product: { id: targetProduct.publicId, slug: targetProduct.slug, name: `Target tote ${T}`, category: { id: cat.id } },
-      threadPath: null,
+      // FF_RELEASE_M3_QUOTING shipped (T3-30): the success state links to the buyer's thread (scope C9).
+      threadPath: `/buyer/inquiries/${out.id}`,
     });
     const inq = await db.inquiry.findUniqueOrThrow({ where: { publicId: out.id } });
     expect(inq).toMatchObject({ status: "sent", buyerCompanyId: buyer.company.id, supplierId: target.id, productId: targetProduct.id, createdById: buyer.id, quantity: 2000, unit: "pieces", shareBusinessCard: true, quoteRequested: false });
