@@ -377,7 +377,8 @@ async function productPublicIds(client: DbOrTx, ids: (string | null)[]) {
 }
 
 // ---- Source checks --------------------------------------------------------------------------------------------------
-const lockMessages: Record<RfqQuoteLockReason, string> = {
+/** Locked-CTA copy per quote-lock reason (SQT errors and the SRFQ-01/02 `quoteLock.message`). */
+export const lockMessages: Record<RfqQuoteLockReason, string> = {
   supplier_not_verified: "Get verified to send quotations on RFQs.",
   verified_exporter_required: "This RFQ is for Verified Exporters only.",
   supplier_suspended: "Your company is suspended, so you can't send quotations.",
