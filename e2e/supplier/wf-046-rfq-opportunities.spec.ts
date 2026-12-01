@@ -193,8 +193,9 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await expect(items(page)).toHaveCount(2);
     await expect(item(page, other.id)).not.toContainText("Matches your categories");
 
-    // A facet from the filter panel (the aside from 768 px, the Filters sheet below it).
-    const narrow = (page.viewportSize()?.width ?? 1280) < 768;
+    // A facet from the filter panel (the aside from 1024 px, the Filters sheet below it: T3-30 moved the aside to lg,
+    // the card actions overflowed into it at 768 px beside the portal sidebar).
+    const narrow = (page.viewportSize()?.width ?? 1280) < 1024;
     if (narrow) await page.getByRole("button", { name: /^Filters/ }).click();
     const panel = narrow
       ? page.getByRole("dialog", { name: "Filters" })
@@ -536,9 +537,14 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await expect(item(page, rfq.id)).toBeVisible();
     await expect(item(page, rfq.id).getByRole("button", { name: /^Save / })).toHaveCount(0);
     await expect(item(page, rfq.id).getByRole("button", { name: "Not Interested" })).toHaveCount(0);
+    // No supplier.quotations.write: no Quote Now (link or locked button), no button that ends in a denial (T3-30).
+    await expect(item(page, rfq.id).getByText("Quote Now")).toHaveCount(0);
+    await expect(item(page, rfq.id).getByRole("link", { name: "View RFQ " + rfq.id })).toBeVisible();
     await page.goto(`/supplier/rfqs/${rfq.id}`);
     await expect(page.getByTestId("rfq-detail")).toBeVisible();
     await expect(page.getByTestId("rfq-detail-dismiss")).toHaveCount(0);
+    await expect(page.getByTestId("rfq-detail-quote")).toHaveCount(0);
+    await expect(page.getByTestId("rfq-quote-lock")).toHaveCount(0);
     const put = await page.request.put(`/api/v1/supplier/rfqs/${rfq.id}/saved`, {
       headers: originHeader(page),
     });

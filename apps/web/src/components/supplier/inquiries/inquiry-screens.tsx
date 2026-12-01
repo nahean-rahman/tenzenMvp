@@ -60,6 +60,7 @@ export function InquiryThreadScreen({
   meId,
   readOnly,
   canWrite,
+  canViewQuotations,
   workspaceKey,
   ordersLive,
 }: {
@@ -67,6 +68,7 @@ export function InquiryThreadScreen({
   view: InboxView;
   readOnly: boolean;
   canWrite: boolean;
+  canViewQuotations: boolean;
   workspaceKey: string | null;
   ordersLive: boolean;
 } & TeamProps) {
@@ -96,6 +98,7 @@ export function InquiryThreadScreen({
             inquiryId={inquiryId}
             readOnly={readOnly}
             canWrite={canWrite}
+            canViewQuotations={canViewQuotations}
             workspaceKey={workspaceKey}
             members={members}
             meId={meId}

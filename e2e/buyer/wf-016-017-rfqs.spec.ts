@@ -296,6 +296,8 @@ test.describe("@WF-017 RFQ detail", () => {
     // BQT-04 request revision on B (note required).
     await rowAction(page, b.id, "Request Revision");
     const rev = page.getByRole("dialog", { name: new RegExp(`Request a revision of ${b.id}`) });
+    // RFQ quotation: the consequence names the shortlist (the inquiry variant does not, WF-019).
+    await expect(rev).toContainText("The quotation stays on your shortlist.");
     await rev.getByTestId("revision-confirm").click();
     await expect(rev.getByText("Tell the supplier what to change.")).toBeVisible();
     await rev.getByTestId("revision-note").fill("Please quote a 20-day lead time.");

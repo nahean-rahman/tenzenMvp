@@ -140,6 +140,7 @@ export function InquiryDetail({
   inquiryId,
   readOnly,
   canWrite,
+  canViewQuotations,
   workspaceKey,
   members,
   meId,
@@ -151,6 +152,11 @@ export function InquiryDetail({
   readOnly: boolean;
   /** The caller holds supplier.inquiries.write (for the wording when the composer is off). */
   canWrite: boolean;
+  /**
+   * The caller holds supplier.quotations.view: quotation IDs link to WF-048, else plain text (Logistics, no button
+   * that leads to a denial). Send Quotation follows the server's `actions.sendQuotation` (supplier.quotations.write).
+   */
+  canViewQuotations: boolean;
   workspaceKey: string | null;
   members: readonly { id: string; name: string }[];
   meId: string;
@@ -597,10 +603,14 @@ export function InquiryDetail({
                     data-testid={`inquiry-quotation-${q.id}`}
                   >
                     <span className="flex flex-wrap items-center justify-between gap-2">
-                      <Link href={quotationHref(q.id)} className={linkClass}>
+                      {canViewQuotations ? (
+                        <Link href={quotationHref(q.id)} className={linkClass}>
+                          <RecordId id={q.id} />
+                          <span className="sr-only"> (open quotation)</span>
+                        </Link>
+                      ) : (
                         <RecordId id={q.id} />
-                        <span className="sr-only"> (open quotation)</span>
-                      </Link>
+                      )}
                       <QuotationStatusBadge status={q.status} />
                     </span>
                     <span className="t-body flex flex-wrap items-center gap-x-2 text-ink">

@@ -56,6 +56,8 @@ export async function RfqFeedPage({ mode }: { mode: FeedMode }) {
           categories={flatten(tree)}
           countries={countryOptions()}
           canWrite={can(r.ctx.principal, "supplier.rfqs.write") && !r.ctx.impersonation}
+          canQuote={can(r.ctx.principal, "supplier.quotations.write") && !r.ctx.impersonation}
+          canViewQuotations={can(r.ctx.principal, "supplier.quotations.view")}
           feedRules={feedRules}
         />
       </Suspense>

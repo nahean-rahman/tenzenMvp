@@ -258,6 +258,27 @@ describe("RfqOpportunityCard", () => {
     expect(html).toContain('href="/v"');
     expect(html).not.toContain('href="/q"');
   });
+  it("no quoteHref (member without supplier.quotations.write) → no Quote Now, no lock note", () => {
+    const noQuote = { href: props.href, now: props.now, verificationHref: props.verificationHref };
+    for (const r of [rfq, { ...rfq, quotable: true, quoteLock: null }]) {
+      const html = renderToStaticMarkup(h(RfqOpportunityCard, { rfq: r, ...noQuote }));
+      expect(html).not.toContain("Quote Now");
+      expect(html).not.toContain("Get verified to quote.");
+      expect(html).toContain("View RFQ");
+    }
+    const mine = renderToStaticMarkup(
+      h(RfqOpportunityCard, {
+        rfq: {
+          ...rfq,
+          responseStatus: "quoted",
+          myQuotation: { id: "QT-55102", status: "submitted", version: 1 },
+        },
+        ...noQuote,
+        quotationHref: (id: string) => `/supplier/quotations/${id}`,
+      }),
+    );
+    expect(mine).toContain('href="/supplier/quotations/QT-55102"');
+  });
   it("prefers the API lock message", () => {
     const html = renderToStaticMarkup(
       h(RfqOpportunityCard, {

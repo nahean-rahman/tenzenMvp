@@ -49,6 +49,7 @@ export default async function Page({
       meId={r.ctx.user.id}
       readOnly={!!r.ctx.impersonation}
       canWrite={can(r.ctx.principal, "supplier.inquiries.write")}
+      canViewQuotations={can(r.ctx.principal, "supplier.quotations.view")}
       workspaceKey={supplierWorkspaceKey(r.ctx)}
       ordersLive={ordersLive}
     />

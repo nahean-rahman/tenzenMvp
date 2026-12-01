@@ -56,6 +56,7 @@ export function QuotationDialogs({
   onDone,
   onConflict,
   acceptConsequence,
+  revisionConsequence,
 }: {
   dialog: QuotationDialog;
   onClose: () => void;
@@ -68,6 +69,11 @@ export function QuotationDialogs({
    * become Not Selected (WF-019, T3-25).
    */
   acceptConsequence?: string;
+  /**
+   * Replaces the revision dialog's consequence where it does not fit: an inquiry quotation has no shortlist (WF-019),
+   * so it must not say that the quotation stays on the shortlist.
+   */
+  revisionConsequence?: string;
 }) {
   const acceptKey = useRef<string | null>(null);
   useEffect(() => {
@@ -84,6 +90,7 @@ export function QuotationDialogs({
       <RevisionDialog
         key={dialog?.kind === "revision" ? dialog.q.id : "closed"}
         q={dialog?.kind === "revision" ? dialog.q : null}
+        consequence={revisionConsequence ?? REVISION_CONSEQUENCE_RFQ}
         onClose={onClose}
         onSubmit={async (q, note) => {
           const r = await requestQuotationRevision(q.id, note);
@@ -154,13 +161,19 @@ export function QuotationDialogs({
   );
 }
 
+/** WF-017 (RFQ quotation): the revision keeps the quotation on the buyer's shortlist. */
+const REVISION_CONSEQUENCE_RFQ =
+  "The supplier is notified and can send a revised quotation. The quotation stays on your shortlist.";
+
 /** BQT-04 revision modal: what to change, as a note (3–2000 characters; `fields` only with FF_QUOTATION_REASON_CODES). */
 function RevisionDialog({
   q,
+  consequence,
   onClose,
   onSubmit,
 }: {
   q: QuotationRef | null;
+  consequence: string;
   onClose: () => void;
   onSubmit: (q: QuotationRef, note: string) => Promise<void>;
 }) {
@@ -198,7 +211,7 @@ function RevisionDialog({
       open={q !== null}
       onOpenChange={(o) => !o && !busy && onClose()}
       title={q ? `Request a revision of ${q.id} (${q.supplierName})?` : ""}
-      description="The supplier is notified and can send a revised quotation. The quotation stays on your shortlist."
+      description={consequence}
       size="sm"
       mobileSheet="auto"
       dismissible={!busy}

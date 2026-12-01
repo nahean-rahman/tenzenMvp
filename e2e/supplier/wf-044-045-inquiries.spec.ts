@@ -417,6 +417,9 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
       "Your role can read this inquiry but not reply.",
     );
     await expect(page.getByTestId("inquiry-actions")).toHaveCount(0);
+    // No supplier.quotations.write: no Send Quotation (no button that ends in a denial, T3-30).
+    await expect(page.getByTestId("inquiry-send-quotation")).toHaveCount(0);
+    await expect(page.getByText("Send Quotation")).toHaveCount(0);
     await expect(page.getByTestId("inquiry-assignee")).toHaveText("Unassigned");
     await checkPage(page);
     const post = await page.request.post(`/api/v1/supplier/inquiries/${id}/messages`, {

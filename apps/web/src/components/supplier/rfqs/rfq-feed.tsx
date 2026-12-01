@@ -73,6 +73,10 @@ export interface RfqFeedProps {
   countries: readonly CountryOption[];
   /** supplier.rfqs.write and not a view-as session. */
   canWrite: boolean;
+  /** `supplier.quotations.write` and not a view-as session: Quote Now. Without it the card has no quote action. */
+  canQuote: boolean;
+  /** `supplier.quotations.view`: the link to the company's existing quotation. */
+  canViewQuotations: boolean;
   /** FF_RFQ_FEED_RULES (B-72): Not interested per company with Undo and a Hidden list. */
   feedRules: boolean;
 }
@@ -85,7 +89,15 @@ const tabClass = (active: boolean) =>
     active && "border-brand-orange text-ink",
   );
 
-export function RfqFeed({ mode, categories, countries, canWrite, feedRules }: RfqFeedProps) {
+export function RfqFeed({
+  mode,
+  categories,
+  countries,
+  canWrite,
+  canQuote,
+  canViewQuotations,
+  feedRules,
+}: RfqFeedProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -232,8 +244,10 @@ export function RfqFeed({ mode, categories, countries, canWrite, feedRules }: Rf
         <SearchForm key={filters.q} q={filters.q} onSearch={(q) => go({ ...filters, q })} />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="hidden min-w-0 md:block" aria-label="RFQ filters">
+      {/* The filter column needs the room of lg: at 768–1023 px, beside the portal sidebar, the cards' action row
+          overflowed into it, so the Filters sheet serves up to lg. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="hidden min-w-0 lg:block" aria-label="RFQ filters">
           {panel(false)}
         </aside>
         <div className="flex min-w-0 flex-col gap-4">
@@ -244,6 +258,7 @@ export function RfqFeed({ mode, categories, countries, canWrite, feedRules }: Rf
               activeCount={count}
               onApply={() => undefined}
               onClearAll={clearAll}
+              triggerClassName="md:inline-flex lg:hidden"
             >
               {panel(true)}
             </FilterSheet>
@@ -269,6 +284,8 @@ export function RfqFeed({ mode, categories, countries, canWrite, feedRules }: Rf
             filters={filters}
             filtered={count > 0}
             canWrite={canWrite}
+            canQuote={canQuote}
+            canViewQuotations={canViewQuotations}
             feedRules={feedRules}
             onClear={clearAll}
             onShowAll={() => go({ ...filters, view: "all" })}
@@ -321,6 +338,8 @@ function FeedResults({
   filters,
   filtered,
   canWrite,
+  canQuote,
+  canViewQuotations,
   feedRules,
   onClear,
   onShowAll,
@@ -329,6 +348,8 @@ function FeedResults({
   filters: FeedFilters;
   filtered: boolean;
   canWrite: boolean;
+  canQuote: boolean;
+  canViewQuotations: boolean;
   feedRules: boolean;
   onClear: () => void;
   onShowAll: () => void;
@@ -497,8 +518,8 @@ function FeedResults({
                 <RfqOpportunityCard
                   rfq={r}
                   href={rfqHref(r.id)}
-                  quoteHref={composerHref(r.id)}
-                  quotationHref={quotationHref}
+                  {...(canQuote ? { quoteHref: composerHref(r.id) } : {})}
+                  {...(canViewQuotations ? { quotationHref } : {})}
                   verificationHref={VERIFICATION_PATH}
                   headingLevel={2}
                   linkComponent={Link}

@@ -656,6 +656,7 @@ export function InquiryDetail({
         onClose={() => setQDialog(null)}
         reasonCodes={false}
         acceptConsequence="An order is created for the supplier to accept. This can't be undone."
+        revisionConsequence="The supplier is notified and can send a revised quotation."
         onDone={quotationDone}
         onConflict={reload}
       />

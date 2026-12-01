@@ -58,10 +58,16 @@ type Notice = { tone: "success" | "error"; text: string } | null;
 export function RfqDetailScreen({
   rfqId,
   canWrite,
+  canQuote,
+  canViewQuotations,
   feedRules,
 }: {
   rfqId: string;
   canWrite: boolean;
+  /** `supplier.quotations.write` (not in view-as): Quote Now and the lock note. */
+  canQuote: boolean;
+  /** `supplier.quotations.view`: the link to the company's existing quotation. */
+  canViewQuotations: boolean;
   feedRules: boolean;
 }) {
   const { res, reload, set } = useResource(() => getSupplierRfq(rfqId));
@@ -105,7 +111,14 @@ export function RfqDetailScreen({
           />
         )
       ) : (
-        <RfqDetail rfq={res.data} onChange={set} canWrite={canWrite} feedRules={feedRules} />
+        <RfqDetail
+          rfq={res.data}
+          onChange={set}
+          canWrite={canWrite}
+          canQuote={canQuote}
+          canViewQuotations={canViewQuotations}
+          feedRules={feedRules}
+        />
       )}
     </div>
   );
@@ -115,11 +128,15 @@ function RfqDetail({
   rfq: r,
   onChange,
   canWrite,
+  canQuote,
+  canViewQuotations,
   feedRules,
 }: {
   rfq: SupplierRfq;
   onChange: (r: SupplierRfq) => void;
   canWrite: boolean;
+  canQuote: boolean;
+  canViewQuotations: boolean;
   feedRules: boolean;
 }) {
   const [pending, setPending] = useState(false);
@@ -191,13 +208,16 @@ function RfqDetail({
     },
   ];
 
+  // No button that ends in a denial: Quote Now needs supplier.quotations.write, the quotation link its view key.
   const quoteAction = my ? (
-    <Button asChild variant="primary">
-      <Link href={quotationHref(my.id)} data-testid="rfq-detail-quotation">
-        {r.responseStatus === "draft_quote" ? "Continue Draft" : "View Quotation"}
-      </Link>
-    </Button>
-  ) : r.quotable ? (
+    canViewQuotations ? (
+      <Button asChild variant="primary">
+        <Link href={quotationHref(my.id)} data-testid="rfq-detail-quotation">
+          {r.responseStatus === "draft_quote" ? "Continue Draft" : "View Quotation"}
+        </Link>
+      </Button>
+    ) : null
+  ) : !canQuote ? null : r.quotable ? (
     <Button asChild variant="primary">
       <Link href={composerHref(r.id)} data-testid="rfq-detail-quote">
         Quote Now
@@ -331,7 +351,7 @@ function RfqDetail({
         </InlineAlert>
       ) : null}
 
-      {!r.quotable && !my ? (
+      {!r.quotable && !my && canQuote ? (
         <p
           role="note"
           className="t-body flex items-start gap-2 rounded-md border border-line bg-surface px-3 py-2 text-ink"

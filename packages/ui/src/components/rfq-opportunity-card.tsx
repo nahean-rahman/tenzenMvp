@@ -57,8 +57,12 @@ export interface RfqOpportunityCardProps {
   rfq: RfqOpportunity;
   /** RFQ detail (`/supplier/rfqs/:id`). */
   href: string;
-  /** Quotation composer for this RFQ (`/supplier/quotations/new?rfq=…`). */
-  quoteHref: string;
+  /**
+   * Quotation composer for this RFQ (`/supplier/quotations/new?rfq=…`). Omit for a member who can't write quotations
+   * (`supplier.quotations.write`): the card then shows no Quote Now, no lock note and no button that would end in a
+   * denial; an existing quotation still links through `quotationHref`.
+   */
+  quoteHref?: string;
   /** Existing quotation (`/supplier/quotations/:id`), used when `myQuotation` is set. */
   quotationHref?: (quotationId: string) => string;
   /** Verification Center link shown with verification locks. */
@@ -237,7 +241,7 @@ export function RfqOpportunityCard({
         ) : null}
       </div>
 
-      {!rfq.quotable && !my ? (
+      {!rfq.quotable && !my && quoteHref ? (
         <p
           role="note"
           className="t-small flex items-start gap-2 rounded-md border border-line bg-surface px-3 py-2 text-ink"
@@ -279,12 +283,14 @@ export function RfqOpportunityCard({
           </L>
         </Button>
         {my ? (
-          <Button asChild variant="primary">
-            <L href={quotationHref ? quotationHref(my.id) : quoteHref}>
-              {rfq.responseStatus === "draft_quote" ? "Continue Draft" : "View Quotation"}
-            </L>
-          </Button>
-        ) : rfq.quotable ? (
+          quotationHref || quoteHref ? (
+            <Button asChild variant="primary">
+              <L href={quotationHref ? quotationHref(my.id) : quoteHref!}>
+                {rfq.responseStatus === "draft_quote" ? "Continue Draft" : "View Quotation"}
+              </L>
+            </Button>
+          ) : null
+        ) : !quoteHref ? null : rfq.quotable ? (
           <Button asChild variant="primary">
             <L href={quoteHref} aria-label={`Quote Now on ${rfq.id}`}>
               Quote Now
