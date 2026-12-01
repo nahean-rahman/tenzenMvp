@@ -8,6 +8,7 @@ import {
   RFQ_LIVE,
   can,
   effectiveQuotationStatus,
+  type FlagKey,
   effectiveRfqStatus,
   type QuotationStatus,
   type RFQ_QUOTATION_SORTS,
@@ -30,8 +31,8 @@ const LIVE = RFQ_LIVE as readonly string[];
 /** 00:00 UTC of `at`'s date: a quotation is expired once `valid_until` < this (BR-QT-13). */
 const utcToday = (at: Date) => new Date(`${at.toISOString().slice(0, 10)}T00:00:00Z`);
 
-/** `where` for one effective quotation status. */
-function effectiveQuotationWhere(status: QuotationStatus, at: Date): Prisma.QuotationWhereInput {
+/** `where` for one effective quotation status (RFQ-06 and BQT-01 filters). */
+export function effectiveQuotationWhere(status: QuotationStatus, at: Date): Prisma.QuotationWhereInput {
   const today = utcToday(at);
   if (OPEN.includes(status)) return { status, OR: [{ validUntil: null }, { validUntil: { gte: today } }] };
   if (status === "expired") {
@@ -40,7 +41,7 @@ function effectiveQuotationWhere(status: QuotationStatus, at: Date): Prisma.Quot
   return { status };
 }
 
-const supplierSelect = {
+export const supplierSelect = {
   id: true,
   publicId: true,
   slug: true,
@@ -84,7 +85,7 @@ type QuotationRow = Prisma.QuotationGetPayload<{ select: typeof quotationSelect 
 
 const money = (amount: bigint | null, currency: string) => ({ amountMinor: Number(amount ?? 0n), currency });
 
-function supplierRef(s: QuotationRow["supplier"], logos: ReadonlyMap<string, string>) {
+export function supplierRef(s: QuotationRow["supplier"], logos: ReadonlyMap<string, string>) {
   const logoId = uploadIdOfPath(s.logoUrl);
   return {
     id: s.publicId,
@@ -96,28 +97,91 @@ function supplierRef(s: QuotationRow["supplier"], logos: ReadonlyMap<string, str
   };
 }
 
+// ---- Buyer quotation actions: ONE source for RFQ-06/07 row actions, BQT-02 `actions` and the BQT-03…07 checks ----
+
+/** The buyer actions on a quotation (BQT-03 shortlist, BQT-07 unshortlist, BQT-04, BQT-05, BQT-06). */
+export type BuyerQuotationAction = "shortlist" | "unshortlist" | "requestRevision" | "reject" | "accept";
+
+/** What the preconditions read. Statuses are EFFECTIVE (ADR-008 item 6: past validity / deadline = `expired`). */
+export interface QuotationActionState {
+  status: QuotationStatus;
+  shortlisted: boolean;
+  /** The RFQ's effective status; null for an inquiry quotation. */
+  rfqStatus: RfqStatus | null;
+  /** The quoting supplier company is suspended (BR-QT-14 reads it for inquiry quotations). */
+  supplierSuspended: boolean;
+}
+
 /**
- * Row actions (BR-GEN-10), mirroring the BQT-03…06 preconditions for the caller: shortlist needs an open, not yet
- * shortlisted quotation on a live RFQ; request revision and accept need `submitted` / `revised` on a live RFQ; reject
- * needs an open quotation (the RFQ need not be live).
+ * Which record refuses `action` in state `s` (null = allowed). The order of the checks is the order of the 409s:
+ * - shortlist (BR-RFQ-07): RFQ quotations only; the quotation open and not yet shortlisted; the RFQ live.
+ * - unshortlist (BQT-07, BR-QT-12 proposed): RFQ quotations only; shortlisted; the RFQ live.
+ * - requestRevision (BR-QT-05): `submitted` / `revised`; an RFQ quotation also needs a live RFQ.
+ * - reject (BR-QT-06): any open quotation; the RFQ need not be live.
+ * - accept (BR-QT-07, BR-RFQ-08): `submitted` / `revised`; an RFQ quotation needs a live RFQ; an inquiry quotation of
+ *   a suspended supplier is refused only with FF_SUSPENDED_SUPPLIER_QUOTES on (BR-QT-14 proposed, B-79).
  */
+export function quotationActionRefusal(
+  action: BuyerQuotationAction,
+  s: QuotationActionState,
+  flags: Partial<Record<FlagKey, boolean>>,
+): "quotation" | "rfq" | "supplier_suspended" | null {
+  const open = OPEN.includes(s.status);
+  const decidable = s.status === "submitted" || s.status === "revised";
+  const rfqLive = s.rfqStatus !== null && LIVE.includes(s.rfqStatus);
+  switch (action) {
+    case "shortlist":
+      if (s.rfqStatus === null || !open || s.shortlisted) return "quotation";
+      return rfqLive ? null : "rfq";
+    case "unshortlist":
+      if (s.rfqStatus === null || !s.shortlisted) return "quotation";
+      return rfqLive ? null : "rfq";
+    case "requestRevision":
+      if (!decidable) return "quotation";
+      return s.rfqStatus === null || rfqLive ? null : "rfq";
+    case "reject":
+      return open ? null : "quotation";
+    case "accept":
+      if (!decidable) return "quotation";
+      if (s.rfqStatus !== null && !rfqLive) return "rfq";
+      if (s.rfqStatus === null && s.supplierSuspended && flags.FF_SUSPENDED_SUPPLIER_QUOTES) return "supplier_suspended";
+      return null;
+  }
+}
+
+/**
+ * Buttons the caller may use (BR-GEN-10, BQT-02 `actions`): the permission for the quotation's buyer company plus
+ * quotationActionRefusal; `unshortlist` only with FF_QUOTATION_REASON_CODES, `message` only with FF_RFQ_MESSAGES
+ * (RFQ quotations; BQT-08/09).
+ */
+export function buyerQuotationActions(
+  ctx: SessionContext,
+  buyerCompanyId: string,
+  s: QuotationActionState,
+  flags: Partial<Record<FlagKey, boolean>>,
+) {
+  const respond = can(ctx.principal, "buyer.quotations.respond", { buyerCompanyId });
+  const accept = can(ctx.principal, "buyer.quotations.accept", { buyerCompanyId });
+  const ok = (a: BuyerQuotationAction) => quotationActionRefusal(a, s, flags) === null;
+  return {
+    shortlist: respond && ok("shortlist"),
+    unshortlist: respond && !!flags.FF_QUOTATION_REASON_CODES && ok("unshortlist"),
+    requestRevision: respond && ok("requestRevision"),
+    reject: respond && ok("reject"),
+    accept: accept && ok("accept"),
+    message: respond && !!flags.FF_RFQ_MESSAGES && s.rfqStatus !== null && s.status !== "draft",
+  };
+}
+
+/** RFQ-06 / RFQ-07 row actions (RFQ quotations): the same rules as BQT-03…06. */
 export function quotationRowActions(
   ctx: SessionContext,
   buyerCompanyId: string,
   rfqStatus: RfqStatus,
   q: { status: QuotationStatus; shortlisted: boolean },
 ) {
-  const respond = can(ctx.principal, "buyer.quotations.respond", { buyerCompanyId });
-  const accept = can(ctx.principal, "buyer.quotations.accept", { buyerCompanyId });
-  const live = LIVE.includes(rfqStatus);
-  const decidable = q.status === "submitted" || q.status === "revised";
-  return {
-    view: true,
-    shortlist: respond && live && OPEN.includes(q.status) && !q.shortlisted,
-    requestRevision: respond && live && decidable,
-    reject: respond && OPEN.includes(q.status),
-    accept: accept && live && decidable,
-  };
+  const a = buyerQuotationActions(ctx, buyerCompanyId, { ...q, rfqStatus, supplierSuspended: false }, {});
+  return { view: true, shortlist: a.shortlist, requestRevision: a.requestRevision, reject: a.reject, accept: a.accept };
 }
 
 async function rfqHead(ctx: SessionContext, publicId: string) {

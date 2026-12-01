@@ -22,6 +22,7 @@ import {
   effectiveQuotationStatus,
   effectiveRfqStatus,
   isQuotationPastValidity,
+  QUOTATION_REJECT_REASONS,
   type FlagKey,
   type QuotationCreateInput,
   type QuotationReviseInput,
@@ -801,7 +802,7 @@ export async function reviseQuotation(ctx: SessionContext, publicId: string, inp
 }
 
 // ---- DTOs -----------------------------------------------------------------------------------------------------------
-const dtoSelect = {
+export const dtoSelect = {
   id: true,
   publicId: true,
   supplierId: true,
@@ -849,7 +850,7 @@ const dtoSelect = {
   decidedBy: { select: { id: true, name: true } },
   orders: { select: { publicId: true, status: true }, orderBy: { createdAt: "asc" }, take: 1 },
 } as const satisfies Prisma.QuotationSelect;
-type DtoRow = Prisma.QuotationGetPayload<{ select: typeof dtoSelect }>;
+export type DtoRow = Prisma.QuotationGetPayload<{ select: typeof dtoSelect }>;
 
 const moneyJ = (m: bigint | null, currency: string) => (m === null ? null : { amountMinor: Number(m), currency });
 
@@ -957,15 +958,12 @@ function termsDto(
 
 const actorRef = (u: { id: string; name: string } | null) => (u ? { id: u.id, name: u.name, kind: "user" as const, role: null } : null);
 
-// ---- SQT-03 detail ------------------------------------------------------------------------------------------------
-export async function getSupplierQuotation(ctx: SessionContext, publicId: string) {
-  const client = db();
-  const caller = await supplierCaller(ctx, "supplier.quotations.view");
-  const head = await ownHead(client, ctx, publicId);
-  const flags = await getFlags();
-  const at = now();
-  const visibility = await loadVisibility();
-  const r = await client.quotation.findUniqueOrThrow({ where: { id: head.id }, select: dtoSelect });
+/**
+ * The parts of a quotation detail both parties see (SQT-03 and BQT-02): the current version's terms, the revision
+ * request, the decision, every version (frozen snapshots oldest first, then the current one; ADR-008 item 7) and the
+ * BR-QT-05 diff from the previous version (null for version 1). `status` is the head's effective status.
+ */
+export async function quotationVersionView(client: DbOrTx, r: DtoRow, status: QuotationStatus, flags: Flags, productPublic: boolean) {
   const snapshots = await client.quotation.findMany({
     where: { parentQuotationId: r.id },
     orderBy: { version: "asc" },
@@ -985,23 +983,7 @@ export async function getSupplierQuotation(ctx: SessionContext, publicId: string
     },
   });
   const files = await attachmentsOf(client, [...r.attachmentFileIds, ...snapshots.flatMap((s) => s.attachmentFileIds)]);
-  const summary = summaryOf(r, at, visibility, true);
-  const productPublic = summary.product?.public ?? false;
-  const status = summary.status;
-
-  // Quote lock (BR-VER-13) and actions (BR-GEN-10).
-  const writer = can(ctx.principal, "supplier.quotations.write", { supplierCompanyId: r.supplierId }) && caller.supplier.status !== "suspended";
-  let quoteLock: RfqQuoteLockReason | null = null;
-  if (status === "draft" || status === "revision_requested") {
-    if (r.rfq) {
-      const facts = await loadRfqSupplierFacts(client, r.rfq.id, caller.companyId);
-      quoteLock = rfqQuoteLock(r.rfq, caller.supplier, facts, at);
-      if (quoteLock === null && status === "revision_requested" && r.rfq.status === "published") quoteLock = "rfq_not_open";
-    } else if (r.inquiry) {
-      quoteLock = INQUIRY_OPEN.includes(r.inquiry.status) ? inquiryQuoteLock(caller.supplier, flags) : null;
-    }
-  }
-  const sourceOpen = r.inquiry ? INQUIRY_OPEN.includes(r.inquiry.status) : true;
+  // BQT-04 stores the request with decided_at / decided_by_id (requestedAt / requestedBy).
   const revisionRequest = (q: { revisionRequestNote: string | null; revisionRequestFields: string[]; decidedAt: Date | null; decidedBy: { id: string; name: string } | null }) =>
     q.revisionRequestNote
       ? { note: q.revisionRequestNote, fields: q.revisionRequestFields, requestedAt: (q.decidedAt ?? r.updatedAt).toISOString(), requestedBy: actorRef(q.decidedBy) }
@@ -1035,23 +1017,62 @@ export async function getSupplierQuotation(ctx: SessionContext, publicId: string
     const toPublic = await productPublicIds(client, [prev.productId, r.productId]);
     diff = { fromVersion: prev.version, toVersion: r.version, changes: diffTerms(auditTerms(termsOf(prev), toPublic), auditTerms(termsOf(r), toPublic)) };
   }
-
+  const reasonCode = (QUOTATION_REJECT_REASONS as readonly string[]).includes(r.rejectReason ?? "")
+    ? (r.rejectReason as (typeof QUOTATION_REJECT_REASONS)[number])
+    : null;
   return {
-    ...summary,
-    ...termsDto(r, files, flags, productPublic),
-    editVersion: r.editVersion,
+    terms: termsDto(r, files, flags, productPublic),
     revisionRequest: status === "revision_requested" ? revisionRequest(r) : null,
     decision: {
       decidedAt: r.decidedAt?.toISOString() ?? null,
       decidedBy: actorRef(r.decidedBy),
-      rejectReason: r.rejectReason,
-      rejectReasonCode: null,
+      rejectReason: reasonCode ? null : r.rejectReason,
+      rejectReasonCode: reasonCode,
       rejectNote: r.rejectNote,
       withdrawReason: r.withdrawReason,
       withdrawnAt: r.withdrawnAt?.toISOString() ?? null,
     },
     versions,
     diff,
+  };
+}
+
+// ---- SQT-03 detail ------------------------------------------------------------------------------------------------
+export async function getSupplierQuotation(ctx: SessionContext, publicId: string) {
+  const client = db();
+  const caller = await supplierCaller(ctx, "supplier.quotations.view");
+  const head = await ownHead(client, ctx, publicId);
+  const flags = await getFlags();
+  const at = now();
+  const visibility = await loadVisibility();
+  const r = await client.quotation.findUniqueOrThrow({ where: { id: head.id }, select: dtoSelect });
+  const summary = summaryOf(r, at, visibility, true);
+  const productPublic = summary.product?.public ?? false;
+  const status = summary.status;
+  const view = await quotationVersionView(client, r, status, flags, productPublic);
+
+  // Quote lock (BR-VER-13) and actions (BR-GEN-10).
+  const writer = can(ctx.principal, "supplier.quotations.write", { supplierCompanyId: r.supplierId }) && caller.supplier.status !== "suspended";
+  let quoteLock: RfqQuoteLockReason | null = null;
+  if (status === "draft" || status === "revision_requested") {
+    if (r.rfq) {
+      const facts = await loadRfqSupplierFacts(client, r.rfq.id, caller.companyId);
+      quoteLock = rfqQuoteLock(r.rfq, caller.supplier, facts, at);
+      if (quoteLock === null && status === "revision_requested" && r.rfq.status === "published") quoteLock = "rfq_not_open";
+    } else if (r.inquiry) {
+      quoteLock = INQUIRY_OPEN.includes(r.inquiry.status) ? inquiryQuoteLock(caller.supplier, flags) : null;
+    }
+  }
+  const sourceOpen = r.inquiry ? INQUIRY_OPEN.includes(r.inquiry.status) : true;
+
+  return {
+    ...summary,
+    ...view.terms,
+    editVersion: r.editVersion,
+    revisionRequest: view.revisionRequest,
+    decision: view.decision,
+    versions: view.versions,
+    diff: view.diff,
     quoteLock: quoteLock ? { reason: quoteLock, message: lockMessages[quoteLock] } : null,
     createdBy: r.createdBy ? { id: r.createdBy.id, name: r.createdBy.name } : null,
     actions: {

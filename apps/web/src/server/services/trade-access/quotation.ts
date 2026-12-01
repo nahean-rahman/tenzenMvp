@@ -23,12 +23,15 @@ export interface QuotationAccessRow {
 
 export type QuotationReadVia = "supplier" | "buyer" | "staff";
 
+/** The buyer arm of canReadQuotation: the addressed buyer company, never a draft (BR-QT-09). BQT-01…07 use it. */
+export function buyerCanReadQuotation(ctx: Pick<SessionContext, "principal">, q: QuotationAccessRow): boolean {
+  return q.status !== "draft" && can(ctx.principal, "buyer.quotations.view", { buyerCompanyId: q.buyerCompanyId });
+}
+
 /** canReadQuotation (ADR-009 item 1). Returns how the read is granted, or null (the caller answers 404). */
 export function canReadQuotation(ctx: Pick<SessionContext, "principal">, q: QuotationAccessRow): QuotationReadVia | null {
   if (can(ctx.principal, "supplier.quotations.view", { supplierCompanyId: q.supplierId })) return "supplier";
-  if (q.status !== "draft" && can(ctx.principal, "buyer.quotations.view", { buyerCompanyId: q.buyerCompanyId })) {
-    return "buyer";
-  }
+  if (buyerCanReadQuotation(ctx, q)) return "buyer";
   if (can(ctx.principal, "admin.trade.view")) return "staff";
   return null;
 }

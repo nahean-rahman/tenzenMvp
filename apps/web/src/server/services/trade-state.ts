@@ -25,6 +25,8 @@ import { Prisma, type PrismaClient } from "@tenzen/db";
 import {
   InvalidTransitionError,
   MACHINES,
+  TRADE_AUDIT_ENTITY_TYPES,
+  type Currency,
   effectiveQuotationStatus,
   effectiveRfqStatus,
   findTransition,
@@ -34,7 +36,8 @@ import {
   type RfqStatus,
   type StatusMachine,
 } from "@tenzen/shared";
-import { transition, type AuditedEntity, type RequestMeta } from "../audit";
+import { SYSTEM_ACTOR, audit, transition, type AuditedEntity, type RequestMeta } from "../audit";
+import { loadFxTable } from "../catalog/fx";
 import type { AuditActor } from "@tenzen/db";
 import { now } from "../clock";
 import { db } from "../db";
@@ -609,4 +612,290 @@ export async function applySideEffect<E extends TradeEntity>(
   }
   await move(t, spec.entity, locked, { ...m, to: spec.to, action: spec.action });
   return "applied";
+}
+
+// ---- Accept → order (ADR-008 item 4; BR-QT-07, BR-RFQ-08, BR-ORD-03/04, CTO D2) ------------------------------------
+// The ONLY code that creates an order from a quotation. BQT-06 calls `lockAcceptGraph`, re-checks ownership and the
+// preconditions under the locks, then `acceptLockedQuotation`, all in one runTradeTransaction (any throw rolls back the
+// quotation, RFQ, siblings, inquiry, order, audit rows and in-app notifications together).
+
+/** BR-ORD-05 / CLAUDE.md: an unaccepted order auto-cancels after 5 days (constant while FF_EDITABLE_ORDER_RULES is off). */
+export const ORDER_ACCEPTANCE_DAYS = 5;
+const DAY_MS = 86_400_000;
+
+/** The rows accept works on, all locked in the global order. */
+export interface AcceptGraph {
+  rfq: LockedRfq | null;
+  quotation: LockedQuotation;
+  /** Every other open head quotation of the RFQ (submitted / revision_requested / revised), locked; [] for inquiries. */
+  siblings: LockedQuotation[];
+  inquiry: LockedInquiry | null;
+}
+
+/**
+ * Locks for accept (ADR-008 items 4.2 and 5): the RFQ first; then, in ONE ascending-id call, the quotation and every
+ * other open head quotation of that RFQ (read after the RFQ lock: every quotation status change locks the RFQ first, so
+ * the set cannot change underneath); the inquiry last. Null when the quotation does not exist.
+ */
+export async function lockAcceptGraph(t: TradeContext, quotationId: string): Promise<AcceptGraph | null> {
+  const parents = await quotationParents(t, quotationId);
+  if (!parents) return null;
+  const rfq = parents.rfqId ? ((await lockRfqs(t, [parents.rfqId]))[0] ?? null) : null;
+  const siblingIds = rfq
+    ? (
+        await t.tx.quotation.findMany({
+          where: {
+            rfqId: rfq.id,
+            parentQuotationId: null,
+            id: { not: quotationId },
+            status: { in: ["submitted", "revision_requested", "revised"] },
+          },
+          select: { id: true },
+        })
+      ).map((r) => r.id)
+    : [];
+  const locked = await lockQuotations(t, [quotationId, ...siblingIds]);
+  const quotation = locked.find((q) => q.id === quotationId);
+  if (!quotation) return null;
+  const inquiry = parents.inquiryId ? ((await lockInquiries(t, [parents.inquiryId]))[0] ?? null) : null;
+  return { rfq, quotation, siblings: locked.filter((q) => q.id !== quotationId), inquiry };
+}
+
+export interface AcceptInput {
+  /** The buyer user (decided_by_id, orders.created_by_id). */
+  userId: string;
+  actor: AuditActor;
+  meta?: RequestMeta;
+  /** FF_ACCEPT_SHIP_TO (BR-ORD-32 proposed, B-69); off → ship_to stays null. */
+  acceptShipTo: boolean;
+}
+
+export interface AcceptedOrderRow {
+  id: string;
+  publicId: string;
+  status: "pending_supplier_acceptance";
+  currency: string;
+  subtotalMinor: bigint;
+  shippingCostMinor: bigint;
+  totalMinor: bigint;
+  fxRateToUsd: string;
+  incoterm: string | null;
+  paymentTerms: string | null;
+  acceptanceDeadline: Date;
+  quotationVersion: number;
+  shipTo: Record<string, unknown> | null;
+  createdAt: Date;
+}
+
+export interface AcceptResult {
+  notSelected: { id: string; publicId: string; supplierId: string }[];
+  order: AcceptedOrderRow;
+}
+
+/** BR-GEN-04: `fx_rate_to_usd` = 1 for USD, else the FX-01 rate in force; none → 409 `fx_rate_unavailable`. */
+async function fxRateToUsd(t: TradeContext, currency: string): Promise<string> {
+  if (currency === "USD") return "1";
+  const rate = (await loadFxTable(t.tx)).rate(currency as Currency, "USD");
+  if (!rate) {
+    throw conflict("fx_rate_unavailable", `No exchange rate to USD is set for ${currency}, so this quotation can't be accepted yet.`, {
+      currency,
+    });
+  }
+  return rate.rate;
+}
+
+/**
+ * BR-ORD-32 (proposed, B-69): with FF_ACCEPT_SHIP_TO on, a snapshot of the buyer company's default ship-to address
+ * (BR-ACC-15), else the RFQ destination country and port; off (or nothing to snapshot) → null ("To be agreed with the
+ * supplier").
+ */
+async function shipToSnapshot(
+  t: TradeContext,
+  on: boolean,
+  buyerCompanyId: string,
+  rfq: { destinationCountry: string | null; destinationPort: string | null } | null,
+): Promise<Record<string, unknown> | null> {
+  if (!on) return null;
+  const a = await t.tx.address.findFirst({
+    where: { buyerCompanyId, type: "ship_to", isDefault: true, deletedAt: null },
+    select: {
+      id: true,
+      label: true,
+      contactName: true,
+      contactPhone: true,
+      line1: true,
+      line2: true,
+      city: true,
+      region: true,
+      postcode: true,
+      country: true,
+    },
+  });
+  if (a) {
+    const { id, ...rest } = a;
+    return { source: "default_address", addressId: id, ...rest };
+  }
+  if (rfq && (rfq.destinationCountry || rfq.destinationPort)) {
+    return { source: "rfq_destination", country: rfq.destinationCountry, port: rfq.destinationPort };
+  }
+  return null;
+}
+
+/**
+ * ADR-008 item 4, steps 3–6, on a graph locked by `lockAcceptGraph` whose preconditions the caller has checked:
+ * quotation → accepted (buyer), RFQ → awarded with awarded_quotation_id (buyer), each open sibling → not_selected
+ * (system, metadata.triggeredBy / acceptedQuotationId; a sibling time already expired is left for CRON-02), the inquiry
+ * side effect (FF_INQUIRY_STATUS_AUTOMATION), and the order in pending_supplier_acceptance with one order line and its
+ * `order.created` audit row. Money is copied in minor units without conversion (BR-GEN-03); a computed total that
+ * differs from the quotation total throws (500, rollback). The FX rate is read before anything is written.
+ */
+export async function acceptLockedQuotation(t: TradeContext, g: AcceptGraph, input: AcceptInput): Promise<AcceptResult> {
+  const q = await t.tx.quotation.findUniqueOrThrow({
+    where: { id: g.quotation.id },
+    select: {
+      id: true,
+      publicId: true,
+      version: true,
+      supplierId: true,
+      buyerCompanyId: true,
+      productId: true,
+      quantity: true,
+      unit: true,
+      unitPriceMinor: true,
+      freightMinor: true,
+      totalMinor: true,
+      currency: true,
+      incoterm: true,
+      paymentTerms: true,
+      notes: true,
+      product: { select: { name: true } },
+      rfq: { select: { title: true, description: true, destinationCountry: true, destinationPort: true } },
+      inquiry: { select: { product: { select: { name: true } } } },
+    },
+  });
+  if (q.quantity === null || q.unit === null || q.unitPriceMinor === null || q.totalMinor === null) {
+    throw new Error(`trade-state: quotation ${q.publicId} has incomplete commercial fields and cannot become an order`);
+  }
+  // Order values first (BR-QT-08 / BR-GEN-03): nothing is written before every check has passed.
+  const subtotal = BigInt(q.quantity) * q.unitPriceMinor;
+  const shipping = q.freightMinor;
+  const total = subtotal + shipping;
+  if (total !== q.totalMinor) {
+    throw new Error(`trade-state: order total ${total} differs from quotation ${q.publicId} total ${q.totalMinor}`);
+  }
+  const fx = await fxRateToUsd(t, q.currency);
+  const shipTo = await shipToSnapshot(t, input.acceptShipTo, q.buyerCompanyId, q.rfq);
+
+  // Step 3: the quotation (actor: the buyer).
+  await move(t, "quotation", g.quotation, {
+    to: "accepted",
+    action: "accept",
+    actor: input.actor,
+    data: { decidedAt: t.at, decidedById: input.userId },
+    after: { version: q.version, totalMinor: Number(q.totalMinor), currency: q.currency },
+    meta: input.meta,
+  });
+
+  // Step 4: RFQ awarded, siblings not selected (BR-RFQ-08).
+  const notSelected: AcceptResult["notSelected"] = [];
+  if (g.rfq) {
+    await move(t, "rfq", g.rfq, {
+      to: "awarded",
+      action: "award",
+      actor: input.actor,
+      data: { awardedQuotationId: q.id },
+      after: { awardedQuotationId: q.publicId },
+      meta: input.meta,
+    });
+    for (const s of g.siblings) {
+      const r = await applySideEffect(t, TRADE_SIDE_EFFECTS.siblingOnOtherAccepted, s, {
+        actor: SYSTEM_ACTOR,
+        metadata: { triggeredBy: input.userId, acceptedQuotationId: q.publicId },
+        meta: input.meta,
+      });
+      if (r === "applied") notSelected.push({ id: s.id, publicId: s.publicId, supplierId: s.supplierId });
+    }
+  }
+
+  // Step 5: inquiry quotation — no siblings; the inquiry moves only with FF_INQUIRY_STATUS_AUTOMATION (B-05).
+  if (g.inquiry) {
+    await applySideEffect(t, TRADE_SIDE_EFFECTS.inquiryOnQuotationAccepted, g.inquiry, {
+      actor: SYSTEM_ACTOR,
+      metadata: { triggeredBy: input.userId, acceptedQuotationId: q.publicId },
+      meta: input.meta,
+    });
+  }
+
+  // Step 6: the order (BR-ORD-03/04) in the order machine's entry state.
+  const acceptanceDeadline = new Date(t.at.getTime() + ORDER_ACCEPTANCE_DAYS * DAY_MS);
+  const name = q.product?.name ?? q.rfq?.title ?? q.inquiry?.product?.name ?? `Quotation ${q.publicId}`;
+  const order = await t.tx.order.create({
+    data: {
+      buyerCompanyId: q.buyerCompanyId,
+      supplierId: q.supplierId,
+      quotationId: q.id,
+      createdById: input.userId,
+      status: "pending_supplier_acceptance",
+      subtotalMinor: subtotal,
+      shippingCostMinor: shipping,
+      totalMinor: total,
+      currency: q.currency,
+      fxRateToUsd: fx,
+      incoterm: q.incoterm,
+      paymentTerms: q.paymentTerms,
+      shipTo: shipTo === null ? Prisma.DbNull : (shipTo as Prisma.InputJsonValue),
+      submittedAt: t.at,
+      statusChangedAt: t.at,
+      acceptanceDeadline,
+      items: {
+        create: {
+          productId: q.productId,
+          position: 0,
+          name,
+          specs: { quotationId: q.publicId, quotationVersion: q.version, description: q.rfq?.description ?? q.notes ?? null },
+          quantity: q.quantity,
+          unit: q.unit,
+          unitPriceMinor: q.unitPriceMinor,
+          lineTotalMinor: subtotal,
+        },
+      },
+    },
+    select: { id: true, publicId: true, createdAt: true },
+  });
+  await audit(t.tx, {
+    actor: input.actor,
+    action: "order.created",
+    entityType: TRADE_AUDIT_ENTITY_TYPES.order,
+    entityId: order.id,
+    entityPublicId: order.publicId,
+    after: {
+      status: "pending_supplier_acceptance",
+      quotationId: q.publicId,
+      quotationVersion: q.version,
+      totalMinor: Number(total),
+      currency: q.currency,
+      fxRateToUsd: fx,
+      acceptanceDeadline: acceptanceDeadline.toISOString(),
+    },
+    meta: input.meta,
+  });
+  return {
+    notSelected,
+    order: {
+      id: order.id,
+      publicId: order.publicId,
+      status: "pending_supplier_acceptance",
+      currency: q.currency,
+      subtotalMinor: subtotal,
+      shippingCostMinor: shipping,
+      totalMinor: total,
+      fxRateToUsd: fx,
+      incoterm: q.incoterm,
+      paymentTerms: q.paymentTerms,
+      acceptanceDeadline,
+      quotationVersion: q.version,
+      shipTo,
+      createdAt: order.createdAt,
+    },
+  };
 }
