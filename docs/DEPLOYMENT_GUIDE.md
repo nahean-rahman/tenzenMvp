@@ -51,7 +51,22 @@ The script skips each name that already exists and prints names only. Until it h
 Development/test: none required (embedded PostgreSQL, ADR-003).
 
 ## Scheduled jobs on staging
-Vercel Cron only invokes production deployments, so `apps/web/vercel.json` declares no cron schedule. `.github/workflows/staging-cron.yml` runs daily at 03:17 UTC (and on manual dispatch). It calls `GET /api/cron/documents-expiry` (CRON-01) on the fixed staging URL with the `x-vercel-protection-bypass` header and `Authorization: Bearer $STAGING_CRON_SECRET`. The job fails when the route does not answer 200. It skips cleanly while `STAGING_CRON_SECRET` or `VERCEL_AUTOMATION_BYPASS_SECRET` is missing. Secrets are scoped to the step and are never printed.
+Vercel Cron only invokes production deployments, and Hobby allows daily cron only (D-26), so `apps/web/vercel.json` declares no cron schedule. `.github/workflows/staging-cron.yml` runs daily at 03:17 UTC (and on manual dispatch). Its `cron` job calls, on the fixed staging URL with the `x-vercel-protection-bypass` header and `Authorization: Bearer $STAGING_CRON_SECRET`:
+
+| ID | Route | Since |
+|---|---|---|
+| CRON-01 | `GET /api/cron/documents-expiry` | M1 |
+| CRON-09 | `GET /api/cron/saved-search-alerts` | M2 (T2-27) |
+| CRON-02 | `GET /api/cron/quotations-expire` | M3 (T3-19; route T3-17) |
+| CRON-03 | `GET /api/cron/rfqs-expire` | M3 (T3-19; route T3-17) |
+
+The job fails when a route does not answer 200, except that a route listed in `PENDING_ROUTES` (CRON-02/03 until M3 is merged to `develop`) may answer 404 with a warning; 401, 5xx and timeouts still fail. Remove a route from `PENDING_ROUTES` once its milestone is on staging. It skips cleanly while `STAGING_CRON_SECRET` or `VERCEL_AUTOMATION_BYPASS_SECRET` is missing (B-54). Secrets are scoped to the step and are never printed.
+
+### Staging flag guard
+Flags resolve from code defaults in `packages/shared/src/feature-flags.ts` (D-10 flags on outside production; proposed flags and release switches off everywhere) plus override rows in `feature_flags`. The seed writes proposed and release rows `enabled: false` with `skipDuplicates` (an existing row is never flipped), and release-switch rows are ignored (ADR-007 §8). So no repo or Vercel env setting turns a flag on in staging; only an admin override row can. The `staging-flags` job of the same workflow reads the live resolved values from public CFG-01 `GET /api/v1/config` (`features`) and fails if any M3 proposed flag (FF_NOTIFY_TRADE_EVENTS, FF_ACCEPT_SHIP_TO, FF_TRADE_HOLD, FF_RFQ_MESSAGES, FF_RFQ_FEED_RULES, FF_SAVED_REPLIES, FF_QUOTATION_REASON_CODES, FF_TRADE_ESCALATION, FF_NOTIFY_INQUIRY_MESSAGES, FF_SUSPENDED_SUPPLIER_QUOTES) or FF_RELEASE_M5_MONEY_SUPPORT is `true`. A key the deployed build does not register yet prints `absent` (resolves off). It needs only `VERCEL_AUTOMATION_BYPASS_SECRET` and skips without it.
+
+## CI bundle budget
+The `bundle-budget` job in `.github/workflows/ci.yml` builds the app (`node scripts/with-db.mjs pnpm build`, APP_ENV=test) and runs `node scripts/bundle-budget.mjs`. Per route it sums the gzip size of the first-load scripts from the Turbopack manifests (`rootMainFiles` + the route's `entryJSFiles`, polyfills excluded) and fails when a route exceeds `scripts/bundle-budget.json` or its manifest is missing. Budgets (gzip KB, set in T3-19 from 3b0d77f): `/` 355, `/search` 360, `/suppliers` 360, `/c/:category` 360, PDP 365, profile 355, collection 355 (measured 341.5–350.6). Perf M2 S1 in `docs/KNOWN_ISSUES.md`. Lower a budget after a size win; raise one only with a reason in the commit message.
 
 ## Monitoring and alerting
 `vercel logs <deployment-url>` and `vercel inspect`; `GET /api/health` (`{"db":"ok"}`). Sentry once `SENTRY_DSN` exists.

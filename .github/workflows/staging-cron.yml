@@ -1,10 +1,13 @@
 name: staging-cron
 # Vercel Cron only invokes production deployments, and staging is the Preview branch URL of `develop` (ADR-002, D-26).
 # This workflow calls the staging cron routes on a schedule instead. Secrets are step-scoped and never printed; the
-# URL is the fixed staging URL. Skips cleanly until the founder has run scripts/ops/staging-secrets.sh.
+# URL is the fixed staging URL. Skips cleanly until the founder has run scripts/ops/staging-secrets.sh (B-54).
 on:
   schedule:
-    - cron: "17 3 * * *" # CRON-01 document expiry, CRON-09 saved-search alerts (D-10), daily 03:17 UTC
+    # Hobby allows daily cron only (D-26), so every job shares one daily run:
+    # CRON-01 document expiry, CRON-09 saved-search alerts (D-10), CRON-02 quotation expiry and CRON-03 RFQ expiry
+    # (ADR-008 §6: writes already treat overdue rows as expired, so daily is enough). 03:17 UTC.
+    - cron: "17 3 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,16 +20,58 @@ jobs:
           BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           CRON_SECRET: ${{ secrets.STAGING_CRON_SECRET }}
           STAGING_URL: https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app
+          # Routes whose milestone may not be deployed to staging yet: a 404 is a warning, not a failure. Any other
+          # non-200 (401, 500, timeout) still fails. Remove a route from this list once its milestone is on `develop`
+          # (M3: CRON-02/03 land with the M3 merge, T3-17).
+          PENDING_ROUTES: "quotations-expire rfqs-expire"
         run: |
           if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
             echo "STAGING_CRON_SECRET or VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0
           fi
           fail=0
-          for route in documents-expiry saved-search-alerts; do
+          for route in documents-expiry saved-search-alerts quotations-expire rfqs-expire; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 \
               -H "x-vercel-protection-bypass: $BYPASS" -H "Authorization: Bearer $CRON_SECRET" \
-              "$STAGING_URL/api/cron/$route")
+              "$STAGING_URL/api/cron/$route") || code=000
             echo "$route -> HTTP $code"
-            [ "$code" = 200 ] || fail=1
+            if [ "$code" = 200 ]; then continue; fi
+            if [ "$code" = 404 ] && [[ " $PENDING_ROUTES " == *" $route "* ]]; then
+              echo "::warning::$route is not deployed on staging yet (404); expected until its milestone merges to develop."
+              continue
+            fi
+            fail=1
+          done
+          exit $fail
+  staging-flags:
+    # T3-19: proposed (unapproved) flags and code-only release switches must stay off on staging. Flags resolve from
+    # code defaults (packages/shared feature-flags.ts: proposed and release off in every APP_ENV) plus `feature_flags`
+    # override rows (seed writes them `enabled: false`; release rows are ignored, ADR-007 §8). The only way one turns
+    # on is an admin override row, so read the live resolved values from public CFG-01 `/api/v1/config` `features`.
+    # A key absent from `features` is not registered on the deployed build yet and resolves off.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check staging flags are off
+        env:
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          STAGING_URL: https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app
+          # M3 proposed (B-68..B-75, B-78, B-79) and the M5 release switch (M3 D4).
+          MUST_BE_OFF: >-
+            FF_NOTIFY_TRADE_EVENTS FF_ACCEPT_SHIP_TO FF_TRADE_HOLD FF_RFQ_MESSAGES FF_RFQ_FEED_RULES FF_SAVED_REPLIES
+            FF_QUOTATION_REASON_CODES FF_TRADE_ESCALATION FF_NOTIFY_INQUIRY_MESSAGES FF_SUSPENDED_SUPPLIER_QUOTES
+            FF_RELEASE_M5_MONEY_SUPPORT
+        run: |
+          if [ -z "$BYPASS" ]; then
+            echo "VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0
+          fi
+          body=$(curl -fsS --max-time 60 -H "x-vercel-protection-bypass: $BYPASS" "$STAGING_URL/api/v1/config") || {
+            echo "::error::GET /api/v1/config failed"; exit 1; }
+          env=$(printf '%s' "$body" | jq -r '.appEnv')
+          # APP_ENV=staging on a Preview deployment reports "preview" (catalog-config publicAppEnv).
+          case "$env" in staging|preview) ;; *) echo "::error::appEnv is '$env', expected staging/preview"; exit 1;; esac
+          fail=0
+          for key in $MUST_BE_OFF; do
+            val=$(printf '%s' "$body" | jq -r --arg k "$key" 'if (.features | has($k)) then .features[$k] else "absent" end')
+            echo "$key = $val"
+            if [ "$val" = true ]; then echo "::error::$key is ON in staging; turn it off in the admin console."; fail=1; fi
           done
           exit $fail
