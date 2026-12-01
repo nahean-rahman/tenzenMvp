@@ -429,6 +429,7 @@ export function MessageComposer({
   const errorId = `${uid}-error`;
 
   const send = async () => {
+    if (busy) return;
     const text = body.trim();
     if (!text) {
       setError(note ? "Write the note before adding it." : "Write a message before sending.");
@@ -448,6 +449,7 @@ export function MessageComposer({
       setSendError(
         e instanceof Error && e.message ? e.message : "Your message wasn't sent. Try again.",
       );
+      textRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -516,7 +518,10 @@ export function MessageComposer({
             if (error && e.target.value.trim()) setError(null);
           }}
           onKeyDown={onKeyDown}
-          disabled={busy}
+          // Read-only (not disabled) while sending, so the textarea keeps focus and the next message can be typed
+          // right after sending without tabbing back from the top of the page (A11Y-02, WCAG 2.4.3).
+          readOnly={busy}
+          aria-busy={busy || undefined}
         />
         <p id={`${uid}-hint`} className="t-small text-ink-muted">
           Press Ctrl+Enter (⌘+Enter on Mac) to {note ? "add the note" : "send"}.

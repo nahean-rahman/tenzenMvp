@@ -231,6 +231,9 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
     await signInFresh(page, s.owner.email);
     await page.goto(`/supplier/inquiries/${id}`);
     await expect(page.getByRole("heading", { level: 1, name: buyer.companyName })).toBeVisible();
+    // A11Y-03: the tab title names the record, and the thread heading takes focus on arrival.
+    await expect(page).toHaveTitle(new RegExp(`^${id} · .*Inquiry \\| Tenzen\\.shop$`));
+    await expect(page.getByRole("heading", { level: 1, name: buyer.companyName })).toBeFocused();
     await expect(page.getByTestId("inquiry-status")).toContainText("Sent");
     await expect(page.getByTestId("inquiry-reply-due")).toContainText("reply within 24 h");
     await expect(page.getByTestId("inquiry-reply-due")).not.toContainText("%");
@@ -256,6 +259,10 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
     await composer.getByRole("textbox", { name: `Reply to ${buyer.companyName}` }).fill(reply);
     await composer.getByRole("button", { name: "Send Reply" }).click();
     await expect(page.getByTestId("inquiry-status")).toContainText("Replied", { timeout: 15_000 });
+    // A11Y-02: after sending, focus is back in the message box for the next message.
+    await expect(
+      composer.getByRole("textbox", { name: `Reply to ${buyer.companyName}` }),
+    ).toBeFocused();
     await expect(page.getByTestId("inquiry-thread")).toContainText(reply);
     await expect(
       page
@@ -273,15 +280,19 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
     await composer.getByRole("radio", { name: "Internal Note" }).click();
     await expect(composer.locator("form")).toHaveAttribute("data-mode", "note");
     const note = `Check ${tok} logo colours with the print team before quoting.`;
-    await composer
-      .getByRole("textbox", { name: "Internal note — only your team can see this" })
-      .fill(note);
-    await composer.getByRole("button", { name: "Add Internal Note" }).click();
+    const noteBox = composer.getByRole("textbox", {
+      name: "Internal note — only your team can see this",
+    });
+    await noteBox.fill(note);
+    // A11Y-02: Ctrl+Enter sends from the keyboard and focus stays in the box.
+    await noteBox.press("Control+Enter");
     const noteCard = page
       .getByTestId("inquiry-thread")
       .locator('li[data-kind="note"]')
       .filter({ hasText: note });
     await expect(noteCard).toContainText("Internal note — only your team can see this");
+    await expect(noteBox).toBeFocused();
+    await expect(noteBox).toHaveValue("");
     // A note never changes the status.
     await expect(page.getByTestId("inquiry-status")).toContainText("Replied");
     await checkPage(page);

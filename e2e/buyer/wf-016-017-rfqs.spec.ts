@@ -232,6 +232,8 @@ test.describe("@WF-017 RFQ detail", () => {
       items: { id: string }[];
     };
     await page.goto("/buyer/rfqs/RFQ-8821");
+    // A11Y-10: the tab title names the record.
+    await expect(page).toHaveTitle("RFQ-8821 · RFQ | Tenzen.shop");
     const detail = page.getByTestId("rfq-detail");
     await expect(detail.getByRole("heading", { level: 1, name: rfq.title })).toBeVisible();
     await expect(page.getByTestId("rfq-status").locator("[data-status]")).toHaveAttribute("data-status", rfq.status);
@@ -300,6 +302,25 @@ test.describe("@WF-017 RFQ detail", () => {
     await expect(page.locator('a[href*="/compare"]')).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
+
+    // A11Y-01 (M3 accessibility review): a dialog opened from the row's "More actions" menu returns focus to that
+    // menu's trigger when it closes without acting (Esc, Go Back), not to <body>.
+    const trigger = rowOf(page, c.id).getByTestId("quotation-menu");
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: "Reject" }).focus();
+    await page.keyboard.press("Enter");
+    const rejectDialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+    await expect(rejectDialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(rejectDialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "Accept Quotation" }).click();
+    await expect(rejectDialog).toBeVisible();
+    await rejectDialog.getByRole("button", { name: "Go Back" }).click();
+    await expect(rejectDialog).toBeHidden();
+    await expect(trigger).toBeFocused();
 
     // BQT-03 shortlist A → RFQ Shortlisted.
     await rowAction(page, a.id, "Shortlist");
