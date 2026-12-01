@@ -40,3 +40,12 @@ R-1 and R-2 are not in the QA notes or T3-38. The QA defects from T3-32/T3-33 (W
 
 REVIEW: BLOCKING=0 SHOULD_FIX=1
 BLOCKING=0
+
+## Fixes (T3-37)
+Backend engineer, branch `m3-quoting`. The counts lines above are the reviewer's and are unchanged.
+
+| Finding | Commit | Fix | Tests |
+|---|---|---|---|
+| R-1 | `b78a9d3` | `trade-access/rfq.ts` adds `buyerRfqWhere(buyerCompanyId)` (own company, not deleted, any status) and its row form `buyerOwnsRfq`. These are used by `ownedRfqId`, `lockOwned` and the RFQ-04 list base. The RFQ-06 list, the RFQ-07 compare and the inquiry-detail quotation cards filter with `buyerQuotationsWhere` from `trade-access/quotation.ts`. Behaviour is unchanged. | Unit: `trade-access/rfq.test.ts` (buyer arm). The buyer-rfqs, buyer-quotations, buyer-inquiries and trade-access-rfq API suites pass. |
+| R-2 | `80fcc6b` | The BR-NOT-03 audience (`matchingSupplierIds`) is narrowed to `status = active` on every visibility, including invited. Visibility itself is unchanged. RFQ-03 publish already refuses a suspended invitee (422 `unavailable`). The path that leaked was the ATRD release of a held invited RFQ. | API (`admin-trade`): releasing a held invited RFQ notifies the active invitee only. This test fails without the fix. |
+
