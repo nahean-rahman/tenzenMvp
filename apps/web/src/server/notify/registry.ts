@@ -95,7 +95,12 @@ export interface QuotationBuyerParams {
 }
 export interface QuotationSupplierParams {
   quotationPublicId: string;
-  buyerCompanyName: string;
+  source: QuotationSource;
+  /**
+   * Inquiry quotations only (the inquiry buyer is known to the supplier). BR-RFQ-13 / SQT-03 contract: an RFQ
+   * quotation never names the buyer to the supplier (security review M3 M-1), so it is null there and never rendered.
+   */
+  buyerCompanyName: string | null;
   /** Buyer's note or reason (user-typed: body only). */
   note?: string | null;
 }
@@ -135,8 +140,11 @@ export interface OrderCreatedParams {
   orderPublicId: string;
   quotationPublicId: string;
   source: QuotationSource;
-  /** Other party's company name (user-typed: body only). */
-  companyName: string;
+  /**
+   * Other party's company name (user-typed: body only). For the supplier notice of an RFQ quotation it is null and
+   * never rendered (BR-RFQ-13, security review M3 M-1).
+   */
+  companyName: string | null;
 }
 
 /** Longest user-typed value quoted in a notification body (security review M2 L-2). */
@@ -157,6 +165,10 @@ export function quotedUserText(value: string, max = QUOTED_TEXT_MAX): string {
 }
 
 /** `Label: “value”` lines for a notification body; null when there is nothing to show. */
+/** BR-RFQ-13 (security review M3 M-1): the buyer's company is named to a supplier only on inquiry quotations. */
+const buyerNameForSupplier = (source: QuotationSource, name: string | null): string | null =>
+  source.kind === "inquiry" ? name : null;
+
 function labelledLines(lines: readonly [label: string, value: string | null | undefined][]): string | null {
   const out = lines.filter(([, v]) => v && v.trim()).map(([label, v]) => `${label}: ${quotedUserText(v!)}`);
   return out.length ? out.join("\n") : null;
@@ -269,7 +281,7 @@ export const NOTIFICATION_TEMPLATES = {
     render: (p: QuotationSupplierParams) => ({
       title: `Revision requested on ${p.quotationPublicId}`,
       body: labelledLines([
-        ["Buyer", p.buyerCompanyName],
+        ["Buyer", buyerNameForSupplier(p.source, p.buyerCompanyName)],
         ["Note", p.note],
       ]),
       link: `/supplier/quotations/${p.quotationPublicId}`,
@@ -281,7 +293,7 @@ export const NOTIFICATION_TEMPLATES = {
     workspace: "supplier",
     render: (p: QuotationSupplierParams) => ({
       title: `Quotation ${p.quotationPublicId} accepted`,
-      body: labelledLines([["Buyer", p.buyerCompanyName]]),
+      body: labelledLines([["Buyer", buyerNameForSupplier(p.source, p.buyerCompanyName)]]),
       link: `/supplier/quotations/${p.quotationPublicId}`,
     }),
   } satisfies TemplateDef<QuotationSupplierParams>,
@@ -292,7 +304,7 @@ export const NOTIFICATION_TEMPLATES = {
     render: (p: QuotationSupplierParams) => ({
       title: `Quotation ${p.quotationPublicId} rejected`,
       body: labelledLines([
-        ["Buyer", p.buyerCompanyName],
+        ["Buyer", buyerNameForSupplier(p.source, p.buyerCompanyName)],
         ["Reason", p.note],
       ]),
       link: `/supplier/quotations/${p.quotationPublicId}`,
@@ -316,7 +328,7 @@ export const NOTIFICATION_TEMPLATES = {
     workspace: "supplier",
     render: (p: OrderCreatedParams) => ({
       title: `New order ${p.orderPublicId} from ${p.quotationPublicId}`,
-      body: [labelledLines([["Buyer", p.companyName]]), "Status: Pending Supplier Acceptance"].filter(Boolean).join("\n"),
+      body: [labelledLines([["Buyer", buyerNameForSupplier(p.source, p.companyName)]]), "Status: Pending Supplier Acceptance"].filter(Boolean).join("\n"),
       link: `/supplier/quotations/${p.quotationPublicId}`,
     }),
   } satisfies TemplateDef<OrderCreatedParams>,

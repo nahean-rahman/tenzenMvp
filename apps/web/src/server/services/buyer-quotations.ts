@@ -163,6 +163,18 @@ async function assertAllowed(
 const sourceOf = (g: { rfq: { publicId: string } | null; inquiry: { publicId: string } | null }): QuotationSource =>
   g.rfq ? { kind: "rfq", publicId: g.rfq.publicId } : { kind: "inquiry", publicId: g.inquiry!.publicId };
 const heldOf = (g: { rfq: LockedRfq | null; inquiry: LockedInquiry | null }) => !!(g.rfq?.heldAt ?? g.inquiry?.heldAt);
+/**
+ * Supplier-facing decision notices (BR-NOT-05). BR-RFQ-13 / SQT-03 contract (security review M3 M-1): an RFQ
+ * quotation never names the buyer company to the supplier; an inquiry quotation does (the inquiry buyer is known).
+ */
+const supplierNoticeParams = (
+  g: { rfq: { publicId: string } | null; inquiry: { publicId: string } | null },
+  buyerCompanyName: string,
+  p: { quotationPublicId: string; note?: string | null },
+) => {
+  const source = sourceOf(g);
+  return { ...p, source, buyerCompanyName: source.kind === "inquiry" ? buyerCompanyName : null };
+};
 const supplierAudience = (supplierId: string) =>
   ({ kind: "supplier", companyId: supplierId, permission: "supplier.quotations.view" }) as const;
 
@@ -415,7 +427,7 @@ export async function requestQuotationRevision(
         t,
         "quotation.revision_requested",
         supplierAudience(g.quotation.supplierId),
-        { quotationPublicId: head.publicId, buyerCompanyName: buyer.companyName, note: input.note },
+        supplierNoticeParams(g, buyer.companyName, { quotationPublicId: head.publicId, note: input.note }),
         { held: heldOf(g), data: { quotationId: head.publicId } },
       );
       return g.rfq;
@@ -463,7 +475,7 @@ export async function rejectQuotation(
         t,
         "quotation.rejected",
         supplierAudience(g.quotation.supplierId),
-        { quotationPublicId: head.publicId, buyerCompanyName: buyer.companyName, note: input.reason ?? reason },
+        supplierNoticeParams(g, buyer.companyName, { quotationPublicId: head.publicId, note: input.reason ?? reason }),
         { held: heldOf(g), data: { quotationId: head.publicId } },
       );
       return g.rfq;
@@ -492,10 +504,13 @@ export async function acceptQuotation(ctx: SessionContext, publicId: string, met
       const held = heldOf(g!);
       const data = { quotationId: head.publicId, orderId: res.order.publicId };
       // BR-NOT-05: accepted → the quoting supplier.
-      await notifyTrade(t, "quotation.accepted", supplierAudience(g!.quotation.supplierId), {
-        quotationPublicId: head.publicId,
-        buyerCompanyName: buyer.companyName,
-      }, { held, data });
+      await notifyTrade(
+        t,
+        "quotation.accepted",
+        supplierAudience(g!.quotation.supplierId),
+        supplierNoticeParams(g!, buyer.companyName, { quotationPublicId: head.publicId }),
+        { held, data },
+      );
       // BR-NOT-06: order created → buyer and supplier; links point to the quotation until M4 (CTO D2).
       const order = { orderPublicId: res.order.publicId, quotationPublicId: head.publicId, source };
       await notifyTrade(
@@ -509,7 +524,7 @@ export async function acceptQuotation(ctx: SessionContext, publicId: string, met
         t,
         "order.created_supplier",
         { kind: "supplier", companyId: g!.quotation.supplierId, permission: "supplier.orders.view" },
-        { ...order, companyName: buyer.companyName },
+        { ...order, companyName: source.kind === "inquiry" ? buyer.companyName : null },
         { held, data },
       );
       // BR-NOT-20 (proposed, B-68): Not Selected notices only with FF_NOTIFY_TRADE_EVENTS on (notifyTrade gates it).

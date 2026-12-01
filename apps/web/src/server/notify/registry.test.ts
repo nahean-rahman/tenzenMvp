@@ -76,11 +76,11 @@ describe("M3 trade templates", () => {
     "inquiry.buyer_message": T["inquiry.buyer_message"].render({ inquiryPublicId: "INQ-3310", companyName: marker }),
     "rfq.matching": T["rfq.matching"].render({ rfqPublicId: "RFQ-8821", rfqTitle: marker, invited: false }),
     "quotation.received": T["quotation.received"].render({ quotationPublicId: "QT-1040", version: 1, supplierName: marker, source: rfq }),
-    "quotation.revision_requested": T["quotation.revision_requested"].render({ quotationPublicId: "QT-1040", buyerCompanyName: marker, note: marker }),
-    "quotation.accepted": T["quotation.accepted"].render({ quotationPublicId: "QT-1040", buyerCompanyName: marker }),
-    "quotation.rejected": T["quotation.rejected"].render({ quotationPublicId: "QT-1040", buyerCompanyName: marker, note: marker }),
+    "quotation.revision_requested": T["quotation.revision_requested"].render({ quotationPublicId: "QT-1040", source: inq, buyerCompanyName: marker, note: marker }),
+    "quotation.accepted": T["quotation.accepted"].render({ quotationPublicId: "QT-1040", source: inq, buyerCompanyName: marker }),
+    "quotation.rejected": T["quotation.rejected"].render({ quotationPublicId: "QT-1040", source: inq, buyerCompanyName: marker, note: marker }),
     "order.created_buyer": T["order.created_buyer"].render({ orderPublicId: "ORD-24100", quotationPublicId: "QT-1040", source: rfq, companyName: marker }),
-    "order.created_supplier": T["order.created_supplier"].render({ orderPublicId: "ORD-24100", quotationPublicId: "QT-1040", source: rfq, companyName: marker }),
+    "order.created_supplier": T["order.created_supplier"].render({ orderPublicId: "ORD-24100", quotationPublicId: "QT-1040", source: inq, companyName: marker }),
     "rfq.expired_buyer": T["rfq.expired_buyer"].render({ rfqPublicId: "RFQ-8821", rfqTitle: marker }),
     "rfq.expired_supplier": T["rfq.expired_supplier"].render({ rfqPublicId: "RFQ-8821", rfqTitle: marker }),
     "quotation.not_selected": T["quotation.not_selected"].render({ quotationPublicId: "QT-1040", source: rfq }),
@@ -99,6 +99,26 @@ describe("M3 trade templates", () => {
       if (r.body) expect(r.body, type).not.toMatch(new RegExp(`(^|\\s)${marker}`));
     }
     expect(rendered["quotation.revision_requested"].body).toBe(`Buyer: “${marker}”\nNote: “${marker}”`);
+  });
+
+  it("BR-RFQ-13 (security review M3 M-1): supplier notices on an RFQ quotation never name the buyer, even if a name is passed", async () => {
+    const leak = "Leaky Buyer GmbH";
+    const supplierSide = {
+      "quotation.revision_requested": T["quotation.revision_requested"].render({ quotationPublicId: "QT-1040", source: rfq, buyerCompanyName: leak, note: "n" }),
+      "quotation.accepted": T["quotation.accepted"].render({ quotationPublicId: "QT-1040", source: rfq, buyerCompanyName: leak }),
+      "quotation.rejected": T["quotation.rejected"].render({ quotationPublicId: "QT-1040", source: rfq, buyerCompanyName: leak, note: "r" }),
+      "order.created_supplier": T["order.created_supplier"].render({ orderPublicId: "ORD-1", quotationPublicId: "QT-1040", source: rfq, companyName: leak }),
+    };
+    for (const [type, r] of Object.entries(supplierSide)) {
+      expect(`${r.title}\n${r.body ?? ""}`, type).not.toContain(leak);
+      expect(r.body ?? "", type).not.toMatch(/^Buyer:/m);
+    }
+    expect(supplierSide["quotation.rejected"].body).toBe("Reason: “r”");
+    expect(supplierSide["quotation.accepted"].body).toBeNull();
+    expect(supplierSide["order.created_supplier"].body).toBe("Status: Pending Supplier Acceptance");
+    // Inquiry quotations keep the buyer company (the inquiry buyer is known to the supplier).
+    expect(rendered["quotation.accepted"].body).toBe(`Buyer: “${marker}”`);
+    expect(rendered["order.created_supplier"].body).toBe(`Buyer: “${marker}”\nStatus: Pending Supplier Acceptance`);
   });
 
   it("links: buyer pages per source, supplier pages by public ID, order links to the quotation until M4 (CTO D2)", () => {

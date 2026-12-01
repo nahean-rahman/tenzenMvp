@@ -486,7 +486,7 @@ describe("trade notifications (scope §7): in-app inside the transaction, gated 
       run(async (t) => {
         const row = await lockQuotation(t, q.id);
         await move(t, "quotation", row, { to: "rejected", action: "reject", actor: buyerActor(buyerUserId), data: { rejectReason: "Price" } });
-        await notifyTrade(t, "quotation.rejected", { kind: "supplier", companyId: supplierA, permission: "supplier.quotations.view" }, { quotationPublicId: row.publicId, buyerCompanyName: "Trade State GmbH", note: "Price" });
+        await notifyTrade(t, "quotation.rejected", { kind: "supplier", companyId: supplierA, permission: "supplier.quotations.view" }, { quotationPublicId: row.publicId, source: { kind: "rfq", publicId: rfq.publicId }, buyerCompanyName: null, note: "Price" });
         throw new Error("rollback");
       }),
     );
@@ -494,7 +494,7 @@ describe("trade notifications (scope §7): in-app inside the transaction, gated 
     const sent = await run(async (t) => {
       const row = await lockQuotation(t, q.id);
       await move(t, "quotation", row, { to: "rejected", action: "reject", actor: buyerActor(buyerUserId), data: { rejectReason: "Price" } });
-      const n = await notifyTrade(t, "quotation.rejected", { kind: "supplier", companyId: supplierA, permission: "supplier.quotations.view" }, { quotationPublicId: row.publicId, buyerCompanyName: "Trade State GmbH", note: "Price" });
+      const n = await notifyTrade(t, "quotation.rejected", { kind: "supplier", companyId: supplierA, permission: "supplier.quotations.view" }, { quotationPublicId: row.publicId, source: { kind: "rfq", publicId: rfq.publicId }, buyerCompanyName: null, note: "Price" });
       const gated = await notifyTrade(t, "quotation.not_selected", { kind: "supplier", companyId: supplierA, permission: "supplier.quotations.view" }, { quotationPublicId: row.publicId, source: { kind: "rfq", publicId: rfq.publicId } });
       return { n, gated };
     });

@@ -956,14 +956,36 @@ function termsDto(
   };
 }
 
-const actorRef = (u: { id: string; name: string } | null) => (u ? { id: u.id, name: u.name, kind: "user" as const, role: null } : null);
+type ActorRefDto = { id: string | null; name: string; kind: "user"; role: null };
+const actorRef = (u: { id: string; name: string } | null): ActorRefDto | null =>
+  u ? { id: u.id, name: u.name, kind: "user", role: null } : null;
+/**
+ * BR-RFQ-13 / SQT-03 contract (security review M3 M-1): the supplier never sees the buyer's user names on an RFQ
+ * quotation. `decided_by_id` is always a buyer user (BQT-04/05/06), so the supplier view shows a neutral "Buyer" actor
+ * (the same label the quotation thread uses for buyer senders). Inquiry quotations keep the name: the inquiry buyer
+ * is known to the supplier.
+ */
+export const ANONYMOUS_BUYER_ACTOR: ActorRefDto = { id: null, name: "Buyer", kind: "user", role: null };
+
+export interface QuotationViewOptions {
+  /** Supplier view of an RFQ quotation: buyer actors are replaced by ANONYMOUS_BUYER_ACTOR. */
+  anonymiseBuyer?: boolean;
+}
 
 /**
  * The parts of a quotation detail both parties see (SQT-03 and BQT-02): the current version's terms, the revision
  * request, the decision, every version (frozen snapshots oldest first, then the current one; ADR-008 item 7) and the
  * BR-QT-05 diff from the previous version (null for version 1). `status` is the head's effective status.
  */
-export async function quotationVersionView(client: DbOrTx, r: DtoRow, status: QuotationStatus, flags: Flags, productPublic: boolean) {
+export async function quotationVersionView(
+  client: DbOrTx,
+  r: DtoRow,
+  status: QuotationStatus,
+  flags: Flags,
+  productPublic: boolean,
+  opts: QuotationViewOptions = {},
+) {
+  const buyerActor = (u: { id: string; name: string } | null) => (u && opts.anonymiseBuyer ? ANONYMOUS_BUYER_ACTOR : actorRef(u));
   const snapshots = await client.quotation.findMany({
     where: { parentQuotationId: r.id },
     orderBy: { version: "asc" },
@@ -986,7 +1008,7 @@ export async function quotationVersionView(client: DbOrTx, r: DtoRow, status: Qu
   // BQT-04 stores the request with decided_at / decided_by_id (requestedAt / requestedBy).
   const revisionRequest = (q: { revisionRequestNote: string | null; revisionRequestFields: string[]; decidedAt: Date | null; decidedBy: { id: string; name: string } | null }) =>
     q.revisionRequestNote
-      ? { note: q.revisionRequestNote, fields: q.revisionRequestFields, requestedAt: (q.decidedAt ?? r.updatedAt).toISOString(), requestedBy: actorRef(q.decidedBy) }
+      ? { note: q.revisionRequestNote, fields: q.revisionRequestFields, requestedAt: (q.decidedAt ?? r.updatedAt).toISOString(), requestedBy: buyerActor(q.decidedBy) }
       : null;
 
   const versions = [
@@ -1025,7 +1047,7 @@ export async function quotationVersionView(client: DbOrTx, r: DtoRow, status: Qu
     revisionRequest: status === "revision_requested" ? revisionRequest(r) : null,
     decision: {
       decidedAt: r.decidedAt?.toISOString() ?? null,
-      decidedBy: actorRef(r.decidedBy),
+      decidedBy: buyerActor(r.decidedBy),
       rejectReason: reasonCode ? null : r.rejectReason,
       rejectReasonCode: reasonCode,
       rejectNote: r.rejectNote,
@@ -1049,7 +1071,7 @@ export async function getSupplierQuotation(ctx: SessionContext, publicId: string
   const summary = summaryOf(r, at, visibility, true);
   const productPublic = summary.product?.public ?? false;
   const status = summary.status;
-  const view = await quotationVersionView(client, r, status, flags, productPublic);
+  const view = await quotationVersionView(client, r, status, flags, productPublic, { anonymiseBuyer: r.rfq !== null });
 
   // Quote lock (BR-VER-13) and actions (BR-GEN-10).
   const writer = can(ctx.principal, "supplier.quotations.write", { supplierCompanyId: r.supplierId }) && caller.supplier.status !== "suspended";
