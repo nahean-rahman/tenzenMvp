@@ -63,3 +63,19 @@ Agent: accessibility (read-only) · Date: 30 Nov 2026 · Branch `m3-quoting` at 
 
 A11Y: BLOCKING=0 SHOULD_FIX=5
 BLOCKING=0
+
+## Fixes (T3-37)
+Frontend engineer, branch `m3-quoting`. The count lines above are the reviewer's and are unchanged.
+
+| Finding | Commit | Fix | Test |
+|---|---|---|---|
+| A11Y-01 | `cf6531c` | `useReturnFocus` (packages/ui): when the focused element at open is an item of a Radix menu, focus returns to the menu's trigger (the element the menu is labelled by). This fixes every menu-opened dialog, incl. the WF-017 row Reject / Request Revision / Accept. | `wf-016-017-rfqs.spec.ts` (Esc and Go Back → "More actions" focused) |
+| A11Y-02 | `cf6531c` | `MessageComposer`: the textarea is `readOnly` + `aria-busy` while sending (not `disabled`). Focus returns to it after a send and after a failure. | `wf-044-045-inquiries.spec.ts` (Send Reply and Ctrl+Enter keep focus) |
+| A11Y-03 | `016f4dc` | Inquiry detail routes use `generateMetadata` for "INQ-… · Inquiry", and the screen adds the product or counterparty once loaded (`lib/record-arrival.ts`). Opening a thread from the inbox, or navigation that left focus on `<body>`, focuses the thread `h1`. Back on the list, focus starts at the Inquiries heading. | `wf-019-inquiries.spec.ts` (keyboard row → title + heading focus; 375 breadcrumb → list heading); `wf-044-045` (title, heading) |
+| A11Y-04 | `5f02b47` | After Not Interested, focus goes to Undo (FF_RFQ_FEED_RULES), else the next or previous card's title link, else the feed notice. After Undo, focus goes to the restored card's title. | `wf-046-rfq-opportunities.spec.ts` (notice focused) |
+| A11Y-05 | `5f02b47` | `SaveAnnouncer`: a polite `role="status"` in the wizard's and the composer's save state. It announces only settled states ("Draft saved.", "Draft not saved…"), debounced. | `wf-014-015`, `wf-047-048` |
+| A11Y-06 | — | Unchanged. The card checkboxes already sit in a 44 px label hit area below `@2xl` (`DataTable` `card`), and "Select all" is a 44 px label. | — |
+| A11Y-07 | `530435a` (+ inquiry detail links in `016f4dc`) | Standalone record links get `max-md:inline-flex min-h-11 min-w-11`: View Product / View Supplier, the WF-048 QT link, the WF-045 open-quotation link, and the WF-067 related and posted-by links. The WF-067 filter checkboxes already have the DS 44 px row hit area. | — |
+| A11Y-08 | `5f02b47` | `QuietFieldErrors` (packages/ui field context). While the wizard's error summary shows, field and choice errors drop `role="alert"` and stay linked via aria-describedby. | `wf-014-015` (one alert) |
+| A11Y-09 | `016f4dc`, `b831ddb` | The tab count is a single sr-only fragment, so a tab is named "All 2 inquiries" (singular for 1) with no stray bracket or space. It is not an aria-label, which axe flags as label-content-name-mismatch. In a row link, the product line and the preview are `aria-hidden` and referenced by `aria-describedby`, so the name is counterparty, time, ID and status, and the preview is the description. | `wf-019-inquiries.spec.ts` |
+| A11Y-10 | `016f4dc` | Per-record titles: "QT-… · Quotation" (supplier quotation), "RFQ-… · RFQ" (supplier and buyer RFQ detail). | `wf-047-048`, `wf-016-017` |

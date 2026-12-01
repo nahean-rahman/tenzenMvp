@@ -85,3 +85,17 @@ Agent: ux-reviewer (read-only) · Date: 1 Dec 2026 · Branch `m3-quoting` at `f6
 
 UX: BLOCKING=0 SHOULD_FIX=5
 BLOCKING=0
+
+## Fixes (T3-37)
+Frontend engineer (with the small backend changes UX-4 needed), branch `m3-quoting`. The count lines above are the reviewer's and are unchanged.
+
+| Finding | Commit | Fix |
+|---|---|---|
+| UX-1 | `657c9a7`, `b831ddb` | WF-017: the Supplier Responses card spans both grid columns under the requirements and the rail, and the table shows from a 768 px container (cards below). Unit price and total share one "Unit / Total" column (total below), and the Shortlisted chip sits under the status badge. From 1280 px every spec 04 §9 column is visible, incl. MOQ and Valid Until, with no sideways scroll (measured 924/924 px at 1280 on RFQ-8821). The cards now show price, MOQ and lead time. DOM order (requirements, responses, rail) keeps the narrow reading and focus order. e2e `@WF-017 seeded RFQ-8821` asserts the columns at ≥ 1280 px and cards below. |
+| UX-2 | `bc4820c` | `RfqOpportunityCard`: Quote Now (and the locked Quote Now) use `outline-brand`, View Quotation / Continue Draft use `secondary` (WF-046 `tz-btn-secondary` "View Quote"). The supplier RFQ detail keeps its solid Submit. Unit test in `m3b-components.test.ts`. |
+| UX-3 | `217649b` | **Ambiguous rule, logged as B-81.** BR-VER-13 / 05 §8 say Unverified suppliers view RFQs, but RFQ_VISIBLE (ROLES "Ownership rules") shows `all_verified` RFQs to `active` companies only, and a company becomes `active` only when verification is approved (`verification-review.ts`). So an Unverified company is `pending`, except after a manual downgrade (B-61). `pending` also covers registration in progress and rejected cases, and no source says which of those may browse. The T3-08 tests encode the ROLES reading on purpose (`permissions.test.ts`: pending does not see `all_verified`). The predicate is unchanged. B-81 proposes a default behind `FF_UNVERIFIED_RFQ_VIEW` (off). The WF-046 feed and the RFQ detail of a `pending` company now say "Your company isn't verified yet" and link to the Verification Center. The DATABASE_SCHEMA seed note is corrected. e2e `@WF-046 a pending (not yet verified) company is told why…`. |
+| UX-4 | `c861cbc` | SUP-05 `openMatchingRfqs` counts what SRFQ-01 `view=matching` lists. The feed's clauses (trade-access `rfqVisibleWhere`, open before the deadline, not hidden, `rfq-matching`) are one `feedWhere()` in `supplier-rfqs.ts`, used by the list and the KPI. A role without `supplier.rfqs.view` gets 0. The label is spec 05 §3 "Open RFQs matching you". API test in `supplier-rfqs.api.test.ts` ("SUP-05 dashboard KPI…"). |
+| UX-5 | `fb6cec1` | `rfq_id` and `inquiry_id` are both nullable (spec 09) with ON DELETE SET NULL, so a quotation with no source is valid data. The list, view and composer show "—" for the source and the buyer, and never "Inquiry" without an id or "RFQ buyer". The seed is unchanged because spec 11 has no inquiries behind those orders. Unit test `quotations/labels.test.ts`. |
+| UX-6 | `bc4820c` | WF-045 Send Quotation is `secondary` (wireframe `tz-btn-secondary`), so Send Reply is the screen's one orange button. |
+| UX-7 | `217649b` | Spec 03 IA and 05 §8 say "RFQ Marketplace" (the sidebar label). The page title, h1, breadcrumbs and back links now use it, and the two e2e heading assertions change by design. |
+| UX-8 | — | Not changed. Spec 04 §9 gives copy only for a positive count ("We've notified 46 matching suppliers."), and there is no spec copy for 0. |
