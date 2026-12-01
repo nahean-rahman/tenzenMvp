@@ -11,7 +11,7 @@ import {
 const wide = (w: number | undefined) => (w ?? 1280) >= 1200;
 
 test.describe("@WF-110 marketplace header", () => {
-  test("@WF-110 visitor header: logo, categories, scoped search, no Post RFQ (D2), EN · USD, sign in and join", async ({
+  test("@WF-110 visitor header: logo, categories, scoped search, Post RFQ (M3 switch on), EN · USD, sign in and join", async ({
     page,
   }) => {
     await page.goto("/");
@@ -33,9 +33,20 @@ test.describe("@WF-110 marketplace header", () => {
     await expect(scope.locator("option")).toHaveText(["Products", "Suppliers"]);
     await expect(page.getByTestId("header-sign-in")).toHaveAttribute("href", "/auth/sign-in");
     await expect(page.getByTestId("header-join")).toHaveAttribute("href", "/auth/sign-up");
-    // D2: "Post RFQ" targets /rfq/new (M3), so it stays hidden while FF_RELEASE_M3_QUOTING is off.
-    await expect(header.getByRole("link", { name: "Post RFQ" })).toHaveCount(0);
-    await expect(header.locator('a[href^="/rfq/new"]')).toHaveCount(0);
+    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so "Post RFQ" → /rfq/new is in the header,
+    // shown from the lg breakpoint (1024 px; the drawer and footer carry it below), and its target renders.
+    const postRfq = header.getByTestId("header-post-rfq");
+    await expect(postRfq).toHaveAttribute("href", "/rfq/new");
+    await expect(header.locator('a[href^="/rfq/new"]')).toHaveCount(1);
+    if ((page.viewportSize()?.width ?? 1280) >= 1024) {
+      await expect(postRfq).toBeVisible();
+      await expect(postRfq).toHaveText("Post RFQ");
+    } else {
+      await expect(postRfq).toBeHidden();
+    }
+    const rfqPage = await page.request.get("/rfq/new");
+    expect(rfqPage.status()).toBe(200);
+    expect(await rfqPage.text()).toContain("Sign in to post an RFQ");
     if (wide(page.viewportSize()?.width)) {
       const region = page.getByTestId("region-menu-trigger");
       await expect(region).toContainText("EN · USD");
@@ -74,11 +85,20 @@ test.describe("@WF-110 marketplace header", () => {
     await expect(header.getByTestId("account-menu-trigger")).toBeVisible();
     await expect(page.getByTestId("header-sign-in")).toHaveCount(0);
     await expect(page.getByTestId("header-join")).toHaveCount(0);
-    // D2 (review UX-6): Messages opens the buyer inquiry inbox, which ships in M3 behind FF_RELEASE_M3_QUOTING
-    // (off in every environment until then), so the header has no link to it yet.
-    await expect(header.getByRole("link", { name: "Messages" })).toHaveCount(0);
-    await expect(header.locator('a[href^="/buyer/inquiries"]')).toHaveCount(0);
+    // D2 (review UX-6) / ADR-007 §8 amendment: Messages opens the buyer inquiry inbox (WF-019), which ships with
+    // FF_RELEASE_M3_QUOTING, on since T3-30. Shown from 768 px (the bottom nav and sidebar carry it below).
+    const messages = header.locator('a[href="/buyer/inquiries"]');
+    await expect(messages).toHaveCount(1);
+    if (isMobile(page)) await expect(messages).toBeHidden();
+    else await expect(header.getByRole("link", { name: "Messages" })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page, "[data-testid=marketplace-header]");
+    // Its target renders for the buyer.
+    if (isMobile(page)) await page.goto("/buyer/inquiries");
+    else await messages.click();
+    await expect(page).toHaveURL(/\/buyer\/inquiries$/);
+    await expect(
+      page.getByTestId("inquiry-list").getByRole("heading", { level: 1, name: "Inquiries" }),
+    ).toBeVisible();
   });
 });

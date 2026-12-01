@@ -7,7 +7,9 @@
 // no JSON-LD (BR-VER-15), 308 to the canonical slug, Organization (no phone / email) + BreadcrumbList JSON-LD; Send
 // inquiry through the shared modal (guest → sign in → resume → INQ-01 `sent`), disabled with the reason for viewer /
 // supplier-only; save; collections and the featured hub (trending empty state and a ranked fixture); D2 (no RFQ entry
-// points); axe and overflow at every width.
+// point on the directory; since T3-30 FF_RELEASE_M3_QUOTING ships on, so the profile's Request Quote / Request Custom
+// RFQ and the collection's Post an RFQ show and lead to pages that render, ADR-007 §8 amendment); axe and overflow at
+// every width.
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -510,10 +512,15 @@ test.describe("@WF-009 supplier profile", () => {
     await expect(contact).toHaveAttribute("data-mode", "via_tenzen");
     await expect(contact).not.toContainText(/@|\+880/);
     await expect(contact.getByTestId("profile-contact-sign-in")).toBeVisible();
-    // D2: no Request Quote / Custom RFQ while FF_RELEASE_M3_QUOTING is off.
-    await expect(root.getByTestId("profile-request-quote")).toHaveCount(0);
-    await expect(root.getByTestId("profile-custom-rfq")).toHaveCount(0);
-    await expect(page.locator('main a[href^="/rfq/new"]')).toHaveCount(0);
+    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so Request Quote and Request Custom RFQ
+    // show; a guest's Custom RFQ goes to /rfq/new with the supplier pre-selected (its target is opened at the end).
+    await expect(root.getByTestId("profile-request-quote")).toBeVisible();
+    await expect(root.getByTestId("profile-request-quote")).toHaveText("Request Quote");
+    await expect(root.getByTestId("profile-custom-rfq")).toBeVisible();
+    const customRfq = root.getByTestId("profile-custom-rfq-link");
+    await expect(customRfq).toHaveText("Request Custom RFQ");
+    await expect(customRfq).toHaveAttribute("href", `/rfq/new?supplier=${p.id}`);
+    await expect(page.locator('main a[href^="/rfq/new"]')).toHaveCount(1);
 
     // ADR-007: canonical, Organization without phone / email, BreadcrumbList.
     expect(await canonical(page)).toBe(abs(profilePath(p)));
@@ -540,6 +547,35 @@ test.describe("@WF-009 supplier profile", () => {
 
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
+
+    // The visible M3 entry points lead somewhere real: Request Quote opens the guest sign-in prompt, Request Custom
+    // RFQ the /rfq/new sign-in page that resumes into the wizard with the supplier pre-selected.
+    await root.getByTestId("profile-request-quote").click();
+    const prompt = page.getByRole("dialog", { name: "Sign in to request a quote" });
+    await expect(prompt).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(prompt).toHaveCount(0);
+    await customRfq.click();
+    await expect(page).toHaveURL(new RegExp(`/rfq/new\\?supplier=${p.id}$`));
+    await expect(page.getByTestId("rfq-auth-prompt")).toBeVisible();
+    await expect(page.getByTestId("rfq-sign-in")).toHaveAttribute(
+      "href",
+      `/auth/sign-in?${new URLSearchParams({ next: `/buyer/rfqs/new?supplier=${p.id}` }).toString()}`,
+    );
+  });
+
+  test("@WF-009 a signed-in buyer's Request Custom RFQ opens the RFQ wizard with the supplier invited", async ({
+    page,
+  }) => {
+    await signIn(page, BUYER_OWNER);
+    const p = await getJson<Profile>(page, "/api/v1/catalog/suppliers/SUP-1001");
+    await page.goto(profilePath(p));
+    const link = page.getByTestId("profile-custom-rfq-link");
+    await expect(link).toHaveAttribute("href", `/buyer/rfqs/new?supplier=${p.id}`);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/buyer/rfqs/new\\?supplier=${p.id}$`));
+    await expect(page.getByRole("heading", { level: 1, name: "Create RFQ" })).toBeVisible();
+    await expect(page.getByTestId("rfq-form")).toBeVisible();
   });
 
   test("@WF-009 tabs live in the URL: products (search, category, pages), documents download, certificate badges", async ({
@@ -809,8 +845,12 @@ test.describe("@WF-010 featured collection", () => {
           `/collections/${m.slug}`,
         );
     }
-    // D2: no "Post an RFQ" while FF_RELEASE_M3_QUOTING is off.
-    await expect(root.getByTestId("collection-post-rfq")).toHaveCount(0);
+    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so "Post an RFQ" shows; its target renders.
+    await expect(root.getByTestId("collection-post-rfq")).toBeVisible();
+    await expect(root.getByTestId("collection-post-rfq")).toHaveAttribute("href", "/rfq/new");
+    const rfqPage = await page.request.get("/rfq/new");
+    expect(rfqPage.status()).toBe(200);
+    expect(await rfqPage.text()).toContain("Sign in to post an RFQ");
     // "Shop the Collection" jumps to the products.
     await root.getByTestId("collection-shop").click();
     await expect(page).toHaveURL(/#collection-products$/);
@@ -1015,5 +1055,73 @@ test.describe("@WF-011 trending and featured suppliers", () => {
     // An unknown category is dropped with a warning.
     await page.goto("/suppliers/featured?category=no-such-category-zz9");
     await expect(page.getByTestId("featured-hub-invalid-category")).toBeVisible();
+  });
+
+  test("@WF-011 trending by inquiries counts the M3 seed's real inquiries (C12, BR-DISC-16)", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    test.skip(test.info().project.name !== WIDE, "data states, one width is enough");
+    // The M3 seed (packages/db/seed/quoting.ts, trade.ts) holds real INQ-33xx inquiries with fixed dates. Each seeded
+    // supplier with seeded inquiries in the last 30 days (an hour clear of the window edge) must rank in its root
+    // category's trending list with at least those inquiries (parallel tests may add more, never fewer); one whose
+    // seeded inquiries are all older is in the list only if this run added newer ones.
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const seeded = await db.inquiry.findMany({
+      where: { publicId: { startsWith: "INQ-33" }, deletedAt: null },
+      select: { createdAt: true, supplier: { select: { id: true, publicId: true, legalName: true } } },
+    });
+    expect(seeded.length, "the M3 seed has inquiries").toBeGreaterThan(5);
+    const inWindow = new Map<string, { n: number; name: string; uuid: string }>();
+    for (const i of seeded) {
+      const age = now - i.createdAt.getTime();
+      if (age < 30 * DAY - 3_600_000 && age > 0) {
+        const cur = inWindow.get(i.supplier.publicId) ?? { n: 0, name: i.supplier.legalName, uuid: i.supplier.id };
+        cur.n += 1;
+        inWindow.set(i.supplier.publicId, cur);
+      }
+    }
+    test.info().annotations.push({
+      type: "seeded inquiries in the 30-day window",
+      description: JSON.stringify([...inWindow].map(([id, v]) => [id, v.n])),
+    });
+
+    let checked = 0;
+    for (const [publicId, s] of inWindow) {
+      // Only listable suppliers rank (BR-DISC-06 / BR-VER-15): the public profile says so.
+      const prof = await page.request.get(`/api/v1/catalog/suppliers/${publicId}`);
+      if (prof.status() !== 200) continue;
+      const p = (await prof.json()) as { state: string; verificationLevel: string };
+      if (p.state !== "active" || p.verificationLevel === "unverified") continue;
+      const product = await db.product.findFirst({
+        where: { supplierId: s.uuid, status: "approved", deletedAt: null },
+        select: { category: { select: { id: true, slug: true, parentId: true } } },
+      });
+      if (!product) continue;
+      let cat = product.category;
+      while (cat.parentId) {
+        cat = await db.category.findUniqueOrThrow({
+          where: { id: cat.parentId },
+          select: { id: true, slug: true, parentId: true },
+        });
+      }
+      const hub = await getJson<Hub>(
+        page,
+        `/api/v1/catalog/featured-suppliers?category=${cat.slug}&limit=24`,
+      );
+      const row = hub.trending.find((t) => t.supplier.id === publicId);
+      expect(row, `${publicId} trends in ${cat.slug}`).toBeTruthy();
+      expect(row!.inquiries30d).toBeGreaterThanOrEqual(s.n);
+      await page.goto(`/suppliers/featured?category=${cat.slug}`);
+      await expect(
+        page.getByTestId("trending-row").filter({ hasText: row!.supplier.name }),
+      ).toBeVisible();
+      checked += 1;
+    }
+    // While the seed's dates are inside the window (they are fixed, so they age out), at least one listable seeded
+    // supplier must have been checked.
+    if (inWindow.size > 0)
+      expect(checked, "at least one listable seeded supplier was checked").toBeGreaterThan(0);
   });
 });

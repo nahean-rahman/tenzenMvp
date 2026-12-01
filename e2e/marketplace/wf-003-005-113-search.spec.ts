@@ -234,12 +234,19 @@ test.describe("@WF-003 search results grid", () => {
       new RegExp(`/p/.+-${l.tote.publicId}$`),
     );
     await expect(tote.getByRole("button", { name: "Contact Supplier" })).toBeVisible();
-    // D2: no Request order while FF_RELEASE_M4_ORDERS is off; no Post RFQ while FF_RELEASE_M3_QUOTING is off.
+    // D2: no Request order while FF_RELEASE_M4_ORDERS is off. FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8
+    // amendment), so the Post RFQ aside shows, carries the search words, and its target renders.
     await expect(list.getByText("Request order")).toHaveCount(0);
-    await expect(page.getByTestId("search-post-rfq")).toHaveCount(0);
+    const rfq = page.getByTestId("search-post-rfq");
+    await expect(rfq).toBeVisible();
+    const rfqLink = rfq.getByRole("link", { name: "Post RFQ" });
+    await expect(rfqLink).toHaveAttribute("href", `/rfq/new?q=${l.tok}`);
 
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
+    await rfqLink.click();
+    await expect(page).toHaveURL(new RegExp(`/rfq/new\\?q=${l.tok}$`));
+    await expect(page.getByTestId("rfq-auth-prompt")).toBeVisible();
   });
 
   test("@WF-003 synonyms (hessian = jute) and a typo still find products", async ({ page }) => {

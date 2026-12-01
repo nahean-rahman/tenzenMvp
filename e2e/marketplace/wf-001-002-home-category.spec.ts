@@ -1,7 +1,8 @@
 // WF-001 homepage and WF-002 category landing (T2-17). Content comes from the seeded catalogue through CATL-01 /
 // CAT-02 / CATL-02 / CATL-05 (BR-DISC-05 visibility), compared here with the same API. Covers guest vs signed-in,
-// metadata / canonical / JSON-LD (ADR-007), the staging noindex header (BR-MKT-04), the release switch (D2: no RFQ
-// band or "Post RFQ in …" while FF_RELEASE_M3_QUOTING is off), filters in the URL, pagination, the empty, invalid-filter
+// metadata / canonical / JSON-LD (ADR-007), the staging noindex header (BR-MKT-04), the release switch (D2; since T3-30
+// FF_RELEASE_M3_QUOTING ships on, so the RFQ band and "Post RFQ in …" show and lead to /rfq/new, ADR-007 §8 amendment),
+// filters in the URL, pagination, the empty, invalid-filter
 // and hidden-category (404) states, overflow at every width and axe.
 import { randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -153,8 +154,12 @@ test.describe("@WF-001 homepage", () => {
       data.recommendedCategories.map((c) => c.name),
     );
 
-    // D2 / B-60: no RFQ band, no testimonials.
-    await expect(root.getByTestId("home-rfq")).toHaveCount(0);
+    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so the RFQ band (spec 04 §1 item 9) shows
+    // and posts to /rfq/new. B-60: still no testimonials.
+    const band = root.getByTestId("home-rfq");
+    await expect(band).toBeVisible();
+    await expect(band.locator("form")).toHaveAttribute("action", "/rfq/new");
+    await expect(band.getByRole("button", { name: "Post an RFQ" })).toBeVisible();
     await expect(root).not.toContainText(/testimonial/i);
     await expect(root.getByTestId("home-sell-cta")).toHaveAttribute("href", "/sell");
 
@@ -233,6 +238,18 @@ test.describe("@WF-001 homepage", () => {
     await expect(page).toHaveURL(new RegExp(`/c/${first.slug}$`));
     await expect(page.getByRole("heading", { level: 1, name: first.name })).toBeVisible();
   });
+
+  test("@WF-001 the RFQ band (FF_RELEASE_M3_QUOTING on) leads a guest to the RFQ sign-in prompt", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const band = page.getByTestId("home-rfq");
+    await band.getByLabel("Product").fill("Cotton tote bags");
+    await band.getByRole("button", { name: "Post an RFQ" }).click();
+    await expect(page).toHaveURL(/\/rfq\/new\?/);
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in to post an RFQ" })).toBeVisible();
+    await expect(page.getByTestId("rfq-sign-in")).toBeVisible();
+  });
 });
 
 test.describe("@WF-002 category landing", () => {
@@ -265,8 +282,15 @@ test.describe("@WF-002 category landing", () => {
       `of ${list.total}`,
     );
     await expect(root.getByTestId("category-suppliers").getByRole("article").first()).toBeVisible();
-    // D2: no RFQ entry point while FF_RELEASE_M3_QUOTING is off.
-    await expect(root.getByTestId("category-post-rfq")).toHaveCount(0);
+    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so "Post RFQ in …" shows with the category
+    // pre-selected (its target is checked to render in the empty-category test and the band test below).
+    const postRfq = root.getByTestId("category-post-rfq");
+    await expect(postRfq).toBeVisible();
+    await expect(postRfq).toHaveText(`Post RFQ in ${cat.name}`);
+    await expect(postRfq).toHaveAttribute(
+      "href",
+      `/rfq/new?${new URLSearchParams({ category: cat.slug }).toString()}`,
+    );
     await expect(root.getByTestId("category-browse-all")).toHaveAttribute(
       "href",
       `/search?type=products&category=${cat.slug}`,
@@ -474,11 +498,21 @@ test.describe("@WF-002 category landing", () => {
       await expect(page.getByTestId("category-empty")).toContainText(
         `No products in ${empty.name} yet`,
       );
-      await expect(page.getByTestId("category-empty").getByRole("link")).toHaveAttribute(
+      // FF_RELEASE_M3_QUOTING on (T3-30): the empty state offers Post an RFQ for this category instead of Browse
+      // Categories, and the target renders (a guest gets the sign-in prompt that resumes into the wizard).
+      const rfqLink = page.getByTestId("category-empty").getByRole("link", { name: "Post an RFQ" });
+      await expect(rfqLink).toHaveAttribute(
         "href",
-        "/#categories",
+        `/rfq/new?${new URLSearchParams({ category: empty.slug }).toString()}`,
       );
       await expectNoAxeViolations(page);
+      await rfqLink.click();
+      await expect(page).toHaveURL(new RegExp(`/rfq/new\\?category=${empty.slug}$`));
+      await expect(page.getByTestId("rfq-auth-prompt")).toBeVisible();
+      await expect(page.getByTestId("rfq-sign-in")).toHaveAttribute(
+        "href",
+        `/auth/sign-in?${new URLSearchParams({ next: `/buyer/rfqs/new?category=${empty.slug}` }).toString()}`,
+      );
     } finally {
       await db.category.deleteMany({ where: { id: { in: [hidden.id, empty.id] } } });
     }

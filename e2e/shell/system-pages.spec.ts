@@ -19,9 +19,17 @@ test.describe("@WF-116 footer", () => {
     for (const col of ["Marketplace", "For Suppliers", "Company", "Support", "Policies"]) {
       await expect(footer.getByRole("navigation", { name: col })).toBeVisible();
     }
-    // D2: no link to /rfq/new (M3) while FF_RELEASE_M3_QUOTING is off.
-    await expect(footer.getByRole("link", { name: "Post an RFQ" })).toHaveCount(0);
-    await expect(footer.locator('a[href^="/rfq/new"]')).toHaveCount(0);
+    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so Marketplace › Post an RFQ → /rfq/new
+    // shows, once, and its target renders.
+    const postRfq = footer.getByRole("navigation", { name: "Marketplace" }).getByRole("link", {
+      name: "Post an RFQ",
+    });
+    await expect(postRfq).toBeVisible();
+    await expect(postRfq).toHaveAttribute("href", "/rfq/new");
+    await expect(footer.locator('a[href^="/rfq/new"]')).toHaveCount(1);
+    const rfqPage = await page.request.get("/rfq/new");
+    expect(rfqPage.status()).toBe(200);
+    expect(await rfqPage.text()).toContain("Sign in to post an RFQ");
     await expect(footer.getByRole("link", { name: "Contact", exact: true })).toHaveAttribute(
       "href",
       "/contact",
