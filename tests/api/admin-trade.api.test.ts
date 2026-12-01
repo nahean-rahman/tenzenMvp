@@ -672,6 +672,28 @@ describe("ATRD-13 / 14 held content (FF_TRADE_HOLD)", () => {
   });
 });
 
+describe("reviewer M3 R-2: rfq.matching never reaches a suspended invited supplier (BR-SUP-01)", () => {
+  it("release of a held invited RFQ notifies the active invitee only; a supplier suspended since the invite is skipped", async () => {
+    const w = await world();
+    const ops = await staffWith2fa(["operations"], `hold4-${w.T.slice(0, 6)}`);
+    const activeOwner = await memberOf(w.sup.id, "owner" as MembershipRole, `own4-${w.T.slice(0, 6)}`);
+    const susp = await supplier({ legalName: `Suspended ${w.T} Ltd (fictional)`, mainCategories: [w.cat.id] });
+    const suspOwner = await memberOf(susp.id, "owner" as MembershipRole, `sus4-${w.T.slice(0, 6)}`);
+    const r = await makeRfq(w, { visibility: "invited" });
+    await db.rfqInvite.createMany({ data: [{ rfqId: r.id, supplierId: w.sup.id }, { rfqId: r.id, supplierId: susp.id }] });
+    const hit = await holdHit("rfq", r.id);
+    await db.rfq.update({ where: { id: r.id }, data: { heldAt: new Date(), holdFlagHitId: hit.id } });
+    await db.supplierCompany.update({ where: { id: susp.id }, data: { status: "suspended" } });
+    await withFlag("FF_TRADE_HOLD", true, async () => {
+      const res = await post(releaseRoute, ops.jar, `/api/v1/admin/trade/rfqs/${r.publicId}/release`, tp("rfqs", r.publicId));
+      expect(res.status).toBe(200);
+      expect(await json(res)).toMatchObject({ after: { notifiedSupplierCount: 1 } });
+    });
+    expect(await db.notification.count({ where: { userId: activeOwner.id, type: "rfq.matching", link: `/supplier/rfqs/${r.publicId}` } })).toBe(1);
+    expect(await db.notification.count({ where: { userId: suspOwner.id, type: "rfq.matching" } })).toBe(0);
+  });
+});
+
 // ---- held messages: INQ-05 aligned with SINQ-04, ATRD-13 applies the deferred effects -------------------------------
 
 describe("held messages (FF_TRADE_HOLD): no side effects until Release; Release applies them for both sides", () => {

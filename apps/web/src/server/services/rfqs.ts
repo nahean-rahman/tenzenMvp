@@ -800,7 +800,9 @@ async function matchingSupplierIds(
     heldAt: rfq.heldAt,
     deletedAt: rfq.deletedAt,
   });
-  let narrow: Prisma.SupplierCompanyWhereInput = {};
+  // Active suppliers only on every visibility: a suspended supplier cannot quote (BR-SUP-01), so it is not told about
+  // an RFQ, invited or matching (reviewer M3 R-2).
+  let narrow: Prisma.SupplierCompanyWhereInput = { status: "active" };
   if (rfq.visibility !== "invited") {
     if (!rfq.categoryId) return [];
     // BR-RFQ-02 (one rule, services/rfq-matching.ts; shared with the SRFQ-01 feed): the supplier's main categories
