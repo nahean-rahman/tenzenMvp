@@ -1,6 +1,6 @@
 "use client";
 import { ArrowRight, ChevronDown, ChevronRight, LayoutGrid } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, cn } from "@tenzen/ui";

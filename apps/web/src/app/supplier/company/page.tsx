@@ -7,7 +7,6 @@ import {
   guardSupplierPage,
   supplierWorkspaceKey,
 } from "@/components/supplier/page-guard";
-import { countryOptions } from "@/lib/countries";
 
 export const metadata: Metadata = { title: "Company Profile | Tenzen.shop" };
 export const dynamic = "force-dynamic";
@@ -31,7 +30,6 @@ export default async function CompanyProfilePage() {
         canSubmit={can(p, "supplier.verification.submit")}
         workspaceKey={supplierWorkspaceKey(r.ctx)}
         categories={cats.ok ? cats.data.map((c) => ({ id: c.id, name: c.name })) : null}
-        countries={countryOptions()}
       />
     </div>
   );

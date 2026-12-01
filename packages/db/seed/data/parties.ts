@@ -17,6 +17,7 @@ export interface SupplierDef {
   area?: string;
   level: VLevel;
   products: string[];
+  /** Export markets as @tenzen/shared EXPORT_MARKETS region codes (M2 CTO decision D10). */
   markets: string[];
   respRate: number;
   respHours: number;
@@ -38,7 +39,7 @@ export const SUPPLIERS: SupplierDef[] = [
     district: "Khulna",
     level: "verified_exporter",
     products: ["Jute totes", "Hessian cloth", "Jute yarn"],
-    markets: ["EU", "UK", "USA"],
+    markets: ["US", "EU", "UK"],
     respRate: 96,
     respHours: 6,
     topCategories: ["jute-products"],
@@ -57,7 +58,7 @@ export const SUPPLIERS: SupplierDef[] = [
     district: "Gazipur",
     level: "audited",
     products: ["Knit T-shirts", "Polos", "Hoodies"],
-    markets: ["USA", "EU", "Canada"],
+    markets: ["US", "EU", "CA"],
     respRate: 92,
     respHours: 9,
     topCategories: ["garments-textiles"],
@@ -75,7 +76,7 @@ export const SUPPLIERS: SupplierDef[] = [
     district: "Narayanganj",
     level: "verified_exporter",
     products: ["Denim jeans", "Jackets", "Fabric"],
-    markets: ["EU", "Japan"],
+    markets: ["EU", "JP"],
     respRate: 89,
     respHours: 12,
     topCategories: ["garments-textiles"],
@@ -94,7 +95,7 @@ export const SUPPLIERS: SupplierDef[] = [
     area: "Hemayetpur",
     level: "verified",
     products: ["Wallets", "Belts", "Leather bags"],
-    markets: ["EU", "Australia"],
+    markets: ["EU", "AU"],
     respRate: 94,
     respHours: 5,
     topCategories: ["leather-goods"],
@@ -113,7 +114,7 @@ export const SUPPLIERS: SupplierDef[] = [
     area: "EPZ",
     level: "audited",
     products: ["Leather shoes", "Casual shoes"],
-    markets: ["EU", "Japan", "USA"],
+    markets: ["US", "EU", "JP"],
     respRate: 91,
     respHours: 10,
     topCategories: ["footwear"],
@@ -131,7 +132,7 @@ export const SUPPLIERS: SupplierDef[] = [
     district: "Narsingdi",
     level: "verified_exporter",
     products: ["Bed linen", "Towels", "Cushion covers"],
-    markets: ["USA", "UK"],
+    markets: ["US", "UK"],
     respRate: 95,
     respHours: 7,
     topCategories: ["home-textiles"],
@@ -150,7 +151,7 @@ export const SUPPLIERS: SupplierDef[] = [
     area: "Mirpur",
     level: "verified",
     products: ["Bamboo baskets", "Kantha throws", "Seagrass rugs"],
-    markets: ["EU", "USA"],
+    markets: ["US", "EU"],
     respRate: 98,
     respHours: 4,
     topCategories: ["handicrafts"],
@@ -168,7 +169,7 @@ export const SUPPLIERS: SupplierDef[] = [
     district: "Bogura",
     level: "verified_exporter",
     products: ["Aromatic rice", "Spices", "Puffed rice"],
-    markets: ["Middle East", "UK"],
+    markets: ["UK", "ME"],
     respRate: 87,
     respHours: 14,
     topCategories: ["agro-products"],
@@ -187,7 +188,7 @@ export const SUPPLIERS: SupplierDef[] = [
     area: "Dholaikhal",
     level: "verified",
     products: ["Bicycle parts", "Fasteners", "Castings"],
-    markets: ["EU", "India"],
+    markets: ["EU"],
     respRate: 85,
     respHours: 16,
     topCategories: ["light-engineering"],
@@ -206,7 +207,7 @@ export const SUPPLIERS: SupplierDef[] = [
     district: "Gazipur",
     level: "audited",
     products: ["Tableware", "Porcelain dinner sets"],
-    markets: ["EU", "USA"],
+    markets: ["US", "EU"],
     respRate: 90,
     respHours: 11,
     topCategories: ["ceramics"],
@@ -224,7 +225,7 @@ export const SUPPLIERS: SupplierDef[] = [
     district: "Cumilla",
     level: "verified",
     products: ["Corrugated cartons", "Kraft paper bags"],
-    markets: ["EU", "USA"],
+    markets: ["US", "EU"],
     respRate: 93,
     respHours: 8,
     topCategories: ["packaging"],
@@ -242,7 +243,7 @@ export const SUPPLIERS: SupplierDef[] = [
     district: "Khulna",
     level: "verified_exporter",
     products: ["Frozen black tiger shrimp", "Crab"],
-    markets: ["EU", "Japan"],
+    markets: ["EU", "JP"],
     respRate: 88,
     respHours: 13,
     topCategories: ["seafood-processed-food"],
@@ -261,7 +262,7 @@ export const SUPPLIERS: SupplierDef[] = [
     area: "Tejgaon",
     level: "verified",
     products: ["Teak and mahogany furniture"],
-    markets: ["Middle East", "USA"],
+    markets: ["US", "ME"],
     respRate: 86,
     respHours: 15,
     topCategories: ["furniture"],
@@ -308,6 +309,37 @@ export interface BuyerDef {
   tz: string;
   owner: { name: string; email: string };
 }
+/** E.164 calling codes of the seeded buyer countries (for the fictional contact phones below). */
+const CALLING_CODE: Record<string, string> = {
+  DE: "49",
+  US: "1",
+  FR: "33",
+  GB: "44",
+  IT: "39",
+  DK: "45",
+  BD: "880",
+  JP: "81",
+};
+
+/**
+ * Company contact block (BUY-01/02, WF-029; UX review M2 UX-9): the owner is the contact. Phones are fictional
+ * (`<calling code>5550100 + n`, the 555-01xx pattern reserved for fiction), emails `@example.test`.
+ */
+export function buyerContactOf(b: BuyerDef): {
+  contactName: string;
+  contactPhone: string;
+  contactEmail: string;
+} {
+  const code = CALLING_CODE[b.country];
+  if (!code) throw new Error(`seed: no calling code for buyer country ${b.country}`);
+  const n = Number(b.id.slice(-2));
+  return {
+    contactName: b.owner.name,
+    contactPhone: `+${code}5550${100 + n}`,
+    contactEmail: b.owner.email,
+  };
+}
+
 export const BUYERS: BuyerDef[] = [
   {
     id: "BUY-2001",

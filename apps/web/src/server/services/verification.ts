@@ -24,6 +24,7 @@ import { conflict, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { latestCase, supplierMembership } from "./supplier-company";
 import { notifyStaff } from "./verification-notify";
+import { quotedUserText } from "../notify/registry";
 
 type DocRow = Prisma.DocumentGetPayload<{ include: { fileObject: true } }>;
 type CaseRow = Prisma.VerificationCaseGetPayload<object>;
@@ -582,8 +583,9 @@ async function renewDocument(
     { roles: ["verification"] },
     {
       type: "verification.document_renewed",
-      title: `${m.companyName} renewed a verification document`,
-      body: `${DOCUMENT_KIND_LABELS[d.kind] ?? d.kind} is waiting for review.`,
+      // Security review M2 L-2: public ID in the title; the company's own name only in the body, quoted.
+      title: `${m.companyPublicId} renewed a verification document`,
+      body: `Supplier: ${quotedUserText(m.companyName)}\n${DOCUMENT_KIND_LABELS[d.kind] ?? d.kind} is waiting for review.`,
       link: `/admin/verification/${vcase.id}`,
       data: { caseId: vcase.id, supplierId: m.companyPublicId, documentId: id, renewalOf: d.id },
     },
@@ -719,8 +721,8 @@ export async function submitVerification(ctx: SessionContext, input: SubmitInput
       { roles: ["verification"] },
       {
         type: resubmit ? "verification.case_resubmitted" : "verification.case_submitted",
-        title: `${m.companyName} ${resubmit ? "resubmitted" : "submitted"} verification`,
-        body: `Level requested: ${input.levelRequested.replace("_", " ")}.`,
+        title: `${m.companyPublicId} ${resubmit ? "resubmitted" : "submitted"} verification`,
+        body: `Supplier: ${quotedUserText(m.companyName)}\nLevel requested: ${input.levelRequested.replace("_", " ")}.`,
         link: `/admin/verification/${vcase.id}`,
         data: { caseId: vcase.id, supplierId: m.companyPublicId },
       },

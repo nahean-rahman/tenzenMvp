@@ -28,7 +28,14 @@ async function sidebarGroups(page: Page, appLabel: string): Promise<string[]> {
   }
   const side = page.getByTestId("portal-sidebar");
   await expect(side).toBeVisible();
-  return side.getByRole("heading", { level: 2 }).allTextContents();
+  // A11Y-09 (M2 accessibility review): the sidebar's group titles label their lists instead of being h2s before the
+  // page h1; the groups are read from those labels (same titles, same order).
+  await expect(side.getByRole("heading")).toHaveCount(0);
+  return side
+    .getByRole("list")
+    .evaluateAll((lists) =>
+      lists.map((l) => document.getElementById(l.getAttribute("aria-labelledby") ?? "")?.textContent ?? ""),
+    );
 }
 
 test.describe("@WF-110 @WF-115 staff console shells", () => {

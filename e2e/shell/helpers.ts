@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
@@ -43,7 +43,10 @@ async function freshSession(email: string): Promise<Cookies> {
     ...(use.extraHTTPHeaders ? { extraHTTPHeaders: use.extraHTTPHeaders } : {}),
   });
   try {
+    // Own client IP per seed sign-in: the auth rate class allows 10 per minute per IP, and a full M0..M2 run signs in
+    // more seed accounts than that within a minute (honoured locally; a deployed edge sets its own header).
     const res = await ctx.post("/api/auth/sign-in/email", {
+      headers: { "x-forwarded-for": `10.${randomInt(1, 255)}.${randomInt(0, 256)}.${randomInt(1, 255)}` },
       data: { email, password: seedPassword() },
     });
     expect(res.status(), `sign-in for ${email}`).toBe(200);
@@ -127,7 +130,9 @@ export interface CategoryNode {
 
 /** CAT-01 (public). */
 export async function getCategories(request: APIRequestContext): Promise<CategoryNode[]> {
-  const res = await request.get("/api/v1/categories?depth=2");
+  // Own client IP per call: CAT-01 is in the public-read rate class and parallel tests share one IP otherwise.
+  const ip = `10.${1 + Math.floor(Math.random() * 254)}.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
+  const res = await request.get("/api/v1/categories?depth=2", { headers: { "x-forwarded-for": ip } });
   expect(res.status()).toBe(200);
   return ((await res.json()) as { items: CategoryNode[] }).items;
 }

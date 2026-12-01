@@ -5,7 +5,7 @@
 // Rules for buyers, inquiries, RFQs and messages are saved but only run once those areas ship (B-51).
 import { useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
-import { FLAG_TARGETS } from "@tenzen/shared";
+import { FLAG_TARGETS, flagRuleActionsFor } from "@tenzen/shared";
 import {
   Badge,
   Button,
@@ -475,7 +475,15 @@ function RuleEditor({
               disabled={!!rule}
               onValueChange={(v) => {
                 const t = v as FlagTarget;
-                setD((cur) => ({ ...cur, target: t, fields: [], field: "", matchType: cur.matchType === "document_expired" && t !== "supplier" ? "keyword_any" : cur.matchType }));
+                // R-4: an action the new target does not offer (hold on inquiries until M3) falls back to flag.
+                setD((cur) => ({
+                  ...cur,
+                  target: t,
+                  fields: [],
+                  field: "",
+                  matchType: cur.matchType === "document_expired" && t !== "supplier" ? "keyword_any" : cur.matchType,
+                  action: flagRuleActionsFor(t, { extras: extrasOn }).includes(cur.action) ? cur.action : "flag",
+                }));
                 setDry(null);
               }}
             />
@@ -538,7 +546,8 @@ function RuleEditor({
         <div className="grid gap-4 @2xl:grid-cols-2">
           <FormField label="Action" hint="Hold keeps the listing out of the marketplace until a moderator decides.">
             <Select
-              options={(["flag", "hold", ...(extrasOn ? (["warn"] as const) : [])] as FlagAction[]).map((a) => ({ value: a, label: ACTION_LABEL[a] }))}
+              // R-4: the shared list the server enforces (no hold on inquiries until M3; warn only with FF_FLAG_RULE_EXTRAS).
+              options={flagRuleActionsFor(d.target, { extras: extrasOn }).map((a) => ({ value: a, label: ACTION_LABEL[a] }))}
               value={d.action}
               onValueChange={(v) => set("action", v as FlagAction)}
             />

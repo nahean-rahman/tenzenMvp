@@ -1,5 +1,5 @@
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { BUY2001_TEAM, BUYERS, STAFF, SUP1001_TEAM, SUPPLIERS } from "./data/parties";
+import { BUY2001_TEAM, BUYERS, STAFF, SUP1001_TEAM, SUPPLIERS, buyerContactOf } from "./data/parties";
 import { M1_SUPPLIERS, OWNER_DESIGNATION } from "./data/supply";
 import { addDays, categoryIdsFor, employeeRangeFor, insertMany, NOW, uid, type Db } from "./helpers";
 
@@ -146,6 +146,7 @@ export async function seedIdentity(db: Db): Promise<void> {
         website: null,
         size: b.type === "sourcing_agent" ? "11-50" : "51-200",
         contactUserId: userId(b.owner.email),
+        ...buyerContactOf(b),
         annualVolumeRange: b.country === "BD" ? "USD 100k-500k" : "USD 500k-2M",
         sourcingCategories: [],
         createdAt: created,

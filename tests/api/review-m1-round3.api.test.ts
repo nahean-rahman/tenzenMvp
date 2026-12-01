@@ -32,7 +32,7 @@ const basics = (legalName: string) => ({
   contactPerson: { name: "Karim Test", phone: "+8801712345678", email: "karim.round3@example.test" },
   mainCategoryIds: [mainCategoryId],
   mainProducts: ["jute bags"],
-  exportMarkets: ["DE"],
+  exportMarkets: ["EU"],
 });
 
 const bankAccount = {

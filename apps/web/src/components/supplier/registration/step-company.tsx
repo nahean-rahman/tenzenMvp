@@ -10,6 +10,10 @@ import {
   supplierCompanyBasicsSchema,
   urlSchema,
   type SupplierCompanyBasicsInput,
+  EXPORT_MARKET_OPTIONS,
+  exportMarketLabel,
+  isExportMarket,
+  type ExportMarket,
 } from "@tenzen/shared";
 import {
   Button,
@@ -25,7 +29,6 @@ import {
 import { ErrorSummary } from "@/components/auth/error-summary";
 import { SubmitButton } from "@/components/auth/submit-button";
 import { useForm } from "@/components/auth/use-form";
-import type { CountryOption } from "@/lib/countries";
 import {
   issuesByPath,
   saveOnboardingStep,
@@ -98,20 +101,18 @@ const thisYear = new Date().getUTCFullYear();
 export function StepCompany({
   data,
   categories,
-  countries,
   defaults,
   onSaved,
   onFailure,
 }: StepProps & {
   categories: { id: string; name: string }[] | null;
-  countries: CountryOption[];
   defaults: { name: string; email: string; phone: string };
 }) {
   const c = data?.company ?? null;
   const [extraCategories, setExtraCategories] = useState<string[]>(
     c?.mainCategoryIds.slice(1) ?? [],
   );
-  const [markets, setMarkets] = useState<string[]>(c?.exportMarkets ?? []);
+  const [markets, setMarkets] = useState<ExportMarket[]>((c?.exportMarkets ?? []).filter(isExportMarket));
   const [busy, setBusy] = useState<"continue" | "exit" | null>(null);
   const initialCats = c?.mainCategoryIds ?? [];
   const initialMarkets = c?.exportMarkets ?? [];
@@ -411,23 +412,23 @@ export function StepCompany({
         <FormField
           label="Main export markets"
           optional
-          hint="Countries you export to"
+          hint="Regions you export to"
           className="md:col-span-2"
         >
           <Combobox
             name="exportMarkets"
-            options={countries.filter((o) => !markets.includes(o.value))}
+            options={EXPORT_MARKET_OPTIONS.filter((o) => !markets.includes(o.value))}
             value={null}
             onValueChange={(v) => {
-              if (v && markets.length < 50) setMarkets((prev) => [...prev, v]);
+              if (v && isExportMarket(v) && !markets.includes(v)) setMarkets((prev) => [...prev, v]);
             }}
-            placeholder="Add a country"
+            placeholder="Add a market"
           />
         </FormField>
         {markets.length ? (
           <ul className="flex flex-wrap gap-2 md:col-span-2" aria-label="Selected export markets">
             {markets.map((m) => {
-              const label = countries.find((o) => o.value === m)?.label ?? m;
+              const label = exportMarketLabel(m);
               return (
                 <li key={m}>
                   <Chip

@@ -2,9 +2,10 @@
 // Rules (BR-GEN-19, D-10, CLAUDE.md):
 // - D-10 proposed-screen flags default ON in development, test and staging, OFF in production unless set.
 // - Every other proposed flag defaults OFF everywhere until the founder approves the rule.
+// - Release switches (M2 decision D2) default OFF everywhere until their milestone ships; they are not business rules.
 // A row in `feature_flags` is an explicit override of the default.
 
-export type FlagKind = "d10" | "proposed";
+export type FlagKind = "d10" | "proposed" | "release";
 
 export interface FlagDef {
   key: string;
@@ -35,6 +36,10 @@ export const D10_FLAGS = [
  * FF_VERIFICATION_PARTIAL_APPROVE, FF_PRODUCT_REVISION_REPLACE, FF_FLAG_RULE_EXTRAS, FF_MODERATION_PRIORITY,
  * FF_CATEGORY_DELETE and FF_CATEGORY_HIDDEN_RULES (all off). The M1 review added FF_VERIFICATION_REREVIEW_RESTORE
  * (B-56, BR-VER-25) and FF_VERIFICATION_DOCUMENT_RENEWAL (B-57, BR-VER-26), both off.
+ * M2 (scope §2, B-60..B-64) added FF_DISCOVERY_PERSONALIZATION, FF_HOME_TESTIMONIALS, FF_PRODUCT_ORDER_COUNT,
+ * FF_PRODUCT_FAQ, FF_UNVERIFIED_PRODUCT_PAGE, FF_UNVERIFIED_PROFILE_MEDIA, FF_PUBLIC_CERTIFICATE_DOWNLOAD,
+ * FF_SUPPLIER_TYPE_BUCKETS, FF_GUEST_RECENTLY_VIEWED, FF_UNIT_PREFERENCE and FF_TICKET_CUSTOMER_REOPEN (all off).
+ * ADR-006 §6 added FF_SEARCH_RANKING_BOOSTS (BR-DISC-20, B-66, off): verification-level and freshness ranking boosts.
  */
 export const PROPOSED_FLAGS = [
   "FF_ANNOUNCEMENTS",
@@ -49,12 +54,15 @@ export const PROPOSED_FLAGS = [
   "FF_COMPLETE_ON_SETTLEMENT",
   "FF_CONTACT_FORM_TICKETS",
   "FF_DIRECT_ORDER_MOQ_CHECK",
+  "FF_DISCOVERY_PERSONALIZATION",
   "FF_DISPUTE_APPEAL",
   "FF_DISPUTE_MEDIATION",
   "FF_DISPUTE_WINDOW_EXTENDED",
   "FF_EDITABLE_ORDER_RULES",
   "FF_EXTRA_EXPORTS",
   "FF_FLAG_RULE_EXTRAS",
+  "FF_GUEST_RECENTLY_VIEWED",
+  "FF_HOME_TESTIMONIALS",
   "FF_INQUIRY_STATUS_AUTOMATION",
   "FF_INVOICE_PDF",
   "FF_MODERATION_PRIORITY",
@@ -64,21 +72,30 @@ export const PROPOSED_FLAGS = [
   "FF_PAYMENT_RECEIPTS",
   "FF_PDP_REQUEST_QUOTE",
   "FF_PLATFORM_FEE",
+  "FF_PRODUCT_FAQ",
   "FF_PRODUCT_LIFECYCLE_EXT",
+  "FF_PRODUCT_ORDER_COUNT",
   "FF_PRODUCT_REVISION_REPLACE",
+  "FF_PUBLIC_CERTIFICATE_DOWNLOAD",
   "FF_QUOTATION_TEMPLATES",
   "FF_RFQ_CLOSE_RULES",
   "FF_RFQ_LIMITS",
   "FF_SAVED_LISTS",
+  "FF_SEARCH_RANKING_BOOSTS",
   "FF_SHIPMENT_INCIDENTS",
   "FF_SOURCING_INSIGHTS",
   "FF_STAFF_NO_COMPANY",
   "FF_SUPPLIER_METRICS",
   "FF_SUPPLIER_REVIEWS",
+  "FF_SUPPLIER_TYPE_BUCKETS",
   "FF_SUPPORT_NO_ADMIN_CONSOLE",
   "FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS",
   "FF_TICKET_AUTO_ROUTING",
+  "FF_TICKET_CUSTOMER_REOPEN",
   "FF_TRUST_SCORE",
+  "FF_UNIT_PREFERENCE",
+  "FF_UNVERIFIED_PRODUCT_PAGE",
+  "FF_UNVERIFIED_PROFILE_MEDIA",
   "FF_UNVERIFIED_SUPPLIER_LISTING",
   "FF_VERIFICATION_DOCUMENT_RENEWAL",
   "FF_VERIFICATION_NEW_CASE",
@@ -87,13 +104,26 @@ export const PROPOSED_FLAGS = [
   "FF_VERIFICATION_SUBMIT_CHECK",
 ] as const;
 
+/**
+ * Release switches (M2 scope, CTO decision D2): hide entry points to screens of a later milestone (Post RFQ, Request
+ * quote, Request order) until that milestone ships and re-tests the M2 screens. Off everywhere by default.
+ * ADR-007 §8: the value is code-only. `feature_flags` rows for these keys are ignored, so no database toggle can expose
+ * a call to action whose target screen does not exist; the milestone that ships the target flips the code default.
+ */
+export const RELEASE_FLAGS = [
+  { key: "FF_RELEASE_M3_QUOTING", kind: "release", source: "M2 scope D2/D3 (RFQ and quote entry points, M3)" },
+  { key: "FF_RELEASE_M4_ORDERS", kind: "release", source: "M2 scope D2 (Request order, M4)" },
+] as const satisfies readonly FlagDef[];
+
 export type D10FlagKey = (typeof D10_FLAGS)[number]["key"];
 export type ProposedFlagKey = (typeof PROPOSED_FLAGS)[number];
-export type FlagKey = D10FlagKey | ProposedFlagKey;
+export type ReleaseFlagKey = (typeof RELEASE_FLAGS)[number]["key"];
+export type FlagKey = D10FlagKey | ProposedFlagKey | ReleaseFlagKey;
 
 export const FLAG_DEFS: readonly FlagDef[] = [
   ...D10_FLAGS,
   ...PROPOSED_FLAGS.map((key) => ({ key, kind: "proposed" as const, source: "docs/BLOCKERS.md" })),
+  ...RELEASE_FLAGS,
 ];
 export const FLAG_KEYS: readonly FlagKey[] = FLAG_DEFS.map((f) => f.key as FlagKey);
 
@@ -103,20 +133,35 @@ export function isFlagKey(key: string): key is FlagKey {
   return FLAG_KEYS.includes(key as FlagKey);
 }
 
-/** The value a flag has when no `feature_flags` row overrides it. */
-export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
-  const def = FLAG_DEFS.find((f) => f.key === key);
-  if (!def) return false;
-  return def.kind === "d10" && appEnv !== "production";
+export function flagKind(key: FlagKey): FlagKind | undefined {
+  return FLAG_DEFS.find((f) => f.key === key)?.kind;
 }
 
-/** Resolves every registered flag: override rows win; unknown rows are ignored. */
+/** Release switches whose target milestone has shipped (code default on). Empty in M2 (ADR-007 §8). */
+const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = [];
+
+/** The value a flag has when no `feature_flags` row overrides it. */
+export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
+  const kind = flagKind(key);
+  if (kind === "release") return SHIPPED_RELEASES.includes(key as ReleaseFlagKey);
+  return kind === "d10" && appEnv !== "production";
+}
+
+/** Whether a `feature_flags` row may override the default (release switches are code-only, ADR-007 §8). */
+export function isOverridable(key: FlagKey): boolean {
+  return flagKind(key) !== "release";
+}
+
+/** Resolves every registered flag: override rows win (except for release switches); unknown rows are ignored. */
 export function resolveFlags(
   appEnv: AppEnv,
   overrides: readonly { key: string; enabled: boolean }[],
 ): Record<FlagKey, boolean> {
   const byKey = new Map(overrides.map((o) => [o.key, o.enabled]));
   const out = {} as Record<FlagKey, boolean>;
-  for (const key of FLAG_KEYS) out[key] = byKey.get(key) ?? defaultFlagValue(key, appEnv);
+  for (const key of FLAG_KEYS) {
+    const override = isOverridable(key) ? byKey.get(key) : undefined;
+    out[key] = override ?? defaultFlagValue(key, appEnv);
+  }
   return out;
 }

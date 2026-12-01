@@ -5,7 +5,6 @@ import {
   supplierWorkspaceKey,
 } from "@/components/supplier/page-guard";
 import { ProductForm } from "@/components/supplier/products/product-form";
-import { countryOptions } from "@/lib/countries";
 
 export const metadata: Metadata = { title: "Add Product | Tenzen.shop" };
 export const dynamic = "force-dynamic";
@@ -17,7 +16,7 @@ export default async function NewProductPage() {
   if (r.status === "denied") return <SupplierPageDenied resource="adding products" />;
   return (
     <div className="mx-auto w-full max-w-(--layout-content-max)">
-      <ProductForm productId={null} workspaceKey={supplierWorkspaceKey(r.ctx)} countries={countryOptions()} />
+      <ProductForm productId={null} workspaceKey={supplierWorkspaceKey(r.ctx)} />
     </div>
   );
 }

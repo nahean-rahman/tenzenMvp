@@ -8,7 +8,7 @@
 // id and lets the database issue a free FR- number instead of failing (flake: "FR-0004..0006 already belong to other
 // rows"). The FR counter is raised before the insert so rules created while the seed runs never take a seed number.
 import type { Prisma } from "../src/generated/client";
-import { log, uid, type Db } from "./helpers";
+import { log, raiseCounterAbove, uid, type Db } from "./helpers";
 import { userId } from "./identity";
 
 type MatchType = "keyword_any" | "field_missing" | "numeric_range" | "document_expired";
@@ -188,6 +188,8 @@ export async function seedFlagRules(db: Db): Promise<void> {
   let inserted = 0;
   let renumbered = 0;
   let repaired = 0;
+  // A renumbered rule must not take an FR- number a later seed rule still needs.
+  await raiseCounterAbove(db, "FR", SEED_FLAG_RULES.map((r) => r.publicId));
   for (const r of SEED_FLAG_RULES) {
     const id = uid(r.publicId);
     const existing = await db.flagRule.findUnique({ where: { id }, select: { id: true } });

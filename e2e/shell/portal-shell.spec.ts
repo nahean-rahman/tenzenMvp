@@ -43,7 +43,13 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     }
     const side = page.getByTestId("portal-sidebar");
     await expect(side).toBeVisible();
-    await expect(side.getByRole("heading", { level: 2 })).toHaveText(groups);
+    // A11Y-09 (M2 accessibility review): group titles name their lists instead of being h2s that preceded the
+    // page h1, so the groups are checked as named lists (same titles, same order).
+    await expect(side.getByRole("heading")).toHaveCount(0);
+    const lists = side.getByRole("list");
+    await expect(lists).toHaveCount(groups.length);
+    for (const [i, g] of groups.entries())
+      await expect(lists.nth(i)).toHaveAccessibleName(new RegExp(`^${g}$`, "i"));
     const active = side.getByRole("link", { name: "Dashboard" });
     await expect(active).toHaveAttribute("aria-current", "page");
     await expect(active.getByTestId("nav-active-indicator")).toHaveCSS(
@@ -88,6 +94,34 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       await expect(page.getByTestId("bottom-nav")).toBeHidden();
       await expect(page.getByTestId("portal-sidebar")).toBeVisible();
     }
+    // D2 (review UX-6): no sidebar, drawer, bottom-nav or avatar-menu link to a page that ships in M3 / M4 / M5.
+    const unbuilt = [
+      "/buyer/inquiries",
+      "/buyer/rfqs",
+      "/buyer/quotations",
+      "/buyer/orders",
+      "/buyer/shipments",
+    ];
+    const selector = unbuilt.map((h) => `a[href^="${h}"]`).join(", ");
+    await expect(page.locator(selector)).toHaveCount(0);
+    if (!isMobile(page)) {
+      await expect(
+        page.getByTestId("portal-sidebar").locator('a[href="/buyer/notifications"]'),
+      ).toHaveCount(0);
+      await expect(page.getByTestId("portal-sidebar").getByRole("link")).toContainText([
+        "Dashboard",
+        "Saved",
+        "Recently viewed",
+        "Settings",
+        "Support",
+      ]);
+    }
+    await page.getByTestId("account-menu-trigger").click();
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Saved" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Orders" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "RFQs" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expectNoHorizontalOverflow(page);
   });
 

@@ -2,7 +2,7 @@
 import { Building2, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { EMPLOYEE_RANGES, type SupplierCompanyUpdateInput } from "@tenzen/shared";
+import { EMPLOYEE_RANGES, EXPORT_MARKET_OPTIONS, exportMarketLabel, isExportMarket, type ExportMarket, type SupplierCompanyUpdateInput } from "@tenzen/shared";
 import {
   Button,
   Card,
@@ -26,7 +26,6 @@ import {
 import { ErrorSummary } from "@/components/auth/error-summary";
 import { SubmitButton } from "@/components/auth/submit-button";
 import { useForm } from "@/components/auth/use-form";
-import type { CountryOption } from "@/lib/countries";
 import {
   describeFailure,
   getCompany,
@@ -98,7 +97,6 @@ export function CompanyProfile(props: {
   canSubmit: boolean;
   workspaceKey: string | null;
   categories: { id: string; name: string }[] | null;
-  countries: CountryOption[];
 }) {
   const company = useResource(getCompany);
   const verification = useResource(getVerification);
@@ -140,7 +138,6 @@ function ProfileForm({
   canSubmit,
   workspaceKey,
   categories,
-  countries,
   onSaved,
   onReload,
   onVerificationChange,
@@ -152,14 +149,13 @@ function ProfileForm({
   canSubmit: boolean;
   workspaceKey: string | null;
   categories: { id: string; name: string }[] | null;
-  countries: CountryOption[];
   onSaved: (c: SupplierCompany) => void;
   onReload: () => Promise<void>;
   onVerificationChange: (v: SupplierVerification) => void;
 }) {
   const toast = useToast();
   const [extraCategories, setExtraCategories] = useState<string[]>(c.mainCategoryIds.slice(1));
-  const [markets, setMarkets] = useState<string[]>(c.exportMarkets);
+  const [markets, setMarkets] = useState<ExportMarket[]>(c.exportMarkets.filter(isExportMarket));
   const [logoUploadId, setLogoUploadId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -577,12 +573,12 @@ function ProfileForm({
                 <FormField label="Export markets" optional className="@2xl:col-span-2">
                   <Combobox
                     name="exportMarkets"
-                    options={countries.filter((o) => !markets.includes(o.value))}
+                    options={EXPORT_MARKET_OPTIONS.filter((o) => !markets.includes(o.value))}
                     value={null}
                     onValueChange={(v) => {
-                      if (v && markets.length < 50) setMarkets((prev) => [...prev, v]);
+                      if (v && isExportMarket(v) && !markets.includes(v)) setMarkets((prev) => [...prev, v]);
                     }}
-                    placeholder="Add a country"
+                    placeholder="Add a market"
                   />
                 </FormField>
               ) : (
@@ -591,7 +587,7 @@ function ProfileForm({
               {markets.length ? (
                 <ul className="flex flex-wrap gap-2 @2xl:col-span-2" aria-label="Export markets">
                   {markets.map((m) => {
-                    const label = countries.find((o) => o.value === m)?.label ?? m;
+                    const label = exportMarketLabel(m);
                     return (
                       <li key={m}>
                         <Chip

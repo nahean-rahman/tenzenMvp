@@ -1,0 +1,23 @@
+// INQ-01 POST /api/v1/buyer/inquiries: send an inquiry (CTO decision D1; WF-001, WF-005…009). Guests 401 (the UI shows
+// the auth modal and resumes, BR-AUTH-16); `buyer.inquiries.write` (buyer Owner / Manager) else 403; optional
+// Idempotency-Key; write rate limit; audit `inquiry.created`. INQ-02 (list) ships in M3.
+import { inquiryCreateSchema } from "@tenzen/shared";
+import { route } from "@/server/http/route";
+import { createInquiry } from "@/server/services/inquiries";
+
+export const dynamic = "force-dynamic";
+
+export const POST = route(
+  async ({ session, body, ip, userAgent }) => ({
+    status: 201,
+    body: await createInquiry(session, body, { ip, userAgent }),
+  }),
+  {
+    auth: "user",
+    permission: "buyer.inquiries.write",
+    body: inquiryCreateSchema,
+    rateLimit: "write",
+    operationId: "createInquiry",
+    idempotency: "optional",
+  },
+);

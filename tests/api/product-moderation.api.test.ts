@@ -292,6 +292,22 @@ describe("FLAG-01..06 rule-based flags (D-09)", () => {
     });
   });
 
+  it("hold is 422 for inquiry rules until M3 on create and update; flag and product holds still work (reviewer R-4)", async () => {
+    const refused = await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry", action: "hold" }) });
+    expect(refused.status).toBe(422);
+    const err = (await json(refused)).error;
+    expect(err.details.issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: "action", code: "not_available" })]),
+    );
+    expect((await call(createRule, R, { jar: verifier.jar, body: rule({ target: "product", action: "hold" }) })).status).toBe(201);
+    const inq = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry" }) }));
+    const P = `${R}/${inq.id}`;
+    expect((await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: inq.id }, body: { action: "hold" } })).status).toBe(422);
+    expect((await db.flagRule.findUniqueOrThrow({ where: { id: inq.id } })).action).toBe("flag");
+    const renamed = await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: inq.id }, body: { name: "Renamed inquiry rule" } });
+    expect(renamed.status).toBe(200);
+  });
+
   it("an inquiry rule is stored on the inquiry flag_target value and the target filter finds it", async () => {
     const created = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry" }) }));
     expect(created.target).toBe("inquiry");

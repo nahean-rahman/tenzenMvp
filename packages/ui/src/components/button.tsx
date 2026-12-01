@@ -7,7 +7,7 @@ import { Tooltip } from "./tooltip";
 import { focusRing } from "./ui-classes";
 
 export type ButtonVariant =
-  "primary" | "secondary" | "outline" | "ghost" | "danger" | "info" | "link";
+  "primary" | "secondary" | "outline" | "outline-brand" | "ghost" | "danger" | "info" | "link";
 export type ButtonSize = "sm" | "md" | "lg";
 
 /*
@@ -21,6 +21,10 @@ const variants: Record<ButtonVariant, string> = {
   secondary: "border-ink bg-ink text-on-night hover:bg-night-active hover:border-night-active",
   outline:
     "border-line-strong bg-surface-raised text-ink hover:bg-neutral-100 hover:border-ink-subtle active:bg-line",
+  // Orange outline (wireframe `tz-btn-outline-brand`): a repeated action (e.g. "Send Inquiry" on every supplier card)
+  // that stays within the orange budget. Label uses the contrast-safe `brand-orange-ink` (spec 02).
+  "outline-brand":
+    "border-brand-orange bg-surface-raised text-brand-orange-ink hover:bg-orange-tint-100 active:bg-orange-tint-200",
   ghost: "border-transparent bg-transparent text-ink hover:bg-neutral-100 active:bg-line",
   danger: "border-error bg-error text-on-brand hover:border-error-strong hover:bg-error-strong",
   info: "border-slate-teal-100 bg-slate-teal-100 text-ink hover:bg-slate-teal-200 hover:border-slate-teal-200",

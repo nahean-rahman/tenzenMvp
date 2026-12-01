@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { can } from "@tenzen/shared";
 import { Breadcrumbs, Button, InlineAlert, PermissionDenied } from "@tenzen/ui";
 import { HydrationMarker } from "@/components/auth/hydration-marker";
 import { getCategories } from "@/components/shell/session";
 import { RegistrationWizard } from "@/components/supplier/registration/wizard";
-import { countryOptions } from "@/lib/countries";
 import { requireUser } from "@/server/guards";
+import { privateMetadata } from "@/server/seo/metadata";
 
-export const metadata: Metadata = { title: "Register as a Supplier | Tenzen.shop" };
+// ADR-007 §4: onboarding is private, `noindex, nofollow` in every environment.
+export const metadata: Metadata = privateMetadata("Register as a Supplier");
 export const dynamic = "force-dynamic";
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -98,7 +99,6 @@ export default async function SupplierOnboardingPage() {
       <RegistrationWizard
         hasCompany={membership !== null}
         categories={cats.ok ? cats.data.map((c) => ({ id: c.id, name: c.name })) : null}
-        countries={countryOptions()}
         user={{ name: ctx.user.name, email: ctx.user.email, phone: ctx.user.phone ?? "" }}
         workspaceKey={membership ? `supplier:${membership.companyPublicId}` : null}
         canManageBank={membership ? can(ctx.principal, "supplier.bank.manage") : true}

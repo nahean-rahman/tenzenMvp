@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { getDb } from "@tenzen/db";
 import { expectNoAxeViolations, getCategories, hydrated, isMobile } from "./helpers";
+import { isolateClient } from "../auth/helpers";
+
+// Each test gets its own client IP: the M2 public pages (home, mega menu) use the public-read rate class, and
+// parallel tests from one IP hit 429.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 /** Top-level visible + active categories straight from the seeded database (local runs only). */
 async function dbTopCategories(): Promise<string[] | null> {

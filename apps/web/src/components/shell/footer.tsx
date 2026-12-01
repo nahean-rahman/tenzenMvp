@@ -1,7 +1,7 @@
 import { BadgeCheck, Building2, CircleHelp, ShieldCheck, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Logo } from "@tenzen/ui";
-import { FOOTER_COLUMNS, TRUST_BADGES } from "./nav-config";
+import { TRUST_BADGES, footerColumns, type MarketplaceGates } from "./nav-config";
 
 const BADGE_ICONS: LucideIcon[] = [ShieldCheck, BadgeCheck, Building2, CircleHelp];
 
@@ -11,8 +11,10 @@ const footLink =
 /**
  * WF-116 marketplace footer (spec 03 columns). Contact details are a labelled placeholder until the founder
  * confirms them (D-18). The copyright year is computed (D-23). Pure view, so it also renders on error pages.
+ * Gated links (Post an RFQ behind FF_RELEASE_M3_QUOTING, D2; Featured suppliers behind FF_FEATURED_SUPPLIERS_HUB) only
+ * show when the caller passes their gate on; error and auth pages pass nothing, so they never link to a missing page.
  */
-export function SiteFooter() {
+export function SiteFooter({ gates }: { gates?: Partial<MarketplaceGates> } = {}) {
   const year = new Date().getFullYear();
   return (
     <footer className="bg-night-deep text-on-night" data-testid="site-footer">
@@ -25,7 +27,7 @@ export function SiteFooter() {
               buyers worldwide.
             </p>
           </div>
-          {FOOTER_COLUMNS.map((col) => (
+          {footerColumns(gates).map((col) => (
             <nav key={col.title} aria-label={col.title}>
               <h2 className="t-label-caps mb-3 text-on-night-muted uppercase">{col.title}</h2>
               <ul className="flex flex-col gap-1">

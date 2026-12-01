@@ -66,7 +66,7 @@ Root `package.json` (all dev dependencies)
 | `tsx` | 4.23.15 | Seed runner. |
 | `@vercel/blob` | 2.9.0 | Seed stores the fictional product images and verification documents in the staging Blob store (M1; same pin as `apps/web`). |
 
-`packages/shared`: `zod` 4.6.7; dev `@types/node` 24.19.2 (same pin as the root; the package's unit tests read `docs/` with `node:fs`).
+`packages/shared`: `zod` 4.6.7; `fflate` 0.8.3 (MIT, no dependencies, published 16 May 2026, millions of weekly downloads; inflates only the `[Content_Types].xml` and `*.rels` parts of an XLSX upload, under a byte budget, so UPL-02 can refuse macro, ActiveX and OLE content by content type and relationship (security review M2 M-1); pure JavaScript, so the shared package stays browser-safe); dev `@types/node` 24.19.2 (same pin as the root; the package's unit tests read `docs/` with `node:fs`).
 
 `packages/ui` (design system, ADR-DS-001). All published before 15 Nov 2026 (checked with `npm view <pkg> time --json`); Radix is the official vendor library, `lucide-react` is the official Lucide package.
 

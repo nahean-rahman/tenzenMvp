@@ -22,8 +22,12 @@
       "pr": "8"
     },
     "M2": {
-      "status": "pending",
-      "attempts": 0
+      "status": "verified",
+      "attempts": 2,
+      "updated": "2026-12-01T00:14:51.903Z",
+      "note": "merged PR #9 into develop",
+      "branch": "m2-discovery",
+      "pr": "9"
     },
     "M3": {
       "status": "pending",

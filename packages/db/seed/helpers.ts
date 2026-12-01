@@ -63,3 +63,16 @@ export function employeeRangeFor(staff: number): string {
 
 /** Seeded category ids from slugs. `mainCategories` stores category ids (SUP-02 `mainCategoryIds`), not slugs. */
 export const categoryIdsFor = (slugs: readonly string[]): string[] => slugs.map((slug) => uid(`cat:${slug}`));
+
+/**
+ * Raises id_counter[prefix] to at least the highest number among `publicIds` (e.g. KB-0113 → 113), so a public id the
+ * database issues while seeding (because the app already used a seed number for another row) can never be a seed
+ * number that is still to be inserted. Without it, re-seeding a database where tests or the app created rows first
+ * could fail on the public_id unique key (API test runs reseed a shared database in file order).
+ */
+export async function raiseCounterAbove(db: Db, prefix: string, publicIds: readonly string[]): Promise<void> {
+  const max = publicIds.reduce((m, id) => Math.max(m, Number(/([0-9]+)$/.exec(id)?.[1] ?? 0)), 0);
+  if (max <= 0) return;
+  await db.$executeRaw`INSERT INTO id_counter (prefix, value) VALUES (${prefix}, ${BigInt(max)})
+    ON CONFLICT (prefix) DO UPDATE SET value = GREATEST(id_counter.value, EXCLUDED.value)`;
+}

@@ -19,6 +19,19 @@ The UI hides or disables controls with a reason, but that is never the enforceme
 - **Impersonation (IMP-01..03)** is built in M1: only `admin.users.impersonate` holders (Super Admin, Support) can start it, and it is read-only and audit-logged.
 - **Invitations (TEAM-06, TEAM-08, TEAM-09)** take no permission key. The invitation token authorizes them, and TEAM-06 also needs a session whose email matches the invitation.
 
+## M2 endpoint keys (CTO decisions D1, D4, D9; 30 Nov 2026)
+Source: `docs/reviews/M2/scope.md` §1 "Role and scope mismatches" and "CTO decisions". The spec 12 keys below win over the `authenticated` / `buyer:owner,manager` scopes first written in API_INVENTORY; api-architect aligns `x-permission` and API_INVENTORY in T2-03. Tests stay `todo` until the M2 API and permission-matrix tests run.
+
+| # | Endpoints | Key | Allowed | Denied | Source |
+|---|---|---|---|---|---|
+| 1 | SAVE-01…07, RECV-01/02 (saved items, saved searches, recently viewed) | `account.saved.manage` | buyer owner, manager, viewer (SELF) | guest 401; supplier-only and staff users 403 | 03 §C (`/buyer/saved`, `/buyer/recent`), 04 §13, CTO D9 |
+| 2 | BUY-02, BUY-04/05/06 (company profile, address writes) | `buyer.company.manage` | buyer owner (OWN_BUYER) | buyer manager and viewer 403 (they read via BUY-01/03 with `buyer.company.view`) | 12 Buyer "Company profile & team" (F / V / V), BR-ACC-14, CTO D9 |
+| 3 | RTKT-01…04 (requester tickets) | `support.tickets.own` | buyer and supplier roles (SELF: requester) | guest 401; staff accounts 403 (staff work tickets in the Support Console, M5) | 07 Create ticket, CTO D9 |
+| 4 | CONT-01 (contact form) | none (public) | — while `FF_CONTACT_FORM_TICKETS` is off: the endpoint returns 404 for everyone | scope `proposed`; with the flag on it creates a Ticket (B-35 default) | B-35, BR-ADM-06 (proposed), CTO D4 |
+| 5 | SAVE-02/03/05/06/07, RECV-02 (writes) | as row 1 | — | — | audited: each write writes an AuditLog row (BR-GEN-07 approved; exemption BR-GEN-23 proposed, B-65), CTO D9 |
+
+Other M2 mappings: INQ-01 (moved to M2, CTO D1) uses `buyer.inquiries.write` (buyer owner, manager; OWN_BUYER; supplier must pass the public-visibility predicate, BR-DISC-05). BUY-01, BUY-03, BTEAM-01 use `buyer.company.view`. BTEAM-02…06 (BTEAM-06 resend, CTO D5) use `buyer.team.manage`. ME-03 uses `account.profile.manage`; NPREF-01/02 use `account.notifications.manage`. Release switches (`FF_RELEASE_M3_QUOTING`, `FF_RELEASE_M4_ORDERS`, CTO D2) are not permissions: the target endpoints check their own keys.
+
 ## Role codes
 | Code | Role | Kind | Notes |
 |---|---|---|---|
@@ -105,13 +118,13 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `account.security.manage` | Change password, enrol/reset own 2FA, view/revoke own sessions | any signed-in user | SELF | 04 §13, 05 §13 | — | todo |
 | `account.notifications.manage` | Read/mark own notifications; edit own event × channel preferences | any signed-in user | SELF: notification.user_id = actor | 04 §13, 05 §13, 08 §L | — | todo |
 | `account.workspace.switch` | Switch between workspaces the user holds a membership or staff role in | any signed-in user | only workspaces with a membership/staff role (D-13) | 03, D-13 | — | todo |
-| `account.saved.manage` | Save/unsave products and suppliers; recently viewed; saved searches (FF_SAVED_SEARCHES) | `buyer.owner`, `buyer.manager`, `buyer.viewer` | SELF: saved_item.user_id = actor | 03 §C, 04 §13 | — | todo |
-| `support.tickets.own` | Create a ticket, view and reply to own tickets, reopen (07 rules) | `buyer.owner`, `buyer.manager`, `buyer.viewer`, `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | SELF: ticket.requester_user_id = actor | 07 Create ticket | — | todo |
-| `buyer.company.view` | View buyer company profile, addresses and team | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER | 12 Buyer: Company profile & team | — | todo |
-| `buyer.company.manage` | Edit buyer company profile, addresses, contact info | `buyer.owner` | OWN_BUYER | 12 Buyer: Company profile & team (F) | — | todo |
-| `buyer.team.manage` | Invite, remove, change role of buyer team members | `buyer.owner` | OWN_BUYER; cannot remove/demote the last Owner (BR-ACC-04) | 12 Buyer: Company profile & team (F) | — | todo |
+| `account.saved.manage` | Save/unsave products and suppliers; recently viewed; saved searches (FF_SAVED_SEARCHES) | `buyer.owner`, `buyer.manager`, `buyer.viewer` | SELF: saved_item.user_id = actor | 03 §C, 04 §13 | SAVE-01..07, RECV-01, RECV-02 (M2) | todo |
+| `support.tickets.own` | Create a ticket, view and reply to own tickets, reopen (07 rules) | `buyer.owner`, `buyer.manager`, `buyer.viewer`, `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | SELF: ticket.requester_user_id = actor | 07 Create ticket | RTKT-01..04 (M2) | todo |
+| `buyer.company.view` | View buyer company profile, addresses and team | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER | 12 Buyer: Company profile & team | BUY-01, BUY-03, BTEAM-01 (M2) | todo |
+| `buyer.company.manage` | Edit buyer company profile, addresses, contact info | `buyer.owner` | OWN_BUYER | 12 Buyer: Company profile & team (F) | BUY-02, BUY-04..06 (M2) | todo |
+| `buyer.team.manage` | Invite, remove, change role of buyer team members | `buyer.owner` | OWN_BUYER; cannot remove/demote the last Owner (BR-ACC-04) | 12 Buyer: Company profile & team (F) | BTEAM-02..06 (M2) | todo |
 | `buyer.inquiries.view` | List and read company inquiries and threads | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER: inquiry.buyer_company_id | 12 Buyer: Inquiries / RFQs | — | todo |
-| `buyer.inquiries.write` | Send inquiry, message, request quotation, close, convert to RFQ, report | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Inquiries / RFQs (F) | — | todo |
+| `buyer.inquiries.write` | Send inquiry, message, request quotation, close, convert to RFQ, report | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Inquiries / RFQs (F) | INQ-01 (M2, CTO D1) | todo |
 | `buyer.rfqs.view` | List and read company RFQs | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER: rfq.buyer_company_id | 12 Buyer: Inquiries / RFQs | — | todo |
 | `buyer.rfqs.write` | Create, edit, save draft, publish, extend deadline, close, cancel RFQ; invite suppliers | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Inquiries / RFQs (F) | — | todo |
 | `buyer.quotations.view` | View quotations addressed to the company; compare | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER: quotation.buyer_company_id; never `Draft` quotations | 12 Buyer: Inquiries / RFQs | — | todo |
@@ -215,13 +228,13 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `account.security.manage` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF | todo |
 | `account.notifications.manage` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF: notification.user_id = actor | todo |
 | `account.workspace.switch` | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | only workspaces with a membership/staff role (D-13) | todo |
-| `account.saved.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | SELF: saved_item.user_id = actor | todo |
-| `support.tickets.own` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF: ticket.requester_user_id = actor | todo |
-| `buyer.company.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER | todo |
-| `buyer.company.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
-| `buyer.team.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
+| `account.saved.manage` | SAVE-01..07, RECV-01, RECV-02 (M2) | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | SELF: saved_item.user_id = actor | todo |
+| `support.tickets.own` | RTKT-01..04 (M2) | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | Y | Y | Y | SELF: ticket.requester_user_id = actor | todo |
+| `buyer.company.view` | BUY-01, BUY-03, BTEAM-01 (M2) | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER | todo |
+| `buyer.company.manage` | BUY-02, BUY-04..06 (M2) | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
+| `buyer.team.manage` | BTEAM-02..06 (M2) | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
 | `buyer.inquiries.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER: inquiry.buyer_company_id | todo |
-| `buyer.inquiries.write` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
+| `buyer.inquiries.write` | INQ-01 (M2, CTO D1) | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
 | `buyer.rfqs.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER: rfq.buyer_company_id | todo |
 | `buyer.rfqs.write` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
 | `buyer.quotations.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER: quotation.buyer_company_id | todo |

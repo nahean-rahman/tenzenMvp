@@ -36,9 +36,10 @@ test.describe("@WF-116 help and policy pages", () => {
         if (href?.startsWith("/help") || href?.startsWith("/legal/")) hrefs.push(href);
       }
     }
+    // WF-130 Contact Us exists since T2-22, so the footer links there instead of the Help Center note.
     const contact = footer.getByRole("link", { name: "Contact", exact: true });
-    await expect(contact).toHaveAttribute("href", "/help#contact");
-    hrefs.push("/help#contact");
+    await expect(contact).toHaveAttribute("href", "/contact");
+    hrefs.push("/contact");
     expect(hrefs.filter((h) => h.startsWith("/legal/"))).toHaveLength(6);
     await expectResolves(page, hrefs);
 

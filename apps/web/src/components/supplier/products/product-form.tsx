@@ -4,7 +4,15 @@ import Link from "next/link";
 import { focusAfter, pickShown } from "@/lib/focus-after";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CURRENCIES, INCOTERMS, PRODUCT_IMAGE_RULE_TEXT, formatMoney, type Currency } from "@tenzen/shared";
+import {
+  CURRENCIES,
+  EXPORT_MARKET_OPTIONS,
+  INCOTERMS,
+  PRODUCT_IMAGE_RULE_TEXT,
+  exportMarketLabel,
+  formatMoney,
+  type Currency,
+} from "@tenzen/shared";
 import {
   Button,
   Card,
@@ -30,7 +38,6 @@ import {
   useUnsavedChangesGuard,
   type MediaItem,
 } from "@tenzen/ui";
-import type { CountryOption } from "@/lib/countries";
 import {
   createProduct,
   getCategory,
@@ -99,11 +106,9 @@ function descendants(node: CategoryNode | undefined, prefix = ""): { value: stri
 export function ProductForm({
   productId,
   workspaceKey,
-  countries,
 }: {
   productId: string | null;
   workspaceKey: string | null;
-  countries: CountryOption[];
 }) {
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [product, setProduct] = useState<Product | null>(null);
@@ -157,7 +162,6 @@ export function ProductForm({
       ctx={ctx}
       product={product}
       workspaceKey={workspaceKey}
-      countries={countries}
       onReload={() => setEpoch((e) => e + 1)}
     />
   );
@@ -203,13 +207,11 @@ function FormBody({
   ctx,
   product,
   workspaceKey,
-  countries,
   onReload,
 }: {
   ctx: Ctx;
   product: Product | null;
   workspaceKey: string | null;
-  countries: CountryOption[];
   onReload: () => void;
 }) {
   const router = useRouter();
@@ -1048,13 +1050,13 @@ function FormBody({
                 </F>
               </div>
               <F k="exportMarkets">
-                <FormField label="Export markets" optional hint="Countries you already ship to." error={err("exportMarkets")}>
+                <FormField label="Export markets" optional hint="Regions you already ship to." error={err("exportMarkets")}>
                   <Combobox
-                    options={countries.filter((c) => !v.exportMarkets.includes(c.value))}
+                    options={EXPORT_MARKET_OPTIONS.filter((c) => !v.exportMarkets.includes(c.value))}
                     value={null}
-                    placeholder="Search countries"
+                    placeholder="Add a market"
                     onValueChange={(c) => {
-                      if (c && v.exportMarkets.length < 50) set("exportMarkets", [...v.exportMarkets, c]);
+                      if (c && !v.exportMarkets.includes(c)) set("exportMarkets", [...v.exportMarkets, c]);
                     }}
                   />
                 </FormField>
@@ -1064,9 +1066,9 @@ function FormBody({
                       <li key={c}>
                         <Chip
                           onRemove={() => set("exportMarkets", v.exportMarkets.filter((x) => x !== c))}
-                          removeLabel={`Remove ${countries.find((o) => o.value === c)?.label ?? c}`}
+                          removeLabel={`Remove ${exportMarketLabel(c)}`}
                         >
-                          {countries.find((o) => o.value === c)?.label ?? c}
+                          {exportMarketLabel(c)}
                         </Chip>
                       </li>
                     ))}

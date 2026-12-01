@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createUser, db, ready, uniqueEmail } from "../auth/helpers";
+import { isolateClient, createUser, db, ready, uniqueEmail } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   SUP1001,
@@ -36,6 +36,11 @@ async function fillCompany(page: Page, legalName: string) {
   await card.getByLabel("Postcode").fill("9204");
   await card.getByLabel("Mobile number").fill("+880 1711 223344");
 }
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-031 @WF-032 @WF-033 supplier registration journey", () => {
   test.skip(REMOTE, NEEDS_DB);

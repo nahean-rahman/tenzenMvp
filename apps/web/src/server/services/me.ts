@@ -4,7 +4,7 @@ import { STAFF_IDLE_TIMEOUT_SECONDS, type FlagKey, type Workspace } from "@tenze
 import { auditMetadata, requestActor } from "../audit";
 import { db } from "../db";
 import { forbidden } from "../http/errors";
-import type { MembershipInfo, SessionContext } from "../session";
+import type { MembershipInfo, SessionContext, SessionUser } from "../session";
 
 const E164 = /^\+[1-9][0-9]{6,14}$/;
 
@@ -20,28 +20,32 @@ export function membershipDto(m: MembershipInfo) {
   };
 }
 
-export function meDto(ctx: SessionContext, features: Record<FlagKey, boolean>) {
-  const u = ctx.user;
+/** components/schemas/MeUser (ME-01 `user`, ME-03 response). */
+export function meUserDto(u: SessionUser) {
   return {
-    user: {
-      id: u.id,
-      email: u.email,
-      name: u.name,
-      phone: u.phone && E164.test(u.phone) ? u.phone : null,
-      avatarUrl: u.image && /^https?:\/\//.test(u.image) ? u.image : null,
-      emailVerified: u.emailVerified,
-      status: u.status,
-      locale: "en" as const, // D-04: English only at launch
-      currency: u.currency === "BDT" ? "BDT" : "USD",
-      timezone: u.timezone,
-      twoFactorEnabled: u.twoFactorEnabled,
-      createdAt: u.createdAt.toISOString(),
-    },
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    phone: u.phone && E164.test(u.phone) ? u.phone : null,
+    avatarUrl: u.image && /^https?:\/\//.test(u.image) ? u.image : null,
+    emailVerified: u.emailVerified,
+    status: u.status,
+    locale: "en" as const, // D-04: English only at launch
+    currency: u.currency === "BDT" ? ("BDT" as const) : ("USD" as const),
+    timezone: u.timezone,
+    twoFactorEnabled: u.twoFactorEnabled,
+    createdAt: u.createdAt.toISOString(),
+  };
+}
+
+export function meDto(ctx: SessionContext, features: Record<FlagKey, boolean>) {
+  return {
+    user: meUserDto(ctx.user),
     memberships: ctx.memberships.map(membershipDto),
     staff: ctx.isStaff
       ? {
           roles: ctx.staffRoles,
-          twoFactorEnrolled: u.twoFactorEnabled,
+          twoFactorEnrolled: ctx.user.twoFactorEnabled,
           twoFactorVerifiedThisSession: ctx.session.twoFactorVerified,
           idleTimeoutSeconds: STAFF_IDLE_TIMEOUT_SECONDS,
         }

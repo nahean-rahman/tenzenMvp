@@ -3,6 +3,13 @@
 // asserts that state's content, layout and accessibility.
 import { expect, test } from "@playwright/test";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "./helpers";
+import { isolateClient } from "../auth/helpers";
+
+// Each test gets its own client IP: the M2 public pages (home, mega menu) use the public-read rate class, and
+// parallel tests from one IP hit 429.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-124 maintenance page responsive", () => {
   test("@WF-124 /maintenance renders its current state without horizontal scroll and with no axe violations", async ({

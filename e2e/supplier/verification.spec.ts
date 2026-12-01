@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db } from "../auth/helpers";
+import { isolateClient, db } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   BUYER_OWNER,
@@ -16,6 +16,11 @@ import {
   signInFresh,
   uploadInChecklist,
 } from "./helpers";
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-034 verification center (seed states)", () => {
   test("@WF-034 a submitted case: status, locked documents, history", async ({ page }) => {

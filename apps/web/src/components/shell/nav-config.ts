@@ -40,6 +40,8 @@ export interface NavItem {
    * docs/ROLES_AND_PERMISSIONS.md. Hiding is a courtesy; every page and endpoint still checks on the server.
    */
   requires?: PermissionKey | readonly PermissionKey[];
+  /** D2 release switch the item's target ships behind; the item is hidden while it is off (see `gatedNav`). */
+  gate?: ReleaseGate;
 }
 export interface NavGroup {
   label: string;
@@ -74,16 +76,16 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
     {
       label: "Sourcing",
       items: [
-        { label: "Inquiries", href: "/buyer/inquiries", icon: "message" },
-        { label: "RFQs", href: "/buyer/rfqs", icon: "file-text" },
-        { label: "Quotations", href: "/buyer/quotations", icon: "quote" },
+        { label: "Inquiries", href: "/buyer/inquiries", icon: "message", gate: "rfq" },
+        { label: "RFQs", href: "/buyer/rfqs", icon: "file-text", gate: "rfq" },
+        { label: "Quotations", href: "/buyer/quotations", icon: "quote", gate: "rfq" },
       ],
     },
     {
       label: "Orders",
       items: [
-        { label: "Orders", href: "/buyer/orders", icon: "package" },
-        { label: "Shipments", href: "/buyer/shipments", icon: "truck" },
+        { label: "Orders", href: "/buyer/orders", icon: "package", gate: "orders" },
+        { label: "Shipments", href: "/buyer/shipments", icon: "truck", gate: "orders" },
       ],
     },
     {
@@ -96,7 +98,8 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
     {
       label: "Account",
       items: [
-        { label: "Notifications", href: "/buyer/notifications", icon: "bell" },
+        // The notification centre (/buyer/notifications, F-NOT-01) ships in M5; until then the header bell panel is
+        // the only entry point, so the sidebar has no link to an unbuilt page (D2, review UX-6).
         {
           label: "Settings",
           href: "/buyer/settings/profile",
@@ -231,7 +234,12 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
     {
       label: "Finance",
       items: [
-        { label: "Finance", href: "/admin/finance", icon: "wallet", requires: "admin.finance.view" },
+        {
+          label: "Finance",
+          href: "/admin/finance",
+          icon: "wallet",
+          requires: "admin.finance.view",
+        },
       ],
     },
     {
@@ -252,13 +260,23 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
     {
       label: "Overview",
       items: [
-        { label: "Dashboard", href: "/support", icon: "layout", requires: "support.dashboard.view" },
+        {
+          label: "Dashboard",
+          href: "/support",
+          icon: "layout",
+          requires: "support.dashboard.view",
+        },
       ],
     },
     {
       label: "Work",
       items: [
-        { label: "Tickets", href: "/support/tickets", icon: "ticket", requires: "support.tickets.view" },
+        {
+          label: "Tickets",
+          href: "/support/tickets",
+          icon: "ticket",
+          requires: "support.tickets.view",
+        },
       ],
     },
     {
@@ -282,6 +300,19 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
 };
 
 /**
+ * D2: drops items whose release switch is off (`gate`), then groups left empty. Every switch defaults to off, so a
+ * missing value hides the item. The header, footer and menu use the same gates (`marketplaceGates`).
+ */
+export function gatedNav(
+  groups: readonly NavGroup[],
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+): NavGroup[] {
+  return groups
+    .map((g) => ({ ...g, items: g.items.filter((it) => !it.gate || gates[it.gate] === true) }))
+    .filter((g) => g.items.length > 0);
+}
+
+/**
  * The sidebar for one caller: items whose `requires` key the principal does not hold are dropped, and so are groups
  * left empty (spec 12; e.g. Finance staff see no Verification). Items without `requires` always show.
  * Uses the shared `can()` helper, the same one the server enforces with.
@@ -289,7 +320,8 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
 export function navFor(groups: readonly NavGroup[], principal: Principal): NavGroup[] {
   const allowed = (it: NavItem) => {
     if (!it.requires) return true;
-    const keys: readonly PermissionKey[] = typeof it.requires === "string" ? [it.requires] : it.requires;
+    const keys: readonly PermissionKey[] =
+      typeof it.requires === "string" ? [it.requires] : it.requires;
     return keys.some((k) => can(principal, k));
   };
   return groups
@@ -328,22 +360,51 @@ export const PORTAL_SEARCH: Record<
   },
 };
 
-/** Buyer bottom navigation (spec 03 Mobile): Home · Search · RFQs · Orders · Account. */
-export const BOTTOM_NAV = [
-  { key: "home", label: "Home", href: "/", icon: "home" },
-  { key: "search", label: "Search", href: "/search", icon: "search" },
-  { key: "rfqs", label: "RFQs", href: "/buyer/rfqs", icon: "file-text" },
-  { key: "orders", label: "Orders", href: "/buyer/orders", icon: "package" },
-  { key: "account", label: "Account", href: "/buyer/settings/profile", icon: "user" },
-] as const satisfies readonly { key: string; label: string; href: string; icon: NavIcon }[];
+export interface BottomNavItem {
+  key: string;
+  label: string;
+  href: string;
+  icon: NavIcon;
+}
 
-export const FOOTER_COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
+/**
+ * Buyer bottom navigation (spec 03 Mobile): Home · Search · RFQs · Orders · Account. RFQs and Orders show only while
+ * their release switch is on (D2: no link to a page that is not built yet); until then their slots hold built
+ * destinations, Saved and Support (review UX-6).
+ */
+export function bottomNav(gates: Partial<Record<ReleaseGate, boolean>> = {}): BottomNavItem[] {
+  return [
+    { key: "home", label: "Home", href: "/", icon: "home" },
+    { key: "search", label: "Search", href: "/search", icon: "search" },
+    gates.rfq === true
+      ? { key: "rfqs", label: "RFQs", href: "/buyer/rfqs", icon: "file-text" }
+      : { key: "saved", label: "Saved", href: "/buyer/saved", icon: "star" },
+    gates.orders === true
+      ? { key: "orders", label: "Orders", href: "/buyer/orders", icon: "package" }
+      : { key: "support", label: "Support", href: "/buyer/support", icon: "help" },
+    { key: "account", label: "Account", href: "/buyer/settings/profile", icon: "user" },
+  ];
+}
+
+/**
+ * A footer link that only shows while its gate is on: `rfq` = the M3 release switch FF_RELEASE_M3_QUOTING (D2: no
+ * link to a page that is not built yet), `featuredHub` = FF_FEATURED_SUPPLIERS_HUB (WF-011, D-10).
+ */
+export type FooterGate = "rfq" | "featuredHub";
+export interface FooterLink {
+  label: string;
+  href: string;
+  gate?: FooterGate;
+}
+
+export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
     title: "Marketplace",
     links: [
       { label: "Browse products", href: "/search?type=products" },
       { label: "Supplier directory", href: "/suppliers" },
-      { label: "Post an RFQ", href: "/rfq/new" },
+      { label: "Featured suppliers", href: "/suppliers/featured", gate: "featuredHub" },
+      { label: "Post an RFQ", href: "/rfq/new", gate: "rfq" },
       { label: "Categories", href: "/#categories" },
       { label: "Buyer guides", href: "/help" },
     ],
@@ -362,7 +423,7 @@ export const FOOTER_COLUMNS: { title: string; links: { label: string; href: stri
       { label: "About", href: "/about" },
       { label: "Careers", href: "/about#careers" },
       { label: "Press", href: "/about#press" },
-      { label: "Contact", href: "/help#contact" },
+      { label: "Contact", href: "/contact" },
     ],
   },
   {
@@ -385,6 +446,37 @@ export const FOOTER_COLUMNS: { title: string; links: { label: string; href: stri
   },
 ];
 
+/** The footer columns with gated links removed while their gate is off (every gate defaults to off). */
+export function footerColumns(gates: Partial<Record<FooterGate, boolean>> = {}) {
+  return FOOTER_COLUMNS.map((col) => ({
+    title: col.title,
+    links: col.links.filter((l) => !l.gate || gates[l.gate] === true),
+  }));
+}
+
+/** D2 release switches: `rfq` = FF_RELEASE_M3_QUOTING (M3 sourcing pages), `orders` = FF_RELEASE_M4_ORDERS (M4). */
+export type ReleaseGate = "rfq" | "orders";
+
+/** Marketplace gates the public shell reads from CFG-01 flags (D2 release switch, D-10 discovery flags). */
+export interface MarketplaceGates {
+  /** FF_RELEASE_M3_QUOTING: "Post RFQ" entry points and the buyer inquiry / RFQ / quotation pages (D2). */
+  rfq: boolean;
+  /** FF_RELEASE_M4_ORDERS: order and shipment pages (D2). */
+  orders: boolean;
+  /** FF_FEATURED_SUPPLIERS_HUB: `/suppliers/featured` (WF-011). */
+  featuredHub: boolean;
+}
+
+export function marketplaceGates(
+  features: Record<string, boolean> | null | undefined,
+): MarketplaceGates {
+  return {
+    rfq: features?.FF_RELEASE_M3_QUOTING === true,
+    orders: features?.FF_RELEASE_M4_ORDERS === true,
+    featuredHub: features?.FF_FEATURED_SUPPLIERS_HUB === true,
+  };
+}
+
 /** Trust programmes shown in the footer (WF-116). Names only: partner logos wait for agreements and artwork. */
 export const TRUST_BADGES = [
   { label: "Verified Supplier Program", detail: "Document-checked suppliers" },
@@ -406,21 +498,28 @@ export function kindOfPath(pathname: string): WorkspaceKind | null {
   return m ? (m[1] as WorkspaceKind) : null;
 }
 
-/** Items in the avatar menu for a workspace (spec 03: Buyer dashboard, Orders, RFQs, Saved, Settings...). */
-export function accountLinks(kind: WorkspaceKind): { label: string; href: string }[] {
+/**
+ * Items in the avatar menu for a workspace (spec 03: Buyer dashboard, Orders, RFQs, Saved, Settings...). Orders and
+ * RFQs show only while their D2 release switch is on (review UX-6).
+ */
+export function accountLinks(
+  kind: WorkspaceKind,
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+): { label: string; href: string }[] {
+  const on = (g: ReleaseGate) => gates[g] === true;
   switch (kind) {
     case "buyer":
       return [
         { label: "Buyer dashboard", href: "/buyer" },
-        { label: "Orders", href: "/buyer/orders" },
-        { label: "RFQs", href: "/buyer/rfqs" },
+        ...(on("orders") ? [{ label: "Orders", href: "/buyer/orders" }] : []),
+        ...(on("rfq") ? [{ label: "RFQs", href: "/buyer/rfqs" }] : []),
         { label: "Saved", href: "/buyer/saved" },
         { label: "Settings", href: "/buyer/settings/profile" },
       ];
     case "supplier":
       return [
         { label: "Supplier dashboard", href: "/supplier" },
-        { label: "Orders", href: "/supplier/orders" },
+        ...(on("orders") ? [{ label: "Orders", href: "/supplier/orders" }] : []),
         { label: "Products", href: "/supplier/products" },
         { label: "Settings", href: "/supplier/settings/profile" },
       ];

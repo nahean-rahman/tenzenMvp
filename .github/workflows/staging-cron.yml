@@ -4,7 +4,7 @@ name: staging-cron
 # URL is the fixed staging URL. Skips cleanly until the founder has run scripts/ops/staging-secrets.sh.
 on:
   schedule:
-    - cron: "17 3 * * *" # CRON-01 document expiry, daily 03:17 UTC
+    - cron: "17 3 * * *" # CRON-01 document expiry, CRON-09 saved-search alerts (D-10), daily 03:17 UTC
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
             echo "STAGING_CRON_SECRET or VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0
           fi
           fail=0
-          for route in documents-expiry; do
+          for route in documents-expiry saved-search-alerts; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 \
               -H "x-vercel-protection-bypass: $BYPASS" -H "Authorization: Bearer $CRON_SECRET" \
               "$STAGING_URL/api/cron/$route")

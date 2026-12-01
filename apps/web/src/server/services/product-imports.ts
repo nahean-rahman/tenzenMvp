@@ -9,7 +9,15 @@
 // Row numbers in the report are 1-based data rows (the header is row 0), like HS-07.
 // Ownership: the upload must be the caller's own; an import belongs to the caller's supplier company (404 otherwise).
 import { Prisma } from "@tenzen/db";
-import { INCOTERMS, productFieldsShape, type productImportCreateSchema } from "@tenzen/shared";
+import {
+  EXPORT_MARKETS,
+  INCOTERMS,
+  normalizeExportMarkets,
+  parseExportMarket,
+  productFieldsShape,
+  type ExportMarket,
+  type productImportCreateSchema,
+} from "@tenzen/shared";
 import { z } from "zod";
 import { actorOf, audit, transition, type RequestMeta } from "../audit";
 import { now } from "../clock";
@@ -194,10 +202,16 @@ function rowToInput(cells: Record<string, string>, attrs: Map<string, AttrDef>) 
   }
   if (cells.certifications) o.certifications = list(cells.certifications);
   if (cells.export_markets) {
-    const codes = list(cells.export_markets).map((c) => c.toUpperCase());
-    const bad = codes.filter((c) => !/^[A-Z]{2}$/.test(c));
-    if (bad.length) issues.push({ field: "export_markets", issue: `Unknown country codes: ${bad.join(", ")}` });
-    else o.exportMarkets = codes;
+    // CTO decision D10: the spec 04 §2 regions (codes US, EU, UK, CA, JP, AU, ME or their labels), not ISO countries.
+    const values = list(cells.export_markets);
+    const codes = values.map(parseExportMarket);
+    const bad = values.filter((_, i) => codes[i] === null);
+    if (bad.length)
+      issues.push({
+        field: "export_markets",
+        issue: `Unknown export markets: ${bad.join(", ")}. Use ${EXPORT_MARKETS.map((m) => m.code).join(", ")}.`,
+      });
+    else o.exportMarkets = normalizeExportMarkets(codes as ExportMarket[]);
   }
   if (cells.incoterms) {
     const terms = list(cells.incoterms).map((c) => c.toUpperCase());

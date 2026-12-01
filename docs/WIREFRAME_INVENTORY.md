@@ -2,22 +2,22 @@
 
 Source: the approved wireframe artifact "Tenzen.shop V1 Wireframes" (file list verified 29 Nov 2026: 132 screens WF-001…WF-132, plus `Main.dc.html`, which is an index canvas). The files are bundled in `design/wireframes/` and checksummed in `design/MANIFEST.sha256`.
 
-Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECISIONS.md` (D-01…D-25). `scripts/trace-check.mjs` parses this table, so keep the column names.
+Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECISIONS.md` (D-01…D-25). M2 rows also cite the CTO decisions D1…D9 of 30 Nov 2026 in `docs/reviews/M2/scope.md` ("CTO D<n>"). Release switches `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` (CTO D2, ADR-007 §8) are release toggles, not business-rule flags: off in every environment until the target milestone ships. `scripts/trace-check.mjs` parses this table, so keep the column names.
 
 | WF-ID | Name | App | Route | Milestone | Scope | Ruling | Status |
 |---|---|---|---|---|---|---|---|
-| WF-001 | Homepage | marketplace | / | M2 | in |  | todo |
-| WF-002 | Category Landing | marketplace | /c/:category/:sub? | M2 | in |  | todo |
-| WF-003 | Product Discovery Grid View | marketplace | /search?view=grid | M2 | in |  | todo |
-| WF-004 | Product Discovery List View | marketplace | /search?view=list | M2 | in |  | todo |
-| WF-005 | Product Card Preview | marketplace | (component: ProductCard) | M2 | in |  | todo |
-| WF-006 | Product Detail | marketplace | /p/:slug-:id | M2 | in |  | todo |
-| WF-007 | Product Detail Mobile Sticky Action Variant | marketplace | /p/:slug-:id (<768px) | M2 | in |  | todo |
-| WF-008 | Supplier Discovery List Grid | marketplace | /suppliers | M2 | in |  | todo |
-| WF-009 | Supplier Profile | marketplace | /s/:slug-:id | M2 | in |  | todo |
+| WF-001 | Homepage | marketplace | / | M2 | in | CTO D1 Send inquiry (INQ-01); CTO D2 Post RFQ behind FF_RELEASE_M3_QUOTING; CTO D7 spec 04 §1 content and order | todo |
+| WF-002 | Category Landing | marketplace | /c/:category/:sub? | M2 | in | CTO D2 Post RFQ behind FF_RELEASE_M3_QUOTING | todo |
+| WF-003 | Product Discovery Grid View | marketplace | /search?view=grid | M2 | in | CTO D2 filtered-empty Post RFQ behind FF_RELEASE_M3_QUOTING | todo |
+| WF-004 | Product Discovery List View | marketplace | /search?view=list | M2 | in | D-01 Request order behind FF_RELEASE_M4_ORDERS (CTO D2); CTO D1 Send inquiry | todo |
+| WF-005 | Product Card Preview | marketplace | (component: ProductCard) | M2 | in | CTO D1 Contact supplier = Send inquiry; BR-DISC-06 rejected (no unverified card) | todo |
+| WF-006 | Product Detail | marketplace | /p/:slug-:id | M2 | in | D-01 Request order behind FF_RELEASE_M4_ORDERS, Request quote behind FF_RELEASE_M3_QUOTING (CTO D2); CTO D1 Send inquiry; BR-DISC-08 rejected | todo |
+| WF-007 | Product Detail Mobile Sticky Action Variant | marketplace | /p/:slug-:id (<768px) | M2 | in | CTO D3 bar [Save] [Send inquiry] [Request quote, FF_RELEASE_M3_QUOTING]; Request order added in M4 (FF_RELEASE_M4_ORDERS, D-01) | todo |
+| WF-008 | Supplier Discovery List Grid | marketplace | /suppliers | M2 | in | CTO D1 Send inquiry; BR-DISC-06 rejected (no unverified row) | todo |
+| WF-009 | Supplier Profile | marketplace | /s/:slug-:id | M2 | in | CTO D1 Send inquiry; Request Custom RFQ behind FF_RELEASE_M3_QUOTING (CTO D2) | todo |
 | WF-010 | Featured Collections Promotional Landing | marketplace | /collections/:slug | M2 | in | D-10 proposed, flagged | todo |
 | WF-011 | Trending Featured Suppliers Hub | marketplace | /suppliers/featured | M2 | in | D-10 proposed, flagged | todo |
-| WF-012 | Saved Products Wishlist | buyer | /buyer/saved?tab=products | M2 | in |  | todo |
+| WF-012 | Saved Products Wishlist | buyer | /buyer/saved?tab=products | M2 | in | CTO D2 Post RFQ behind FF_RELEASE_M3_QUOTING; saved lists/compare FF_SAVED_LISTS (B-38) | todo |
 | WF-013 | Saved Searches Saved Filters | buyer | /buyer/saved?tab=searches | M2 | in | D-10 proposed, flagged | todo |
 | WF-014 | RFQ Create Step 1 Product Qty | buyer | /buyer/rfqs/new (step 1); /rfq/new prompts login | M3 | in |  | todo |
 | WF-015 | RFQ Create Step 2 Terms Incoterm Attachments | buyer | /buyer/rfqs/new (step 2) | M3 | in |  | todo |
@@ -34,8 +34,8 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-026 | Buyer Order Detail | buyer | /buyer/orders/:id | M4 | in |  | todo |
 | WF-027 | Shipment Tracking | buyer | /buyer/shipments/:id | M4 | in |  | todo |
 | WF-028 | Invoices Payment Receipts | buyer | /buyer/invoices | M5 | in |  | todo |
-| WF-029 | Buyer Profile Account Settings | buyer | /buyer/settings/{profile,company,addresses,security,notifications,region} | M2 | in |  | todo |
-| WF-030 | Help Knowledge Base Contact | buyer | /help, /help/:article; /buyer/support | M2 | in |  | todo |
+| WF-029 | Buyer Profile Account Settings | buyer | /buyer/settings/{profile,company,addresses,team,security,notifications,region} | M2 | in | CTO D5 adds the team tab (BTEAM-01…06) | todo |
+| WF-030 | Help Knowledge Base Contact | buyer | /help, /help/:article; /buyer/support | M2 | in | CTO D6 customer tickets store channel `web` (BR-TKT-17, B-64) | todo |
 | WF-031 | Supplier Registration Step 1 Company Basic Info | supplier | /onboarding/supplier (step 1) | M1 | in |  | done |
 | WF-032 | Supplier Registration Step 2 Legal Bank Details | supplier | /onboarding/supplier (step 2) | M1 | in |  | done |
 | WF-033 | Supplier Registration Step 3 Factory Team Info | supplier | /onboarding/supplier (step 3) | M1 | in |  | done |
@@ -135,8 +135,8 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-127 | Table Examples Column Toggle Patterns | shared | /__styleguide/tables | M0 | in |  | done |
 | WF-128 | Skeletons Loading Library | shared | /__styleguide/skeletons | M0 | in |  | done |
 | WF-129 | About Us Our Story | marketplace | /about | M2 | in | D-19 DRAFT placeholder content | todo |
-| WF-130 | Contact Us Get in Touch | marketplace | /contact | M2 | in | D-18 contact placeholder | todo |
+| WF-130 | Contact Us Get in Touch | marketplace | /contact | M2 | in | D-18 contact placeholder; CTO D4 form off (FF_CONTACT_FORM_TICKETS, B-35) | todo |
 | WF-131 | Sign In Buyers Suppliers | shared | /auth/sign-in | M0 | in |  | done |
 | WF-132 | Buyer Sign up Create Buyer Account | shared | /auth/sign-up?type=buyer → /onboarding/buyer | M0 | in |  | done |
 
-Counts: 132 screens; M2=17, M3=12, M4=23, M5=29, M1=27, M0=24; deferred=6 (WF-092, 093, 094, 096, 097, 104); in scope=126.
+Counts: 132 screens; M2=18, M3=12, M4=23, M5=29, M1=27, M0=23 (WF-113 moved M0 → M2 by D-27; recounted 30 Nov 2026); deferred=6 (WF-092, 093, 094, 096, 097, 104); in scope=126.

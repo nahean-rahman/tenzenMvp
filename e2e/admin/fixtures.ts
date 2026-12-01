@@ -87,7 +87,7 @@ export async function makePendingProduct(tag = "listing") {
       unit: "Pieces",
       leadTimeDays: 30,
       certifications: [],
-      exportMarkets: ["DE", "US"],
+      exportMarkets: ["US", "EU"],
       incoterms: ["FOB"],
       status: "pending_review",
     },

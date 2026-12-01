@@ -1,9 +1,9 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@tenzen/ui";
 import { NavIconGlyph } from "./icons";
-import { BOTTOM_NAV } from "./nav-config";
+import { bottomNav, type MarketplaceGates } from "./nav-config";
 import { useGlobalSearch } from "./search";
 
 const itemClass = (active: boolean) =>
@@ -21,9 +21,16 @@ function isActive(key: string, href: string, pathname: string): boolean {
 
 /**
  * WF-111 buyer bottom navigation (spec 03 Mobile): Home · Search · RFQs · Orders · Account. Below 768px only.
- * Search opens the full-screen search overlay; Account goes to sign-in for visitors.
+ * RFQs / Orders become Saved / Support while their D2 release switch is off. Search opens the full-screen search
+ * overlay; Account goes to sign-in for visitors.
  */
-export function BottomNav({ signedIn }: { signedIn: boolean }) {
+export function BottomNav({
+  signedIn,
+  gates,
+}: {
+  signedIn: boolean;
+  gates?: Partial<MarketplaceGates>;
+}) {
   const pathname = usePathname();
   const { openSearch } = useGlobalSearch();
   return (
@@ -33,7 +40,7 @@ export function BottomNav({ signedIn }: { signedIn: boolean }) {
       className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface-raised pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       <ul className="flex">
-        {BOTTOM_NAV.map((item) => {
+        {bottomNav(gates).map((item) => {
           const active = isActive(item.key, item.href, pathname);
           const content = (
             <>
@@ -56,8 +63,9 @@ export function BottomNav({ signedIn }: { signedIn: boolean }) {
               </li>
             );
           }
+          // Visitors go straight to sign-in for buyer-workspace destinations (Account, Saved, Support...).
           const href =
-            item.key === "account" && !signedIn
+            item.href.startsWith("/buyer/") && !signedIn
               ? `/auth/sign-in?next=${encodeURIComponent(item.href)}`
               : item.href;
           return (

@@ -1,5 +1,5 @@
 import { Wrench } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { formatUntil } from "./format";
 import type { PublicConfig } from "./types";
 

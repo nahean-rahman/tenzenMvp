@@ -65,7 +65,7 @@ describe("NF-2: SONB-02 legal_bank for a company verified before registration (A
         contactPerson: { name: "Karim Test", phone: "+8801712345678", email: "karim.midway@example.test" },
         mainCategoryIds: [mainCategoryId],
         mainProducts: ["jute bags"],
-        exportMarkets: ["DE"],
+        exportMarkets: ["EU"],
       },
     });
     expect(started.status).toBe(201);

@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { getDb } from "@tenzen/db";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, hydrated } from "./helpers";
+import { isolateClient } from "../auth/helpers";
+
+// Each test gets its own client IP (public-read rate class; parallel tests share one IP otherwise).
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-116 footer", () => {
   test("@WF-116 spec 03 columns, trust badges, contact placeholder, current year and registration", async ({
@@ -13,9 +19,12 @@ test.describe("@WF-116 footer", () => {
     for (const col of ["Marketplace", "For Suppliers", "Company", "Support", "Policies"]) {
       await expect(footer.getByRole("navigation", { name: col })).toBeVisible();
     }
-    await expect(footer.getByRole("link", { name: "Post an RFQ" })).toHaveAttribute(
+    // D2: no link to /rfq/new (M3) while FF_RELEASE_M3_QUOTING is off.
+    await expect(footer.getByRole("link", { name: "Post an RFQ" })).toHaveCount(0);
+    await expect(footer.locator('a[href^="/rfq/new"]')).toHaveCount(0);
+    await expect(footer.getByRole("link", { name: "Contact", exact: true })).toHaveAttribute(
       "href",
-      "/rfq/new",
+      "/contact",
     );
     await expect(footer.getByRole("link", { name: "Terms" })).toHaveAttribute(
       "href",
@@ -101,7 +110,7 @@ test.describe("@WF-124 maintenance", () => {
         create: { key, value: { enabled: true, message: "Tenzen.shop is being upgraded.", until } },
         update: { value: { enabled: true, message: "Tenzen.shop is being upgraded.", until } },
       });
-      const cfg = (await (await request.get("/api/v1/config")).json()) as {
+      const cfg = (await (await request.get("/api/v1/config", { headers: { "x-forwarded-for": `10.9.${Date.now() % 250}.7` } })).json()) as {
         maintenance: { enabled: boolean };
       };
       expect(cfg.maintenance.enabled).toBe(true);

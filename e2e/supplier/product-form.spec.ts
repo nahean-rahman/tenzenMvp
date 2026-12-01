@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   SUP1001,
@@ -37,6 +38,11 @@ async function expectFormImagesRendered(page: Page, count: number) {
       .toBeGreaterThan(0);
   }
 }
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-040 add product", () => {
   test("@WF-040 the four-step form with live preview loads for the Owner", async ({ page }) => {

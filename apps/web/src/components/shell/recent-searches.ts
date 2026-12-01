@@ -46,3 +46,10 @@ export function searchHref(action: string, q: string, type?: SearchScope): strin
   if (type) p.set("type", type);
   return `${action}?${p.toString()}`;
 }
+
+/** WF-113 (review UX-11): a category suggestion must lead to results, so categories with no public product are dropped. */
+export function categoriesWithProducts<T extends { productCount: number }>(
+  cats: readonly T[],
+): T[] {
+  return cats.filter((c) => c.productCount > 0);
+}

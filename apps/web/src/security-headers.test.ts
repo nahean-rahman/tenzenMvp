@@ -58,8 +58,9 @@ describe("nonce-based CSP (security R2-02, T1-20)", () => {
   it("the proxy sets a fresh policy on the request (for Next.js) and the response (for the browser)", async () => {
     const { NextRequest } = await import("next/server");
     const { proxy } = await import("./proxy");
-    const res1 = proxy(new NextRequest("http://localhost/auth/sign-in"));
-    const res2 = proxy(new NextRequest("http://localhost/auth/sign-in"));
+    // The proxy is async since SEO-02 (it may probe a public detail URL); /auth/* is never probed.
+    const res1 = await proxy(new NextRequest("http://localhost/auth/sign-in"));
+    const res2 = await proxy(new NextRequest("http://localhost/auth/sign-in"));
     const csp1 = res1.headers.get("content-security-policy")!;
     const csp2 = res2.headers.get("content-security-policy")!;
     expect(csp1).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/);

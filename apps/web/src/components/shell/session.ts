@@ -5,6 +5,7 @@ import { getCurrentUser, requireWorkspace } from "@/server/guards";
 import { idleRemainingSeconds, type SessionContext } from "@/server/session";
 import { getFlags } from "@/server/flags";
 import { categoryTree, publicConfig } from "@/server/services/catalog-config";
+import { listCollections } from "@/server/services/discovery-hub";
 import { withRoleHomes } from "@/lib/workspace-home";
 import type {
   ApiResult,
@@ -40,6 +41,18 @@ export const getPublicConfig = cache((): Promise<ApiResult<PublicConfig>> =>
 /** CAT-01 data (visible + active tree, depth 2), in-process. Never hardcoded. */
 export const getCategories = cache((): Promise<ApiResult<CategoryNode[]>> =>
   attempt(async () => (await categoryTree(2)) as CategoryNode[]),
+);
+
+/**
+ * CATL-10 live collections for the header "Collections" menu (WF-010, D-10), in-process. Empty while FF_COLLECTIONS
+ * is off or on failure (the menu is simply absent; the collection pages show their own states).
+ */
+export const getCollectionLinks = cache(
+  async (enabled: boolean): Promise<{ slug: string; title: string }[]> => {
+    if (!enabled) return [];
+    const r = await attempt(async () => (await listCollections()).items);
+    return r.ok ? r.data.map((c) => ({ slug: c.slug, title: c.title })) : [];
+  },
 );
 
 const asCurrency = (c: string): CurrencyCode => (c === "BDT" ? "BDT" : "USD");

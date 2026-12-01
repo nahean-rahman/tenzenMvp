@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { db } from "../auth/helpers";
+import { isolateClient, db } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   BUYER_OWNER,
@@ -16,6 +16,11 @@ import {
   signIn,
   signInFresh,
 } from "./helpers";
+
+// Own client IP per test (QA, M2 regression): the per-IP rate classes otherwise couple parallel tests.
+test.beforeEach(async ({ page }) => {
+  await isolateClient(page);
+});
 
 test.describe("@WF-039 supplier product detail", () => {
   test("@WF-039 a rejected product shows the moderation decision, stats and history (PRD-03, PRD-10)", async ({

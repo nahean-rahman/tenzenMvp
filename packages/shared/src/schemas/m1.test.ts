@@ -5,6 +5,7 @@ import {
   documentDecisionSchema,
   escalateSchema,
   fixtureEmailSchema,
+  flagRuleActionsFor,
   flagRuleCreateSchema,
   invitationRegisterSchema,
   productInputSchema,
@@ -101,5 +102,31 @@ describe("M1 request schemas", () => {
     expect(testFixtureNamespaceOf("owner.ns-run-123@example.test")).toBe("ns-run-123");
     for (const seed of ["kamal.hossain@example.test", "admin@example.test", "owner.run1@example.test", "a.ns-x@tenzen.shop"])
       expect(isTestFixtureEmail(seed), seed).toBe(false);
+  });
+
+  it("M2 fixtures: productCount only on supplier_catalog (1..6), categorySlug only on product fixtures", () => {
+    const base = { namespace: "ns-run-123", password: "fixture-pass-1" };
+    const ok = (v: Record<string, unknown>) => testSupportFixtureSchema.safeParse({ ...base, ...v }).success;
+    expect(ok({ fixture: "supplier_catalog" })).toBe(true);
+    expect(ok({ fixture: "supplier_catalog", productCount: 6, categorySlug: "home-textiles" })).toBe(true);
+    expect(ok({ fixture: "supplier_suspended", categorySlug: "home-textiles" })).toBe(true);
+    expect(ok({ fixture: "supplier_unverified_active" })).toBe(true);
+    expect(ok({ fixture: "buyer_team" })).toBe(true);
+    expect(ok({ fixture: "supplier_catalog", productCount: 0 })).toBe(false);
+    expect(ok({ fixture: "supplier_catalog", productCount: 7 })).toBe(false);
+    expect(ok({ fixture: "supplier_catalog", productCount: 1.5 })).toBe(false);
+    expect(ok({ fixture: "supplier_suspended", productCount: 2 })).toBe(false);
+    expect(ok({ fixture: "buyer_team", categorySlug: "home-textiles" })).toBe(false);
+    expect(ok({ fixture: "supplier_verified", categorySlug: "home-textiles" })).toBe(false);
+    expect(ok({ fixture: "supplier_catalog", categorySlug: "Home Textiles" })).toBe(false);
+  });
+});
+
+describe("flagRuleActionsFor (reviewer R-4)", () => {
+  it("offers hold for products and suppliers but not for inquiries; warn only with extras", () => {
+    expect(flagRuleActionsFor("product", { extras: false })).toEqual(["flag", "hold"]);
+    expect(flagRuleActionsFor("supplier", { extras: true })).toEqual(["flag", "hold", "warn"]);
+    expect(flagRuleActionsFor("inquiry", { extras: false })).toEqual(["flag"]);
+    expect(flagRuleActionsFor("inquiry", { extras: true })).toEqual(["flag", "warn"]);
   });
 });

@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { isPermissionKey, roleGrants } from "./permissions";
 import {
   DOCUMENT_MAX_BYTES,
   IMAGE_MAX_BYTES,
+  MB,
   PURPOSE_RULES,
+  XLSX_TYPE,
   UPLOAD_PURPOSES,
   checkUploadPolicy,
+  isXlsxWorkbook,
   productImageDimensionIssue,
   sanitizeFileName,
   sniffContentType,
@@ -133,5 +137,26 @@ describe("BR-PRD-04 productImageDimensionIssue (1:1 or 4:3, min 800 px shortest 
   it("explains the rule with the actual size", () => {
     expect(productImageDimensionIssue(640, 480)?.message).toContain("640×480 px");
     expect(productImageDimensionIssue(0, 0)?.code).toBe("image_too_small");
+  });
+});
+
+describe("BR-FILE-03 XLSX inquiry attachments", () => {
+  // Real ZIP archives (security review M2 M-1: the check now parses the package, so a byte string with the entry
+  // names is no longer enough to pass for a workbook).
+  const zipWith = (...names: string[]) =>
+    zipSync(Object.fromEntries(names.map((n) => [n, strToU8(n === "[Content_Types].xml" ? "<Types/>" : "<x/>")])));
+  it("recognises an OOXML workbook by its entry names; refuses macro workbooks and other ZIPs", () => {
+    expect(sniffContentType(zipWith("[Content_Types].xml", "xl/workbook.xml"))).toBe(XLSX_TYPE);
+    expect(isXlsxWorkbook(zipWith("[Content_Types].xml", "xl/workbook.xml", "xl/vbaProject.bin"))).toBe(false);
+    expect(sniffContentType(zipWith("[Content_Types].xml", "word/document.xml"))).toBeNull();
+    expect(sniffContentType(zipWith("readme.txt"))).toBeNull();
+  });
+  it("only inquiry attachments accept XLSX, within the 20 MB document limit", () => {
+    expect(checkUploadPolicy("inquiry_attachment", XLSX_TYPE, 20 * MB)).toBeNull();
+    expect(checkUploadPolicy("inquiry_attachment", XLSX_TYPE, 20 * MB + 1)?.code).toBe("too_big");
+    for (const p of UPLOAD_PURPOSES.filter((x) => x !== "inquiry_attachment")) {
+      expect(checkUploadPolicy(p, XLSX_TYPE, 100)?.code, p).toBe("content_type_not_allowed");
+    }
+    expect(PURPOSE_RULES.inquiry_attachment.visibility).toBe("private");
   });
 });

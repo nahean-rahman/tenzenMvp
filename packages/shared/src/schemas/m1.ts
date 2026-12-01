@@ -7,6 +7,7 @@ import { moneySchema, currencySchema, CURRENCIES } from "../money";
 import { publicIdSchema } from "../ids";
 import { STAFF_ROLES, SUPPLIER_ROLES } from "../permissions";
 import { PRODUCT_STATUSES, SUPPLIER_STATUSES, USER_STATUSES } from "../status-machines";
+import { EXPORT_MARKETS, exportMarketSchema } from "../export-markets";
 import {
   countryCodeSchema,
   cursorSchema,
@@ -40,6 +41,8 @@ const slugSchema = z
 export const hsCodeSchema = z
   .string()
   .regex(/^[0-9]{4}(\.?[0-9]{2}){0,3}$/, "Use an HS code like 6109.10");
+/** CTO decision D10: export markets are the spec 04 §2 region codes (components/schemas/ExportMarket), not ISO codes. */
+export const exportMarketsSchema = z.array(exportMarketSchema).max(EXPORT_MARKETS.length);
 /** Invitation tokens (TEAM-06, TEAM-08, TEAM-09). */
 export const invitationTokenSchema = z.string().min(20).max(200);
 
@@ -136,6 +139,21 @@ export const FLAG_MATCH_TYPES = [
 export const FLAG_SEVERITIES = ["low", "medium", "high"] as const;
 /** components/schemas/FlagRuleAction; `warn` only while FF_FLAG_RULE_EXTRAS is on (BR-PRD-22). */
 export const FLAG_RULE_ACTIONS = ["flag", "hold", "warn"] as const;
+/**
+ * Targets whose rules may not use `hold` yet (reviewer R-4): inquiry moderation ships in M3, so until then a held
+ * inquiry would still be delivered. FLAG-02/03 refuse `hold` for these targets (422 `not_available`) and the inquiry
+ * evaluator treats any stored `hold` rule as `flag`.
+ */
+export const FLAG_RULE_HOLD_UNAVAILABLE_TARGETS = ["inquiry"] as const;
+
+/** The FlagRuleAction values the WF-090 editor may offer for a target (`warn` only while FF_FLAG_RULE_EXTRAS is on). */
+export function flagRuleActionsFor(
+  target: (typeof FLAG_TARGETS)[number],
+  opts: { extras: boolean },
+): (typeof FLAG_RULE_ACTIONS)[number][] {
+  const holdOff = (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS as readonly string[]).includes(target);
+  return FLAG_RULE_ACTIONS.filter((a) => (a === "hold" ? !holdOff : a === "warn" ? opts.extras : true));
+}
 export const INVITATION_STATUSES = ["pending", "accepted", "revoked", "expired"] as const;
 export const VERIFICATION_AUDIT_ACTIONS = [
   "verification_case.created",
@@ -249,7 +267,7 @@ export const supplierCompanyBasicsSchema = z.strictObject({
   contactPerson: contactPersonSchema,
   mainCategoryIds: z.array(uuidSchema).min(1).max(5),
   mainProducts: z.array(z.string().trim().max(60)).max(20).optional(),
-  exportMarkets: z.array(countryCodeSchema).max(50).optional(),
+  exportMarkets: exportMarketsSchema.optional(),
   annualExportRange: z.enum(ANNUAL_EXPORT_RANGES).optional(),
 });
 export type SupplierCompanyBasicsInput = z.infer<typeof supplierCompanyBasicsSchema>;
@@ -323,7 +341,7 @@ export const supplierCompanyUpdateSchema = z
     factory: supplierFactorySchema.optional(),
     mainCategoryIds: z.array(uuidSchema).min(1).max(5).optional(),
     mainProducts: z.array(z.string().trim().max(60)).max(20).optional(),
-    exportMarkets: z.array(countryCodeSchema).max(50).optional(),
+    exportMarkets: exportMarketsSchema.optional(),
     annualExportRange: z.enum(ANNUAL_EXPORT_RANGES).optional(),
     about: z.string().max(5000).nullable().optional(),
     logoUploadId: uuidSchema.nullable().optional(),
@@ -458,7 +476,7 @@ export const productFieldsShape = {
     .max(10)
     .optional(),
   packaging: z.string().max(2000).optional(),
-  exportMarkets: z.array(countryCodeSchema).max(50).optional(),
+  exportMarkets: exportMarketsSchema.optional(),
   portOfLoading: z.string().trim().max(80).optional(),
   incoterms: uniqueArray(z.enum(INCOTERMS), INCOTERMS.length).optional(),
   samplePolicy: z.string().max(1000).optional(),
@@ -856,7 +874,16 @@ export const TEST_FIXTURES = [
   "supplier_verified",
   "supplier_team",
   "staff",
+  // M2 discovery fixtures (T2-28 / T2-30 remote runs): suppliers with approved products and stored images, and a
+  // buyer company with one user per buyer role.
+  "supplier_catalog",
+  "supplier_suspended",
+  "supplier_unverified_active",
+  "buyer_team",
 ] as const;
+/** TSUP-03 fixtures that create products (approved, BR-PRD-04 stored images); `categorySlug` applies to these. */
+export const TEST_PRODUCT_FIXTURES = ["supplier_catalog", "supplier_suspended", "supplier_unverified_active"] as const;
+export const TEST_FIXTURE_MAX_PRODUCTS = 6;
 /**
  * Security M-4: fixture namespaces are reserved as `ns-…`, so fixture addresses `<role>.ns-…@example.test` never
  * overlap the seed accounts (`first.last@example.test`). TSUP-01/02/04/05 serve and touch only that shape.
@@ -892,10 +919,22 @@ export const testSupportFixtureSchema = z
     namespace: namespaceSchema,
     password: z.string().min(10).max(128),
     staffRoles: staffRolesSchema.optional(),
+    /** supplier_catalog only: number of approved products (default 3). */
+    productCount: z.number().int().min(1).max(TEST_FIXTURE_MAX_PRODUCTS).optional(),
+    /** Product fixtures only: the category of the products (default: the first active public leaf category). */
+    categorySlug: slugSchema.optional(),
   })
   .refine((v) => v.fixture !== "staff" || v.staffRoles !== undefined, {
     message: "staffRoles is required for the staff fixture",
     path: ["staffRoles"],
+  })
+  .refine((v) => v.productCount === undefined || v.fixture === "supplier_catalog", {
+    message: "productCount applies to the supplier_catalog fixture only",
+    path: ["productCount"],
+  })
+  .refine((v) => v.categorySlug === undefined || (TEST_PRODUCT_FIXTURES as readonly string[]).includes(v.fixture), {
+    message: "categorySlug applies to product fixtures only",
+    path: ["categorySlug"],
   });
 export const testSupportResetSchema = z.strictObject({ namespace: namespaceSchema });
 export const testSupportTotpSchema = z.strictObject({ email: fixtureEmailSchema });

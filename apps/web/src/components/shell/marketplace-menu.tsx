@@ -1,22 +1,32 @@
 "use client";
 import { ChevronDown, Menu } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { useState, type MouseEvent } from "react";
 import { Button, Drawer, IconButton } from "@tenzen/ui";
+import type { CollectionLink } from "./collections-menu";
 import { categoryHref } from "./mega-menu";
+import type { MarketplaceGates } from "./nav-config";
 import type { CategoryNode } from "./types";
 
 const linkClass =
   "t-body flex min-h-11 items-center rounded-md px-2 text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent";
 
-/** WF-111 marketplace hamburger drawer (below 768px): categories from CAT-01 plus the main marketplace links. */
+/**
+ * WF-111 marketplace hamburger drawer (below 768px): categories from CAT-01, live collections (CATL-10, FF_COLLECTIONS)
+ * and the main marketplace links. "Post an RFQ" only while FF_RELEASE_M3_QUOTING is on (D2); "Featured suppliers"
+ * only while FF_FEATURED_SUPPLIERS_HUB is on.
+ */
 export function MarketplaceMenu({
   categories,
   signedIn,
+  gates,
+  collections = [],
 }: {
   categories: CategoryNode[] | null;
   signedIn: boolean;
+  gates: MarketplaceGates;
+  collections?: CollectionLink[];
 }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
@@ -104,11 +114,30 @@ export function MarketplaceMenu({
               </ul>
             )}
           </section>
+          {collections.length ? (
+            <nav aria-labelledby="tz-mm-collections" data-testid="marketplace-menu-collections">
+              <h2 id="tz-mm-collections" className="t-label-caps mb-2 text-ink-muted uppercase">
+                Collections
+              </h2>
+              <ul className="flex flex-col">
+                {collections.map((c) => (
+                  <li key={c.slug}>
+                    <Link href={`/collections/${c.slug}`} className={linkClass}>
+                      {c.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ) : null}
           <nav aria-label="Marketplace">
             <ul className="flex flex-col border-t border-line pt-4">
               {[
-                { href: "/rfq/new", label: "Post an RFQ" },
+                ...(gates.rfq ? [{ href: "/rfq/new", label: "Post an RFQ" }] : []),
                 { href: "/suppliers", label: "Supplier directory" },
+                ...(gates.featuredHub
+                  ? [{ href: "/suppliers/featured", label: "Featured suppliers" }]
+                  : []),
                 { href: "/auth/sign-up?type=supplier", label: "Sell on Tenzen" },
                 { href: "/help", label: "Help center" },
               ].map((l) => (

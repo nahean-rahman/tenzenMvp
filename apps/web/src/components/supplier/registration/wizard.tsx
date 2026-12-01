@@ -13,7 +13,6 @@ import {
   SkeletonCard,
   Stepper,
 } from "@tenzen/ui";
-import type { CountryOption } from "@/lib/countries";
 import { describeFailure, getOnboarding, type ApiFailure, type SupplierOnboarding } from "../api";
 import { levelLabel } from "../copy";
 import { LoadFailure, SessionExpired, useResource } from "../states";
@@ -57,14 +56,12 @@ const HELD_NOTICE =
 export function RegistrationWizard({
   hasCompany,
   categories,
-  countries,
   user,
   workspaceKey,
   canManageBank,
 }: {
   hasCompany: boolean;
   categories: { id: string; name: string }[] | null;
-  countries: CountryOption[];
   user: { name: string; email: string; phone: string };
   /** The supplier workspace key once the company exists (ME-02 switch before uploads). */
   workspaceKey: string | null;
@@ -226,7 +223,6 @@ export function RegistrationWizard({
             key={`company-${epoch}`}
             data={data}
             categories={categories}
-            countries={countries}
             defaults={user}
             onSaved={onSaved}
             onFailure={setFailure}

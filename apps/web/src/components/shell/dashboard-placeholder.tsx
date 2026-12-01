@@ -1,5 +1,5 @@
 import { LayoutDashboard } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Button, EmptyState } from "@tenzen/ui";
 
 /**

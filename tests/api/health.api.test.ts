@@ -33,20 +33,28 @@ describe("GET /api/health", () => {
 
   it("returns 503 with db=error when the database is unreachable", async () => {
     const original = process.env.DATABASE_URL;
-    const g = globalThis as unknown as { __tenzenPrisma?: { $disconnect(): Promise<void> } };
+    // The app's client (server/db.ts, with the perf S5 statement_timeout backstop) is its own singleton next to
+    // @tenzen/db's getDb(); both are swapped so the route really meets an unreachable database.
+    type Client = { $disconnect(): Promise<void> };
+    const g = globalThis as unknown as { __tenzenPrisma?: Client; __tenzenAppPrisma?: Client };
     const saved = g.__tenzenPrisma;
+    const savedApp = g.__tenzenAppPrisma;
     // Nothing listens on port 1.
     process.env.DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:1/none";
     delete g.__tenzenPrisma;
+    delete g.__tenzenAppPrisma;
     resetEnvCache();
     try {
       const res = await GET();
       expect(res.status).toBe(503);
       expect(await res.json()).toMatchObject({ status: "degraded", db: "error" });
     } finally {
-      const bad = g.__tenzenPrisma as { $disconnect(): Promise<void> } | undefined;
-      await bad?.$disconnect();
-      g.__tenzenPrisma = saved as never;
+      // Read back through a fresh view: TypeScript narrowed both fields to undefined at the `delete` above.
+      const after = globalThis as unknown as { __tenzenPrisma?: Client; __tenzenAppPrisma?: Client };
+      await after.__tenzenPrisma?.$disconnect();
+      await after.__tenzenAppPrisma?.$disconnect();
+      g.__tenzenPrisma = saved;
+      g.__tenzenAppPrisma = savedApp;
       process.env.DATABASE_URL = original;
       resetEnvCache();
     }

@@ -1,5 +1,6 @@
 // UPL-01 … UPL-06 (D-25 J5, BR-FILE-01/02/05/06). Ownership: upload.owner = caller, or upload.company = the
-// caller's active company. Anything else is 404 (no enumeration). Private files are only served through
+// caller's active company for company-scoped purposes (personal ones such as ticket attachments are owner-only,
+// security review M2 L-3). Anything else is 404 (no enumeration). Private files are only served through
 // UPL-05 after that check, via a short-lived URL; access to audited purposes writes an audit row.
 // Permissions (review M0 B3, ROLES_AND_PERMISSIONS "Upload purposes"): UPL-01 needs the purpose's key in the active
 // workspace; UPL-02 / UPL-06 are for the uploader or a holder of that key in the upload's company (else 403).
@@ -7,11 +8,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { writeAudit, type DbOrTx, type Prisma } from "@tenzen/db";
 import {
   AUDITED_DOWNLOAD_PURPOSES,
+  OWNER_ONLY_PURPOSES,
   PURPOSE_RULES,
+  bindFileExtension,
   can,
   checkUploadPolicy,
+  isZip,
   productImageDimensionIssue,
-  sanitizeFileName,
   sniffContentType,
   type FlagKey,
   type PermissionKey,
@@ -22,6 +25,14 @@ import {
   uploadPermissionFor,
 } from "@tenzen/shared";
 import { primaryBaseUrl } from "../base-url";
+import {
+  isCategoryIdPublic,
+  isProductPublic,
+  isSupplierListable,
+  isSupplierProfileReachable,
+  loadVisibility,
+} from "../catalog/visibility";
+import { getFlags } from "../flags";
 import { now } from "../clock";
 import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
@@ -52,13 +63,23 @@ const EXT: Record<UploadContentType, string> = {
   "image/webp": ".webp",
   "application/pdf": ".pdf",
   "text/csv": ".csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
 };
+
+/**
+ * The name a file is shown and downloaded under (security review M2 M-1): the uploader's sanitised name with its
+ * extension bound to the verified content type, for every purpose. Applied on read too, so rows stored before the fix
+ * (e.g. `Quote.xlsm` holding an XLSX) download as `Quote.xlsx`.
+ */
+export function downloadFileName(f: Pick<FileRow, "originalName" | "mime">): string {
+  return bindFileExtension(f.originalName ?? "file", f.mime);
+}
 
 export function uploadDto(f: FileRow) {
   return {
     id: f.id,
     purpose: f.purpose as UploadPurpose,
-    fileName: f.originalName ?? "file",
+    fileName: downloadFileName(f),
     contentType: f.mime,
     sizeBytes: f.sizeBytes,
     status: f.deletedAt ? "deleted" : f.status,
@@ -107,13 +128,25 @@ function assertMayChange(ctx: SessionContext, f: FileRow): void {
   }
 }
 
+/**
+ * The uploader, or (security review M2 L-3) a member of the upload's company for company-scoped purposes only:
+ * personal purposes (`ticket_attachment`, BR-TKT-13) are never reachable through a shared company membership.
+ */
 function ownershipWhere(ctx: SessionContext): Prisma.FileObjectWhereInput {
   const company = activeCompany(ctx);
   return {
     deletedAt: null,
     OR: [
       { ownerId: ctx.user.id },
-      ...(company ? [{ companyKind: company.kind, companyId: company.id }] : []),
+      ...(company
+        ? [
+            {
+              companyKind: company.kind,
+              companyId: company.id,
+              OR: [{ purpose: null }, { purpose: { notIn: [...OWNER_ONLY_PURPOSES] } }],
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -175,6 +208,24 @@ export async function canReadAttachedEntity(ctx: SessionContext, f: FileRow): Pr
         can(p, "supplier.company.view", { supplierCompanyId: c.id })
       );
     }
+    // M2 INQ-01 inquiry attachments (BR-FILE-03): files of a message in an inquiry thread. The buyer company's inquiry
+    // viewers and the supplier's inquiry viewers (the two parties of the thread); staff read them from M3 monitoring.
+    case "Message": {
+      const m = await db().message.findFirst({
+        where: { id: f.attachedId, threadType: "inquiry", deletedAt: null },
+        select: { threadId: true },
+      });
+      if (!m) return false;
+      const inq = await db().inquiry.findFirst({
+        where: { id: m.threadId, deletedAt: null },
+        select: { buyerCompanyId: true, supplierId: true },
+      });
+      if (!inq) return false;
+      return (
+        can(p, "buyer.inquiries.view", { buyerCompanyId: inq.buyerCompanyId }) ||
+        can(p, "supplier.inquiries.view", { supplierCompanyId: inq.supplierId })
+      );
+    }
     default:
       return false;
   }
@@ -194,16 +245,8 @@ export async function servingUrls(tx: DbOrTx, ids: readonly string[]): Promise<M
   const unique = [...new Set(ids)];
   const out = new Map<string, string>(unique.map((id) => [id, uploadContentPath(id)]));
   if (unique.length === 0) return out;
-  const rows = await tx.fileObject.findMany({
-    where: { id: { in: unique }, deletedAt: null, visibility: "public", status: "attached", attachedId: { not: null } },
-    select: { id: true, attachedType: true, attachedId: true },
-  });
-  const seen = new Map<string, Promise<boolean>>();
-  for (const r of rows) {
-    const key = `${r.attachedType}:${r.attachedId}`;
-    if (!seen.has(key)) seen.set(key, isPubliclyVisible(r.attachedType, r.attachedId!, tx));
-    if (await seen.get(key)) out.set(r.id, publicFileUrl(r.id));
-  }
+  const rows = await tx.fileObject.findMany({ where: { id: { in: unique } }, select: PUBLIC_FILE_SELECT });
+  for (const id of await publicFileIds(tx, rows)) out.set(id, publicFileUrl(id));
   return out;
 }
 
@@ -253,7 +296,9 @@ export async function createUploadIntent(ctx: SessionContext, input: UploadInten
       mime: input.contentType,
       sizeBytes: input.sizeBytes,
       sha256: null,
-      originalName: sanitizeFileName(input.fileName),
+      // The declared type is what UPL-02 verifies the bytes against (a mismatch is rejected), so binding to it here
+      // binds the stored name to the sniffed type (security review M2 M-1).
+      originalName: bindFileExtension(input.fileName, input.contentType),
       purpose: input.purpose,
       status: "pending",
       ownerId: ctx.user.id,
@@ -292,7 +337,8 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
   if (!bytes) {
     throw validationFailed([{ path: "", code: "not_uploaded", message: "The file has not been uploaded yet." }]);
   }
-  const sniffed = sniffContentType(bytes.subarray(0, 4096));
+  // An XLSX workbook is recognised by its ZIP entry names, including the central directory at the end (whole file).
+  const sniffed = sniffContentType(isZip(bytes) ? bytes : bytes.subarray(0, 4096));
   const issues: { path: string; code: string; message: string }[] = [];
   if (bytes.byteLength !== f.sizeBytes) {
     issues.push({
@@ -436,7 +482,7 @@ export async function uploadContentLocation(ctx: SessionContext, id: string, met
       userAgent: meta.userAgent,
     });
   }
-  return driverByName(f.driver).downloadUrl(refOf(f), DOWNLOAD_URL_TTL_MS, f.originalName ?? "file", dispositionFor(f.mime));
+  return driverByName(f.driver).downloadUrl(refOf(f), DOWNLOAD_URL_TTL_MS, downloadFileName(f), dispositionFor(f.mime));
 }
 
 /** UPL-06: only while not attached; soft delete + storage delete + audit. */
@@ -467,36 +513,142 @@ export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta):
 }
 
 /**
- * Public-file route (UPL-09): only files with visibility=public that an entity has attached (review M0 S5, L-1), and
- * only while that entity is itself public (security L-2 follow-up): a product image needs an approved, not archived,
- * not deleted product of an active supplier; a company asset an active supplier company; a category image an active,
- * visible category. Any other owner type, or a draft / pending / rejected / archived owner, is 404.
+ * Public-file route (UPL-09): only attached files whose owner is itself public (review M0 S5, L-1, security L-2
+ * follow-up). The owner test is the single BR-DISC-05 predicate (ADR-006 §9, CTO decision D11a). `publicFileIds` is
+ * the one decision, shared by UPL-09 and by every DTO that chooses between the public URL and the authorised UPL-05
+ * path (`servingUrls`), so a URL shown publicly is always one UPL-09 serves.
  */
 export async function findPublicFile(id: string): Promise<FileRow | null> {
-  const f = await db().fileObject.findFirst({
-    where: { id, deletedAt: null, visibility: "public", status: "attached", attachedId: { not: null } },
-  });
-  if (!f || !f.attachedId) return null;
-  return (await isPubliclyVisible(f.attachedType, f.attachedId)) ? f : null;
+  const f = await db().fileObject.findFirst({ where: { id, deletedAt: null, status: "attached" } });
+  if (!f) return null;
+  return (await publicFileIds(db(), [f])).has(f.id) ? f : null;
 }
 
-const activeSupplier = { status: "active", deletedAt: null } as const;
+export const PUBLIC_FILE_SELECT = {
+  id: true,
+  visibility: true,
+  status: true,
+  deletedAt: true,
+  purpose: true,
+  attachedType: true,
+  attachedId: true,
+} as const satisfies Prisma.FileObjectSelect;
+export type PublicFileCandidate = Prisma.FileObjectGetPayload<{ select: typeof PUBLIC_FILE_SELECT }>;
 
-async function isPubliclyVisible(type: string | null, entityId: string, client: DbOrTx = db()): Promise<boolean> {
-  switch (type) {
-    case "Product":
-      return (
-        (await client.product.count({
-          where: { id: entityId, status: "approved", archivedAt: null, deletedAt: null, supplier: activeSupplier },
-        })) === 1
-      );
-    case "SupplierCompany":
-      return (await client.supplierCompany.count({ where: { id: entityId, ...activeSupplier } })) === 1;
-    case "Category":
-      return (await client.category.count({ where: { id: entityId, status: "active", visibility: "public" } })) === 1;
-    default:
-      return false;
+/** Supplier profile media (BR-DISC-14): shown for a reachable but not listable profile only with the flag on. */
+const PROFILE_MEDIA_PURPOSES: readonly string[] = ["company_logo", "company_cover", "company_photo"];
+/** Document kinds UPL-09 may serve per owner (BR-FILE-07; `certification` additionally needs BR-FILE-09's flag). */
+const PUBLIC_DOCUMENT_KINDS: Record<string, readonly string[]> = {
+  supplier_company: ["catalog", "brochure", "certification"],
+  product: ["spec_sheet", "test_report", "certification"],
+};
+const OWNER_ATTACH_TYPE: Record<string, string> = { supplier_company: "SupplierCompany", product: "Product" };
+
+/**
+ * Which of `files` UPL-09 serves (ADR-004; BR-DISC-05; scope §5 C6; BR-FILE-07/09; BR-DISC-14). A file must be
+ * attached and not deleted, then:
+ * - a file referenced by `documents` rows (catalogs, brochures, spec sheets, test reports, certificates, and every
+ *   private kind) is served only through a live row with `visibility = public` of a public kind for its owner type,
+ *   attached to that same owner, whose owner is public (product: BR-DISC-05; supplier: listable). `certification`
+ *   only while FF_PUBLIC_CERTIFICATE_DOWNLOAD is on. Private kinds (trade licence, TIN/BIN, ERC, IRC, ownership,
+ *   factory evidence, audit report, bank certificate, order and shipment documents) never match.
+ * - any other file needs `visibility = public` and a public owner: Product (BR-DISC-05), SupplierCompany (listable;
+ *   logo / cover / photos of a reachable but not listable profile only while FF_UNVERIFIED_PROFILE_MEDIA is on) or
+ *   Category (active + public with every ancestor). Open revisions, appeals, messages and other owners never.
+ * Batched: one query per owner type plus the category facts, whatever the number of files.
+ */
+export async function publicFileIds(client: DbOrTx, files: readonly PublicFileCandidate[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  const live = files.filter((f) => f.deletedAt === null && f.status === "attached" && f.attachedId !== null);
+  if (live.length === 0) return out;
+  const docs = await client.document.findMany({
+    where: { fileObjectId: { in: live.map((f) => f.id) } },
+    select: { fileObjectId: true, ownerType: true, ownerId: true, kind: true, visibility: true, deletedAt: true },
+  });
+  const docsByFile = new Map<string, typeof docs>();
+  for (const d of docs) {
+    const list = docsByFile.get(d.fileObjectId!) ?? [];
+    list.push(d);
+    docsByFile.set(d.fileObjectId!, list);
   }
+  const productIds = new Set<string>();
+  const supplierIds = new Set<string>();
+  const categoryIds = new Set<string>();
+  for (const f of live) {
+    if (f.attachedType === "Product") productIds.add(f.attachedId!);
+    if (f.attachedType === "SupplierCompany") supplierIds.add(f.attachedId!);
+    if (f.attachedType === "Category") categoryIds.add(f.attachedId!);
+  }
+  const [flags, ctx, products, suppliers, categories] = await Promise.all([
+    getFlags(),
+    loadVisibility(client),
+    productIds.size
+      ? client.product.findMany({
+          where: { id: { in: [...productIds] } },
+          select: {
+            id: true,
+            status: true,
+            archivedAt: true,
+            deletedAt: true,
+            categoryId: true,
+            supplier: { select: { status: true, verificationLevel: true, deletedAt: true } },
+          },
+        })
+      : [],
+    supplierIds.size
+      ? client.supplierCompany.findMany({
+          where: { id: { in: [...supplierIds] } },
+          select: { id: true, status: true, verificationLevel: true, deletedAt: true },
+        })
+      : [],
+    categoryIds.size ? client.category.findMany({ where: { id: { in: [...categoryIds] } }, select: { id: true } }) : [],
+  ]);
+  const knownCategories = new Set(categories.map((c) => c.id));
+  const productPublic = new Map(products.map((p) => [p.id, isProductPublic(p, p.supplier, ctx)]));
+  const supplierById = new Map(suppliers.map((s) => [s.id, s]));
+  const ownerPublic = (type: string, id: string) =>
+    type === "Product"
+      ? productPublic.get(id) === true
+      : type === "SupplierCompany"
+        ? !!supplierById.get(id) && isSupplierListable(supplierById.get(id)!)
+        : type === "Category"
+          ? knownCategories.has(id) && isCategoryIdPublic(id, ctx)
+          : false;
+
+  for (const f of live) {
+    const type = f.attachedType ?? "";
+    const owner = f.attachedId!;
+    const fileDocs = docsByFile.get(f.id);
+    if (fileDocs) {
+      const served = fileDocs.some(
+        (d) =>
+          d.deletedAt === null &&
+          d.visibility === "public" &&
+          OWNER_ATTACH_TYPE[d.ownerType] === type &&
+          d.ownerId === owner &&
+          (PUBLIC_DOCUMENT_KINDS[d.ownerType] ?? []).includes(d.kind) &&
+          (d.kind !== "certification" || flags.FF_PUBLIC_CERTIFICATE_DOWNLOAD) &&
+          ownerPublic(type, owner),
+      );
+      if (served) out.add(f.id);
+      continue;
+    }
+    if (f.visibility !== "public") continue;
+    if (ownerPublic(type, owner)) {
+      out.add(f.id);
+      continue;
+    }
+    if (
+      type === "SupplierCompany" &&
+      flags.FF_UNVERIFIED_PROFILE_MEDIA &&
+      PROFILE_MEDIA_PURPOSES.includes(f.purpose ?? "") &&
+      supplierById.has(owner) &&
+      isSupplierProfileReachable(supplierById.get(owner)!)
+    ) {
+      out.add(f.id);
+    }
+  }
+  return out;
 }
 
 // ---- local driver upload endpoint ----------------------------------------------------------------------

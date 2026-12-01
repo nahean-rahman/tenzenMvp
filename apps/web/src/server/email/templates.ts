@@ -71,12 +71,19 @@ export function accountLockedEmail(p: { name: string; url: string }): RenderedEm
   return { template: "account_locked", subject, html, text };
 }
 
+/**
+ * In-app notification mirrored by email. The subject is the notification title, which the registry keeps to fixed text
+ * and public IDs (security review M2 L-2); control characters are still stripped from it here as a second line of
+ * defence. Body lines (user text arrives quoted and labelled) become separate paragraphs.
+ */
 export function notificationEmail(p: { title: string; body?: string | null; url?: string | null }): RenderedEmail {
-  const subject = p.title;
-  const text = [p.title, p.body ?? "", p.url ? `Open: ${p.url}` : ""].filter(Boolean).join("\n\n");
+  // eslint-disable-next-line no-control-regex
+  const subject = p.title.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+  const lines = (p.body ?? "").split("\n").filter((l) => l.trim());
+  const text = [subject, lines.join("\n"), p.url ? `Open: ${p.url}` : ""].filter(Boolean).join("\n\n");
   const html = layout(
     subject,
-    `<p style="font-weight:bold">${esc(p.title)}</p>${p.body ? `<p>${esc(p.body)}</p>` : ""}${
+    `<p style="font-weight:bold">${esc(subject)}</p>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}${
       p.url ? `<p><a href="${esc(p.url)}">Open in Tenzen.shop</a></p>` : ""
     }`,
   );

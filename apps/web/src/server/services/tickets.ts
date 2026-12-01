@@ -1,0 +1,501 @@
+// Requester tickets RTKT-01..04 (WF-030 `/buyer/support`, WF-055 `/supplier/support`) and the Contact Us form CONT-01
+// (proposed, FF_CONTACT_FORM_TICKETS; the route answers 404 while it is off).
+// - Ownership SELF: ticket.requester_id = caller; another user's ticket is 404 (BR-TKT-13 default B-30: the requester
+//   sees only their own tickets). Staff-only accounts are not requesters (no `support.tickets.own`, 403 in the route).
+// - Creation (BR-TKT-01): `Open`, channel `web` (CTO decision D6, BR-TKT-17 proposed), priority Medium (B-30 default),
+//   SLA due times from BR-TKT-02 on the B-30 calendar. The description is also the first requester message, which
+//   carries the attachments (BR-FILE-03 ticket attachments).
+// - Replies (WORKFLOWS §Support ticket): pending → assigned (resume, B-30), resolved → assigned (BR-TKT-05), closed is
+//   read-only while FF_TICKET_CUSTOMER_REOPEN is off (409); with it on, BR-TKT-18 / BR-TKT-06 apply. Every status change
+//   goes through the ticket machine via transition() with its audit row; the assignee and Support are notified
+//   (BR-NOT-13). Internal notes are never returned (BR-TKT-08).
+import type { DbOrTx, Prisma } from "@tenzen/db";
+import {
+  can,
+  type TICKET_CATEGORIES,
+  type ContactRequestCreateInput,
+  type MyTicketCreateInput,
+  type MyTicketReplyInput,
+  type TicketStatus,
+} from "@tenzen/shared";
+import { actorOf, audit, transition, type RequestMeta } from "../audit";
+import { primaryBaseUrl } from "../base-url";
+import { now } from "../clock";
+import { db } from "../db";
+import { notificationEmail, sendEmail } from "../email";
+import { getFlags } from "../flags";
+import { conflict, notFound, validationFailed } from "../http/errors";
+import { dispatchNotification, flushNotificationEmails, type PendingNotificationEmail } from "../notify/registry";
+import type { SessionContext } from "../session";
+import { offsetCursor, readOffset } from "./paging";
+import { slaDueDates } from "./ticket-sla";
+import { uploadContentPath } from "./uploads";
+
+/** Attachment owner type on file_objects (UPL-05 reads it). */
+export const TICKET_ATTACH_TYPE = "Ticket";
+/** BR-TKT-06 / BR-TKT-18 reopen window after closing. */
+export const REOPEN_WINDOW_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+type TicketRow = Prisma.TicketGetPayload<object>;
+type MessageRow = Prisma.TicketMessageGetPayload<{ include: { sender: { select: { id: true; name: true } } } }>;
+type TicketCategoryValue = (typeof TICKET_CATEGORIES)[number];
+
+// ---- Category labels → TicketCategory ------------------------------------------------------------------------------
+
+const CATEGORY_ALIASES: Record<string, TicketCategoryValue> = {
+  account: "account_login",
+  account_login: "account_login",
+  account_and_login: "account_login",
+  verification: "verification",
+  product_listing: "product_listing",
+  product: "product_listing",
+  inquiry_rfq: "inquiry_rfq",
+  inquiry: "inquiry_rfq",
+  rfq: "inquiry_rfq",
+  quotation: "quotation",
+  order: "order",
+  shipment: "shipment",
+  payment: "payment_settlement",
+  payment_settlement: "payment_settlement",
+  payment_and_settlement: "payment_settlement",
+  dispute: "dispute_related",
+  dispute_related: "dispute_related",
+  technical_issue: "technical_issue",
+  technical: "technical_issue",
+  feedback: "feedback",
+  other: "other",
+};
+
+/** Stored categories are TicketCategory values; older rows hold the spec 07 labels ("Payment & settlement"). */
+export function ticketCategoryOf(stored: string): TicketCategoryValue {
+  const key = stored
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return CATEGORY_ALIASES[key] ?? "other";
+}
+
+// ---- DTOs -------------------------------------------------------------------------------------------------------------
+
+interface Lookups {
+  orders: Map<string, string>;
+  tickets: Map<string, string>;
+  lastMessageAt: Map<string, Date>;
+}
+
+async function lookups(tx: DbOrTx, rows: TicketRow[]): Promise<Lookups> {
+  const orderIds = rows.filter((t) => t.relatedType === "order" && t.relatedId).map((t) => t.relatedId!);
+  const ticketIds = rows.filter((t) => t.relatedType === "ticket" && t.relatedId).map((t) => t.relatedId!);
+  const [orders, tickets, last] = await Promise.all([
+    orderIds.length ? tx.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, publicId: true } }) : [],
+    ticketIds.length ? tx.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true, publicId: true } }) : [],
+    rows.length
+      ? tx.ticketMessage.groupBy({
+          by: ["ticketId"],
+          where: { ticketId: { in: rows.map((r) => r.id) }, isInternal: false },
+          _max: { createdAt: true },
+        })
+      : [],
+  ]);
+  return {
+    orders: new Map(orders.map((o) => [o.id, o.publicId])),
+    tickets: new Map(tickets.map((o) => [o.id, o.publicId])),
+    lastMessageAt: new Map(last.filter((l) => l._max.createdAt).map((l) => [l.ticketId, l._max.createdAt!])),
+  };
+}
+
+function summaryDto(t: TicketRow, l: Lookups) {
+  return {
+    id: t.publicId,
+    subject: t.subject,
+    category: ticketCategoryOf(t.category),
+    status: t.status,
+    workspace: t.companyKind,
+    relatedOrderId: t.relatedType === "order" && t.relatedId ? (l.orders.get(t.relatedId) ?? null) : null,
+    lastMessageAt: l.lastMessageAt.get(t.id)?.toISOString() ?? null,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+  };
+}
+
+async function messageDtos(tx: DbOrTx, t: TicketRow, messages: MessageRow[]) {
+  const fileIds = [...new Set(messages.flatMap((m) => m.attachmentFileIds))];
+  const files = fileIds.length
+    ? await tx.fileObject.findMany({
+        where: { id: { in: fileIds }, deletedAt: null },
+        select: { id: true, originalName: true, sizeBytes: true },
+      })
+    : [];
+  const byId = new Map(files.map((f) => [f.id, f]));
+  return messages.map((m) => ({
+    id: m.id,
+    body: m.body,
+    author:
+      m.senderId === t.requesterId
+        ? { kind: "requester" as const, name: m.sender?.name ?? "You" }
+        : m.senderId
+          ? { kind: "agent" as const, name: m.sender?.name ?? "Tenzen Support" }
+          : { kind: "system" as const, name: "Tenzen.shop" },
+    attachments: m.attachmentFileIds
+      .map((id) => byId.get(id))
+      .filter((f): f is NonNullable<typeof f> => !!f)
+      .map((f) => ({ uploadId: f.id, fileName: f.originalName ?? "file", sizeBytes: f.sizeBytes, contentUrl: uploadContentPath(f.id) })),
+    createdAt: m.createdAt.toISOString(),
+  }));
+}
+
+async function ticketDto(tx: DbOrTx, t: TicketRow, reopenFlag: boolean) {
+  const messages = await tx.ticketMessage.findMany({
+    // BR-TKT-08: internal notes never leave the server on the requester side.
+    where: { ticketId: t.id, isInternal: false },
+    include: { sender: { select: { id: true, name: true } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const l = await lookups(tx, [t]);
+  return {
+    ...summaryDto(t, l),
+    description: t.description,
+    messages: await messageDtos(tx, t, messages),
+    // B-64: Closed is read-only to the customer while FF_TICKET_CUSTOMER_REOPEN is off ("Create a new ticket").
+    canReply: t.status !== "closed" || reopenFlag,
+    linkedTicketId: t.relatedType === "ticket" && t.relatedId ? (l.tickets.get(t.relatedId) ?? null) : null,
+    resolvedAt: t.resolvedAt?.toISOString() ?? null,
+    closedAt: t.closedAt?.toISOString() ?? null,
+  };
+}
+
+// ---- RTKT-01 ----------------------------------------------------------------------------------------------------------
+
+export async function listMyTickets(
+  ctx: SessionContext,
+  q: { workspace?: "buyer" | "supplier"; status?: TicketStatus[]; cursor?: string; limit: number },
+) {
+  const offset = readOffset(q.cursor);
+  const rows = await db().ticket.findMany({
+    where: {
+      requesterId: ctx.user.id,
+      ...(q.workspace ? { companyKind: q.workspace } : {}),
+      ...(q.status?.length ? { status: { in: q.status } } : {}),
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    skip: offset,
+    take: q.limit + 1,
+  });
+  const page = rows.slice(0, q.limit);
+  const l = await lookups(db(), page);
+  return {
+    items: page.map((t) => summaryDto(t, l)),
+    nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null,
+  };
+}
+
+// ---- RTKT-02 ----------------------------------------------------------------------------------------------------------
+
+/** The company the ticket is raised from: the active buyer/supplier workspace, else the caller's first membership. */
+function requesterCompany(ctx: SessionContext) {
+  const ws = ctx.activeWorkspace;
+  const active =
+    ws && (ws.kind === "buyer" || ws.kind === "supplier")
+      ? ctx.memberships.find((m) => m.companyKind === ws.kind && m.companyPublicId === ws.companyId)
+      : undefined;
+  const m = active ?? ctx.memberships[0];
+  if (!m) return { companyKind: null, buyerCompanyId: null, supplierCompanyId: null };
+  return {
+    companyKind: m.companyKind,
+    buyerCompanyId: m.companyKind === "buyer" ? m.companyId : null,
+    supplierCompanyId: m.companyKind === "supplier" ? m.companyId : null,
+  };
+}
+
+/** BR-FILE-03: the caller's own, completed (`ready`), unattached `ticket_attachment` uploads; anything else is 422. */
+async function claimAttachments(tx: DbOrTx, ctx: SessionContext, ids: string[] | undefined, ticketId: string): Promise<string[]> {
+  const unique = [...new Set(ids ?? [])];
+  if (unique.length === 0) return [];
+  const r = await tx.fileObject.updateMany({
+    where: {
+      id: { in: unique },
+      ownerId: ctx.user.id,
+      purpose: "ticket_attachment",
+      status: "ready",
+      attachedId: null,
+      deletedAt: null,
+    },
+    data: { attachedType: TICKET_ATTACH_TYPE, attachedId: ticketId, status: "attached" },
+  });
+  if (r.count !== unique.length) {
+    throw validationFailed([
+      { path: "attachmentUploadIds", code: "invalid_upload", message: "Upload the file again and attach the new upload." },
+    ]);
+  }
+  return unique;
+}
+
+/** `relatedOrderId` must name an order the caller may read on its company (buyer or supplier side). */
+async function readableOrderId(ctx: SessionContext, publicId: string | undefined): Promise<string | null> {
+  if (!publicId) return null;
+  const o = await db().order.findUnique({ where: { publicId }, select: { id: true, buyerCompanyId: true, supplierId: true } });
+  const readable =
+    !!o &&
+    (can(ctx.principal, "buyer.orders.view", { buyerCompanyId: o.buyerCompanyId }) ||
+      can(ctx.principal, "supplier.orders.view", { supplierCompanyId: o.supplierId }));
+  if (!readable) {
+    throw validationFailed([{ path: "relatedOrderId", code: "unavailable", message: "Choose one of your orders." }]);
+  }
+  return o.id;
+}
+
+export async function createMyTicket(ctx: SessionContext, input: MyTicketCreateInput, meta: RequestMeta) {
+  const relatedOrder = await readableOrderId(ctx, input.relatedOrderId);
+  const flags = await getFlags();
+  const company = requesterCompany(ctx);
+  return db().$transaction(async (tx) => {
+    const at = now();
+    const t = await tx.ticket.create({
+      data: {
+        requesterId: ctx.user.id,
+        ...company,
+        channel: "web",
+        category: input.category,
+        priority: "medium",
+        status: "open",
+        subject: input.subject,
+        description: input.description,
+        ...(relatedOrder ? { relatedType: "order", relatedId: relatedOrder } : {}),
+        ...slaDueDates("medium", at),
+        createdAt: at,
+      },
+    });
+    const files = await claimAttachments(tx, ctx, input.attachmentUploadIds, t.id);
+    await tx.ticketMessage.create({
+      data: { ticketId: t.id, senderId: ctx.user.id, body: input.description, isInternal: false, attachmentFileIds: files, createdAt: at },
+    });
+    await audit(tx, {
+      actor: actorOf(ctx, company.companyKind ?? undefined),
+      action: "ticket.created",
+      entityType: "Ticket",
+      entityId: t.id,
+      entityPublicId: t.publicId,
+      after: {
+        status: "open",
+        category: input.category,
+        priority: "medium",
+        channel: "web",
+        companyKind: company.companyKind,
+        relatedOrderId: input.relatedOrderId ?? null,
+        attachments: files.length,
+        firstResponseDue: t.firstResponseDue?.toISOString() ?? null,
+        resolutionDue: t.resolutionDue?.toISOString() ?? null,
+      },
+      meta,
+    });
+    // No notification on creation (BR-NOT-13 covers replies and status changes); the M5 queue lists new tickets.
+    return ticketDto(tx, t, flags.FF_TICKET_CUSTOMER_REOPEN);
+  });
+}
+
+// ---- RTKT-03 ----------------------------------------------------------------------------------------------------------
+
+export async function getMyTicket(ctx: SessionContext, publicId: string) {
+  const t = await db().ticket.findFirst({ where: { publicId, requesterId: ctx.user.id } });
+  if (!t) throw notFound("Ticket");
+  const flags = await getFlags();
+  return ticketDto(db(), t, flags.FF_TICKET_CUSTOMER_REOPEN);
+}
+
+// ---- RTKT-04 ----------------------------------------------------------------------------------------------------------
+
+/**
+ * BR-NOT-13: the assignee (if any) and Support hear about a requester reply or status change, through the T2-09
+ * registry template `ticket.requester_replied` (event `ticket.status`; each recipient's in-app and email switches apply,
+ * BR-NOT-17). In-app rows are written in the transaction; e-mails go out after commit (sandboxed on staging, BR-NOT-18).
+ */
+async function notifySupport(tx: DbOrTx, t: TicketRow): Promise<PendingNotificationEmail[]> {
+  const users = await tx.user.findMany({
+    where: {
+      deletedAt: null,
+      status: "active",
+      id: { not: t.requesterId },
+      OR: [{ staffRoles: { some: { role: "support" } } }, ...(t.assigneeId ? [{ id: t.assigneeId }] : [])],
+    },
+    select: { id: true, email: true },
+  });
+  return dispatchNotification(
+    tx,
+    "ticket.requester_replied",
+    users.map((u) => ({ userId: u.id, email: u.email })),
+    { ticketPublicId: t.publicId, subject: t.subject, audience: "support" },
+    { entity: { type: "Ticket", id: t.publicId } },
+  );
+}
+
+export async function replyMyTicket(ctx: SessionContext, publicId: string, input: MyTicketReplyInput, meta: RequestMeta) {
+  const flags = await getFlags();
+  const reopenFlag = flags.FF_TICKET_CUSTOMER_REOPEN;
+  const { result, emails } = await db().$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM tickets WHERE public_id = ${publicId} AND requester_id = ${ctx.user.id}::uuid FOR UPDATE`;
+    if (locked.length === 0) throw notFound("Ticket");
+    let t = await tx.ticket.findUniqueOrThrow({ where: { id: locked[0]!.id } });
+    const at = now();
+    const actor = actorOf(ctx, t.companyKind ?? undefined);
+    const from = t.status;
+    let target = t;
+
+    if (from === "pending") {
+      // B-30 default (BR-TKT-13): a customer reply resumes the ticket and the SLA timer.
+      await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "resume", actor, metadata: { trigger: "customer_reply" }, meta });
+      const paused = t.slaPausedAt ? Math.max(0, at.getTime() - t.slaPausedAt.getTime()) : 0;
+      target = await tx.ticket.update({
+        where: { id: t.id },
+        data: {
+          status: "assigned",
+          slaPausedAt: null,
+          slaPausedMs: { increment: BigInt(paused) },
+          ...(t.resolutionDue && paused ? { resolutionDue: new Date(t.resolutionDue.getTime() + paused) } : {}),
+        },
+      });
+    } else if (from === "resolved") {
+      // BR-TKT-05: a customer reply on Resolved reopens to Assigned. The machine lists this transition for system /
+      // support actors; the audit row names the requester, so `metadata.trigger` records why (reviewer R-11).
+      await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "customer_reply", actor, after: { reopenedCount: t.reopenedCount + 1 }, metadata: { trigger: "customer_reply" }, meta });
+      target = await tx.ticket.update({ where: { id: t.id }, data: { status: "assigned", resolvedAt: null, reopenedCount: { increment: 1 } } });
+    } else if (from === "closed") {
+      if (!reopenFlag) {
+        // B-64: read-only to the customer; the UI offers "Create a new ticket" (RTKT-02).
+        throw conflict("invalid_state_transition", "This ticket is closed. Create a new ticket instead.", { currentStatus: "closed", attemptedAction: "reply" });
+      }
+      const withinWindow = !!t.closedAt && at.getTime() - t.closedAt.getTime() <= REOPEN_WINDOW_DAYS * DAY_MS;
+      if (withinWindow) {
+        // BR-TKT-18 (proposed, FF_TICKET_CUSTOMER_REOPEN) with BR-TKT-06: reopen within 30 days of closing.
+        await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "reopen", actor, after: { reopenedCount: t.reopenedCount + 1 }, metadata: { trigger: "customer_reply" }, meta });
+        target = await tx.ticket.update({ where: { id: t.id }, data: { status: "assigned", closedAt: null, resolvedAt: null, reopenedCount: { increment: 1 } } });
+      } else {
+        // BR-TKT-06: later replies start a new ticket linked to the old one.
+        target = await tx.ticket.create({
+          data: {
+            requesterId: t.requesterId,
+            companyKind: t.companyKind,
+            buyerCompanyId: t.buyerCompanyId,
+            supplierCompanyId: t.supplierCompanyId,
+            channel: "web",
+            category: ticketCategoryOf(t.category),
+            priority: "medium",
+            status: "open",
+            subject: t.subject,
+            description: input.body,
+            relatedType: "ticket",
+            relatedId: t.id,
+            ...slaDueDates("medium", at),
+            createdAt: at,
+          },
+        });
+        await audit(tx, {
+          actor,
+          action: "ticket.created",
+          entityType: "Ticket",
+          entityId: target.id,
+          entityPublicId: target.publicId,
+          after: { status: "open", category: target.category, priority: "medium", channel: "web", linkedTicketId: t.publicId },
+          meta,
+        });
+      }
+    }
+
+    const files = await claimAttachments(tx, ctx, input.attachmentUploadIds, target.id);
+    const msg = await tx.ticketMessage.create({
+      data: { ticketId: target.id, senderId: ctx.user.id, body: input.body, isInternal: false, attachmentFileIds: files, createdAt: at },
+      include: { sender: { select: { id: true, name: true } } },
+    });
+    await audit(tx, {
+      actor,
+      action: "ticket_message.created",
+      entityType: "TicketMessage",
+      entityId: msg.id,
+      entityPublicId: target.publicId,
+      after: { ticketId: target.publicId, author: "requester", attachments: files.length, statusBefore: from, statusAfter: target.status },
+      meta,
+    });
+    // Newest activity first in RTKT-01 (updatedAt), also when the status did not change.
+    t = await tx.ticket.update({ where: { id: target.id }, data: { updatedAt: at } });
+    const emails = await notifySupport(tx, t);
+    const [message] = await messageDtos(tx, t, [msg]);
+    return { result: { message: message!, ticket: await ticketDto(tx, t, reopenFlag) }, emails };
+  });
+  await flushNotificationEmails(emails);
+  return result;
+}
+
+// ---- CONT-01 (FF_CONTACT_FORM_TICKETS) ----------------------------------------------------------------------------------
+
+/**
+ * B-35 default (proposed): stores a ContactMessage; a signed-in buyer or supplier also gets a Ticket (Open, channel
+ * `email`, category Other, Medium, SLA) with the message as its description. Guest tickets need a nullable requester
+ * on Ticket (schema note, waits for the flag), so a guest's message is stored without a ticket (`ticketId: null`).
+ * A filled honeypot answers the same and stores nothing. The acknowledgement e-mail is sandboxed on staging.
+ */
+export async function createContactRequest(ctx: SessionContext | null, input: ContactRequestCreateInput, ip: string | null, meta: RequestMeta) {
+  if (input.website && input.website.trim() !== "") return { received: true as const, ticketId: null };
+  const requester = ctx && !ctx.isStaff ? ctx : null;
+  const company = requester ? requesterCompany(requester) : null;
+  const ticket = await db().$transaction(async (tx) => {
+    const at = now();
+    const actor = requester ? actorOf(requester, company?.companyKind ?? undefined) : { id: null, role: "guest" };
+    const cm = await tx.contactMessage.create({
+      data: { name: input.name, email: input.email.toLowerCase(), subject: input.subject || null, message: input.message, ip },
+    });
+    await audit(tx, {
+      actor,
+      action: "contact_message.created",
+      entityType: "ContactMessage",
+      entityId: cm.id,
+      after: { signedIn: !!requester, hasSubject: !!input.subject },
+      meta,
+    });
+    if (!requester || !company) return null;
+    const t = await tx.ticket.create({
+      data: {
+        requesterId: requester.user.id,
+        ...company,
+        channel: "email",
+        category: "other",
+        priority: "medium",
+        status: "open",
+        subject: input.subject || "Contact form message",
+        description: input.message,
+        ...slaDueDates("medium", at),
+        createdAt: at,
+      },
+    });
+    await tx.ticketMessage.create({
+      data: { ticketId: t.id, senderId: requester.user.id, body: input.message, isInternal: false, attachmentFileIds: [], createdAt: at },
+    });
+    await audit(tx, {
+      actor,
+      action: "ticket.created",
+      entityType: "Ticket",
+      entityId: t.id,
+      entityPublicId: t.publicId,
+      after: { status: "open", category: "other", priority: "medium", channel: "email", contactMessageId: cm.id },
+      meta,
+    });
+    return t;
+  });
+  try {
+    const base = primaryBaseUrl();
+    const supportPath = ticket?.companyKind === "supplier" ? "/supplier/support" : "/buyer/support";
+    await sendEmail({
+      to: input.email,
+      ...notificationEmail({
+        title: ticket ? `We received your message (${ticket.publicId})` : "We received your message",
+        body: "Thank you for contacting Tenzen.shop. Our support team will get back to you.",
+        url: ticket ? `${base}${supportPath}/${ticket.publicId}` : null,
+      }),
+    });
+  } catch (err) {
+    console.error("[contact] acknowledgement not sent", err instanceof Error ? err.message : err);
+  }
+  return { received: true as const, ticketId: ticket?.publicId ?? null };
+}

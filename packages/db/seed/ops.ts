@@ -40,12 +40,15 @@ export const FEATURE_FLAGS = [
   "FF_COMPLETE_ON_SETTLEMENT",
   "FF_CONTACT_FORM_TICKETS",
   "FF_DIRECT_ORDER_MOQ_CHECK",
+  "FF_DISCOVERY_PERSONALIZATION",
   "FF_DISPUTE_APPEAL",
   "FF_DISPUTE_MEDIATION",
   "FF_DISPUTE_WINDOW_EXTENDED",
   "FF_EDITABLE_ORDER_RULES",
   "FF_EXTRA_EXPORTS",
   "FF_FLAG_RULE_EXTRAS",
+  "FF_GUEST_RECENTLY_VIEWED",
+  "FF_HOME_TESTIMONIALS",
   "FF_INQUIRY_STATUS_AUTOMATION",
   "FF_INVOICE_PDF",
   "FF_MODERATION_PRIORITY",
@@ -55,21 +58,30 @@ export const FEATURE_FLAGS = [
   "FF_PAYMENT_RECEIPTS",
   "FF_PDP_REQUEST_QUOTE",
   "FF_PLATFORM_FEE",
+  "FF_PRODUCT_FAQ",
   "FF_PRODUCT_LIFECYCLE_EXT",
+  "FF_PRODUCT_ORDER_COUNT",
   "FF_PRODUCT_REVISION_REPLACE",
+  "FF_PUBLIC_CERTIFICATE_DOWNLOAD",
   "FF_QUOTATION_TEMPLATES",
   "FF_RFQ_CLOSE_RULES",
   "FF_RFQ_LIMITS",
   "FF_SAVED_LISTS",
+  "FF_SEARCH_RANKING_BOOSTS",
   "FF_SHIPMENT_INCIDENTS",
   "FF_SOURCING_INSIGHTS",
   "FF_STAFF_NO_COMPANY",
   "FF_SUPPLIER_METRICS",
   "FF_SUPPLIER_REVIEWS",
+  "FF_SUPPLIER_TYPE_BUCKETS",
   "FF_SUPPORT_NO_ADMIN_CONSOLE",
   "FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS",
   "FF_TICKET_AUTO_ROUTING",
+  "FF_TICKET_CUSTOMER_REOPEN",
   "FF_TRUST_SCORE",
+  "FF_UNIT_PREFERENCE",
+  "FF_UNVERIFIED_PRODUCT_PAGE",
+  "FF_UNVERIFIED_PROFILE_MEDIA",
   "FF_UNVERIFIED_SUPPLIER_LISTING",
   "FF_VERIFICATION_DOCUMENT_RENEWAL",
   "FF_VERIFICATION_NEW_CASE",
@@ -77,6 +89,12 @@ export const FEATURE_FLAGS = [
   "FF_VERIFICATION_REREVIEW_RESTORE",
   "FF_VERIFICATION_SUBMIT_CHECK",
 ];
+
+/**
+ * Release switches (M2 scope, CTO decision D2): entry points to later milestones' screens, off until that milestone
+ * ships and re-tests the M2 screens. Release toggles, not business-rule flags; mirrored in @tenzen/shared RELEASE_FLAGS.
+ */
+export const RELEASE_FEATURE_FLAGS = ["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"];
 
 export async function seedOps(db: Db): Promise<void> {
   // ---- verification cases + documents ---------------------------------------------------------
@@ -411,65 +429,7 @@ export async function seedOps(db: Db): Promise<void> {
     ],
   });
 
-  // ---- knowledge base (WF-082/083) --------------------------------------------------------------
-  const kb: [string, string, string, string, string][] = [
-    [
-      "KB-0101",
-      "how-to-confirm-delivery",
-      "How to confirm delivery",
-      "Orders",
-      "Open the order, check the shipment condition and select Confirm delivery. If you do nothing, delivery is confirmed automatically 7 days after it is marked delivered, unless a dispute is open.",
-    ],
-    [
-      "KB-0102",
-      "getting-verified",
-      "Getting your company verified",
-      "Verification",
-      "Upload your trade licence and TIN, then submit your case. A reviewer answers within 3 business days or asks for more information.",
-    ],
-    [
-      "KB-0103",
-      "understanding-incoterms",
-      "Understanding Incoterms on Tenzen",
-      "Shipping",
-      "FOB means the supplier delivers goods onto the vessel at the port of loading. After that, cost and risk pass to the buyer. Other terms are listed in the quotation form.",
-    ],
-    [
-      "KB-0104",
-      "opening-a-dispute",
-      "Opening a dispute",
-      "Disputes",
-      "Disputes can be opened from the order page. Describe the problem, upload evidence and state the amount you claim. An open dispute holds payment clearance.",
-    ],
-    [
-      "KB-0105",
-      "how-clearance-works",
-      "How payment clearance works",
-      "Payments",
-      "Three days after delivery is confirmed and with no open dispute, an order becomes eligible for clearance. Finance then clears it and the supplier settlement follows.",
-    ],
-  ];
-  await insertMany("kb articles", kb, (rows) =>
-    db.kbArticle.createMany({
-      skipDuplicates: true,
-      data: rows.map(([id, slug, title, category, body], i) => ({
-        id: uid(id),
-        publicId: id,
-        slug,
-        title,
-        category,
-        body,
-        tags: [category.toLowerCase()],
-        status: "published" as const,
-        authorId: mitu,
-        publishedAt: addDays(NOW, -40 + i),
-        helpfulYes: 12 - i,
-        helpfulNo: i,
-        createdAt: addDays(NOW, -45 + i),
-        updatedAt: addDays(NOW, -40 + i),
-      })),
-    }),
-  );
+  // ---- knowledge base (WF-030 Help Center, WF-082/083): seedKnowledgeBase() in discovery.ts (M2) ----------------
 
   // ---- notifications, preferences, saved items, searches, recent views ------------------------------
   const emma = u("emma.schneider");
@@ -589,14 +549,14 @@ export async function seedOps(db: Db): Promise<void> {
         id: uid("ss:emma:jute"),
         userId: emma,
         name: "Jute bags, verified exporters",
-        query: { q: "jute shopping bag", verification: ["verified_exporter"], moqMax: 5000 },
+        query: { type: "products", q: "jute shopping bag", verification: ["verified_exporter"], moqMax: 5000 },
         alertsEnabled: true,
       },
       {
         id: uid("ss:emma:linen"),
         userId: emma,
         name: "OEKO-TEX bed linen",
-        query: { q: "bed sheet", certifications: ["OEKO-TEX"] },
+        query: { type: "products", q: "bed sheet", certifications: ["OEKO-TEX"] },
         alertsEnabled: false,
       },
     ],
@@ -620,6 +580,17 @@ export async function seedOps(db: Db): Promise<void> {
         key,
         enabled: false,
         description: "Proposed default off. See docs/BLOCKERS.md.",
+      })),
+    }),
+  );
+  await insertMany("feature flags (release)", RELEASE_FEATURE_FLAGS, (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({
+        id: uid(`ff:${key}`),
+        key,
+        enabled: false,
+        description: "Release switch (M2 decision D2): off until the target milestone ships.",
       })),
     }),
   );

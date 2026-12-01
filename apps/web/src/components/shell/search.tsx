@@ -1,5 +1,6 @@
 "use client";
-import { Clock, Search } from "lucide-react";
+import { Building2, Clock, FolderTree, ImageOff, Search } from "lucide-react";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -12,12 +13,31 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Button, Dialog, IconButton, Switch, cn } from "@tenzen/ui";
-import { addRecent, loadRecent, saveRecent, searchHref, type SearchScope } from "./recent-searches";
+import {
+  Button,
+  Dialog,
+  IconButton,
+  Spinner,
+  Switch,
+  VerificationBadge,
+  cn,
+  formatCount,
+  type VerificationLevel,
+} from "@tenzen/ui";
+import {
+  addRecent,
+  categoriesWithProducts,
+  loadRecent,
+  saveRecent,
+  searchHref,
+  type SearchScope,
+} from "./recent-searches";
 import { readSlashPref, searchShortcut, setSlashPref, useSlashPref } from "./shortcuts";
 
 interface SearchApi {
   openSearch: (scope?: SearchScope) => void;
+  /** FF_SAVED_SEARCHES: results offer "Save this search". */
+  saveSearch: boolean;
 }
 const SearchContext = createContext<SearchApi | null>(null);
 
@@ -31,14 +51,19 @@ export function useGlobalSearch(): SearchApi {
  * WF-113 global search overlay. Ctrl/Cmd+K opens it from anywhere; "/" too, outside text fields, unless the user
  * turned that single-key shortcut off (A11Y-05, see shortcuts.ts). Esc closes, focus is trapped
  * while open and returns to the trigger. Full-screen below 768px (Dialog sheet). Submits to /search?q=&type=.
+ * Typing shows SRCH-01 results (products, suppliers, categories; public records only, BR-DISC-05) with
+ * "See all N results" and, while FF_SAVED_SEARCHES is on, "Save this search" (D-27, F-DISC-14).
  * Recent searches are kept in this browser's localStorage only.
  */
 export function SearchProvider({
   action = "/search",
+  saveSearch = false,
   children,
 }: {
   /** Where the query goes (marketplace: /search). */
   action?: string;
+  /** FF_SAVED_SEARCHES (CFG-01): offer "Save this search", which opens the dialog on the results page. */
+  saveSearch?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -65,7 +90,7 @@ export function SearchProvider({
     };
   }, []);
 
-  const api = useMemo(() => ({ openSearch }), [openSearch]);
+  const api = useMemo(() => ({ openSearch, saveSearch }), [openSearch, saveSearch]);
   return (
     <SearchContext.Provider value={api}>
       {children}
@@ -80,6 +105,7 @@ export function SearchProvider({
         {open ? (
           <SearchPanel
             action={action}
+            saveSearch={saveSearch}
             scope={scope}
             onScope={setScope}
             onDone={() => setOpen(false)}
@@ -90,13 +116,84 @@ export function SearchProvider({
   );
 }
 
+/** SRCH-01 response (components/schemas/SearchSuggestions, the fields shown). */
+interface Suggestions {
+  q: string;
+  products: {
+    id: string;
+    slug: string;
+    name: string;
+    thumbnailUrl: string | null;
+    category: { name: string };
+    supplierName: string;
+  }[];
+  suppliers: {
+    id: string;
+    slug: string;
+    name: string;
+    logoUrl: string | null;
+    district: string | null;
+    division: string | null;
+    verificationLevel: string;
+  }[];
+  categories: { id: string; slug: string; name: string; path: string[]; productCount: number }[];
+  terms: string[];
+  totals: { products: number; suppliers: number };
+}
+
+type SuggestState =
+  | { kind: "idle" }
+  | { kind: "loading"; q: string }
+  | { kind: "ready"; q: string; data: Suggestions }
+  | { kind: "error"; q: string };
+
+const PUBLIC_LEVELS: readonly string[] = ["verified", "verified_exporter", "audited"];
+
+/** Debounced SRCH-01 (250 ms, 2+ characters); a newer keystroke cancels the older request. */
+function useSuggestions(q: string): SuggestState {
+  const [state, setState] = useState<SuggestState>({ kind: "idle" });
+  useEffect(() => {
+    const term = q.trim().replace(/\s+/g, " ").slice(0, 100);
+    const ctl = new AbortController();
+    const t = window.setTimeout(
+      async () => {
+        if (term.length < 2) {
+          setState({ kind: "idle" });
+          return;
+        }
+        setState({ kind: "loading", q: term });
+        try {
+          const p = new URLSearchParams({ q: term, scope: "all", limit: "5" });
+          const res = await fetch(`/api/v1/search/suggest?${p.toString()}`, {
+            signal: ctl.signal,
+            headers: { accept: "application/json" },
+          });
+          if (!res.ok) throw new Error(String(res.status));
+          const data = (await res.json()) as Suggestions;
+          if (!ctl.signal.aborted) setState({ kind: "ready", q: term, data });
+        } catch {
+          if (!ctl.signal.aborted) setState({ kind: "error", q: term });
+        }
+      },
+      term.length < 2 ? 0 : 250,
+    );
+    return () => {
+      window.clearTimeout(t);
+      ctl.abort();
+    };
+  }, [q]);
+  return state;
+}
+
 function SearchPanel({
   action,
+  saveSearch,
   scope,
   onScope,
   onDone,
 }: {
   action: string;
+  saveSearch: boolean;
   scope: SearchScope;
   onScope: (s: SearchScope) => void;
   onDone: () => void;
@@ -109,6 +206,7 @@ function SearchPanel({
   const errorId = useId();
   const recentId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const suggestions = useSuggestions(q);
 
   const go = (query: string) => {
     const clean = query.trim();
@@ -214,6 +312,23 @@ function SearchPanel({
         ) : null}
       </form>
 
+      {suggestions.kind === "idle" ? null : (
+        <OverlayResults
+          state={suggestions}
+          scope={scope}
+          action={action}
+          saveSearch={saveSearch}
+          onFollow={(query) => {
+            if (query) {
+              const next = addRecent(recent, query);
+              saveRecent(next);
+              setRecent(next);
+            }
+            onDone();
+          }}
+        />
+      )}
+
       <section aria-labelledby={recentId} className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <h3 id={recentId} className="t-label-caps text-ink-muted uppercase">
@@ -248,6 +363,178 @@ function SearchPanel({
       </section>
       <ShortcutHelp />
     </div>
+  );
+}
+
+const rowLink =
+  "flex min-h-11 items-center gap-3 rounded-md px-2 py-1.5 text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent";
+const groupTitle = "t-label-caps px-2 text-ink-muted uppercase";
+const oneLine = "overflow-hidden text-ellipsis whitespace-nowrap";
+
+/** WF-113 results: products, suppliers and categories from SRCH-01, then "See all N results" for the scope. */
+function OverlayResults({
+  state,
+  scope,
+  action,
+  saveSearch,
+  onFollow,
+}: {
+  state: Exclude<SuggestState, { kind: "idle" }>;
+  scope: SearchScope;
+  action: string;
+  saveSearch: boolean;
+  /** A result link was followed: close the overlay (and remember the query for "See all"). */
+  onFollow: (query?: string) => void;
+}) {
+  const data = state.kind === "ready" ? state.data : null;
+  // UX-11: a category row must lead to results, so categories without a public product are not offered.
+  const categories = data ? categoriesWithProducts(data.categories) : [];
+  const total = data ? (scope === "suppliers" ? data.totals.suppliers : data.totals.products) : 0;
+  const empty = !!data && !data.products.length && !data.suppliers.length && !categories.length;
+  const status =
+    state.kind === "loading"
+      ? "Searching…"
+      : state.kind === "error"
+        ? "Suggestions aren't available right now."
+        : empty
+          ? `No matches for ${state.q}.`
+          : `${formatCount(total)} ${scope} found for ${state.q}.`;
+  const seeAll = searchHref(action, state.q, scope);
+  return (
+    <section
+      aria-label="Search results"
+      className="flex flex-col gap-4"
+      data-testid="search-overlay-results"
+      aria-busy={state.kind === "loading" || undefined}
+    >
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      {state.kind === "loading" ? (
+        <p className="t-body flex items-center gap-2 text-ink-muted" aria-hidden="true">
+          <Spinner /> Searching…
+        </p>
+      ) : null}
+      {state.kind === "error" ? (
+        <p className="t-body text-ink-muted" data-testid="search-overlay-error">
+          Suggestions aren&apos;t available right now. Press Enter to search.
+        </p>
+      ) : null}
+      {empty ? (
+        <p className="t-body text-ink-muted" data-testid="search-overlay-empty">
+          No matches for “{state.q}”. Press Enter to search all {scope}, or try another spelling.
+        </p>
+      ) : null}
+      {data && data.products.length ? (
+        <div className="flex flex-col gap-1" data-testid="search-overlay-products">
+          <h3 className={groupTitle}>Products</h3>
+          <ul className="flex flex-col">
+            {data.products.map((p) => (
+              <li key={p.id}>
+                <Link href={`/p/${p.slug}-${p.id}`} className={rowLink} onClick={() => onFollow()}>
+                  <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-slate-teal-50 text-ink-muted">
+                    {p.thumbnailUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- served by UPL-09, sizes vary
+                      <img src={p.thumbnailUrl} alt="" className="size-full object-cover" />
+                    ) : (
+                      <ImageOff aria-hidden="true" size={16} />
+                    )}
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className={cn("t-body-strong", oneLine)}>{p.name}</span>
+                    <span className={cn("t-small text-ink-muted", oneLine)}>
+                      {p.supplierName} · {p.category.name}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {data && data.suppliers.length ? (
+        <div className="flex flex-col gap-1" data-testid="search-overlay-suppliers">
+          <h3 className={groupTitle}>Suppliers</h3>
+          <ul className="flex flex-col">
+            {data.suppliers.map((s) => (
+              <li key={s.id}>
+                <Link href={`/s/${s.slug}-${s.id}`} className={rowLink} onClick={() => onFollow()}>
+                  <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-slate-teal-50 text-ink-muted">
+                    {s.logoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- served by UPL-09, sizes vary
+                      <img src={s.logoUrl} alt="" className="size-full object-cover" />
+                    ) : (
+                      <Building2 aria-hidden="true" size={16} />
+                    )}
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn("t-body-strong", oneLine)}>{s.name}</span>
+                    {s.district || s.division ? (
+                      <span className={cn("t-small text-ink-muted", oneLine)}>
+                        {s.district ?? s.division}
+                      </span>
+                    ) : null}
+                  </span>
+                  {PUBLIC_LEVELS.includes(s.verificationLevel) ? (
+                    <VerificationBadge
+                      level={s.verificationLevel as VerificationLevel}
+                      className="shrink-0"
+                    />
+                  ) : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {categories.length ? (
+        <div className="flex flex-col gap-1" data-testid="search-overlay-categories">
+          <h3 className={groupTitle}>Categories</h3>
+          <ul className="flex flex-col">
+            {categories.map((c) => (
+              <li key={c.id}>
+                <Link
+                  href={`${action}?${new URLSearchParams({ type: "products", category: c.slug }).toString()}`}
+                  className={rowLink}
+                  onClick={() => onFollow()}
+                >
+                  <FolderTree aria-hidden="true" size={16} className="shrink-0 text-ink-muted" />
+                  <span className={cn("t-body min-w-0 flex-1", oneLine)}>{c.path.join(" › ")}</span>
+                  <span className="t-small shrink-0 text-ink-muted">
+                    {formatCount(c.productCount)}
+                    <span className="sr-only"> products</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {data && total > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+          <Button asChild variant="secondary" size="sm">
+            <Link
+              href={seeAll}
+              onClick={() => onFollow(state.q)}
+              data-testid="search-overlay-see-all"
+            >
+              See all {formatCount(total)} {total === 1 ? "result" : "results"}
+            </Link>
+          </Button>
+          {saveSearch ? (
+            <Button asChild variant="link" size="sm">
+              <Link
+                href={`${seeAll}&save=1`}
+                onClick={() => onFollow(state.q)}
+                data-testid="search-overlay-save"
+              >
+                Save this search
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -295,63 +582,143 @@ export function SearchIconButton({ label = "Search" }: { label?: string }) {
 
 /**
  * Desktop header search (WF-110): a real GET form (works without JavaScript) with the Products | Suppliers scope.
+ * Typing 2+ characters shows the WF-113 results (SRCH-01 products, suppliers, categories, "See all N", "Save this
+ * search") in a popup under the field (review UX-7). Down Arrow moves into the results, Esc closes them and keeps
+ * focus in the field, leaving the form closes them; Enter still searches.
  */
 export function HeaderSearchForm({ action = "/search" }: { action?: string }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [scope, setScope] = useState<SearchScope>("products");
-  const { openSearch } = useGlobalSearch();
+  const [popup, setPopup] = useState(false);
+  const { openSearch, saveSearch } = useGlobalSearch();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const panelId = useId();
+  const hintId = useId();
+  const suggestions = useSuggestions(q);
+  const show = popup && suggestions.kind !== "idle";
+
+  // Returning focus to the field after Esc must not reopen the results (onFocus reopens them otherwise).
+  const quietFocus = useRef(false);
+  const close = (refocus: boolean) => {
+    setPopup(false);
+    if (refocus) {
+      quietFocus.current = true;
+      inputRef.current?.focus();
+      quietFocus.current = false;
+    }
+  };
+  const firstResult = () =>
+    document.getElementById(panelId)?.querySelector<HTMLElement>("a[href], button:not([disabled])");
+
   return (
-    <form
-      role="search"
-      action={action}
-      method="get"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const clean = q.trim();
-        if (!clean) {
-          openSearch(scope);
-          return;
-        }
-        saveRecent(addRecent(loadRecent(), clean));
-        router.push(searchHref(action, clean, scope));
+    <div
+      ref={wrapRef}
+      className="relative flex min-w-0 flex-1"
+      onBlur={(e) => {
+        if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) setPopup(false);
       }}
-      className="flex h-10 min-w-0 flex-1 items-stretch rounded-md border border-ink-subtle bg-surface-raised hover:border-ink-muted"
-      data-testid="header-search"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && popup) {
+          e.preventDefault();
+          e.stopPropagation();
+          close(true);
+        }
+      }}
     >
-      <label htmlFor="tz-header-scope" className="sr-only">
-        Search in
-      </label>
-      <select
-        id="tz-header-scope"
-        name="type"
-        value={scope}
-        onChange={(e) => setScope(e.target.value as SearchScope)}
-        className="t-body-strong shrink-0 cursor-pointer rounded-l-md border-r border-ink-subtle bg-surface px-2 text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+      <form
+        role="search"
+        aria-label="Site search"
+        action={action}
+        method="get"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const clean = q.trim();
+          setPopup(false);
+          if (!clean) {
+            openSearch(scope);
+            return;
+          }
+          saveRecent(addRecent(loadRecent(), clean));
+          router.push(searchHref(action, clean, scope));
+        }}
+        className="flex h-10 min-w-0 flex-1 items-stretch rounded-md border border-ink-subtle bg-surface-raised hover:border-ink-muted"
+        data-testid="header-search"
       >
-        <option value="products">Products</option>
-        <option value="suppliers">Suppliers</option>
-      </select>
-      <label htmlFor="tz-header-q" className="sr-only">
-        Search {scope}
-      </label>
-      <input
-        id="tz-header-q"
-        name="q"
-        type="search"
-        autoComplete="off"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Search products, suppliers or categories"
-        className="t-body min-w-0 flex-1 bg-transparent px-3 text-ink placeholder:text-ink-muted focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
-      />
-      <button
-        type="submit"
-        aria-label="Search"
-        className="inline-flex w-11 shrink-0 items-center justify-center rounded-r-md text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
-      >
-        <Search aria-hidden="true" size={18} />
-      </button>
-    </form>
+        <label htmlFor="tz-header-scope" className="sr-only">
+          Search in
+        </label>
+        <select
+          id="tz-header-scope"
+          name="type"
+          value={scope}
+          onChange={(e) => setScope(e.target.value as SearchScope)}
+          className="t-body-strong shrink-0 cursor-pointer rounded-l-md border-r border-ink-subtle bg-surface px-2 text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+        >
+          <option value="products">Products</option>
+          <option value="suppliers">Suppliers</option>
+        </select>
+        <label htmlFor="tz-header-q" className="sr-only">
+          Search {scope}
+        </label>
+        <input
+          ref={inputRef}
+          id="tz-header-q"
+          name="q"
+          type="search"
+          autoComplete="off"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPopup(true);
+          }}
+          onFocus={() => {
+            if (!quietFocus.current && q.trim().length >= 2) setPopup(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" && show) {
+              const first = firstResult();
+              if (first) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+          }}
+          aria-controls={show ? panelId : undefined}
+          aria-describedby={hintId}
+          placeholder="Search products, suppliers or categories"
+          className="t-body min-w-0 flex-1 bg-transparent px-3 text-ink placeholder:text-ink-muted focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+        />
+        <span id={hintId} className="sr-only">
+          Results appear below as you type. Press Down Arrow to move to them.
+        </span>
+        <button
+          type="submit"
+          aria-label="Search"
+          className="inline-flex w-11 shrink-0 items-center justify-center rounded-r-md text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+        >
+          <Search aria-hidden="true" size={18} />
+        </button>
+      </form>
+      {show ? (
+        <div
+          id={panelId}
+          className="absolute inset-x-0 top-full z-50 mt-1 max-h-[min(70vh,560px)] overflow-y-auto rounded-md border border-line bg-surface-raised p-3 shadow-raised"
+          data-testid="header-search-popup"
+        >
+          <OverlayResults
+            state={suggestions}
+            scope={scope}
+            action={action}
+            saveSearch={saveSearch}
+            onFollow={(query) => {
+              if (query) saveRecent(addRecent(loadRecent(), query));
+              setPopup(false);
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }

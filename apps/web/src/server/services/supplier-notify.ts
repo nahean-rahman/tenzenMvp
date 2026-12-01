@@ -1,11 +1,11 @@
 // Supplier-facing notifications for product moderation (BR-NOT-11: product approved / rejected / changes requested →
-// supplier; D-10 appeal decisions; BR-PRD-22 "warn sender"). The in-app rows are written in the caller's transaction
-// so they commit with the decision; e-mail goes through the email adapter (outbox on dev/test, sandbox on staging)
-// after the transaction, honouring the recipient's NotificationPreference for the event (default on).
+// supplier; D-10 appeal decisions). Delivered through the shared dispatcher (notify/registry.ts dispatchRendered): the
+// in-app rows are written in the caller's transaction so they commit with the decision, and each recipient's NPREF
+// switches for the mapped event (`product.moderation`, NOTIFICATION_TYPE_EVENTS) decide in-app and e-mail (BR-NOT-17,
+// default on). E-mail goes out after commit (outbox on dev/test, sandbox on staging, BR-NOT-18).
 import type { DbOrTx } from "@tenzen/db";
-import { primaryBaseUrl } from "../base-url";
 import { db } from "../db";
-import { notificationEmail, sendEmail } from "../email";
+import { dispatchRendered, flushNotificationEmails, type PendingNotificationEmail } from "../notify/registry";
 
 /** Roles that work on products (spec 12 supplier.products.write / manage) and so hear about moderation outcomes. */
 const PRODUCT_ROLES = ["owner", "manager", "sales"] as const;
@@ -22,12 +22,7 @@ export interface SupplierNotice {
   alsoUserId?: string | null;
 }
 
-export interface PendingEmail {
-  to: string;
-  title: string;
-  body: string | null;
-  url: string;
-}
+export type PendingEmail = PendingNotificationEmail;
 
 /** Writes in-app notifications in `tx` and returns the e-mails to send once the transaction committed. */
 export async function notifySupplier(tx: DbOrTx, n: SupplierNotice): Promise<PendingEmail[]> {
@@ -40,40 +35,17 @@ export async function notifySupplier(tx: DbOrTx, n: SupplierNotice): Promise<Pen
     },
     select: { userId: true, user: { select: { email: true } } },
   });
-  if (members.length === 0) return [];
-  await tx.notification.createMany({
-    data: members.map((m) => ({
-      userId: m.userId,
-      type: n.type,
-      title: n.title,
-      body: n.body ?? null,
-      link: n.link,
-      data: { workspace: "supplier", category: "products", ...(n.data ?? {}) },
-    })),
-  });
-  const optedOut = new Set(
-    (
-      await tx.notificationPreference.findMany({
-        where: { userId: { in: members.map((m) => m.userId) }, eventKey: n.type, emailEnabled: false },
-        select: { userId: true },
-      })
-    ).map((p) => p.userId),
+  return dispatchRendered(
+    tx,
+    { type: n.type, title: n.title, body: n.body ?? null, link: n.link, workspace: "supplier", category: "products" },
+    members.map((m) => ({ userId: m.userId, email: m.user.email })),
+    n.data ?? {},
   );
-  const url = `${primaryBaseUrl()}${n.link}`;
-  return members
-    .filter((m) => !optedOut.has(m.userId))
-    .map((m) => ({ to: m.user.email, title: n.title, body: n.body ?? null, url }));
 }
 
 /** Sends the e-mails collected by notifySupplier (after commit). A failed send never undoes the decision. */
 export async function flushEmails(emails: PendingEmail[]): Promise<void> {
-  for (const e of emails) {
-    try {
-      await sendEmail({ to: e.to, ...notificationEmail({ title: e.title, body: e.body, url: e.url }) });
-    } catch (err) {
-      console.error("[supplier-notify] email not sent", err instanceof Error ? err.message : err);
-    }
-  }
+  await flushNotificationEmails(emails);
 }
 
 /** Convenience for callers outside a transaction. */

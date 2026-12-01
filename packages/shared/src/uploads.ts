@@ -1,6 +1,8 @@
-// Upload rules (D-25 J5 approved; BR-FILE-01/02/05/06; OpenAPI UploadIntentRequest / UploadPurpose).
+// Upload rules (D-25 J5 approved; BR-FILE-01/02/03/05/06; OpenAPI UploadIntentRequest / UploadPurpose).
 // Images jpg/png/webp <= 10 MB; documents pdf <= 20 MB; text/csv only for product_import_csv behind the D-10
-// flag FF_PRODUCT_CSV_IMPORT. The server sniffs magic bytes; the declared type must match the content.
+// flag FF_PRODUCT_CSV_IMPORT; XLSX spreadsheets <= 20 MB for inquiry attachments (BR-FILE-03, INQ-01). The server
+// sniffs the content; the declared type must match it.
+import { inspectXlsx } from "./ooxml";
 import type { PermissionKey } from "./permissions";
 
 export const MB = 1024 * 1024;
@@ -11,7 +13,10 @@ export const CSV_MAX_BYTES = 20 * MB;
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export const DOCUMENT_TYPES = ["application/pdf"] as const;
 export const CSV_TYPES = ["text/csv"] as const;
-export const UPLOAD_CONTENT_TYPES = [...IMAGE_TYPES, ...DOCUMENT_TYPES, ...CSV_TYPES] as const;
+export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" as const;
+/** BR-FILE-03 message attachments: PDF, JPG, XLSX (Office Open XML workbook; macro-enabled workbooks are refused). */
+export const SPREADSHEET_TYPES = [XLSX_TYPE] as const;
+export const UPLOAD_CONTENT_TYPES = [...IMAGE_TYPES, ...DOCUMENT_TYPES, ...CSV_TYPES, ...SPREADSHEET_TYPES] as const;
 export type UploadContentType = (typeof UPLOAD_CONTENT_TYPES)[number];
 
 export const UPLOAD_PURPOSES = [
@@ -52,6 +57,12 @@ export interface PurposeRule {
   permissions: Readonly<Partial<Record<UploadWorkspaceKind, PermissionKey>>>;
   /** Uploads allowed before the caller has any workspace (support ticket attachments; SELF ownership). */
   allowWithoutWorkspace?: boolean;
+  /**
+   * Personal files (security review M2 L-3; BR-TKT-13 "only the requester sees their tickets"): readable through the
+   * uploader's own ownership only, never through a shared company membership. Staff reach them later through the
+   * attached entity's read check (UPL-05), not through the company.
+   */
+  ownerOnly?: boolean;
   /** Feature flag that must be on. */
   flag?: string;
 }
@@ -85,8 +96,9 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
     permissions: { supplier: "supplier.verification.documents.write" },
   },
   rfq_attachment: { contentTypes: DOC_OR_IMG, visibility: "private", permissions: { buyer: "buyer.rfqs.write" } },
+  // BR-FILE-03 (approved): inquiry attachments are PDF, JPG or XLSX (PNG / WEBP kept from the M0 image set).
   inquiry_attachment: {
-    contentTypes: DOC_OR_IMG,
+    contentTypes: [...DOC_OR_IMG, ...SPREADSHEET_TYPES],
     visibility: "private",
     permissions: { buyer: "buyer.inquiries.write", supplier: "supplier.inquiries.write" },
   },
@@ -125,6 +137,7 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
       support: "support.tickets.work",
     },
     allowWithoutWorkspace: true,
+    ownerOnly: true,
   },
   kb_attachment: {
     contentTypes: DOC_OR_IMG,
@@ -144,6 +157,9 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
 export function uploadPermissionFor(purpose: UploadPurpose, kind: UploadWorkspaceKind): PermissionKey | null {
   return PURPOSE_RULES[purpose].permissions[kind] ?? null;
 }
+
+/** Purposes whose files only their uploader reaches by ownership (security review M2 L-3). */
+export const OWNER_ONLY_PURPOSES: readonly UploadPurpose[] = UPLOAD_PURPOSES.filter((p) => PURPOSE_RULES[p].ownerOnly === true);
 
 /** Private purposes whose downloads are audit-logged (UPL-05 description). */
 export const AUDITED_DOWNLOAD_PURPOSES: readonly UploadPurpose[] = [
@@ -219,6 +235,7 @@ export function sniffContentType(bytes: Uint8Array): UploadContentType | null {
   const b = (i: number) => bytes[i] ?? -1;
   const ascii = (start: number, text: string) =>
     [...text].every((ch, i) => b(start + i) === ch.charCodeAt(0));
+  if (isZip(bytes)) return isXlsxWorkbook(bytes) ? XLSX_TYPE : null;
   if (b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) return "image/jpeg";
   if (
     [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b(i) === v)
@@ -228,6 +245,21 @@ export function sniffContentType(bytes: Uint8Array): UploadContentType | null {
   if (ascii(0, "%PDF-")) return "application/pdf";
   if (bytes.length > 0 && looksLikeText(bytes)) return "text/csv";
   return null;
+}
+
+/** ZIP local file header `PK\x03\x04` (XLSX and every other Office Open XML file). */
+export function isZip(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+}
+
+/**
+ * An XLSX workbook (security review M2 M-1): a well-formed OPC package whose `[Content_Types].xml` and relationship
+ * parts declare a plain SpreadsheetML workbook and no VBA project, ActiveX control, OLE object or embedded package
+ * (part names compared case-insensitively; see `inspectXlsx`). Macro-enabled `.xlsm`, binary `.xlsb`, add-ins and
+ * templates are refused. Pass the whole file: the central directory sits at the end.
+ */
+export function isXlsxWorkbook(bytes: Uint8Array): boolean {
+  return isZip(bytes) && inspectXlsx(bytes).ok;
 }
 
 function looksLikeText(bytes: Uint8Array): boolean {
@@ -255,6 +287,33 @@ export function sanitizeFileName(name: string): string {
   // eslint-disable-next-line no-control-regex
   const cleaned = base.replace(/[\u0000-\u001f\u007f"<>|:*?]/g, "_").trim();
   return (cleaned || "file").slice(0, 255);
+}
+
+/** The canonical file extension of each upload type; the first is the one appended (security review M2 M-1). */
+export const EXTENSIONS_BY_TYPE: Record<UploadContentType, readonly string[]> = {
+  "image/jpeg": [".jpg", ".jpeg"],
+  "image/png": [".png"],
+  "image/webp": [".webp"],
+  "application/pdf": [".pdf"],
+  "text/csv": [".csv"],
+  [XLSX_TYPE]: [".xlsx"],
+};
+
+/**
+ * The stored and downloaded file name, bound to the verified content type (security review M2 M-1): the name keeps
+ * its extension only when that extension belongs to `contentType`; otherwise its last extension is replaced (or one
+ * is appended). `Quote.xlsm` stored as XLSX downloads as `Quote.xlsx`, `photo.html` stored as JPEG as `photo.jpg`.
+ * Unknown types fall back to the sanitised name.
+ */
+export function bindFileExtension(name: string, contentType: string): string {
+  const safe = sanitizeFileName(name);
+  const allowed = (EXTENSIONS_BY_TYPE as Record<string, readonly string[] | undefined>)[contentType];
+  if (!allowed) return safe;
+  const lower = safe.toLowerCase();
+  if (allowed.some((ext) => lower.endsWith(ext) && lower.length > ext.length)) return safe;
+  const dot = safe.lastIndexOf(".");
+  const stem = (dot > 0 ? safe.slice(0, dot) : safe).replace(/[.\s]+$/, "") || "file";
+  return `${stem.slice(0, 255 - allowed[0]!.length)}${allowed[0]}`;
 }
 
 // ---- BR-PRD-04 product image dimensions (spec 05 §6: "1:1 or 4:3, min 800px") ------------------------------------

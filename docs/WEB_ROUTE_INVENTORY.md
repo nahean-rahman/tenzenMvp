@@ -1,5 +1,5 @@
 # Web route inventory
-Owner: tech-writer. This inventory was generated from the actual route tree under `apps/web/src/app` (branch `m1-supply`, 30 Nov 2026) and checked by reading each `page.tsx`, `layout.tsx` and `route.ts`. The M1 API rows were generated from `docs/api/openapi.yaml`, and every one was checked against an existing `route.ts` that exports the method. Only routes that exist in the code are listed. Screens for later milestones are tracked in `docs/WIREFRAME_INVENTORY.md` and `docs/TRACEABILITY.md`.
+Owner: tech-writer. This inventory was generated from the actual route tree under `apps/web/src/app` (branch `m1-supply`, 30 Nov 2026; M2 routes added from the tree on `m2-discovery`, 30 Nov 2026, T2-33) and checked by reading each `page.tsx`, `layout.tsx` and `route.ts`. The M1 API rows were generated from `docs/api/openapi.yaml`, and every one was checked against an existing `route.ts` that exports the method. Only routes that exist in the code are listed. Screens for later milestones are tracked in `docs/WIREFRAME_INVENTORY.md` and `docs/TRACEABILITY.md`.
 
 How to read the columns:
 - **Auth:**
@@ -14,7 +14,7 @@ How to read the columns:
 ## Pages
 | Route | App | WF-IDs | Auth | Roles | Rendering | Indexable | Status |
 |---|---|---|---|---|---|---|---|
-| `/` | Marketplace | WF-110, 111, 112, 113, 116 (shell); WF-001 homepage is M2 | public | all | dynamic (shell reads the session, CAT-01 and CFG-01) | yes (production) | M0 shell + placeholder ("homepage arrives in M2") |
+| `/` | Marketplace | WF-001 homepage (CATL-01, SRCH-01 hero type-ahead, save, Send inquiry); shell WF-110, 111, 112, 113, 116 | public | all | dynamic | yes (production) | M2 built; WF in_progress (pending T2-34 gate) |
 | `/onboarding/buyer` | Marketplace | WF-132 (step 3) | user (`requireUser`); a user who already has a buyer company is redirected to `/buyer` | signed-in users | dynamic | no | M0 done |
 | `/onboarding/supplier` | Marketplace | WF-031, WF-032, WF-033 (three-step supplier registration) | user (`requireUser`). Staff are denied while `FF_STAFF_NO_COMPANY` is on; supplier members who are not the Owner are denied (`supplier.company.legal.manage`) | signed-in users; Owner of the registering company | dynamic | no | M1 done |
 | `/auth/sign-in` | Auth | WF-131 | public (signed-in → `/auth/continue`) | all | dynamic | no (`noindex` metadata) | M0 done |
@@ -59,7 +59,25 @@ How to read the columns:
 | `/support/[...rest]` | Support console | WF-122 | workspace:support | staff | dynamic | no | M0 done |
 | `/legal/verification-criteria` | Marketplace | WF-089 | public (VPOL-01); read-only, "Edit Policy" not built (B-53) | all | dynamic | yes (production) | M1 done |
 | `/legal/[doc]` | Marketplace | footer policy links (spec 03); no WF-ID | public; unknown doc → 404 | all | dynamic | yes (production) | M0; texts are D-19 drafts marked "DRAFT – not legal advice" |
-| `/help` | Marketplace | Help Center landing (spec 03); WF-030 is M2 | public | all | dynamic (marketplace layout reads the session) | yes (production) | M0 placeholder: account links, policy links, contact note; no articles |
+| `/help` | Marketplace | WF-030 Help Center (HELP-01 search, categories, FAQ, contact support) | public | all | dynamic | yes (production); search, category and cursor views `noindex, follow` | M2 built; WF Done (bb1faae QA gate) |
+| `/search` | Marketplace | WF-003 grid, WF-004 `view=list`, WF-113 "See all" target; `type=products\|suppliers`; recently viewed strip and Save This Search (`FF_SAVED_SEARCHES`) for buyers | public | all | dynamic | no (`noindex, follow`, canonical `/search?q=&type=`) | M2 built; WF Done (bb1faae QA gate) |
+| `/c/[category]/[[...sub]]` | Marketplace | WF-002 category landing (root and sub-categories; hidden or unknown → 404) | public | all | dynamic | yes; filtered and past-the-end views `noindex, follow` with the bare canonical | M2 built; WF in_progress (pending T2-34 gate) |
+| `/p/[slugId]` | Marketplace | WF-006 product detail, WF-007 sticky action bar below 768 px; unavailable → 404 with alternatives (BR-DISC-04); suspended supplier → notice, `noindex` | public (save and inquiry need a buyer session; guests resume after sign-in, BR-AUTH-16) | all | dynamic | yes (available products) | WF-006 in_progress (pending T2-34 gate), WF-007 Done (bb1faae QA gate) |
+| `/suppliers` | Marketplace | WF-008 supplier discovery | public | all | dynamic | yes; filtered views `noindex, follow` | M2 built; WF in_progress (pending T2-34 gate) |
+| `/suppliers/featured` | Marketplace | WF-011 featured and trending suppliers | public; flag `FF_FEATURED_SUPPLIERS_HUB` (404 while off) | all | dynamic | yes; `?category=` `noindex, follow` | M2 built; WF Done (bb1faae QA gate) |
+| `/s/[slugId]` | Marketplace | WF-009 supplier profile (contact block for signed-in buyers only, BR-ACC-10; unverified → grey notice, `noindex`; suspended → 404) | public | all | dynamic | yes (listable suppliers) | M2 built; WF in_progress (pending T2-34 gate) |
+| `/collections/[slug]` | Marketplace | WF-010 featured collection (+ more collections; draft or out-of-window → 404) | public; flag `FF_COLLECTIONS` (404 while off) | all | dynamic | yes; past-the-end and currency views `noindex, follow` | M2 built; WF in_progress (pending T2-34 gate) |
+| `/help/[article]` | Marketplace | WF-030 help article (DRAFT label) | public; drafts, archived and unknown slugs → 404 | all | dynamic | yes (production; see KNOWN_ISSUES SEO-17) | M2 built; WF Done (bb1faae QA gate) |
+| `/about` | Marketplace | WF-129 About Us (DRAFT, D-19) | public | all | dynamic | yes (production) | M2 built; WF Done (bb1faae QA gate) |
+| `/contact` | Marketplace | WF-130 Contact Us (labelled placeholder details, D-18); form only with `FF_CONTACT_FORM_TICKETS` (off) | public | all | dynamic | yes (production) | M2 built; WF Done (bb1faae QA gate) |
+| `/how-it-works`, `/trade-assurance`, `/sell` | Marketplace | spec 03 §A info pages, no WF-ID (DRAFT, B-35 / D-19) | public | all | dynamic | yes (production) | M2 built; covered by e2e/marketplace/wf-129-130-content.spec.ts |
+| `/buyer/saved` | Buyer portal | WF-012 `?tab=products\|suppliers` (sort Recently Saved / Price: Low to High), WF-013 `?tab=searches` (`FF_SAVED_SEARCHES`) | workspace:buyer | buyer owner, manager, viewer | dynamic | no | M2 built; WF-012, WF-013 Done (bb1faae QA gate) |
+| `/buyer/recent` | Buyer portal | recently viewed (spec-only, F-DISC-15; RECV-01) | workspace:buyer | buyer owner, manager, viewer | dynamic | no | M2 built (journey J1 and permission matrix) |
+| `/buyer/settings` | Buyer portal | redirects to `/buyer/settings/profile` | workspace:buyer | buyer roles | dynamic | no | M2 built |
+| `/buyer/settings/{profile,company,addresses,team,security,notifications,region}` | Buyer portal | WF-029 (company, addresses, team: Owner edits, Manager and Viewer read-only) | workspace:buyer | buyer owner, manager, viewer | dynamic | no | M2 built; WF Done (bb1faae QA gate) |
+| `/buyer/support`, `/buyer/support/new`, `/buyer/support/[ticketId]` | Buyer portal | WF-030 my tickets: list, create, detail and reply (RTKT-01..04); another user's ticket → 404 | workspace:buyer | buyer owner, manager, viewer | dynamic | no | M2 built; WF Done (bb1faae QA gate) |
+| `/sitemap.xml`, `/sitemaps/[file]` | System | sitemap index and segments (static, categories, products-n, suppliers-n, help, collections), BR-MKT-06, ADR-007 §7 | public | — | dynamic | — | M2 built |
+| `/og-image.png` | System | default Open Graph image (SEO-06) | public | — | static | — | M2 built |
 | `/maintenance` | System | WF-124 | public | all | dynamic (CFG-01 maintenance) | no | M0 done |
 | any unknown path (`not-found.tsx`) | System | WF-122 | public | all | — | no (HTTP 404) | M0 done |
 | error boundary (`error.tsx`, `global-error.tsx`) | System | WF-123 | — | all | — | — | M0 done |
@@ -79,10 +97,11 @@ API IDs are defined in `docs/API_INVENTORY.md` and `docs/api/openapi.yaml`. "Aut
 | Method | Route | API ID | Auth | WF-IDs | Milestone | Status |
 |---|---|---|---|---|---|---|
 | GET | `/api/health` | HLTH-01 | public | WF-123, WF-124 | M0 | done |
-| GET, POST | `/api/auth/[...all]` | AUTH-01 … AUTH-11 (Better Auth subset: sign-up, sign-in, sign-out, get-session, email OTP send/verify, request/reset password, 2FA enable, verify TOTP, verify backup code) | public / session per endpoint; staff without TOTP limited to enrolment and verification | WF-131, 132, 056, 057, 076, 115 | M0 | done |
+| GET, POST | `/api/auth/[...all]` | AUTH-01 … AUTH-11 (Better Auth subset: sign-up, sign-in, sign-out, get-session, email OTP send/verify, request/reset password, 2FA enable, verify TOTP, verify backup code); M2 adds AUTH-12 change-password, AUTH-13 list-sessions, AUTH-14 revoke-session, AUTH-15 two-factor/disable (never staff) for WF-029 | public / session per endpoint; staff without TOTP limited to enrolment and verification | WF-131, 132, 056, 057, 076, 115 | M0 | done |
 | GET | `/api/v1/config` | CFG-01 | public | WF-110, 120, 124, 132 | M0 | done |
 | GET | `/api/v1/categories` | CAT-01 | public | WF-110, 112 | M0 | done |
 | GET | `/api/v1/me` | ME-01 | user (staff without TOTP allowed; reports `two_factor_required`) | WF-110, 111, 114, 115, 131 | M0 | done |
+| PATCH | `/api/v1/me` | ME-03 | user (only the caller; `units` refused, KNOWN_ISSUES R-6) | WF-029 | M2 | done |
 | PUT | `/api/v1/me/active-workspace` | ME-02 | user | WF-115 | M0 | done |
 | POST | `/api/v1/onboarding/buyer` | ONB-01 | user | WF-132 | M0 | done |
 | POST | `/api/v1/uploads` | UPL-01 | user | WF-120 | M0 | done |
@@ -215,6 +234,40 @@ Generated from `docs/api/openapi.yaml` (`x-milestone: M1`). "Key" is `x-permissi
 | POST | `/api/v1/admin/categories/{categoryId}/archive` | ACAT-06 | admin.categories.manage | WF-065 | in | done |
 | PUT | `/api/v1/admin/categories/{categoryId}/attributes` | ACAT-07 | admin.categories.manage | WF-065 | in | done |
 | DELETE | `/api/v1/admin/categories/{categoryId}` | ACAT-08 | admin.categories.manage; flag `FF_CATEGORY_DELETE` | WF-065 | proposed | done |
+| GET | `/api/v1/catalog/home` | CATL-01 | public | WF-001 | M2 | done |
+| GET | `/api/v1/catalog/products` | CATL-02 | public (BR-DISC-05 public products only) | WF-002, 003, 004, 005, 113 | M2 | done |
+| GET | `/api/v1/catalog/products/[productId]` | CATL-03 | public | WF-006, 007 | M2 | done |
+| GET | `/api/v1/catalog/products/[productId]/related` | CATL-04 | public | WF-006 | M2 | done |
+| GET | `/api/v1/catalog/suppliers` | CATL-05 | public | WF-008, 003, 113 | M2 | done |
+| GET | `/api/v1/catalog/suppliers/[supplierId]` | CATL-06 | public; contact details only for signed-in buyers (BR-ACC-10) | WF-009 | M2 | done |
+| GET | `/api/v1/catalog/suppliers/[supplierId]/products` | CATL-07 | public | WF-009 | M2 | done |
+| GET | `/api/v1/catalog/collections` | CATL-10 | public; flag `FF_COLLECTIONS` | WF-010, 110 | M2 (proposed) | done |
+| GET | `/api/v1/catalog/collections/[slug]` | CATL-08 | public; flag `FF_COLLECTIONS` | WF-010 | M2 (proposed) | done |
+| GET | `/api/v1/catalog/featured-suppliers` | CATL-09 | public; flag `FF_FEATURED_SUPPLIERS_HUB` | WF-011 | M2 (proposed) | done |
+| GET | `/api/v1/search/suggest` | SRCH-01 | public | WF-113, 110, 001 | M2 | done |
+| GET | `/api/v1/fx-rates` | FX-01 | public | WF-110, 006, 029 | M2 | done |
+| GET, POST | `/api/v1/me/saved-items` | SAVE-01, SAVE-02 | buyer owner, manager, viewer (own items) | WF-012, 005, 006, 009 | M2 | done |
+| DELETE | `/api/v1/me/saved-items/[savedItemId]` | SAVE-03 | buyer roles; another user's → 404 | WF-012, 005, 006, 009 | M2 | done |
+| GET, POST | `/api/v1/me/saved-searches` | SAVE-04, SAVE-05 | buyer roles (own searches); flag `FF_SAVED_SEARCHES` | WF-013, 003, 113 | M2 (proposed) | done |
+| PATCH, DELETE | `/api/v1/me/saved-searches/[savedSearchId]` | SAVE-06, SAVE-07 | buyer roles; another user's → 404; flag `FF_SAVED_SEARCHES` | WF-013 | M2 (proposed) | done |
+| GET, POST | `/api/v1/me/recently-viewed` | RECV-01, RECV-02 | buyer roles (own views) | WF-003, 004, 006 | M2 | done |
+| GET, PUT | `/api/v1/me/notification-preferences` | NPREF-01, NPREF-02 | user (own matrix) | WF-029, 055 | M2 | done |
+| GET, POST | `/api/v1/me/tickets` | RTKT-01, RTKT-02 | buyer and supplier roles (`support.tickets.own`); staff-only 403 | WF-030 | M2 | done |
+| GET | `/api/v1/me/tickets/[ticketId]` | RTKT-03 | requester only (teammate → 404) | WF-030 | M2 | done |
+| POST | `/api/v1/me/tickets/[ticketId]/messages` | RTKT-04 | requester only | WF-030 | M2 | done |
+| GET, PATCH | `/api/v1/buyer/company` | BUY-01, BUY-02 | buyer roles (read); Owner (write, `version`) | WF-029 | M2 | done |
+| GET, POST | `/api/v1/buyer/addresses` | BUY-03, BUY-04 | buyer roles (read); Owner (write) | WF-029 | M2 | done |
+| PATCH, DELETE | `/api/v1/buyer/addresses/[addressId]` | BUY-05, BUY-06 | Owner; another company's → 404 | WF-029 | M2 | done |
+| GET | `/api/v1/buyer/team` | BTEAM-01 | buyer roles | WF-029 | M2 | done |
+| POST | `/api/v1/buyer/team/invitations` | BTEAM-02 | Owner | WF-029 | M2 | done |
+| DELETE | `/api/v1/buyer/team/invitations/[invitationId]` | BTEAM-05 | Owner | WF-029 | M2 | done |
+| POST | `/api/v1/buyer/team/invitations/[invitationId]/resend` | BTEAM-06 | Owner | WF-029 | M2 | done |
+| PATCH, DELETE | `/api/v1/buyer/team/members/[membershipId]` | BTEAM-03, BTEAM-04 | Owner; last Owner → 409 `last_owner` | WF-029 | M2 | done |
+| POST | `/api/v1/buyer/inquiries` | INQ-01 | buyer Owner, Manager; supplier must be listable, product public | WF-001, 005, 006, 007, 008, 009 | M2 | done |
+| GET | `/api/v1/help/articles` | HELP-01 | public | WF-030 | M2 | done |
+| GET | `/api/v1/help/articles/[slug]` | HELP-02 | public | WF-030 | M2 | done |
+| POST | `/api/v1/contact-requests` | CONT-01 | public; flag `FF_CONTACT_FORM_TICKETS` (off: 404) | WF-130 | M2 (proposed) | done |
+| GET | `/api/cron/saved-search-alerts` | CRON-09 | none (cron secret); flag `FF_SAVED_SEARCHES` | WF-013 | M2 (proposed) | done |
 | GET | `/api/cron/documents-expiry` | CRON-01 | none (cron secret) | WF-034, WF-085 | in | done |
 | GET | `/api/test-support/outbox/latest` | TSUP-01 | none (test-support secret header) | — | test-only | done |
 | GET | `/api/test-support/otp/latest` | TSUP-02 | none (test-support secret header) | — | test-only | done |
@@ -224,8 +277,9 @@ Generated from `docs/api/openapi.yaml` (`x-milestone: M1`). "Key" is `x-permissi
 
 ## Scheduled jobs
 - `/api/cron/documents-expiry` (CRON-01) answers only `Authorization: Bearer $CRON_SECRET`. `apps/web/vercel.json` declares no Vercel Cron schedule, because Vercel Cron invokes only production deployments and staging is the `develop` Preview URL. On staging, `.github/workflows/staging-cron.yml` calls the route daily at 03:17 UTC (and on manual dispatch). It skips until `STAGING_CRON_SECRET` exists (B-54).
+- `/api/cron/saved-search-alerts` (CRON-09, M2) uses the same `CRON_SECRET` check, is 404 while `FF_SAVED_SEARCHES` is off, and handles a bounded number of searches per run (c8b1a7a). `.github/workflows/staging-cron.yml` calls it daily next to documents-expiry; it skips until B-54 sets `STAGING_CRON_SECRET`.
 
 ## Not yet implemented (planned)
 - `/api/docs` rendered OpenAPI: planned (see `docs/API_REFERENCE.md`).
 - Other `/api/cron/*` jobs (order auto-cancel, auto-confirm, clearance, RFQ expiry): M3–M5.
-- `/search`, `/buyer/notifications`, the buyer and marketplace screens (M2–M4) and the remaining admin and support console screens (M3–M5) listed in `docs/WIREFRAME_INVENTORY.md`. Until then, the search overlay's submit (`/search?q=…`) lands on the 404 page, and so does the notification panel's "View All Notifications" link (QA-06). Admin and support sidebar items without a page land on the in-console 404.
+- `/buyer/notifications`, the buyer and marketplace screens of M3–M4 and the remaining admin and support console screens (M3–M5) listed in `docs/WIREFRAME_INVENTORY.md`. The notification panel's "View All Notifications" link still lands on the 404 page (QA-06); RFQ and order entry points stay hidden behind `FF_RELEASE_M3_QUOTING` / `FF_RELEASE_M4_ORDERS`. Admin and support sidebar items without a page land on the in-console 404.
