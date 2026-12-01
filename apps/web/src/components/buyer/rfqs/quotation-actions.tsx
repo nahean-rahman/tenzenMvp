@@ -55,6 +55,7 @@ export function QuotationDialogs({
   reasonCodes,
   onDone,
   onConflict,
+  acceptConsequence,
 }: {
   dialog: QuotationDialog;
   onClose: () => void;
@@ -62,6 +63,11 @@ export function QuotationDialogs({
   reasonCodes: boolean;
   onDone: (message: string, accept?: QuotationAcceptResult) => void;
   onConflict: () => void;
+  /**
+   * Replaces the accept preset's consequence where it does not fit: an inquiry quotation has no sibling quotations to
+   * become Not Selected (WF-019, T3-25).
+   */
+  acceptConsequence?: string;
 }) {
   const acceptKey = useRef<string | null>(null);
   useEffect(() => {
@@ -121,6 +127,7 @@ export function QuotationDialogs({
         entity="quotation"
         recordId={dialog?.q.id ?? ""}
         objectName={dialog?.q.supplierName}
+        {...(acceptConsequence ? { consequence: acceptConsequence } : {})}
         onConfirm={async () => {
           const q = dialog?.q;
           const key = acceptKey.current;
