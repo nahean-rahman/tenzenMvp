@@ -39,6 +39,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-GEN-20 | Extra display-ID prefixes VC-, STF-, KB-, EXC-, ADJ-, FR-, AUD- | 11 (VC-), WF-059/074/082/090/098 | proposed | db | todo | — (B-33) |
 | BR-GEN-22 | Status labels that spec 08 does not define: "Under Review" for a verification case (WF-062, WF-086) or a product (WF-063), and an "In review" moderation step (WF-064 history). Use the spec labels `In Review` (case) and `Pending Review` (product) | BR-GEN-01, 08 §F, 08 §G | rejected | — | — | — |
 | BR-GEN-23 | Exception to BR-GEN-07: per-user discovery state (save/unsave a product or supplier SAVE-02/03, saved searches SAVE-05…07, recently viewed RECV-02) writes no audit row. Until approved, BR-GEN-07 applies and these endpoints write audit rows | BR-GEN-07 says "every write action"; same question as B-47 (BR-GEN-21) | proposed | server | todo | — (B-65; approved behaviour is the default, so no flag. CTO decision D9, 30 Nov 2026: SAVE-02/03/05…07 and RECV-02 write audit rows until the founder rules on B-65 or B-47) |
+| BR-GEN-24 | Exception to BR-GEN-07: read receipts (INQ-06, SINQ-05) and a supplier's save / unsave / not-interested on an RFQ (SRFQ-03…06) write no audit row. Until approved, BR-GEN-07 applies and these endpoints write audit rows | B-47 / B-65 precedent (per-user UI state) | proposed | server | todo | — (B-76) |
 | BR-AUTH-01 | 2FA (TOTP) is mandatory for every staff account and cannot be disabled | CLAUDE.md, 12 Rules, 06 §1, §14 | approved | server | todo | — |
 | BR-AUTH-02 | Staff sessions time out after 30 min of inactivity; timeout modal, sign in again, return to page | CLAUDE.md, 12 Rules, 06 §1 | approved | server, UI | todo | — |
 | BR-AUTH-03 | Buyer/supplier sessions with "remember me" last 7 days | 12 Rules, 04 §6 | approved | server | todo | — |
@@ -171,6 +172,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-INQ-14 | Report on an inquiry raises a flag in admin monitoring | 04 §8, 06 §8 | approved | server | todo | — |
 | BR-INQ-15 | Failed message send shows inline retry | 04 §8 | approved | UI | todo | — |
 | BR-INQ-16 | Product-page "Request quotation" opens the inquiry modal flagged as a quotation request | 04 §3 (target undefined) | proposed | server, UI | tests/api/inquiries-create.api.test.ts | FF_PDP_REQUEST_QUOTE (B-04) |
+| BR-INQ-17 | Supplier saved replies per company (owner, manager, sales; ≤ 20 replies, ≤ 1,000 characters) inserted into the inquiry composer; no buyer quick replies until wording is supplied | WF-045, 04 §8 ("quick replies", content undefined) | proposed | server, UI | todo | FF_SAVED_REPLIES (B-73). Off: no saved-replies panel |
 | BR-RFQ-01 | RFQ follows WORKFLOWS §RFQ | 08 §D | approved | server | todo | — |
 | BR-RFQ-02 | Submitting an RFQ publishes it (`Published`) and notifies matching suppliers (supplier main categories include the RFQ category and visibility allows) | 04 §9, 05 §8, 08 §A Flow 2, §L | approved | server | todo | — |
 | BR-RFQ-03 | Visibility ∈ All verified / Verified Exporters only / Invite specific suppliers; invited RFQs are visible only to invited suppliers | 04 §9, 09 | approved | server | todo | — |
@@ -188,6 +190,9 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-RFQ-15 | Compare takes 2–4 quotations | 04 §9, §10 | approved | server, UI | todo | — |
 | BR-RFQ-16 | Save as draft at every step; unsaved-changes warning on leave | 04 §9 | approved | UI | todo | — |
 | BR-RFQ-17 | Creating an RFQ needs sign-in (`/rfq/new` prompts login) | 03 §A | approved | server | todo | — |
+| BR-RFQ-18 | One message thread per submitted quotation between the buyer and that supplier (attachments per BR-FILE-03; D-09 message rules apply) | WF-017 (no spec source; 05 §8 no buyer contact before a quote) | proposed | server | todo | FF_RFQ_MESSAGES (B-71). Off: no RFQ messages |
+| BR-RFQ-19 | RFQ feed: Matching = RFQ category or an ancestor in the supplier's main categories (also for BR-RFQ-02 notices); Not interested per supplier company with undo; saved RFQs per user; "buyer verified" = email verified | 05 §8 (semantics undefined) | proposed | server, UI | todo | FF_RFQ_FEED_RULES (B-72). Off: exact category match; Not interested per user, no undo |
+| BR-RFQ-20 | Public RFQ board listing other buyers' RFQs (WF-016 "Open buying requests from verified buyers … Suppliers quote here") | 03 §C, 04 §9 (WF-016 is the buyer's own list), 05 §8, BR-RFQ-03 | rejected | — | — | — |
 | BR-QT-01 | Quotation follows WORKFLOWS §Quotation | 08 §E, CLAUDE.md | approved | server | todo | — |
 | BR-QT-02 | Validity default = submission + 14 days; supplier may edit | D-25 J1 | approved | server | todo | — |
 | BR-QT-03 | When `valid_until` passes, a `Submitted`, `Revision Requested` or `Revised` quotation → `Expired` | 08 §E | approved | job | todo | — |
@@ -199,6 +204,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-QT-09 | Buyers never see `Draft` quotations | 08 §E | approved | server | todo | — |
 | BR-QT-10 | Comparison highlights the best value per row in blue with "Lowest"/"Fastest", never orange | 04 §10 | approved | UI | todo | — |
 | BR-QT-11 | Quotation templates and an optional freight line (total = qty × unit price + freight) | WF-047 | proposed | server | todo | FF_QUOTATION_TEMPLATES (B-08) |
+| BR-QT-12 | Reject reasons (Price too high, Lead time too long, Terms not acceptable, Chose another supplier, Other) + note; revision request names fields from the quotation form + note; un-shortlist while the RFQ is open, RFQ back to `Quotes Received` when none is shortlisted | 04 §10 (lists not given), 08 §D | proposed | server, UI | todo | FF_QUOTATION_REASON_CODES (B-74). Off: required free-text reason / note; shortlist is one-way |
 | BR-ORD-01 | Order follows the fixed lifecycle in WORKFLOWS §Order | 08 §B, CLAUDE.md | approved | server | todo | — |
 | BR-ORD-02 | Disputed is a flag: the order keeps its status and shows a dispute badge | 08 §B, CLAUDE.md | approved | server, UI | todo | — |
 | BR-ORD-03 | An order created from an accepted quotation or a direct order request starts in `Pending Supplier Acceptance` with payment terms recorded; no payment capture | D-01, 08 §A | approved | server | todo | — |
@@ -230,6 +236,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-ORD-29 | "Buy Now / Add to Cart" with payment (WF-004/006/007/019); labels become "Request order / Send inquiry" | D-01 | rejected | — | — | — |
 | BR-ORD-30 | Return / refund requests (WF-026, WF-095, WF-096, WF-097) | D-06 | rejected | — | — | — |
 | BR-ORD-31 | Order automation values (5/7/3 days) are editable in settings | 08 §B "configurable", 06 §14 vs WF-075, CLAUDE.md | proposed | server | todo | FF_EDITABLE_ORDER_RULES (B-16) |
+| BR-ORD-32 | An order created on accept snapshots `ship_to` from the buyer company's default ship-to address, else the RFQ destination; lines, incoterm, payment terms and totals come from the accepted quotation version; acceptance deadline = creation + 5 days | 04 §10 (modal shows a summary only), BR-ORD-03, BR-ORD-05 | proposed | server | todo | FF_ACCEPT_SHIP_TO (B-69). Off: `ship_to` empty ("To be agreed with the supplier"); other fields as stated |
 | BR-SHP-01 | Shipment follows WORKFLOWS §Shipment | 08 §H | approved | server | todo | — |
 | BR-SHP-02 | Shipment flags: Delayed (reason + new ETA), Missing Tracking, Exception (customs hold, lost, damaged) | 08 §H, 04 §12 | approved | server | todo | — |
 | BR-SHP-03 | Delay reason ∈ Port congestion, Vessel delay, Customs, Weather, Production delay, Other | 05 §11 | approved | server | todo | — |
@@ -325,6 +332,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-NOT-17 | Each user has an event × channel preference matrix | 04 §13, 05 §13 | approved | server | tests/api/account-security.api.test.ts; tests/api/notification-event-keys.api.test.ts; tests/api/cron-saved-search-alerts.api.test.ts; tests/api/inquiries-create.api.test.ts; tests/api/m2-foundations.api.test.ts | — |
 | BR-NOT-18 | Staging: every email is redirected to `EMAIL_SANDBOX_REDIRECT`; no real customer email or SMS | CLAUDE.md, ADR-002 | approved | server | todo | — |
 | BR-NOT-19 | Extra events (auto-cancel warning 24 h before, RFQ deadline reminder); in-app always on; email opt-out except account/security | WF-055 | proposed | server | todo | FF_NOTIFY_EXTRA (B-36) |
+| BR-NOT-20 | Trade side-effect notices outside 08 §L: quotation Not Selected → supplier, Withdrawn → buyer, quotation Expired → both, inquiry Closed → other party, RFQ Cancelled → quoting suppliers, RFQ Removed → buyer | WORKFLOWS side effects (no 08 §L row) | proposed | server, job | todo | FF_NOTIFY_TRADE_EVENTS (B-68) |
 | BR-FILE-01 | Images: jpg, png, webp, ≤ 10 MB | D-25 J5 | approved | server | todo | — |
 | BR-FILE-02 | Documents: pdf ≤ 20 MB; document slots that spec 05 opens to images (JPG/PNG) take images ≤ 10 MB | D-25 J5, 05 §1 | approved | server | todo | — |
 | BR-FILE-03 | Message attachments (inquiry, order, dispute, ticket): PDF, JPG, XLSX ≤ 20 MB | 04 §8 | approved | server | tests/api/inquiries-create.api.test.ts; tests/api/help-tickets.api.test.ts; packages/shared/src/uploads.test.ts | — |
@@ -360,11 +368,13 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-ADM-12 | The verification criteria page is read-only in V1: WF-089 "Edit Policy" is not built; required documents per level are fixed by BR-VER-03; policy text is a DRAFT placeholder (D-19) | WF-089; 06 §14 Verification settings are M5 (F-ADM-33) | proposed | UI | e2e/supplier/verification-criteria.spec.ts "@WF-089 levels and required documents come from VPOL-01; the page is read-only"; tests/api/verification-criteria-category.api.test.ts "lists the three levels with cumulative required documents (BR-VER-03) …" | — (B-53; omission is the stricter reading, no flag) |
 | BR-ADM-13 | Staff accounts: Super Admin invites (role named in the invite), assigns roles and deactivates (status `deactivated`: no sign-in, sessions revoked); TOTP enrolment before any console access | 06 §14 Staff accounts, 08 §G, 09 User.status, BR-ADM-03 | approved | server | tests/api/admin-users.api.test.ts "deactivates staff only (422 not_staff), not self, reactivation only by Super Admin", "replaces staff roles with an audit row; …", "invites with several roles; … then must enrol TOTP"; e2e/admin/users.spec.ts "@WF-060 super admin changes a staff member's roles and deactivates the account", "@WF-059 super admin invites staff, finds it in Staff Invites and revokes it" | — |
 | BR-ADM-14 | The last active Super Admin cannot be suspended, deactivated or lose the Super Admin role | — (gap; AUSR-03/AUSR-06 contract text) | proposed | server | tests/api/admin-users.api.test.ts "BR-ADM-14: of two concurrent demotions between the only two Super Admins exactly one wins (409 last_owner)", "BR-ADM-14 guard: refuses when the target is the only active Super Admin (…)" | — (B-53; safety control, no flag) |
+| BR-ADM-15 | Escalate a trade case (reason): marked escalated with actor and time, every Super Admin notified in-app; Assign accepts any staff user with `admin.trade.view` | 06 §8 (escalation target undefined) | proposed | server | todo | FF_TRADE_ESCALATION (B-75). Off: Escalate hidden, ATRD-08 404 |
+| BR-ADM-16 | Hold for review on trade content: a held inquiry, RFQ or message keeps its status, is hidden from the other party and not notified until staff Release (deliver + notify) or Close (inquiry Closed / RFQ Removed / message hidden, sender told the reason) | BR-PRD-12, D-09 (hold outcome undefined; review M2 R-4) | proposed | server | todo | FF_TRADE_HOLD (B-70). Off: `hold` refused for inquiry, rfq and message rules (422 `not_available`) |
 
 ## Counts
 | Status | Rules |
 |---|---|
 | approved | 244 |
-| proposed | 82 (79 with a BLOCKERS row; BR-PRD-18, BR-PRD-19 and BR-CAT-04 are D-10 flagged features) |
-| rejected | 17 |
-| **Total** | **343** |
+| proposed | 92 (recounted 30 Nov 2026 at M3 start: the table said 82 while the file held 83; M3 adds 9. BR-PRD-18, BR-PRD-19 and BR-CAT-04 are D-10 flagged features; the others cite a BLOCKERS row) |
+| rejected | 18 |
+| **Total** | **354** |

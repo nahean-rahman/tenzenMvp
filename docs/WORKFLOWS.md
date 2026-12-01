@@ -46,7 +46,7 @@ Conventions:
 | 6 | Buyer | **Request revision** on A | compare | WF-018 | QT-A `Revision Requested`; A notified |
 | 7 | Supplier A | Revise (v2 with diff) | `/supplier/quotations/:id` | WF-048, WF-047 | QT-A v2 `Revised`; buyer notified |
 | 8 | Buyer | **Accept** A (confirm) | compare | WF-018, WF-118 | QT-A `Accepted`; RFQ `Awarded`; QT-B `Not Selected`; ORD `Pending Supplier Acceptance`; notifications |
-| 9 | Buyer | See order | `/buyer/orders/:id` | WF-023, WF-025 | Continue J1 step 10 |
+| 9 | Buyer | See order | `/buyer/orders/:id` | WF-023, WF-025 | Continue J1 step 10. M4 screens: the M3 `@J2` run ends at step 8 with the order in `Pending Supplier Acceptance` (M3 scope D2, pending CTO) |
 | 10 | Operations | Monitor | `/admin/rfqs` | WF-067 | Read-only view; flags |
 
 ### J3: supplier lifecycle (spec 08 §A Flow 3)
@@ -134,7 +134,7 @@ Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order s
 | Any open | Convert to RFQ | Converted to RFQ | `buyer.inquiries.write` | Draft RFQ prefilled |
 | Any open | Supplier Convert to order | Converted to Order | `supplier.inquiries.write` | Draft order for buyer |
 | Quoted | Order created from its quotation | Converted to Order | system | *(proposed, B-05)* |
-| Any open | Close (confirm) | Closed | `buyer.inquiries.write` / `supplier.inquiries.write` | Other party notified |
+| Any open | Close (confirm) | Closed | `buyer.inquiries.write` / `supplier.inquiries.write` | Other party notified *(proposed, B-68)* |
 
 "Open" means `Sent`, `Awaiting Supplier`, `Replied` or `Quoted`.
 
@@ -151,9 +151,9 @@ Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order s
 | Published, Quotes Received, Shortlisted | Edit / extend deadline | (unchanged) | `buyer.rfqs.write` | Edit limits *(proposed, B-06)* |
 | Quotes Received, Shortlisted | Accept a quotation | Awarded | `buyer.quotations.accept` | Other open quotations `Not Selected`; order `Pending Supplier Acceptance`; notifications |
 | Awarded | Close | Closed | `buyer.rfqs.write`; or system when order Accepted *(proposed, B-07)* | — |
-| Published, Quotes Received, Shortlisted | Cancel / Close before award | Cancelled | `buyer.rfqs.write` | Open quotations → `Not Selected` *(proposed, B-07)*; suppliers notified |
+| Published, Quotes Received, Shortlisted | Cancel / Close before award | Cancelled | `buyer.rfqs.write` | Open quotations → `Not Selected` *(proposed, B-07)*; suppliers notified *(proposed, B-68)* |
 | Published, Quotes Received, Shortlisted | Deadline passed, no award | Expired | `system` | Buyer notified |
-| Published, Quotes Received, Shortlisted | Remove (policy, reason) | Removed | `admin.trade.manage` | Buyer notified |
+| Published, Quotes Received, Shortlisted | Remove (policy, reason) | Removed | `admin.trade.manage` | Buyer notified *(proposed, B-68)* |
 
 ## Quotation (spec 08 §E; CLAUDE.md)
 `Draft → Submitted → (Revision Requested → Revised) → Accepted | Rejected | Not Selected | Expired | Withdrawn`.
@@ -166,10 +166,10 @@ Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order s
 | Submitted, Revised | Request revision (fields + note) | Revision Requested | `buyer.quotations.respond` | Notify supplier |
 | Revision Requested | Submit revision (version n+1, diff) | Revised | `supplier.quotations.write` | Notify buyer |
 | Submitted, Revised | Accept (confirm) | Accepted | `buyer.quotations.accept` | Order created; RFQ Awarded; notify supplier |
-| Submitted, Revision Requested, Revised | Another quotation on same RFQ accepted | Not Selected | system | Notify supplier |
+| Submitted, Revision Requested, Revised | Another quotation on same RFQ accepted | Not Selected | system | Notify supplier *(proposed, B-68)* |
 | Submitted, Revision Requested, Revised | Reject (reason + note) | Rejected | `buyer.quotations.respond` | Notify supplier |
-| Submitted, Revised | Withdraw (reason) | Withdrawn | `supplier.quotations.write` | Notify buyer |
-| Submitted, Revision Requested, Revised | `valid_until` passed | Expired | `system` | Notify both |
+| Submitted, Revised | Withdraw (reason) | Withdrawn | `supplier.quotations.write` | Notify buyer *(proposed, B-68)* |
+| Submitted, Revision Requested, Revised | `valid_until` passed | Expired | `system` | Notify both *(proposed, B-68)* |
 | Submitted, Revision Requested, Revised (RFQ quotes) | Supplier suspended | Withdrawn | `system` | Reason "Supplier suspended" (BR-SUP-03) |
 
 ## Product moderation (spec 08 §F)

@@ -2,7 +2,7 @@
 
 Source: the approved wireframe artifact "Tenzen.shop V1 Wireframes" (file list verified 29 Nov 2026: 132 screens WF-001…WF-132, plus `Main.dc.html`, which is an index canvas). The files are bundled in `design/wireframes/` and checksummed in `design/MANIFEST.sha256`.
 
-Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECISIONS.md` (D-01…D-25). M2 rows also cite the CTO decisions D1…D9 of 30 Nov 2026 in `docs/reviews/M2/scope.md` ("CTO D<n>"). Release switches `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` (CTO D2, ADR-007 §8) are release toggles, not business-rule flags: off in every environment until the target milestone ships. `scripts/trace-check.mjs` parses this table, so keep the column names.
+Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECISIONS.md` (D-01…D-25). M2 rows also cite the CTO decisions D1…D9 of 30 Nov 2026 in `docs/reviews/M2/scope.md` ("CTO D<n>"). M3 rows cite `docs/reviews/M3/scope.md` ("M3 scope D<n>", decisions pending with the CTO). Release switches `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` (CTO D2, ADR-007 §8) are release toggles, not business-rule flags: off in every environment until the target milestone ships. `scripts/trace-check.mjs` parses this table, so keep the column names.
 
 | WF-ID | Name | App | Route | Milestone | Scope | Ruling | Status |
 |---|---|---|---|---|---|---|---|
@@ -19,12 +19,12 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-011 | Trending Featured Suppliers Hub | marketplace | /suppliers/featured | M2 | in | D-10 proposed, flagged | todo |
 | WF-012 | Saved Products Wishlist | buyer | /buyer/saved?tab=products | M2 | in | CTO D2 Post RFQ behind FF_RELEASE_M3_QUOTING; saved lists/compare FF_SAVED_LISTS (B-38) | todo |
 | WF-013 | Saved Searches Saved Filters | buyer | /buyer/saved?tab=searches | M2 | in | D-10 proposed, flagged | todo |
-| WF-014 | RFQ Create Step 1 Product Qty | buyer | /buyer/rfqs/new (step 1); /rfq/new prompts login | M3 | in |  | todo |
-| WF-015 | RFQ Create Step 2 Terms Incoterm Attachments | buyer | /buyer/rfqs/new (step 2) | M3 | in |  | todo |
-| WF-016 | RFQ Marketplace | buyer | /buyer/rfqs | M3 | in |  | todo |
-| WF-017 | RFQ Detail Thread | buyer | /buyer/rfqs/:id | M3 | in |  | todo |
-| WF-018 | Quotation Comparison | buyer | /buyer/rfqs/:id/compare | M3 | in |  | todo |
-| WF-019 | Inquiry Message Thread | buyer | /buyer/inquiries/:id | M3 | in |  | todo |
+| WF-014 | RFQ Create Step 1 Product Qty | buyer | /buyer/rfqs/new (step 1); /rfq/new prompts login | M3 | in | M3 scope D1 (spec 04 §9 steps 1–2); release switch FF_RELEASE_M3_QUOTING on in M3 | todo |
+| WF-015 | RFQ Create Step 2 Terms Incoterm Attachments | buyer | /buyer/rfqs/new (step 2) | M3 | in | M3 scope D1 (spec 04 §9 steps 3–4 + preview); edit limit B-06 (FF_RFQ_LIMITS off) | todo |
+| WF-016 | RFQ Marketplace | buyer | /buyer/rfqs | M3 | in | Buyer's own RFQ list (04 §9); public RFQ board BR-RFQ-20 rejected | todo |
+| WF-017 | RFQ Detail Thread | buyer | /buyer/rfqs/:id | M3 | in | Messages panel B-71 (FF_RFQ_MESSAGES off); shortlist ≤ 3 B-06; order shown as text while FF_RELEASE_M4_ORDERS off (M3 scope D2) | todo |
+| WF-018 | Quotation Comparison | buyer | /buyer/rfqs/:id/compare | M3 | in | Accept → order in Pending Supplier Acceptance (D-01, BR-ORD-28 rejected); ratings B-23 off; Export B-38 off | todo |
+| WF-019 | Inquiry Message Thread | buyer | /buyer/inquiries/:id | M3 | in | "Buy Now" → Request order behind FF_RELEASE_M4_ORDERS (D-01); label "Inquiries" (04 §8) | todo |
 | WF-020 | Cart Direct Supplier Checkout Entry | buyer | /buyer/orders/new?from=cart | M4 | tracking-only | D-01 order request, no payment capture | todo |
 | WF-021 | Checkout Review Shipping Options | buyer | /buyer/orders/new?step=review | M4 | tracking-only | D-01 review terms + shipping, no payment | todo |
 | WF-022 | Checkout Payment Confirm | buyer | /buyer/orders/new?step=confirm | M4 | tracking-only | D-01 payment instructions/terms only | todo |
@@ -49,11 +49,11 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-041 | Edit Product Multi step Form | supplier | /supplier/products/:id/edit | M1 | in |  | done |
 | WF-042 | Bulk Product Upload CSV Import | supplier | /supplier/products/import | M1 | in | D-10 proposed, flagged | done |
 | WF-043 | Product Moderation Appeal Flow | supplier | /supplier/products/:id/appeal | M1 | in | D-10 proposed, flagged | done |
-| WF-044 | Inquiries List | supplier | /supplier/inquiries | M3 | in |  | todo |
-| WF-045 | Inquiry Message Detail | supplier | /supplier/inquiries/:id | M3 | in |  | todo |
-| WF-046 | RFQ Opportunities Supplier Facing List | supplier | /supplier/rfqs | M3 | in |  | todo |
-| WF-047 | Quotation Composer Templates | supplier | /supplier/quotations/new | M3 | in |  | todo |
-| WF-048 | Quotations List History | supplier | /supplier/quotations | M3 | in |  | todo |
+| WF-044 | Inquiries List | supplier | /supplier/inquiries | M3 | in | Response rate only with FF_SUPPLIER_METRICS (B-23) | todo |
+| WF-045 | Inquiry Message Detail | supplier | /supplier/inquiries/:id | M3 | in | Saved replies B-73 (FF_SAVED_REPLIES off); Convert to order M4 (SINQ-08) | todo |
+| WF-046 | RFQ Opportunities Supplier Facing List | supplier | /supplier/rfqs | M3 | in | Feed semantics B-72 (FF_RFQ_FEED_RULES off); templates B-08 off | todo |
+| WF-047 | Quotation Composer Templates | supplier | /supplier/quotations/new | M3 | in | Templates + freight B-08 (FF_QUOTATION_TEMPLATES off) | todo |
+| WF-048 | Quotations List History | supplier | /supplier/quotations | M3 | in | Tabs M3 scope D5; View Order behind FF_RELEASE_M4_ORDERS | todo |
 | WF-049 | Supplier Orders List | supplier | /supplier/orders | M4 | in |  | todo |
 | WF-050 | Supplier Order Detail | supplier | /supplier/orders/:id | M4 | in |  | todo |
 | WF-051 | Shipping Dashboard | supplier | /supplier/shipments | M4 | in |  | todo |
@@ -72,7 +72,7 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-064 | Product Moderation Detail Action Panel | admin | /admin/moderation/:productId | M1 | in |  | done |
 | WF-065 | Category Taxonomy Editor | admin | /admin/categories | M1 | in |  | done |
 | WF-066 | HS Code Mapping Screen | admin | /admin/categories/hs-codes | M1 | in | D-10 proposed, flagged | done |
-| WF-067 | RFQ Quotation Monitoring List Detail | admin | /admin/rfqs, /admin/quotations, /admin/inquiries | M3 | in |  | todo |
+| WF-067 | RFQ Quotation Monitoring List Detail | admin | /admin/rfqs, /admin/quotations, /admin/inquiries | M3 | in | Escalate B-75 (FF_TRADE_ESCALATION off); hold B-70 (FF_TRADE_HOLD off) | todo |
 | WF-068 | Order Operations Monitor List Exceptions | admin | /admin/orders | M4 | in |  | todo |
 | WF-069 | Order Detail | admin | /admin/orders/:id | M4 | in |  | todo |
 | WF-070 | Shipment Monitoring Exceptions Dashboard | admin | /admin/shipments | M4 | in |  | todo |
