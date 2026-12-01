@@ -240,7 +240,7 @@ test.describe("@WF-017 RFQ detail", () => {
     );
     await expect(page.getByRole("complementary", { name: "RFQ Summary" })).toBeVisible();
     for (const q of rows.items) await expect(rowOf(page, q.id)).toBeVisible();
-    // The Messages panel (FF_RFQ_MESSAGES off, B-71) and Compare (WF-018, T3-24) are not on this page.
+    // The Messages panel (FF_RFQ_MESSAGES off, B-71) is not on this page; Compare (WF-018) is covered by T3-24.
     await expect(page.getByText("Messages", { exact: true })).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
@@ -281,7 +281,8 @@ test.describe("@WF-017 RFQ detail", () => {
       "quotes_received",
     );
     for (const q of [a, b, c]) await expect(statusOf(page, q.id)).toContainText("Submitted");
-    // Compare (2+ quotations) belongs to WF-018 (T3-24); no link to it yet.
+    // "Compare Quotes" (WF-018, T3-24) is offered with 2+ quotations; it opens the selection, never a bare link.
+    await expect(page.getByTestId("rfq-compare")).toBeVisible();
     await expect(page.locator('a[href*="/compare"]')).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);

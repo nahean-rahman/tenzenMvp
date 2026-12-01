@@ -366,3 +366,48 @@ export const acceptQuotation = (id: string, idempotencyKey: string) =>
     body: {},
     idempotencyKey,
   });
+
+// ---- RFQ-07 comparison (WF-018, T3-24) ------------------------------------------------------------------------------
+
+/** components/schemas/ComparisonColumn: `actions` mirror BQT-04..06 for the caller (the server decides). */
+export interface ComparisonColumn {
+  quotation: { id: string; version: number; status: QuotationStatus; shortlisted: boolean };
+  supplier: SupplierRef & {
+    yearsInBusiness?: number | null;
+    certifications: string[];
+    /** Null unless FF_SUPPLIER_METRICS is on (B-23): the table shows "—". */
+    metrics: { responseRate: number | null; onTimeRate: number | null };
+  };
+  unitPrice: MoneyValue;
+  total: MoneyValue;
+  quantity?: number;
+  unit?: string;
+  moq?: number | null;
+  leadTimeDays?: number | null;
+  incoterm?: string | null;
+  port?: string | null;
+  paymentTerms?: string | null;
+  validUntil?: string | null;
+  sampleTerms?: string | null;
+  notes?: string | null;
+  attachments: TradeAttachment[];
+  actions: { accept: boolean; requestRevision: boolean; reject: boolean };
+}
+/** components/schemas/RfqComparison (RFQ-07). */
+export interface RfqComparison {
+  rfq: {
+    id: string;
+    title: string;
+    status: RfqStatus;
+    quantity?: number | null;
+    unit?: string | null;
+  };
+  columns: ComparisonColumn[];
+  highlights: { unitPrice: string[]; total: string[]; leadTime: string[] };
+}
+/** RFQ-07: 2–4 quotation ids of this RFQ, in column order (`quotationIds` repeated). */
+export function compareRfqQuotations(rfqId: string, quotationIds: readonly string[]) {
+  const p = new URLSearchParams();
+  for (const id of quotationIds) p.append("quotationIds", id);
+  return request<RfqComparison>(`/api/v1/buyer/rfqs/${enc(rfqId)}/compare?${p.toString()}`);
+}

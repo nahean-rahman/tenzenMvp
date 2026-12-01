@@ -54,6 +54,7 @@ import {
   timelineLabel,
   VISIBILITY_LABELS,
 } from "./labels";
+import { compareCount, compareHref } from "./compare-url";
 import {
   QuotationDialogs,
   runShortlist,
@@ -86,7 +87,8 @@ const refOf = (q: RfqQuotationRow): QuotationRef => ({
  * Delete draft (RFQ-02, RFQ-08, RFQ-09, RFQ-10). Every button is shown only when the server's `actions` (RFQ) or row
  * `actions` (quotation) say so; the UI re-derives no rule. After accept the order is plain text
  * "ORD-… · Pending Supplier Acceptance" with no link (CTO D2, FF_RELEASE_M4_ORDERS off). A 409 reloads the page data
- * and says what changed. The Messages panel is not shown (FF_RFQ_MESSAGES off, B-71); Compare is WF-018 (T3-24).
+ * and says what changed. The Messages panel is not shown (FF_RFQ_MESSAGES off, B-71). "Compare Quotes" (T3-24) opens
+ * WF-018 with the 2–4 selected rows (BR-RFQ-15) when the server's `actions.compare` allows it (a read, so viewers too).
  */
 export function RfqDetail({
   rfqId,
@@ -108,6 +110,8 @@ export function RfqDetail({
   const [rfqDialog, setRfqDialog] = useState<"edit" | "extend" | "close" | "cancel" | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [compareHint, setCompareHint] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
 
@@ -339,6 +343,17 @@ export function RfqDetail({
     );
   };
 
+  const compareOn = r.actions.compare && rows.state === "ready" && rows.data.length >= 2;
+  const compare = () => {
+    if (rows.state !== "ready") return;
+    const ids = rows.data.map((q) => q.id).filter((id) => selected.has(id));
+    if (compareCount(ids.length) !== "ok") {
+      setCompareHint(true);
+      return;
+    }
+    router.push(compareHref(r.id, ids));
+  };
+
   const summary = [
     { label: "Quantity", value: qtyText(r.quantity, r.unit) },
     {
@@ -550,12 +565,35 @@ export function RfqDetail({
           </Card>
 
           <Card className="flex flex-col gap-4" data-testid="rfq-responses">
-            <h2 className="t-h2 text-ink">
-              Supplier Responses
-              {rows.state === "ready" ? (
-                <span className="text-ink-muted"> ({rows.data.length})</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="t-h2 text-ink">
+                Supplier Responses
+                {rows.state === "ready" ? (
+                  <span className="text-ink-muted"> ({rows.data.length})</span>
+                ) : null}
+              </h2>
+              {compareOn ? (
+                <Button variant="outline" onClick={compare} data-testid="rfq-compare">
+                  Compare Quotes
+                </Button>
               ) : null}
-            </h2>
+            </div>
+            {compareOn ? (
+              compareHint ? (
+                <p
+                  key="alert"
+                  role="alert"
+                  className="t-body text-error-strong"
+                  data-testid="rfq-compare-hint"
+                >
+                  {`Select 2 to 4 quotations to compare. ${selected.size} selected.`}
+                </p>
+              ) : (
+                <p key="hint" className="t-small text-ink-muted" data-testid="rfq-compare-hint">
+                  Select 2 to 4 quotations, then Compare Quotes.
+                </p>
+              )
+            ) : null}
             {rows.state === "loading" ? (
               <p className="t-body text-ink-muted">Loading quotations…</p>
             ) : rows.state === "error" ? (
@@ -588,6 +626,16 @@ export function RfqDetail({
                 getRowId={(q) => q.id}
                 getRowLabel={(q) => `${q.id} ${q.supplier.name}`}
                 rowActions={rowActions}
+                {...(compareOn
+                  ? {
+                      selectable: true,
+                      selectedIds: selected,
+                      onSelectedIdsChange: (ids: Set<string>) => {
+                        setSelected(ids);
+                        setCompareHint(false);
+                      },
+                    }
+                  : {})}
                 manualSort
                 columnToggle={false}
                 tableFrom="4xl"
