@@ -13,6 +13,7 @@ import * as itemRoute from "../../apps/web/src/app/api/v1/supplier/rfqs/[rfqId]/
 import * as savedRoute from "../../apps/web/src/app/api/v1/supplier/rfqs/[rfqId]/saved/route";
 import * as dismissRoute from "../../apps/web/src/app/api/v1/supplier/rfqs/[rfqId]/not-interested/route";
 import { POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonation/route";
+import { GET as dashboardGet } from "../../apps/web/src/app/api/v1/supplier/dashboard/route";
 import { Jar, call, createUser, db, freshIp, json, signIn, uniqueEmail, type Json } from "./_helpers";
 import { buyerMemberOf, makeBuyerCompany } from "./_buyer";
 import { staffWith2fa } from "./_staff";
@@ -579,5 +580,40 @@ describe("permission matrix, IDOR, impersonation", () => {
       expect((await json(res)).error.details.reason).toBe("impersonation_read_only");
     }
     expect(await audits(r.id)).toHaveLength(0);
+  });
+});
+
+describe("SUP-05 dashboard KPI openMatchingRfqs = the SRFQ-01 matching feed (UX-4, M3 UX review)", () => {
+  it("counts what view=matching lists: visible, open, before the deadline, not hidden, in a main category; not invites elsewhere", async () => {
+    const cat = await category();
+    const other = await category();
+    const co = await supplierCo("verified", { mainCategories: [cat.id] });
+    const owner = await member(co.id, "owner");
+    const finance = await member(co.id, "finance");
+    const listed = [await makeRfq({ categoryId: cat.id }), await makeRfq({ categoryId: cat.id, status: "quotes_received" })];
+    const quoted = await makeRfq({ categoryId: cat.id });
+    await quote(quoted.id, co.id, "submitted");
+    listed.push(quoted); // quoted RFQs stay in the feed (response status "Quoted")
+    const hidden = await makeRfq({ categoryId: cat.id });
+    expect((await dismiss(owner.jar, hidden.publicId)).status).toBe(200);
+    await makeRfq({ categoryId: cat.id, deadline: new Date(Date.now() - DAY) }); // past its deadline
+    await makeRfq({ categoryId: cat.id, status: "awarded" }); // closed
+    await makeRfq({ categoryId: cat.id, visibility: "exporters_only" }); // not visible to a Verified company
+    await makeRfq({ categoryId: other.id, invite: [co.id] }); // invited, but not in a main category (the old KPI counted it)
+    await makeRfq({ categoryId: other.id }); // other category
+
+    const feedRes = await call(feedRoute.GET, "/api/v1/supplier/rfqs?view=matching&limit=50", { jar: owner.jar });
+    expect(feedRes.status).toBe(200);
+    const feedItems = ((await json(feedRes)).items as Json[]).map((i) => i.id as string).sort();
+    expect(feedItems).toEqual(listed.map((r) => r.publicId).sort());
+
+    const dash = await call(dashboardGet, "/api/v1/supplier/dashboard", { jar: owner.jar });
+    expect(dash.status).toBe(200);
+    expect((await json(dash)).kpis.openMatchingRfqs).toBe(listed.length);
+
+    // Finance has no supplier.rfqs.view, so it has no feed: the KPI is 0 (not the company's invites).
+    const fin = await call(dashboardGet, "/api/v1/supplier/dashboard", { jar: finance.jar });
+    expect(fin.status).toBe(200);
+    expect((await json(fin)).kpis.openMatchingRfqs).toBe(0);
   });
 });

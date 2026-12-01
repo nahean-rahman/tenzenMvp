@@ -68,8 +68,10 @@ interface Caller {
 }
 
 /** The caller's supplier company whose role holds `key` (the route already checked the key at collection level). */
-async function supplierCaller(ctx: SessionContext, key: PermissionKey): Promise<Caller> {
-  const m = ctx.memberships.find((x) => x.companyKind === "supplier" && roleGrants(`supplier.${x.role}` as RoleCode, key));
+async function supplierCaller(ctx: SessionContext, key: PermissionKey, companyId?: string): Promise<Caller> {
+  const m = ctx.memberships.find(
+    (x) => x.companyKind === "supplier" && (companyId === undefined || x.companyId === companyId) && roleGrants(`supplier.${x.role}` as RoleCode, key),
+  );
   if (!m) throw forbidden("missing_permission");
   const s = await db().supplierCompany.findFirst({
     where: { id: m.companyId, deletedAt: null },
@@ -309,14 +311,17 @@ async function responseStatusWhere(c: Caller, wanted: readonly ResponseStatus[],
   return { OR: or };
 }
 
-export async function listSupplierRfqs(ctx: SessionContext, q: SupplierRfqsQuery) {
-  const c = await supplierCaller(ctx, "supplier.rfqs.view");
-  const flags = await getFlags();
-  const at = now();
-  if (q.dismissed && !flags.FF_RFQ_FEED_RULES) {
-    throw validationFailed([{ path: "dismissed", code: "not_available", message: "Hidden RFQs are not available." }]);
-  }
-  const offset = readOffset(q.cursor);
+/**
+ * The feed's own clauses (SRFQ-01): RFQ_VISIBLE, open before the deadline (or the saved list), not hidden by Not
+ * interested, and BR-RFQ-02 matching for `view=matching`. Shared by the list and the WF-035 dashboard KPI, so the KPI
+ * counts exactly what "Matched to My Categories" lists (UX-4, M3 UX review).
+ */
+async function feedWhere(
+  c: Caller,
+  flags: Flags,
+  at: Date,
+  q: Pick<SupplierRfqsQuery, "saved" | "dismissed" | "view">,
+): Promise<Prisma.RfqWhereInput[]> {
   const and: Prisma.RfqWhereInput[] = [rfqVisibleWhere(c.supplier)];
 
   if (q.saved) {
@@ -335,6 +340,34 @@ export async function listSupplierRfqs(ctx: SessionContext, q: SupplierRfqsQuery
     const ids = await supplierMatchCategoryIds(db(), c.mainCategories, flags.FF_RFQ_FEED_RULES === true);
     and.push({ categoryId: { in: ids } });
   }
+  return and;
+}
+
+/**
+ * WF-035 KPI "Open RFQs matching you" (05 §3): the number of RFQs the caller's feed lists under `view=matching` with no
+ * other filter. 0 when the member's role has no `supplier.rfqs.view` for this company (it has no feed).
+ */
+export async function countMatchingFeedRfqs(ctx: SessionContext, companyId: string): Promise<number> {
+  const key: PermissionKey = "supplier.rfqs.view";
+  const member = ctx.memberships.some(
+    (x) => x.companyKind === "supplier" && x.companyId === companyId && roleGrants(`supplier.${x.role}` as RoleCode, key),
+  );
+  if (!member) return 0;
+  const c = await supplierCaller(ctx, key, companyId);
+  const flags = await getFlags();
+  const where = await feedWhere(c, flags, now(), { view: "matching", saved: false, dismissed: false });
+  return db().rfq.count({ where: { AND: where } });
+}
+
+export async function listSupplierRfqs(ctx: SessionContext, q: SupplierRfqsQuery) {
+  const c = await supplierCaller(ctx, "supplier.rfqs.view");
+  const flags = await getFlags();
+  const at = now();
+  if (q.dismissed && !flags.FF_RFQ_FEED_RULES) {
+    throw validationFailed([{ path: "dismissed", code: "not_available", message: "Hidden RFQs are not available." }]);
+  }
+  const offset = readOffset(q.cursor);
+  const and = await feedWhere(c, flags, at, q);
 
   if (q.category !== undefined) {
     const cat = resolveCategoryFilter(await loadPublicCategoryTreeWithoutCounts(await loadVisibility()), q.category);

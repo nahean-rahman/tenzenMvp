@@ -35,6 +35,7 @@ import { bumpVersion, versionedUpdate } from "../concurrency";
 import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { MembershipInfo, SessionContext } from "../session";
+import { countMatchingFeedRfqs } from "./supplier-rfqs";
 import { servingUrls } from "./uploads";
 import { notifyStaff } from "./verification-notify";
 import { quotedUserText } from "../notify/registry";
@@ -1115,7 +1116,8 @@ export async function getSupplierDashboard(ctx: SessionContext) {
       tx.product.count({ where: { supplierId: sid, deletedAt: null } }),
       tx.product.count({ where: { supplierId: sid, deletedAt: null, status: "pending_review" } }),
       tx.inquiry.count({ where: { supplierId: sid, status: { in: ["sent", "awaiting_supplier"] } } }),
-      tx.rfqInvite.count({ where: { supplierId: sid, rfq: { status: { in: ["published", "quotes_received"] } } } }),
+      // UX-4 (M3 UX review): what the WF-046 feed lists under "Matched to My Categories" (SRFQ-01 rules, one place).
+      countMatchingFeedRfqs(ctx, sid),
       tx.quotation.count({ where: { supplierId: sid, status: { in: ["submitted", "revised"] } } }),
       tx.order.count({ where: { supplierId: sid, status: { in: [...OPEN_ORDER] } } }),
       tx.shipment.count({ where: { order: { supplierId: sid }, status: { not: "delivered" } } }),
