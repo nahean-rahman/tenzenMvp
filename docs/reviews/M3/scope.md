@@ -311,5 +311,11 @@ B-68 trade notification events (BR-NOT-20, FF_NOTIFY_TRADE_EVENTS) · B-69 order
 - M1 and M2 still pass (`./scripts/verify.sh M1`, `M2`).
 - Nothing listed here has been silently dropped. Any descoping needs a DECISIONS entry.
 
-## CTO decisions (pending)
-_To be filled by the CTO: one entry per D1…D6 above, with the chosen option and date._
+## CTO decisions (1 Dec 2026)
+- **D1 RFQ create steps:** accepted as recommended. The content of spec 04 §9 (4 steps plus preview) in the wireframe style: WF-014 holds steps 1–2, WF-015 holds steps 3–4 and the preview. The spec wins on content, the wireframe on layout.
+- **D2 Orders created in M3, order screens in M4:** accepted, with one addition. Accepting a quotation creates the order in `Pending Supplier Acceptance` in the same transaction, with an audit row (CLAUDE.md order machine; BR-ORD rules as recorded). The UI shows "ORD-… · Pending Supplier Acceptance" as plain text, and order notifications link to the quotation until M4. **J2 must still assert the created order** (status, buyer, supplier, quotation link, money in minor units) through the API or DB. GOALS.md M3 requires it; only the order screens wait for M4. `FF_RELEASE_M4_ORDERS` stays off.
+- **D3 Holding trade content for review (M2 reviewer R-4, B-70):** accepted. Keep refusing `hold` as the default and extend the refusal to targets `rfq`, `quotation` and `message`. The release/close behaviour is built behind `FF_TRADE_HOLD` (off) and stays `proposed` until the founder rules on B-70.
+- **D4 Supplier and admin sidebars linking to unbuilt pages:** accepted. Links to M4 pages are gated by `FF_RELEASE_M4_ORDERS`. A new code-only release switch, `FF_RELEASE_M5_MONEY_SUPPORT` (off), gates links to M5 pages. It is registered like the M3/M4 switches, and an e2e check asserts that no visible nav link returns 404.
+- **D5 Supplier quotation tabs:** accepted. The spec's tabs: Revised quotations are listed under Submitted, Not Selected under Rejected, and each row shows its exact status badge.
+- **D6 API fixes:** accepted. The api-architect adds ATRD-12 and the 12 proposed operations (each with `x-feature-flag`, flag off), marks SQT-09…12 and ATRD-08 proposed, narrows the SRFQ-03/04 and ATRD-10 roles to spec 12, and makes the five "no audit" writes audited per BR-GEN-07. The exception is the B-76 items (read receipts, RFQ saves), which keep the proposed default until the founder rules.
+
