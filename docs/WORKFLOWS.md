@@ -12,7 +12,7 @@ Conventions:
 | Journey | Steps | Roles | WF-IDs | API IDs | E2E tag | Must pass by | Status |
 |---|---|---|---|---|---|---|---|
 | J1 | buyer search → product → supplier → inquiry → quotation → order → shipment tracking → delivery → payment clearance → completed | buyer.owner, supplier.owner/sales/logistics, staff.finance, system | WF-003, WF-113, WF-006, WF-007, WF-009, WF-019, WF-045, WF-047, WF-018, WF-118, WF-023, WF-050, WF-051, WF-052, WF-027, WF-095, WF-026, WF-071, WF-053 | TBD (api-architect) | @J1 | M5 | todo |
-| J2 | RFQ → supplier quotes → compare → revise/accept → order | buyer.owner, 2 × supplier.sales, staff.operations (monitor) | WF-014, WF-015, WF-016, WF-017, WF-046, WF-047, WF-048, WF-018, WF-118, WF-023, WF-025, WF-067 | TBD (api-architect) | @J2 | M3 | todo |
+| J2 | RFQ → supplier quotes → compare → revise/accept → order | buyer.owner, 2 × supplier.sales, staff.operations (monitor) | WF-014, WF-015, WF-016, WF-017, WF-046, WF-047, WF-048, WF-018, WF-118, WF-067; step 9 WF-023, WF-025 in M4 (CTO D2, M3 scope) | TBD (api-architect) | @J2 | M3 | todo |
 | J3 | supplier onboarding → verification → products → moderation → inquiries → quote → accept order → ship → clearance → settlement | supplier.owner, staff.verification, staff.moderator, buyer.owner, staff.finance | WF-131, WF-031, WF-032, WF-033, WF-034, WF-085, WF-062, WF-086, WF-087, WF-040, WF-038, WF-063, WF-064, WF-039, WF-044, WF-045, WF-046, WF-047, WF-049, WF-050, WF-051, WF-052, WF-053, WF-054, WF-071, WF-102 | TBD (api-architect) | @J3 | M5 | todo |
 | J4 | admin operations: verification, moderation, monitoring, orders/shipments, disputes, tickets, audit | staff.super_admin, verification, moderator, operations, disputes, support | WF-056, WF-057, WF-058, WF-085, WF-062, WF-063, WF-064, WF-067, WF-068, WF-069, WF-070, WF-098, WF-072, WF-073, WF-108, WF-109, WF-076, WF-077, WF-078, WF-079, WF-074 | TBD (api-architect) | @J4 | M5 | todo |
 
@@ -46,7 +46,7 @@ Conventions:
 | 6 | Buyer | **Request revision** on A | compare | WF-018 | QT-A `Revision Requested`; A notified |
 | 7 | Supplier A | Revise (v2 with diff) | `/supplier/quotations/:id` | WF-048, WF-047 | QT-A v2 `Revised`; buyer notified |
 | 8 | Buyer | **Accept** A (confirm) | compare | WF-018, WF-118 | QT-A `Accepted`; RFQ `Awarded`; QT-B `Not Selected`; ORD `Pending Supplier Acceptance`; notifications |
-| 9 | Buyer | See order | `/buyer/orders/:id` | WF-023, WF-025 | Continue J1 step 10. M4 screens: the M3 `@J2` run ends at step 8 with the order in `Pending Supplier Acceptance` (M3 scope D2, pending CTO) |
+| 9 | Buyer | See order (**M4**) | `/buyer/orders/:id` | WF-023, WF-025 | Continue J1 step 10. Order screens are M4 (`FF_RELEASE_M4_ORDERS` off). The M3 `@J2` run ends at step 8: it asserts the created order through the API or database (status `pending_supplier_acceptance`, buyer, supplier, quotation link, money in minor units) and the UI shows "ORD-… · Pending Supplier Acceptance" as plain text; order notifications link to the quotation until M4 (CTO D2, 1 Dec 2026; ADR-008 §4) |
 | 10 | Operations | Monitor | `/admin/rfqs` | WF-067 | Read-only view; flags |
 
 ### J3: supplier lifecycle (spec 08 §A Flow 3)
@@ -129,14 +129,16 @@ Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order s
 | Sent | Supplier opens thread | Awaiting Supplier | system on read | *(proposed, B-05)* |
 | Sent, Awaiting Supplier | Supplier reply | Replied | `supplier.inquiries.write` | Notify buyer |
 | Replied | Buyer message | Awaiting Supplier | `buyer.inquiries.write` | *(proposed, B-05)*; otherwise status unchanged |
+| Any open, Converted to RFQ, Converted to Order | Buyer message | (unchanged, except the row above) | `buyer.inquiries.write` | Supplier notified *(proposed, B-78, FF_NOTIFY_INQUIRY_MESSAGES)*; off: no notice, since 08 §L has no buyer-message event |
 | Any open | Buyer Request quotation | (unchanged) | `buyer.inquiries.write` | Notify supplier |
 | Sent, Awaiting Supplier, Replied | Supplier sends quotation | Quoted | `supplier.quotations.write` | Quotation `Submitted`; notify buyer |
 | Any open | Convert to RFQ | Converted to RFQ | `buyer.inquiries.write` | Draft RFQ prefilled |
 | Any open | Supplier Convert to order | Converted to Order | `supplier.inquiries.write` | Draft order for buyer |
 | Quoted | Order created from its quotation | Converted to Order | system | *(proposed, B-05)* |
 | Any open | Close (confirm) | Closed | `buyer.inquiries.write` / `supplier.inquiries.write` | Other party notified *(proposed, B-68)* |
+| Any open (held) | Staff Close held inquiry (`close_held`) | Closed | `admin.trade.manage` | *(proposed, B-70, FF_TRADE_HOLD)*; sender told the reason |
 
-"Open" means `Sent`, `Awaiting Supplier`, `Replied` or `Quoted`.
+"Open" means `Sent`, `Awaiting Supplier`, `Replied` or `Quoted`. Messages (either side, not internal), internal notes, assignment and Request quotation change no status unless a row above says so; they are audited as plain writes (BR-GEN-07, ADR-008 §2). A supplier reply on `Replied` or `Quoted` leaves the status unchanged (ADR-008 §3).
 
 ## RFQ (spec 08 §D)
 `Draft → Published → Quotes Received → Shortlisted → Awarded → Closed`. Side states are `Expired`, `Cancelled` and `Removed`.
@@ -147,13 +149,17 @@ Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order s
 | Draft | Submit | Published | `buyer.rfqs.write` | Deadline default publish + 30 d (J2); notify matching suppliers |
 | Draft | Delete | (soft-deleted) | `buyer.rfqs.write` | — |
 | Published | First quotation submitted | Quotes Received | system | Notify buyer |
-| Quotes Received | Shortlist a quotation | Shortlisted | `buyer.quotations.respond` | — |
+| Quotes Received | Shortlist a quotation | Shortlisted | `buyer.quotations.respond` | — (on `Shortlisted`: unchanged) |
+| Shortlisted | Last shortlist removed (un-shortlist) | Quotes Received | `buyer.quotations.respond` | *(proposed, B-74, FF_QUOTATION_REASON_CODES)*; off: shortlist is one-way |
 | Published, Quotes Received, Shortlisted | Edit / extend deadline | (unchanged) | `buyer.rfqs.write` | Edit limits *(proposed, B-06)* |
 | Quotes Received, Shortlisted | Accept a quotation | Awarded | `buyer.quotations.accept` | Other open quotations `Not Selected`; order `Pending Supplier Acceptance`; notifications |
 | Awarded | Close | Closed | `buyer.rfqs.write`; or system when order Accepted *(proposed, B-07)* | — |
-| Published, Quotes Received, Shortlisted | Cancel / Close before award | Cancelled | `buyer.rfqs.write` | Open quotations → `Not Selected` *(proposed, B-07)*; suppliers notified *(proposed, B-68)* |
-| Published, Quotes Received, Shortlisted | Deadline passed, no award | Expired | `system` | Buyer notified |
-| Published, Quotes Received, Shortlisted | Remove (policy, reason) | Removed | `admin.trade.manage` | Buyer notified *(proposed, B-68)* |
+| Published, Quotes Received, Shortlisted | Cancel | Cancelled | `buyer.rfqs.write` | Open quotations → `Not Selected` *(proposed, B-07)*; off: they stay open, cannot be accepted and expire on validity; suppliers notified *(proposed, B-68)* |
+| Published, Quotes Received, Shortlisted | Close before award | Cancelled | `buyer.rfqs.write` | *(proposed, B-07, FF_RFQ_CLOSE_RULES)*. Off: RFQ-08 on a live RFQ is 409 `invalid_state_transition` and the buyer uses Cancel (ADR-008 §3) |
+| Published, Quotes Received, Shortlisted | Deadline passed, no award | Expired | `system` | Buyer and suppliers with a non-draft quotation notified (BR-NOT-15); open quotations → `Not Selected` *(proposed, B-07)* |
+| Published, Quotes Received, Shortlisted | Remove (policy, reason) | Removed | `admin.trade.manage` | Buyer notified *(proposed, B-68)*; open quotations → `Not Selected` *(proposed, B-07)* |
+
+Writes treat a live RFQ whose `deadline` has passed as already `Expired` before CRON-03 runs (ADR-008 §6). A held RFQ *(proposed, B-70)* keeps its status.
 
 ## Quotation (spec 08 §E; CLAUDE.md)
 `Draft → Submitted → (Revision Requested → Revised) → Accepted | Rejected | Not Selected | Expired | Withdrawn`.
@@ -166,10 +172,11 @@ Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order s
 | Submitted, Revised | Request revision (fields + note) | Revision Requested | `buyer.quotations.respond` | Notify supplier |
 | Revision Requested | Submit revision (version n+1, diff) | Revised | `supplier.quotations.write` | Notify buyer |
 | Submitted, Revised | Accept (confirm) | Accepted | `buyer.quotations.accept` | Order created; RFQ Awarded; notify supplier |
-| Submitted, Revision Requested, Revised | Another quotation on same RFQ accepted | Not Selected | system | Notify supplier *(proposed, B-68)* |
+| Submitted, Revision Requested, Revised (RFQ quotes) | Another quotation on same RFQ accepted | Not Selected | system | Notify supplier *(proposed, B-68)*. Inquiry quotations have no siblings (ADR-008 §4) |
+| Submitted, Revision Requested, Revised (RFQ quotes) | RFQ Cancelled, Expired or Removed | Not Selected | system | *(proposed, B-07, FF_RFQ_CLOSE_RULES)* |
 | Submitted, Revision Requested, Revised | Reject (reason + note) | Rejected | `buyer.quotations.respond` | Notify supplier |
 | Submitted, Revised | Withdraw (reason) | Withdrawn | `supplier.quotations.write` | Notify buyer *(proposed, B-68)* |
-| Submitted, Revision Requested, Revised | `valid_until` passed | Expired | `system` | Notify both *(proposed, B-68)* |
+| Submitted, Revision Requested, Revised | `valid_until` passed | Expired | `system` | Notify both *(proposed, B-68)*. Boundary: valid through the end of the `valid_until` day in UTC, expired from 00:00 UTC the next day; writes treat it as expired before CRON-02 runs *(proposed default, B-77 / BR-QT-13, no flag; ADR-008 §6)* |
 | Submitted, Revision Requested, Revised (RFQ quotes) | Supplier suspended | Withdrawn | `system` | Reason "Supplier suspended" (BR-SUP-03) |
 
 ## Product moderation (spec 08 §F)

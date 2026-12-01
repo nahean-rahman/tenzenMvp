@@ -19,8 +19,8 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-011 | Trending Featured Suppliers Hub | marketplace | /suppliers/featured | M2 | in | D-10 proposed, flagged | todo |
 | WF-012 | Saved Products Wishlist | buyer | /buyer/saved?tab=products | M2 | in | CTO D2 Post RFQ behind FF_RELEASE_M3_QUOTING; saved lists/compare FF_SAVED_LISTS (B-38) | todo |
 | WF-013 | Saved Searches Saved Filters | buyer | /buyer/saved?tab=searches | M2 | in | D-10 proposed, flagged | todo |
-| WF-014 | RFQ Create Step 1 Product Qty | buyer | /buyer/rfqs/new (step 1); /rfq/new prompts login | M3 | in | M3 scope D1 (spec 04 §9 steps 1–2); release switch FF_RELEASE_M3_QUOTING on in M3 | todo |
-| WF-015 | RFQ Create Step 2 Terms Incoterm Attachments | buyer | /buyer/rfqs/new (step 2) | M3 | in | M3 scope D1 (spec 04 §9 steps 3–4 + preview); edit limit B-06 (FF_RFQ_LIMITS off) | todo |
+| WF-014 | RFQ Create Step 1 Product Qty | buyer | /buyer/rfqs/new (step 1); /rfq/new prompts login | M3 | in | CTO D1 (1 Dec 2026): spec 04 §9 steps 1–2 of the four-step stepper, wireframe layout; release switch FF_RELEASE_M3_QUOTING on in M3 | todo |
+| WF-015 | RFQ Create Step 2 Terms Incoterm Attachments | buyer | /buyer/rfqs/new (step 2) | M3 | in | CTO D1 (1 Dec 2026): spec 04 §9 steps 3–4 + preview, submit, confirmation; edit limit B-06 (FF_RFQ_LIMITS off) | todo |
 | WF-016 | RFQ Marketplace | buyer | /buyer/rfqs | M3 | in | Buyer's own RFQ list (04 §9); public RFQ board BR-RFQ-20 rejected | todo |
 | WF-017 | RFQ Detail Thread | buyer | /buyer/rfqs/:id | M3 | in | Messages panel B-71 (FF_RFQ_MESSAGES off); shortlist ≤ 3 B-06; order shown as text while FF_RELEASE_M4_ORDERS off (M3 scope D2) | todo |
 | WF-018 | Quotation Comparison | buyer | /buyer/rfqs/:id/compare | M3 | in | Accept → order in Pending Supplier Acceptance (D-01, BR-ORD-28 rejected); ratings B-23 off; Export B-38 off | todo |
@@ -53,7 +53,7 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-045 | Inquiry Message Detail | supplier | /supplier/inquiries/:id | M3 | in | Saved replies B-73 (FF_SAVED_REPLIES off); Convert to order M4 (SINQ-08) | todo |
 | WF-046 | RFQ Opportunities Supplier Facing List | supplier | /supplier/rfqs | M3 | in | Feed semantics B-72 (FF_RFQ_FEED_RULES off); templates B-08 off | todo |
 | WF-047 | Quotation Composer Templates | supplier | /supplier/quotations/new | M3 | in | Templates + freight B-08 (FF_QUOTATION_TEMPLATES off) | todo |
-| WF-048 | Quotations List History | supplier | /supplier/quotations | M3 | in | Tabs M3 scope D5; View Order behind FF_RELEASE_M4_ORDERS | todo |
+| WF-048 | Quotations List History | supplier | /supplier/quotations | M3 | in | CTO D5 (1 Dec 2026): 05 §9 tabs, Revised under Submitted, Not Selected under Rejected, exact badge per row; View Order behind FF_RELEASE_M4_ORDERS | todo |
 | WF-049 | Supplier Orders List | supplier | /supplier/orders | M4 | in |  | todo |
 | WF-050 | Supplier Order Detail | supplier | /supplier/orders/:id | M4 | in |  | todo |
 | WF-051 | Shipping Dashboard | supplier | /supplier/shipments | M4 | in |  | todo |
@@ -72,7 +72,7 @@ Owner: product-analyst. Scopes and rulings finalized 29 Nov 2026 per `docs/DECIS
 | WF-064 | Product Moderation Detail Action Panel | admin | /admin/moderation/:productId | M1 | in |  | done |
 | WF-065 | Category Taxonomy Editor | admin | /admin/categories | M1 | in |  | done |
 | WF-066 | HS Code Mapping Screen | admin | /admin/categories/hs-codes | M1 | in | D-10 proposed, flagged | done |
-| WF-067 | RFQ Quotation Monitoring List Detail | admin | /admin/rfqs, /admin/quotations, /admin/inquiries | M3 | in | Escalate B-75 (FF_TRADE_ESCALATION off); hold B-70 (FF_TRADE_HOLD off) | todo |
+| WF-067 | RFQ Quotation Monitoring List Detail | admin | /admin/rfqs, /admin/quotations, /admin/inquiries | M3 | in | Escalate B-75 (FF_TRADE_ESCALATION off); hold B-70 (FF_TRADE_HOLD off; CTO D3: hold refused for inquiry, rfq, quotation, message rules) | todo |
 | WF-068 | Order Operations Monitor List Exceptions | admin | /admin/orders | M4 | in |  | todo |
 | WF-069 | Order Detail | admin | /admin/orders/:id | M4 | in |  | todo |
 | WF-070 | Shipment Monitoring Exceptions Dashboard | admin | /admin/shipments | M4 | in |  | todo |

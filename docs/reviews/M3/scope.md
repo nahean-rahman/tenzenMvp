@@ -146,6 +146,8 @@ With these, M3 has **75** operations (63 in, 12 proposed).
 | **BR-QT-12** (new) | Reject reason list, revision field list, un-shortlist | **FF_QUOTATION_REASON_CODES** | **B-74** |
 | **BR-ADM-15** (new) | Escalate a trade case: marks it escalated and notifies Super Admin | **FF_TRADE_ESCALATION** | **B-75** |
 | **BR-GEN-24** (new) | No audit row for read receipts (INQ-06, SINQ-05) and supplier RFQ save / not-interested | — (approved BR-GEN-07 is the default: rows are written) | **B-76** |
+| **BR-QT-13** (new, ADR-008) | Quotation validity date inclusive in UTC; writes treat an overdue quotation as expired before CRON-02 | — (implemented as proposed, no flag) | **B-77** |
+| **BR-NOT-21** (new, T3-01) | Buyer follow-up message on an inquiry (INQ-05) → supplier members, `inquiry.received` | **FF_NOTIFY_INQUIRY_MESSAGES** | **B-78** |
 
 **Rejected (do not build):**
 - **BR-RFQ-20** (new): a public RFQ board listing other buyers' RFQs (WF-016 "Open buying requests from verified buyers … Suppliers quote here", marketplace nav "RFQ Marketplace"). 03 §C / 04 §9 make WF-016 the buyer's own list; 05 §8 and approved BR-RFQ-03 show RFQs only to eligible suppliers.
