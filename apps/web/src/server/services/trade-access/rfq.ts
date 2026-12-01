@@ -201,3 +201,35 @@ export async function canReadRfq(db: DbOrTx, ctx: SessionContext, rfq: RfqAccess
   if (can(ctx.principal, "admin.trade.view")) return "staff";
   return null;
 }
+
+/** components/schemas/RfqQuoteLock reasons (BR-VER-13 locked CTA, SRFQ-01/02, SQT-02/03/05). */
+export type RfqQuoteLockReason =
+  | "supplier_not_verified"
+  | "verified_exporter_required"
+  | "supplier_suspended"
+  | "deadline_passed"
+  | "rfq_not_open";
+
+const LEVEL_ORDER: readonly VerificationLevel[] = ["unverified", "verified", "verified_exporter", "audited"];
+
+/**
+ * Why RFQ_QUOTABLE fails for this supplier, or null when it holds. The decision is `rfqQuotableBy`; the reason only
+ * explains it (a unit test pins `rfqQuoteLock(...) === null` ⇔ `rfqQuotableBy(...)`).
+ */
+export function rfqQuoteLock(
+  rfq: RfqAccessRow,
+  supplier: RfqSupplier,
+  facts: RfqSupplierFacts,
+  at: Date,
+): RfqQuoteLockReason | null {
+  if (rfqQuotableBy(rfq, supplier, facts, at)) return null;
+  if (!rfqVisibleTo(rfq, supplier, facts) || !(RFQ_OPEN_STATUSES as readonly string[]).includes(rfq.status)) {
+    return "rfq_not_open";
+  }
+  if (!rfq.deadline || rfq.deadline.getTime() <= at.getTime()) return "deadline_passed";
+  const min: VerificationLevel = rfq.visibility === "exporters_only" ? "verified_exporter" : "verified";
+  if (LEVEL_ORDER.indexOf(supplier.verificationLevel) < LEVEL_ORDER.indexOf(min)) {
+    return rfq.visibility === "exporters_only" ? "verified_exporter_required" : "supplier_not_verified";
+  }
+  return "supplier_suspended";
+}

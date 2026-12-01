@@ -2,3 +2,4 @@
 // index re-exports them. A second copy of these rules anywhere else is a blocking review finding.
 export * from "./rfq";
 export * from "./inquiry";
+export * from "./quotation";

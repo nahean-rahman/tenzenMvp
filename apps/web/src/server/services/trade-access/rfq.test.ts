@@ -97,3 +97,32 @@ describe("RFQ_VISIBLE SQL builders", () => {
     expect(suppliersSeeingRfqWhere(rfq())).toEqual({ deletedAt: null, AND: [{ status: "active" }] });
   });
 });
+
+describe("rfqQuoteLock explains RFQ_QUOTABLE", () => {
+  it("is null exactly when rfqQuotableBy holds, with the BR-VER-13 reasons", async () => {
+    const { rfqQuoteLock } = await import("./rfq");
+    const levels = ["unverified", "verified", "verified_exporter", "audited"] as const;
+    const statuses = ["active", "pending", "suspended"] as const;
+    const rfqs = [
+      rfq(),
+      rfq({ visibility: "exporters_only" }),
+      rfq({ visibility: "invited" }),
+      rfq({ status: "awarded" }),
+      rfq({ deadline: now }),
+    ];
+    for (const r of rfqs)
+      for (const l of levels)
+        for (const s of statuses)
+          for (const facts of [none, { invited: true, quoted: true }]) {
+            const lock = rfqQuoteLock(r, sup(l, s), facts, now);
+            expect(lock === null, `${r.status}/${r.visibility}/${l}/${s}`).toBe(rfqQuotableBy(r, sup(l, s), facts, now));
+          }
+    expect(rfqQuoteLock(rfq(), sup("unverified"), none, now)).toBe("supplier_not_verified");
+    expect(rfqQuoteLock(rfq({ visibility: "exporters_only" }), sup("verified"), none, now)).toBe("rfq_not_open");
+    expect(rfqQuoteLock(rfq({ visibility: "invited" }), sup("verified", "suspended"), { invited: true, quoted: false }, now)).toBe(
+      "supplier_suspended",
+    );
+    expect(rfqQuoteLock(rfq({ deadline: now }), sup("verified"), none, now)).toBe("deadline_passed");
+    expect(rfqQuoteLock(rfq({ status: "awarded" }), sup("verified"), { invited: false, quoted: true }, now)).toBe("rfq_not_open");
+  });
+});
