@@ -459,6 +459,88 @@ test.describe("@WF-014 @WF-015 RFQ create wizard (T3-22)", () => {
     expect((await rfqRow(id)).title).toBe("Second edit elsewhere");
   });
 
+  test("@WF-014 @WF-015 leaving with changes autosave has not saved asks first; saved drafts leave quietly (BR-RFQ-16)", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const tok = token();
+    const u = await freshBuyer(page, "rfq-leave");
+    const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+    const dlg = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+    const ownDrafts = () =>
+      db.rfq.count({ where: { createdById: u.id, title: { contains: tok } } });
+
+    // 1) Autosave fails: RFQ-01 never reaches the server (a dropped connection).
+    let fail = true;
+    // Part 2 holds RFQ-01 until released, so a save is still in flight when the person leaves.
+    let release: () => void = () => {};
+    let held: Promise<void> | null = null;
+    await page.route("**/api/v1/buyer/rfqs", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (fail) return route.abort("failed");
+      if (held) await held;
+      return route.continue();
+    });
+    await page.goto("/buyer/rfqs/new");
+    await ready(page);
+    await title(page).fill(`${tok} jute sacks`);
+    await title(page).press("Tab");
+    await expect(page.getByTestId("rfq-save-error")).toBeVisible({ timeout: 15_000 });
+    await expect(saveState(page)).toContainText("Not saved yet");
+
+    // An in-app link opens the WF-119 dialog; focus starts on the safe option and nothing is lost.
+    await crumbs.getByRole("link", { name: "RFQs" }).click();
+    await expect(dlg).toBeVisible();
+    await expect(dlg).toContainText("You changed 1 field on “Create RFQ”.");
+    await expect(dlg.getByRole("button", { name: "Keep Editing" })).toBeFocused();
+    await checkPage(page);
+    await dlg.getByRole("button", { name: "Keep Editing" }).click();
+    await expect(dlg).toBeHidden();
+    expect(new URL(page.url()).pathname).toBe("/buyer/rfqs/new");
+    await expect(title(page)).toHaveValue(`${tok} jute sacks`);
+
+    // Cancel asks too; Esc keeps editing.
+    await page.getByTestId("rfq-actions").getByRole("button", { name: "Cancel" }).click();
+    await expect(dlg).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dlg).toBeHidden();
+    expect(new URL(page.url()).pathname).toBe("/buyer/rfqs/new");
+
+    // Closing or reloading the tab: the browser's own beforeunload prompt (dismissed = stay).
+    const prompt = page.waitForEvent("dialog");
+    await page.close({ runBeforeUnload: true });
+    const native = await prompt;
+    expect(native.type()).toBe("beforeunload");
+    await native.dismiss();
+    expect(page.isClosed()).toBe(false);
+    await expect(title(page)).toHaveValue(`${tok} jute sacks`);
+
+    // Discard Changes leaves; nothing was saved.
+    await crumbs.getByRole("link", { name: "RFQs" }).click();
+    await dlg.getByRole("button", { name: "Discard Changes" }).click();
+    await page.waitForURL((url) => url.pathname === "/buyer/rfqs");
+    expect(await ownDrafts()).toBe(0);
+
+    // 2) A save still in flight (pending) also asks; once it is saved, leaving is quiet.
+    fail = false;
+    held = new Promise<void>((r) => (release = r));
+    await page.goto("/buyer/rfqs/new");
+    await ready(page);
+    await title(page).fill(`${tok} cotton totes`);
+    await title(page).press("Tab");
+    await expect(saveState(page)).toContainText("Saving…");
+    await crumbs.getByRole("link", { name: "RFQs" }).click();
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Keep Editing" }).click();
+    expect(new URL(page.url()).pathname).toBe("/buyer/rfqs/new");
+    release();
+    await expect(saveState(page)).toContainText(/Saved · \d{2}:\d{2}/, { timeout: 15_000 });
+    await crumbs.getByRole("link", { name: "RFQs" }).click();
+    await page.waitForURL((url) => url.pathname === "/buyer/rfqs");
+    await expect(dlg).toHaveCount(0);
+    expect(await ownDrafts()).toBe(1);
+  });
+
   test("@WF-014 permission denied: supplier-only user and buyer viewer (page and API)", async ({
     page,
   }) => {

@@ -451,6 +451,9 @@ function RfqWizard({
   const v = draft.values;
   const rfqId = draft.rfq?.id ?? null;
 
+  // BR-RFQ-16: "dirty" = edits the server has not acknowledged yet (typed but not autosaved, a save in flight, or a
+  // failed / conflicting save). While dirty, the WF-119 guard asks before leaving: the native beforeunload prompt on
+  // reload / close, the Discard unsaved changes dialog on in-app links and Cancel.
   const dirty = draft.dirtyFields.length > 0 && !published;
   const { dialogProps, requestLeave } = useUnsavedChangesGuard(dirty && !submitting);
 
@@ -1380,7 +1383,11 @@ function RfqWizard({
         />
       </div>
 
-      <UnsavedChangesDialog {...dialogProps} />
+      <UnsavedChangesDialog
+        {...dialogProps}
+        formName="Create RFQ"
+        changedCount={draft.dirtyFields.length}
+      />
       <Dialog
         open={compareOpen}
         onOpenChange={setCompareOpen}
