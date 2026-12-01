@@ -1,13 +1,18 @@
 // T3-15: the one precondition table behind RFQ-06/07 row actions, BQT-02 `actions` and the BQT-03…07 409s.
 import { describe, expect, it } from "vitest";
-import type { QuotationStatus, RfqStatus } from "@tenzen/shared";
+import type { InquiryStatus, QuotationStatus, RfqStatus } from "@tenzen/shared";
 import { quotationActionRefusal, type BuyerQuotationAction } from "./rfq-responses";
 
-const state = (status: QuotationStatus, rfqStatus: RfqStatus | null, o: { shortlisted?: boolean; supplierSuspended?: boolean } = {}) => ({
+const state = (
+  status: QuotationStatus,
+  rfqStatus: RfqStatus | null,
+  o: { shortlisted?: boolean; supplierSuspended?: boolean; inquiryStatus?: InquiryStatus } = {},
+) => ({
   status,
   rfqStatus,
   shortlisted: o.shortlisted ?? false,
   supplierSuspended: o.supplierSuspended ?? false,
+  inquiryStatus: rfqStatus === null ? (o.inquiryStatus ?? "quoted") : null,
 });
 const refuse = (a: BuyerQuotationAction, s: ReturnType<typeof state>, flags = {}) => quotationActionRefusal(a, s, flags);
 
@@ -44,5 +49,13 @@ describe("quotationActionRefusal", () => {
     expect(refuse("requestRevision", state("revision_requested", "quotes_received"))).toBe("quotation");
     expect(refuse("reject", state("revision_requested", "cancelled"))).toBeNull();
     expect(refuse("reject", state("accepted", "awarded"))).toBe("quotation");
+  });
+
+  it("T3-18: request revision on an inquiry quotation whose inquiry is closed is refused by the inquiry", () => {
+    expect(refuse("requestRevision", state("submitted", null, { inquiryStatus: "closed" }))).toBe("inquiry");
+    expect(refuse("requestRevision", state("revision_requested", null, { inquiryStatus: "closed" }))).toBe("quotation");
+    expect(refuse("requestRevision", state("revised", null, { inquiryStatus: "converted_order" }))).toBeNull();
+    // Reject and accept are not affected by the inquiry status.
+    expect(refuse("reject", state("submitted", null, { inquiryStatus: "closed" }))).toBeNull();
   });
 });

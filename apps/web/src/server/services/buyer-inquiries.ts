@@ -43,7 +43,7 @@ import {
   tradeAttachments,
 } from "./inquiry-threads";
 import { offsetCursor, readOffset } from "./paging";
-import { getBuyerRfq } from "./rfqs";
+import { checkCategory, getBuyerRfq } from "./rfqs";
 import {
   buyerCanReadInquiry,
   buyerInquiryScopeSql,
@@ -541,17 +541,17 @@ export async function convertInquiryToRfq(ctx: SessionContext, publicId: string,
     select: {
       quantity: true,
       unit: true,
-      product: { select: { name: true, category: { select: { id: true, status: true, visibility: true } } } },
+      product: { select: { name: true, categoryId: true } },
     },
   });
   const [first] = await db().$queryRaw<{ body: string }[]>`
     SELECT m.body FROM inquiries i JOIN messages m ON ${visibleInquiryMessageSql("buyer", "m", "i")}
      WHERE i.id = ${access.id}::uuid AND ${messageSideSql("m", "i")} = 'buyer'
      ORDER BY m.created_at ASC, m.id ASC LIMIT 1`;
-  // `categoryId` = the product's category while it is still selectable for an RFQ (RFQ-01 rule: active; a Hidden
-  // category only while FF_CATEGORY_HIDDEN_RULES is off, B-52), else null.
-  const c = source.product?.category;
-  const categoryId = c && c.status === "active" && !(flags.FF_CATEGORY_HIDDEN_RULES && c.visibility === "hidden") ? c.id : null;
+  // `categoryId` = the product's category while it is still selectable for an RFQ (the RFQ-01 rule, `checkCategory`),
+  // else null.
+  const productCategoryId = source.product?.categoryId ?? null;
+  const categoryId = productCategoryId && !(await checkCategory(productCategoryId, flags)) ? productCategoryId : null;
   const productName = source.product?.name.trim();
   const title = (productName && productName.length >= 3 ? productName : `Inquiry ${access.publicId}`).slice(0, 200);
 

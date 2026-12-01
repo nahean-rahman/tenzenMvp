@@ -19,6 +19,7 @@ import {
   effectiveQuotationStatus,
   effectiveRfqStatus,
   type FlagKey,
+  type InquiryStatus,
   type PermissionKey,
   type QuotationStatus,
   type RfqStatus,
@@ -108,7 +109,7 @@ const REFUSED_MESSAGE: Record<BuyerQuotationAction, string> = {
 async function assertAllowed(
   t: TradeContext,
   action: BuyerQuotationAction,
-  g: { rfq: LockedRfq | null; quotation: LockedQuotation },
+  g: { rfq: LockedRfq | null; quotation: LockedQuotation; inquiry: LockedInquiry | null },
   flags: Flags,
 ): Promise<{ shortlisted: boolean; supplierName: string }> {
   const extra = await t.tx.quotation.findUniqueOrThrow({
@@ -119,7 +120,13 @@ async function assertAllowed(
   const rEff = g.rfq ? effectiveStatusOf(t, "rfq", g.rfq) : null;
   const refusal = quotationActionRefusal(
     action,
-    { status: qEff, shortlisted: extra.shortlisted, rfqStatus: rEff, supplierSuspended: extra.supplier.status === "suspended" },
+    {
+      status: qEff,
+      shortlisted: extra.shortlisted,
+      rfqStatus: rEff,
+      supplierSuspended: extra.supplier.status === "suspended",
+      inquiryStatus: g.rfq ? null : (g.inquiry?.status ?? null),
+    },
     flags,
   );
   const attemptedAction = ACTION_NAME[action];
@@ -137,6 +144,14 @@ async function assertAllowed(
       currentStatus: g.rfq!.status,
       attemptedAction,
       ...(rEff && rEff !== g.rfq!.status ? { effectiveStatus: rEff } : {}),
+    });
+  }
+  if (refusal === "inquiry") {
+    // T3-18: the supplier cannot revise on a closed inquiry (SQT-07), so a revision request there is a dead end.
+    throw conflict("invalid_state_transition", "This inquiry is closed, so the supplier can't send a revised quotation.", {
+      entity: "inquiry",
+      currentStatus: g.inquiry!.status,
+      attemptedAction,
     });
   }
   if (refusal === "supplier_suspended") {
@@ -195,7 +210,12 @@ function summaryOf(r: BuyerRow, at: Date, visibility: Awaited<ReturnType<typeof 
     updatedAt: r.updatedAt.toISOString(),
     // CTO D2: text only while FF_RELEASE_M4_ORDERS is off (no order route exists).
     order: r.orders[0] ? { id: r.orders[0].publicId, status: r.orders[0].status } : null,
-    _state: { status, rfqStatus, supplierSuspended: r.supplier.status === "suspended" },
+    _state: {
+      status,
+      rfqStatus,
+      supplierSuspended: r.supplier.status === "suspended",
+      inquiryStatus: r.rfq ? null : ((r.inquiry?.status as InquiryStatus | undefined) ?? null),
+    },
   };
 }
 

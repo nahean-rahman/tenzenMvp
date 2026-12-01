@@ -10,6 +10,7 @@ import {
   effectiveQuotationStatus,
   type FlagKey,
   effectiveRfqStatus,
+  type InquiryStatus,
   type QuotationStatus,
   type RFQ_QUOTATION_SORTS,
   type RfqStatus,
@@ -110,13 +111,16 @@ export interface QuotationActionState {
   rfqStatus: RfqStatus | null;
   /** The quoting supplier company is suspended (BR-QT-14 reads it for inquiry quotations). */
   supplierSuspended: boolean;
+  /** The inquiry's status for an inquiry quotation; null for an RFQ quotation. */
+  inquiryStatus: InquiryStatus | null;
 }
 
 /**
  * Which record refuses `action` in state `s` (null = allowed). The order of the checks is the order of the 409s:
  * - shortlist (BR-RFQ-07): RFQ quotations only; the quotation open and not yet shortlisted; the RFQ live.
  * - unshortlist (BQT-07, BR-QT-12 proposed): RFQ quotations only; shortlisted; the RFQ live.
- * - requestRevision (BR-QT-05): `submitted` / `revised`; an RFQ quotation also needs a live RFQ.
+ * - requestRevision (BR-QT-05): `submitted` / `revised`; an RFQ quotation also needs a live RFQ; an inquiry quotation
+ *   needs its inquiry not `closed` (the supplier cannot revise there, SQT-07; T3-18).
  * - reject (BR-QT-06): any open quotation; the RFQ need not be live.
  * - accept (BR-QT-07, BR-RFQ-08): `submitted` / `revised`; an RFQ quotation needs a live RFQ; an inquiry quotation of
  *   a suspended supplier is refused only with FF_SUSPENDED_SUPPLIER_QUOTES on (BR-QT-14 proposed, B-79).
@@ -125,7 +129,7 @@ export function quotationActionRefusal(
   action: BuyerQuotationAction,
   s: QuotationActionState,
   flags: Partial<Record<FlagKey, boolean>>,
-): "quotation" | "rfq" | "supplier_suspended" | null {
+): "quotation" | "rfq" | "inquiry" | "supplier_suspended" | null {
   const open = OPEN.includes(s.status);
   const decidable = s.status === "submitted" || s.status === "revised";
   const rfqLive = s.rfqStatus !== null && LIVE.includes(s.rfqStatus);
@@ -138,7 +142,8 @@ export function quotationActionRefusal(
       return rfqLive ? null : "rfq";
     case "requestRevision":
       if (!decidable) return "quotation";
-      return s.rfqStatus === null || rfqLive ? null : "rfq";
+      if (s.rfqStatus === null) return s.inquiryStatus === "closed" ? "inquiry" : null;
+      return rfqLive ? null : "rfq";
     case "reject":
       return open ? null : "quotation";
     case "accept":
@@ -180,7 +185,7 @@ export function quotationRowActions(
   rfqStatus: RfqStatus,
   q: { status: QuotationStatus; shortlisted: boolean },
 ) {
-  const a = buyerQuotationActions(ctx, buyerCompanyId, { ...q, rfqStatus, supplierSuspended: false }, {});
+  const a = buyerQuotationActions(ctx, buyerCompanyId, { ...q, rfqStatus, supplierSuspended: false, inquiryStatus: null }, {});
   return { view: true, shortlist: a.shortlist, requestRevision: a.requestRevision, reject: a.reject, accept: a.accept };
 }
 

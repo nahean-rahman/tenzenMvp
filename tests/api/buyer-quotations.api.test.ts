@@ -398,6 +398,26 @@ describe("BQT-04 request revision and BQT-05 reject", () => {
     expect((await requestRevision(b.other.jar, q.publicId, { note: "x y z" })).status).toBe(404);
   });
 
+  it("T3-18: an inquiry quotation whose inquiry is closed refuses request revision (409 entity inquiry), nothing written; detail offers no requestRevision", async () => {
+    const inq = await makeInquiry({ status: "closed" });
+    const q = await makeQuotation({ inquiryId: inq.id });
+    const noticesBefore = (await noticesFor(s1Owner.id, "quotation.revision_requested")).length;
+    await expectConflict(await requestRevision(b.owner.jar, q.publicId, { note: "Please change the price" }), {
+      entity: "inquiry",
+      currentStatus: "closed",
+      attemptedAction: "request_revision",
+    });
+    const row = await db.quotation.findUniqueOrThrow({ where: { id: q.id } });
+    expect(row.status).toBe("submitted");
+    expect(row.revisionRequestNote).toBeNull();
+    expect(await actions(q.id)).toEqual([]);
+    expect((await noticesFor(s1Owner.id, "quotation.revision_requested")).length).toBe(noticesBefore);
+    const detail = await json(await getOne(b.owner.jar, q.publicId));
+    expect(detail.actions.requestRevision).toBe(false);
+    // Reject is still possible on a closed inquiry.
+    expect(detail.actions.reject).toBe(true);
+  });
+
   it("reject (flag off): free-text reason required, reasonCode 422; rejected with decided_by, audit and notice; RFQ unchanged; repeat 409", async () => {
     const rfq = await makeRfq({ status: "cancelled" });
     const q = await makeQuotation({ rfqId: rfq.id, status: "revision_requested" });

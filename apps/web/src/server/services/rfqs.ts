@@ -131,7 +131,11 @@ const invalidUpload = (index: number): ValidationIssue => ({
 });
 const uploadInUse = () => conflict("upload_in_use", "A file is already attached elsewhere.");
 
-async function checkCategory(categoryId: string, flags: Flags): Promise<ValidationIssue | null> {
+/**
+ * RFQ-01/02 category rule (also INQ-08, which pre-fills the converted RFQ's category only while it passes): active; a
+ * Hidden category is refused only with FF_CATEGORY_HIDDEN_RULES on (B-52). Returns the issue, or null when selectable.
+ */
+export async function checkCategory(categoryId: string, flags: Flags): Promise<ValidationIssue | null> {
   const c = await db().category.findUnique({ where: { id: categoryId }, select: { status: true, visibility: true } });
   if (!c || c.status !== "active") {
     return { path: "categoryId", code: "unknown_category", message: "Choose an active category." };
