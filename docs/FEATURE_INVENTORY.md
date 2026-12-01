@@ -9,6 +9,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 - **Status**: set by qa/CTO after verification. Everything starts `todo`.
   - `done`: the feature's screens are `Done` in `docs/TRACEABILITY.md` (route on the real API and database, Playwright test tagged `@WF-xxx`, evidence recorded). M1 statuses were set on 30 Nov 2026 from TRACEABILITY and the M1 run `./scripts/verify.sh M1` PASS at `c6be7c3` (`docs/TEST_RESULTS.md`).
   - `in_progress (pending T2-34 gate)`: M2 features whose screens are `in_progress` in TRACEABILITY (WF-001, 002, 006, 008, 009, 010): built and tested, but the last recorded run of their tagged tests was not green. M2 statuses were set on 30 Nov 2026 (T2-33) from TRACEABILITY and docs/reviews/M2/qa.md. Spec-only M2 features (F-DISC-15 recently viewed, F-CONT-04 info pages, F-CONT-05 legal pages) are `done` on their API tests and the e2e specs that cover their routes in the same QA gate.
+  - `done (gate T3-39 pending)`: M3 features whose screens are `Done` in `docs/TRACEABILITY.md` (80/80 M3-and-earlier screens, `node scripts/trace-check.mjs M3` PASS, 1 Dec 2026, T3-38); the milestone gate `./scripts/verify.sh M3` has not run yet. Spec-only F-RFQ-06 (`/supplier/rfqs/saved`) and F-QT-02 (`/buyer/quotations`) are covered by the WF-046 and WF-019 rows. F-MISC-01 stays `todo`: Export is not built (FF_EXTRA_EXPORTS off, B-38).
   - `done (API)`: the server behaviour is built and API-tested behind its flag, but there is no separate screen evidence.
   - `built, flag off`: the code exists behind a proposed flag that stays off until the founder approves the rule. It is not reachable in staging and has no screen evidence.
   - M0 rows were not back-filled; their screens are `Done` in TRACEABILITY.
@@ -133,25 +134,25 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-CONT-04 | Info pages: how it works, trade assurance, sell on Tenzen (DRAFT content) | marketplace | M2 | — (spec-only) | 03 §A, B-35 | in | — | done |
 | F-CONT-05 | Legal / policy pages `/legal/:doc` (Terms, Privacy, Shipping, Refund & dispute, Prohibited items), DRAFT | marketplace | M2 | — (spec-only) | 03 §A Footer, D-19 | in | — | done |
 | F-SEO-01 | SEO metadata, canonical URLs, Product/Organization structured data, sitemap, staging noindex | marketplace | M2 | WF-001–WF-009 | GOALS M2, CLAUDE.md | in | — | done (verify M2 7e8f1cd) |
-| F-RFQ-01 | RFQ create step 1: product, specs, attachments, quantity, target price (save draft) | buyer | M3 | WF-014 | 04 §9 | in | — | todo |
-| F-RFQ-02 | RFQ create step 2: delivery, incoterm, payment, deadline, visibility, preview, submit | buyer | M3 | WF-015 | 04 §9, D-25 J2 | in | — | todo |
-| F-RFQ-03 | Buyer RFQ list (tabs Draft/Open/Quoting/Awarded/Closed/Expired) | buyer | M3 | WF-016 | 04 §9 | in | — | todo |
-| F-RFQ-04 | Buyer RFQ detail: timeline, supplier responses, shortlist, revise, reject, accept, edit/extend, close | buyer | M3 | WF-017 | 04 §9 | in | — | todo |
-| F-RFQ-05 | Supplier RFQ marketplace (matching/all, filters, card, detail, save, not interested, verified-to-quote lock) | supplier | M3 | WF-046 | 05 §8 | in | — | todo |
-| F-RFQ-06 | Saved RFQs (`/supplier/rfqs/saved`) | supplier | M3 | — (spec-only) | 03 §D | in | — | todo |
-| F-RFQ-07 | RFQ expiry job (deadline passed, no award → Expired) | platform | M3 | — | 08 §D, D-25 J2 | in | — | todo |
-| F-RFQ-08 | Messages between the buyer and a quoting supplier on a submitted RFQ quotation | buyer, supplier | M3 | WF-017 | WF only (B-71, M3 scope) | proposed | FF_RFQ_MESSAGES | todo |
-| F-QT-01 | Quotation comparison (2–4 side-by-side; accept, request changes, reject) | buyer | M3 | WF-018 | 04 §10 | in | — | todo |
-| F-QT-02 | Buyer all received quotations (`/buyer/quotations`) | buyer | M3 | — (spec-only) | 03 §C, 08 §A Flow 1 step 8 | in | — | todo |
-| F-QT-03 | Quotation composer (from RFQ/inquiry; auto total; validity default 14 days) | supplier | M3 | WF-047 | 05 §9, D-25 J1 | in | — | todo |
-| F-QT-04 | Quotation templates, freight line | supplier | M3 | WF-047 | WF only (B-08) | proposed | FF_QUOTATION_TEMPLATES | todo |
-| F-QT-05 | Quotations list & history (tabs, versions, revise, withdraw) | supplier | M3 | WF-048 | 05 §9 | in | — | todo |
-| F-QT-06 | Quotation validity expiry job | platform | M3 | — | 08 §E, D-25 J1 | in | — | todo |
-| F-INQ-02 | Buyer inquiries list + thread (split view, request quotation, convert to RFQ, close, report) | buyer | M3 | WF-019 | 04 §8 | in | — | todo |
-| F-INQ-03 | Supplier inquiries list (response-time indicator) | supplier | M3 | WF-044 | 05 §7 | in | — | todo |
-| F-INQ-04 | Supplier inquiry detail (reply, send quotation, internal notes, assign, close, saved replies) | supplier | M3 | WF-045, WF-121 | 05 §7, 04 §8 quick replies | in | — | todo |
-| F-ADM-15 | Inquiry / RFQ / quotation monitoring (signals, flag, escalate, assign, notes, remove RFQ) | admin | M3 | WF-067 | 06 §8 | in | — | todo |
-| F-ADM-37 | Hold for review on trade content (inquiry, RFQ, message rules): held items listed first in monitoring, staff Release or Close | admin | M3 | WF-067, WF-090 | BR-PRD-12, D-09; outcome undefined (B-70, review M2 R-4) | proposed | FF_TRADE_HOLD | todo |
+| F-RFQ-01 | RFQ create step 1: product, specs, attachments, quantity, target price (save draft) | buyer | M3 | WF-014 | 04 §9 | in | — | done (gate T3-39 pending) |
+| F-RFQ-02 | RFQ create step 2: delivery, incoterm, payment, deadline, visibility, preview, submit | buyer | M3 | WF-015 | 04 §9, D-25 J2 | in | — | done (gate T3-39 pending) |
+| F-RFQ-03 | Buyer RFQ list (tabs Draft/Open/Quoting/Awarded/Closed/Expired) | buyer | M3 | WF-016 | 04 §9 | in | — | done (gate T3-39 pending) |
+| F-RFQ-04 | Buyer RFQ detail: timeline, supplier responses, shortlist, revise, reject, accept, edit/extend, close | buyer | M3 | WF-017 | 04 §9 | in | — | done (gate T3-39 pending) |
+| F-RFQ-05 | Supplier RFQ marketplace (matching/all, filters, card, detail, save, not interested, verified-to-quote lock) | supplier | M3 | WF-046 | 05 §8 | in | — | done (gate T3-39 pending) |
+| F-RFQ-06 | Saved RFQs (`/supplier/rfqs/saved`) | supplier | M3 | — (spec-only) | 03 §D | in | — | done (gate T3-39 pending) |
+| F-RFQ-07 | RFQ expiry job (deadline passed, no award → Expired) | platform | M3 | — | 08 §D, D-25 J2 | in | — | done (API) |
+| F-RFQ-08 | Messages between the buyer and a quoting supplier on a submitted RFQ quotation | buyer, supplier | M3 | WF-017 | WF only (B-71, M3 scope) | proposed | FF_RFQ_MESSAGES | built, flag off (API BQT-08/09, SQT-13/14 only; no Messages panel) |
+| F-QT-01 | Quotation comparison (2–4 side-by-side; accept, request changes, reject) | buyer | M3 | WF-018 | 04 §10 | in | — | done (gate T3-39 pending) |
+| F-QT-02 | Buyer all received quotations (`/buyer/quotations`) | buyer | M3 | — (spec-only) | 03 §C, 08 §A Flow 1 step 8 | in | — | done (gate T3-39 pending) |
+| F-QT-03 | Quotation composer (from RFQ/inquiry; auto total; validity default 14 days) | supplier | M3 | WF-047 | 05 §9, D-25 J1 | in | — | done (gate T3-39 pending) |
+| F-QT-04 | Quotation templates, freight line | supplier | M3 | WF-047 | WF only (B-08) | proposed | FF_QUOTATION_TEMPLATES | built, flag off (API SQT-09…12; freight line in the composer; no templates panel) |
+| F-QT-05 | Quotations list & history (tabs, versions, revise, withdraw) | supplier | M3 | WF-048 | 05 §9 | in | — | done (gate T3-39 pending) |
+| F-QT-06 | Quotation validity expiry job | platform | M3 | — | 08 §E, D-25 J1 | in | — | done (API) |
+| F-INQ-02 | Buyer inquiries list + thread (split view, request quotation, convert to RFQ, close, report) | buyer | M3 | WF-019 | 04 §8 | in | — | done (gate T3-39 pending) |
+| F-INQ-03 | Supplier inquiries list (response-time indicator) | supplier | M3 | WF-044 | 05 §7 | in | — | done (gate T3-39 pending) |
+| F-INQ-04 | Supplier inquiry detail (reply, send quotation, internal notes, assign, close, saved replies) | supplier | M3 | WF-045, WF-121 | 05 §7, 04 §8 quick replies | in | — | done (gate T3-39 pending) |
+| F-ADM-15 | Inquiry / RFQ / quotation monitoring (signals, flag, escalate, assign, notes, remove RFQ) | admin | M3 | WF-067 | 06 §8 | in | — | done (gate T3-39 pending) |
+| F-ADM-37 | Hold for review on trade content (inquiry, RFQ, message rules): held items listed first in monitoring, staff Release or Close | admin | M3 | WF-067, WF-090 | BR-PRD-12, D-09; outcome undefined (B-70, review M2 R-4) | proposed | FF_TRADE_HOLD | built, flag off |
 | F-ORD-01 | Direct order request ("cart"): items grouped per supplier, one order per supplier | buyer | M4 | WF-020 | D-01 | in | — | todo |
 | F-ORD-02 | Order request review: ship-to/consignee, incoterm/shipping option | buyer | M4 | WF-021 | D-01 | in | — | todo |
 | F-ORD-03 | Payment terms selection + place order (instructions only, no capture) | buyer | M4 | WF-022 | D-01, D-24 | in | — | todo |
