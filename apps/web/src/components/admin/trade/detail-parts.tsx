@@ -669,7 +669,7 @@ export function Field({ label, children, testId }: { label: string; children: Re
 export function PostedBy({ user, canViewUsers }: { user: ActorRef | null | undefined; canViewUsers: boolean }) {
   if (!user?.id || !canViewUsers) return <>{user?.name ?? "—"}</>;
   return (
-    <Link className="text-brand-orange-ink underline underline-offset-2" href={`/admin/users/${user.id}`}>
+    <Link className="text-brand-orange-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center" href={`/admin/users/${user.id}`}>
       {user.name}
     </Link>
   );

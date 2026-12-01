@@ -109,7 +109,7 @@ export function QuotationList({
         <span className="flex flex-col">
           <Link
             href={detailHref(r.id)}
-            className={`t-body-strong ${linkClass}`}
+            className={`t-body-strong ${linkClass} self-start max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center`}
             data-testid="quotation-link"
           >
             <RecordId id={r.id} />

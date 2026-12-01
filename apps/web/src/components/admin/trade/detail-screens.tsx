@@ -277,7 +277,7 @@ function LinkedRecords({
           {rfq ? (
             <li className="flex flex-wrap items-center gap-2">
               <span className="t-small text-ink-muted">RFQ</span>
-              <Link className="text-brand-orange-ink underline underline-offset-2" href={detailHref("rfq", rfq.id)}>
+              <Link className="text-brand-orange-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center" href={detailHref("rfq", rfq.id)}>
                 {rfq.id}
               </Link>
               <StatusBadge domain="rfq" status={rfq.status} />
@@ -286,7 +286,7 @@ function LinkedRecords({
           {quotations.map((q) => (
             <li key={q.id} className="flex flex-wrap items-center gap-2">
               <span className="t-small text-ink-muted">Quotation</span>
-              <Link className="text-brand-orange-ink underline underline-offset-2" href={detailHref("quotation", q.id)}>
+              <Link className="text-brand-orange-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center" href={detailHref("quotation", q.id)}>
                 {q.id}
               </Link>
               <span className="t-small text-ink-muted">v{q.version}</span>
@@ -429,7 +429,7 @@ export function RfqDetailScreen({ rfqId, caps }: { rfqId: string; caps: DetailCa
               <ul className="flex flex-col gap-2">
                 {d.quotations.map((q) => (
                   <li key={q.id} className="flex flex-wrap items-center gap-2 border-b border-line pb-2 last:border-b-0">
-                    <Link className="text-brand-orange-ink underline underline-offset-2" href={detailHref("quotation", q.id)}>
+                    <Link className="text-brand-orange-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center" href={detailHref("quotation", q.id)}>
                       {q.id}
                     </Link>
                     <span>{q.supplier.name}</span>
@@ -523,12 +523,12 @@ export function QuotationDetailScreen({ quotationId, caps }: { quotationId: stri
               <Field label="Source">
                 {SOURCE_LABEL[d.source.kind]}{" "}
                 {d.source.rfq ? (
-                  <Link className="text-brand-orange-ink underline underline-offset-2" href={detailHref("rfq", d.source.rfq.id)}>
+                  <Link className="text-brand-orange-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center" href={detailHref("rfq", d.source.rfq.id)}>
                     {d.source.rfq.id}
                   </Link>
                 ) : d.source.inquiry ? (
                   <Link
-                    className="text-brand-orange-ink underline underline-offset-2"
+                    className="text-brand-orange-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center"
                     href={detailHref("inquiry", d.source.inquiry.id)}
                   >
                     {d.source.inquiry.id}
