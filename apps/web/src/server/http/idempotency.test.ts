@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalJson, hashBody } from "./idempotency";
+import { canonicalJson, hashBody, requestHashOf } from "./idempotency";
 
 describe("idempotency body hash (review M0 N3)", () => {
   it("does not depend on object key order, at any depth", () => {
@@ -18,5 +18,12 @@ describe("idempotency body hash (review M0 N3)", () => {
 
   it("drops undefined members like JSON.stringify does", () => {
     expect(canonicalJson({ a: undefined, b: 1 })).toBe('{"b":1}');
+  });
+
+  it("binds the hash to the request target when one is given (security review M3 L-1)", () => {
+    expect(requestHashOf({}, "POST /a/QT-1")).not.toBe(requestHashOf({}, "POST /a/QT-2"));
+    expect(requestHashOf(undefined, "POST /a/QT-1")).toBe(requestHashOf(null, "POST /a/QT-1"));
+    expect(requestHashOf({ a: 1 }, "t")).not.toBe(requestHashOf({ a: 2 }, "t"));
+    expect(requestHashOf({ a: 1 })).toBe(hashBody({ a: 1 }));
   });
 });

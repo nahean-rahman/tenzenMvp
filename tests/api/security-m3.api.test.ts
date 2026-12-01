@@ -2,6 +2,8 @@
 // M-1: BR-RFQ-13 / SQT-03 contract: on an RFQ quotation the supplier never sees the buyer's company name or user
 // names, in SQT-03 (and the SQT-04/05/07 responses built from it), the SQT-01 list or the supplier notices (in-app and
 // e-mail) for request revision, reject, accept and order created. Inquiry quotations keep the buyer (known by design).
+// L-1: an Idempotency-Key is bound to its target (route + resource id + user/workspace): reusing it on another
+// quotation is 409 idempotency_key_reused (API_REFERENCE "Idempotency"), never a replay of the first quotation.
 // Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -183,5 +185,29 @@ describe("M-1 BR-RFQ-13: no buyer identity to the supplier on RFQ quotations", (
     expect(d.decision.decidedBy).toMatchObject({ id: bo.id, name: buyerUserName });
     const n = await supplierNotices(q.publicId);
     expect(n.notes.find((x) => x.type === "quotation.rejected")?.body).toContain(buyer.name);
+  });
+});
+
+describe("L-1 idempotency key scoped to the request target", () => {
+  it("BQT-06: the same key on another quotation is 409 idempotency_key_reused; nothing replayed or written; same target still replays", async () => {
+    const [r1, r2] = [await makeRfq(), await makeRfq()];
+    const q1 = await makeQuotation({ rfqId: r1.id });
+    const q2 = await makeQuotation({ rfqId: r2.id });
+    const k = key();
+    const first = await accept(q1.publicId, k);
+    expect(first.status).toBe(200);
+    const firstBody = await json(first);
+
+    const other = await accept(q2.publicId, k);
+    expect(other.status).toBe(409);
+    expect(other.headers.get("idempotent-replayed")).toBeNull();
+    expect((await json(other)).error.details.reason).toBe("idempotency_key_reused");
+    expect((await db.quotation.findUniqueOrThrow({ where: { id: q2.id } })).status).toBe("submitted");
+    expect(await db.order.count({ where: { quotationId: q2.id } })).toBe(0);
+
+    const again = await accept(q1.publicId, k);
+    expect(again.status).toBe(200);
+    expect(again.headers.get("idempotent-replayed")).toBe("true");
+    expect((await json(again)).order.id).toBe(firstBody.order.id);
   });
 });

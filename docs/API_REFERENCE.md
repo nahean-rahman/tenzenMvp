@@ -95,6 +95,7 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
 - The server stores `(user, operationId, key)` for 24 hours.
   - A repeat with the same body replays the original status and body, with `Idempotent-Replayed: true`.
   - A repeat with a different body returns `409 idempotency_key_reused`.
+  - The key is bound to its target: the method and path (with the resource ids), the acting user and the active workspace. The same key on another resource (for example accepting a second quotation) also returns `409 idempotency_key_reused` (security review M3 L-1).
   - A repeat while the original is still running returns `409 idempotency_in_progress`.
 - State transitions are also guarded by the status machines in spec 08 (`x-idempotency: guarded`). A repeated transition returns `409 invalid_state_transition`.
 
