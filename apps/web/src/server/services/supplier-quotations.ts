@@ -411,7 +411,7 @@ function assertRfqQuotable(rfq: RfqAccessRow, supplier: RfqSupplier, facts: { in
 }
 
 /** Inquiry quotes: ≥ Verified while FF_UNVERIFIED_SUPPLIER_LISTING is off (B-09 off-behaviour, BR-VER-13 spirit). */
-function inquiryQuoteLock(supplier: RfqSupplier, flags: Flags): RfqQuoteLockReason | null {
+export function inquiryQuoteLock(supplier: RfqSupplier, flags: Flags): RfqQuoteLockReason | null {
   if (supplier.status === "suspended") return "supplier_suspended";
   if (!flags.FF_UNVERIFIED_SUPPLIER_LISTING && LEVEL_ORDER.indexOf(supplier.verificationLevel) < LEVEL_ORDER.indexOf("verified")) {
     return "supplier_not_verified";
