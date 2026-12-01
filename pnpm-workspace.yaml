@@ -11,7 +11,10 @@ allowBuilds:
 # Security override: effect <=3.22.0 has a high ReDoS advisory (GHSA-7589-6fvf-x4pw); reached only via the prisma CLI config.
 # Security override (review M0 security M-7): zod <4.6.6 has a high memory-exhaustion advisory (GHSA-mrhx-c7xc-m3w5);
 # @vercel/blob > @vercel/oidc > @vercel/cli-config pins 4.1.11. Same major; aligned with the repo's pinned zod.
+# Security override (review M3 security L-5): cross-spawn <7.1.0 has a critical Windows batch-file command-injection
+# advisory (GHSA-ghv9-86vm-4v8m); dev/lint only (eslint). Kept on major 7 (8.0.0 is a day-old major eslint does not use).
 overrides:
   effect: 3.22.4
   "@vercel/cli-config>zod": 4.6.7
   "minimatch@10": 11.0.8
+  cross-spawn: ^7.1.0
