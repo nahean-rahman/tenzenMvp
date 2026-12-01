@@ -5,7 +5,7 @@ import * as SW from "@radix-ui/react-switch";
 import { Check, Minus } from "lucide-react";
 import { useId, type ReactNode, type Ref } from "react";
 import { cn } from "../cn";
-import { useFieldProps } from "./field";
+import { useFieldErrorRole, useFieldProps } from "./field";
 import { controlBorderRest, focusRing } from "./ui-classes";
 
 const joinIds = (...ids: (string | undefined | false)[]) =>
@@ -13,8 +13,9 @@ const joinIds = (...ids: (string | undefined | false)[]) =>
 
 /** Error line shared by Checkbox and RadioGroup (same look and announcement as FormField errors). */
 function ChoiceError({ id, children }: { id: string; children: ReactNode }) {
+  const role = useFieldErrorRole();
   return (
-    <p id={id} role="alert" className="t-small text-error-strong">
+    <p id={id} role={role} className="t-small text-error-strong">
       {children}
     </p>
   );

@@ -30,6 +30,7 @@ import {
   type ActiveFilter,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { focusAfter, isShown } from "@/lib/focus-after";
 import { PanelLoadFailure } from "@/components/buyer/states";
 import {
   describeFailure,
@@ -438,6 +439,7 @@ function FeedResults({
     busy(r.id, false);
     if (res.ok) {
       patch(r.id, { dismissed: true });
+      focusAfterDismiss(r.id, feedRules);
       setNotice({
         tone: "success",
         text:
@@ -456,6 +458,12 @@ function FeedResults({
     busy(r.id, false);
     if (res.ok) {
       patch(r.id, { dismissed: false });
+      // Undo unmounts too: back to the restored card's title link.
+      focusAfter(() =>
+        document.querySelector<HTMLElement>(
+          `[data-testid="rfq-feed-item"][data-rfq-id="${r.id}"] article :is(h2,h3,h4) a`,
+        ),
+      );
       setNotice({ tone: "success", text: `${r.id} shows in your RFQ feed again.` });
     } else {
       setNotice({ tone: "error", text: actionFailure(res, "undo that") });
@@ -593,6 +601,30 @@ function FeedResults({
       )}
     </div>
   );
+}
+
+/**
+ * A11Y-04 (M3 accessibility review): Not Interested unmounts its own button. Focus moves to Undo on the collapsed card
+ * when it has one (FF_RFQ_FEED_RULES), else to the next card's title link (or the previous one), else the notice.
+ */
+function focusAfterDismiss(id: string, undo: boolean): void {
+  focusAfter(() => {
+    const items = [
+      ...document.querySelectorAll<HTMLElement>('[data-testid="rfq-feed-item"]'),
+    ].filter(isShown);
+    const at = items.findIndex((el) => el.dataset.rfqId === id);
+    if (undo) {
+      const restore = items[at]?.querySelector<HTMLElement>("button");
+      if (restore) return restore;
+    }
+    const title = (el: HTMLElement | undefined) =>
+      el?.querySelector<HTMLElement>("article :is(h2,h3,h4) a") ?? null;
+    for (const el of [...items.slice(at + 1), ...items.slice(0, Math.max(at, 0)).reverse()]) {
+      const t = title(el);
+      if (t) return t;
+    }
+    return document.querySelector<HTMLElement>('[data-testid="rfq-feed-notice"]');
+  });
 }
 
 /** An action failure in words: the server's 403 reason (e.g. suspended), a vanished RFQ, or the shared copy. */

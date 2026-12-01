@@ -11,7 +11,13 @@ export {
 } from "./components/button";
 export { Spinner } from "./components/spinner";
 export { Tooltip, type TooltipProps } from "./components/tooltip";
-export { FormField, useFieldProps, type FormFieldProps } from "./components/field";
+export {
+  FormField,
+  QuietFieldErrors,
+  useFieldErrorRole,
+  useFieldProps,
+  type FormFieldProps,
+} from "./components/field";
 export { Input, Textarea, type InputProps, type TextareaProps } from "./components/inputs";
 export { Select, type SelectOption, type SelectProps } from "./components/select";
 export { Combobox, type ComboboxOption, type ComboboxProps } from "./components/combobox";

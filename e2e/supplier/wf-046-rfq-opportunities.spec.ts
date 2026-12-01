@@ -286,10 +286,13 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
 
     // Not interested (FF_RFQ_FEED_RULES off): hidden for this user, no Undo, no Hidden list.
     await page.goto(feed(tok, "view=all"));
-    await card.getByRole("button", { name: "Not Interested" }).click();
+    await card.getByRole("button", { name: "Not Interested" }).focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("rfq-feed-notice")).toContainText(
       `${rfq.id} is hidden for you. Your teammates still see it.`,
     );
+    // A11Y-04: the button is gone; with no other card left, focus moves to the notice, not to <body>.
+    await expect(page.getByTestId("rfq-feed-notice")).toBeFocused();
     await expect(card).toContainText("is hidden as not interested");
     await expect(card.getByRole("button", { name: "Undo" })).toHaveCount(0);
     await expect(page.getByTestId("rfq-tab-hidden")).toHaveCount(0);

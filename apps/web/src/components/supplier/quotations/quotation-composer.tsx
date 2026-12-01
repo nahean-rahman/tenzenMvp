@@ -46,6 +46,7 @@ import {
   type ComboboxOption,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { SaveAnnouncer } from "@/components/save-announcer";
 import { SessionExpired } from "@/components/supplier/states";
 import {
   describeFailure,
@@ -1275,6 +1276,7 @@ function SaveState({
     >
       {id ? <span className="t-body-strong text-ink">{id}</span> : null}
       <span>{text}</span>
+      <SaveAnnouncer status={status} dirty={dirty} saved={savedAt !== null} />
     </p>
   );
 }

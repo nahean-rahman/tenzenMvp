@@ -187,6 +187,8 @@ test.describe("@WF-047 @WF-048 supplier quotations (T3-28)", () => {
     await expect.poll(() => quotationIdOf(page), { timeout: 15_000 }).toMatch(/^QT-\d+$/);
     const id = quotationIdOf(page)!;
     await expect(saveState(page)).toContainText(/Saved ·/);
+    // A11Y-05: the settled autosave state is a polite status message.
+    await expect(saveState(page).getByRole("status")).toHaveText("Draft saved.");
     // Auto total preview: 2,000 × $1.45.
     await expect(page.getByTestId("quotation-total")).toContainText("$2,900.00");
     await leadTime(page).fill("21");
@@ -354,6 +356,8 @@ test.describe("@WF-047 @WF-048 supplier quotations (T3-28)", () => {
       withdrawReason: "Raw jute prices rose this week.",
     });
     await page.goto(`/supplier/quotations/${q.id}`);
+    // A11Y-10: the tab title names the record.
+    await expect(page).toHaveTitle(`${q.id} · Quotation | Tenzen.shop`);
     await expect(page.getByTestId("quotation-view")).toContainText(
       "Raw jute prices rose this week.",
     );

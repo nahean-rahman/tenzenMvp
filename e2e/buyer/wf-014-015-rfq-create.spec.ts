@@ -146,6 +146,8 @@ test.describe("@WF-014 @WF-015 RFQ create wizard (T3-22)", () => {
     await expect.poll(() => draftIdOf(page), { timeout: 15_000 }).toMatch(/^RFQ-\d+$/);
     const id = draftIdOf(page)!;
     await expect(saveState(page)).toContainText(/Saved · \d{2}:\d{2}/);
+    // A11Y-05: the settled state is announced politely ("Saving…" and keystrokes are not).
+    await expect(saveState(page).getByRole("status")).toHaveText("Draft saved.");
     expect((await rfqRow(id)).status).toBe("draft");
 
     const categoryLabel = await pickCategory(page);
@@ -258,6 +260,9 @@ test.describe("@WF-014 @WF-015 RFQ create wizard (T3-22)", () => {
     await expect(summary).toBeVisible();
     await expect(summary).toContainText("Category: Choose a category.");
     await expect(summary).toContainText("Description and specifications");
+    // A11Y-08: the summary is the one alert; the field errors are linked to their fields but not live.
+    await expect(summary.getByRole("alert")).toHaveCount(1);
+    await expect(page.getByTestId("rfq-form").getByRole("alert")).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: /^Category/ })).toBeFocused();
     await expectNoAxeViolations(page);
 

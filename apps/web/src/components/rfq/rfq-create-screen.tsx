@@ -41,6 +41,7 @@ import {
   LoadingRegion,
   MoneyField,
   PermissionDenied,
+  QuietFieldErrors,
   RadioGroup,
   Select,
   Skeleton,
@@ -57,6 +58,7 @@ import {
   type ComboboxOption,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { SaveAnnouncer } from "@/components/save-announcer";
 import { SessionExpired } from "@/components/supplier/states";
 import {
   describeFailure,
@@ -850,511 +852,525 @@ function RfqWizard({
       ) : null}
 
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <form
-          ref={formRef}
-          noValidate
-          className="flex min-w-0 flex-col gap-4"
-          data-testid="rfq-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (preview) void submit();
-            else if (step === 3) review();
-            else next();
-          }}
-        >
-          {preview ? (
-            <section
-              aria-labelledby="rfq-preview-h"
-              className="flex flex-col gap-4"
-              data-testid="rfq-preview"
-            >
-              <h2 id="rfq-preview-h" className="t-h2 text-ink">
-                Preview
-              </h2>
-              <p className="t-body text-ink-muted">
-                This is what suppliers will see. Use Edit to change a section before you submit.
-              </p>
-              <StepPreview
-                headingLevel={3}
-                sections={[
-                  {
-                    id: "product",
-                    title: "Product",
-                    onEdit: () => goTo(0),
-                    items: (
-                      [
-                        "title",
-                        "categoryId",
-                        "description",
-                        "attachments",
-                        "sampleRequired",
-                      ] as const
-                    ).map((k) => ({ label: FIELD_LABELS[k], value: display(k, v) })),
-                  },
-                  {
-                    id: "quantity",
-                    title: "Quantity & price",
-                    onEdit: () => goTo(1),
-                    items: [
-                      { label: "Quantity", value: quantityText(v) },
-                      { label: FIELD_LABELS.targetMinor, value: targetText(v) },
-                      { label: "Estimated total", value: estimatedTotalText(v) },
-                      { label: FIELD_LABELS.frequency, value: display("frequency", v) },
-                    ],
-                  },
-                  {
-                    id: "delivery",
-                    title: "Delivery & shipping",
-                    onEdit: () => goTo(2),
-                    items: (
-                      [
-                        "destinationCountry",
-                        "destinationPort",
-                        "incoterm",
-                        "requiredBy",
-                        "shippingMethod",
-                        "packaging",
-                      ] as const
-                    ).map((k) => ({ label: FIELD_LABELS[k], value: display(k, v) })),
-                  },
-                  {
-                    id: "payment",
-                    title: "Payment & visibility",
-                    onEdit: () => goTo(3),
-                    items: [
-                      ...(["paymentPreference", "deadline", "visibility"] as const).map((k) => ({
-                        label: FIELD_LABELS[k],
-                        value: display(k, v),
-                      })),
-                      ...(v.visibility === "invited"
-                        ? [{ label: FIELD_LABELS.invited, value: display("invited", v) }]
-                        : []),
-                      { label: FIELD_LABELS.certifications, value: display("certifications", v) },
-                    ],
-                  },
-                ]}
-              />
-            </section>
-          ) : (
-            <Card className="flex min-w-0 flex-col gap-5" data-testid={`rfq-step-${step + 1}`}>
-              <StepHeading step={step as StepIndex} />
-              {step === 0 ? (
-                <>
-                  <div data-field="title">
-                    <FormField label="Product name" required error={err("title")}>
-                      <Input
-                        value={v.title}
-                        maxLength={240}
-                        autoComplete="off"
-                        onChange={(e) => set("title", e.target.value)}
-                        onBlur={() => blurField("title", { required: true })}
-                        data-testid="rfq-title"
-                      />
-                    </FormField>
-                  </div>
-                  <div data-field="categoryId">
-                    <FormField label="Category" required error={err("categoryId")}>
-                      <Combobox
-                        options={categoryOptions}
-                        value={v.categoryId}
-                        onValueChange={(id) => {
-                          set("categoryId", id);
+        {/* A11Y-08: while the error summary is up it is the one alert; the field errors stay linked, not live. */}
+        <QuietFieldErrors quiet={summaryErrors.length > 0}>
+          <form
+            ref={formRef}
+            noValidate
+            className="flex min-w-0 flex-col gap-4"
+            data-testid="rfq-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (preview) void submit();
+              else if (step === 3) review();
+              else next();
+            }}
+          >
+            {preview ? (
+              <section
+                aria-labelledby="rfq-preview-h"
+                className="flex flex-col gap-4"
+                data-testid="rfq-preview"
+              >
+                <h2 id="rfq-preview-h" className="t-h2 text-ink">
+                  Preview
+                </h2>
+                <p className="t-body text-ink-muted">
+                  This is what suppliers will see. Use Edit to change a section before you submit.
+                </p>
+                <StepPreview
+                  headingLevel={3}
+                  sections={[
+                    {
+                      id: "product",
+                      title: "Product",
+                      onEdit: () => goTo(0),
+                      items: (
+                        [
+                          "title",
+                          "categoryId",
+                          "description",
+                          "attachments",
+                          "sampleRequired",
+                        ] as const
+                      ).map((k) => ({ label: FIELD_LABELS[k], value: display(k, v) })),
+                    },
+                    {
+                      id: "quantity",
+                      title: "Quantity & price",
+                      onEdit: () => goTo(1),
+                      items: [
+                        { label: "Quantity", value: quantityText(v) },
+                        { label: FIELD_LABELS.targetMinor, value: targetText(v) },
+                        { label: "Estimated total", value: estimatedTotalText(v) },
+                        { label: FIELD_LABELS.frequency, value: display("frequency", v) },
+                      ],
+                    },
+                    {
+                      id: "delivery",
+                      title: "Delivery & shipping",
+                      onEdit: () => goTo(2),
+                      items: (
+                        [
+                          "destinationCountry",
+                          "destinationPort",
+                          "incoterm",
+                          "requiredBy",
+                          "shippingMethod",
+                          "packaging",
+                        ] as const
+                      ).map((k) => ({ label: FIELD_LABELS[k], value: display(k, v) })),
+                    },
+                    {
+                      id: "payment",
+                      title: "Payment & visibility",
+                      onEdit: () => goTo(3),
+                      items: [
+                        ...(["paymentPreference", "deadline", "visibility"] as const).map((k) => ({
+                          label: FIELD_LABELS[k],
+                          value: display(k, v),
+                        })),
+                        ...(v.visibility === "invited"
+                          ? [{ label: FIELD_LABELS.invited, value: display("invited", v) }]
+                          : []),
+                        { label: FIELD_LABELS.certifications, value: display("certifications", v) },
+                      ],
+                    },
+                  ]}
+                />
+              </section>
+            ) : (
+              <Card className="flex min-w-0 flex-col gap-5" data-testid={`rfq-step-${step + 1}`}>
+                <StepHeading step={step as StepIndex} />
+                {step === 0 ? (
+                  <>
+                    <div data-field="title">
+                      <FormField label="Product name" required error={err("title")}>
+                        <Input
+                          value={v.title}
+                          maxLength={240}
+                          autoComplete="off"
+                          onChange={(e) => set("title", e.target.value)}
+                          onBlur={() => blurField("title", { required: true })}
+                          data-testid="rfq-title"
+                        />
+                      </FormField>
+                    </div>
+                    <div data-field="categoryId">
+                      <FormField label="Category" required error={err("categoryId")}>
+                        <Combobox
+                          options={categoryOptions}
+                          value={v.categoryId}
+                          onValueChange={(id) => {
+                            set("categoryId", id);
+                            queueMicrotask(() => void draft.save());
+                          }}
+                          placeholder="Search categories"
+                          emptyText="No category matches"
+                        />
+                      </FormField>
+                    </div>
+                    <div data-field="description">
+                      <FormField
+                        label="Description and specifications"
+                        required
+                        hint="Include materials, sizes and finish so quotes are comparable."
+                        error={err("description")}
+                      >
+                        <DescriptionEditor
+                          value={v.description}
+                          onChange={(html) => set("description", html)}
+                          onBlur={() => blurField("description", { required: true })}
+                          invalid={!!err("description")}
+                        />
+                      </FormField>
+                    </div>
+                    <div data-field="attachments" className="flex flex-col gap-2">
+                      <p className="t-body-strong text-ink">
+                        Attachments <span className="font-normal text-ink-muted">(optional)</span>
+                      </p>
+                      <p className="t-small text-ink-muted">
+                        Spec sheets, tech packs or reference images. PDF up to 20 MB; JPG, PNG or
+                        WEBP up to 10 MB; up to 10 files.
+                      </p>
+                      <AttachmentsField
+                        attachments={v.attachments}
+                        workspaceKey={workspaceKey}
+                        onChange={(update) => {
+                          draft.setValues((prev) => ({
+                            ...prev,
+                            attachments: update(prev.attachments),
+                          }));
                           queueMicrotask(() => void draft.save());
                         }}
-                        placeholder="Search categories"
-                        emptyText="No category matches"
                       />
-                    </FormField>
-                  </div>
-                  <div data-field="description">
-                    <FormField
-                      label="Description and specifications"
-                      required
-                      hint="Include materials, sizes and finish so quotes are comparable."
-                      error={err("description")}
-                    >
-                      <DescriptionEditor
-                        value={v.description}
-                        onChange={(html) => set("description", html)}
-                        onBlur={() => blurField("description", { required: true })}
-                        invalid={!!err("description")}
+                      {err("attachments") ? (
+                        <p
+                          className="t-small text-error-strong"
+                          role={summaryErrors.length ? undefined : "alert"}
+                        >
+                          {err("attachments")}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div data-field="sampleRequired">
+                      <Checkbox
+                        label="Sample required"
+                        checked={v.sampleRequired}
+                        onCheckedChange={(c) => {
+                          set("sampleRequired", c === true);
+                          queueMicrotask(() => void draft.save());
+                        }}
+                        data-testid="rfq-sample"
                       />
-                    </FormField>
-                  </div>
-                  <div data-field="attachments" className="flex flex-col gap-2">
-                    <p className="t-body-strong text-ink">
-                      Attachments <span className="font-normal text-ink-muted">(optional)</span>
-                    </p>
-                    <p className="t-small text-ink-muted">
-                      Spec sheets, tech packs or reference images. PDF up to 20 MB; JPG, PNG or WEBP
-                      up to 10 MB; up to 10 files.
-                    </p>
-                    <AttachmentsField
-                      attachments={v.attachments}
-                      workspaceKey={workspaceKey}
-                      onChange={(update) => {
-                        draft.setValues((prev) => ({
-                          ...prev,
-                          attachments: update(prev.attachments),
-                        }));
-                        queueMicrotask(() => void draft.save());
-                      }}
-                    />
-                    {err("attachments") ? (
-                      <p className="t-small text-error-strong" role="alert">
-                        {err("attachments")}
+                    </div>
+                  </>
+                ) : null}
+
+                {step === 1 ? (
+                  <>
+                    <div className="grid gap-5 @2xl:grid-cols-2">
+                      <div data-field="quantity">
+                        <FormField label="Quantity" required error={err("quantity")}>
+                          <Input
+                            inputMode="numeric"
+                            autoComplete="off"
+                            value={v.quantity}
+                            onChange={(e) => set("quantity", e.target.value)}
+                            onBlur={() => blurField("quantity", { required: true })}
+                            data-testid="rfq-quantity"
+                          />
+                        </FormField>
+                      </div>
+                      <div data-field="unit">
+                        <FormField label="Unit" required error={err("unit")}>
+                          <Select
+                            options={UNIT_SELECT_OPTIONS}
+                            value={v.unit || undefined}
+                            placeholder="Choose a unit"
+                            onValueChange={(u) => {
+                              set("unit", u);
+                              queueMicrotask(() => void draft.save());
+                            }}
+                            data-testid="rfq-unit"
+                          />
+                        </FormField>
+                      </div>
+                    </div>
+                    <div className="grid gap-5 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                      <div data-field="targetMinor">
+                        <FormField
+                          label="Target unit price"
+                          optional
+                          hint="Shared with suppliers. A target price helps them decide quickly."
+                          error={err("targetMinor")}
+                        >
+                          <MoneyField
+                            currency={v.currency}
+                            valueMinor={v.targetMinor === null ? null : BigInt(v.targetMinor)}
+                            onValueChange={(m) => {
+                              set("targetMinor", m === null ? null : m.toString());
+                              setMoneyError(null);
+                            }}
+                            onValidityChange={(e) => setMoneyError(e)}
+                            onBlur={() => void draft.save()}
+                            data-testid="rfq-target-price"
+                          />
+                        </FormField>
+                      </div>
+                      <div data-field="currency">
+                        <FormField label="Currency">
+                          <Select
+                            options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+                            value={v.currency}
+                            onValueChange={(c) => {
+                              set("currency", c as Currency);
+                              queueMicrotask(() => void draft.save());
+                            }}
+                          />
+                        </FormField>
+                      </div>
+                    </div>
+                    {estimatedTotalText(v) ? (
+                      <p className="t-small text-ink-muted" data-testid="rfq-estimate">
+                        Estimated total: {estimatedTotalText(v)} ({quantityText(v)} ×{" "}
+                        {targetText(v)})
                       </p>
                     ) : null}
-                  </div>
-                  <div data-field="sampleRequired">
-                    <Checkbox
-                      label="Sample required"
-                      checked={v.sampleRequired}
-                      onCheckedChange={(c) => {
-                        set("sampleRequired", c === true);
-                        queueMicrotask(() => void draft.save());
-                      }}
-                      data-testid="rfq-sample"
-                    />
-                  </div>
-                </>
-              ) : null}
+                    <div data-field="frequency">
+                      <FormField label="Order frequency" optional>
+                        <RadioGroup
+                          orientation="horizontal"
+                          options={frequencyOptions}
+                          value={v.frequency || undefined}
+                          onValueChange={(f) => {
+                            set("frequency", f as FormValues["frequency"]);
+                            queueMicrotask(() => void draft.save());
+                          }}
+                        />
+                      </FormField>
+                    </div>
+                  </>
+                ) : null}
 
-              {step === 1 ? (
-                <>
-                  <div className="grid gap-5 @2xl:grid-cols-2">
-                    <div data-field="quantity">
-                      <FormField label="Quantity" required error={err("quantity")}>
-                        <Input
-                          inputMode="numeric"
-                          autoComplete="off"
-                          value={v.quantity}
-                          onChange={(e) => set("quantity", e.target.value)}
-                          onBlur={() => blurField("quantity", { required: true })}
-                          data-testid="rfq-quantity"
-                        />
-                      </FormField>
-                    </div>
-                    <div data-field="unit">
-                      <FormField label="Unit" required error={err("unit")}>
-                        <Select
-                          options={UNIT_SELECT_OPTIONS}
-                          value={v.unit || undefined}
-                          placeholder="Choose a unit"
-                          onValueChange={(u) => {
-                            set("unit", u);
-                            queueMicrotask(() => void draft.save());
-                          }}
-                          data-testid="rfq-unit"
-                        />
-                      </FormField>
-                    </div>
-                  </div>
-                  <div className="grid gap-5 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                    <div data-field="targetMinor">
-                      <FormField
-                        label="Target unit price"
-                        optional
-                        hint="Shared with suppliers. A target price helps them decide quickly."
-                        error={err("targetMinor")}
-                      >
-                        <MoneyField
-                          currency={v.currency}
-                          valueMinor={v.targetMinor === null ? null : BigInt(v.targetMinor)}
-                          onValueChange={(m) => {
-                            set("targetMinor", m === null ? null : m.toString());
-                            setMoneyError(null);
-                          }}
-                          onValidityChange={(e) => setMoneyError(e)}
-                          onBlur={() => void draft.save()}
-                          data-testid="rfq-target-price"
-                        />
-                      </FormField>
-                    </div>
-                    <div data-field="currency">
-                      <FormField label="Currency">
-                        <Select
-                          options={CURRENCIES.map((c) => ({ value: c, label: c }))}
-                          value={v.currency}
-                          onValueChange={(c) => {
-                            set("currency", c as Currency);
-                            queueMicrotask(() => void draft.save());
-                          }}
-                        />
-                      </FormField>
-                    </div>
-                  </div>
-                  {estimatedTotalText(v) ? (
-                    <p className="t-small text-ink-muted" data-testid="rfq-estimate">
-                      Estimated total: {estimatedTotalText(v)} ({quantityText(v)} × {targetText(v)})
-                    </p>
-                  ) : null}
-                  <div data-field="frequency">
-                    <FormField label="Order frequency" optional>
-                      <RadioGroup
-                        orientation="horizontal"
-                        options={frequencyOptions}
-                        value={v.frequency || undefined}
-                        onValueChange={(f) => {
-                          set("frequency", f as FormValues["frequency"]);
-                          queueMicrotask(() => void draft.save());
-                        }}
-                      />
-                    </FormField>
-                  </div>
-                </>
-              ) : null}
-
-              {step === 2 ? (
-                <>
-                  <div className="grid gap-5 @2xl:grid-cols-2">
-                    <div data-field="destinationCountry">
-                      <FormField label="Destination country" optional>
-                        <Combobox
-                          options={countries}
-                          value={v.destinationCountry || null}
-                          onValueChange={(c) => {
-                            set("destinationCountry", c ?? "");
-                            queueMicrotask(() => void draft.save());
-                          }}
-                          placeholder="Search countries"
-                          emptyText="No country matches"
-                        />
-                      </FormField>
-                    </div>
-                    <div data-field="destinationPort">
-                      <FormField
-                        label="Destination port or city"
-                        optional
-                        error={err("destinationPort")}
-                      >
-                        <Input
-                          value={v.destinationPort}
-                          onChange={(e) => set("destinationPort", e.target.value)}
-                          onBlur={() => blurField("destinationPort")}
-                          data-testid="rfq-port"
-                        />
-                      </FormField>
-                    </div>
-                    <div data-field="incoterm">
-                      <FormField label="Incoterm preference" optional>
-                        <Select
-                          options={incotermOptions}
-                          value={v.incoterm || undefined}
-                          placeholder="Choose an incoterm"
-                          onValueChange={(i) => {
-                            set("incoterm", i as FormValues["incoterm"]);
-                            queueMicrotask(() => void draft.save());
-                          }}
-                          data-testid="rfq-incoterm"
-                        />
-                      </FormField>
-                    </div>
-                    <div data-field="shippingMethod">
-                      <FormField label="Shipping method" optional>
-                        <Select
-                          options={shippingOptions}
-                          value={v.shippingMethod || undefined}
-                          placeholder="Choose a method"
-                          onValueChange={(m) => {
-                            set("shippingMethod", m as FormValues["shippingMethod"]);
-                            queueMicrotask(() => void draft.save());
-                          }}
-                        />
-                      </FormField>
-                    </div>
-                    <div data-field="requiredBy">
-                      <FormField label="Required delivery date" optional error={err("requiredBy")}>
-                        <DatePicker
-                          value={v.requiredBy}
-                          onValueChange={(d) => set("requiredBy", d)}
-                          onBlur={() => blurField("requiredBy")}
-                        />
-                      </FormField>
-                    </div>
-                  </div>
-                  <div data-field="packaging">
-                    <FormField label="Packaging requirements" optional error={err("packaging")}>
-                      <Textarea
-                        rows={3}
-                        value={v.packaging}
-                        onChange={(e) => set("packaging", e.target.value)}
-                        onBlur={() => blurField("packaging")}
-                      />
-                    </FormField>
-                  </div>
-                </>
-              ) : null}
-
-              {step === 3 ? (
-                <>
-                  <div className="grid gap-5 @2xl:grid-cols-2">
-                    <div data-field="paymentPreference">
-                      <FormField
-                        label="Payment preference"
-                        optional
-                        hint="Payment is settled off-platform."
-                      >
-                        <Select
-                          options={paymentOptions}
-                          value={v.paymentPreference || undefined}
-                          placeholder="Choose a preference"
-                          onValueChange={(p) => {
-                            set("paymentPreference", p as FormValues["paymentPreference"]);
-                            queueMicrotask(() => void draft.save());
-                          }}
-                        />
-                      </FormField>
-                    </div>
-                    <div data-field="deadline">
-                      <FormField
-                        label="Quote deadline"
-                        optional
-                        hint="Leave empty to close quotes 30 days after you submit."
-                        error={err("deadline")}
-                      >
-                        <DatePicker
-                          value={v.deadline}
-                          min={todayUtc()}
-                          onValueChange={(d) => set("deadline", d)}
-                          onBlur={() => blurField("deadline")}
-                          data-testid="rfq-deadline"
-                        />
-                      </FormField>
-                    </div>
-                  </div>
-                  <div data-field="visibility">
-                    <FormField label="Supplier visibility" required>
-                      <RadioGroup
-                        options={visibilityOptions}
-                        value={v.visibility}
-                        onValueChange={(x) => {
-                          set("visibility", x as FormValues["visibility"]);
-                          queueMicrotask(() => void draft.save());
-                        }}
-                      />
-                    </FormField>
-                  </div>
-                  {v.visibility === "invited" ? (
-                    <div data-field="invited">
-                      <InvitePicker
-                        invited={v.invited}
-                        error={err("invited")}
-                        onChange={(update) => {
-                          draft.setValues((prev) => ({ ...prev, invited: update(prev.invited) }));
-                          setErrors((e) => {
-                            if (!e.invited) return e;
-                            const n = { ...e };
-                            delete n.invited;
-                            return n;
-                          });
-                          queueMicrotask(() => void draft.save());
-                        }}
-                      />
-                    </div>
-                  ) : null}
-                  <div data-field="certifications" className="flex flex-col gap-2">
-                    <FormField
-                      label="Certifications required"
-                      optional
-                      hint="Add one at a time, for example GOTS or OEKO-TEX Standard 100."
-                      error={err("certifications")}
-                    >
-                      <div className="flex flex-wrap gap-2">
-                        <Input
-                          value={certText}
-                          maxLength={80}
-                          className="min-w-0 flex-1"
-                          onChange={(e) => setCertText(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              addCert();
-                            }
-                          }}
-                          data-testid="rfq-cert-input"
-                        />
-                        <Button variant="outline" onClick={addCert} disabled={!certText.trim()}>
-                          Add Certification
-                        </Button>
+                {step === 2 ? (
+                  <>
+                    <div className="grid gap-5 @2xl:grid-cols-2">
+                      <div data-field="destinationCountry">
+                        <FormField label="Destination country" optional>
+                          <Combobox
+                            options={countries}
+                            value={v.destinationCountry || null}
+                            onValueChange={(c) => {
+                              set("destinationCountry", c ?? "");
+                              queueMicrotask(() => void draft.save());
+                            }}
+                            placeholder="Search countries"
+                            emptyText="No country matches"
+                          />
+                        </FormField>
                       </div>
-                    </FormField>
-                    {v.certifications.length ? (
-                      <ul aria-label="Certifications required" className="flex flex-wrap gap-2">
-                        {v.certifications.map((c) => (
-                          <li key={c}>
-                            <Chip
-                              onRemove={() => {
-                                set(
-                                  "certifications",
-                                  v.certifications.filter((x) => x !== c),
-                                );
-                                queueMicrotask(() => void draft.save());
-                              }}
-                              removeLabel={`Remove ${c}`}
-                            >
-                              {c}
-                            </Chip>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
-            </Card>
-          )}
+                      <div data-field="destinationPort">
+                        <FormField
+                          label="Destination port or city"
+                          optional
+                          error={err("destinationPort")}
+                        >
+                          <Input
+                            value={v.destinationPort}
+                            onChange={(e) => set("destinationPort", e.target.value)}
+                            onBlur={() => blurField("destinationPort")}
+                            data-testid="rfq-port"
+                          />
+                        </FormField>
+                      </div>
+                      <div data-field="incoterm">
+                        <FormField label="Incoterm preference" optional>
+                          <Select
+                            options={incotermOptions}
+                            value={v.incoterm || undefined}
+                            placeholder="Choose an incoterm"
+                            onValueChange={(i) => {
+                              set("incoterm", i as FormValues["incoterm"]);
+                              queueMicrotask(() => void draft.save());
+                            }}
+                            data-testid="rfq-incoterm"
+                          />
+                        </FormField>
+                      </div>
+                      <div data-field="shippingMethod">
+                        <FormField label="Shipping method" optional>
+                          <Select
+                            options={shippingOptions}
+                            value={v.shippingMethod || undefined}
+                            placeholder="Choose a method"
+                            onValueChange={(m) => {
+                              set("shippingMethod", m as FormValues["shippingMethod"]);
+                              queueMicrotask(() => void draft.save());
+                            }}
+                          />
+                        </FormField>
+                      </div>
+                      <div data-field="requiredBy">
+                        <FormField
+                          label="Required delivery date"
+                          optional
+                          error={err("requiredBy")}
+                        >
+                          <DatePicker
+                            value={v.requiredBy}
+                            onValueChange={(d) => set("requiredBy", d)}
+                            onBlur={() => blurField("requiredBy")}
+                          />
+                        </FormField>
+                      </div>
+                    </div>
+                    <div data-field="packaging">
+                      <FormField label="Packaging requirements" optional error={err("packaging")}>
+                        <Textarea
+                          rows={3}
+                          value={v.packaging}
+                          onChange={(e) => set("packaging", e.target.value)}
+                          onBlur={() => blurField("packaging")}
+                        />
+                      </FormField>
+                    </div>
+                  </>
+                ) : null}
 
-          <div className="flex flex-wrap items-center justify-end gap-2" data-testid="rfq-actions">
-            {step === 0 ? (
-              <Button
-                variant="ghost"
-                onClick={() => requestLeave(() => router.push("/buyer/rfqs"))}
-              >
-                Cancel
-              </Button>
-            ) : (
-              <Button
-                variant="ghost"
-                iconLeft={<ArrowLeft aria-hidden="true" size={16} />}
-                onClick={() => goTo(step - 1)}
-              >
-                Back
-              </Button>
+                {step === 3 ? (
+                  <>
+                    <div className="grid gap-5 @2xl:grid-cols-2">
+                      <div data-field="paymentPreference">
+                        <FormField
+                          label="Payment preference"
+                          optional
+                          hint="Payment is settled off-platform."
+                        >
+                          <Select
+                            options={paymentOptions}
+                            value={v.paymentPreference || undefined}
+                            placeholder="Choose a preference"
+                            onValueChange={(p) => {
+                              set("paymentPreference", p as FormValues["paymentPreference"]);
+                              queueMicrotask(() => void draft.save());
+                            }}
+                          />
+                        </FormField>
+                      </div>
+                      <div data-field="deadline">
+                        <FormField
+                          label="Quote deadline"
+                          optional
+                          hint="Leave empty to close quotes 30 days after you submit."
+                          error={err("deadline")}
+                        >
+                          <DatePicker
+                            value={v.deadline}
+                            min={todayUtc()}
+                            onValueChange={(d) => set("deadline", d)}
+                            onBlur={() => blurField("deadline")}
+                            data-testid="rfq-deadline"
+                          />
+                        </FormField>
+                      </div>
+                    </div>
+                    <div data-field="visibility">
+                      <FormField label="Supplier visibility" required>
+                        <RadioGroup
+                          options={visibilityOptions}
+                          value={v.visibility}
+                          onValueChange={(x) => {
+                            set("visibility", x as FormValues["visibility"]);
+                            queueMicrotask(() => void draft.save());
+                          }}
+                        />
+                      </FormField>
+                    </div>
+                    {v.visibility === "invited" ? (
+                      <div data-field="invited">
+                        <InvitePicker
+                          invited={v.invited}
+                          error={err("invited")}
+                          onChange={(update) => {
+                            draft.setValues((prev) => ({ ...prev, invited: update(prev.invited) }));
+                            setErrors((e) => {
+                              if (!e.invited) return e;
+                              const n = { ...e };
+                              delete n.invited;
+                              return n;
+                            });
+                            queueMicrotask(() => void draft.save());
+                          }}
+                        />
+                      </div>
+                    ) : null}
+                    <div data-field="certifications" className="flex flex-col gap-2">
+                      <FormField
+                        label="Certifications required"
+                        optional
+                        hint="Add one at a time, for example GOTS or OEKO-TEX Standard 100."
+                        error={err("certifications")}
+                      >
+                        <div className="flex flex-wrap gap-2">
+                          <Input
+                            value={certText}
+                            maxLength={80}
+                            className="min-w-0 flex-1"
+                            onChange={(e) => setCertText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                addCert();
+                              }
+                            }}
+                            data-testid="rfq-cert-input"
+                          />
+                          <Button variant="outline" onClick={addCert} disabled={!certText.trim()}>
+                            Add Certification
+                          </Button>
+                        </div>
+                      </FormField>
+                      {v.certifications.length ? (
+                        <ul aria-label="Certifications required" className="flex flex-wrap gap-2">
+                          {v.certifications.map((c) => (
+                            <li key={c}>
+                              <Chip
+                                onRemove={() => {
+                                  set(
+                                    "certifications",
+                                    v.certifications.filter((x) => x !== c),
+                                  );
+                                  queueMicrotask(() => void draft.save());
+                                }}
+                                removeLabel={`Remove ${c}`}
+                              >
+                                {c}
+                              </Chip>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  </>
+                ) : null}
+              </Card>
             )}
-            <Button
-              variant="secondary"
-              onClick={() => void saveDraft()}
-              loading={draft.status === "saving" && !submitting}
-              disabled={draft.status === "conflict" || draft.status === "closed"}
-              data-testid="rfq-save-draft"
+
+            <div
+              className="flex flex-wrap items-center justify-end gap-2"
+              data-testid="rfq-actions"
             >
-              Save as Draft
-            </Button>
-            {preview ? (
+              {step === 0 ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => requestLeave(() => router.push("/buyer/rfqs"))}
+                >
+                  Cancel
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  iconLeft={<ArrowLeft aria-hidden="true" size={16} />}
+                  onClick={() => goTo(step - 1)}
+                >
+                  Back
+                </Button>
+              )}
               <Button
-                type="submit"
-                variant="primary"
-                loading={submitting}
+                variant="secondary"
+                onClick={() => void saveDraft()}
+                loading={draft.status === "saving" && !submitting}
                 disabled={draft.status === "conflict" || draft.status === "closed"}
-                iconLeft={<Send aria-hidden="true" size={16} />}
-                data-testid="rfq-submit"
+                data-testid="rfq-save-draft"
               >
-                Submit RFQ
+                Save as Draft
               </Button>
-            ) : (
-              <Button
-                type="submit"
-                variant="primary"
-                iconLeft={step === 3 ? <Eye aria-hidden="true" size={16} /> : undefined}
-                data-testid="rfq-continue"
-              >
-                {step === 3 ? "Review RFQ" : `Continue to ${RFQ_STEPS[step + 1]!.label}`}
-                {step < 3 ? <ArrowRight aria-hidden="true" size={16} /> : null}
-              </Button>
-            )}
-          </div>
-        </form>
+              {preview ? (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={submitting}
+                  disabled={draft.status === "conflict" || draft.status === "closed"}
+                  iconLeft={<Send aria-hidden="true" size={16} />}
+                  data-testid="rfq-submit"
+                >
+                  Submit RFQ
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  iconLeft={step === 3 ? <Eye aria-hidden="true" size={16} /> : undefined}
+                  data-testid="rfq-continue"
+                >
+                  {step === 3 ? "Review RFQ" : `Continue to ${RFQ_STEPS[step + 1]!.label}`}
+                  {step < 3 ? <ArrowRight aria-hidden="true" size={16} /> : null}
+                </Button>
+              )}
+            </div>
+          </form>
+        </QuietFieldErrors>
 
         <SummaryRail
           title="RFQ Summary"
@@ -1484,6 +1500,7 @@ function SaveState({
     <p className="t-small flex items-center gap-2 text-ink-muted" data-testid="rfq-save-state">
       {id ? <span className="t-body-strong text-ink">{id}</span> : null}
       <span>{text}</span>
+      <SaveAnnouncer status={status} dirty={dirty} saved={savedAt !== null} />
     </p>
   );
 }
