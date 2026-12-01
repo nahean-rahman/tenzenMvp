@@ -177,7 +177,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-RFQ-02 | Submitting an RFQ publishes it (`Published`) and notifies matching suppliers (supplier main categories include the RFQ category and visibility allows) | 04 §9, 05 §8, 08 §A Flow 2, §L | approved | server | todo | — |
 | BR-RFQ-03 | Visibility ∈ All verified / Verified Exporters only / Invite specific suppliers; invited RFQs are visible only to invited suppliers | 04 §9, 09 | approved | server | todo | — |
 | BR-RFQ-04 | Default quote deadline = publish + 30 days; the buyer may set another date | D-25 J2, 04 §9 | approved | server | todo | — |
-| BR-RFQ-05 | Deadline passed without award → `Expired` | 08 §D | approved | job | todo | — |
+| BR-RFQ-05 | Deadline passed without award → `Expired` | 08 §D | approved | job | tests/api/cron-trade-expiry.api.test.ts | — |
 | BR-RFQ-06 | First submitted quotation moves `Published` → `Quotes Received` | 08 §D | approved | server | todo | — |
 | BR-RFQ-07 | Shortlisting a quotation moves the RFQ to `Shortlisted` | 04 §9, 08 §D | approved | server | todo | — |
 | BR-RFQ-08 | Accepting a quotation: RFQ → `Awarded` (awarded_quotation_id set), every other open quotation → `Not Selected`, order created in `Pending Supplier Acceptance` | 08 §A Flow 2, 04 §10, GOALS M3, D-01 | approved | server | todo | — |
@@ -195,7 +195,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-RFQ-20 | Public RFQ board listing other buyers' RFQs (WF-016 "Open buying requests from verified buyers … Suppliers quote here") | 03 §C, 04 §9 (WF-016 is the buyer's own list), 05 §8, BR-RFQ-03 | rejected | — | — | — |
 | BR-QT-01 | Quotation follows WORKFLOWS §Quotation | 08 §E, CLAUDE.md | approved | server | todo | — |
 | BR-QT-02 | Validity default = submission + 14 days; supplier may edit | D-25 J1 | approved | server | todo | — |
-| BR-QT-03 | When `valid_until` passes, a `Submitted`, `Revision Requested` or `Revised` quotation → `Expired` | 08 §E; ADR-008 §6 (writes treat an overdue quotation as expired; boundary BR-QT-13) | approved | job, server | todo | — |
+| BR-QT-03 | When `valid_until` passes, a `Submitted`, `Revision Requested` or `Revised` quotation → `Expired` | 08 §E; ADR-008 §6 (writes treat an overdue quotation as expired; boundary BR-QT-13) | approved | job, server | tests/api/cron-trade-expiry.api.test.ts | — |
 | BR-QT-04 | Withdraw only from `Submitted` or `Revised`, reason required | 08 §E, 05 §9 | approved | server | todo | — |
 | BR-QT-05 | Buyer request revision (fields + note) → `Revision Requested`; supplier revise creates version n+1 (parent_quotation_id) with a diff → `Revised` | 04 §10, 05 §9, 08 §E | approved | server | todo | — |
 | BR-QT-06 | Buyer reject (reason select + note) → `Rejected` | 04 §10, 08 §E | approved | server | todo | — |
@@ -205,7 +205,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-QT-10 | Comparison highlights the best value per row in blue with "Lowest"/"Fastest", never orange | 04 §10 | approved | UI | todo | — |
 | BR-QT-11 | Quotation templates and an optional freight line (total = qty × unit price + freight) | WF-047 | proposed | server | todo | FF_QUOTATION_TEMPLATES (B-08) |
 | BR-QT-12 | Reject reasons (Price too high, Lead time too long, Terms not acceptable, Chose another supplier, Other) + note; revision request names fields from the quotation form + note; un-shortlist while the RFQ is open, RFQ back to `Quotes Received` when none is shortlisted | 04 §10 (lists not given), 08 §D | proposed | server, UI | todo | FF_QUOTATION_REASON_CODES (B-74). Off: required free-text reason / note; shortlist is one-way |
-| BR-QT-13 | A quotation is valid through the end of its `valid_until` date in UTC and is `Expired` from 00:00 UTC the next day; writes treat it as expired from then even before CRON-02 runs | BR-QT-03 (boundary not given), ADR-008 §6 | proposed | server, job | todo | — (implemented as proposed, B-77) |
+| BR-QT-13 | A quotation is valid through the end of its `valid_until` date in UTC and is `Expired` from 00:00 UTC the next day; writes treat it as expired from then even before CRON-02 runs | BR-QT-03 (boundary not given), ADR-008 §6 | proposed | server, job | tests/api/cron-trade-expiry.api.test.ts | — (implemented as proposed, B-77) |
 | BR-QT-14 | Accepting an inquiry quotation from a supplier that is suspended is refused with 409 `supplier_suspended` (behind FF_SUSPENDED_SUPPLIER_QUOTES, off; with the flag off the accept succeeds under approved rules) | B-79; BR-SUP-01/03 (silent on inquiry quotations) | proposed | server | todo | — |
 | BR-ORD-01 | Order follows the fixed lifecycle in WORKFLOWS §Order | 08 §B, CLAUDE.md | approved | server | todo | — |
 | BR-ORD-02 | Disputed is a flag: the order keeps its status and shows a dispute badge | 08 §B, CLAUDE.md | approved | server, UI | todo | — |
@@ -329,7 +329,7 @@ State-machine transitions are listed in full in `docs/WORKFLOWS.md`. The rules b
 | BR-NOT-12 | Dispute opened / updated / resolved → buyer, supplier, Disputes | 08 §L | approved | server | todo | — |
 | BR-NOT-13 | Ticket reply / status → requester (buyer or supplier) and Support | 08 §L | approved | server | tests/api/help-tickets.api.test.ts | — |
 | BR-NOT-14 | System alerts (failed settlement, document expiries, unusual activity, job failures) → Super Admin | 08 §L, 06 §2 | approved | server | todo | — |
-| BR-NOT-15 | Auto-cancel, auto-confirm and RFQ-expiry notices go to both parties | 08 §B ("auto-cancel with notice") | approved | job | todo | — |
+| BR-NOT-15 | Auto-cancel, auto-confirm and RFQ-expiry notices go to both parties | 08 §B ("auto-cancel with notice") | approved | job | tests/api/cron-trade-expiry.api.test.ts | — |
 | BR-NOT-16 | Channels: in-app + email; SMS/WhatsApp not in V1 | 05 §13 | approved | server | todo | — |
 | BR-NOT-17 | Each user has an event × channel preference matrix | 04 §13, 05 §13 | approved | server | tests/api/account-security.api.test.ts; tests/api/notification-event-keys.api.test.ts; tests/api/cron-saved-search-alerts.api.test.ts; tests/api/inquiries-create.api.test.ts; tests/api/m2-foundations.api.test.ts | — |
 | BR-NOT-18 | Staging: every email is redirected to `EMAIL_SANDBOX_REDIRECT`; no real customer email or SMS | CLAUDE.md, ADR-002 | approved | server | todo | — |

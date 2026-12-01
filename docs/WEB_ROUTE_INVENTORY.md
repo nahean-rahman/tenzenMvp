@@ -269,6 +269,8 @@ Generated from `docs/api/openapi.yaml` (`x-milestone: M1`). "Key" is `x-permissi
 | POST | `/api/v1/contact-requests` | CONT-01 | public; flag `FF_CONTACT_FORM_TICKETS` (off: 404) | WF-130 | M2 (proposed) | done |
 | GET | `/api/cron/saved-search-alerts` | CRON-09 | none (cron secret); flag `FF_SAVED_SEARCHES` | WF-013 | M2 (proposed) | done |
 | GET | `/api/cron/documents-expiry` | CRON-01 | none (cron secret) | WF-034, WF-085 | in | done |
+| GET | `/api/cron/quotations-expire` | CRON-02 | none (cron secret) | WF-048, WF-018 | M3 | done |
+| GET | `/api/cron/rfqs-expire` | CRON-03 | none (cron secret) | WF-016, WF-046 | M3 | done |
 | GET | `/api/test-support/outbox/latest` | TSUP-01 | none (test-support secret header) | — | test-only | done |
 | GET | `/api/test-support/otp/latest` | TSUP-02 | none (test-support secret header) | — | test-only | done |
 | POST | `/api/test-support/fixtures` | TSUP-03 | none (test-support secret header) | — | test-only | done |
@@ -281,5 +283,6 @@ Generated from `docs/api/openapi.yaml` (`x-milestone: M1`). "Key" is `x-permissi
 
 ## Not yet implemented (planned)
 - `/api/docs` rendered OpenAPI: planned (see `docs/API_REFERENCE.md`).
-- Other `/api/cron/*` jobs (order auto-cancel, auto-confirm, clearance, RFQ expiry): M3–M5.
+- `/api/cron/quotations-expire` (CRON-02) and `/api/cron/rfqs-expire` (CRON-03, M3) use the same `CRON_SECRET` check and run through the ADR-008 trade-state module in `SKIP LOCKED` batches of 100 (at most 20 per run). `.github/workflows/staging-cron.yml` already calls both daily (listed in `PENDING_ROUTES`, so a 404 is a warning until M3 is on `develop`).
+- Other `/api/cron/*` jobs (order auto-cancel, auto-confirm, clearance): M4–M5.
 - `/buyer/notifications`, the buyer and marketplace screens of M3–M4 and the remaining admin and support console screens (M3–M5) listed in `docs/WIREFRAME_INVENTORY.md`. The notification panel's "View All Notifications" link still lands on the 404 page (QA-06); RFQ and order entry points stay hidden behind `FF_RELEASE_M3_QUOTING` / `FF_RELEASE_M4_ORDERS`. Admin and support sidebar items without a page land on the in-console 404.
