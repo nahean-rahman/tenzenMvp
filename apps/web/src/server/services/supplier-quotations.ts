@@ -45,11 +45,13 @@ import type { SessionContext } from "../session";
 import { offsetCursor, readOffset } from "./paging";
 import {
   canReadQuotation,
+  inquiryAccessSelect,
   loadRfqSupplier,
   loadRfqSupplierFacts,
   rfqAccessSelect,
   rfqQuoteLock,
   rfqVisibleTo,
+  supplierCanReadInquiry,
   supplierQuotationsWhere,
   type RfqAccessRow,
   type RfqQuoteLockReason,
@@ -492,11 +494,12 @@ export async function createQuotation(ctx: SessionContext, input: QuotationCreat
     buyerCompanyId = rfq.buyerCompanyId;
     Object.assign(base, { quantity: rfq.quantity, unit: rfq.unit, incoterm: rfq.incoterm, currency: rfq.currency });
   } else {
-    const inq = await client.inquiry.findFirst({
-      where: { publicId: input.inquiryId!, supplierId: caller.companyId, deletedAt: null },
-      select: { id: true, status: true, buyerCompanyId: true, productId: true, quantity: true, unit: true },
+    // ADR-009 item 1 (security review M3 L-4): the supplier read predicate decides (own company, not deleted, not held).
+    const inq = await client.inquiry.findUnique({
+      where: { publicId: input.inquiryId! },
+      select: { ...inquiryAccessSelect, productId: true, quantity: true, unit: true },
     });
-    if (!inq) throw notFound("Inquiry");
+    if (!inq || inq.supplierId !== caller.companyId || !supplierCanReadInquiry(ctx, inq)) throw notFound("Inquiry");
     if (!INQUIRY_OPEN.includes(inq.status)) throw inquiryNotOpen(inq.status, "create_quotation");
     const lock = inquiryQuoteLock(caller.supplier, flags);
     if (lock) throw forbidden(lock, lockMessages[lock]);
@@ -643,7 +646,8 @@ async function assertSourceQuotable(
     const facts = await loadRfqSupplierFacts(t.tx, rfq.id, caller.companyId);
     assertRfqQuotable(rfq, caller.supplier, facts, t.at, action);
   } else if (g.inquiry) {
-    if (g.inquiry.deletedAt || !INQUIRY_OPEN.includes(g.inquiry.status)) throw inquiryNotOpen(g.inquiry.status, action);
+    // A held inquiry fails the supplier read predicate (FF_TRADE_HOLD, ADR-008 item 8; security review M3 L-4).
+    if (g.inquiry.deletedAt || g.inquiry.heldAt || !INQUIRY_OPEN.includes(g.inquiry.status)) throw inquiryNotOpen(g.inquiry.status, action);
     const lock = inquiryQuoteLock(caller.supplier, flags);
     if (lock) throw forbidden(lock, lockMessages[lock]);
   }

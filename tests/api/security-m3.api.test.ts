@@ -7,6 +7,8 @@
 // L-2: negative freight is 422; a total above MONEY_MINOR_MAX (2^53 - 1) is 422, never a 500 or an inexact number.
 // L-3: one live order per quotation is a database guarantee (`orders_one_live_per_quotation`, already in
 // 20261129020000_v1_rules); BQT-06 maps a violation to 409 concurrent_update and rolls back.
+// L-4: SQT-02 from an inquiry goes through the shared supplier read predicate: a held inquiry is 404 (no buyer company
+// in any response); SQT-05 on a draft whose inquiry is held is refused.
 // Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,6 +17,7 @@ import * as rejectRoute from "../../apps/web/src/app/api/v1/buyer/quotations/[qu
 import * as acceptRoute from "../../apps/web/src/app/api/v1/buyer/quotations/[quotationId]/accept/route";
 import * as sqtList from "../../apps/web/src/app/api/v1/supplier/quotations/route";
 import * as sqtItem from "../../apps/web/src/app/api/v1/supplier/quotations/[quotationId]/route";
+import * as sqtSubmit from "../../apps/web/src/app/api/v1/supplier/quotations/[quotationId]/submit/route";
 import * as templatesRoute from "../../apps/web/src/app/api/v1/supplier/quotation-templates/route";
 import { Jar, call, createUser, db, freshIp, json, signIn, uniqueEmail, type Json } from "./_helpers";
 import { buyerMemberOf, makeBuyerCompany } from "./_buyer";
@@ -74,9 +77,16 @@ async function makeRfq() {
     },
   });
 }
-async function makeInquiry() {
+async function makeInquiry(o: { status?: string; heldAt?: Date | null } = {}) {
   return db.inquiry.create({
-    data: { id: randomUUID(), buyerCompanyId: buyer.id, supplierId: sup.id, createdById: bo.id, status: "quoted" as never },
+    data: {
+      id: randomUUID(),
+      buyerCompanyId: buyer.id,
+      supplierId: sup.id,
+      createdById: bo.id,
+      status: (o.status ?? "quoted") as never,
+      heldAt: o.heldAt ?? null,
+    },
   });
 }
 async function makeQuotation(o: { rfqId?: string; inquiryId?: string; status?: "draft" | "submitted" }) {
@@ -286,5 +296,32 @@ describe("L-3 one live order per quotation (database guarantee)", () => {
     expect((await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } })).status).toBe("quotes_received");
     expect(await db.order.count({ where: { quotationId: q.id } })).toBe(1);
     expect(await db.auditLog.count({ where: { entityId: q.id } })).toBe(0);
+  });
+});
+
+describe("L-4 SQT-02 / SQT-05 on a held inquiry (shared supplier read predicate)", () => {
+  const create = (body: unknown) => call(sqtList.POST, S, { jar: so.jar, body, headers: { "idempotency-key": key() } });
+
+  it("SQT-02 from a held inquiry is 404 without the buyer company; the same inquiry unheld is 201", async () => {
+    const inq = await makeInquiry({ status: "awaiting_supplier", heldAt: new Date() });
+    const res = await create({ inquiryId: inq.publicId });
+    expect(res.status).toBe(404);
+    expectNoBuyerIdentity(JSON.stringify(await json(res)));
+    expect(await db.quotation.count({ where: { inquiryId: inq.id } })).toBe(0);
+
+    await db.inquiry.update({ where: { id: inq.id }, data: { heldAt: null } });
+    const ok = await create({ inquiryId: inq.publicId });
+    expect(ok.status).toBe(201);
+    expect((await json(ok)).buyer.inquiryBuyer.companyName).toBe(buyer.name);
+  });
+
+  it("SQT-05 submit of a draft whose inquiry became held is refused (409 entity inquiry); nothing written", async () => {
+    const inq = await makeInquiry({ status: "awaiting_supplier" });
+    const q = await makeQuotation({ inquiryId: inq.id, status: "draft" });
+    await db.inquiry.update({ where: { id: inq.id }, data: { heldAt: new Date() } });
+    const res = await call(sqtSubmit.POST, `${S}/${q.publicId}/submit`, { jar: so.jar, method: "POST", params: params(q.publicId), headers: { "idempotency-key": key() } });
+    expect(res.status).toBe(409);
+    expect((await json(res)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "inquiry" });
+    expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("draft");
   });
 });
