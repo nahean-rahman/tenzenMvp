@@ -93,6 +93,16 @@ export const INQUIRY_RULE_FIELDS = {
   numeric: ["quantity", "attachments"],
 } as const;
 
+/**
+ * RFQ fields a rule may test (RFQ-03 publish, D-09; RfqFields API names). Text covers the buyer-typed fields;
+ * `targetUnitPrice` is in major units like product money; `attachments` is the attached file count.
+ */
+export const RFQ_RULE_FIELDS = {
+  text: ["title", "description", "unit", "packaging", "destinationPort"],
+  presence: ["categoryId", "quantity", "unit", "targetUnitPrice", "destinationCountry", "attachments", "requiredBy"],
+  numeric: ["quantity", "targetUnitPrice", "attachments"],
+} as const;
+
 /** The flat, evaluable view of a product (API-shaped fields; money in major units). */
 export type ProductFacts = Record<string, unknown> & { supplierId: string };
 
@@ -103,7 +113,9 @@ function fieldsFor(target: string) {
       ? SUPPLIER_RULE_FIELDS
       : target === "inquiry"
         ? INQUIRY_RULE_FIELDS
-        : null;
+        : target === "rfq"
+          ? RFQ_RULE_FIELDS
+          : null;
 }
 
 /** Config must fit the match type (422 per field); fields must exist for M1 targets. */
@@ -163,7 +175,7 @@ function textOf(v: unknown): string {
 export function evaluate(
   def: RuleDefinition,
   facts: Record<string, unknown>,
-  target: "product" | "supplier" | "inquiry",
+  target: "product" | "supplier" | "inquiry" | "rfq",
   hasExpiredDocument: boolean,
 ): string | null {
   const known = fieldsFor(target)!;
@@ -291,6 +303,42 @@ export async function recordInquiryHits(
       select: { id: true },
     });
     out.push({ id: hit.id, ruleId: r.id, action });
+  }
+  return out;
+}
+
+/**
+ * RFQ-03 publish (D-09): evaluates every enabled `rfq` rule against the RFQ being published and stores one open FlagHit
+ * per matching rule (target_type `rfq`). Rules only flag for human review (BR-PRD-12). `hold` (CTO D3, ADR-008 item 8)
+ * is recorded as `hold` only while FF_TRADE_HOLD is on (B-70: the caller then keeps the RFQ out of supplier feeds and
+ * notices); off, a rule stored with `hold` is recorded as `flag`. `document_expired` never matches an RFQ.
+ */
+export async function recordRfqHits(
+  tx: DbOrTx,
+  r: { id: string; publicId: string; facts: Record<string, unknown> },
+  opts: { tradeHold: boolean },
+): Promise<RecordedHit[]> {
+  const rules = await tx.flagRule.findMany({ where: { target: "rfq", enabled: true }, orderBy: { createdAt: "asc" } });
+  const out: RecordedHit[] = [];
+  for (const rule of rules) {
+    const def = definitionOf(rule);
+    const matched = evaluate(def, r.facts, "rfq", false);
+    if (matched === null) continue;
+    const action = rule.action === "hold" && !opts.tradeHold ? "flag" : rule.action;
+    const hit = await tx.flagHit.create({
+      data: {
+        ruleId: rule.id,
+        targetType: "rfq",
+        targetId: r.id,
+        action,
+        severity: rule.severity,
+        reason: rule.name,
+        matched,
+        details: { matchType: def.matchType, rfqId: r.publicId },
+      },
+      select: { id: true },
+    });
+    out.push({ id: hit.id, ruleId: rule.id, action });
   }
   return out;
 }
