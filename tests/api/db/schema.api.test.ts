@@ -100,6 +100,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261130130000_m2_url_scheme_repair",
       "20261201000000_m3_quoting",
       "20261201010000_m3_contract_fields",
+      "20261201020000_m3_quotation_draft_fields",
     ]);
   });
 

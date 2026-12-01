@@ -1420,11 +1420,13 @@ model Quotation {
   parentQuotation       Quotation?      @relation("Quotation_parentQuotation", fields: [parentQuotationId], references: [id], onDelete: SetNull)
   version               Int             @default(1)
   items                 Json            @default("[]")
-  quantity              Int
-  unit                  String
-  unitPriceMinor        BigInt          @map("unit_price_minor")
+  // SQT-02/04 drafts autosave with the commercial fields empty; CHECK quotations_draft_fields_ck requires them once
+  // status <> draft (migration 20261201020000_m3_quotation_draft_fields). quotations_money_ck still checks the total.
+  quantity              Int?
+  unit                  String?
+  unitPriceMinor        BigInt?         @map("unit_price_minor")
   freightMinor          BigInt          @default(0) @map("freight_minor")
-  totalMinor            BigInt          @map("total_minor")
+  totalMinor            BigInt?         @map("total_minor")
   currency              String          @default("USD") @db.Char(3)
   moq                   Int?
   leadTimeDays          Int?            @map("lead_time_days")

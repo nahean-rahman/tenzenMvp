@@ -258,6 +258,44 @@ describe("database constraints (rules live in the database, not only in the app)
     } finally {
       await db.$executeRaw`DELETE FROM rfqs WHERE id = ${draft!.id}::uuid`;
     }
+    // SQT-02/04: a quotation draft may leave quantity, unit, unit price and total empty; every non-draft row needs
+    // all four (quotations_draft_fields_ck), and quotations_money_ck still checks the total once values exist.
+    await expectDbError(
+      db.$executeRaw`UPDATE quotations SET total_minor = NULL WHERE public_id = 'QT-1040'`,
+      /quotations_draft_fields_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE quotations SET quantity = NULL, unit = NULL, unit_price_minor = NULL, total_minor = NULL WHERE public_id = 'QT-1041'`,
+      /quotations_draft_fields_ck/,
+    );
+    const [qd] = await db.$queryRaw<{ id: string }[]>`
+      INSERT INTO quotations (id, public_id, supplier_id, buyer_company_id, rfq_id, status, updated_at)
+      SELECT gen_random_uuid(), 'QT-9999901', supplier_id, buyer_company_id, rfq_id, 'draft', now() FROM quotations WHERE public_id = 'QT-1040'
+      RETURNING id`;
+    try {
+      // Empty draft is valid; a total without quantity and unit price is not, nor a missing total once computable.
+      await expectDbError(
+        db.$executeRaw`UPDATE quotations SET total_minor = 100 WHERE id = ${qd!.id}::uuid`,
+        /quotations_draft_fields_ck/,
+      );
+      await expectDbError(
+        db.$executeRaw`UPDATE quotations SET quantity = 10, unit_price_minor = 5 WHERE id = ${qd!.id}::uuid`,
+        /quotations_draft_fields_ck/,
+      );
+      await expectDbError(
+        db.$executeRaw`UPDATE quotations SET quantity = 10, unit_price_minor = 5, total_minor = 49 WHERE id = ${qd!.id}::uuid`,
+        /quotations_money_ck/,
+      );
+      expect(await db.$executeRaw`UPDATE quotations SET quantity = 10, unit_price_minor = 5, total_minor = 50 WHERE id = ${qd!.id}::uuid`).toBe(1);
+      // Leaving draft without a unit is refused.
+      await expectDbError(
+        db.$executeRaw`UPDATE quotations SET status = 'submitted', submitted_at = now() WHERE id = ${qd!.id}::uuid`,
+        /quotations_draft_fields_ck/,
+      );
+      expect(await db.$executeRaw`UPDATE quotations SET unit = 'pc', status = 'submitted', submitted_at = now() WHERE id = ${qd!.id}::uuid`).toBe(1);
+    } finally {
+      await db.$executeRaw`DELETE FROM quotations WHERE id = ${qd!.id}::uuid`;
+    }
   });
 
   it("enforces unique, lower-case e-mails and referential integrity", async () => {
