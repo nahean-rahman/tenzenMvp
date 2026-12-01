@@ -87,13 +87,23 @@ export function messageVisibleTo(reader: InquiryParty | "staff", m: Omit<Inquiry
   return true;
 }
 
+export type InquiryMessageReadVia = InquiryParty | "staff";
+
+/**
+ * How the caller may see this message of the inquiry thread (and so its attachments): through the buyer or supplier
+ * party, as staff, or not at all (null; the caller answers 404).
+ */
+export function inquiryMessageReadVia(ctx: Caller, inquiry: InquiryAccessRow, m: InquiryMessageAccessRow): InquiryMessageReadVia | null {
+  if (m.threadType !== "inquiry" || m.deletedAt || inquiry.deletedAt) return null;
+  // The buyer company sent a held inquiry, so its buyer still reads it; the supplier does not (supplierCanReadInquiry).
+  if (buyerCanReadInquiry(ctx, inquiry) && messageVisibleTo("buyer", m)) return "buyer";
+  if (supplierCanReadInquiry(ctx, inquiry) && messageVisibleTo("supplier", m)) return "supplier";
+  return staffCanReadInquiry(ctx, inquiry) && messageVisibleTo("staff", m) ? "staff" : null;
+}
+
 /** May the caller see this message of the inquiry thread (and so its attachments)? */
 export function canReadInquiryMessage(ctx: Caller, inquiry: InquiryAccessRow, m: InquiryMessageAccessRow): boolean {
-  if (m.threadType !== "inquiry" || m.deletedAt || inquiry.deletedAt) return false;
-  // The buyer company sent a held inquiry, so its buyer still reads it; the supplier does not (supplierCanReadInquiry).
-  if (buyerCanReadInquiry(ctx, inquiry) && messageVisibleTo("buyer", m)) return true;
-  if (supplierCanReadInquiry(ctx, inquiry) && messageVisibleTo("supplier", m)) return true;
-  return staffCanReadInquiry(ctx, inquiry) && messageVisibleTo("staff", m);
+  return inquiryMessageReadVia(ctx, inquiry, m) !== null;
 }
 
 // ---- SQL builders ------------------------------------------------------------------------------------------------

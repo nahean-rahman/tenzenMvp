@@ -63,6 +63,12 @@ export interface PurposeRule {
    * attached entity's read check (UPL-05), not through the company.
    */
   ownerOnly?: boolean;
+  /**
+   * ADR-009 item 3 (security M1/M2 L-3): the purpose's **view** key per company kind. A teammate who is not the
+   * uploader reaches the file through the upload's company only while holding this key for that company. Purposes
+   * without it keep the plain company path (M4/M5 purposes must declare one when they ship).
+   */
+  view?: Readonly<Partial<Record<"buyer" | "supplier", PermissionKey>>>;
   /** Feature flag that must be on. */
   flag?: string;
 }
@@ -95,17 +101,24 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
     visibility: "private",
     permissions: { supplier: "supplier.verification.documents.write" },
   },
-  rfq_attachment: { contentTypes: DOC_OR_IMG, visibility: "private", permissions: { buyer: "buyer.rfqs.write" } },
+  rfq_attachment: {
+    contentTypes: DOC_OR_IMG,
+    visibility: "private",
+    permissions: { buyer: "buyer.rfqs.write" },
+    view: { buyer: "buyer.rfqs.view" },
+  },
   // BR-FILE-03 (approved): inquiry attachments are PDF, JPG or XLSX (PNG / WEBP kept from the M0 image set).
   inquiry_attachment: {
     contentTypes: [...DOC_OR_IMG, ...SPREADSHEET_TYPES],
     visibility: "private",
     permissions: { buyer: "buyer.inquiries.write", supplier: "supplier.inquiries.write" },
+    view: { buyer: "buyer.inquiries.view", supplier: "supplier.inquiries.view" },
   },
   quotation_attachment: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
     permissions: { supplier: "supplier.quotations.write" },
+    view: { supplier: "supplier.quotations.view" },
   },
   order_document: {
     contentTypes: DOC_OR_IMG,
@@ -156,6 +169,20 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
 /** The permission key an upload of `purpose` needs in a workspace of `kind`, or null when not allowed there. */
 export function uploadPermissionFor(purpose: UploadPurpose, kind: UploadWorkspaceKind): PermissionKey | null {
   return PURPOSE_RULES[purpose].permissions[kind] ?? null;
+}
+
+/** Purposes that declare a view key (ADR-009 item 3). */
+export const VIEW_KEYED_PURPOSES: readonly UploadPurpose[] = UPLOAD_PURPOSES.filter((p) => PURPOSE_RULES[p].view !== undefined);
+
+/**
+ * ADR-009 item 3: the view key a teammate of a `kind` company needs to read a file of `purpose` through the company;
+ * `undefined` when the purpose declares none (plain company path), `null` when it declares keys but none for `kind`
+ * (no company path at all).
+ */
+export function uploadViewPermissionFor(purpose: UploadPurpose, kind: "buyer" | "supplier"): PermissionKey | null | undefined {
+  const view = PURPOSE_RULES[purpose].view;
+  if (!view) return undefined;
+  return view[kind] ?? null;
 }
 
 /** Purposes whose files only their uploader reaches by ownership (security review M2 L-3). */
