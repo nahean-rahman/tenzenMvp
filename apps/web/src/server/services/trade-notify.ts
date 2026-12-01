@@ -10,7 +10,7 @@
 // - Held items (FF_TRADE_HOLD, B-70) are not notified until staff release them (ADR-008 item 8): pass `held`.
 import type { DbOrTx } from "@tenzen/db";
 import { roleGrants, type FlagKey, type PermissionKey, type RoleCode } from "@tenzen/shared";
-import { dispatchNotification, type NOTIFICATION_TEMPLATES, type Recipient } from "../notify/registry";
+import { dispatchNotification, type NOTIFICATION_TEMPLATES, type Recipient, type TradeEscalatedParams } from "../notify/registry";
 import type { TradeContext } from "./trade-state";
 
 type Templates = typeof NOTIFICATION_TEMPLATES;
@@ -18,6 +18,8 @@ type ParamsOf<T extends keyof Templates> = Parameters<Templates[T]["render"]>[0]
 
 /** The trade notification types (scope §7) and the flag that gates the proposed ones. */
 export const TRADE_NOTIFICATION_FLAGS = {
+  // BR-NOT-01 on ATRD-13 Release of a held inquiry (INQ-01 sends it itself when nothing is held).
+  "inquiry.received": null,
   "inquiry.replied": null,
   "inquiry.quotation_requested": null,
   "inquiry.buyer_message": "FF_NOTIFY_INQUIRY_MESSAGES",
@@ -38,6 +40,10 @@ export const TRADE_NOTIFICATION_FLAGS = {
   "inquiry.closed_supplier": "FF_NOTIFY_TRADE_EVENTS",
   "rfq.cancelled": "FF_NOTIFY_TRADE_EVENTS",
   "rfq.removed": "FF_NOTIFY_TRADE_EVENTS",
+  // B-70 (FF_TRADE_HOLD; ATRD-14 is served only while it is on): the sender of a held item closed by staff.
+  "inquiry.held_closed_buyer": "FF_TRADE_HOLD",
+  "inquiry.held_closed_supplier": "FF_TRADE_HOLD",
+  "rfq.held_closed": "FF_TRADE_HOLD",
 } as const satisfies Partial<Record<keyof Templates, FlagKey | null>>;
 export type TradeNotificationType = keyof typeof TRADE_NOTIFICATION_FLAGS;
 
@@ -94,4 +100,37 @@ export async function notifyTrade<T extends TradeNotificationType>(
   const emails = await dispatchNotification(t.tx, type, recipients, params as never, o.data ?? {});
   t.queueEmails(emails);
   return recipients.length;
+}
+
+/**
+ * B-70 (ATRD-14): one user, the sender of a held item that staff closed, told in-app only (no e-mail is queued). The
+ * user must still be active. Returns 1 when a row was considered, else 0.
+ */
+export async function notifyTradeUser<T extends TradeNotificationType>(
+  t: TradeContext,
+  type: T,
+  userId: string | null,
+  params: ParamsOf<T>,
+  o: { data?: Record<string, unknown> } = {},
+): Promise<number> {
+  if (!userId || !tradeNoticeEnabled(type, t.flags)) return 0;
+  const u = await t.tx.user.findFirst({ where: { id: userId, status: "active", deletedAt: null }, select: { id: true, email: true } });
+  if (!u) return 0;
+  await dispatchNotification(t.tx, type, [{ userId: u.id, email: u.email }], params as never, o.data ?? {});
+  return 1;
+}
+
+/**
+ * B-75 (ATRD-08, FF_TRADE_ESCALATION): every active Super Admin gets an in-app `system.alert` (no e-mail; the B-75
+ * default names in-app only). Returns the number of recipients.
+ */
+export async function notifyTradeEscalation(tx: DbOrTx, params: TradeEscalatedParams, data: Record<string, unknown>): Promise<number> {
+  const admins = await tx.user.findMany({
+    where: { status: "active", deletedAt: null, staffRoles: { some: { role: "super_admin" } } },
+    select: { id: true, email: true },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!admins.length) return 0;
+  await dispatchNotification(tx, "trade_case.escalated", admins.map((a) => ({ userId: a.id, email: a.email })), params, data);
+  return admins.length;
 }

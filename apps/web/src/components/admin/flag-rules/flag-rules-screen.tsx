@@ -116,7 +116,7 @@ function conditionText(r: Pick<FlagRule, "matchType" | "config">): string {
   }
 }
 
-export function FlagRulesScreen({ extrasOn }: { extrasOn: boolean }) {
+export function FlagRulesScreen({ extrasOn, tradeHoldOn = false }: { extrasOn: boolean; tradeHoldOn?: boolean }) {
   const toast = useToast();
   const { res, reload } = useResource(() => listFlagRules({}), []);
   const [editing, setEditing] = useState<FlagRule | "new" | null>(null);
@@ -261,6 +261,7 @@ export function FlagRulesScreen({ extrasOn }: { extrasOn: boolean }) {
             key={editing === "new" ? "new" : `${editing.id}:${editing.updatedAt}`}
             rule={editing === "new" ? null : editing}
             extrasOn={extrasOn}
+            tradeHoldOn={tradeHoldOn}
             onCancel={() => setEditing(null)}
             onSaved={(r, created) => {
               toast.toast({ tone: "success", title: created ? `${r.name} created` : `${r.name} saved` });
@@ -347,11 +348,14 @@ function configOf(d: Draft): FlagRuleConfig {
 function RuleEditor({
   rule,
   extrasOn,
+  tradeHoldOn,
   onCancel,
   onSaved,
 }: {
   rule: FlagRule | null;
   extrasOn: boolean;
+  /** FF_TRADE_HOLD (CTO D3, B-70): `hold` is offered for inquiry, RFQ and message rules only while it is on. */
+  tradeHoldOn: boolean;
   onCancel: () => void;
   onSaved: (r: FlagRule, created: boolean) => void;
 }) {
@@ -482,7 +486,7 @@ function RuleEditor({
                   fields: [],
                   field: "",
                   matchType: cur.matchType === "document_expired" && t !== "supplier" ? "keyword_any" : cur.matchType,
-                  action: flagRuleActionsFor(t, { extras: extrasOn }).includes(cur.action) ? cur.action : "flag",
+                  action: flagRuleActionsFor(t, { extras: extrasOn, tradeHold: tradeHoldOn }).includes(cur.action) ? cur.action : "flag",
                 }));
                 setDry(null);
               }}
@@ -547,7 +551,7 @@ function RuleEditor({
           <FormField label="Action" hint="Hold keeps the listing out of the marketplace until a moderator decides.">
             <Select
               // R-4: the shared list the server enforces (no hold on inquiries until M3; warn only with FF_FLAG_RULE_EXTRAS).
-              options={flagRuleActionsFor(d.target, { extras: extrasOn }).map((a) => ({ value: a, label: ACTION_LABEL[a] }))}
+              options={flagRuleActionsFor(d.target, { extras: extrasOn, tradeHold: tradeHoldOn }).map((a) => ({ value: a, label: ACTION_LABEL[a] }))}
               value={d.action}
               onValueChange={(v) => set("action", v as FlagAction)}
             />

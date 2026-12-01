@@ -352,6 +352,12 @@ export interface MoveInput<E extends TradeEntity> {
   after?: Record<string, unknown>;
   metadata?: unknown;
   meta?: RequestMeta;
+  /**
+   * The move is legal on a row time already ended (ADR-008 item 6 lists accept, shortlist, revision, submit and deadline
+   * extension only). Used by the staff RFQ remove (ATRD-11, ATRD-14 close-held): an RFQ past its deadline that CRON-03
+   * has not written `expired` yet may still be removed (contract ATRD-11).
+   */
+  allowTimeEnded?: boolean;
 }
 
 const TOKEN: Record<TradeEntity, Record<string, unknown>> = {
@@ -391,7 +397,7 @@ export async function move<E extends TradeEntity>(
   }
   const from = locked.status as string;
   const effective = effectiveStatusOf(t, entity, locked) as string;
-  if (effective !== from && m.action !== "expire") {
+  if (effective !== from && m.action !== "expire" && !m.allowTimeEnded) {
     // Time already ended the record: refuse and write nothing (ADR-008 item 6).
     throw new InvalidTransitionError(entity, from, m.to, m.action, effective);
   }

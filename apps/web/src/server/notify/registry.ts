@@ -29,7 +29,8 @@ export type NotificationEventKey =
   | "saved_search.alert"
   | "ticket.status"
   | "product.moderation"
-  | "verification.status";
+  | "verification.status"
+  | "system.alert";
 
 interface Rendered {
   title: string;
@@ -108,6 +109,28 @@ export interface QuotationExpiredParams {
   quotationPublicId: string;
   source: QuotationSource;
 }
+/** B-70 (FF_TRADE_HOLD): held content closed by staff; the sender is told why (reason is staff-typed: body only). */
+export interface TradeHeldClosedParams {
+  inquiryPublicId?: string;
+  rfqPublicId?: string;
+  /** What was closed: the inquiry, the RFQ or one message of the inquiry thread. */
+  what: "inquiry" | "rfq" | "message";
+  reason: string;
+}
+/** B-75 (FF_TRADE_ESCALATION): a trade case escalated to Super Admins (WF-067 detail link). */
+export interface TradeEscalatedParams {
+  entityType: "inquiry" | "rfq" | "quotation";
+  entityPublicId: string;
+  reason: string;
+}
+const TRADE_ADMIN_PATH = { inquiry: "inquiries", rfq: "rfqs", quotation: "quotations" } as const;
+const heldClosedTitle = (p: TradeHeldClosedParams) =>
+  p.what === "inquiry"
+    ? `Inquiry ${p.inquiryPublicId} was closed after review`
+    : p.what === "rfq"
+      ? `RFQ ${p.rfqPublicId} was removed after review`
+      : `Your message on ${p.inquiryPublicId} was not delivered`;
+
 export interface OrderCreatedParams {
   orderPublicId: string;
   quotationPublicId: string;
@@ -393,6 +416,49 @@ export const NOTIFICATION_TEMPLATES = {
       link: `/supplier/rfqs/${p.rfqPublicId}`,
     }),
   } satisfies TemplateDef<RfqNoticeParams>,
+  // ---- Trade monitoring (WF-067) --------------------------------------------------------------------------------
+  // B-70 (BR-ADM-16 proposed, FF_TRADE_HOLD): ATRD-14 Close tells the sender (in-app) why the held item was closed.
+  "inquiry.held_closed_buyer": {
+    event: "inquiry.replied",
+    category: "inquiries",
+    workspace: "buyer",
+    render: (p: TradeHeldClosedParams) => ({
+      title: heldClosedTitle(p),
+      body: labelledLines([["Reason", p.reason]]),
+      link: `/buyer/inquiries/${p.inquiryPublicId}`,
+    }),
+  } satisfies TemplateDef<TradeHeldClosedParams>,
+  "inquiry.held_closed_supplier": {
+    event: "inquiry.received",
+    category: "inquiries",
+    workspace: "supplier",
+    render: (p: TradeHeldClosedParams) => ({
+      title: heldClosedTitle(p),
+      body: labelledLines([["Reason", p.reason]]),
+      link: `/supplier/inquiries/${p.inquiryPublicId}`,
+    }),
+  } satisfies TemplateDef<TradeHeldClosedParams>,
+  "rfq.held_closed": {
+    event: "quotation.received",
+    category: "rfqs",
+    workspace: "buyer",
+    render: (p: TradeHeldClosedParams) => ({
+      title: heldClosedTitle(p),
+      body: labelledLines([["Reason", p.reason]]),
+      link: `/buyer/rfqs/${p.rfqPublicId}`,
+    }),
+  } satisfies TemplateDef<TradeHeldClosedParams>,
+  // B-75 (BR-ADM-15 proposed, FF_TRADE_ESCALATION): ATRD-08 Escalate → every Super Admin, in-app `system.alert`.
+  "trade_case.escalated": {
+    event: "system.alert",
+    category: "system",
+    workspace: "admin",
+    render: (p: TradeEscalatedParams) => ({
+      title: `Trade case ${p.entityPublicId} escalated`,
+      body: labelledLines([["Reason", p.reason]]),
+      link: `/admin/${TRADE_ADMIN_PATH[p.entityType]}/${p.entityPublicId}`,
+    }),
+  } satisfies TemplateDef<TradeEscalatedParams>,
   "rfq.removed": {
     event: "quotation.received",
     category: "rfqs",

@@ -1104,3 +1104,6 @@ export async function listBuyerRfqs(
 export { buyerOf, ownedRfqId };
 // Shared with supplier-rfqs.ts (SRFQ-02 attachments, same TradeAttachment shape and UPL-05 path).
 export { attachmentsOf };
+// Shared with admin-trade*.ts (ATRD-04 detail reuses the RFQ fields and timeline; ATRD-13 Release sends the BR-NOT-03
+// notices a held publish suppressed to the same audience).
+export { loadDto as loadRfqDto, matchingSupplierIds };

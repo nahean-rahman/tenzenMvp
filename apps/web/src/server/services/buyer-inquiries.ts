@@ -5,7 +5,8 @@
 // messages stay hidden (FF_TRADE_HOLD, B-70). Status changes go only through `trade-state.ts` (ADR-008): INQ-09 close
 // (`move`), INQ-08 convert (`move`) and the INQ-05 buyer-message side effect (FF_INQUIRY_STATUS_AUTOMATION, B-05).
 // Notifications go through `trade-notify.ts`: INQ-05 BR-NOT-21 (FF_NOTIFY_INQUIRY_MESSAGES), INQ-07 BR-INQ-05 and INQ-09
-// BR-NOT-20 (FF_NOTIFY_TRADE_EVENTS); none while the item is held.
+// BR-NOT-20 (FF_NOTIFY_TRADE_EVENTS); none while the item is held. A held INQ-05 message (FF_TRADE_HOLD, B-70) applies
+// no side effect at all (no last_message_at, status or notice) until ATRD-13 Release delivers it, like SINQ-04 (T3-16).
 import { randomUUID } from "node:crypto";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
@@ -395,7 +396,6 @@ export async function postBuyerInquiryMessage(
         },
       });
       await attachInquiryUploads(t.tx, ctx.user.id, uploadIds, messageId);
-      await t.tx.inquiry.update({ where: { id: inq.id }, data: { lastMessageAt: t.at } });
       const { hits, holdHitId } = await recordMessageHits(
         t.tx,
         { id: messageId, inquiryPublicId: inq.publicId, body: input.body, attachments: uploadIds.length, at: t.at },
@@ -411,15 +411,19 @@ export async function postBuyerInquiryMessage(
         metadata: { messageId, flagHits: hits.map((h) => h.ruleId) },
         meta,
       });
+      // B-70 (FF_TRADE_HOLD): a held message is not delivered, so nothing else happens until staff Release it (ATRD-13
+      // then applies last_message_at, the status side effect and the notice), exactly as SINQ-04 does for a reply.
+      if (holdHitId) return { inquiryId: inq.id, messageId };
+      await t.tx.inquiry.update({ where: { id: inq.id }, data: { lastMessageAt: t.at } });
       // BR-INQ-13 (proposed, B-05): replied → awaiting_supplier only with FF_INQUIRY_STATUS_AUTOMATION; off unchanged.
       await applySideEffect(t, TRADE_SIDE_EFFECTS.inquiryOnBuyerMessage, inq, { actor, meta, metadata: { messageId } });
-      // BR-NOT-21 (proposed, B-78): only with FF_NOTIFY_INQUIRY_MESSAGES; never for a held message or inquiry.
+      // BR-NOT-21 (proposed, B-78): only with FF_NOTIFY_INQUIRY_MESSAGES; never while the inquiry is held.
       await notifyTrade(
         t,
         "inquiry.buyer_message",
         { kind: "supplier", companyId: inq.supplierId, permission: "supplier.inquiries.view" },
         { inquiryPublicId: inq.publicId, companyName: buyer.companyName },
-        { held: !!holdHitId || !!inq.heldAt, data: { inquiryId: inq.publicId } },
+        { held: !!inq.heldAt, data: { inquiryId: inq.publicId } },
       );
       return { inquiryId: inq.id, messageId };
     },
