@@ -1,13 +1,13 @@
 # Tenzen.shop V1 — OpenAPI 3.1 contract (contract-first; see docs/API_REFERENCE.md and docs/API_INVENTORY.md).
-# Owner: api-architect. M0-M2 operations are fully specified; M3-M5 are outlines detailed at the start of each milestone.
+# Owner: api-architect. M0-M2 operations are fully specified; M3 inquiries + RFQs (T3-02) are full, other M3 operations and M4-M5 are outlines detailed at the start of each milestone.
 # /api/test-support/* (tag "Test support", x-internal) is a NON-PRODUCTION e2e harness (T1-01): 404 unless APP_ENV is test|staging and X-Test-Support-Secret matches.
 # Keep x-api-id values in sync with docs/API_INVENTORY.md.
 openapi: "3.1.0"
 info:
   title: Tenzen.shop V1 API
-  version: "1.0.0-m2"
+  version: "1.0.0-m3"
   summary: "B2B marketplace API: marketplace/buyer, supplier portal, admin and support consoles."
-  description: "Contract-first API for Tenzen.shop V1 (ADR-001: Next.js Route Handlers under /api/v1, Zod validation shared with the UI).\n\nConventions (errors, auth, pagination, idempotency, money, dates, IDs, rate limits) are described in docs/API_REFERENCE.md.\n\nInventory with one row per operation: docs/API_INVENTORY.md. Extensions on every operation: x-api-id, x-milestone, x-scope, x-detail (full | outline), x-wf-ids, x-roles, x-ownership, x-entities, x-audit, x-idempotency, x-rate-limit, x-feature-flag (endpoint served only while the flag is on; 404 otherwise), x-behaviour-flags (flags that change the behaviour of an always-served endpoint, including the release switches FF_RELEASE_M3_QUOTING and FF_RELEASE_M4_ORDERS), x-public-visibility (the endpoint applies the single public-visibility predicate BR-DISC-05 / ADR-006 §9), x-permission (ROLES_AND_PERMISSIONS key), x-audit-event (AuditLog action names written), x-non-production / x-internal (test-support harness, never served in production, stripped from the public reference).\n\nM0, M1 and M2 operations are fully specified. M3 to M5 operations are outlines (path, operationId, roles, milestone) and are detailed at the start of their milestone, before implementation.\n\nBetter Auth serves /api/auth/*; only the subset used by Tenzen is documented and its error shape differs (BetterAuthError). The wrapper serves exactly the documented M0 operations (AUTH-01..11, plus the e-mailed reset link GET /api/auth/reset-password/{token}); every other /api/auth path answers 404 NOT_FOUND and a documented path with the wrong method 405 METHOD_NOT_ALLOWED (with Allow). AUTH-12..15 are served from M2 (AUTH-13 strips session tokens; AUTH-14 takes a session id). A POST whose Origin is not this deployment's origin answers 403 INVALID_ORIGIN."
+  description: "Contract-first API for Tenzen.shop V1 (ADR-001: Next.js Route Handlers under /api/v1, Zod validation shared with the UI).\n\nConventions (errors, auth, pagination, idempotency, money, dates, IDs, rate limits) are described in docs/API_REFERENCE.md.\n\nInventory with one row per operation: docs/API_INVENTORY.md. Extensions on every operation: x-api-id, x-milestone, x-scope, x-detail (full | outline), x-wf-ids, x-roles, x-ownership, x-entities, x-audit, x-idempotency, x-rate-limit, x-feature-flag (endpoint served only while the flag is on; 404 otherwise), x-behaviour-flags (flags that change the behaviour of an always-served endpoint, including the release switches FF_RELEASE_M3_QUOTING and FF_RELEASE_M4_ORDERS), x-public-visibility (the endpoint applies the single public-visibility predicate BR-DISC-05 / ADR-006 §9), x-permission (ROLES_AND_PERMISSIONS key), x-audit-event (AuditLog action names written), x-non-production / x-internal (test-support harness, never served in production, stripped from the public reference).\n\nM0, M1 and M2 operations are fully specified. In M3 the inquiry and RFQ operations (INQ-02…10, SINQ-01…07, SINQ-09…12, RFQ-01…10, SRFQ-01…06; T3-02) and CRON-02/03 are fully specified; the quotation and trade-monitoring operations follow in T3-03. M3 (remaining) to M5 operations are outlines (path, operationId, roles, milestone) and are detailed at the start of their milestone, before implementation.\n\nBetter Auth serves /api/auth/*; only the subset used by Tenzen is documented and its error shape differs (BetterAuthError). The wrapper serves exactly the documented M0 operations (AUTH-01..11, plus the e-mailed reset link GET /api/auth/reset-password/{token}); every other /api/auth path answers 404 NOT_FOUND and a documented path with the wrong method 405 METHOD_NOT_ALLOWED (with Allow). AUTH-12..15 are served from M2 (AUTH-13 strips session tokens; AUTH-14 takes a session id). A POST whose Origin is not this deployment's origin answers 403 INVALID_ORIGIN."
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -1118,7 +1118,7 @@ paths:
       operationId: getUploadContent
       summary: Authorized download (302 to short-lived URL)
       tags: [Uploads]
-      description: "For private purposes (verification_document, order_document, shipment_document, dispute_evidence, ticket_attachment) access is audit-logged. Staff access is granted when the caller holds a role that can read the attached entity. Attached entities (review M1 R2, S3; security M-1): verification Document (supplier.verification.view of the owning company; staff admin.verification.view), Product and ProductRevision (supplier.products.view of the owning company; staff admin.moderation.view), ModerationAppeal (same as Product), SupplierCompany (supplier.company.view of the company; staff admin.suppliers.view or admin.verification.view). During a \"view as\" overlay no staff key holds and the audit row names the staff member (actor, impersonatorId, metadata.impersonationId; BR-IMP-04, review M1 S5).\n\nOwnership: upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to."
+      description: "For private purposes (verification_document, order_document, shipment_document, dispute_evidence, ticket_attachment) access is audit-logged. Staff access is granted when the caller holds a role that can read the attached entity. Attached entities (review M1 R2, S3; security M-1): verification Document (supplier.verification.view of the owning company; staff admin.verification.view), Product and ProductRevision (supplier.products.view of the owning company; staff admin.moderation.view), ModerationAppeal (same as Product), SupplierCompany (supplier.company.view of the company; staff admin.suppliers.view or admin.verification.view).\n\nM3 purpose-based cross-company reads (scope C10, security M1 L-3; ADR-009, T3-07): `rfq_attachment` on an RFQ: members of the RFQ's buyer company holding buyer.rfqs.view; members holding supplier.rfqs.view of a supplier company for which the RFQ passes RFQ_VISIBLE (open, or already quoted by that supplier; visibility all_verified → supplier active, exporters_only → Verified Exporter or higher, invited → invited), never for a `draft` RFQ; staff admin.trade.view. `inquiry_attachment` on a Message of an inquiry thread: members of the inquiry's buyer company holding buyer.inquiries.view and of its supplier company holding supplier.inquiries.view; an attachment of an internal note (is_internal) only the supplier company; staff admin.trade.view. `quotation_attachment`: T3-03. Every failed check is 404 (existence is not revealed). The upload's own company keeps its M0 read. During a \"view as\" overlay no staff key holds and the audit row names the staff member (actor, impersonatorId, metadata.impersonationId; BR-IMP-04, review M1 S5).\n\nOwnership: upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to."
       parameters:
         - name: uploadId
           in: path
@@ -1144,9 +1144,9 @@ paths:
       x-milestone: M0
       x-scope: in
       x-detail: full
-      x-wf-ids: [WF-120]
+      x-wf-ids: [WF-120, WF-017, WF-019, WF-045, WF-046, WF-047]
       x-roles: [authenticated]
-      x-ownership: "upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to"
+      x-ownership: "upload.owner_user_id = caller (or upload.company_id = caller active company); or caller may read the entity the upload is attached to; M3 purpose-based: rfq_attachment for RFQ_VISIBLE suppliers, inquiry_attachment for both inquiry parties (internal-note files supplier only)"
       x-entities: [Upload]
       x-audit: yes (access to private purposes)
       x-idempotency: safe
@@ -9255,12 +9255,37 @@ paths:
       x-behaviour-flags: [FF_PDP_REQUEST_QUOTE]
     get:
       operationId: listBuyerInquiries
-      summary: My inquiries (tabs)
+      summary: "My inquiries (tabs, search)"
       tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-019 list pane and `/buyer/inquiries` (04 §8): tabs All / Unread / Awaiting supplier / Replied / Closed, search, columns ID, product (thumb), supplier, last message, status, updated. Newest activity first (`lastMessageAt`, then `createdAt`), cursor pagination (API_REFERENCE).\n\nTabs (one status set each; every row keeps its exact status badge, BR-GEN-01):\n- `all`: every inquiry of the company.\n- `unread`: at least one supplier message with `readAt` null.\n- `awaiting_supplier`: `sent`, `awaiting_supplier` (waiting for the supplier; `awaiting_supplier` only occurs with FF_INQUIRY_STATUS_AUTOMATION, B-05).\n- `replied`: `replied`, `quoted`.\n- `closed`: `closed`, `converted_rfq`, `converted_order`.\n`status` narrows further to exact statuses. `q` matches the inquiry id (`INQ-…`), product name and supplier name (case-insensitive). `counts` carries the badge count of every tab for the current `q`. Internal notes of the supplier team never count as messages (BR-INQ-09).\n\nPermission: `buyer.inquiries.view`. Audit: none (read).\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
+      parameters:
+        - name: tab
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/BuyerInquiryTab"
+          description: "Default `all`"
+        - name: status
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/InquiryStatus"
+            uniqueItems: true
+            maxItems: 7
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Inquiries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuyerInquiryPage"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9272,20 +9297,23 @@ paths:
       x-api-id: INQ-02
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-019]
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
-      x-entities: [Inquiry]
+      x-entities: [Inquiry, Message]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: buyer.inquiries.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_INQUIRY_STATUS_AUTOMATION]
   /api/v1/buyer/inquiries/{inquiryId}:
     get:
       operationId: getBuyerInquiry
-      summary: Inquiry detail + context
+      summary: "Inquiry detail with context panel"
       tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-019 context panel (04 §8): product, supplier (with verification badge, BR-VER-14), quantity and requirements, attachments of the thread, and the quotation cards sent on this inquiry (never `draft`, BR-QT-09; actions live on BQT-*). `rfq` is the RFQ created by Convert to RFQ (INQ-08, `source_inquiry_id`). `order` stays null in M3 (orders from inquiries are M4; D2). `actions` tells the UI which buttons to enable for the caller (BR-GEN-10): `message`, `requestQuotation`, `convertToRfq`, `close` and `report` need `buyer.inquiries.write`; `message` and `requestQuotation` need an open or converted inquiry, `convertToRfq` and `close` an open one (`sent`, `awaiting_supplier`, `replied`, `quoted`).\n\nAnother company's inquiry, or one that is soft-deleted, is 404.\n\nPermission: `buyer.inquiries.view`. Audit: none (read).\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
       parameters:
         - name: inquiryId
           in: path
@@ -9294,7 +9322,11 @@ paths:
             $ref: "#/components/schemas/InquiryId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Inquiry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuyerInquiry"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9308,29 +9340,38 @@ paths:
       x-api-id: INQ-03
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-019]
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
-      x-entities: [Inquiry]
+      x-entities: [Inquiry, Message, Quotation, RFQ]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: buyer.inquiries.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_INQUIRY_STATUS_AUTOMATION]
   /api/v1/buyer/inquiries/{inquiryId}/messages:
     get:
       operationId: listBuyerInquiryMessages
-      summary: Inquiry thread
+      summary: "Inquiry thread (no internal notes)"
       tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company; internal notes never returned.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "The thread of WF-019: sender, time, read state (`readAt` = when the other party read it) and attachment chips. **Internal notes of the supplier team (`messages.is_internal = true`) are never returned, never counted and never reveal their existence** (BR-INQ-09); the query filters them in SQL, not in the UI. With FF_TRADE_HOLD on (B-70, proposed), a supplier message held by a D-09 rule is not returned until staff release it; with the flag off nothing is held (D3).\n\nPaging: the first page holds the newest `limit` messages; `nextCursor` loads older ones. Items in a page are oldest first. Attachments link to the authorised UPL-05 path (BR-FILE-06).\n\nPermission: `buyer.inquiries.view`. Audit: none (read).\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company; internal notes never returned."
       parameters:
         - name: inquiryId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/InquiryId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InquiryMessagePage"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9344,7 +9385,7 @@ paths:
       x-api-id: INQ-04
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-019]
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "inquiry.buyer_company_id = caller's active buyer company; internal notes never returned"
@@ -9352,11 +9393,14 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: buyer.inquiries.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_TRADE_HOLD]
     post:
       operationId: postBuyerInquiryMessage
-      summary: Send message
+      summary: "Send a message in the inquiry thread"
       tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-019 composer (04 §8): text and attachments. Allowed while the inquiry is open (`sent`, `awaiting_supplier`, `replied`, `quoted`) or converted (`converted_rfq`, `converted_order`); a `closed` inquiry answers 409 `invalid_state_transition` (attemptedAction `message`). `attachmentUploadIds`: the caller's own `inquiry_attachment` uploads in status `ready` (BR-FILE-03: PDF, JPG, XLSX, at most 20 MB; PNG/WEBP kept from the M0 image set); otherwise 422 `invalid_upload`; an upload attached elsewhere is 409 `upload_in_use`. Attached uploads become `attached` in the same transaction.\n\nEffects, in one transaction: a Message (`thread_type = inquiry`, `is_internal = false`, sender = caller), `inquiries.last_message_at`. Status: unchanged while FF_INQUIRY_STATUS_AUTOMATION is off; with it on (BR-INQ-13 proposed, B-05) a message on a `replied` inquiry moves it to `awaiting_supplier` (audit `inquiry.status_changed`). No notification: 08 §L has no buyer-follow-up event (the supplier sees the unread count in WF-044). D-09 rules with target `message` are evaluated: a match records an open flag hit and the message is still delivered (hold refused for trade content, CTO D3; with FF_TRADE_HOLD on a hold match keeps the message from the supplier until staff release it, B-70).\n\nThe failed-send retry of BR-INQ-15 is a UI concern; send `Idempotency-Key` so a retry replays the first response instead of posting twice. Rate limit `write` (60/min per user, C11). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.inquiries.write`. Audit: `inquiry.message_sent`.\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
       parameters:
         - name: inquiryId
           in: path
@@ -9364,9 +9408,19 @@ paths:
           schema:
             $ref: "#/components/schemas/InquiryId"
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InquiryMessageCreate"
       responses:
-        "200":
-          description: Success. Response schema is specified at the start of M3.
+        "201":
+          description: "Message sent"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InquiryMessageResult"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9382,20 +9436,23 @@ paths:
       x-api-id: INQ-05
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-019]
       x-roles: ["buyer:owner", "buyer:manager"]
       x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
-      x-entities: [Message]
+      x-entities: [Message, Inquiry, Upload, FlagHit]
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
+      x-permission: buyer.inquiries.write
+      x-audit-event: [inquiry.message_sent, inquiry.status_changed]
+      x-behaviour-flags: [FF_INQUIRY_STATUS_AUTOMATION, FF_TRADE_HOLD]
   /api/v1/buyer/inquiries/{inquiryId}/read:
     post:
       operationId: markBuyerInquiryRead
-      summary: Mark thread read
+      summary: "Mark the thread read"
       tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "Sets `read_at = now()` on every supplier message of the thread that is still unread (internal notes are never touched). Read state is per message, so one member reading marks it read for the company. Repeating the call is a no-op (`markedCount: 0`).\n\nAudit (CTO D6 clarification): an AuditLog row `inquiry.read` is written whenever `markedCount > 0` (BR-GEN-07). The exemption for read receipts is BR-GEN-24, proposed (B-76); until the founder approves it the row is written. Impersonation is read-only: 403 `impersonation_read_only` (the staff member's reading does not mark messages read).\n\nPermission: `buyer.inquiries.view` (Viewers may mark read). Audit: `inquiry.read`.\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
       parameters:
         - name: inquiryId
           in: path
@@ -9404,74 +9461,38 @@ paths:
             $ref: "#/components/schemas/InquiryId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "Marked read"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InquiryReadResult"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: INQ-06
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-019]
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
       x-entities: [Message]
-      x-audit: "no"
+      x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
+      x-permission: buyer.inquiries.view
+      x-audit-event: [inquiry.read]
   /api/v1/buyer/inquiries/{inquiryId}/request-quotation:
     post:
       operationId: requestInquiryQuotation
-      summary: Ask the supplier for a quotation
+      summary: "Ask the supplier for a quotation"
       tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
-      parameters:
-        - name: inquiryId
-          in: path
-          required: true
-          schema:
-            $ref: "#/components/schemas/InquiryId"
-      responses:
-        "200":
-          description: Success. Response schema is specified at the start of M3.
-        "401":
-          $ref: "#/components/responses/Unauthenticated"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-      x-api-id: INQ-07
-      x-milestone: M3
-      x-scope: in
-      x-detail: outline
-      x-wf-ids: [WF-019]
-      x-roles: ["buyer:owner", "buyer:manager"]
-      x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
-      x-entities: [Inquiry, Notification]
-      x-audit: "yes"
-      x-idempotency: guarded
-      x-rate-limit: write
-  /api/v1/buyer/inquiries/{inquiryId}/convert-to-rfq:
-    post:
-      operationId: convertInquiryToRfq
-      summary: Prefill an RFQ draft from the inquiry
-      tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-019 \"Request quotation\" (04 §8; BR-INQ-05, 08 §A step 6). Allowed on an open inquiry (`sent`, `awaiting_supplier`, `replied`, `quoted`); otherwise 409 `invalid_state_transition` (attemptedAction `request_quotation`). **Status is unchanged** (BR-INQ-05). Sets the stored quote-request marker `quote_requested = true` (the same column INQ-01 sets behind FF_PDP_REQUEST_QUOTE; here it is set by the approved thread action). After commit the supplier's members holding `supplier.inquiries.view` get the `inquiry.received` notification (\"quote requested\" template, scope §7) in-app and by email per their preferences (BR-NOT-17; sandboxed on staging, BR-NOT-18), linking to `/supplier/inquiries/{id}` (WF-045).\n\nEvery call notifies; send `Idempotency-Key` so a retry does not notify twice. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.inquiries.write`. Audit: `inquiry.quotation_requested`.\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
       parameters:
         - name: inquiryId
           in: path
@@ -9481,7 +9502,11 @@ paths:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "Requested; the inquiry is returned"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuyerInquiry"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9490,27 +9515,71 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: INQ-07
+      x-milestone: M3
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-019]
+      x-roles: ["buyer:owner", "buyer:manager"]
+      x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
+      x-entities: [Inquiry, Notification]
+      x-audit: "yes"
+      x-idempotency: key-optional
+      x-rate-limit: write
+      x-permission: buyer.inquiries.write
+      x-audit-event: [inquiry.quotation_requested]
+  /api/v1/buyer/inquiries/{inquiryId}/convert-to-rfq:
+    post:
+      operationId: convertInquiryToRfq
+      summary: "Convert to RFQ (Draft RFQ prefilled from the inquiry)"
+      tags: [Inquiries]
+      description: "WF-019 \"Convert to RFQ\" (04 §8; BR-INQ-06). Allowed on an open inquiry (`sent`, `awaiting_supplier`, `replied`, `quoted`); otherwise 409 `invalid_state_transition` (attemptedAction `convert_to_rfq`).\n\nEffects, in one transaction (ADR-008 transition helper):\n- a new RFQ in `draft` for the caller's active buyer company, `created_by` = caller, `source_inquiry_id` = this inquiry (S3), prefilled from the inquiry: `title` = product name (else \"Inquiry INQ-…\"), `categoryId` = the product's category when it is still selectable for RFQs (else null), `quantity` / `unit` from the inquiry, `description` = the buyer's first message as plain paragraphs. Everything else keeps the RFQ-01 defaults (visibility `all_verified`, no deadline until publish). Inquiry attachments are **not** copied (they are `inquiry_attachment` files of the thread; the buyer attaches `rfq_attachment` files in WF-014);\n- the inquiry → `converted_rfq` (BR-INQ-06), audit rows `rfq.created` and `inquiry.status_changed`.\nNo notification (08 §L has none). The buyer continues in the RFQ wizard (WF-014) with the returned draft; RFQ-02 edits it and RFQ-03 publishes it.\n\nA repeat on the converted inquiry answers 409 `invalid_state_transition`; with `Idempotency-Key` a retry replays the first response. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.inquiries.write` (and `buyer.rfqs.write`, held by the same roles). Audit: `rfq.created`, `inquiry.status_changed`.\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company; rfq.buyer_company_id := same company."
+      parameters:
+        - name: inquiryId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/InquiryId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "201":
+          description: "Draft RFQ created; inquiry converted"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InquiryConvertToRfqResult"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: INQ-08
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-019, WF-014]
       x-roles: ["buyer:owner", "buyer:manager"]
-      x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
+      x-ownership: "inquiry.buyer_company_id = caller's active buyer company; rfq.buyer_company_id := same company"
       x-entities: [Inquiry, RFQ]
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
+      x-permission: buyer.inquiries.write
+      x-audit-event: [rfq.created, inquiry.status_changed]
+      x-behaviour-flags: [FF_CATEGORY_HIDDEN_RULES]
   /api/v1/buyer/inquiries/{inquiryId}/close:
     post:
       operationId: closeBuyerInquiry
-      summary: Close inquiry
+      summary: "Close the inquiry"
       tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-019 \"Close inquiry\" after a confirm dialog that names the inquiry (BR-GEN-14; BR-INQ-08). Open (`sent`, `awaiting_supplier`, `replied`, `quoted`) → `closed`, with `closed_at` and `closed_by_id` (S5) and an audit row in the same transaction. Any other status answers 409 `invalid_state_transition` (attemptedAction `close`), including a repeat. Quotations already sent on the inquiry are not changed (they expire on validity, BR-QT-03). The supplier is notified only with FF_NOTIFY_TRADE_EVENTS on (BR-NOT-20 proposed, B-68); off: no notification. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.inquiries.write`. Audit: `inquiry.closed`.\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
       parameters:
         - name: inquiryId
           in: path
@@ -9519,7 +9588,11 @@ paths:
             $ref: "#/components/schemas/InquiryId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "Closed; the inquiry is returned"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuyerInquiry"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9528,14 +9601,12 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: INQ-09
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-019]
       x-roles: ["buyer:owner", "buyer:manager"]
       x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
@@ -9543,12 +9614,15 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
+      x-permission: buyer.inquiries.write
+      x-audit-event: [inquiry.closed]
+      x-behaviour-flags: [FF_NOTIFY_TRADE_EVENTS]
   /api/v1/buyer/inquiries/{inquiryId}/report:
     post:
       operationId: reportInquiry
-      summary: Report abuse / off-platform attempt
+      summary: "Report abuse or an off-platform payment attempt"
       tags: [Inquiries]
-      description: "Ownership: inquiry.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-019 \"Report\" (04 §8; BR-INQ-14: a report raises a flag in admin monitoring, WF-067). Records a manual trade flag in `flag_hits` (S6): `target_type = inquiry`, `rule_id` null, `reason_code` from the 06 §8 flag reasons (`spam`, `off_platform_payment`, `abusive`), `created_by_id` = the reporting buyer user, `status = open`, the optional note as the hit reason text. The supplier is not told (no notification). Allowed in every inquiry status.\n\nOne open report per buyer company and inquiry: while one is open a new report answers 409 `already_exists`; once staff clear it (ATRD-12) the buyer may report again. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.inquiries.write`. Audit: `inquiry.reported`.\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
       parameters:
         - name: inquiryId
           in: path
@@ -9556,9 +9630,19 @@ paths:
           schema:
             $ref: "#/components/schemas/InquiryId"
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InquiryReportCreate"
       responses:
-        "200":
-          description: Success. Response schema is specified at the start of M3.
+        "201":
+          description: Reported
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InquiryReportResult"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9574,23 +9658,57 @@ paths:
       x-api-id: INQ-10
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-019]
       x-roles: ["buyer:owner", "buyer:manager"]
       x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
-      x-entities: [TradeFlag]
+      x-entities: [FlagHit]
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
+      x-permission: buyer.inquiries.write
+      x-audit-event: [inquiry.reported]
   /api/v1/supplier/inquiries:
     get:
       operationId: listSupplierInquiries
-      summary: Supplier inquiries list
+      summary: "Supplier inquiries list (WF-044)"
       tags: [Inquiries]
-      description: "Ownership: inquiry.supplier_id = caller's active supplier company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-044 (05 §7, same split layout as the buyer side). Newest activity first, cursor pagination. Tabs as INQ-02 (`all`, `unread` = at least one buyer message unread, `awaiting_supplier` = `sent` + `awaiting_supplier`, `replied` = `replied` + `quoted`, `closed` = `closed` + `converted_rfq` + `converted_order`) with `counts`; `status` narrows to exact statuses; `assignee` = `me`, `unassigned` or a member user id of the company (BR-INQ-10); `q` matches the inquiry id, product name and buyer company name.\n\nResponse-time indicator (BR-INQ-11): every row carries `receivedAt`, `firstRepliedAt` (S5) and `replyDueAt` = `receivedAt` + 24 h while no supplier reply exists (null after the first reply); the UI words it \"Received 9h ago, reply within 24h…\". `responseRate` is returned only with FF_SUPPLIER_METRICS on (BR-ADM-08 proposed, B-23); off it is null and the UI hides the percentage.\n\nPermission: `supplier.inquiries.view` (Finance has no access). Audit: none (read).\n\nOwnership: inquiry.supplier_id = caller's active supplier company."
+      parameters:
+        - name: tab
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/BuyerInquiryTab"
+          description: "Default `all` (same tab set as the buyer list)"
+        - name: status
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/InquiryStatus"
+            uniqueItems: true
+            maxItems: 7
+        - name: assignee
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 36
+            description: "`me`, `unassigned` or a user UUID"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Inquiries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInquiryPage"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9602,25 +9720,23 @@ paths:
       x-api-id: SINQ-01
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-044]
-      x-roles:
-        - "supplier:owner"
-        - "supplier:manager"
-        - "supplier:sales"
-        - "supplier:logistics"
-        - "supplier:viewer"
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales", "supplier:logistics", "supplier:viewer"]
       x-ownership: "inquiry.supplier_id = caller's active supplier company"
-      x-entities: [Inquiry]
+      x-entities: [Inquiry, Message]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: supplier.inquiries.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_SUPPLIER_METRICS, FF_INQUIRY_STATUS_AUTOMATION]
   /api/v1/supplier/inquiries/{inquiryId}:
     get:
       operationId: getSupplierInquiry
-      summary: Inquiry detail with buyer information
+      summary: "Inquiry detail with buyer information (WF-045)"
       tags: [Inquiries]
-      description: "Ownership: inquiry.supplier_id = caller's active supplier company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-045 right panel (05 §7): buyer information (company, country, business type, member since, verified email / phone, past orders with you), product context, quantity and requirements, attachments, the company's quotations on this inquiry (all statuses including its own drafts), assignee and response-time fields as SINQ-01.\n\nBuyer contact details (`buyer.contact`: sender name, email, phone) are returned only when the buyer ticked \"Share my business card\" (`share_business_card`, INQ-01); otherwise null. `pastOrdersWithYou` counts orders between the two companies in any status (0 until M4 orders exist outside the accept flow). `actions` (BR-GEN-10): `reply`, `note`, `assign`, `close` need `supplier.inquiries.write`; `sendQuotation` needs `supplier.quotations.write` and, with FF_UNVERIFIED_SUPPLIER_LISTING off, a supplier at least Verified (BR-PRD-17 off-behaviour); a suspended company gets every action false. `convertToOrder` is always false in M3 (SINQ-08, M4).\n\nOpening the detail does not change status. With FF_INQUIRY_STATUS_AUTOMATION on the UI calls SINQ-05, which moves `sent` → `awaiting_supplier` (BR-INQ-13 proposed).\n\nPermission: `supplier.inquiries.view`. Audit: none (read).\n\nOwnership: inquiry.supplier_id = caller's active supplier company."
       parameters:
         - name: inquiryId
           in: path
@@ -9629,7 +9745,11 @@ paths:
             $ref: "#/components/schemas/InquiryId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Inquiry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInquiry"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9643,34 +9763,38 @@ paths:
       x-api-id: SINQ-02
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-045]
-      x-roles:
-        - "supplier:owner"
-        - "supplier:manager"
-        - "supplier:sales"
-        - "supplier:logistics"
-        - "supplier:viewer"
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales", "supplier:logistics", "supplier:viewer"]
       x-ownership: "inquiry.supplier_id = caller's active supplier company"
-      x-entities: [Inquiry, BuyerCompany]
+      x-entities: [Inquiry, BuyerCompany, Quotation]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: supplier.inquiries.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_SUPPLIER_METRICS, FF_UNVERIFIED_SUPPLIER_LISTING]
   /api/v1/supplier/inquiries/{inquiryId}/messages:
     get:
       operationId: listSupplierInquiryMessages
-      summary: Thread incl. internal notes
+      summary: "Thread including the team's internal notes"
       tags: [Inquiries]
-      description: "Ownership: inquiry.supplier_id = caller's active supplier company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "The WF-045 thread: buyer and supplier messages plus the supplier team's internal notes (`isInternal: true`, shown yellow, BR-INQ-09). Paging as INQ-04 (first page = newest messages, `nextCursor` = older; items oldest first). Read state: `readAt` on supplier messages is when the buyer read them.\n\nPermission: `supplier.inquiries.view`. Audit: none (read).\n\nOwnership: inquiry.supplier_id = caller's active supplier company."
       parameters:
         - name: inquiryId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/InquiryId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InquiryMessagePage"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9684,24 +9808,22 @@ paths:
       x-api-id: SINQ-03
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-045]
-      x-roles:
-        - "supplier:owner"
-        - "supplier:manager"
-        - "supplier:sales"
-        - "supplier:logistics"
-        - "supplier:viewer"
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales", "supplier:logistics", "supplier:viewer"]
       x-ownership: "inquiry.supplier_id = caller's active supplier company"
       x-entities: [Message]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: supplier.inquiries.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_TRADE_HOLD]
     post:
       operationId: postSupplierInquiryMessage
-      summary: Reply or add internal note
+      summary: "Reply to the buyer, or add an internal note"
       tags: [Inquiries]
-      description: "Ownership: inquiry.supplier_id = caller's active supplier company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-045 composer (05 §7). Allowed while the inquiry is open or converted; `closed` answers 409 `invalid_state_transition` (attemptedAction `message`). `attachmentUploadIds`: the caller's own `inquiry_attachment` uploads in status `ready` (BR-FILE-03: PDF, JPG, XLSX, at most 20 MB; PNG/WEBP kept from the M0 image set); otherwise 422 `invalid_upload`; an upload attached elsewhere is 409 `upload_in_use`. Attached uploads become `attached` in the same transaction. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\n**`internal: true` — internal note** (BR-INQ-09): stored as a Message with `is_internal = true`; visible only to the supplier team (SINQ-03), never returned or counted by INQ-02/03/04, never notifies, never changes status, `last_message_at` unchanged, no D-09 evaluation. Audit `inquiry.internal_note_added`.\n\n**`internal: false` — reply** (default): a Message with `is_internal = false`, `last_message_at`; the first supplier reply sets `first_replied_at` (S5, BR-INQ-11). Status (ADR-008): `sent` or `awaiting_supplier` → `replied` (BR-INQ-03, audit `inquiry.status_changed`); `replied`, `quoted` and converted statuses are unchanged. After commit the buyer company's members holding `buyer.inquiries.view` get `inquiry.replied` in-app and by email per preferences (BR-NOT-02, BR-NOT-17), linking to `/buyer/inquiries/{id}`. D-09 rules with target `message` are evaluated as in INQ-05 (flag only; hold per FF_TRADE_HOLD, B-70). Rate limit `write` (60/min per user, C11).\n\nPermission: `supplier.inquiries.write`. Audit: `inquiry.message_sent` / `inquiry.internal_note_added` (+ `inquiry.status_changed`).\n\nOwnership: inquiry.supplier_id = caller's active supplier company."
       parameters:
         - name: inquiryId
           in: path
@@ -9709,9 +9831,19 @@ paths:
           schema:
             $ref: "#/components/schemas/InquiryId"
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupplierInquiryMessageCreate"
       responses:
-        "200":
-          description: Success. Response schema is specified at the start of M3.
+        "201":
+          description: "Message or note stored"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InquiryMessageResult"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9727,20 +9859,23 @@ paths:
       x-api-id: SINQ-04
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-045]
       x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
       x-ownership: "inquiry.supplier_id = caller's active supplier company"
-      x-entities: [Message, Inquiry]
+      x-entities: [Message, Inquiry, Upload, Notification, FlagHit]
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
+      x-permission: supplier.inquiries.write
+      x-audit-event: [inquiry.message_sent, inquiry.internal_note_added, inquiry.status_changed]
+      x-behaviour-flags: [FF_TRADE_HOLD, FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS]
   /api/v1/supplier/inquiries/{inquiryId}/read:
     post:
       operationId: markSupplierInquiryRead
-      summary: Mark thread read
+      summary: "Mark the thread read"
       tags: [Inquiries]
-      description: "Ownership: inquiry.supplier_id = caller's active supplier company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "Sets `read_at = now()` on every buyer message of the thread that is still unread. Repeating is a no-op (`markedCount: 0`). With FF_INQUIRY_STATUS_AUTOMATION on (BR-INQ-13 proposed, B-05) the first read by a supplier member moves `sent` → `awaiting_supplier` (system transition, audit `inquiry.status_changed`); off, status never changes here.\n\nAudit (CTO D6 clarification): an AuditLog row `inquiry.read` whenever `markedCount > 0` (BR-GEN-07; exemption BR-GEN-24 proposed, B-76). Impersonation is read-only: 403 `impersonation_read_only`.\n\nPermission: `supplier.inquiries.view`. Audit: `inquiry.read` (+ `inquiry.status_changed` with the flag on).\n\nOwnership: inquiry.supplier_id = caller's active supplier company."
       parameters:
         - name: inquiryId
           in: path
@@ -9749,58 +9884,64 @@ paths:
             $ref: "#/components/schemas/InquiryId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "Marked read"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InquiryReadResult"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: SINQ-05
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-045]
-      x-roles:
-        - "supplier:owner"
-        - "supplier:manager"
-        - "supplier:sales"
-        - "supplier:logistics"
-        - "supplier:viewer"
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales", "supplier:logistics", "supplier:viewer"]
       x-ownership: "inquiry.supplier_id = caller's active supplier company"
-      x-entities: [Message]
-      x-audit: "no"
+      x-entities: [Message, Inquiry]
+      x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
+      x-permission: supplier.inquiries.view
+      x-audit-event: [inquiry.read, inquiry.status_changed]
+      x-behaviour-flags: [FF_INQUIRY_STATUS_AUTOMATION]
   /api/v1/supplier/inquiries/{inquiryId}/assign:
     post:
       operationId: assignSupplierInquiry
-      summary: Assign to team member
+      summary: "Assign to a team member (or unassign)"
       tags: [Inquiries]
-      description: "Ownership: inquiry.supplier_id = caller's active supplier company; assignee is a member of the same company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-045 \"Assign to team member\" (05 §7; BR-INQ-10). `assigneeUserId` must be an active member of the same supplier company (any role); otherwise 422 `unavailable` on the field. `null` unassigns. Setting the current value is a no-op without an audit row. Allowed in every status. No notification (08 §L has none). A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.inquiries.write`. Audit: `inquiry.assigned` / `inquiry.unassigned`.\n\nOwnership: inquiry.supplier_id = caller's active supplier company; assignee is a member of the same company."
       parameters:
         - name: inquiryId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/InquiryId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InquiryAssignRequest"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "Assignment saved; the inquiry is returned"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInquiry"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/ValidationFailed"
         "429":
@@ -9808,7 +9949,7 @@ paths:
       x-api-id: SINQ-06
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-045]
       x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
       x-ownership: "inquiry.supplier_id = caller's active supplier company; assignee is a member of the same company"
@@ -9816,12 +9957,14 @@ paths:
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
+      x-permission: supplier.inquiries.write
+      x-audit-event: [inquiry.assigned, inquiry.unassigned]
   /api/v1/supplier/inquiries/{inquiryId}/close:
     post:
       operationId: closeSupplierInquiry
-      summary: Close inquiry
+      summary: "Close the inquiry"
       tags: [Inquiries]
-      description: "Ownership: inquiry.supplier_id = caller's active supplier company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-045 \"Close inquiry\" after a confirm dialog (BR-GEN-14; BR-INQ-08: either side may close). Open → `closed` with `closed_at`, `closed_by_id` (S5) and an audit row in the same transaction; any other status (including a repeat) answers 409 `invalid_state_transition` (attemptedAction `close`). Quotations already sent are unchanged. The buyer is notified only with FF_NOTIFY_TRADE_EVENTS on (BR-NOT-20 proposed, B-68). A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.inquiries.write`. Audit: `inquiry.closed`.\n\nOwnership: inquiry.supplier_id = caller's active supplier company."
       parameters:
         - name: inquiryId
           in: path
@@ -9830,7 +9973,11 @@ paths:
             $ref: "#/components/schemas/InquiryId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "Closed; the inquiry is returned"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInquiry"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9839,14 +9986,12 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: SINQ-07
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-045]
       x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
       x-ownership: "inquiry.supplier_id = caller's active supplier company"
@@ -9854,6 +9999,9 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
+      x-permission: supplier.inquiries.write
+      x-audit-event: [inquiry.closed]
+      x-behaviour-flags: [FF_NOTIFY_TRADE_EVENTS]
   /api/v1/supplier/inquiries/{inquiryId}/convert-to-order:
     post:
       operationId: convertInquiryToOrder
@@ -9893,17 +10041,195 @@ paths:
       x-audit: "yes"
       x-idempotency: key-required
       x-rate-limit: write
+  /api/v1/supplier/saved-replies:
+    get:
+      operationId: listSupplierSavedReplies
+      summary: "Saved replies of my company"
+      tags: [Inquiries]
+      description: "Proposed (BR-INQ-17, B-73): served only while feature flag `FF_SAVED_REPLIES` is on; otherwise 404 NOT_FOUND.\n\nWF-045 \"Saved replies\" panel: the company's saved replies (S8 `saved_replies`), newest first; at most 20 exist per company, so the list is not paged. Inserting one into the composer is client-side. No buyer quick replies (B-73 default: none until the founder supplies wording).\n\nPermission: `supplier.inquiries.write` (owner, manager, sales; BR-INQ-17). Audit: none (read).\n\nOwnership: saved_reply.supplier_id = caller's active supplier company."
+      responses:
+        "200":
+          description: "Saved replies"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedReplyList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SINQ-09
+      x-milestone: M3
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-045]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
+      x-ownership: "saved_reply.supplier_id = caller's active supplier company"
+      x-entities: [SavedReply]
+      x-audit: "no"
+      x-idempotency: safe
+      x-rate-limit: read
+      x-feature-flag: FF_SAVED_REPLIES
+      x-permission: supplier.inquiries.write
+      x-audit-event: []
+    post:
+      operationId: createSupplierSavedReply
+      summary: "Add a saved reply"
+      tags: [Inquiries]
+      description: "Proposed (BR-INQ-17, B-73): served only while feature flag `FF_SAVED_REPLIES` is on; otherwise 404 NOT_FOUND.\n\nB-73 default: per company, at most 20 replies of at most 1,000 characters. The 21st answers 409 `limit_reached`. Plain text (no HTML). A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.inquiries.write`. Audit: `saved_reply.created`.\n\nOwnership: saved_reply.supplier_id := caller's active supplier company."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedReplyCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedReply"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SINQ-10
+      x-milestone: M3
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-045]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
+      x-ownership: "saved_reply.supplier_id := caller's active supplier company"
+      x-entities: [SavedReply]
+      x-audit: "yes"
+      x-idempotency: key-optional
+      x-rate-limit: write
+      x-feature-flag: FF_SAVED_REPLIES
+      x-permission: supplier.inquiries.write
+      x-audit-event: [saved_reply.created]
+  /api/v1/supplier/saved-replies/{savedReplyId}:
+    patch:
+      operationId: updateSupplierSavedReply
+      summary: "Edit a saved reply"
+      tags: [Inquiries]
+      description: "Proposed (BR-INQ-17, B-73): served only while feature flag `FF_SAVED_REPLIES` is on; otherwise 404 NOT_FOUND.\n\nAny member with the permission may edit any reply of the company (B-73: per company). ADR-005 `version` (409 `stale_version`). Another company's reply is 404. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.inquiries.write`. Audit: `saved_reply.updated`.\n\nOwnership: saved_reply.supplier_id = caller's active supplier company."
+      parameters:
+        - name: savedReplyId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedReplyUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedReply"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SINQ-11
+      x-milestone: M3
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-045]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
+      x-ownership: "saved_reply.supplier_id = caller's active supplier company"
+      x-entities: [SavedReply]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: write
+      x-feature-flag: FF_SAVED_REPLIES
+      x-permission: supplier.inquiries.write
+      x-audit-event: [saved_reply.updated]
+    delete:
+      operationId: deleteSupplierSavedReply
+      summary: "Delete a saved reply"
+      tags: [Inquiries]
+      description: "Proposed (BR-INQ-17, B-73): served only while feature flag `FF_SAVED_REPLIES` is on; otherwise 404 NOT_FOUND.\n\nHard delete (UI state, no business record depends on it). Another company's reply, or one already deleted, is 404. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.inquiries.write`. Audit: `saved_reply.deleted`.\n\nOwnership: saved_reply.supplier_id = caller's active supplier company."
+      parameters:
+        - name: savedReplyId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SINQ-12
+      x-milestone: M3
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-045]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
+      x-ownership: "saved_reply.supplier_id = caller's active supplier company"
+      x-entities: [SavedReply]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: write
+      x-feature-flag: FF_SAVED_REPLIES
+      x-permission: supplier.inquiries.write
+      x-audit-event: [saved_reply.deleted]
   /api/v1/buyer/rfqs:
     post:
       operationId: createRfq
-      summary: Create RFQ draft
+      summary: "Create an RFQ draft"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id := caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-014 step 1 \"Save as draft\" and the first autosave (BR-GEN-13, BR-RFQ-16). Creates an RFQ in `draft` for the caller's active buyer company, `created_by` = caller, `version` 1 (ADR-005, S3). Only `title` is required; every other field may be filled later (RFQ-02) and is checked for completeness on publish (RFQ-03). A guest reaches this only after sign-in (`/rfq/new` → `/buyer/rfqs/new`, BR-RFQ-17, BR-AUTH-16). WF-009 \"Request Custom RFQ\" opens the wizard with that supplier in `invitedSupplierIds` and `visibility: invited` (scope §3; the buyer may change both).\n\nField rules (RfqFields; 04 §9 four steps, CTO D1): `categoryId` must be an active category (archived → 422 `unknown_category`; a Hidden category is refused only with FF_CATEGORY_HIDDEN_RULES on, BR-CAT-06 proposed, B-52); `description` is sanitized rich text (the shared allow-list, `packages/shared/src/rich-text.ts`); `attachmentUploadIds` are the caller company's `rfq_attachment` uploads in status `ready` (BR-FILE-01/02: PDF ≤ 20 MB, JPG/PNG/WEBP ≤ 10 MB; spec sheets, tech packs, reference images), otherwise 422 `invalid_upload`, an upload attached to another record 409 `upload_in_use`; `targetUnitPrice` is Money in minor units (USD or BDT, BR-GEN-03/04) and sets the RFQ currency; `deadline` must be in the future (422); `visibility` (BR-RFQ-03): `all_verified`, `exporters_only`, `invited`; `invitedSupplierIds` are taken only with `invited` (422 otherwise) and each must be a listable supplier (BR-DISC-05, the CATL-05 invite picker; else 422 `unavailable` on the item). `sampleRequired` is the 04 §9 step 1 toggle (S3).\n\nNo notification and no flag-rule evaluation on drafts. Rate limit `write` (60/min per user, C11). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.rfqs.write`. Audit: `rfq.created`.\n\nOwnership: rfq.buyer_company_id := caller's active buyer company."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RfqCreate"
       responses:
-        "200":
-          description: Success. Response schema is specified at the start of M3.
+        "201":
+          description: "Draft created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rfq"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9917,22 +10243,56 @@ paths:
       x-api-id: RFQ-01
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-014, WF-015]
       x-roles: ["buyer:owner", "buyer:manager"]
       x-ownership: "rfq.buyer_company_id := caller's active buyer company"
-      x-entities: [RFQ]
+      x-entities: [RFQ, RfqInvite, Upload]
       x-audit: "yes"
       x-idempotency: key-optional
       x-rate-limit: write
+      x-permission: buyer.rfqs.write
+      x-audit-event: [rfq.created]
+      x-behaviour-flags: [FF_CATEGORY_HIDDEN_RULES]
     get:
       operationId: listBuyerRfqs
-      summary: My RFQs (tabs)
+      summary: "My RFQs (tabs)"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-016 (04 §9 \"RFQ list\"; the buyer's own list, not a public board: BR-RFQ-20 rejected). Columns ID, product (title), quantity, destination, deadline, quotes count, status. Tabs (every row keeps its exact status badge, BR-GEN-01):\n- `draft`: `draft`\n- `open`: `published` (no quotation yet)\n- `quoting`: `quotes_received`, `shortlisted`\n- `awarded`: `awarded`\n- `closed`: `closed`, `cancelled`, `removed`\n- `expired`: `expired`\nNo `tab` = all. `counts` carries every tab's badge count for the current `q`. `q` matches the RFQ id and title. Sort `updated_desc` (default), `deadline_asc`, `created_desc`. Soft-deleted drafts are never listed. `quoteCount` counts non-draft quotations (BR-QT-09).\n\nPermission: `buyer.rfqs.view`. Audit: none (read).\n\nOwnership: rfq.buyer_company_id = caller's active buyer company."
+      parameters:
+        - name: tab
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/BuyerRfqTab"
+        - name: status
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/RfqStatus"
+            uniqueItems: true
+            maxItems: 9
+        - $ref: "#/components/parameters/Q"
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [updated_desc, deadline_asc, created_desc]
+            default: updated_desc
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: RFQs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RfqPage"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9944,7 +10304,7 @@ paths:
       x-api-id: RFQ-04
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-016]
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "rfq.buyer_company_id = caller's active buyer company"
@@ -9952,21 +10312,33 @@ paths:
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: buyer.rfqs.view
+      x-audit-event: []
   /api/v1/buyer/rfqs/{rfqId}:
     patch:
       operationId: updateRfq
-      summary: Edit draft / extend deadline
+      summary: "Edit an RFQ (draft autosave, edit, extend deadline)"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company; Draft, or deadline extension when Published.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-014/015 autosave every 10 s and on blur (BR-GEN-13) and WF-017 \"Edit / extend deadline\" (04 §9; BR-RFQ-10). Partial update; every body carries the `version` it read (ADR-005): a stale version answers 409 `stale_version` with `details.currentVersion` (BR-GEN-12); success increments `version`.\n\nAllowed statuses: `draft` (any field), and `published`, `quotes_received`, `shortlisted` (edit and extend, BR-RFQ-10). Any other status answers 409 `invalid_state_transition` (attemptedAction `edit`). After publish a new `deadline` must be later than the current one (\"extend\"); an earlier one is 422. With FF_RFQ_LIMITS on (BR-RFQ-11 proposed, B-06) fields other than `deadline` are locked once the RFQ has a non-draft quotation: 409 `locked` with `details.fields`; off, no limit beyond the approved rules. Status never changes here.\n\nField rules (RfqFields; 04 §9 four steps, CTO D1): `categoryId` must be an active category (archived → 422 `unknown_category`; a Hidden category is refused only with FF_CATEGORY_HIDDEN_RULES on, BR-CAT-06 proposed, B-52); `description` is sanitized rich text (the shared allow-list, `packages/shared/src/rich-text.ts`); `attachmentUploadIds` are the caller company's `rfq_attachment` uploads in status `ready` (BR-FILE-01/02: PDF ≤ 20 MB, JPG/PNG/WEBP ≤ 10 MB; spec sheets, tech packs, reference images), otherwise 422 `invalid_upload`, an upload attached to another record 409 `upload_in_use`; `targetUnitPrice` is Money in minor units (USD or BDT, BR-GEN-03/04) and sets the RFQ currency; `deadline` must be in the future (422); `visibility` (BR-RFQ-03): `all_verified`, `exporters_only`, `invited`; `invitedSupplierIds` are taken only with `invited` (422 otherwise) and each must be a listable supplier (BR-DISC-05, the CATL-05 invite picker; else 422 `unavailable` on the item). `sampleRequired` is the 04 §9 step 1 toggle (S3). Changing `visibility` or invites after publish re-applies RFQ_VISIBLE from the next read; suppliers that already quoted keep access (RFQ_VISIBLE), and no new `rfq.matching` notification is sent (BR-NOT-03 is a publish event).\n\nPermission: `buyer.rfqs.write`. Audit: `rfq.updated` (draft autosaves included; changed fields only in before/after) and `rfq.deadline_extended` when `deadline` moves after publish.\n\nOwnership: rfq.buyer_company_id = caller's active buyer company; Draft, or Published / Quotes Received / Shortlisted for edits and deadline extension."
       parameters:
         - name: rfqId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/RfqId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RfqUpdate"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rfq"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -9982,19 +10354,22 @@ paths:
       x-api-id: RFQ-02
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-014, WF-015, WF-017]
       x-roles: ["buyer:owner", "buyer:manager"]
-      x-ownership: "rfq.buyer_company_id = caller's active buyer company; Draft, or deadline extension when Published"
-      x-entities: [RFQ]
+      x-ownership: "rfq.buyer_company_id = caller's active buyer company; Draft, or Published / Quotes Received / Shortlisted for edits and deadline extension"
+      x-entities: [RFQ, RfqInvite, Upload]
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
+      x-permission: buyer.rfqs.write
+      x-audit-event: [rfq.updated, rfq.deadline_extended]
+      x-behaviour-flags: [FF_RFQ_LIMITS, FF_CATEGORY_HIDDEN_RULES]
     get:
       operationId: getBuyerRfq
-      summary: RFQ detail with timeline
+      summary: "RFQ detail with status timeline"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-017 (04 §9 \"RFQ detail\"), the wizard's draft reload and the WF-015 Preview: every field, attachments (UPL-05 paths), invited suppliers, `quoteCount`, and the **status timeline** (Draft → Published → Quotes received → Shortlisted → Awarded → Order created / Closed / Expired) built from the RFQ's audit rows (status, time, actor). When `awarded`, `awardedQuotationId` and `order` (`ORD-…`, status) are returned; the UI shows \"ORD-… · Pending Supplier Acceptance\" as plain text while FF_RELEASE_M4_ORDERS is off (CTO D2). `actions` (BR-GEN-10) for the caller: `edit`, `extendDeadline`, `publish`, `delete`, `close`, `cancel` need `buyer.rfqs.write` and the status allowed by RFQ-02/03/08/09/10; `compare` needs 2+ non-draft quotations. `lockedFields` lists fields RFQ-02 would refuse (empty unless FF_RFQ_LIMITS is on).\n\nPermission: `buyer.rfqs.view`. Audit: none (read).\n\nOwnership: rfq.buyer_company_id = caller's active buyer company."
       parameters:
         - name: rfqId
           in: path
@@ -10003,7 +10378,11 @@ paths:
             $ref: "#/components/schemas/RfqId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: RFQ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rfq"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10017,28 +10396,37 @@ paths:
       x-api-id: RFQ-05
       x-milestone: M3
       x-scope: in
-      x-detail: outline
-      x-wf-ids: [WF-017]
+      x-detail: full
+      x-wf-ids: [WF-017, WF-014, WF-015]
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "rfq.buyer_company_id = caller's active buyer company"
-      x-entities: [RFQ]
+      x-entities: [RFQ, RfqInvite, AuditLog, Order]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: buyer.rfqs.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_RFQ_LIMITS, FF_RELEASE_M4_ORDERS]
     delete:
       operationId: deleteRfqDraft
-      summary: Delete RFQ draft
+      summary: "Delete an RFQ draft"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company; Draft only.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-016 draft row action, after a confirm dialog (BR-GEN-14). `draft` only (WORKFLOWS RFQ: Draft → soft-deleted); any other status answers 409 `invalid_state_transition` (attemptedAction `delete`). Soft delete (`deleted_at`); attachments stay stored until the uploads clean-up. `version` is a query parameter (ADR-005, as ACAT-08); stale → 409 `stale_version`. A deleted or foreign RFQ is 404. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.rfqs.write`. Audit: `rfq.deleted`.\n\nOwnership: rfq.buyer_company_id = caller's active buyer company; Draft only."
       parameters:
         - name: rfqId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/RfqId"
+        - name: version
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "204":
-          description: Success. Response schema is specified at the start of M3.
+          description: Deleted
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10047,34 +10435,43 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: RFQ-10
       x-milestone: M3
       x-scope: in
-      x-detail: outline
-      x-wf-ids: [WF-016]
+      x-detail: full
+      x-wf-ids: [WF-016, WF-017]
       x-roles: ["buyer:owner", "buyer:manager"]
       x-ownership: "rfq.buyer_company_id = caller's active buyer company; Draft only"
       x-entities: [RFQ]
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
+      x-permission: buyer.rfqs.write
+      x-audit-event: [rfq.deleted]
   /api/v1/buyer/rfqs/{rfqId}/publish:
     post:
       operationId: publishRfq
-      summary: Publish RFQ (notifies matching suppliers)
+      summary: "Submit the RFQ (publish and notify matching suppliers)"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company; caller email verified.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-015 Preview → \"Submit RFQ\" (04 §9, CTO D1; BR-RFQ-02). `draft` → `published` (ADR-008); any other status, including a repeat, answers 409 `invalid_state_transition` (attemptedAction `publish`).\n\nCompleteness (422 with field issues): `title`, `categoryId`, `description`, `quantity` ≥ 1, `unit`, and at least one invited supplier when `visibility` is `invited`; the RfqFields rules are re-checked (a category archived since the draft, an upload no longer usable). Other fields stay optional. The caller's email must be verified: 403 `email_not_verified` (defensive; BR-AUTH-09 already blocks unverified sign-in, so this is not BR-AUTH-10).\n\nEffects, in one transaction: `status = published`, `published_at`, `deadline` = the buyer's date or publish + 30 days when none was set (BR-RFQ-04), audit `rfq.published` (BR-GEN-06). D-09 rules with target `rfq` are evaluated (flag only: CTO D3 refuses `hold` for trade content; with FF_TRADE_HOLD on a hold match keeps the RFQ out of supplier feeds and notifications until staff release it, B-70).\n\nAfter commit, `rfq.matching` notifications (BR-NOT-03, BR-NOT-17; sandboxed on staging) go to the members holding `supplier.rfqs.view` of every **eligible** supplier company: `invited` → the invited suppliers; otherwise the active suppliers for which the RFQ passes RFQ_VISIBLE and whose main categories contain the RFQ category (FF_RFQ_FEED_RULES off: exact category; on: the category or any ancestor, BR-RFQ-19 proposed, B-72). `notifiedSupplierCount` (companies) feeds the confirmation \"RFQ-8821 is live. We've notified 46 matching suppliers.\" Rate limit `write` (60/min per user, C11). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.rfqs.write`. Audit: `rfq.published`.\n\nOwnership: rfq.buyer_company_id = caller's active buyer company; caller email verified."
       parameters:
         - name: rfqId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/RfqId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RfqPublishResult"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10090,29 +10487,61 @@ paths:
       x-api-id: RFQ-03
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-015]
       x-roles: ["buyer:owner", "buyer:manager"]
       x-ownership: "rfq.buyer_company_id = caller's active buyer company; caller email verified"
-      x-entities: [RFQ, Notification]
+      x-entities: [RFQ, Notification, FlagHit]
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
+      x-permission: buyer.rfqs.write
+      x-audit-event: [rfq.published]
+      x-behaviour-flags: [FF_RFQ_FEED_RULES, FF_TRADE_HOLD, FF_CATEGORY_HIDDEN_RULES]
   /api/v1/buyer/rfqs/{rfqId}/quotations:
     get:
       operationId: listRfqQuotations
-      summary: Supplier responses table
+      summary: "Supplier responses table"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-017 \"Supplier responses\" (04 §9): supplier, verification badge (BR-VER-14), unit price, total, MOQ, lead time, validity, status, shortlisted. **Never returns `draft` quotations** (BR-QT-09). One row per quotation; a revised quotation shows its latest version (`version` n) and BQT-02 returns the history. Row actions (View, Shortlist, Request revision, Reject, Accept) are BQT-02…06; `actions` on each row tells the UI which apply. Filters: `status` (exact), `shortlisted`. Sort `submitted_desc` (default), `unit_price_asc`, `total_asc`, `lead_time_asc` (price sorts compare minor units within one currency; mixed currencies sort by currency, then amount).\n\nPermission: `buyer.rfqs.view` (row actions need `buyer.quotations.respond` / `.accept`). Audit: none (read).\n\nOwnership: rfq.buyer_company_id = caller's active buyer company."
       parameters:
         - name: rfqId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/RfqId"
+        - name: status
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/QuotationStatus"
+            uniqueItems: true
+            maxItems: 9
+        - name: shortlisted
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [submitted_desc, unit_price_asc, total_asc, lead_time_asc]
+            default: submitted_desc
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Responses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RfqQuotationPage"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10126,29 +10555,47 @@ paths:
       x-api-id: RFQ-06
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-017]
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "rfq.buyer_company_id = caller's active buyer company"
-      x-entities: [Quotation]
+      x-entities: [Quotation, SupplierCompany]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: buyer.rfqs.view
+      x-audit-event: []
   /api/v1/buyer/rfqs/{rfqId}/compare:
     get:
       operationId: compareRfqQuotations
-      summary: Side-by-side comparison (2-4 quotations)
+      summary: "Side-by-side comparison (2–4 quotations)"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-018 (04 §10). `quotationIds` takes **2 to 4** quotations of this RFQ (BR-RFQ-15; fewer or more → 422); each must be a non-draft quotation of this RFQ, otherwise 422 `unavailable` on that item (BR-QT-09). Columns keep the requested order.\n\nRows per column (04 §10): unit price, total price, MOQ, lead time, shipping terms (incoterm, port), payment terms, validity date, certifications (the supplier's), supplier response rate / years in business / on-time rate, samples, notes, attachments. `supplier.metrics.responseRate` and `onTimeRate` are null unless FF_SUPPLIER_METRICS is on (B-23; the UI shows \"—\"); there is no rating, no \"Best rated\" and no disputes row (FF_SUPPLIER_REVIEWS off, scope §9). Badges Verified / Verified Exporter / Audited (BR-VER-14).\n\n`highlights` (BR-QT-10, the UI tints them blue with \"Lowest\" / \"Fastest\", never orange): `unitPrice` and `total` list the column(s) with the lowest amount, compared only when every column has the same currency (no FX conversion of quotation money; mixed currencies → empty list); `leadTime` lists the shortest `leadTimeDays`; ties list every tied column; missing values never win. `actions` per column (Accept, Request changes, Reject) mirror BQT-04…06 for the caller.\n\nThe comparison CSV export is a separate proposed feature (FF_EXTRA_EXPORTS, B-38), not this endpoint.\n\nPermission: `buyer.rfqs.view`. Audit: none (read).\n\nOwnership: rfq.buyer_company_id = caller's active buyer company; every quotation belongs to this RFQ."
       parameters:
         - name: rfqId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/RfqId"
+        - name: quotationIds
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/QuotationId"
+            uniqueItems: true
+            maxItems: 4
+          description: "2 to 4 quotation ids (repeat the parameter)"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Comparison
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RfqComparison"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10162,20 +10609,23 @@ paths:
       x-api-id: RFQ-07
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-018]
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
-      x-ownership: "rfq.buyer_company_id = caller's active buyer company"
-      x-entities: [Quotation, SupplierCompany]
+      x-ownership: "rfq.buyer_company_id = caller's active buyer company; every quotation belongs to this RFQ"
+      x-entities: [Quotation, SupplierCompany, Certification]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: buyer.rfqs.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_SUPPLIER_METRICS]
   /api/v1/buyer/rfqs/{rfqId}/close:
     post:
       operationId: closeRfq
-      summary: Close RFQ
+      summary: "Close the RFQ"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-017 \"Close RFQ\" after a confirm dialog naming the RFQ (04 §9, BR-RFQ-10, BR-GEN-14). Transitions (ADR-008 transition table; audit row per change, same transaction, BR-GEN-06):\n- `awarded` → `closed` (WORKFLOWS RFQ), `closed_at` set.\n- Before award (`published`, `quotes_received`, `shortlisted`): FF_RFQ_CLOSE_RULES **off** (B-07 default) → `closed`; quotations are left as they are and expire on validity (BR-QT-03). FF_RFQ_CLOSE_RULES **on** (BR-RFQ-12 proposed) → `cancelled`, and every open quotation (`submitted`, `revision_requested`, `revised`) → `not_selected` with its own audit row.\n- Any other status, including a repeat, → 409 `invalid_state_transition` (attemptedAction `close`).\nThe response carries the resulting status, so the UI does not assume `closed`. Quoting suppliers are notified only with FF_NOTIFY_TRADE_EVENTS on (BR-NOT-20 proposed, B-68). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.rfqs.write`. Audit: `rfq.closed` or `rfq.cancelled` (+ `quotation.not_selected` per quotation with FF_RFQ_CLOSE_RULES on).\n\nOwnership: rfq.buyer_company_id = caller's active buyer company."
       parameters:
         - name: rfqId
           in: path
@@ -10184,7 +10634,11 @@ paths:
             $ref: "#/components/schemas/RfqId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "Closed; the RFQ is returned"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rfq"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10193,14 +10647,12 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: RFQ-08
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-017]
       x-roles: ["buyer:owner", "buyer:manager"]
       x-ownership: "rfq.buyer_company_id = caller's active buyer company"
@@ -10208,21 +10660,34 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
+      x-permission: buyer.rfqs.write
+      x-audit-event: [rfq.closed, rfq.cancelled, quotation.not_selected]
+      x-behaviour-flags: [FF_RFQ_CLOSE_RULES, FF_NOTIFY_TRADE_EVENTS]
   /api/v1/buyer/rfqs/{rfqId}/cancel:
     post:
       operationId: cancelRfq
-      summary: Cancel RFQ
+      summary: "Cancel the RFQ"
       tags: [RFQs]
-      description: "Ownership: rfq.buyer_company_id = caller's active buyer company.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "Buyer cancel (BR-RFQ-09, 08 §D) after a confirm dialog (BR-GEN-14). `published`, `quotes_received`, `shortlisted` → `cancelled` with the optional `reason` stored in `cancel_reason` (S3) and the audit row (BR-GEN-06); any other status, including a repeat, answers 409 `invalid_state_transition` (attemptedAction `cancel`). Open quotations (`submitted`, `revision_requested`, `revised`) → `not_selected` only with FF_RFQ_CLOSE_RULES on (BR-RFQ-12 proposed, B-07); off they stay and expire on validity. Quoting suppliers are notified only with FF_NOTIFY_TRADE_EVENTS on (BR-NOT-20 proposed, B-68). A draft is deleted (RFQ-10), not cancelled. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `buyer.rfqs.write`. Audit: `rfq.cancelled` (+ `quotation.not_selected` per quotation with FF_RFQ_CLOSE_RULES on).\n\nOwnership: rfq.buyer_company_id = caller's active buyer company."
       parameters:
         - name: rfqId
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/RfqId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RfqCancelRequest"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "Cancelled; the RFQ is returned"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rfq"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10238,7 +10703,7 @@ paths:
       x-api-id: RFQ-09
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-017]
       x-roles: ["buyer:owner", "buyer:manager"]
       x-ownership: "rfq.buyer_company_id = caller's active buyer company"
@@ -10246,15 +10711,111 @@ paths:
       x-audit: "yes"
       x-idempotency: guarded
       x-rate-limit: write
+      x-permission: buyer.rfqs.write
+      x-audit-event: [rfq.cancelled, quotation.not_selected]
+      x-behaviour-flags: [FF_RFQ_CLOSE_RULES, FF_NOTIFY_TRADE_EVENTS]
   /api/v1/supplier/rfqs:
     get:
       operationId: listSupplierRfqs
-      summary: RFQ marketplace feed (matching / all)
+      summary: "RFQ marketplace feed (Matching / All, saved, filters)"
       tags: [RFQs]
-      description: "Ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier).\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-046 (05 §8) and `/supplier/rfqs/saved` (F-RFQ-06). Lists RFQs that pass RFQ_VISIBLE for the caller's company and are open (`published`, `quotes_received`, `shortlisted`); unverified suppliers see them too (BR-VER-13: view yes, quote no). RFQs held under FF_TRADE_HOLD (B-70) are excluded.\n\n- `view=matching` (default) or `all` (05 §8 toggle). FF_RFQ_FEED_RULES (BR-RFQ-19 proposed, B-72) **off**: Matching = the RFQ category is one of the company's main categories (exact); Not interested hides the RFQ for the marking user only (no undo); `buyer.emailVerified` is null (the card shows country and type only). **On**: Matching also covers ancestor categories; Not interested hides it for the whole company and can be undone (SRFQ-06, `dismissed=true` lists them); `buyer.emailVerified` shows \"Email verified\".\n- `saved=true`: only RFQs the caller saved (SRFQ-03; per user, `saved_items`), in any status the company may still see.\n- `dismissed=true`: only RFQs marked Not interested (needs FF_RFQ_FEED_RULES on; 422 while off). By default dismissed RFQs are excluded.\n- Filters (05 §8): `category` (UUID or slug, subtree), `destinationCountry`, `quantityMin` / `quantityMax`, `deadlineBefore`, `buyerCountry`, `certifications` (RFQ requires all listed), `postedAfter`, `q` (RFQ id and title).\n- `responseStatus` filters by the per-supplier response status.\n- Sort `posted_desc` (default) or `deadline_asc`. Cursor pagination.\n\nEach card (05 §8): title, category, quantity, destination, target unit price (null when the buyer gave none), deadline, buyer type + country (no name, no contact, BR-RFQ-13), quotes so far, `saved`, `matching`, `invited`, **`responseStatus`** for the caller's company (05 §8: `not_responded`, `draft_quote`, `quoted` = submitted or revised, `shortlisted`, `revision_requested`, `accepted`, `not_selected`; plus `rejected`, `expired`, `withdrawn` so every quotation status stays visible, BR-GEN-01) with `myQuotation`, and **`quotable` / `quoteLock`** for the locked \"Submit quotation\" CTA (BR-VER-13: `supplier_not_verified`, `verified_exporter_required`, `supplier_suspended`, `deadline_passed`, `rfq_not_open`; RFQ_QUOTABLE).\n\nPermission: `supplier.rfqs.view` (Finance has no access). Audit: none (read).\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
+      parameters:
+        - name: view
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [matching, all]
+            default: matching
+        - name: saved
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: dismissed
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/CategoryFilter"
+        - name: destinationCountry
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/CountryCode"
+            uniqueItems: true
+            maxItems: 20
+        - name: buyerCountry
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/CountryCode"
+            uniqueItems: true
+            maxItems: 20
+        - name: quantityMin
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: quantityMax
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: deadlineBefore
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: postedAfter
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - $ref: "#/components/parameters/CertificationsFilter"
+        - name: responseStatus
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/SupplierRfqResponseStatus"
+            uniqueItems: true
+            maxItems: 10
+        - $ref: "#/components/parameters/Q"
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [posted_desc, deadline_asc]
+            default: posted_desc
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: "RFQ feed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierRfqPage"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10266,25 +10827,23 @@ paths:
       x-api-id: SRFQ-01
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-046]
-      x-roles:
-        - "supplier:owner"
-        - "supplier:manager"
-        - "supplier:sales"
-        - "supplier:logistics"
-        - "supplier:viewer"
-      x-ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier)
-      x-entities: [RFQ]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales", "supplier:logistics", "supplier:viewer"]
+      x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
+      x-entities: [RFQ, SavedItem, RfqDismissal, Quotation]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: supplier.rfqs.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_RFQ_FEED_RULES, FF_TRADE_HOLD]
   /api/v1/supplier/rfqs/{rfqId}:
     get:
       operationId: getSupplierRfq
-      summary: RFQ detail for suppliers
+      summary: "RFQ detail for suppliers (buyer summary, no contact)"
       tags: [RFQs]
-      description: "Ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier); buyer contact hidden.\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "`/supplier/rfqs/:id` (05 §8 \"RFQ detail\") and the composer's RFQ panel (WF-047): full requirements, attachments (UPL-05 paths; ADR-009 purpose-based read of `rfq_attachment`), shipping and payment preferences, certifications required, sample required, plus the card fields of SRFQ-01 (`responseStatus`, `myQuotation`, `quotable`, `quoteLock`, `saved`, `dismissed`).\n\n**Buyer summary without contact** (BR-RFQ-13): country, business type, member-since year and, with FF_RFQ_FEED_RULES on, `emailVerified`. Never the company name, user names, email, phone, address or website, also after the supplier has quoted (contact rules after a quote belong to the quotation, T3-03). An RFQ that fails RFQ_VISIBLE (wrong level, not invited, not open and never quoted, buyer's draft) is 404.\n\nPermission: `supplier.rfqs.view`. Audit: none (read).\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited); buyer contact hidden."
       parameters:
         - name: rfqId
           in: path
@@ -10293,7 +10852,11 @@ paths:
             $ref: "#/components/schemas/RfqId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: RFQ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierRfq"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -10307,25 +10870,23 @@ paths:
       x-api-id: SRFQ-02
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-046, WF-047]
-      x-roles:
-        - "supplier:owner"
-        - "supplier:manager"
-        - "supplier:sales"
-        - "supplier:logistics"
-        - "supplier:viewer"
-      x-ownership: "rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier); buyer contact hidden"
-      x-entities: [RFQ]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales", "supplier:logistics", "supplier:viewer"]
+      x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited); buyer contact hidden"
+      x-entities: [RFQ, Quotation]
       x-audit: "no"
       x-idempotency: safe
       x-rate-limit: read
+      x-permission: supplier.rfqs.view
+      x-audit-event: []
+      x-behaviour-flags: [FF_RFQ_FEED_RULES]
   /api/v1/supplier/rfqs/{rfqId}/saved:
     put:
       operationId: saveSupplierRfq
-      summary: Save RFQ
+      summary: "Save the RFQ"
       tags: [RFQs]
-      description: "Ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier).\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "WF-046 \"Save RFQ\". Saves the RFQ for the **calling user** (`saved_items`, `item_type = rfq`, unique per user; B-72 default and off-behaviour alike). Saving an already saved RFQ is a no-op (200, no audit row). Roles (CTO D6, spec 12 \"Inquiries & RFQs\": Logistics and Viewer have view only): owner, manager, sales. Audit (CTO D6 clarification): an AuditLog row is written on every change (BR-GEN-07); the exemption BR-GEN-24 is proposed (B-76) and only the founder can drop it. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: `rfq.saved`.\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
       parameters:
         - name: rfqId
           in: path
@@ -10334,81 +10895,37 @@ paths:
             $ref: "#/components/schemas/RfqId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierRfqSavedState"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: SRFQ-03
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-046]
-      x-roles:
-        - "supplier:owner"
-        - "supplier:manager"
-        - "supplier:sales"
-        - "supplier:logistics"
-        - "supplier:viewer"
-      x-ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier)
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
+      x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
       x-entities: [SavedItem]
-      x-audit: "no"
+      x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
+      x-permission: supplier.rfqs.write
+      x-audit-event: [rfq.saved]
     delete:
       operationId: unsaveSupplierRfq
-      summary: Unsave RFQ
+      summary: "Unsave the RFQ"
       tags: [RFQs]
-      description: "Ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier).\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
-      parameters:
-        - name: rfqId
-          in: path
-          required: true
-          schema:
-            $ref: "#/components/schemas/RfqId"
-      responses:
-        "204":
-          description: Success. Response schema is specified at the start of M3.
-        "401":
-          $ref: "#/components/responses/Unauthenticated"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-      x-api-id: SRFQ-04
-      x-milestone: M3
-      x-scope: in
-      x-detail: outline
-      x-wf-ids: [WF-046]
-      x-roles:
-        - "supplier:owner"
-        - "supplier:manager"
-        - "supplier:sales"
-        - "supplier:logistics"
-        - "supplier:viewer"
-      x-ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier)
-      x-entities: [SavedItem]
-      x-audit: "no"
-      x-idempotency: "yes"
-      x-rate-limit: write
-  /api/v1/supplier/rfqs/{rfqId}/not-interested:
-    post:
-      operationId: dismissSupplierRfq
-      summary: Mark not interested
-      tags: [RFQs]
-      description: "Ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier).\n\nOutline only: request/response schemas are specified at the start of M3 (contract-first, before implementation)."
+      description: "Removes the calling user's saved row. Not saved → no-op (200 `saved: false`, no audit row). An RFQ the company can no longer see (RFQ_VISIBLE fails) is 404; its saved row is simply no longer listed. Roles (CTO D6, spec 12 \"Inquiries & RFQs\": Logistics and Viewer have view only): owner, manager, sales. Audit (CTO D6 clarification): an AuditLog row is written on every change (BR-GEN-07); the exemption BR-GEN-24 is proposed (B-76) and only the founder can drop it. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: `rfq.unsaved`.\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
       parameters:
         - name: rfqId
           in: path
@@ -10417,30 +10934,113 @@ paths:
             $ref: "#/components/schemas/RfqId"
       responses:
         "200":
-          description: Success. Response schema is specified at the start of M3.
+          description: Unsaved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierRfqSavedState"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SRFQ-04
+      x-milestone: M3
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-046]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
+      x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
+      x-entities: [SavedItem]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: write
+      x-permission: supplier.rfqs.write
+      x-audit-event: [rfq.unsaved]
+  /api/v1/supplier/rfqs/{rfqId}/not-interested:
+    post:
+      operationId: dismissSupplierRfq
+      summary: "Mark Not interested"
+      tags: [RFQs]
+      description: "WF-046 \"Not interested\" (05 §8). Stores an `rfq_dismissals` row (S2) and hides the RFQ from the feed (SRFQ-01). FF_RFQ_FEED_RULES (BR-RFQ-19 proposed, B-72) **off**: Matching = the RFQ category is one of the company's main categories (exact); Not interested hides the RFQ for the marking user only (no undo); `buyer.emailVerified` is null (the card shows country and type only). **On**: Matching also covers ancestor categories; Not interested hides it for the whole company and can be undone (SRFQ-06, `dismissed=true` lists them); `buyer.emailVerified` shows \"Email verified\". Already dismissed → no-op (200, no audit row). Dismissing does not change the RFQ or any quotation and is not shown to the buyer. Audit (CTO D6 clarification): an AuditLog row is written on every change (BR-GEN-07); the exemption BR-GEN-24 is proposed (B-76) and only the founder can drop it. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: `rfq.dismissed`.\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
+      parameters:
+        - name: rfqId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/RfqId"
+      responses:
+        "200":
+          description: Dismissed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierRfqDismissState"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: SRFQ-05
       x-milestone: M3
       x-scope: in
-      x-detail: outline
+      x-detail: full
       x-wf-ids: [WF-046]
       x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
-      x-ownership: rfq visible to caller's supplier (status published+, visibility all_verified / exporters_only by level / invited includes supplier)
-      x-entities: [RFQ]
-      x-audit: "no"
+      x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
+      x-entities: [RfqDismissal]
+      x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
+      x-permission: supplier.rfqs.write
+      x-audit-event: [rfq.dismissed]
+      x-behaviour-flags: [FF_RFQ_FEED_RULES]
+    delete:
+      operationId: undoDismissSupplierRfq
+      summary: "Undo Not interested"
+      tags: [RFQs]
+      description: "Proposed (BR-RFQ-19, B-72): served only while feature flag `FF_RFQ_FEED_RULES` is on; otherwise 404 NOT_FOUND.\n\nRemoves the company's `rfq_dismissals` row so the RFQ shows in the feeds again (undo from the `dismissed=true` \"Hidden\" filter of SRFQ-01). Any member with the permission may undo a dismissal made by a colleague (per company). Not dismissed → no-op (200 `dismissed: false`, no audit row). Audit (CTO D6 clarification): an AuditLog row is written on every change (BR-GEN-07); the exemption BR-GEN-24 is proposed (B-76) and only the founder can drop it. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: `rfq.dismissal_undone`.\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
+      parameters:
+        - name: rfqId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/RfqId"
+      responses:
+        "200":
+          description: "Dismissal removed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierRfqDismissState"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SRFQ-06
+      x-milestone: M3
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-046]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
+      x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
+      x-entities: [RfqDismissal]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: write
+      x-feature-flag: FF_RFQ_FEED_RULES
+      x-permission: supplier.rfqs.write
+      x-audit-event: [rfq.dismissal_undone]
   /api/v1/buyer/quotations:
     get:
       operationId: listBuyerQuotations
@@ -17667,7 +18267,7 @@ components:
               properties:
                 reason:
                   type: string
-                  description: Machine reason, e.g. invalid_state_transition, already_exists, locked, last_owner, in_use, stale_version, revision_pending, requirements_not_met, self_action, account_exists, invitation_expired, invitation_revoked, invitation_accepted, invitation_email_mismatch, missing_permission, idempotency_key_reused, idempotency_in_progress, email_not_verified, two_factor_required, session_idle_timeout, supplier_not_verified, impersonation_read_only, product_unavailable, supplier_unavailable, upload_in_use
+                  description: Machine reason, e.g. invalid_state_transition, already_exists, locked, last_owner, in_use, stale_version, revision_pending, requirements_not_met, self_action, account_exists, invitation_expired, invitation_revoked, invitation_accepted, invitation_email_mismatch, missing_permission, idempotency_key_reused, idempotency_in_progress, email_not_verified, two_factor_required, session_idle_timeout, supplier_not_verified, impersonation_read_only, product_unavailable, supplier_unavailable, upload_in_use, supplier_suspended, limit_reached
                 currentVersion:
                   type: integer
                   description: "With reason stale_version (ADR-005): the version now stored; reload and retry"
@@ -24122,3 +24722,1436 @@ components:
         createdAt:
           type: string
           format: date-time
+    BuyerInquiryTab:
+      type: string
+      enum: [all, unread, awaiting_supplier, replied, closed]
+      description: "04 §8 tabs. awaiting_supplier = sent + awaiting_supplier; replied = replied + quoted; closed = closed + converted_rfq + converted_order (INQ-02, SINQ-01)."
+    TradeUserRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+      description: "A member of the caller's own company (assignee, sender, author)"
+    TradeSupplierRef:
+      type: object
+      required: [id, slug, name, verificationLevel]
+      properties:
+        id:
+          $ref: "#/components/schemas/SupplierId"
+        slug:
+          type: string
+        name:
+          type: string
+          description: "Brand name, else legal name"
+        logoUrl:
+          anyOf:
+            - $ref: "#/components/schemas/FileDisplayUrl"
+            - type: "null"
+        verificationLevel:
+          $ref: "#/components/schemas/VerificationLevel"
+        country:
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+      description: "Supplier as shown to a buyer in trade screens; badge from verificationLevel (BR-VER-14, none for unverified)"
+    TradeProductRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          $ref: "#/components/schemas/ProductId"
+        name:
+          type: string
+        slug:
+          type: [string, "null"]
+        imageUrl:
+          anyOf:
+            - $ref: "#/components/schemas/FileDisplayUrl"
+            - type: "null"
+        public:
+          type: boolean
+          description: "True while the product page is public (BR-DISC-05); the UI links to /p/… only then"
+    TradeAttachment:
+      type: object
+      required: [uploadId, fileName, contentUrl]
+      properties:
+        uploadId:
+          $ref: "#/components/schemas/Uuid"
+        fileName:
+          type: string
+        contentType:
+          type: [string, "null"]
+        sizeBytes:
+          type: [integer, "null"]
+        contentUrl:
+          type: string
+          description: "Authorised UPL-05 path /api/v1/uploads/{uploadId}/content (BR-FILE-06; purpose-based cross-company read, ADR-009)"
+    InquiryLastMessage:
+      type: object
+      required: [preview, at, side]
+      properties:
+        preview:
+          type: string
+          maxLength: 140
+          description: "Plain-text start of the last non-internal message"
+        at:
+          type: string
+          format: date-time
+        side:
+          type: string
+          enum: [buyer, supplier]
+    InquiryQuotationCard:
+      type: object
+      required: [id, status, version, total, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/QuotationId"
+        status:
+          $ref: "#/components/schemas/QuotationStatus"
+        version:
+          type: integer
+          minimum: 1
+        unitPrice:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        total:
+          $ref: "#/components/schemas/Money"
+        validUntil:
+          type: [string, "null"]
+          format: date
+        createdAt:
+          type: string
+          format: date-time
+      description: "Quotation card in an inquiry (04 §8). Buyers never get draft quotations (BR-QT-09); actions are BQT-02…06 / SQT-*."
+    InquiryRfqRef:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          $ref: "#/components/schemas/RfqId"
+        status:
+          $ref: "#/components/schemas/RfqStatus"
+    BuyerInquirySummary:
+      type: object
+      required: [id, status, supplier, unreadCount, quoteRequested, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/InquiryId"
+        status:
+          $ref: "#/components/schemas/InquiryStatus"
+        supplier:
+          $ref: "#/components/schemas/TradeSupplierRef"
+        product:
+          anyOf:
+            - $ref: "#/components/schemas/TradeProductRef"
+            - type: "null"
+        quantity:
+          type: [integer, "null"]
+        unit:
+          type: [string, "null"]
+        lastMessage:
+          anyOf:
+            - $ref: "#/components/schemas/InquiryLastMessage"
+            - type: "null"
+        unreadCount:
+          type: integer
+          minimum: 0
+          description: "Supplier messages not yet read (internal notes never count)"
+        quoteRequested:
+          type: boolean
+        lastMessageAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    BuyerInquiryTabCounts:
+      type: object
+      required: [all, unread, awaiting_supplier, replied, closed]
+      properties:
+        all:
+          type: integer
+          minimum: 0
+        unread:
+          type: integer
+          minimum: 0
+        awaiting_supplier:
+          type: integer
+          minimum: 0
+        replied:
+          type: integer
+          minimum: 0
+        closed:
+          type: integer
+          minimum: 0
+    BuyerInquiryPage:
+      type: object
+      required: [items, nextCursor, counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BuyerInquirySummary"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+        counts:
+          $ref: "#/components/schemas/BuyerInquiryTabCounts"
+    BuyerInquiryActions:
+      type: object
+      required: [message, requestQuotation, convertToRfq, close, report]
+      properties:
+        message:
+          type: boolean
+        requestQuotation:
+          type: boolean
+        convertToRfq:
+          type: boolean
+        close:
+          type: boolean
+        report:
+          type: boolean
+    BuyerInquiry:
+      allOf:
+        - $ref: "#/components/schemas/BuyerInquirySummary"
+        - type: object
+          required: [attachments, quotations, actions, shareBusinessCard]
+          properties:
+            requirements:
+              type: [string, "null"]
+              description: "The buyer's first message (plain text), shown as \"quantity & requirements\""
+            attachments:
+              type: array
+              items:
+                $ref: "#/components/schemas/TradeAttachment"
+              description: "Attachments of all non-internal messages, newest first"
+            quotations:
+              type: array
+              items:
+                $ref: "#/components/schemas/InquiryQuotationCard"
+            rfq:
+              anyOf:
+                - $ref: "#/components/schemas/InquiryRfqRef"
+                - type: "null"
+              description: "RFQ created by Convert to RFQ (INQ-08)"
+            order:
+              type: "null"
+              description: "Always null in M3 (orders from inquiries are M4)"
+            shareBusinessCard:
+              type: boolean
+            closedAt:
+              type: [string, "null"]
+              format: date-time
+            actions:
+              $ref: "#/components/schemas/BuyerInquiryActions"
+    InquiryMessage:
+      type: object
+      required: [id, body, side, isInternal, isMine, attachments, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        body:
+          type: string
+          description: "Plain text"
+        side:
+          type: string
+          enum: [buyer, supplier, system]
+        sender:
+          anyOf:
+            - type: object
+              required: [name]
+              properties:
+                id:
+                  anyOf:
+                    - $ref: "#/components/schemas/Uuid"
+                    - type: "null"
+                name:
+                  type: string
+            - type: "null"
+          description: "Display name. The buyer sees supplier senders by name; the supplier sees the buyer sender's name only with shareBusinessCard, else the buyer company name"
+        isInternal:
+          type: boolean
+          description: "Supplier-team internal note (BR-INQ-09). Always false in buyer responses, where notes are never returned"
+        isMine:
+          type: boolean
+          description: "Sent by the caller"
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/TradeAttachment"
+        readAt:
+          type: [string, "null"]
+          format: date-time
+          description: "When the other party read it; null for internal notes"
+        createdAt:
+          type: string
+          format: date-time
+    InquiryMessagePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InquiryMessage"
+          description: "Oldest first within the page"
+        nextCursor:
+          type: [string, "null"]
+          description: "Cursor for the next OLDER page; null at the start of the thread"
+    InquiryMessageCreate:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        attachmentUploadIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Uuid"
+          maxItems: 5
+          uniqueItems: true
+      additionalProperties: false
+    SupplierInquiryMessageCreate:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        attachmentUploadIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Uuid"
+          maxItems: 5
+          uniqueItems: true
+        internal:
+          type: boolean
+          default: false
+          description: "true = internal note visible only to the supplier team (BR-INQ-09)"
+      additionalProperties: false
+    InquiryMessageResult:
+      type: object
+      required: [message, inquiry]
+      properties:
+        message:
+          $ref: "#/components/schemas/InquiryMessage"
+        inquiry:
+          type: object
+          required: [id, status]
+          properties:
+            id:
+              $ref: "#/components/schemas/InquiryId"
+            status:
+              $ref: "#/components/schemas/InquiryStatus"
+            lastMessageAt:
+              type: [string, "null"]
+              format: date-time
+            firstRepliedAt:
+              type: [string, "null"]
+              format: date-time
+    InquiryReadResult:
+      type: object
+      required: [inquiryId, markedCount, status]
+      properties:
+        inquiryId:
+          $ref: "#/components/schemas/InquiryId"
+        markedCount:
+          type: integer
+          minimum: 0
+        status:
+          $ref: "#/components/schemas/InquiryStatus"
+    InquiryConvertToRfqResult:
+      type: object
+      required: [inquiry, rfq]
+      properties:
+        inquiry:
+          type: object
+          required: [id, status]
+          properties:
+            id:
+              $ref: "#/components/schemas/InquiryId"
+            status:
+              $ref: "#/components/schemas/InquiryStatus"
+        rfq:
+          $ref: "#/components/schemas/Rfq"
+    InquiryReportCreate:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          $ref: "#/components/schemas/TradeFlagReason"
+        note:
+          type: string
+          maxLength: 1000
+      additionalProperties: false
+    TradeFlagReason:
+      type: string
+      enum: [spam, off_platform_payment, abusive]
+      description: "06 §8 flag reasons (S6 `reason_code`)"
+    InquiryReportResult:
+      type: object
+      required: [id, reason, status, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        reason:
+          $ref: "#/components/schemas/TradeFlagReason"
+        status:
+          type: string
+          enum: [open]
+        createdAt:
+          type: string
+          format: date-time
+    InquiryResponseTiming:
+      type: object
+      required: [receivedAt]
+      properties:
+        receivedAt:
+          type: string
+          format: date-time
+        firstRepliedAt:
+          type: [string, "null"]
+          format: date-time
+        replyDueAt:
+          type: [string, "null"]
+          format: date-time
+          description: "receivedAt + 24 h while unanswered (BR-INQ-11); null after the first reply"
+    InquiryBuyerSummary:
+      type: object
+      required: [id, companyName, country]
+      properties:
+        id:
+          $ref: "#/components/schemas/BuyerId"
+        companyName:
+          type: string
+        country:
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+    SupplierInquirySummary:
+      type: object
+      required: [id, status, buyer, unreadCount, quoteRequested, timing, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/InquiryId"
+        status:
+          $ref: "#/components/schemas/InquiryStatus"
+        buyer:
+          $ref: "#/components/schemas/InquiryBuyerSummary"
+        product:
+          anyOf:
+            - $ref: "#/components/schemas/TradeProductRef"
+            - type: "null"
+        quantity:
+          type: [integer, "null"]
+        unit:
+          type: [string, "null"]
+        lastMessage:
+          anyOf:
+            - $ref: "#/components/schemas/InquiryLastMessage"
+            - type: "null"
+        unreadCount:
+          type: integer
+          minimum: 0
+          description: "Buyer messages not yet read"
+        assignedTo:
+          anyOf:
+            - $ref: "#/components/schemas/TradeUserRef"
+            - type: "null"
+        quoteRequested:
+          type: boolean
+        timing:
+          $ref: "#/components/schemas/InquiryResponseTiming"
+        lastMessageAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SupplierInquiryPage:
+      type: object
+      required: [items, nextCursor, counts, responseRate]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierInquirySummary"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+        counts:
+          $ref: "#/components/schemas/BuyerInquiryTabCounts"
+        responseRate:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+          description: "Only with FF_SUPPLIER_METRICS on (B-23); null otherwise"
+    InquiryBuyerInfo:
+      type: object
+      required: [id, companyName, country, memberSince, emailVerified, pastOrdersWithYou]
+      properties:
+        id:
+          $ref: "#/components/schemas/BuyerId"
+        companyName:
+          type: string
+        country:
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+        businessType:
+          anyOf:
+            - $ref: "#/components/schemas/BuyerBusinessType"
+            - type: "null"
+        memberSince:
+          type: string
+          format: date
+        emailVerified:
+          type: boolean
+          description: "Sender's email verified"
+        phoneVerified:
+          type: [boolean, "null"]
+          description: "Null while phone verification is not tracked"
+        pastOrdersWithYou:
+          type: integer
+          minimum: 0
+        contact:
+          anyOf:
+            - type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                email:
+                  anyOf:
+                    - $ref: "#/components/schemas/Email"
+                    - type: "null"
+                phone:
+                  anyOf:
+                    - $ref: "#/components/schemas/Phone"
+                    - type: "null"
+            - type: "null"
+          description: "Sender's business card, only when the buyer chose \"Share my business card\" (INQ-01)"
+    SupplierInquiryActions:
+      type: object
+      required: [reply, note, sendQuotation, assign, close, convertToOrder]
+      properties:
+        reply:
+          type: boolean
+        note:
+          type: boolean
+        sendQuotation:
+          type: boolean
+        assign:
+          type: boolean
+        close:
+          type: boolean
+        convertToOrder:
+          type: boolean
+    SupplierInquiry:
+      allOf:
+        - $ref: "#/components/schemas/SupplierInquirySummary"
+        - type: object
+          required: [buyerInfo, attachments, quotations, actions]
+          properties:
+            buyerInfo:
+              $ref: "#/components/schemas/InquiryBuyerInfo"
+            requirements:
+              type: [string, "null"]
+            attachments:
+              type: array
+              items:
+                $ref: "#/components/schemas/TradeAttachment"
+            quotations:
+              type: array
+              items:
+                $ref: "#/components/schemas/InquiryQuotationCard"
+              description: "This company's quotations on the inquiry, drafts included"
+            closedAt:
+              type: [string, "null"]
+              format: date-time
+            responseRate:
+              type: [number, "null"]
+              description: "FF_SUPPLIER_METRICS only"
+            actions:
+              $ref: "#/components/schemas/SupplierInquiryActions"
+    InquiryAssignRequest:
+      type: object
+      required: [assigneeUserId]
+      properties:
+        assigneeUserId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: "null unassigns"
+      additionalProperties: false
+    SavedReply:
+      type: object
+      required: [id, body, version, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        body:
+          type: string
+        createdBy:
+          anyOf:
+            - $ref: "#/components/schemas/TradeUserRef"
+            - type: "null"
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SavedReplyList:
+      type: object
+      required: [items, max]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SavedReply"
+          maxItems: 20
+        max:
+          type: integer
+          const: 20
+          description: "B-73 default per company"
+    SavedReplyCreate:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      additionalProperties: false
+    SavedReplyUpdate:
+      type: object
+      required: [body, version]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        version:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+    BuyerRfqTab:
+      type: string
+      enum: [draft, open, quoting, awarded, closed, expired]
+      description: "04 §9 tabs: open = published; quoting = quotes_received + shortlisted; closed = closed + cancelled + removed (RFQ-04)"
+    RfqVisibility:
+      type: string
+      enum: [all_verified, exporters_only, invited]
+      description: "BR-RFQ-03: All verified / Verified Exporters only / Invite specific suppliers"
+    RfqFrequency:
+      type: string
+      enum: [one_time, recurring]
+      description: "04 §9 step 2 order frequency"
+    RfqShippingMethod:
+      type: string
+      enum: [sea_fcl, sea_lcl, air, courier]
+      description: "04 §9 step 3 Sea / Air / Courier, stored in the shipment_method enum (Sea split FCL / LCL; road is not offered)"
+    RfqPaymentPreference:
+      type: string
+      enum: [tt, lc_at_sight, dp, tt_30_70]
+      description: "04 §9 step 4: T/T, L/C at sight, D/P, 30/70 T/T"
+    RfqCreate:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: "Product name (04 §9 step 1)"
+        categoryId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        description:
+          type: string
+          maxLength: 20000
+          description: "Description / specifications, rich text (sanitized on the server)"
+        attachmentUploadIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Uuid"
+          maxItems: 10
+          uniqueItems: true
+          description: "rfq_attachment uploads; the full list replaces the stored one"
+        sampleRequired:
+          type: boolean
+        quantity:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 1000000000
+        unit:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 20
+        targetUnitPrice:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "Target unit price in minor units; its currency is the RFQ currency"
+        frequency:
+          anyOf:
+            - $ref: "#/components/schemas/RfqFrequency"
+            - type: "null"
+        destinationCountry:
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+        destinationPort:
+          type: [string, "null"]
+          maxLength: 120
+          description: "Port or city"
+        incoterm:
+          anyOf:
+            - $ref: "#/components/schemas/Incoterm"
+            - type: "null"
+        requiredBy:
+          type: [string, "null"]
+          format: date
+          description: "Required delivery date"
+        shippingMethod:
+          anyOf:
+            - $ref: "#/components/schemas/RfqShippingMethod"
+            - type: "null"
+        packaging:
+          type: [string, "null"]
+          maxLength: 1000
+        paymentPreference:
+          anyOf:
+            - $ref: "#/components/schemas/RfqPaymentPreference"
+            - type: "null"
+        deadline:
+          type: [string, "null"]
+          format: date-time
+          description: "Quote deadline; null on publish → publish + 30 days (BR-RFQ-04)"
+        visibility:
+          $ref: "#/components/schemas/RfqVisibility"
+        invitedSupplierIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierId"
+          maxItems: 50
+          uniqueItems: true
+          description: "Only with visibility invited; the full list replaces the stored invites"
+        certificationsRequired:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 80
+          maxItems: 20
+          uniqueItems: true
+      additionalProperties: false
+      description: "RFQ-01 draft. Only title is required; RFQ-03 checks completeness."
+    RfqUpdate:
+      type: object
+      required: [version]
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: "Product name (04 §9 step 1)"
+        categoryId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        description:
+          type: string
+          maxLength: 20000
+          description: "Description / specifications, rich text (sanitized on the server)"
+        attachmentUploadIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Uuid"
+          maxItems: 10
+          uniqueItems: true
+          description: "rfq_attachment uploads; the full list replaces the stored one"
+        sampleRequired:
+          type: boolean
+        quantity:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 1000000000
+        unit:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 20
+        targetUnitPrice:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "Target unit price in minor units; its currency is the RFQ currency"
+        frequency:
+          anyOf:
+            - $ref: "#/components/schemas/RfqFrequency"
+            - type: "null"
+        destinationCountry:
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+        destinationPort:
+          type: [string, "null"]
+          maxLength: 120
+          description: "Port or city"
+        incoterm:
+          anyOf:
+            - $ref: "#/components/schemas/Incoterm"
+            - type: "null"
+        requiredBy:
+          type: [string, "null"]
+          format: date
+          description: "Required delivery date"
+        shippingMethod:
+          anyOf:
+            - $ref: "#/components/schemas/RfqShippingMethod"
+            - type: "null"
+        packaging:
+          type: [string, "null"]
+          maxLength: 1000
+        paymentPreference:
+          anyOf:
+            - $ref: "#/components/schemas/RfqPaymentPreference"
+            - type: "null"
+        deadline:
+          type: [string, "null"]
+          format: date-time
+          description: "Quote deadline; null on publish → publish + 30 days (BR-RFQ-04)"
+        visibility:
+          $ref: "#/components/schemas/RfqVisibility"
+        invitedSupplierIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierId"
+          maxItems: 50
+          uniqueItems: true
+          description: "Only with visibility invited; the full list replaces the stored invites"
+        certificationsRequired:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 80
+          maxItems: 20
+          uniqueItems: true
+        version:
+          type: integer
+          minimum: 1
+          description: "ADR-005 version read by the client"
+      additionalProperties: false
+      description: "RFQ-02 partial update; omitted fields are unchanged, null clears a nullable field"
+    RfqTimelineEntry:
+      type: object
+      required: [status, at]
+      properties:
+        status:
+          type: string
+          enum: [draft, published, quotes_received, shortlisted, awarded, order_created, closed, expired, cancelled, removed]
+          description: "04 §9 timeline steps; order_created is the order made on accept (D2)"
+        at:
+          type: string
+          format: date-time
+        actor:
+          anyOf:
+            - $ref: "#/components/schemas/ActorRef"
+            - type: "null"
+    RfqOrderRef:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          $ref: "#/components/schemas/OrderId"
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+      description: "Order created on accept (BR-RFQ-08). Shown as text while FF_RELEASE_M4_ORDERS is off (D2)"
+    RfqActions:
+      type: object
+      required: [edit, extendDeadline, publish, delete, close, cancel, compare]
+      properties:
+        edit:
+          type: boolean
+        extendDeadline:
+          type: boolean
+        publish:
+          type: boolean
+        delete:
+          type: boolean
+        close:
+          type: boolean
+        cancel:
+          type: boolean
+        compare:
+          type: boolean
+    RfqSummary:
+      type: object
+      required: [id, status, title, visibility, quoteCount, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/RfqId"
+        status:
+          $ref: "#/components/schemas/RfqStatus"
+        title:
+          type: string
+        category:
+          anyOf:
+            - $ref: "#/components/schemas/CatalogCategoryRef"
+            - type: "null"
+        quantity:
+          type: [integer, "null"]
+        unit:
+          type: [string, "null"]
+        destinationCountry:
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+        deadline:
+          type: [string, "null"]
+          format: date-time
+        visibility:
+          $ref: "#/components/schemas/RfqVisibility"
+        quoteCount:
+          type: integer
+          minimum: 0
+          description: "Non-draft quotations"
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    RfqTabCounts:
+      type: object
+      required: [draft, open, quoting, awarded, closed, expired]
+      properties:
+        draft:
+          type: integer
+          minimum: 0
+        open:
+          type: integer
+          minimum: 0
+        quoting:
+          type: integer
+          minimum: 0
+        awarded:
+          type: integer
+          minimum: 0
+        closed:
+          type: integer
+          minimum: 0
+        expired:
+          type: integer
+          minimum: 0
+    RfqPage:
+      type: object
+      required: [items, nextCursor, counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RfqSummary"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+        counts:
+          $ref: "#/components/schemas/RfqTabCounts"
+    Rfq:
+      allOf:
+        - $ref: "#/components/schemas/RfqSummary"
+        - type: object
+          required: [version, description, attachments, sampleRequired, invitedSuppliers, certificationsRequired, currency, timeline, actions, lockedFields]
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              description: "ADR-005 token for RFQ-02 / RFQ-10"
+            description:
+              type: string
+              description: "Sanitized rich text"
+            attachments:
+              type: array
+              items:
+                $ref: "#/components/schemas/TradeAttachment"
+            sampleRequired:
+              type: boolean
+            targetUnitPrice:
+              anyOf:
+                - $ref: "#/components/schemas/Money"
+                - type: "null"
+            currency:
+              $ref: "#/components/schemas/CurrencyCode"
+            frequency:
+              anyOf:
+                - $ref: "#/components/schemas/RfqFrequency"
+                - type: "null"
+            destinationPort:
+              type: [string, "null"]
+            incoterm:
+              anyOf:
+                - $ref: "#/components/schemas/Incoterm"
+                - type: "null"
+            requiredBy:
+              type: [string, "null"]
+              format: date
+            shippingMethod:
+              anyOf:
+                - $ref: "#/components/schemas/RfqShippingMethod"
+                - type: "null"
+            packaging:
+              type: [string, "null"]
+            paymentPreference:
+              anyOf:
+                - $ref: "#/components/schemas/RfqPaymentPreference"
+                - type: "null"
+            invitedSuppliers:
+              type: array
+              items:
+                $ref: "#/components/schemas/TradeSupplierRef"
+            certificationsRequired:
+              type: array
+              items:
+                type: string
+            sourceInquiryId:
+              anyOf:
+                - $ref: "#/components/schemas/InquiryId"
+                - type: "null"
+            closedAt:
+              type: [string, "null"]
+              format: date-time
+            cancelReason:
+              type: [string, "null"]
+            removedReason:
+              type: [string, "null"]
+            awardedQuotationId:
+              anyOf:
+                - $ref: "#/components/schemas/QuotationId"
+                - type: "null"
+            order:
+              anyOf:
+                - $ref: "#/components/schemas/RfqOrderRef"
+                - type: "null"
+            createdBy:
+              anyOf:
+                - $ref: "#/components/schemas/TradeUserRef"
+                - type: "null"
+            timeline:
+              type: array
+              items:
+                $ref: "#/components/schemas/RfqTimelineEntry"
+            actions:
+              $ref: "#/components/schemas/RfqActions"
+            lockedFields:
+              type: array
+              items:
+                type: string
+              description: "Fields RFQ-02 refuses (FF_RFQ_LIMITS on only)"
+    RfqPublishResult:
+      type: object
+      required: [rfq, notifiedSupplierCount]
+      properties:
+        rfq:
+          $ref: "#/components/schemas/Rfq"
+        notifiedSupplierCount:
+          type: integer
+          minimum: 0
+          description: "Supplier companies sent rfq.matching"
+    RfqCancelRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 1000
+      additionalProperties: false
+    RfqQuotationActions:
+      type: object
+      required: [view, shortlist, requestRevision, reject, accept]
+      properties:
+        view:
+          type: boolean
+        shortlist:
+          type: boolean
+        requestRevision:
+          type: boolean
+        reject:
+          type: boolean
+        accept:
+          type: boolean
+    RfqQuotationRow:
+      type: object
+      required: [id, version, status, shortlisted, supplier, unitPrice, total, submittedAt, actions]
+      properties:
+        id:
+          $ref: "#/components/schemas/QuotationId"
+        version:
+          type: integer
+          minimum: 1
+        status:
+          $ref: "#/components/schemas/QuotationStatus"
+        shortlisted:
+          type: boolean
+        supplier:
+          $ref: "#/components/schemas/TradeSupplierRef"
+        unitPrice:
+          $ref: "#/components/schemas/Money"
+        total:
+          $ref: "#/components/schemas/Money"
+        quantity:
+          type: integer
+        unit:
+          type: string
+        moq:
+          type: [integer, "null"]
+        leadTimeDays:
+          type: [integer, "null"]
+        validUntil:
+          type: [string, "null"]
+          format: date
+        incoterm:
+          anyOf:
+            - $ref: "#/components/schemas/Incoterm"
+            - type: "null"
+        port:
+          type: [string, "null"]
+        submittedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        actions:
+          $ref: "#/components/schemas/RfqQuotationActions"
+      description: "A non-draft quotation on the buyer's RFQ (BR-QT-09); total = quantity × unit price (BR-QT-08)"
+    RfqQuotationPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RfqQuotationRow"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+    ComparisonSupplier:
+      allOf:
+        - $ref: "#/components/schemas/TradeSupplierRef"
+        - type: object
+          required: [certifications, metrics]
+          properties:
+            yearsInBusiness:
+              type: [integer, "null"]
+            certifications:
+              type: array
+              items:
+                type: string
+              description: "Valid certification names"
+            metrics:
+              type: object
+              required: [responseRate, onTimeRate]
+              properties:
+                responseRate:
+                  type: [number, "null"]
+                onTimeRate:
+                  type: [number, "null"]
+              description: "Null unless FF_SUPPLIER_METRICS is on (B-23)"
+    ComparisonColumn:
+      type: object
+      required: [quotation, supplier, unitPrice, total, attachments, actions]
+      properties:
+        quotation:
+          type: object
+          required: [id, version, status, shortlisted]
+          properties:
+            id:
+              $ref: "#/components/schemas/QuotationId"
+            version:
+              type: integer
+            status:
+              $ref: "#/components/schemas/QuotationStatus"
+            shortlisted:
+              type: boolean
+        supplier:
+          $ref: "#/components/schemas/ComparisonSupplier"
+        unitPrice:
+          $ref: "#/components/schemas/Money"
+        total:
+          $ref: "#/components/schemas/Money"
+        quantity:
+          type: integer
+        unit:
+          type: string
+        moq:
+          type: [integer, "null"]
+        leadTimeDays:
+          type: [integer, "null"]
+        incoterm:
+          anyOf:
+            - $ref: "#/components/schemas/Incoterm"
+            - type: "null"
+        port:
+          type: [string, "null"]
+        paymentTerms:
+          type: [string, "null"]
+        validUntil:
+          type: [string, "null"]
+          format: date
+        sampleTerms:
+          type: [string, "null"]
+        notes:
+          type: [string, "null"]
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/TradeAttachment"
+        actions:
+          type: object
+          required: [accept, requestRevision, reject]
+          properties:
+            accept:
+              type: boolean
+            requestRevision:
+              type: boolean
+            reject:
+              type: boolean
+    RfqComparison:
+      type: object
+      required: [rfq, columns, highlights]
+      properties:
+        rfq:
+          type: object
+          required: [id, title, status]
+          properties:
+            id:
+              $ref: "#/components/schemas/RfqId"
+            title:
+              type: string
+            status:
+              $ref: "#/components/schemas/RfqStatus"
+            quantity:
+              type: [integer, "null"]
+            unit:
+              type: [string, "null"]
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComparisonColumn"
+          minItems: 2
+          maxItems: 4
+        highlights:
+          type: object
+          required: [unitPrice, total, leadTime]
+          properties:
+            unitPrice:
+              type: array
+              items:
+                $ref: "#/components/schemas/QuotationId"
+            total:
+              type: array
+              items:
+                $ref: "#/components/schemas/QuotationId"
+            leadTime:
+              type: array
+              items:
+                $ref: "#/components/schemas/QuotationId"
+          description: "BR-QT-10 best value per row: Lowest (unitPrice, total; same currency only) and Fastest (leadTime)"
+    SupplierRfqResponseStatus:
+      type: string
+      enum: [not_responded, draft_quote, quoted, shortlisted, revision_requested, accepted, not_selected, rejected, expired, withdrawn]
+      description: "05 §8 response status of the caller's company on the RFQ, from its latest quotation (quoted = submitted or revised; shortlisted = submitted/revised and shortlisted). rejected, expired, withdrawn are added so every quotation status stays visible (BR-GEN-01)"
+    RfqQuoteLock:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [supplier_not_verified, verified_exporter_required, supplier_suspended, deadline_passed, rfq_not_open]
+        message:
+          type: string
+          description: "Reason shown on the locked CTA (BR-VER-13)"
+    RfqBuyerSummary:
+      type: object
+      required: [country, businessType]
+      properties:
+        country:
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+        businessType:
+          anyOf:
+            - $ref: "#/components/schemas/BuyerBusinessType"
+            - type: "null"
+        memberSince:
+          type: [integer, "null"]
+          description: "Year (detail only)"
+        emailVerified:
+          type: [boolean, "null"]
+          description: "FF_RFQ_FEED_RULES on only (B-72); null while off"
+      description: "Buyer summary without contact (BR-RFQ-13): never the company name, people, email, phone, address or website"
+    SupplierRfqMyQuotation:
+      type: object
+      required: [id, status, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/QuotationId"
+        status:
+          $ref: "#/components/schemas/QuotationStatus"
+        version:
+          type: integer
+        shortlisted:
+          type: boolean
+    SupplierRfqCard:
+      type: object
+      required: [id, status, title, quantity, unit, deadline, postedAt, quoteCount, buyer, visibility, invited, matching, saved, dismissed, responseStatus, quotable]
+      properties:
+        id:
+          $ref: "#/components/schemas/RfqId"
+        status:
+          $ref: "#/components/schemas/RfqStatus"
+        title:
+          type: string
+        category:
+          anyOf:
+            - $ref: "#/components/schemas/CatalogCategoryRef"
+            - type: "null"
+        quantity:
+          type: integer
+        unit:
+          type: string
+        destinationCountry:
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+        destinationPort:
+          type: [string, "null"]
+        targetUnitPrice:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        deadline:
+          type: string
+          format: date-time
+        postedAt:
+          type: string
+          format: date-time
+        quoteCount:
+          type: integer
+          minimum: 0
+          description: "\"7 quotes so far\" (non-draft)"
+        buyer:
+          $ref: "#/components/schemas/RfqBuyerSummary"
+        visibility:
+          $ref: "#/components/schemas/RfqVisibility"
+        invited:
+          type: boolean
+        matching:
+          type: boolean
+        saved:
+          type: boolean
+          description: "Saved by the caller"
+        dismissed:
+          type: boolean
+          description: "Not interested (per user while FF_RFQ_FEED_RULES is off, per company when on)"
+        certificationsRequired:
+          type: array
+          items:
+            type: string
+        responseStatus:
+          $ref: "#/components/schemas/SupplierRfqResponseStatus"
+        myQuotation:
+          anyOf:
+            - $ref: "#/components/schemas/SupplierRfqMyQuotation"
+            - type: "null"
+        quotable:
+          type: boolean
+          description: "RFQ_QUOTABLE for the caller's company (BR-VER-13)"
+        quoteLock:
+          anyOf:
+            - $ref: "#/components/schemas/RfqQuoteLock"
+            - type: "null"
+    SupplierRfqPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierRfqCard"
+        nextCursor:
+          $ref: "#/components/schemas/NextCursor"
+    SupplierRfq:
+      allOf:
+        - $ref: "#/components/schemas/SupplierRfqCard"
+        - type: object
+          required: [description, attachments, sampleRequired]
+          properties:
+            description:
+              type: string
+              description: "Sanitized rich text"
+            attachments:
+              type: array
+              items:
+                $ref: "#/components/schemas/TradeAttachment"
+            sampleRequired:
+              type: boolean
+            frequency:
+              anyOf:
+                - $ref: "#/components/schemas/RfqFrequency"
+                - type: "null"
+            incoterm:
+              anyOf:
+                - $ref: "#/components/schemas/Incoterm"
+                - type: "null"
+            requiredBy:
+              type: [string, "null"]
+              format: date
+            shippingMethod:
+              anyOf:
+                - $ref: "#/components/schemas/RfqShippingMethod"
+                - type: "null"
+            packaging:
+              type: [string, "null"]
+            paymentPreference:
+              anyOf:
+                - $ref: "#/components/schemas/RfqPaymentPreference"
+                - type: "null"
+    SupplierRfqSavedState:
+      type: object
+      required: [rfqId, saved]
+      properties:
+        rfqId:
+          $ref: "#/components/schemas/RfqId"
+        saved:
+          type: boolean
+    SupplierRfqDismissState:
+      type: object
+      required: [rfqId, dismissed, scope]
+      properties:
+        rfqId:
+          $ref: "#/components/schemas/RfqId"
+        dismissed:
+          type: boolean
+        scope:
+          type: string
+          enum: [user, company]
+          description: "user while FF_RFQ_FEED_RULES is off, company when on (B-72)"
