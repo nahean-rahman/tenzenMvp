@@ -28,6 +28,9 @@ export { DatePicker, type DatePickerProps } from "./components/date-picker";
 export {
   Badge,
   Chip,
+  InquiryStatusBadge,
+  QuotationStatusBadge,
+  RfqStatusBadge,
   StatusBadge,
   VerificationBadge,
   type BadgeProps,
@@ -87,7 +90,12 @@ export {
   type UploadItem,
   type UploadResult,
 } from "./components/file-upload";
-export { DataTable, type Column, type DataTableBreakpoint, type DataTableProps } from "./components/data-table";
+export {
+  DataTable,
+  type Column,
+  type DataTableBreakpoint,
+  type DataTableProps,
+} from "./components/data-table";
 export {
   LoadingRegion,
   Skeleton,
@@ -232,6 +240,35 @@ export {
 } from "./components/validity";
 export { SummaryRail, type SummaryItem, type SummaryRailProps } from "./components/summary-rail";
 
+// M3 components B (T3-21): threads, inbox, RFQ opportunities, reason dialogs. Props mirror the M3 contract shapes.
+export {
+  MessageComposer,
+  MessageThread,
+  type MessageComposerProps,
+  type MessageSendPayload,
+  type MessageThreadProps,
+  type ThreadAttachment,
+  type ThreadMessage,
+} from "./components/message-thread";
+export {
+  InboxList,
+  InboxListItem,
+  type InboxItem,
+  type InboxListItemProps,
+  type InboxListProps,
+} from "./components/inbox-list";
+export {
+  RfqOpportunityCard,
+  RfqOpportunityCardSkeleton,
+  type RfqOpportunity,
+  type RfqOpportunityCardProps,
+} from "./components/rfq-opportunity-card";
+export {
+  ReasonDialog,
+  type ReasonDialogProps,
+  type ReasonDialogResult,
+} from "./components/reason-dialog";
+
 // Pure logic (also importable without React).
 export * from "./status";
 export * from "./lib/toast-store";
@@ -244,3 +281,4 @@ export * from "./lib/tree";
 export * from "./lib/document-checklist";
 export * from "./lib/discovery";
 export * from "./lib/quoting";
+export * from "./lib/messaging";
