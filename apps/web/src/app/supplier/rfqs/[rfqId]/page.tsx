@@ -1,0 +1,29 @@
+import type { Metadata } from "next";
+import { can } from "@tenzen/shared";
+import { SupplierPageDenied, guardSupplierPage } from "@/components/supplier/page-guard";
+import { RfqDetailScreen } from "@/components/supplier/rfqs/rfq-detail";
+import { isEnabled } from "@/server/flags";
+import { privateMetadata } from "@/server/seo/metadata";
+
+export const metadata: Metadata = privateMetadata("RFQ");
+export const dynamic = "force-dynamic";
+
+/**
+ * Spec-only `/supplier/rfqs/:id` (SRFQ-02; SRFQ-03…06; spec 05 §8 "RFQ detail"). Server guard: `supplier.rfqs.view`
+ * (Finance sees this page's denial, buyer-only and staff users the layout's). Save / Not interested need
+ * `supplier.rfqs.write` and are not offered in view-as sessions. SRFQ-02 applies RFQ_VISIBLE (404 otherwise) and
+ * never returns buyer name or contact (BR-RFQ-13). Reachable directly while FF_RELEASE_M3_QUOTING is off (ADR-007 §8).
+ */
+export default async function Page({ params }: { params: Promise<{ rfqId: string }> }) {
+  const r = await guardSupplierPage("supplier.rfqs.view");
+  if (r.status === "layout") return null;
+  if (r.status === "denied") return <SupplierPageDenied resource="RFQ opportunities" />;
+  const { rfqId } = await params;
+  return (
+    <RfqDetailScreen
+      rfqId={decodeURIComponent(rfqId).slice(0, 40)}
+      canWrite={can(r.ctx.principal, "supplier.rfqs.write") && !r.ctx.impersonation}
+      feedRules={await isEnabled("FF_RFQ_FEED_RULES")}
+    />
+  );
+}
