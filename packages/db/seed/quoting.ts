@@ -737,7 +737,10 @@ async function repairM3(db: Db): Promise<void> {
   if (filled + read + pay.count) log("M3 repairs (replies, read, RFQ)", filled + read + pay.count);
 }
 
-/** Audit rows for every seeded M3 state change (ADR-008 §2 action names; append-only, deterministic ids). */
+/**
+ * Audit rows for every seeded M3 state change (ADR-008 §2 action names; append-only, deterministic ids). `entity_type` is
+ * the Prisma model name, as in the app (TRADE_AUDIT_ENTITY_TYPES in @tenzen/shared, CTO decision for T3-08).
+ */
 async function seedQuotingAudit(db: Db, qtIds: Map<string, string>): Promise<void> {
   const inqIds = await publicIdsOf(db, "inquiries", M3_INQUIRIES.map((q) => q.id));
   const rfqIds = await publicIdsOf(db, "rfqs", M3_RFQS.map((r) => r.id));
@@ -774,18 +777,18 @@ async function seedQuotingAudit(db: Db, qtIds: Map<string, string>): Promise<voi
   const system = { id: null, role: "system" };
 
   // Inquiries
-  add("INQ-3307:replied", supplier("SUP-1006"), "inquiry.replied", "inquiry", "INQ-3307", "sent", "replied", "2026-11-20T14:00:00Z");
-  add("INQ-3307:quoted", supplier("SUP-1006"), "inquiry.quoted", "inquiry", "INQ-3307", "replied", "quoted", "2026-11-21T10:00:00Z");
-  add("INQ-3308:replied", supplier("SUP-1004"), "inquiry.replied", "inquiry", "INQ-3308", "sent", "replied", "2026-11-10T15:00:00Z");
-  add("INQ-3308:quoted", supplier("SUP-1004"), "inquiry.quoted", "inquiry", "INQ-3308", "replied", "quoted", "2026-11-11T09:00:00Z");
-  add("INQ-3308:closed", buyer("BUY-2003"), "inquiry.closed", "inquiry", "INQ-3308", "quoted", "closed", "2026-11-15T10:00:00Z");
-  add("INQ-3309:replied", supplier("SUP-1011"), "inquiry.replied", "inquiry", "INQ-3309", "sent", "replied", "2026-11-25T13:00:00Z");
-  add("INQ-3309:converted", buyer("BUY-2001"), "inquiry.converted_to_rfq", "inquiry", "INQ-3309", "replied", { status: "converted_rfq", rfqId: pub("RFQ-8826") }, "2026-11-27T09:00:00Z");
+  add("INQ-3307:replied", supplier("SUP-1006"), "inquiry.replied", "Inquiry", "INQ-3307", "sent", "replied", "2026-11-20T14:00:00Z");
+  add("INQ-3307:quoted", supplier("SUP-1006"), "inquiry.quoted", "Inquiry", "INQ-3307", "replied", "quoted", "2026-11-21T10:00:00Z");
+  add("INQ-3308:replied", supplier("SUP-1004"), "inquiry.replied", "Inquiry", "INQ-3308", "sent", "replied", "2026-11-10T15:00:00Z");
+  add("INQ-3308:quoted", supplier("SUP-1004"), "inquiry.quoted", "Inquiry", "INQ-3308", "replied", "quoted", "2026-11-11T09:00:00Z");
+  add("INQ-3308:closed", buyer("BUY-2003"), "inquiry.closed", "Inquiry", "INQ-3308", "quoted", "closed", "2026-11-15T10:00:00Z");
+  add("INQ-3309:replied", supplier("SUP-1011"), "inquiry.replied", "Inquiry", "INQ-3309", "sent", "replied", "2026-11-25T13:00:00Z");
+  add("INQ-3309:converted", buyer("BUY-2001"), "inquiry.converted_to_rfq", "Inquiry", "INQ-3309", "replied", { status: "converted_rfq", rfqId: pub("RFQ-8826") }, "2026-11-27T09:00:00Z");
 
   // RFQs
-  add("RFQ-8826:created", buyer("BUY-2001"), "rfq.created", "rfq", "RFQ-8826", null, { status: "draft", sourceInquiryId: pub("INQ-3309") }, "2026-11-27T09:00:00Z");
+  add("RFQ-8826:created", buyer("BUY-2001"), "rfq.created", "Rfq", "RFQ-8826", null, { status: "draft", sourceInquiryId: pub("INQ-3309") }, "2026-11-27T09:00:00Z");
   for (const r of M3_RFQS.filter((x) => x.published))
-    add(`${r.id}:published`, buyer(r.buyer), "rfq.published", "rfq", r.id, "draft", "published", r.published!);
+    add(`${r.id}:published`, buyer(r.buyer), "rfq.published", "Rfq", r.id, "draft", "published", r.published!);
   const firstQuote: Record<string, string> = {
     "RFQ-8823": "2026-11-18T10:00:00Z",
     "RFQ-8824": "2026-11-17T09:00:00Z",
@@ -793,27 +796,27 @@ async function seedQuotingAudit(db: Db, qtIds: Map<string, string>): Promise<voi
     "RFQ-8827": "2026-10-24T09:00:00Z",
   };
   for (const [rfq, at] of Object.entries(firstQuote))
-    add(`${rfq}:quotes_received`, system, "rfq.quotes_received", "rfq", rfq, "published", "quotes_received", at);
-  add("RFQ-8825:awarded", buyer("BUY-2006"), "rfq.awarded", "rfq", "RFQ-8825", "quotes_received", { status: "awarded", awardedQuotationId: pub("QT-1050") }, ORD_24019.at);
-  add("RFQ-8827:expired", system, "rfq.expired", "rfq", "RFQ-8827", "quotes_received", "expired", "2026-11-21T02:00:00Z");
+    add(`${rfq}:quotes_received`, system, "rfq.quotes_received", "Rfq", rfq, "published", "quotes_received", at);
+  add("RFQ-8825:awarded", buyer("BUY-2006"), "rfq.awarded", "Rfq", "RFQ-8825", "quotes_received", { status: "awarded", awardedQuotationId: pub("QT-1050") }, ORD_24019.at);
+  add("RFQ-8827:expired", system, "rfq.expired", "Rfq", "RFQ-8827", "quotes_received", "expired", "2026-11-21T02:00:00Z");
 
   // Quotations: submit for every non-draft head, then the later moves.
   for (const q of M3_QUOTATIONS.filter((x) => x.submitted))
-    add(`${q.id}:submitted`, supplier(q.supplier), "quotation.submitted", "quotation", q.id, "draft", "submitted", q.submitted!);
-  add("QT-1047:revision_requested", buyer("BUY-2005"), "quotation.revision_requested", "quotation", "QT-1047", "submitted", "revision_requested", "2026-11-22T10:00:00Z");
-  add("QT-1047:revised", supplier("SUP-1005"), "quotation.revised", "quotation", "QT-1047", "revision_requested", { status: "revised", version: 2 }, QT1047_V1.revisedAt);
-  add("QT-1049:withdrawn", supplier("SUP-1021"), "quotation.withdrawn", "quotation", "QT-1049", "submitted", "withdrawn", "2026-11-23T09:00:00Z");
-  add("QT-1050:accepted", buyer("BUY-2006"), "quotation.accepted", "quotation", "QT-1050", "submitted", "accepted", ORD_24019.at);
-  add("QT-1051:not_selected", system, "quotation.not_selected", "quotation", "QT-1051", "submitted", "not_selected", ORD_24019.at, {
+    add(`${q.id}:submitted`, supplier(q.supplier), "quotation.submitted", "Quotation", q.id, "draft", "submitted", q.submitted!);
+  add("QT-1047:revision_requested", buyer("BUY-2005"), "quotation.revision_requested", "Quotation", "QT-1047", "submitted", "revision_requested", "2026-11-22T10:00:00Z");
+  add("QT-1047:revised", supplier("SUP-1005"), "quotation.revised", "Quotation", "QT-1047", "revision_requested", { status: "revised", version: 2 }, QT1047_V1.revisedAt);
+  add("QT-1049:withdrawn", supplier("SUP-1021"), "quotation.withdrawn", "Quotation", "QT-1049", "submitted", "withdrawn", "2026-11-23T09:00:00Z");
+  add("QT-1050:accepted", buyer("BUY-2006"), "quotation.accepted", "Quotation", "QT-1050", "submitted", "accepted", ORD_24019.at);
+  add("QT-1051:not_selected", system, "quotation.not_selected", "Quotation", "QT-1051", "submitted", "not_selected", ORD_24019.at, {
     reason: "other_accepted",
     triggeredBy: buyerUser("BUY-2006"),
     acceptedQuotationId: pub("QT-1050"),
   });
-  add("QT-1052:expired", system, "quotation.expired", "quotation", "QT-1052", "submitted", "expired", "2026-11-08T02:00:00Z");
-  add("QT-1055:rejected", buyer("BUY-2003"), "quotation.rejected", "quotation", "QT-1055", "submitted", "rejected", "2026-11-14T10:00:00Z");
+  add("QT-1052:expired", system, "quotation.expired", "Quotation", "QT-1052", "submitted", "expired", "2026-11-08T02:00:00Z");
+  add("QT-1055:rejected", buyer("BUY-2003"), "quotation.rejected", "Quotation", "QT-1055", "submitted", "rejected", "2026-11-14T10:00:00Z");
 
   // Order created on accept (ADR-008 §4.6)
-  add("ORD-24019:created", buyer("BUY-2006"), "order.created", "order", ORD_24019.id, null, {
+  add("ORD-24019:created", buyer("BUY-2006"), "order.created", "Order", ORD_24019.id, null, {
     status: "pending_supplier_acceptance",
     quotationId: pub("QT-1050"),
     quotationVersion: 1,
@@ -823,9 +826,11 @@ async function seedQuotingAudit(db: Db, qtIds: Map<string, string>): Promise<voi
 
   // Trade monitoring on INQ-3310 (plain writes, BR-GEN-07)
   const ops = { id: rafiq, role: "operations" };
-  add("INQ-3310:flagged", ops, "flag_hit.created", "flag_hit", "hit:INQ-3310:manual", null, { status: "open", reasonCode: "off_platform_payment", targetType: "inquiry", targetPublicId: pub("INQ-3310") }, "2026-11-26T09:00:00Z");
-  add("INQ-3310:assigned", ops, "trade_case.assigned", "trade_case", "tradecase:INQ-3310", null, { assignedToId: rafiq, inquiryPublicId: pub("INQ-3310") }, "2026-11-26T09:00:00Z");
-  add("INQ-3310:note", ops, "trade_note.created", "trade_note", "tradenote:INQ-3310:1", null, { inquiryPublicId: pub("INQ-3310") }, "2026-11-26T09:10:00Z");
+  // ATRD-07 writes `inquiry.flagged` on the flagged record; the flag hit id is in metadata (no `status`: the inquiry's
+  // own status does not change).
+  add("INQ-3310:flagged", ops, "inquiry.flagged", "Inquiry", "INQ-3310", null, { reasonCode: "off_platform_payment", flagStatus: "open" }, "2026-11-26T09:00:00Z", { flagHitId: uid("hit:INQ-3310:manual") });
+  add("INQ-3310:assigned", ops, "trade_case.assigned", "TradeCase", "tradecase:INQ-3310", null, { assignedToId: rafiq, inquiryPublicId: pub("INQ-3310") }, "2026-11-26T09:00:00Z");
+  add("INQ-3310:note", ops, "trade_note.created", "TradeNote", "tradenote:INQ-3310:1", null, { inquiryPublicId: pub("INQ-3310") }, "2026-11-26T09:10:00Z");
 
   await insertMany("audit log rows (M3)", rows, (batch) =>
     db.auditLog.createMany({ skipDuplicates: true, data: batch }),

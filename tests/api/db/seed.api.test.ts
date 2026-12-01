@@ -686,7 +686,7 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     expect(await db.tradeNote.count({ where: { inquiryId: hit.targetId } })).toBe(1);
 
     // Every seeded M3 status change has an audit row whose `after.status` is the entity's current status.
-    const rows = await db.auditLog.findMany({ where: { entityType: { in: ["rfq", "quotation", "inquiry", "order"] } } });
+    const rows = await db.auditLog.findMany({ where: { entityType: { in: ["Rfq", "Quotation", "Inquiry", "Order"] } } });
     const last = new Map<string, { at: Date; status: string }>();
     for (const r of rows) {
       const status = (r.after as { status?: string } | null)?.status;

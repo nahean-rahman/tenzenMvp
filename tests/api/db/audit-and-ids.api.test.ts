@@ -12,7 +12,7 @@ describe("audit_logs is append-only", () => {
     const row = await writeAudit(db, {
       actor: { id: null, role: "system" },
       action: "test.created",
-      entityType: "order",
+      entityType: "Order",
       entityPublicId: "ORD-00001",
       before: { totalMinor: 1000n },
       after: { totalMinor: 2000n },
@@ -40,7 +40,7 @@ describe("audit_logs is append-only", () => {
         await writeAudit(tx, {
           actor: { id: null, role: "system" },
           action: "test.rolled_back",
-          entityType: "order",
+          entityType: "Order",
         });
         throw new Error("boom");
       }),
