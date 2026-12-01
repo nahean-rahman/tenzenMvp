@@ -416,6 +416,68 @@ export async function move<E extends TradeEntity>(
   return action;
 }
 
+// ---- Revision snapshots (ADR-008 item 7) --------------------------------------------------------------------------
+/**
+ * SQT-07: freezes the locked head quotation's current version as an immutable snapshot row: `parent_quotation_id` =
+ * head, `version` = n, every commercial and decision field copied, the status frozen as it is now (`revision_requested`),
+ * `public_id` = `<head public id>-v<n>` (no QT counter value is used). The caller then updates the head to n + 1 and
+ * moves it with `move()`. Snapshots never go through `transition()` again.
+ */
+export async function snapshotQuotationVersion(
+  t: TradeContext,
+  head: LockedQuotation,
+): Promise<{ id: string; publicId: string; version: number }> {
+  const locked = t.locks.get("quotation", head.id);
+  if (!locked) throw new Error(`trade-state: quotation ${head.id} must be locked before it is snapshotted`);
+  if (locked.parentQuotationId) throw new Error("trade-state: a revision snapshot cannot be snapshotted (ADR-008 item 7)");
+  const h = await t.tx.quotation.findUniqueOrThrow({ where: { id: locked.id } });
+  const publicId = `${h.publicId}-v${h.version}`;
+  const snap = await t.tx.quotation.create({
+    data: {
+      publicId,
+      parentQuotationId: h.id,
+      version: h.version,
+      status: h.status,
+      supplierId: h.supplierId,
+      buyerCompanyId: h.buyerCompanyId,
+      rfqId: h.rfqId,
+      inquiryId: h.inquiryId,
+      productId: h.productId,
+      createdById: h.createdById,
+      items: (h.items ?? []) as Prisma.InputJsonValue,
+      quantity: h.quantity,
+      unit: h.unit,
+      unitPriceMinor: h.unitPriceMinor,
+      freightMinor: h.freightMinor,
+      totalMinor: h.totalMinor,
+      currency: h.currency,
+      moq: h.moq,
+      leadTimeDays: h.leadTimeDays,
+      incoterm: h.incoterm,
+      port: h.port,
+      paymentTerms: h.paymentTerms,
+      validUntil: h.validUntil,
+      sampleTerms: h.sampleTerms,
+      attachmentFileIds: h.attachmentFileIds,
+      notes: h.notes,
+      shortlisted: h.shortlisted,
+      shortlistedAt: h.shortlistedAt,
+      submittedAt: h.submittedAt,
+      decidedAt: h.decidedAt,
+      decidedById: h.decidedById,
+      rejectReason: h.rejectReason,
+      rejectNote: h.rejectNote,
+      revisionRequestNote: h.revisionRequestNote,
+      revisionRequestFields: h.revisionRequestFields,
+      withdrawnAt: h.withdrawnAt,
+      withdrawReason: h.withdrawReason,
+      editVersion: h.editVersion,
+    },
+    select: { id: true, publicId: true, version: true },
+  });
+  return snap;
+}
+
 // ---- Cross-entity side effects (ADR-008 item 3) -------------------------------------------------------------------
 export interface SideEffectSpec<E extends TradeEntity> {
   entity: E;
