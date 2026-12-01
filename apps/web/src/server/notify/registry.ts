@@ -1,5 +1,8 @@
 // Notification template registry for the M2 senders (T2-09): INQ-01 (BR-NOT-01), CRON-09 (BR-DISC-17) and the
-// requester ticket replies RTKT-04 (BR-NOT-13). Each notification `type` names the NPREF event key whose in-app and
+// requester ticket replies RTKT-04 (BR-NOT-13); M3 trade senders (T3-09, scope §7): BR-NOT-02..06, BR-NOT-15, BR-INQ-05,
+// and the proposed BR-NOT-20 (FF_NOTIFY_TRADE_EVENTS, B-68) / BR-NOT-21 (FF_NOTIFY_INQUIRY_MESSAGES, B-78) notices,
+// which services/trade-notify.ts sends only while their flag is on. Order links point to the quotation's page until
+// M4 ships order screens (CTO D2, ADR-008 item 4.7). Each notification `type` names the NPREF event key whose in-app and
 // email switches it obeys (BR-NOT-17, NotificationEventKey in the OpenAPI contract), its NTF category and workspace,
 // and a renderer for title, body and deep link. Text is plain English (BR-GEN-16) and dates are never rendered here.
 // Titles (also the email subject) carry fixed text and public IDs only (security review M2 L-2): text a user typed
@@ -18,6 +21,11 @@ import { notificationEmail, sendEmail } from "../email";
 /** components/schemas/NotificationEventKey values the senders map to (BR-NOT-17 matrix rows, NPREF-01). */
 export type NotificationEventKey =
   | "inquiry.received"
+  | "inquiry.replied"
+  | "rfq.matching"
+  | "quotation.received"
+  | "quotation.decision"
+  | "order.status"
   | "saved_search.alert"
   | "ticket.status"
   | "product.moderation"
@@ -56,6 +64,58 @@ export interface TicketReplyParams {
   audience: "support";
 }
 
+/** Where a quotation lives for the buyer: its RFQ or its inquiry (buyer pages are per source until M4, CTO D2). */
+export type QuotationSource = { kind: "rfq"; publicId: string } | { kind: "inquiry"; publicId: string };
+/** Buyer page of a quotation's source: `/buyer/rfqs/:rfqId` or `/buyer/inquiries/:inquiryId` (ADR-008 item 4.7). */
+export const buyerSourceLink = (s: QuotationSource) =>
+  s.kind === "rfq" ? `/buyer/rfqs/${s.publicId}` : `/buyer/inquiries/${s.publicId}`;
+const sourceLabel = (s: QuotationSource) => s.publicId;
+
+export interface InquiryPartyParams {
+  inquiryPublicId: string;
+  /** The other party's company name (user-typed: body only). */
+  companyName: string;
+}
+export interface RfqNoticeParams {
+  rfqPublicId: string;
+  /** RFQ title (user-typed: body only). */
+  rfqTitle: string;
+}
+export interface RfqMatchingParams extends RfqNoticeParams {
+  /** `invited` visibility: the supplier was invited by name (BR-RFQ-03). */
+  invited: boolean;
+}
+export interface QuotationBuyerParams {
+  quotationPublicId: string;
+  /** Revision number; > 1 renders as "revised" (BR-NOT-04 "received / revised"). */
+  version: number;
+  supplierName: string;
+  source: QuotationSource;
+}
+export interface QuotationSupplierParams {
+  quotationPublicId: string;
+  buyerCompanyName: string;
+  /** Buyer's note or reason (user-typed: body only). */
+  note?: string | null;
+}
+export interface QuotationWithdrawnParams {
+  quotationPublicId: string;
+  supplierName: string;
+  reason: string;
+  source: QuotationSource;
+}
+export interface QuotationExpiredParams {
+  quotationPublicId: string;
+  source: QuotationSource;
+}
+export interface OrderCreatedParams {
+  orderPublicId: string;
+  quotationPublicId: string;
+  source: QuotationSource;
+  /** Other party's company name (user-typed: body only). */
+  companyName: string;
+}
+
 /** Longest user-typed value quoted in a notification body (security review M2 L-2). */
 export const QUOTED_TEXT_MAX = 80;
 
@@ -81,8 +141,8 @@ function labelledLines(lines: readonly [label: string, value: string | null | un
 
 /** Registry: notification `type` → event key, category, workspace and template. */
 export const NOTIFICATION_TEMPLATES = {
-  // BR-NOT-01: new inquiry → supplier members holding supplier.inquiries.view (INQ-01). The supplier inbox ships in
-  // M3; until then the link opens the supplier inquiries route that M3 builds (WF-016).
+  // BR-NOT-01: new inquiry → supplier members holding supplier.inquiries.view (INQ-01). The link opens the supplier
+  // inquiry thread M3 builds (WF-045, `/supplier/inquiries/:id` by public ID).
   "inquiry.received": {
     event: "inquiry.received",
     category: "inquiries",
@@ -118,6 +178,231 @@ export const NOTIFICATION_TEMPLATES = {
       link: `/${p.audience}/tickets/${p.ticketPublicId}`,
     }),
   } satisfies TemplateDef<TicketReplyParams>,
+  // ---- M3 trade (scope §7) -------------------------------------------------------------------------------------
+  // BR-NOT-02: supplier reply on an inquiry (SINQ-04) → buyer members with buyer.inquiries.view.
+  "inquiry.replied": {
+    event: "inquiry.replied",
+    category: "inquiries",
+    workspace: "buyer",
+    render: (p: InquiryPartyParams) => ({
+      title: `New reply on ${p.inquiryPublicId}`,
+      body: labelledLines([["From", p.companyName]]),
+      link: `/buyer/inquiries/${p.inquiryPublicId}`,
+    }),
+  } satisfies TemplateDef<InquiryPartyParams>,
+  // BR-INQ-05: buyer "Request quotation" in the thread (INQ-07) → supplier members with supplier.inquiries.view.
+  "inquiry.quotation_requested": {
+    event: "inquiry.received",
+    category: "inquiries",
+    workspace: "supplier",
+    render: (p: InquiryPartyParams) => ({
+      title: `Quotation requested on ${p.inquiryPublicId}`,
+      body: labelledLines([["From", p.companyName]]),
+      link: `/supplier/inquiries/${p.inquiryPublicId}`,
+    }),
+  } satisfies TemplateDef<InquiryPartyParams>,
+  // BR-NOT-21 (proposed, B-78; FF_NOTIFY_INQUIRY_MESSAGES): buyer follow-up message (INQ-05) → supplier members.
+  "inquiry.buyer_message": {
+    event: "inquiry.received",
+    category: "inquiries",
+    workspace: "supplier",
+    render: (p: InquiryPartyParams) => ({
+      title: `New message on ${p.inquiryPublicId}`,
+      body: labelledLines([["From", p.companyName]]),
+      link: `/supplier/inquiries/${p.inquiryPublicId}`,
+    }),
+  } satisfies TemplateDef<InquiryPartyParams>,
+  // BR-NOT-03 / BR-RFQ-02: RFQ published (RFQ-03) → eligible or invited supplier members with supplier.rfqs.view.
+  "rfq.matching": {
+    event: "rfq.matching",
+    category: "rfqs",
+    workspace: "supplier",
+    render: (p: RfqMatchingParams) => ({
+      title: p.invited ? `You're invited to quote on ${p.rfqPublicId}` : `New RFQ ${p.rfqPublicId} matches your categories`,
+      body: labelledLines([["RFQ", p.rfqTitle]]),
+      link: `/supplier/rfqs/${p.rfqPublicId}`,
+    }),
+  } satisfies TemplateDef<RfqMatchingParams>,
+  // BR-NOT-04: quotation submitted or revised (SQT-05/07) → buyer members with buyer.quotations.view.
+  "quotation.received": {
+    event: "quotation.received",
+    category: "quotations",
+    workspace: "buyer",
+    render: (p: QuotationBuyerParams) => ({
+      title:
+        p.version > 1
+          ? `Quotation ${p.quotationPublicId} revised (version ${p.version}) on ${sourceLabel(p.source)}`
+          : `New quotation ${p.quotationPublicId} on ${sourceLabel(p.source)}`,
+      body: labelledLines([["From", p.supplierName]]),
+      link: buyerSourceLink(p.source),
+    }),
+  } satisfies TemplateDef<QuotationBuyerParams>,
+  // BR-NOT-05: revision requested / accepted / rejected (BQT-04/05/06) → quoting supplier members with
+  // supplier.quotations.view.
+  "quotation.revision_requested": {
+    event: "quotation.decision",
+    category: "quotations",
+    workspace: "supplier",
+    render: (p: QuotationSupplierParams) => ({
+      title: `Revision requested on ${p.quotationPublicId}`,
+      body: labelledLines([
+        ["Buyer", p.buyerCompanyName],
+        ["Note", p.note],
+      ]),
+      link: `/supplier/quotations/${p.quotationPublicId}`,
+    }),
+  } satisfies TemplateDef<QuotationSupplierParams>,
+  "quotation.accepted": {
+    event: "quotation.decision",
+    category: "quotations",
+    workspace: "supplier",
+    render: (p: QuotationSupplierParams) => ({
+      title: `Quotation ${p.quotationPublicId} accepted`,
+      body: labelledLines([["Buyer", p.buyerCompanyName]]),
+      link: `/supplier/quotations/${p.quotationPublicId}`,
+    }),
+  } satisfies TemplateDef<QuotationSupplierParams>,
+  "quotation.rejected": {
+    event: "quotation.decision",
+    category: "quotations",
+    workspace: "supplier",
+    render: (p: QuotationSupplierParams) => ({
+      title: `Quotation ${p.quotationPublicId} rejected`,
+      body: labelledLines([
+        ["Buyer", p.buyerCompanyName],
+        ["Reason", p.note],
+      ]),
+      link: `/supplier/quotations/${p.quotationPublicId}`,
+    }),
+  } satisfies TemplateDef<QuotationSupplierParams>,
+  // BR-NOT-06: order created on accept (BQT-06) → buyer and supplier members. CTO D2: no order page until M4, so the
+  // buyer link opens the RFQ or inquiry and the supplier link opens the quotation.
+  "order.created_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderCreatedParams) => ({
+      title: `Order ${p.orderPublicId} created from ${p.quotationPublicId}`,
+      body: [labelledLines([["Supplier", p.companyName]]), "Status: Pending Supplier Acceptance"].filter(Boolean).join("\n"),
+      link: buyerSourceLink(p.source),
+    }),
+  } satisfies TemplateDef<OrderCreatedParams>,
+  "order.created_supplier": {
+    event: "order.status",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderCreatedParams) => ({
+      title: `New order ${p.orderPublicId} from ${p.quotationPublicId}`,
+      body: [labelledLines([["Buyer", p.companyName]]), "Status: Pending Supplier Acceptance"].filter(Boolean).join("\n"),
+      link: `/supplier/quotations/${p.quotationPublicId}`,
+    }),
+  } satisfies TemplateDef<OrderCreatedParams>,
+  // BR-NOT-15: RFQ expired (CRON-03) → buyer members (event `quotation.decision`) and every supplier with a non-draft
+  // quotation on it (event `rfq.matching`), as the CRON-03 contract and scope §7 list them.
+  "rfq.expired_buyer": {
+    event: "quotation.decision",
+    category: "rfqs",
+    workspace: "buyer",
+    render: (p: RfqNoticeParams) => ({
+      title: `RFQ ${p.rfqPublicId} expired`,
+      body: labelledLines([["RFQ", p.rfqTitle]]),
+      link: `/buyer/rfqs/${p.rfqPublicId}`,
+    }),
+  } satisfies TemplateDef<RfqNoticeParams>,
+  "rfq.expired_supplier": {
+    event: "rfq.matching",
+    category: "rfqs",
+    workspace: "supplier",
+    render: (p: RfqNoticeParams) => ({
+      title: `RFQ ${p.rfqPublicId} expired`,
+      body: labelledLines([["RFQ", p.rfqTitle]]),
+      link: `/supplier/rfqs/${p.rfqPublicId}`,
+    }),
+  } satisfies TemplateDef<RfqNoticeParams>,
+  // BR-NOT-20 (proposed, B-68; FF_NOTIFY_TRADE_EVENTS): trade side-effect notices outside 08 §L, under B-68's keys.
+  "quotation.not_selected": {
+    event: "quotation.decision",
+    category: "quotations",
+    workspace: "supplier",
+    render: (p: QuotationExpiredParams) => ({
+      title: `Quotation ${p.quotationPublicId} not selected`,
+      body: null,
+      link: `/supplier/quotations/${p.quotationPublicId}`,
+    }),
+  } satisfies TemplateDef<QuotationExpiredParams>,
+  "quotation.withdrawn": {
+    event: "quotation.received",
+    category: "quotations",
+    workspace: "buyer",
+    render: (p: QuotationWithdrawnParams) => ({
+      title: `Quotation ${p.quotationPublicId} withdrawn`,
+      body: labelledLines([
+        ["Supplier", p.supplierName],
+        ["Reason", p.reason],
+      ]),
+      link: buyerSourceLink(p.source),
+    }),
+  } satisfies TemplateDef<QuotationWithdrawnParams>,
+  "quotation.expired_buyer": {
+    event: "quotation.received",
+    category: "quotations",
+    workspace: "buyer",
+    render: (p: QuotationExpiredParams) => ({
+      title: `Quotation ${p.quotationPublicId} expired`,
+      body: null,
+      link: buyerSourceLink(p.source),
+    }),
+  } satisfies TemplateDef<QuotationExpiredParams>,
+  "quotation.expired_supplier": {
+    event: "quotation.decision",
+    category: "quotations",
+    workspace: "supplier",
+    render: (p: QuotationExpiredParams) => ({
+      title: `Quotation ${p.quotationPublicId} expired`,
+      body: null,
+      link: `/supplier/quotations/${p.quotationPublicId}`,
+    }),
+  } satisfies TemplateDef<QuotationExpiredParams>,
+  "inquiry.closed_buyer": {
+    event: "inquiry.replied",
+    category: "inquiries",
+    workspace: "buyer",
+    render: (p: InquiryPartyParams) => ({
+      title: `Inquiry ${p.inquiryPublicId} closed`,
+      body: labelledLines([["Closed by", p.companyName]]),
+      link: `/buyer/inquiries/${p.inquiryPublicId}`,
+    }),
+  } satisfies TemplateDef<InquiryPartyParams>,
+  "inquiry.closed_supplier": {
+    event: "inquiry.received",
+    category: "inquiries",
+    workspace: "supplier",
+    render: (p: InquiryPartyParams) => ({
+      title: `Inquiry ${p.inquiryPublicId} closed`,
+      body: labelledLines([["Closed by", p.companyName]]),
+      link: `/supplier/inquiries/${p.inquiryPublicId}`,
+    }),
+  } satisfies TemplateDef<InquiryPartyParams>,
+  "rfq.cancelled": {
+    event: "rfq.matching",
+    category: "rfqs",
+    workspace: "supplier",
+    render: (p: RfqNoticeParams) => ({
+      title: `RFQ ${p.rfqPublicId} cancelled`,
+      body: labelledLines([["RFQ", p.rfqTitle]]),
+      link: `/supplier/rfqs/${p.rfqPublicId}`,
+    }),
+  } satisfies TemplateDef<RfqNoticeParams>,
+  "rfq.removed": {
+    event: "quotation.received",
+    category: "rfqs",
+    workspace: "buyer",
+    render: (p: RfqNoticeParams) => ({
+      title: `RFQ ${p.rfqPublicId} removed by Tenzen.shop`,
+      body: labelledLines([["RFQ", p.rfqTitle]]),
+      link: `/buyer/rfqs/${p.rfqPublicId}`,
+    }),
+  } satisfies TemplateDef<RfqNoticeParams>,
 } as const;
 
 export type NotificationType = keyof typeof NOTIFICATION_TEMPLATES;

@@ -1,0 +1,550 @@
+// ADR-008: the trade-state module. It is the ONLY code that changes `inquiries.status`, `rfqs.status` or
+// `quotations.status` (and, from T3-15, the only code that creates an order from a quotation). Endpoints (INQ, SINQ,
+// RFQ, BQT, SQT, ATRD) and jobs (CRON-02/03, ASUP-03) call it inside one `runTradeTransaction`. A direct `status:`
+// write to these three tables anywhere else is a blocking review finding (ADR-008 item 1).
+//
+// What this file guarantees:
+// - Transaction shape (item 5): one interactive READ COMMITTED transaction that starts with `lock_timeout = 5s` and
+//   `statement_timeout = 10s` (SET LOCAL, carry-over C3). A lock wait or statement past those limits (SQLSTATE 55P03 /
+//   57014) and a Prisma transaction timeout answer 409 `concurrent_update`, never 500. In-app notification rows are
+//   written inside the transaction; queued e-mails go out only after commit (BR-NOT-18), and a failed send never undoes
+//   the change.
+// - Lock order (item 5): `SELECT … FOR UPDATE` in one global order, RFQ → quotations (ascending id) → inquiry, enforced
+//   per transaction by TradeLocks; a call out of order throws before it locks anything (a programming error, so a
+//   deadlock can never be written by accident). `skipLocked` gives the jobs `FOR UPDATE SKIP LOCKED`.
+// - Moves (items 2, 6, 7): `move()` only works on a row locked in this transaction, refuses revision snapshots, checks
+//   the machine from the row's EFFECTIVE status (an open quotation past `valid_until` (BR-QT-13) or a live RFQ past its
+//   deadline already counts as `expired`, so any move but `expire` is 409 with `details.effectiveStatus`), honours
+//   flagged rows (off → 409), writes exactly one audit row through `transition()` (BR-GEN-06) and applies a
+//   status-guarded update (`WHERE id AND status = from`, count must be 1) that also bumps the ADR-005 token
+//   (`rfqs.version`, `quotations.edit_version`).
+// - Side effects (item 3): `applySideEffect()` with a TRADE_SIDE_EFFECTS row is idempotent (target already reached, or a
+//   status where WORKFLOWS keeps it unchanged → nothing written), applies a legal move with its own audit row, and
+//   otherwise fails the WHOLE operation with 409 `invalid_state_transition` naming the refusing record (`details.entity`).
+import { Prisma, type PrismaClient } from "@tenzen/db";
+import {
+  InvalidTransitionError,
+  MACHINES,
+  effectiveQuotationStatus,
+  effectiveRfqStatus,
+  findTransition,
+  type InquiryStatus,
+  type MachineFlags,
+  type QuotationStatus,
+  type RfqStatus,
+  type StatusMachine,
+} from "@tenzen/shared";
+import { transition, type AuditedEntity, type RequestMeta } from "../audit";
+import type { AuditActor } from "@tenzen/db";
+import { now } from "../clock";
+import { db } from "../db";
+import { conflict } from "../http/errors";
+import { flushNotificationEmails, type PendingNotificationEmail } from "../notify/registry";
+
+/** ADR-008 item 5 / carry-over C3: per-transaction limits. */
+export const TRADE_LOCK_TIMEOUT = "5s";
+export const TRADE_STATEMENT_TIMEOUT = "10s";
+/** Prisma's own interactive-transaction limits: above the lock + statement budget so Postgres reports first. */
+const TX_TIMEOUT_MS = 20_000;
+const TX_MAX_WAIT_MS = 5_000;
+/** Jobs and BR-SUP-03 take at most this many rows per lock call (ADR-008 item 5). */
+export const TRADE_LOCK_BATCH = 100;
+
+export type TradeEntity = "rfq" | "quotation" | "inquiry";
+
+export interface LockedRfq {
+  id: string;
+  publicId: string;
+  status: RfqStatus;
+  deadline: Date | null;
+  buyerCompanyId: string;
+  heldAt: Date | null;
+  deletedAt: Date | null;
+}
+export interface LockedQuotation {
+  id: string;
+  publicId: string;
+  status: QuotationStatus;
+  validUntil: Date | null;
+  rfqId: string | null;
+  inquiryId: string | null;
+  parentQuotationId: string | null;
+  supplierId: string;
+  buyerCompanyId: string;
+}
+export interface LockedInquiry {
+  id: string;
+  publicId: string;
+  status: InquiryStatus;
+  buyerCompanyId: string;
+  supplierId: string;
+  heldAt: Date | null;
+  deletedAt: Date | null;
+}
+type LockedRow = { rfq: LockedRfq; quotation: LockedQuotation; inquiry: LockedInquiry };
+type StatusOf<E extends TradeEntity> = LockedRow[E]["status"];
+
+/** Lock rank per entity: RFQ → quotations → inquiry (ADR-008 item 5). */
+const RANK: Record<TradeEntity, number> = { rfq: 1, quotation: 2, inquiry: 3 };
+
+/**
+ * Per-transaction lock bookkeeping. Locks must be taken in ascending rank, and within one entity in ascending id
+ * across calls; anything else throws before the SELECT runs.
+ */
+export class TradeLocks {
+  private rank = 0;
+  private lastId: Partial<Record<TradeEntity, string>> = {};
+  private readonly held: { [E in TradeEntity]: Map<string, LockedRow[E]> } = {
+    rfq: new Map(),
+    quotation: new Map(),
+    inquiry: new Map(),
+  };
+
+  /** Throws when locking `ids` of `entity` now would break the global order. Returns the ids sorted. */
+  plan(entity: TradeEntity, ids: readonly string[]): string[] {
+    const sorted = [...new Set(ids)].sort();
+    if (RANK[entity] < this.rank) {
+      throw new Error(`trade-state: lock order violation (${entity} after a higher-ranked lock; order is RFQ → quotations → inquiry)`);
+    }
+    const last = RANK[entity] === this.rank ? this.lastId[entity] : undefined;
+    if (last !== undefined && sorted.length && sorted[0]! <= last) {
+      throw new Error(`trade-state: lock order violation (${entity} ids must ascend across calls)`);
+    }
+    return sorted;
+  }
+
+  record<E extends TradeEntity>(entity: E, rows: readonly LockedRow[E][], requested: readonly string[]): void {
+    if (requested.length) {
+      this.rank = RANK[entity];
+      this.lastId[entity] = requested[requested.length - 1];
+    }
+    for (const r of rows) (this.held[entity] as Map<string, LockedRow[E]>).set(r.id, r);
+  }
+
+  get<E extends TradeEntity>(entity: E, id: string): LockedRow[E] | undefined {
+    return (this.held[entity] as Map<string, LockedRow[E]>).get(id);
+  }
+}
+
+export interface TradeContext {
+  tx: Prisma.TransactionClient;
+  /** Resolved flags for this request (flagged machine rows and flag-gated notices read them). */
+  flags: MachineFlags;
+  /** The request's clock reading; effective expiry is judged against it. */
+  at: Date;
+  locks: TradeLocks;
+  /** E-mails to send after commit (dispatchNotification results). */
+  queueEmails(emails: readonly PendingNotificationEmail[]): void;
+}
+
+const LOCK_ERROR_CODES = new Set(["55P03", "57014", "P2028"]);
+const LOCK_ERROR_TEXT = /lock timeout|canceling statement due to (lock|statement) timeout|Transaction already closed|expired transaction/i;
+
+/** True for a lock wait / statement timeout (55P03, 57014) or a Prisma interactive-transaction timeout (P2028). */
+export function isConcurrencyTimeout(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let e: unknown = err;
+  while (e && typeof e === "object" && !seen.has(e)) {
+    seen.add(e);
+    const o = e as { code?: unknown; meta?: { code?: unknown }; message?: unknown; originalCode?: unknown; cause?: unknown };
+    for (const c of [o.code, o.meta?.code, o.originalCode]) if (typeof c === "string" && LOCK_ERROR_CODES.has(c)) return true;
+    if (typeof o.message === "string" && LOCK_ERROR_TEXT.test(o.message)) return true;
+    e = o.cause;
+  }
+  return false;
+}
+
+/** 409 `concurrent_update` (ADR-008 item 9). */
+export const concurrentUpdate = () => conflict("concurrent_update", "Someone else is changing this. Try again.");
+
+export interface RunTradeOptions {
+  flags: MachineFlags;
+  /** Defaults to the injectable clock (`now()`); jobs pass their `at`. */
+  at?: Date;
+  /** Defaults to the app client. */
+  client?: PrismaClient;
+}
+
+/**
+ * Runs `fn` in one trade transaction (ADR-008 item 5) and sends the queued e-mails after commit. Timeouts become 409
+ * `concurrent_update`; every other error propagates unchanged (InvalidTransitionError → 409 via toApiError).
+ */
+export async function runTradeTransaction<T>(
+  fn: (t: TradeContext) => Promise<T>,
+  opts: RunTradeOptions,
+): Promise<T> {
+  const emails: PendingNotificationEmail[] = [];
+  const at = opts.at ?? now();
+  let result: T;
+  try {
+    result = await (opts.client ?? db()).$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT set_config('lock_timeout', ${TRADE_LOCK_TIMEOUT}, true), set_config('statement_timeout', ${TRADE_STATEMENT_TIMEOUT}, true)`;
+        const t: TradeContext = {
+          tx,
+          flags: opts.flags,
+          at,
+          locks: new TradeLocks(),
+          queueEmails: (e) => void emails.push(...e),
+        };
+        return fn(t);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: TX_TIMEOUT_MS, maxWait: TX_MAX_WAIT_MS },
+    );
+  } catch (err) {
+    if (isConcurrencyTimeout(err)) throw concurrentUpdate();
+    throw err;
+  }
+  await flushNotificationEmails(emails);
+  return result;
+}
+
+// ---- Locks --------------------------------------------------------------------------------------------------------
+export interface LockOptions {
+  /** Jobs: `FOR UPDATE SKIP LOCKED` (rows another request holds are left for the next run). */
+  skipLocked?: boolean;
+}
+
+const asDate = (v: unknown): Date | null => (v === null || v === undefined ? null : v instanceof Date ? v : new Date(String(v)));
+
+function lockClause(o: LockOptions): Prisma.Sql {
+  return o.skipLocked ? Prisma.sql`FOR UPDATE SKIP LOCKED` : Prisma.sql`FOR UPDATE`;
+}
+
+/** Locks RFQs (ascending id) and returns the rows found, re-read under the lock. Must precede quotation/inquiry locks. */
+export async function lockRfqs(t: TradeContext, ids: readonly string[], o: LockOptions = {}): Promise<LockedRfq[]> {
+  const sorted = t.locks.plan("rfq", ids);
+  if (!sorted.length) return [];
+  const rows = await t.tx.$queryRaw<Record<string, unknown>[]>`
+    SELECT id::text AS id, public_id, status::text AS status, deadline, buyer_company_id::text AS buyer_company_id,
+           held_at, deleted_at
+      FROM rfqs WHERE id = ANY(${sorted}::uuid[]) ORDER BY id ${lockClause(o)}`;
+  const out = rows.map(
+    (r): LockedRfq => ({
+      id: String(r.id),
+      publicId: String(r.public_id),
+      status: r.status as RfqStatus,
+      deadline: asDate(r.deadline),
+      buyerCompanyId: String(r.buyer_company_id),
+      heldAt: asDate(r.held_at),
+      deletedAt: asDate(r.deleted_at),
+    }),
+  );
+  t.locks.record("rfq", out, sorted);
+  return out;
+}
+
+/** Locks quotations (ascending id); after any RFQ lock, before any inquiry lock. */
+export async function lockQuotations(
+  t: TradeContext,
+  ids: readonly string[],
+  o: LockOptions = {},
+): Promise<LockedQuotation[]> {
+  const sorted = t.locks.plan("quotation", ids);
+  if (!sorted.length) return [];
+  const rows = await t.tx.$queryRaw<Record<string, unknown>[]>`
+    SELECT id::text AS id, public_id, status::text AS status, valid_until, rfq_id::text AS rfq_id,
+           inquiry_id::text AS inquiry_id, parent_quotation_id::text AS parent_quotation_id,
+           supplier_id::text AS supplier_id, buyer_company_id::text AS buyer_company_id
+      FROM quotations WHERE id = ANY(${sorted}::uuid[]) ORDER BY id ${lockClause(o)}`;
+  const out = rows.map(
+    (r): LockedQuotation => ({
+      id: String(r.id),
+      publicId: String(r.public_id),
+      status: r.status as QuotationStatus,
+      validUntil: asDate(r.valid_until),
+      rfqId: (r.rfq_id as string | null) ?? null,
+      inquiryId: (r.inquiry_id as string | null) ?? null,
+      parentQuotationId: (r.parent_quotation_id as string | null) ?? null,
+      supplierId: String(r.supplier_id),
+      buyerCompanyId: String(r.buyer_company_id),
+    }),
+  );
+  t.locks.record("quotation", out, sorted);
+  return out;
+}
+
+/** Locks inquiries (ascending id); always last. */
+export async function lockInquiries(t: TradeContext, ids: readonly string[], o: LockOptions = {}): Promise<LockedInquiry[]> {
+  const sorted = t.locks.plan("inquiry", ids);
+  if (!sorted.length) return [];
+  const rows = await t.tx.$queryRaw<Record<string, unknown>[]>`
+    SELECT id::text AS id, public_id, status::text AS status, buyer_company_id::text AS buyer_company_id,
+           supplier_id::text AS supplier_id, held_at, deleted_at
+      FROM inquiries WHERE id = ANY(${sorted}::uuid[]) ORDER BY id ${lockClause(o)}`;
+  const out = rows.map(
+    (r): LockedInquiry => ({
+      id: String(r.id),
+      publicId: String(r.public_id),
+      status: r.status as InquiryStatus,
+      buyerCompanyId: String(r.buyer_company_id),
+      supplierId: String(r.supplier_id),
+      heldAt: asDate(r.held_at),
+      deletedAt: asDate(r.deleted_at),
+    }),
+  );
+  t.locks.record("inquiry", out, sorted);
+  return out;
+}
+
+const one = <T>(rows: T[], what: string): T => {
+  const r = rows[0];
+  if (!r) throw new Error(`trade-state: ${what} not found under lock`);
+  return r;
+};
+export const lockRfq = async (t: TradeContext, id: string) => one(await lockRfqs(t, [id]), "rfq");
+export const lockQuotation = async (t: TradeContext, id: string) => one(await lockQuotations(t, [id]), "quotation");
+export const lockInquiry = async (t: TradeContext, id: string) => one(await lockInquiries(t, [id]), "inquiry");
+
+/**
+ * The parents of a quotation, read WITHOUT a lock (they never change), so a path that knows only the quotation can lock
+ * the RFQ first (ADR-008 item 5).
+ */
+export async function quotationParents(
+  t: TradeContext,
+  quotationId: string,
+): Promise<{ rfqId: string | null; inquiryId: string | null } | null> {
+  return t.tx.quotation.findUnique({ where: { id: quotationId }, select: { rfqId: true, inquiryId: true } });
+}
+
+/**
+ * Locks a quotation together with its RFQ (first) and inquiry (last) in the global order and returns all three rows.
+ * The usual entry point for the quotation actions (submit, revise, shortlist, reject, withdraw, request revision).
+ */
+export async function lockQuotationGraph(
+  t: TradeContext,
+  quotationId: string,
+): Promise<{ rfq: LockedRfq | null; quotation: LockedQuotation; inquiry: LockedInquiry | null } | null> {
+  const parents = await quotationParents(t, quotationId);
+  if (!parents) return null;
+  const rfq = parents.rfqId ? ((await lockRfqs(t, [parents.rfqId]))[0] ?? null) : null;
+  const quotation = (await lockQuotations(t, [quotationId]))[0];
+  if (!quotation) return null;
+  const inquiry = parents.inquiryId ? ((await lockInquiries(t, [parents.inquiryId]))[0] ?? null) : null;
+  return { rfq, quotation, inquiry };
+}
+
+// ---- Effective status ---------------------------------------------------------------------------------------------
+/** The status time has given a locked row (ADR-008 item 6); inquiries have no time rule. */
+export function effectiveStatusOf<E extends TradeEntity>(t: TradeContext, entity: E, row: LockedRow[E]): StatusOf<E> {
+  if (entity === "quotation") {
+    const q = row as LockedQuotation;
+    return effectiveQuotationStatus(q.status, q.validUntil, t.at) as StatusOf<E>;
+  }
+  if (entity === "rfq") {
+    const r = row as LockedRfq;
+    return effectiveRfqStatus(r.status, r.deadline, t.at) as StatusOf<E>;
+  }
+  return row.status as StatusOf<E>;
+}
+
+// ---- Moves --------------------------------------------------------------------------------------------------------
+export interface MoveInput<E extends TradeEntity> {
+  to: StatusOf<E>;
+  action: string;
+  actor: AuditActor;
+  /** Extra column writes in the same guarded update (decided_at, cancel_reason, awarded_quotation_id, ...). */
+  data?: Record<string, unknown>;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  metadata?: unknown;
+  meta?: RequestMeta;
+}
+
+const TOKEN: Record<TradeEntity, Record<string, unknown>> = {
+  rfq: { version: { increment: 1 } },
+  quotation: { editVersion: { increment: 1 } },
+  inquiry: {},
+};
+
+async function guardedUpdate(
+  t: TradeContext,
+  entity: TradeEntity,
+  id: string,
+  from: string,
+  data: Record<string, unknown>,
+): Promise<number> {
+  const where = { id, status: from } as never;
+  if (entity === "rfq") return (await t.tx.rfq.updateMany({ where, data: data as never })).count;
+  if (entity === "quotation") return (await t.tx.quotation.updateMany({ where, data: data as never })).count;
+  return (await t.tx.inquiry.updateMany({ where, data: data as never })).count;
+}
+
+/**
+ * The one status change primitive (ADR-008 items 2, 5, 6, 7). The row must be locked in this transaction. Checks the
+ * machine from the effective status with the request's flags, writes exactly one audit row (transition(), same
+ * transaction) and applies the status-guarded update. Returns the audit action written.
+ */
+export async function move<E extends TradeEntity>(
+  t: TradeContext,
+  entity: E,
+  row: LockedRow[E],
+  m: MoveInput<E>,
+): Promise<string> {
+  const locked = t.locks.get(entity, row.id);
+  if (!locked) throw new Error(`trade-state: ${entity} ${row.id} must be locked in this transaction before it moves`);
+  if (entity === "quotation" && (locked as LockedQuotation).parentQuotationId) {
+    throw new Error("trade-state: quotation revision snapshots are immutable history (ADR-008 item 7)");
+  }
+  const from = locked.status as string;
+  const effective = effectiveStatusOf(t, entity, locked) as string;
+  if (effective !== from && m.action !== "expire") {
+    // Time already ended the record: refuse and write nothing (ADR-008 item 6).
+    throw new InvalidTransitionError(entity, from, m.to, m.action, effective);
+  }
+  const action = await transition(t.tx, {
+    entity: entity as AuditedEntity,
+    entityId: locked.id,
+    entityPublicId: locked.publicId,
+    from: from as never,
+    to: m.to as never,
+    action: m.action as never,
+    actor: m.actor,
+    before: m.before,
+    after: m.after,
+    metadata: m.metadata,
+    meta: m.meta,
+    flags: t.flags,
+  });
+  const count = await guardedUpdate(t, entity, locked.id, from, { ...m.data, status: m.to, ...TOKEN[entity] });
+  if (count !== 1) {
+    // A missed lock shows up as a 409, never as a double write (ADR-008 item 5).
+    throw new InvalidTransitionError(entity, from, m.to, m.action);
+  }
+  locked.status = m.to as never;
+  if (row !== locked) row.status = m.to as never;
+  return action;
+}
+
+// ---- Cross-entity side effects (ADR-008 item 3) -------------------------------------------------------------------
+export interface SideEffectSpec<E extends TradeEntity> {
+  entity: E;
+  to: StatusOf<E>;
+  action: string;
+  /** Statuses in which WORKFLOWS keeps this record unchanged for the trigger. */
+  unchangedFrom: readonly StatusOf<E>[];
+  /**
+   * A proposed side effect (flagged machine row): while its flag is off the record stays unchanged instead of failing
+   * (e.g. inquiry `quoted → converted_order` without FF_INQUIRY_STATUS_AUTOMATION).
+   */
+  optional?: boolean;
+  /**
+   * A row whose time already ended it (effectively `expired`, ADR-008 item 6) is left for the expiry job instead of
+   * failing the trigger: used for the system moves on sibling quotations (accept, RFQ ended, suspension).
+   */
+  skipWhenTimeEnded?: boolean;
+}
+
+/** ADR-008 item 3 table (plus the flagged rows of item 2) as data. */
+export const TRADE_SIDE_EFFECTS = {
+  /** Submit an RFQ quotation (SQT-05): RFQ published → quotes_received (BR-RFQ-06). */
+  rfqOnQuotationSubmitted: {
+    entity: "rfq",
+    to: "quotes_received",
+    action: "first_quotation",
+    unchangedFrom: ["quotes_received", "shortlisted"],
+  },
+  /** Submit an inquiry quotation (SQT-05): inquiry sent/awaiting_supplier/replied → quoted (BR-INQ-04). */
+  inquiryOnQuotationSubmitted: {
+    entity: "inquiry",
+    to: "quoted",
+    action: "quotation_sent",
+    unchangedFrom: ["quoted"],
+  },
+  /** Shortlist (BQT-03): RFQ quotes_received → shortlisted (BR-RFQ-07). */
+  rfqOnShortlist: {
+    entity: "rfq",
+    to: "shortlisted",
+    action: "shortlist",
+    unchangedFrom: ["shortlisted"],
+  },
+  /** Supplier reply, not internal (SINQ-04): inquiry sent/awaiting_supplier → replied (BR-INQ-03). */
+  inquiryOnSupplierReply: {
+    entity: "inquiry",
+    to: "replied",
+    action: "supplier_reply",
+    unchangedFrom: ["replied", "quoted", "converted_rfq", "converted_order"],
+  },
+  /** Buyer message (INQ-05): replied → awaiting_supplier only with FF_INQUIRY_STATUS_AUTOMATION (B-05). */
+  inquiryOnBuyerMessage: {
+    entity: "inquiry",
+    to: "awaiting_supplier",
+    action: "buyer_message",
+    unchangedFrom: ["sent", "awaiting_supplier", "quoted", "converted_rfq", "converted_order"],
+    optional: true,
+  },
+  /** Supplier opens the thread (SINQ-05 read receipt): sent → awaiting_supplier with FF_INQUIRY_STATUS_AUTOMATION. */
+  inquiryOnSupplierOpened: {
+    entity: "inquiry",
+    to: "awaiting_supplier",
+    action: "supplier_opened",
+    unchangedFrom: ["awaiting_supplier", "replied", "quoted", "converted_rfq", "converted_order"],
+    optional: true,
+  },
+  /** Accept of an inquiry quotation: quoted → converted_order with FF_INQUIRY_STATUS_AUTOMATION (ADR-008 item 4.5). */
+  inquiryOnQuotationAccepted: {
+    entity: "inquiry",
+    to: "converted_order",
+    action: "quotation_accepted",
+    unchangedFrom: [],
+    optional: true,
+  },
+  /** Accept on an RFQ: every other open head quotation → not_selected (BR-RFQ-08, ADR-008 item 4.4). */
+  siblingOnOtherAccepted: {
+    entity: "quotation",
+    to: "not_selected",
+    action: "other_accepted",
+    unchangedFrom: [],
+    skipWhenTimeEnded: true,
+  },
+  /** RFQ Cancelled / Expired / Removed: open quotations → not_selected with FF_RFQ_CLOSE_RULES (B-07). */
+  quotationOnRfqEnded: {
+    entity: "quotation",
+    to: "not_selected",
+    action: "rfq_ended",
+    unchangedFrom: [],
+    skipWhenTimeEnded: true,
+    optional: true,
+  },
+  /** ASUP-03 (BR-SUP-03): each open RFQ quotation of the suspended supplier → withdrawn. */
+  quotationOnSupplierSuspended: {
+    entity: "quotation",
+    to: "withdrawn",
+    action: "supplier_suspended",
+    unchangedFrom: [],
+    skipWhenTimeEnded: true,
+  },
+} as const satisfies Record<string, SideEffectSpec<TradeEntity>>;
+
+export type SideEffectResult = "applied" | "unchanged";
+
+/**
+ * Applies one cross-entity side effect to a locked row (ADR-008 item 3): target already reached or a WORKFLOWS
+ * "unchanged" status → "unchanged" (nothing written); legal → moved with its own audit row ("applied"); an optional
+ * (flagged) effect whose flag is off → "unchanged"; anything else → InvalidTransitionError naming the record (409
+ * `invalid_state_transition`, `details.entity`, plus `details.effectiveStatus` when time ended it), which rolls the
+ * whole operation back. With `skipWhenTimeEnded` a row time already ended is "unchanged" (the job writes its expiry).
+ */
+export async function applySideEffect<E extends TradeEntity>(
+  t: TradeContext,
+  spec: SideEffectSpec<E>,
+  row: LockedRow[E],
+  m: Omit<MoveInput<E>, "to" | "action">,
+): Promise<SideEffectResult> {
+  const locked = t.locks.get(spec.entity, row.id);
+  if (!locked) throw new Error(`trade-state: ${spec.entity} ${row.id} must be locked before a side effect`);
+  const from = locked.status as string;
+  const effective = effectiveStatusOf(t, spec.entity, locked) as string;
+  if (effective !== from) {
+    if (spec.skipWhenTimeEnded) return "unchanged";
+    throw new InvalidTransitionError(spec.entity, from, spec.to, spec.action, effective);
+  }
+  if (from === spec.to || (spec.unchangedFrom as readonly string[]).includes(from)) return "unchanged";
+  const machine = MACHINES[spec.entity] as StatusMachine<string>;
+  if (spec.optional && !findTransition(machine, from, spec.to, spec.action, t.flags)) {
+    const flagged = machine.transitions.some((r) => r.from === from && r.to === spec.to && r.action === spec.action && r.flag);
+    if (flagged) return "unchanged";
+  }
+  await move(t, spec.entity, locked, { ...m, to: spec.to, action: spec.action });
+  return "applied";
+}
