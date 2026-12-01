@@ -38,7 +38,7 @@ import { isSupplierListable } from "../catalog/visibility";
 import { recordRfqHits } from "./flag-rules";
 import { rfqMatchCategoryIds } from "./rfq-matching";
 import { offsetCursor, readOffset } from "./paging";
-import { suppliersSeeingRfqWhere } from "./trade-access";
+import { buyerOwnsRfq, buyerRfqWhere, suppliersSeeingRfqWhere } from "./trade-access";
 import { notifyTrade } from "./trade-notify";
 import {
   TRADE_SIDE_EFFECTS,
@@ -105,7 +105,7 @@ export function rfqParam(value: string | undefined): string {
 async function ownedRfqId(ctx: SessionContext, publicId: string): Promise<string> {
   const buyer = buyerOf(ctx);
   const row = await db().rfq.findFirst({
-    where: { publicId, buyerCompanyId: buyer.companyId, deletedAt: null },
+    where: { publicId, ...buyerRfqWhere(buyer.companyId) },
     select: { id: true },
   });
   if (!row) throw notFound("RFQ");
@@ -115,7 +115,7 @@ async function ownedRfqId(ctx: SessionContext, publicId: string): Promise<string
 /** Locks the caller's RFQ inside the trade transaction and re-checks ownership under the lock. */
 async function lockOwned(t: TradeContext, ctx: SessionContext, rfqId: string): Promise<LockedRfq> {
   const row = await lockRfq(t, rfqId);
-  if (row.deletedAt || row.buyerCompanyId !== buyerOf(ctx).companyId) throw notFound("RFQ");
+  if (!buyerOwnsRfq(row, buyerOf(ctx).companyId)) throw notFound("RFQ");
   return row;
 }
 
@@ -1086,7 +1086,7 @@ export async function listBuyerRfqs(
   const buyer = buyerOf(ctx);
   const at = now();
   const offset = readOffset(q.cursor);
-  const base: Prisma.RfqWhereInput = { buyerCompanyId: buyer.companyId, deletedAt: null };
+  const base: Prisma.RfqWhereInput = buyerRfqWhere(buyer.companyId);
   const text = q.q?.trim();
   const search: Prisma.RfqWhereInput = text
     ? { OR: [{ publicId: { equals: text.toUpperCase() } }, { title: { contains: text, mode: "insensitive" } }] }

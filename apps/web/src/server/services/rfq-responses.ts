@@ -23,6 +23,7 @@ import type { SessionContext } from "../session";
 import { servedUrls, uploadIdOfPath, yearsInBusiness } from "./catalog/cards";
 import { offsetCursor, readOffset } from "./paging";
 import { ownedRfqId } from "./rfqs";
+import { buyerQuotationsWhere } from "./trade-access";
 import { uploadContentPath } from "./uploads";
 
 type Sort = (typeof RFQ_QUOTATION_SORTS)[number];
@@ -215,7 +216,8 @@ export async function listRfqQuotations(
   const at = now();
   const offset = readOffset(q.cursor);
   const rfqStatus = effectiveRfqStatus(rfq.status as RfqStatus, rfq.deadline, at);
-  const filters: Prisma.QuotationWhereInput[] = [{ rfqId: rfq.id, parentQuotationId: null, status: { not: "draft" } }];
+  // Head rows only, never a draft (BR-QT-09): the buyer list filter from trade-access (ADR-009, reviewer M3 R-1).
+  const filters: Prisma.QuotationWhereInput[] = [buyerQuotationsWhere(rfq.buyerCompanyId), { rfqId: rfq.id }];
   if (q.status?.length) filters.push({ OR: q.status.map((s) => effectiveQuotationWhere(s, at)) });
   if (q.shortlisted !== undefined) filters.push({ shortlisted: q.shortlisted });
   const rows = await db().quotation.findMany({
@@ -269,7 +271,7 @@ export async function compareRfqQuotations(ctx: SessionContext, publicId: string
   const at = now();
   const flags = await getFlags();
   const rows = await db().quotation.findMany({
-    where: { publicId: { in: quotationIds }, rfqId: rfq.id, parentQuotationId: null, status: { not: "draft" } },
+    where: { AND: [buyerQuotationsWhere(rfq.buyerCompanyId), { publicId: { in: quotationIds }, rfqId: rfq.id }] },
     select: quotationSelect,
   });
   const byId = new Map(rows.map((r) => [r.publicId, r]));

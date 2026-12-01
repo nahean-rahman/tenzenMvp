@@ -4,6 +4,8 @@
 // against the real database in tests/api/trade-access-rfq.api.test.ts.
 import { describe, expect, it } from "vitest";
 import {
+  buyerOwnsRfq,
+  buyerRfqWhere,
   rfqQuotableBy,
   rfqVisibleTo,
   rfqVisibleWhere,
@@ -124,5 +126,17 @@ describe("rfqQuoteLock explains RFQ_QUOTABLE", () => {
     );
     expect(rfqQuoteLock(rfq({ deadline: now }), sup("verified"), none, now)).toBe("deadline_passed");
     expect(rfqQuoteLock(rfq({ status: "awarded" }), sup("verified"), { invited: false, quoted: true }, now)).toBe("rfq_not_open");
+  });
+});
+
+describe("buyer arm (reviewer M3 R-1): one filter and one row check", () => {
+  it("buyerRfqWhere is the own company's non-deleted RFQs in any status (held included)", () => {
+    expect(buyerRfqWhere("b1")).toEqual({ buyerCompanyId: "b1", deletedAt: null });
+  });
+  it("buyerOwnsRfq matches buyerRfqWhere row by row", () => {
+    expect(buyerOwnsRfq(rfq(), "b1")).toBe(true);
+    expect(buyerOwnsRfq(rfq({ status: "draft", heldAt: now }), "b1")).toBe(true);
+    expect(buyerOwnsRfq(rfq(), "b2")).toBe(false);
+    expect(buyerOwnsRfq(rfq({ deletedAt: now }), "b1")).toBe(false);
   });
 });

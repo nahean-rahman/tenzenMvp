@@ -176,6 +176,19 @@ export function suppliersSeeingRfqWhere(
   return { deletedAt: null, AND: [branch, ...(open ? [] : [quotedOnly])] };
 }
 
+/**
+ * Buyer arm of canReadRfq as a list / lookup filter (RFQ-02/04/05 and the buyer RFQ actions; reviewer M3 R-1): the
+ * buyer company's own RFQs that are not soft-deleted, in any status (held or not: the buyer company posted it).
+ */
+export function buyerRfqWhere(buyerCompanyId: string): Prisma.RfqWhereInput {
+  return { buyerCompanyId, deletedAt: null };
+}
+
+/** Row form of buyerRfqWhere (re-checked under the lock). */
+export function buyerOwnsRfq(rfq: Pick<RfqAccessRow, "buyerCompanyId" | "deletedAt">, buyerCompanyId: string): boolean {
+  return !rfq.deletedAt && rfq.buyerCompanyId === buyerCompanyId;
+}
+
 export type RfqReadVia = "buyer" | "supplier" | "staff";
 
 /**

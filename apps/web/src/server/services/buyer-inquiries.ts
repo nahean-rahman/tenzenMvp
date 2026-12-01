@@ -47,6 +47,7 @@ import { checkCategory, getBuyerRfq } from "./rfqs";
 import {
   buyerCanReadInquiry,
   buyerInquiryScopeSql,
+  buyerQuotationsWhere,
   inquiryAccessSelect,
   messageSideSql,
   otherPartyMessageSql,
@@ -226,7 +227,7 @@ async function buyerInquiryDto(ctx: SessionContext, inquiryId: string) {
        ORDER BY m.created_at DESC, m.id DESC`,
     // Quotation cards: head rows only, never a draft (BR-QT-09), newest first.
     tx.quotation.findMany({
-      where: { inquiryId: r.id, parentQuotationId: null, status: { not: "draft" } },
+      where: { AND: [buyerQuotationsWhere(r.buyerCompanyId), { inquiryId: r.id }] },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         publicId: true,
