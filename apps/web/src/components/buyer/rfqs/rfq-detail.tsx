@@ -519,6 +519,9 @@ export function RfqDetail({
         </InlineAlert>
       ) : null}
 
+      {/* UX-1 (M3 UX review): the responses span the full width under the requirements and the rail, so the table with
+          every spec 04 §9 column (incl. MOQ and Valid Until) fits beside the sidebar from 1280 px; narrower, cards. DOM order
+          (requirements, responses, rail) is the reading and focus order on narrow screens; the rail is placed top right. */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card className="flex flex-col gap-3">
@@ -571,88 +574,88 @@ export function RfqDetail({
               </div>
             ) : null}
           </Card>
-
-          <Card className="flex flex-col gap-4" data-testid="rfq-responses">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="t-h2 text-ink">
-                Supplier Responses
-                {rows.state === "ready" ? (
-                  <span className="text-ink-muted"> ({rows.data.length})</span>
-                ) : null}
-              </h2>
-              {compareOn ? (
-                <Button variant="outline" onClick={compare} data-testid="rfq-compare">
-                  Compare Quotes
-                </Button>
-              ) : null}
-            </div>
-            {compareOn ? (
-              compareHint ? (
-                <p
-                  key="alert"
-                  role="alert"
-                  className="t-body text-error-strong"
-                  data-testid="rfq-compare-hint"
-                >
-                  {`Select 2 to 4 quotations to compare. ${selected.size} selected.`}
-                </p>
-              ) : (
-                <p key="hint" className="t-small text-ink-muted" data-testid="rfq-compare-hint">
-                  Select 2 to 4 quotations, then Compare Quotes.
-                </p>
-              )
-            ) : null}
-            {rows.state === "loading" ? (
-              <p className="t-body text-ink-muted">Loading quotations…</p>
-            ) : rows.state === "error" ? (
-              <ErrorState
-                headingLevel={3}
-                title="We couldn't load the quotations"
-                message={describeActionFailure(rows.failure, "quotation")}
-                {...(rows.failure.requestId ? { errorRef: rows.failure.requestId } : {})}
-                onRetry={reload}
-              />
-            ) : rows.data.length === 0 ? (
-              <div data-testid="rfq-responses-empty">
-                <EmptyState
-                  headingLevel={3}
-                  title={r.status === "draft" ? "Not published yet" : "No quotations yet"}
-                  description={
-                    r.status === "draft"
-                      ? "Suppliers can quote once this RFQ is published."
-                      : live
-                        ? "Matching suppliers have been notified. Quotations appear here as soon as they're submitted."
-                        : "No supplier quoted on this RFQ."
-                  }
-                />
-              </div>
-            ) : (
-              <DataTable
-                label={`Quotations for ${r.id}`}
-                columns={columns}
-                rows={rows.data}
-                getRowId={(q) => q.id}
-                getRowLabel={(q) => `${q.id} ${q.supplier.name}`}
-                rowActions={rowActions}
-                {...(compareOn
-                  ? {
-                      selectable: true,
-                      selectedIds: selected,
-                      onSelectedIdsChange: (ids: Set<string>) => {
-                        setSelected(ids);
-                        setCompareHint(false);
-                      },
-                    }
-                  : {})}
-                manualSort
-                columnToggle={false}
-                tableFrom="4xl"
-              />
-            )}
-          </Card>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-6">
+        <Card className="flex min-w-0 flex-col gap-4 lg:col-span-2" data-testid="rfq-responses">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="t-h2 text-ink">
+              Supplier Responses
+              {rows.state === "ready" ? (
+                <span className="text-ink-muted"> ({rows.data.length})</span>
+              ) : null}
+            </h2>
+            {compareOn ? (
+              <Button variant="outline" onClick={compare} data-testid="rfq-compare">
+                Compare Quotes
+              </Button>
+            ) : null}
+          </div>
+          {compareOn ? (
+            compareHint ? (
+              <p
+                key="alert"
+                role="alert"
+                className="t-body text-error-strong"
+                data-testid="rfq-compare-hint"
+              >
+                {`Select 2 to 4 quotations to compare. ${selected.size} selected.`}
+              </p>
+            ) : (
+              <p key="hint" className="t-small text-ink-muted" data-testid="rfq-compare-hint">
+                Select 2 to 4 quotations, then Compare Quotes.
+              </p>
+            )
+          ) : null}
+          {rows.state === "loading" ? (
+            <p className="t-body text-ink-muted">Loading quotations…</p>
+          ) : rows.state === "error" ? (
+            <ErrorState
+              headingLevel={3}
+              title="We couldn't load the quotations"
+              message={describeActionFailure(rows.failure, "quotation")}
+              {...(rows.failure.requestId ? { errorRef: rows.failure.requestId } : {})}
+              onRetry={reload}
+            />
+          ) : rows.data.length === 0 ? (
+            <div data-testid="rfq-responses-empty">
+              <EmptyState
+                headingLevel={3}
+                title={r.status === "draft" ? "Not published yet" : "No quotations yet"}
+                description={
+                  r.status === "draft"
+                    ? "Suppliers can quote once this RFQ is published."
+                    : live
+                      ? "Matching suppliers have been notified. Quotations appear here as soon as they're submitted."
+                      : "No supplier quoted on this RFQ."
+                }
+              />
+            </div>
+          ) : (
+            <DataTable
+              label={`Quotations for ${r.id}`}
+              columns={columns}
+              rows={rows.data}
+              getRowId={(q) => q.id}
+              getRowLabel={(q) => `${q.id} ${q.supplier.name}`}
+              rowActions={rowActions}
+              {...(compareOn
+                ? {
+                    selectable: true,
+                    selectedIds: selected,
+                    onSelectedIdsChange: (ids: Set<string>) => {
+                      setSelected(ids);
+                      setCompareHint(false);
+                    },
+                  }
+                : {})}
+              manualSort
+              columnToggle={false}
+              tableFrom="3xl"
+            />
+          )}
+        </Card>
+
+        <div className="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-start-1">
           {live && r.deadline ? (
             <Card>
               <DeadlineCountdown until={r.deadline} />

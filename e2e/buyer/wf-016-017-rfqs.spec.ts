@@ -240,6 +240,20 @@ test.describe("@WF-017 RFQ detail", () => {
     );
     await expect(page.getByRole("complementary", { name: "RFQ Summary" })).toBeVisible();
     for (const q of rows.items) await expect(rowOf(page, q.id)).toBeVisible();
+    // UX-1 (M3 UX review): from 1280 px the responses are a table with every spec 04 §9 column, incl. MOQ and Valid
+    // Until, and it does not scroll sideways; narrower they are cards.
+    const responses = page.getByTestId("rfq-responses");
+    if ((page.viewportSize()?.width ?? 0) >= 1280) {
+      const table = responses.getByTestId("table-view");
+      await expect(table).toBeVisible();
+      await expect(responses.getByTestId("card-view")).toBeHidden();
+      for (const h of ["Supplier", "Unit Price", "Total", "MOQ", "Lead Time", "Valid Until", "Status"]) {
+        await expect(table.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+      }
+      expect(await table.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    } else {
+      await expect(responses.getByTestId("card-view")).toBeVisible();
+    }
     // The Messages panel (FF_RFQ_MESSAGES off, B-71) is not on this page; Compare (WF-018) is covered by T3-24.
     await expect(page.getByText("Messages", { exact: true })).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
