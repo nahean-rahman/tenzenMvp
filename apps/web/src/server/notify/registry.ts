@@ -321,7 +321,8 @@ export const NOTIFICATION_TEMPLATES = {
     }),
   } satisfies TemplateDef<OrderCreatedParams>,
   // BR-NOT-15: RFQ expired (CRON-03) → buyer members (event `quotation.decision`) and every supplier with a non-draft
-  // quotation on it (event `rfq.matching`), as the CRON-03 contract and scope §7 list them.
+  // quotation on it (event `rfq.matching`), as the CRON-03 contract and scope §7 list them. `quotation.decision` has no
+  // buyer preference switch, so buyers always get this notice on both channels until B-80 is ruled on.
   "rfq.expired_buyer": {
     event: "quotation.decision",
     category: "rfqs",
