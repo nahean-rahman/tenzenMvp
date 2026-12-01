@@ -159,7 +159,7 @@ describe("supplier, admin and support release gates (ADR-007 §8 amendment, M3 D
     support: [],
   } as const;
   const M5 = {
-    supplier: ["/supplier/finance"],
+    supplier: ["/supplier/finance", "/supplier/support"],
     admin: ["/admin/disputes", "/admin/finance", "/admin/audit", "/admin/settings/roles"],
     support: ["/support/tickets", "/support/search", "/support/kb"],
   } as const;
@@ -185,7 +185,6 @@ describe("supplier, admin and support release gates (ADR-007 §8 amendment, M3 D
       "/supplier/company",
       "/supplier/verification",
       "/supplier/settings/team",
-      "/supplier/support",
     ]);
     expect(hrefs("admin", {})).toEqual([
       "/admin",
@@ -393,7 +392,6 @@ describe("supplier sidebar per role (docs/ROLES_AND_PERMISSIONS.md, M3 D4: no it
       "RFQ Marketplace",
       "Profile",
       "Verification",
-      "Support",
     ]);
     expect(labels("finance", shipped)).toEqual([
       "Dashboard",
@@ -401,12 +399,11 @@ describe("supplier sidebar per role (docs/ROLES_AND_PERMISSIONS.md, M3 D4: no it
       "Quotations",
       "Profile",
       "Verification",
-      "Support",
     ]);
     // Groups left empty disappear (Finance role: no Fulfil / Money while M4 / M5 are off).
     expect(
       navFor(gatedNav(SIDEBARS.supplier, shipped), member("finance")).map((g) => g.label),
-    ).toEqual(["Overview", "Sell", "Company", "Help"]);
+    ).toEqual(["Overview", "Sell", "Company"]);
   });
 
   it("every supplier item names the permission key its page guards with", () => {
@@ -423,5 +420,29 @@ describe("supplier sidebar per role (docs/ROLES_AND_PERMISSIONS.md, M3 D4: no it
     };
     const items = navFor(gatedNav(SIDEBARS.supplier, all), buyerOnly).flatMap((g) => g.items);
     expect(items.map((i) => i.href)).toEqual(["/supplier/support"]); // support.tickets.own is held by every customer role
+    expect(navFor(gatedNav(SIDEBARS.supplier, shipped), buyerOnly)).toEqual([]);
+  });
+
+  it("Support (F-SUP-08, M5) shows only while money is on; the Help group disappears with it", () => {
+    expect(labels("owner", shipped)).not.toContain("Support");
+    expect(labels("owner", { ...shipped, money: true })).toContain("Support");
+    expect(
+      navFor(gatedNav(SIDEBARS.supplier, shipped), member("owner")).map((g) => g.label),
+    ).not.toContain("Help");
+  });
+});
+
+describe("supplier account menu (M3 D4: no visible link returns 404)", () => {
+  it("has no Settings link to the unbuilt /supplier/settings/profile, under any switches", () => {
+    for (const g of [{}, { rfq: true, orders: true, money: true }]) {
+      const hrefs = accountLinks("supplier", g).map((l) => l.href);
+      expect(hrefs).not.toContain("/supplier/settings/profile");
+      expect(hrefs.every((h) => !h.startsWith("/supplier/settings/"))).toBe(true);
+      expect(accountLinks("supplier", g).map((l) => l.label)).not.toContain("Settings");
+    }
+    expect(accountLinks("supplier").map((l) => l.href)).toEqual([
+      "/supplier",
+      "/supplier/products",
+    ]);
   });
 });

@@ -71,7 +71,7 @@ export function toMe(ctx: SessionContext): Me {
       emailVerified: ctx.user.emailVerified,
     },
     // T1-00: staff consoles open at the first page the role can see (the switcher, logo and denied exits use this).
-    workspaces: usable ? withRoleHomes(ctx.workspaces, ctx.principal) : [],
+    workspaces: usable ? withRoleHomes(ctx.workspaces, ctx.principal, ctx.rules.releaseGates) : [],
     activeWorkspace: usable ? (ctx.activeWorkspace?.key ?? null) : null,
     // Read-only view-as overlay (IMP-01, BR-IMP-03): the shell shows the banner with End Session.
     impersonation: ctx.impersonation

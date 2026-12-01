@@ -215,10 +215,12 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
       label: "Help",
       items: [
         {
+          // F-SUP-08 supplier support tickets (spec 03 §D, 07 Create ticket) is M5 (FEATURE_INVENTORY): no page yet.
           label: "Support",
           href: "/supplier/support",
           icon: "help",
           requires: "support.tickets.own",
+          gate: "money",
         },
       ],
     },
@@ -666,7 +668,9 @@ export function accountLinks(
         { label: "Supplier dashboard", href: "/supplier" },
         ...(on("orders") ? [{ label: "Orders", href: "/supplier/orders" }] : []),
         { label: "Products", href: "/supplier/products" },
-        { label: "Settings", href: "/supplier/settings/profile" },
+        // No "Settings": spec 03 §D lists /supplier/settings/{profile,security,team,notifications}, but only the
+        // Owner-only Team tab (WF-037) is built and the sidebar already links it; profile and security have no WF or
+        // feature yet (docs/KNOWN_ISSUES.md), notifications is M5 (WF-055). M3 D4: no visible link returns 404.
       ];
     case "admin":
       return [{ label: "Admin dashboard", href: "/admin" }];

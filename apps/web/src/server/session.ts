@@ -12,7 +12,8 @@ import {
   type StaffRole,
   type Workspace,
 } from "@tenzen/shared";
-import { withRoleHomes } from "@/lib/workspace-home";
+import { marketplaceGates } from "@/components/shell/nav-config";
+import { withRoleHomes, type ReleaseGates } from "@/lib/workspace-home";
 import { getAuth } from "./auth";
 import { now } from "./clock";
 import { db } from "./db";
@@ -68,6 +69,8 @@ export interface SessionRules {
   staffNoCompany: boolean;
   /** FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46): a support-only user does not hold the Admin console. */
   supportNoAdminConsole: boolean;
+  /** D2 release switches (FF_RELEASE_M3/M4/M5_*): staff console homes skip pages behind an off switch (M3 D4). */
+  releaseGates: ReleaseGates;
 }
 
 export async function sessionRules(): Promise<SessionRules> {
@@ -75,6 +78,7 @@ export async function sessionRules(): Promise<SessionRules> {
   return {
     staffNoCompany: flags.FF_STAFF_NO_COMPANY,
     supportNoAdminConsole: flags.FF_SUPPORT_NO_ADMIN_CONSOLE,
+    releaseGates: marketplaceGates(flags),
   };
 }
 
@@ -221,6 +225,7 @@ export async function buildSessionContext(
       { supportNoAdminConsole: rules.supportNoAdminConsole },
     ),
     principal,
+    rules.releaseGates,
   );
   return {
     session,

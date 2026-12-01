@@ -1,11 +1,12 @@
 // T1-00 on the server: ME-01 `workspaces[].homePath` and the /auth/continue redirect use the same role-specific
 // console home the shell computes (consoleHomePath: first nav item the role can see), for every staff role, so no
-// role is sent to a console dashboard it is denied.
+// role is sent to a console dashboard it is denied. M3 D4 (ADR-007 §8 amendment): homes skip pages behind an off release
+// switch, so with the shipped switches (M5 off) ticket-only staff get the Help Center, never /support/tickets.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { STAFF_ROLES, can, type StaffRole } from "@tenzen/shared";
 import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
-import { SIDEBARS, navFor } from "../../apps/web/src/components/shell/nav-config";
-import { consoleHomePath } from "../../apps/web/src/lib/workspace-home";
+import { SIDEBARS, gatedNav, navFor } from "../../apps/web/src/components/shell/nav-config";
+import { RELEASE_FALLBACK_HOME, consoleHomePath } from "../../apps/web/src/lib/workspace-home";
 import { continueTarget } from "../../apps/web/src/server/continue-target";
 import { resolveSession } from "../../apps/web/src/server/session";
 import { call, db, json, makeRequest, type Jar } from "./_helpers";
@@ -13,14 +14,17 @@ import { staff, staffWithout2fa } from "./_verification";
 
 afterAll(async () => db.$disconnect());
 
-/** Expected homes per role (admin console, support console); null = the role has no such console. */
+/**
+ * Expected homes per role (admin console, support console) with the shipped release switches (M5
+ * FF_RELEASE_M5_MONEY_SUPPORT off, so the ticket queue /support/tickets is not offered); null = no such console.
+ */
 const EXPECTED: Record<StaffRole, { admin: string; support: string | null }> = {
   super_admin: { admin: "/admin", support: "/support" },
-  verification: { admin: "/admin", support: "/support/tickets" },
-  moderator: { admin: "/admin", support: "/support/tickets" },
-  operations: { admin: "/admin", support: "/support/tickets" },
-  finance: { admin: "/admin", support: "/support/tickets" },
-  disputes: { admin: "/admin", support: "/support/tickets" },
+  verification: { admin: "/admin", support: "/help" },
+  moderator: { admin: "/admin", support: "/help" },
+  operations: { admin: "/admin", support: "/help" },
+  finance: { admin: "/admin", support: "/help" },
+  disputes: { admin: "/admin", support: "/help" },
   support: { admin: "/admin/verification", support: "/support" },
 };
 
@@ -43,9 +47,13 @@ describe("ME-01 homePath = role-specific console home (T1-00)", () => {
     );
     // Same answer as the shell's function, and a page the role can actually see.
     const ctx = (await ctxOf(u.jar))!;
+    expect(ctx.rules.releaseGates.money).toBe(false);
     for (const [kind, path] of Object.entries(homes) as ["admin" | "support", string][]) {
-      expect(path).toBe(consoleHomePath(kind, ctx.principal));
-      expect(navFor(SIDEBARS[kind], ctx.principal).flatMap((g) => g.items).map((i) => i.href)).toContain(path);
+      expect(path).toBe(consoleHomePath(kind, ctx.principal, ctx.rules.releaseGates));
+      expect(path).not.toBe("/support/tickets");
+      if (path === RELEASE_FALLBACK_HOME) continue; // every console page the role holds is switched off (M5)
+      const visible = navFor(gatedNav(SIDEBARS[kind], ctx.rules.releaseGates), ctx.principal);
+      expect(visible.flatMap((g) => g.items).map((i) => i.href)).toContain(path);
     }
     if (!can(ctx.principal, "admin.dashboard.view")) expect(homes.admin).not.toBe("/admin");
     if (!can(ctx.principal, "support.dashboard.view") && homes.support) expect(homes.support).not.toBe("/support");
