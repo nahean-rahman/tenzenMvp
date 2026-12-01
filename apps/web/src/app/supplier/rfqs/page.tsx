@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { RfqFeedPage } from "@/components/supplier/rfqs/feed-page";
 import { privateMetadata } from "@/server/seo/metadata";
 
-export const metadata: Metadata = privateMetadata("RFQ Opportunities");
+export const metadata: Metadata = privateMetadata("RFQ Marketplace");
 export const dynamic = "force-dynamic";
 
 /**

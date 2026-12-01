@@ -62,8 +62,11 @@ export function RfqDetailScreen({
   canQuote,
   canViewQuotations,
   feedRules,
+  accountPending = false,
 }: {
   rfqId: string;
+  /** The company is `pending` (not verified yet): a 404 says why (UX-3, B-81). */
+  accountPending?: boolean;
   canWrite: boolean;
   /** `supplier.quotations.write` (not in view-as): Quote Now and the lock note. */
   canQuote: boolean;
@@ -76,7 +79,7 @@ export function RfqDetailScreen({
     <Breadcrumbs
       items={[
         { label: "Dashboard", href: "/supplier" },
-        { label: "RFQ Opportunities", href: FEED_PATH },
+        { label: "RFQ Marketplace", href: FEED_PATH },
         { label: rfqId },
       ]}
     />
@@ -95,11 +98,21 @@ export function RfqDetailScreen({
             <EmptyState
               headingLevel={1}
               title="We couldn't find that RFQ"
-              description={`${rfqId} isn't open to your company. It may have closed or been removed.`}
+              description={
+                accountPending
+                  ? `${rfqId} isn't open to your company. Open RFQs are shown to verified supplier companies, and yours isn't verified yet.`
+                  : `${rfqId} isn't open to your company. It may have closed or been removed.`
+              }
               action={
-                <Button asChild variant="secondary">
-                  <Link href={FEED_PATH}>Back to RFQ Opportunities</Link>
-                </Button>
+                accountPending ? (
+                  <Button asChild variant="secondary">
+                    <Link href={VERIFICATION_PATH}>Go to Verification</Link>
+                  </Button>
+                ) : (
+                  <Button asChild variant="secondary">
+                    <Link href={FEED_PATH}>Back to RFQ Marketplace</Link>
+                  </Button>
+                )
               }
             />
           </div>
@@ -109,7 +122,7 @@ export function RfqDetailScreen({
             onRetry={() => void reload()}
             resource="this RFQ"
             next={rfqHref(rfqId)}
-            exit={{ href: FEED_PATH, label: "Back to RFQ Opportunities" }}
+            exit={{ href: FEED_PATH, label: "Back to RFQ Marketplace" }}
           />
         )
       ) : (

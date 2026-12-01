@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function Page({ params }: { params: Promise<{ rfqId: string }> }) {
   const r = await guardSupplierPage("supplier.rfqs.view");
   if (r.status === "layout") return null;
-  if (r.status === "denied") return <SupplierPageDenied resource="RFQ opportunities" />;
+  if (r.status === "denied") return <SupplierPageDenied resource="the RFQ marketplace" />;
   const { rfqId } = await params;
   return (
     <RfqDetailScreen
@@ -28,6 +28,9 @@ export default async function Page({ params }: { params: Promise<{ rfqId: string
       canQuote={can(r.ctx.principal, "supplier.quotations.write") && !r.ctx.impersonation}
       canViewQuotations={can(r.ctx.principal, "supplier.quotations.view")}
       feedRules={await isEnabled("FF_RFQ_FEED_RULES")}
+      accountPending={
+        r.ctx.memberships.find((m) => m.companyKind === "supplier")?.companyStatus === "pending"
+      }
     />
   );
 }

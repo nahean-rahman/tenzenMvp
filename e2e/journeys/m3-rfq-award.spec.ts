@@ -62,7 +62,7 @@ async function quoteFromFeed(
   leadDays: string,
 ) {
   await sup.goto(`/supplier/rfqs?q=${tok}`);
-  await expect(sup.getByRole("heading", { level: 1, name: "RFQ Opportunities" })).toBeVisible();
+  await expect(sup.getByRole("heading", { level: 1, name: "RFQ Marketplace" })).toBeVisible();
   const item = sup.locator(`li[data-rfq-id="${rfqId}"]`);
   await expect(item).toBeVisible();
   await expect(item).toContainText("Matches your categories");

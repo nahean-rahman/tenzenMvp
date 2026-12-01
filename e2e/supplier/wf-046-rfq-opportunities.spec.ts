@@ -177,7 +177,7 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
 
     // Matching (default): only the RFQ in the supplier's main category.
     await page.goto(feed(tok));
-    await expect(page.getByRole("heading", { level: 1, name: "RFQ Opportunities" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "RFQ Marketplace" })).toBeVisible();
     await expect(items(page)).toHaveCount(1);
     await expect(item(page, inCat.id)).toContainText("Matches your categories");
     await expect(item(page, inCat.id)).toContainText("Not responded");
@@ -409,6 +409,55 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await buyer.api.dispose();
   });
 
+  test("@WF-046 a pending (not yet verified) company is told why it sees no open RFQs and gets a verification link (UX-3, B-81)", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const tok = token();
+    const { a } = await twoCategories();
+    const buyer = await fixtureBuyer(tok);
+    const rfq = await publishedRfq(buyer.api, {
+      title: `Jute rug ${tok} (fictional)`,
+      categoryId: a.id,
+    });
+    // createSupplier: Unverified companies are `pending` until verification is approved (verification-review.ts).
+    const s = await createSupplier({ tag: `rfq-p-${tok.slice(0, 6)}`, level: "unverified" });
+    await db.supplierCompany.update({
+      where: { id: s.companyId },
+      data: { mainCategories: [a.id] },
+    });
+    await signInFresh(page, s.owner.email);
+
+    // RFQ_VISIBLE unchanged (all_verified needs an active company; B-81 asks whether pending Unverified sees it).
+    expect((await page.request.get(`/api/v1/supplier/rfqs/${rfq.id}`)).status()).toBe(404);
+
+    // No search term: a filtered list shows the no-results state instead (nothing is invited to this new company).
+    await page.goto("/supplier/rfqs?view=all");
+    const pending = page.getByTestId("rfq-feed-pending");
+    await expect(pending).toContainText("Your company isn't verified yet");
+    await expect(pending.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
+      "href",
+      "/supplier/verification",
+    );
+    const empty = page.getByTestId("rfq-feed-empty");
+    await expect(empty).toContainText("No RFQs to show until your company is verified");
+    await expect(empty.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
+      "href",
+      "/supplier/verification",
+    );
+    await checkPage(page);
+
+    await page.goto(`/supplier/rfqs/${rfq.id}`);
+    const nf = page.getByTestId("rfq-not-found");
+    await expect(nf).toContainText("yours isn't verified yet");
+    await expect(nf.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
+      "href",
+      "/supplier/verification",
+    );
+    await checkPage(page);
+    await buyer.api.dispose();
+  });
+
   test("@WF-046 detail: Quote Now opens the composer prefilled; no buyer name or contact in the DOM", async ({
     page,
   }) => {
@@ -539,7 +588,9 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await expect(item(page, rfq.id).getByRole("button", { name: "Not Interested" })).toHaveCount(0);
     // No supplier.quotations.write: no Quote Now (link or locked button), no button that ends in a denial (T3-30).
     await expect(item(page, rfq.id).getByText("Quote Now")).toHaveCount(0);
-    await expect(item(page, rfq.id).getByRole("link", { name: "View RFQ " + rfq.id })).toBeVisible();
+    await expect(
+      item(page, rfq.id).getByRole("link", { name: "View RFQ " + rfq.id }),
+    ).toBeVisible();
     await page.goto(`/supplier/rfqs/${rfq.id}`);
     await expect(page.getByTestId("rfq-detail")).toBeVisible();
     await expect(page.getByTestId("rfq-detail-dismiss")).toHaveCount(0);

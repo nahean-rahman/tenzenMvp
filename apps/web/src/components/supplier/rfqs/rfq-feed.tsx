@@ -79,6 +79,12 @@ export interface RfqFeedProps {
   canViewQuotations: boolean;
   /** FF_RFQ_FEED_RULES (B-72): Not interested per company with Undo and a Hidden list. */
   feedRules: boolean;
+  /**
+   * The company is not active yet (`pending`: registration or verification not approved). RFQ_VISIBLE shows it only
+   * the RFQs it is invited to (all_verified needs an active company; whether Unverified pending companies should see
+   * them read-only is B-81), so the feed says why and links to verification (UX-3, M3 UX review).
+   */
+  accountPending?: boolean;
 }
 
 const tabClass = (active: boolean) =>
@@ -97,6 +103,7 @@ export function RfqFeed({
   canQuote,
   canViewQuotations,
   feedRules,
+  accountPending = false,
 }: RfqFeedProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -181,7 +188,7 @@ export function RfqFeed({
     />
   );
 
-  const title = mode === "saved" ? "Saved RFQs" : "RFQ Opportunities";
+  const title = mode === "saved" ? "Saved RFQs" : "RFQ Marketplace";
   const subtitle =
     mode === "saved"
       ? "RFQs you saved. They stay here after they close, as long as your company can still see them."
@@ -193,6 +200,23 @@ export function RfqFeed({
         <h1 className="t-h1 text-ink">{title}</h1>
         <p className="t-body-lg mt-1 text-ink-muted">{subtitle}</p>
       </header>
+
+      {accountPending ? (
+        <div data-testid="rfq-feed-pending">
+          <InlineAlert
+            tone="info"
+            title="Your company isn't verified yet"
+            action={
+              <Button asChild variant="outline" size="sm">
+                <Link href={VERIFICATION_PATH}>Go to Verification</Link>
+              </Button>
+            }
+          >
+            Open RFQs for verified suppliers show here once Tenzen approves your verification. Until
+            then you see only RFQs a buyer invited your company to.
+          </InlineAlert>
+        </div>
+      ) : null}
 
       <nav aria-label="RFQ lists" data-testid="rfq-tabs">
         <ul className="flex gap-6 overflow-x-auto border-b border-line">
@@ -287,6 +311,7 @@ export function RfqFeed({
             canQuote={canQuote}
             canViewQuotations={canViewQuotations}
             feedRules={feedRules}
+            accountPending={accountPending}
             onClear={clearAll}
             onShowAll={() => go({ ...filters, view: "all" })}
           />
@@ -341,10 +366,12 @@ function FeedResults({
   canQuote,
   canViewQuotations,
   feedRules,
+  accountPending,
   onClear,
   onShowAll,
 }: {
   mode: FeedMode;
+  accountPending: boolean;
   filters: FeedFilters;
   filtered: boolean;
   canWrite: boolean;
@@ -481,7 +508,7 @@ function FeedResults({
               description="Save an RFQ from the feed to keep it here while you prepare your quotation."
               action={
                 <Button asChild variant="secondary">
-                  <Link href={FEED_PATH}>Browse RFQ Opportunities</Link>
+                  <Link href={FEED_PATH}>Browse RFQ Marketplace</Link>
                 </Button>
               }
             />
@@ -490,6 +517,17 @@ function FeedResults({
               headingLevel={2}
               title="No hidden RFQs"
               description="RFQs your company marks as not interested appear here, where you can undo it."
+            />
+          ) : accountPending && mode === "feed" ? (
+            <EmptyState
+              headingLevel={2}
+              title="No RFQs to show until your company is verified"
+              description="Open RFQs are shown to verified supplier companies. Complete your verification to see them; RFQs a buyer invites you to appear here meanwhile."
+              action={
+                <Button asChild variant="secondary">
+                  <Link href={VERIFICATION_PATH}>Go to Verification</Link>
+                </Button>
+              }
             />
           ) : filters.view === "matching" ? (
             <EmptyState

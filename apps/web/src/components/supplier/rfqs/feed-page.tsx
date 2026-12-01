@@ -30,16 +30,16 @@ function flatten(nodes: readonly Node[], depth = 0, out: CategoryOption[] = []):
 export async function RfqFeedPage({ mode }: { mode: FeedMode }) {
   const r = await guardSupplierPage("supplier.rfqs.view");
   if (r.status === "layout") return null;
-  if (r.status === "denied") return <SupplierPageDenied resource="RFQ opportunities" />;
+  if (r.status === "denied") return <SupplierPageDenied resource="the RFQ marketplace" />;
   const [tree, feedRules] = await Promise.all([categoryTree(3), isEnabled("FF_RFQ_FEED_RULES")]);
-  const label = mode === "saved" ? "Saved RFQs" : "RFQ Opportunities";
+  const label = mode === "saved" ? "Saved RFQs" : "RFQ Marketplace";
   return (
     <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6">
       <Breadcrumbs
         items={[
           { label: "Dashboard", href: "/supplier" },
           ...(mode === "saved"
-            ? [{ label: "RFQ Opportunities", href: "/supplier/rfqs" }, { label }]
+            ? [{ label: "RFQ Marketplace", href: "/supplier/rfqs" }, { label }]
             : [{ label }]),
         ]}
       />
@@ -59,6 +59,9 @@ export async function RfqFeedPage({ mode }: { mode: FeedMode }) {
           canQuote={can(r.ctx.principal, "supplier.quotations.write") && !r.ctx.impersonation}
           canViewQuotations={can(r.ctx.principal, "supplier.quotations.view")}
           feedRules={feedRules}
+          accountPending={
+            r.ctx.memberships.find((m) => m.companyKind === "supplier")?.companyStatus === "pending"
+          }
         />
       </Suspense>
     </div>
