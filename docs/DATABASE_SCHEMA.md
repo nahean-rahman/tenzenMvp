@@ -87,6 +87,21 @@ erDiagram
   SUPPLIER_COMPANY ||--o{ FLAG_HIT : flagged
   BUYER_COMPANY ||--o{ ADDRESS : "ship-to / bill-to"
   USER ||--o{ SEARCH_SYNONYM : "last edited"
+  INQUIRY ||--o{ RFQ : "converted to (source_inquiry_id)"
+  RFQ ||--o{ RFQ_DISMISSAL : "not interested"
+  SUPPLIER_COMPANY ||--o{ RFQ_DISMISSAL : dismisses
+  SUPPLIER_COMPANY ||--o{ QUOTATION_TEMPLATE : owns
+  SUPPLIER_COMPANY ||--o{ SAVED_REPLY : owns
+  QUOTATION ||--o{ QUOTATION : "revision snapshots"
+  INQUIRY ||--o| TRADE_CASE : "assign / escalate"
+  RFQ ||--o| TRADE_CASE : "assign / escalate"
+  QUOTATION ||--o| TRADE_CASE : "assign / escalate"
+  INQUIRY ||--o{ TRADE_NOTE : "staff notes"
+  RFQ ||--o{ TRADE_NOTE : "staff notes"
+  QUOTATION ||--o{ TRADE_NOTE : "staff notes"
+  FLAG_HIT ||--o{ INQUIRY : "hold mark"
+  FLAG_HIT ||--o{ RFQ : "hold mark"
+  FLAG_HIT ||--o{ MESSAGE : "hold mark"
 ```
 Not drawn: `messages` (polymorphic thread of inquiry/order/dispute), `audit_logs` (no FKs), `feature_flags`, `system_settings`, `fx_rates`, `contact_messages`, `email_outbox`, `kb_articles`, `verifications`, `id_counter`. Product documents (spec sheet, test report) are `documents` rows with `owner_type = product`.
 
@@ -98,9 +113,9 @@ Public ID in brackets. "Soft" = has `deleted_at`.
 | Identity (Better Auth) | `users` (soft), `sessions`, `accounts` (credential password hash lives here), `verifications`, `two_factors` |
 | Companies and access | `buyer_companies` [BUY] (soft), `supplier_companies` [SUP] (soft), `addresses` (soft), `memberships`, `staff_role_assignments`, `team_invites` (company and staff invites), `supplier_consents` |
 | Catalog | `categories`, `category_attributes`, `hs_codes`, `category_hs_codes`, `products` [PRD] (soft), `product_revisions`, `product_images`, `product_imports`, `moderation_appeals`, `collections`, `collection_items` |
-| Trade | `inquiries` [INQ] (soft), `messages` (soft), `rfqs` [RFQ] (soft), `rfq_invites`, `quotations` [QT] |
+| Trade | `inquiries` [INQ] (soft), `messages` (soft), `rfqs` [RFQ] (soft), `rfq_invites`, `rfq_dismissals` (M3), `quotations` [QT], `quotation_templates` (M3), `saved_replies` (M3) |
 | Orders and money | `orders` [ORD], `order_items`, `shipments` [SHP], `shipment_events`, `payments`, `settlements` [STL], `settlement_items`, `invoices` [INV] |
-| Trust and ops | `verification_cases` [VC], `documents` (soft), `internal_notes`, `disputes` [DSP], `evidence`, `tickets` [TKT], `ticket_messages`, `kb_articles` [KB] (soft), `supplier_flags`, `flag_rules` [FR], `flag_hits` |
+| Trust and ops | `verification_cases` [VC], `documents` (soft), `internal_notes`, `disputes` [DSP], `evidence`, `tickets` [TKT], `ticket_messages`, `kb_articles` [KB] (soft), `supplier_flags`, `flag_rules` [FR], `flag_hits`, `trade_cases` (M3), `trade_notes` (M3) |
 | Engagement | `notifications`, `notification_preferences`, `saved_items`, `saved_searches` (soft), `recent_views`, `search_synonyms` |
 | Platform | `audit_logs`, `feature_flags`, `system_settings`, `fx_rates`, `contact_messages`, `email_outbox`, `file_objects` (soft), `supplier_bank_accounts` (soft), `impersonation_sessions`, `id_counter` |
 
@@ -135,6 +150,19 @@ Modelling decisions worth knowing:
 - **Notification matrix and inquiry business card (M2 D11 f).** `notification_preferences.in_app_enabled` (default true) next to `email_enabled` is the BR-NOT-17 in-app × email matrix: one row per user and event key, a missing row means both channels on. `inquiries.share_business_card` (default false) records the inquiry modal's "Share my business card" toggle (04 §3, INQ-01).
 - **Not built in M2 (flag-only, scope §4):** S6 `users.units` (FF_UNIT_PREFERENCE, B-64), S8 search log for popular-search chips (FF_DISCOVERY_PERSONALIZATION, B-60), S9 saved lists (FF_SAVED_LISTS, B-38). Each is additive when its flag is approved.
 - **S7 note, ticket channel (BR-TKT-12, BR-TKT-17, M2 decision D6).** `ticket_channel` is `web, email, chat, phone`. BR-TKT-12 lists Email / Phone / Chat / Internal: `internal` is missing and `web` (customer self-service tickets, stored now per D6) is not in the approved list. To settle before M5: add `internal` (`ALTER TYPE ... ADD VALUE`, usable only from the next migration) and either keep `web` once BR-TKT-17 is approved or remap it with a data migration.
+- **M3 Quoting (`20261201000000_m3_quoting`, scope §5 S1–S9, ADR-008, CTO D2/D3).**
+  - **RFQ (S3).** `sample_required` (04 §9 step 1, default false), `version` (ADR-005 token for RFQ-02 edits, CHECK ≥ 1), `cancel_reason` (BR-RFQ-09, non-blank when set), `source_inquiry_id` (Convert to RFQ, BR-INQ-06; FK `ON DELETE SET NULL`). `awarded_quotation_id` already existed.
+  - **Quotation (S4, ADR-008 §5/§7).** `decided_by_id` (buyer user of accept / reject / request revision), `reject_reason` + `reject_note` (BR-QT-06; free text because the reason list is B-74, FF_QUOTATION_REASON_CODES), `revision_request_fields text[]` (BR-QT-05; field list B-74), `withdraw_reason` (BR-QT-04, CHECK `quotations_withdraw_reason_ck`: required when `status = withdrawn`), `edit_version` (ADR-005 token for SQT-04 draft edits, CHECK ≥ 1; name fixed by ADR-008). `version` stays the revision number.
+  - **Revision snapshots (ADR-008 §7).** The **head row** (`parent_quotation_id IS NULL`) keeps the public `QT-<n>` id, the current version and the only live status; it is what `orders.quotation_id`, notifications and URLs point at. SQT-07 copies the superseded commercial fields into a **snapshot row** with `parent_quotation_id` = head, `version` = n, status frozen, and `public_id` = `<head public id>-v<n>` (e.g. `QT-1040-v1`), set explicitly so `next_public_id('QT')` is never called and no QT counter value is used. CHECK `quotations_public_id_fmt` (replaced): head ⇒ `^QT-[0-9]{4,}$`; snapshot ⇒ `^QT-[0-9]{4,}-v[0-9]+$` ending in `-v<version>`. Partial unique `quotations_snapshot_version_uq (parent_quotation_id, version)`. Every list, count, job and accept filters `parent_quotation_id IS NULL` (partial indexes `quotations_head_rfq_status_idx`, `quotations_head_supplier_status_idx`).
+  - **Inquiry (S5).** `first_replied_at` (first non-internal supplier reply: BR-INQ-11 indicator, BR-INQ-12 48 h signal), `closed_at`, `closed_by_id` (BR-INQ-08; CHECK actor ⇒ time). Back-filled for existing rows: `first_replied_at` from the earliest non-internal message sent by a member of the inquiry's supplier company; `closed_at` = `updated_at` for already-closed inquiries (actor unknown, NULL).
+  - **Hold mark (S5, ADR-008 §8, D3, B-70).** Hold is not a status. `held_at` + `hold_flag_hit_id` (FK to `flag_hits`, `ON DELETE SET NULL`; CHECK link ⇒ time) on `inquiries`, `rfqs` and `messages`, written only with FF_TRADE_HOLD on; ATRD-13 Release clears them. Quotations have no hold mark (B-70 does not cover them; hold stays refused for `quotation`). Partial indexes `*_held_idx (held_at) WHERE held_at IS NOT NULL`.
+  - **Trade flags (S6): `flag_hits`, not a new `trade_flags` table.** API_INVENTORY's "TradeFlag" for ATRD-07/12 maps to `flag_hits`, so WF-090 hit counts, WF-067 "flagged" and rule hits stay in one table. `flag_target` gained `quotation`. A manual staff flag is a row with `rule_id` NULL, `reason_code` (`trade_flag_reason`: `spam`, `off_platform_payment`, `abusive`, from 06 §8) and `created_by_id`; CHECK `flag_hits_manual_ck`: a rule hit never has a reason code, a row with a creator has no rule and has a reason code. Clear flag (ATRD-12) = `status dismissed` + `resolved_*`. Partial index `flag_hits_open_target_idx (target_type, created_at DESC) WHERE status = open`.
+  - **Trade cases (S6): `trade_cases`.** ATRD-08 Escalate and ATRD-09 Assign act on a record that may have no flag, so assignment and escalation live in one row per inquiry, RFQ or quotation (unique FK per target; CHECK `trade_cases_target_ck`: exactly one target, `assigned_to_id` ⇒ `assigned_at`, `escalated_by_id` ⇒ `escalated_at`), created on first assign/escalate: `assigned_to_id`, `assigned_at`, `escalated_at`, `escalated_by_id`, `escalation_reason` (B-75, FF_TRADE_ESCALATION). This replaces the scope's suggestion of putting these columns on `flag_hits`.
+  - **Trade notes (S7): `trade_notes`, not a polymorphic `internal_notes`.** Making `internal_notes.supplier_id` nullable would change M1 code that reads it as non-null (verification history, supplier notes) and would mix trade notes into ASUP-06. `trade_notes` has the same shape as `internal_notes` (author, author role, non-blank body) with exactly one of `inquiry_id`, `rfq_id`, `quotation_id` (CHECK `trade_notes_target_ck`). ATRD-10 "InternalNote" maps here. Supplier-team inquiry notes stay `messages.is_internal`.
+  - **Supplier stores (S1, S2, S8).** `quotation_templates` (supplier, name, `terms jsonb`, creator, `version`; FF_QUOTATION_TEMPLATES, may stay empty). `rfq_dismissals` (RFQ, supplier company, user who dismissed, time; unique `(rfq_id, supplier_id)` = per company, B-72 default; SRFQ-05). `saved_replies` (supplier, body, creator, `version`; FF_SAVED_REPLIES, B-73; the ≤ 20 / ≤ 1,000-character limits are proposed and enforced by the API only). `thread_type` gained `quotation` (S9, FF_RFQ_MESSAGES, B-71).
+  - **Order on accept (D2, ADR-008 §4).** No change needed: `orders` already has `quotation_id`, `status` default/entry `pending_supplier_acceptance`, `currency`, `subtotal_minor`/`shipping_cost_minor`/`total_minor` (CHECK), `fx_rate_to_usd`, `incoterm`, `payment_terms`, `acceptance_deadline`, `submitted_at`, `status_changed_at`, nullable `ship_to`; `order_items` holds the one line. `orders_one_live_per_quotation` guarantees one live order per quotation under a double accept.
+  - **Audit.** `audit_logs.entity_type` and `action` are free text; the `inquiry` / `rfq` / `quotation` / `order` event names (ADR-008 §2) are registered in code (`TRANSITION_AUDIT_EVENTS`), not in the schema.
+  - **Monitoring signals.** Partial `inquiries_unanswered_idx (created_at) WHERE first_replied_at IS NULL AND deleted_at IS NULL` (BR-INQ-12) and `rfqs_zero_quotes_idx (published_at) WHERE status = published AND quote_count = 0 AND deleted_at IS NULL` (BR-RFQ-14).
 - **Gated by blockers, deliberately absent:** reviews (B-23), shipment incident records (B-32), manual ledger adjustments (B-18), per-party dispute mediation channels (B-31). Adding them later is additive.
 - **Better Auth version modelled:** `better-auth@1.7.25` (latest stable at least 14 days old on 29 Nov 2026; 1.7.29 and the 1.8 betas are newer). Models: `user`, `session`, `account`, `verification`, `twoFactor` (field set read from `getAuthTables` with the `twoFactor` plugin). `packages/db` depends on it (exact pin) for `better-auth/crypto` in the seed. The backend agent must keep the same pin.
 
@@ -162,7 +190,7 @@ Values are stored exactly as listed (snake_case). M1 machines (spec 08 §F/§G, 
 | `ProductStatus` | `draft`, `pending_review`, `approved`, `rejected`, `changes_requested`, `archived` |
 | `CollectionStatus` | `draft`, `published`, `archived` |
 | `InquiryStatus` | `sent`, `awaiting_supplier`, `replied`, `quoted`, `closed`, `converted_rfq`, `converted_order` |
-| `ThreadType` | `inquiry`, `order`, `dispute`, `ticket` |
+| `ThreadType` | `inquiry`, `order`, `dispute`, `ticket`, `quotation` (M3, FF_RFQ_MESSAGES) |
 | `RfqVisibility` | `all_verified`, `exporters_only`, `invited` |
 | `RfqStatus` | `draft`, `published`, `quotes_received`, `shortlisted`, `awarded`, `closed`, `expired`, `cancelled`, `removed` |
 | `QuotationStatus` | `draft`, `submitted`, `revision_requested`, `revised`, `accepted`, `rejected`, `not_selected`, `expired`, `withdrawn` |
@@ -190,7 +218,8 @@ Values are stored exactly as listed (snake_case). M1 machines (spec 08 §F/§G, 
 | `SavedItemType` | `product`, `supplier`, `rfq` |
 | `SavedSearchKind` | `search`, `filter_set` (M2) |
 | `AddressType` | `ship_to`, `bill_to` (M2) |
-| `FlagTarget` | `supplier`, `product`, `rfq`, `order`, `buyer`, `message` |
+| `FlagTarget` | `supplier`, `product`, `rfq`, `order`, `buyer`, `message`, `inquiry` (M1), `quotation` (M3) |
+| `TradeFlagReason` | `spam`, `off_platform_payment`, `abusive` (M3, 06 §8 manual trade flags) |
 | `FlagAction` | `flag`, `hold`, `warn` (`warn` only with FF_FLAG_RULE_EXTRAS) |
 | `FlagSeverity` | `low`, `medium`, `high` |
 | `FlagStatus` | `open`, `dismissed`, `actioned` |
@@ -214,8 +243,9 @@ Spec 09 "Key indexes" are all present, plus one for every foreign key and every 
 | Product filters (04 §2, WF-003) | GIN on `products.certifications`, `products.export_markets`, `products.incoterms` (M2); btree on `price_min_minor`, `moq`, `lead_time_days` (M2), `featured` |
 | Supplier directory (04 §4, WF-008) | `supplier_companies (verification_level, status)`, `(division)` (M2), `(district)`, `(status)`, `(company_type)`, `(established_year)` (M2, years in business); GIN trigram on `legal_name` and `brand_name`; GIN on `export_markets`, `main_categories`, `certifications`; partial `supplier_companies_featured_idx` (WF-011) |
 | Buyer discovery (WF-012/013/029) | `saved_items (user_id, item_type, item_id)` unique, `(item_type, item_id)`; `saved_searches (user_id, kind)`, partial `saved_searches_alerts_idx`; `recent_views (user_id, viewed_at)`; `addresses (buyer_company_id, type)`, partial unique `addresses_default_uq` |
-| RFQ | `rfqs (status, category_id)`, `(status, deadline)`, `(buyer_company_id, status)` |
-| Quotations | `(rfq_id, status)`, `(supplier_id, status)`, `(buyer_company_id, status)`, `(valid_until)` |
+| RFQ | `rfqs (status, category_id)`, `(status, deadline)`, `(buyer_company_id, status)`, `(source_inquiry_id)`; partial `rfqs_zero_quotes_idx`, `rfqs_held_idx`; `rfq_dismissals` unique `(rfq_id, supplier_id)`, `(supplier_id, created_at)` (feed exclusion) |
+| Quotations | `(rfq_id, status)`, `(supplier_id, status)`, `(buyer_company_id, status)`, `(valid_until)`, `(decided_by_id)`; partial head-only `quotations_head_rfq_status_idx`, `quotations_head_supplier_status_idx`; partial unique `quotations_snapshot_version_uq`; `quotation_templates (supplier_id, updated_at)` |
+| Trade monitoring (WF-067) | `inquiries_unanswered_idx`, `rfqs_zero_quotes_idx`, `flag_hits_open_target_idx`, `*_held_idx`; `trade_cases` unique per target, `(assigned_to_id)`, `(escalated_at)`; `trade_notes (<target>_id, created_at)` |
 | Orders | `(buyer_company_id, status)`, `(supplier_id, status)`, `(status)`; cron scans `orders_pending_acceptance_idx` (status = pending_supplier_acceptance, by deadline) and `orders_delivered_unconfirmed_idx`; `(status, clearance_eligible_at)` |
 | Shipments | `(status, eta)`, `(order_id)`, `(tracking_number)` |
 | Tickets | `(status, priority)`, `(assignee_id, status)`, `(resolution_due)`, `(requester_id)` |
@@ -254,6 +284,7 @@ Query plans: with 15 seeded products the planner chooses sequential scans, so pl
 - `20261130100000_m2_discovery` M2 Discovery (scope §4 S1-S5): enums `saved_search_kind`, `address_type`; tables `addresses`, `search_synonyms`; `buyer_companies.version`; `supplier_companies.featured / featured_at / featured_position`; `saved_searches.kind / last_seen_at / new_match_count`; CHECKs `buyer_companies_version_ck`, `addresses_ck`, `supplier_companies_featured_ck`, `saved_searches_ck`, `search_synonyms_ck`; partial indexes `addresses_default_uq`, `supplier_companies_featured_idx`, `saved_searches_alerts_idx`; function `tenzen_text_array_to_string`; `products.search_vector` re-created with keywords; new generated `supplier_companies.search_vector`; filter indexes (`products.incoterms`, `products.lead_time_days`, `supplier_companies.division`, `.established_year`). Table count 65. Tested with `pnpm db:migrate:check` (empty database) and on top of an M1-seeded database (HEAD migrations + HEAD seed, then this migration + the M2 seed twice: same counts as a fresh run, the second run changes nothing, no drift).
 - `20261130110000_m2_contract_fields` (D11 f) `notification_preferences.in_app_enabled` (existing rows get in-app on) and `inquiries.share_business_card`. Ticket requester fields and `users.units` wait for their flags. Tested with `pnpm db:migrate:check` and the M1-seeded upgrade run.
 - `20261130000200_m1_invite_roles_category_image` `team_invites.staff_roles` (back-filled for staff invites from their `invitation.created` audit row when it lists the row's own `staff_role`, else `[staff_role]`) with CHECK `team_invites_staff_roles_ck`; `categories.image_upload_id` FK + index. Table count unchanged (63). Tested with `pnpm db:migrate:check`.
+- `20261201000000_m3_quoting` M3 Quoting (scope §5 S1–S9, ADR-008): enum `trade_flag_reason`; `flag_target` + `quotation`, `thread_type` + `quotation`; tables `quotation_templates`, `rfq_dismissals`, `saved_replies`, `trade_cases`, `trade_notes`; columns on `rfqs`, `quotations`, `inquiries`, `messages`, `flag_hits` (above); `quotations_public_id_fmt` replaced to allow `QT-<n>-v<version>` snapshots; CHECKs and partial indexes above; S5 back-fill of `first_replied_at` / `closed_at`. Additive: no row deleted, no column dropped. Tested with `pnpm db:migrate:check`, the full seed on top, and the back-fill re-run on a seeded database.
 - Workflow for a change: edit `schema.prisma`; generate the SQL against a throwaway database with every migration applied: `node scripts/with-db.mjs pnpm --filter @tenzen/db exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` (or `prisma migrate dev --name <change>` against the local database, never a shared one); save it as `prisma/migrations/<timestamp>_<name>/migration.sql`, add any extra SQL (CHECKs, triggers, partial indexes, data back-fills), then run `pnpm db:migrate:check`. Never use a value added to an enum in the same migration (PostgreSQL rejects it inside the transaction).
 - `pnpm db:migrate:check` applies every migration to an empty throwaway database and fails on any drift between the migrations and `schema.prisma`. CI runs it, and `pnpm test:api` re-applies all migrations to a fresh database on every run (`scripts/with-db.mjs`).
 - Staging is changed only by migrations run from CI/deploy (`prisma migrate deploy`). Production is out of scope.
