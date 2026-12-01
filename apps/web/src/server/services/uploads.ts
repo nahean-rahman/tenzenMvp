@@ -38,6 +38,7 @@ import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { auditMetadata, requestActor } from "../audit";
+import { canReadInquiryMessage, messageSideOf } from "./trade-access";
 import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
 import {
   DOWNLOAD_URL_TTL_MS,
@@ -208,23 +209,24 @@ export async function canReadAttachedEntity(ctx: SessionContext, f: FileRow): Pr
         can(p, "supplier.company.view", { supplierCompanyId: c.id })
       );
     }
-    // M2 INQ-01 inquiry attachments (BR-FILE-03): files of a message in an inquiry thread. The buyer company's inquiry
-    // viewers and the supplier's inquiry viewers (the two parties of the thread); staff read them from M3 monitoring.
+    // M2 INQ-01 inquiry attachments (BR-FILE-03), ADR-009 item 2: the file must be listed on that inquiry message, and
+    // who may read it is decided only by trade-access `canReadInquiryMessage` (both parties for normal messages, staff
+    // with admin.trade.view; internal notes (BR-INQ-09) only the supplier team; held messages the sender's side and
+    // staff). Messages of other thread types stay unreadable until an amendment covers them.
     case "Message": {
       const m = await db().message.findFirst({
-        where: { id: f.attachedId, threadType: "inquiry", deletedAt: null },
-        select: { threadId: true },
+        where: { id: f.attachedId, threadType: "inquiry", deletedAt: null, attachmentFileIds: { has: f.id } },
+        select: { threadType: true, threadId: true, isInternal: true, heldAt: true, deletedAt: true },
       });
       if (!m) return false;
       const inq = await db().inquiry.findFirst({
         where: { id: m.threadId, deletedAt: null },
-        select: { buyerCompanyId: true, supplierId: true },
+        select: { buyerCompanyId: true, supplierId: true, heldAt: true, deletedAt: true },
       });
       if (!inq) return false;
-      return (
-        can(p, "buyer.inquiries.view", { buyerCompanyId: inq.buyerCompanyId }) ||
-        can(p, "supplier.inquiries.view", { supplierCompanyId: inq.supplierId })
-      );
+      const side = await messageSideOf(db(), f.attachedId);
+      if (!side) return false;
+      return canReadInquiryMessage(ctx, inq, { ...m, side });
     }
     default:
       return false;
