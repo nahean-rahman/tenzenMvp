@@ -99,7 +99,7 @@ async function supplierCaller(ctx: SessionContext, key: "supplier.quotations.vie
 }
 
 /** Writes: the caller's company must not be suspended (ROLES "Suspended supplier company", B-25 off-behaviour). */
-async function supplierWriter(ctx: SessionContext): Promise<SupplierCaller> {
+export async function supplierWriter(ctx: SessionContext): Promise<SupplierCaller> {
   const c = await supplierCaller(ctx, "supplier.quotations.write");
   if (c.supplier.status === "suspended") {
     throw forbidden("supplier_suspended", "Your company is suspended, so quotations can't be changed.");
@@ -1081,7 +1081,8 @@ export async function getSupplierQuotation(ctx: SessionContext, publicId: string
       submit: writer && status === "draft" && quoteLock === null && sourceOpen,
       withdraw: writer && (status === "submitted" || status === "revised"),
       revise: writer && status === "revision_requested" && quoteLock === null && sourceOpen,
-      message: writer && flags.FF_RFQ_MESSAGES && status !== "draft",
+      // B-71: RFQ quotations only (an inquiry quotation uses the inquiry thread; SQT-13/14 answer 404 for it).
+      message: writer && flags.FF_RFQ_MESSAGES && status !== "draft" && r.rfq !== null,
     },
   };
 }

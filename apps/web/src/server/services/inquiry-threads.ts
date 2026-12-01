@@ -58,7 +58,8 @@ export async function attachInquiryUploads(
 }
 
 /**
- * D-09 rules with target `message` on a new inquiry message (INQ-05, SINQ-04). A message rule tests the same fields as
+ * D-09 rules with target `message` on a new inquiry message (INQ-05, SINQ-04) or quotation-thread message (BQT-09,
+ * SQT-14, B-71; `details.quotationId` instead of `details.inquiryId`). A message rule tests the same fields as
  * an inquiry rule (`INQUIRY_RULE_FIELDS`): `message` is the message text and `attachments` its file count; fields the
  * message lacks (product, quantity, unit) are empty. One open FlagHit per matching rule (target_type `message`, target_id
  * the message). Rules only flag for review (BR-PRD-12): a match never blocks the message. `hold` (CTO D3, ADR-008 §8):
@@ -68,7 +69,7 @@ export async function attachInquiryUploads(
  */
 export async function recordMessageHits(
   tx: DbOrTx,
-  m: { id: string; inquiryPublicId: string; body: string; attachments: number; at: Date },
+  m: { id: string; body: string; attachments: number; at: Date } & ({ inquiryPublicId: string } | { quotationPublicId: string }),
   opts: { tradeHold: boolean },
 ): Promise<{ hits: RecordedHit[]; holdHitId: string | null }> {
   const rules = await tx.flagRule.findMany({ where: { target: "message", enabled: true }, orderBy: { createdAt: "asc" } });
@@ -89,7 +90,11 @@ export async function recordMessageHits(
         severity: r.severity,
         reason: r.name,
         matched,
-        details: { matchType: def.matchType, inquiryId: m.inquiryPublicId, messageId: m.id },
+        details: {
+          matchType: def.matchType,
+          ...("inquiryPublicId" in m ? { inquiryId: m.inquiryPublicId } : { quotationId: m.quotationPublicId }),
+          messageId: m.id,
+        },
       },
       select: { id: true },
     });
