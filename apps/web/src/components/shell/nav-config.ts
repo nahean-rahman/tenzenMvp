@@ -36,8 +36,9 @@ export interface NavItem {
   /** Path prefix that marks this item active when it differs from `href` (e.g. all settings tabs). */
   match?: string;
   /**
-   * Staff consoles: the permission key(s) a role needs to see the item (any one of them), per spec 12 and
-   * docs/ROLES_AND_PERMISSIONS.md. Hiding is a courtesy; every page and endpoint still checks on the server.
+   * Staff consoles and the supplier portal: the permission key(s) a role needs to see the item (any one of them), per
+   * spec 12 and docs/ROLES_AND_PERMISSIONS.md; the same key the target page guards with, so no visible item ends in a
+   * denial (M3 D4). Hiding is a courtesy; every page and endpoint still checks on the server.
    */
   requires?: PermissionKey | readonly PermissionKey[];
   /** D2 release switch the item's target ships behind; the item is hidden while it is off (see `gatedNav`). */
@@ -110,37 +111,117 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
       ],
     },
   ],
+  // Supplier `requires` = the key each page guards with (guardSupplierPage), per supplier role in
+  // docs/ROLES_AND_PERMISSIONS.md: e.g. Logistics has no Quotations, Finance no Inquiries / RFQ Marketplace.
   supplier: [
-    { label: "Overview", items: [{ label: "Dashboard", href: "/supplier", icon: "layout" }] },
+    {
+      label: "Overview",
+      items: [
+        {
+          label: "Dashboard",
+          href: "/supplier",
+          icon: "layout",
+          requires: "supplier.company.view",
+        },
+      ],
+    },
     {
       label: "Sell",
       items: [
-        { label: "Products", href: "/supplier/products", icon: "package" },
-        { label: "Inquiries", href: "/supplier/inquiries", icon: "message", gate: "rfq" },
-        { label: "RFQ Marketplace", href: "/supplier/rfqs", icon: "file-text", gate: "rfq" },
-        { label: "Quotations", href: "/supplier/quotations", icon: "quote", gate: "rfq" },
+        {
+          label: "Products",
+          href: "/supplier/products",
+          icon: "package",
+          requires: "supplier.products.view",
+        },
+        {
+          label: "Inquiries",
+          href: "/supplier/inquiries",
+          icon: "message",
+          requires: "supplier.inquiries.view",
+          gate: "rfq",
+        },
+        {
+          label: "RFQ Marketplace",
+          href: "/supplier/rfqs",
+          icon: "file-text",
+          requires: "supplier.rfqs.view",
+          gate: "rfq",
+        },
+        {
+          label: "Quotations",
+          href: "/supplier/quotations",
+          icon: "quote",
+          requires: "supplier.quotations.view",
+          gate: "rfq",
+        },
       ],
     },
     {
       label: "Fulfil",
       items: [
-        { label: "Orders", href: "/supplier/orders", icon: "check-square", gate: "orders" },
-        { label: "Shipping", href: "/supplier/shipments", icon: "truck", gate: "orders" },
+        {
+          label: "Orders",
+          href: "/supplier/orders",
+          icon: "check-square",
+          requires: "supplier.orders.view",
+          gate: "orders",
+        },
+        {
+          label: "Shipping",
+          href: "/supplier/shipments",
+          icon: "truck",
+          requires: "supplier.shipments.view",
+          gate: "orders",
+        },
       ],
     },
     {
       label: "Money",
-      items: [{ label: "Finance", href: "/supplier/finance", icon: "wallet", gate: "money" }],
+      items: [
+        {
+          label: "Finance",
+          href: "/supplier/finance",
+          icon: "wallet",
+          requires: "supplier.finance.view",
+          gate: "money",
+        },
+      ],
     },
     {
       label: "Company",
       items: [
-        { label: "Profile", href: "/supplier/company", icon: "factory" },
-        { label: "Verification", href: "/supplier/verification", icon: "shield" },
-        { label: "Team", href: "/supplier/settings/team", icon: "users" },
+        {
+          label: "Profile",
+          href: "/supplier/company",
+          icon: "factory",
+          requires: "supplier.company.view",
+        },
+        {
+          label: "Verification",
+          href: "/supplier/verification",
+          icon: "shield",
+          requires: "supplier.verification.view",
+        },
+        {
+          label: "Team",
+          href: "/supplier/settings/team",
+          icon: "users",
+          requires: "supplier.team.manage",
+        },
       ],
     },
-    { label: "Help", items: [{ label: "Support", href: "/supplier/support", icon: "help" }] },
+    {
+      label: "Help",
+      items: [
+        {
+          label: "Support",
+          href: "/supplier/support",
+          icon: "help",
+          requires: "support.tickets.own",
+        },
+      ],
+    },
   ],
   admin: [
     {
@@ -519,6 +600,20 @@ export function marketplaceGates(
   };
 }
 
+/**
+ * Exit of the Support dashboard's permission-denied state (staff who work tickets without `support.dashboard.view`).
+ * The ticket queue is M5 (FF_RELEASE_M5_MONEY_SUPPORT); while it is off the exit is the Help Center, the same fallback
+ * as the support Help link (M3 D4: no link to a page that is not built yet).
+ */
+export function supportDeniedExit(gates: Partial<Record<ReleaseGate, boolean>> = {}): {
+  href: string;
+  label: string;
+} {
+  return gates.money === true
+    ? { href: "/support/tickets", label: "Go to the ticket queue" }
+    : { href: "/help", label: "Open the Help Center" };
+}
+
 /** Trust programmes shown in the footer (WF-116). Names only: partner logos wait for agreements and artwork. */
 export const TRUST_BADGES = [
   { label: "Verified Supplier Program", detail: "Document-checked suppliers" },
@@ -527,8 +622,16 @@ export const TRUST_BADGES = [
   { label: "Dispute Support", detail: "Staff-reviewed cases" },
 ] as const;
 
-/** Notification centre route per workspace (NTF panel footer link); admin and support have none in spec 03. */
-export function notificationsHref(kind: WorkspaceKind | null): string | null {
+/**
+ * Notification centre route per workspace (NTF panel "View all" link); admin and support have none in spec 03. The
+ * centres (F-NOT-01) ship with M5, so while FF_RELEASE_M5_MONEY_SUPPORT (`money`) is off there is none (null): the
+ * panel stays, without the link (M3 D4: no visible link returns 404).
+ */
+export function notificationsHref(
+  kind: WorkspaceKind | null,
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+): string | null {
+  if (gates.money !== true) return null;
   if (kind === "supplier") return "/supplier/notifications";
   if (kind === "admin" || kind === "support") return null;
   return "/buyer/notifications";

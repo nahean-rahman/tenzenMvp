@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { MembershipRole, Principal } from "@tenzen/shared";
 import { formatUntil, safeInternalPath, timeAgo } from "./format";
 import {
   SIDEBARS,
@@ -9,7 +10,9 @@ import {
   gatedNav,
   kindOfPath,
   marketplaceGates,
+  navFor,
   notificationsHref,
+  supportDeniedExit,
 } from "./nav-config";
 import {
   RECENT_MAX,
@@ -66,8 +69,10 @@ describe("nav", () => {
   it("maps paths and notification centres", () => {
     expect(kindOfPath("/supplier/products")).toBe("supplier");
     expect(kindOfPath("/search")).toBeNull();
-    expect(notificationsHref("admin")).toBeNull();
-    expect(notificationsHref(null)).toBe("/buyer/notifications");
+    expect(notificationsHref("admin", { money: true })).toBeNull();
+    expect(notificationsHref(null, { money: true })).toBe("/buyer/notifications");
+    expect(notificationsHref("buyer", { money: true })).toBe("/buyer/notifications");
+    expect(notificationsHref("supplier", { money: true })).toBe("/supplier/notifications");
   });
 });
 
@@ -249,5 +254,174 @@ describe("format", () => {
   it("formats the maintenance deadline", () => {
     expect(formatUntil("2026-11-30T02:00:00Z")).toBe("02:00 UTC, 30 Nov 2026");
     expect(formatUntil("x")).toBe("");
+  });
+});
+
+describe("M5 links outside the sidebars (ADR-007 §8 amendment, M3 D4)", () => {
+  it("the notification panel's View all (M5 notification centre) shows only while money is on", () => {
+    for (const kind of ["buyer", "supplier", null] as const) {
+      expect(notificationsHref(kind), String(kind)).toBeNull();
+      expect(notificationsHref(kind, { rfq: true, orders: true, money: false })).toBeNull();
+    }
+    expect(notificationsHref("supplier", { money: true })).toBe("/supplier/notifications");
+  });
+  it("the Support dashboard denial exits to /help while money is off, else to the ticket queue", () => {
+    expect(supportDeniedExit()).toEqual({ href: "/help", label: "Open the Help Center" });
+    expect(supportDeniedExit({ rfq: true, money: false }).href).toBe("/help");
+    expect(supportDeniedExit({ money: true })).toEqual({
+      href: "/support/tickets",
+      label: "Go to the ticket queue",
+    });
+  });
+});
+
+describe("supplier sidebar per role (docs/ROLES_AND_PERMISSIONS.md, M3 D4: no item that ends in a denial)", () => {
+  const member = (role: MembershipRole): Principal => ({
+    userId: "u1",
+    staffRoles: [],
+    memberships: [{ companyKind: "supplier", companyId: "c1", role }],
+    twoFactorVerified: false,
+  });
+  const labels = (role: MembershipRole, gates: Parameters<typeof gatedNav>[1]) =>
+    navFor(gatedNav(SIDEBARS.supplier, gates), member(role)).flatMap((g) =>
+      g.items.map((i) => i.label),
+    );
+  const all = { rfq: true, orders: true, money: true };
+  const shipped = { rfq: true, orders: false, money: false };
+
+  it.each([
+    [
+      "owner",
+      [
+        "Dashboard",
+        "Products",
+        "Inquiries",
+        "RFQ Marketplace",
+        "Quotations",
+        "Orders",
+        "Shipping",
+        "Finance",
+        "Profile",
+        "Verification",
+        "Team",
+        "Support",
+      ],
+    ],
+    [
+      "manager",
+      [
+        "Dashboard",
+        "Products",
+        "Inquiries",
+        "RFQ Marketplace",
+        "Quotations",
+        "Orders",
+        "Shipping",
+        "Finance",
+        "Profile",
+        "Verification",
+        "Support",
+      ],
+    ],
+    [
+      "sales",
+      [
+        "Dashboard",
+        "Products",
+        "Inquiries",
+        "RFQ Marketplace",
+        "Quotations",
+        "Orders",
+        "Shipping",
+        "Profile",
+        "Verification",
+        "Support",
+      ],
+    ],
+    [
+      "logistics",
+      [
+        "Dashboard",
+        "Products",
+        "Inquiries",
+        "RFQ Marketplace",
+        "Orders",
+        "Shipping",
+        "Profile",
+        "Verification",
+        "Support",
+      ],
+    ],
+    [
+      "finance",
+      [
+        "Dashboard",
+        "Products",
+        "Quotations",
+        "Orders",
+        "Shipping",
+        "Finance",
+        "Profile",
+        "Verification",
+        "Support",
+      ],
+    ],
+    [
+      "viewer",
+      [
+        "Dashboard",
+        "Products",
+        "Inquiries",
+        "RFQ Marketplace",
+        "Quotations",
+        "Orders",
+        "Shipping",
+        "Profile",
+        "Verification",
+        "Support",
+      ],
+    ],
+  ] as const)("%s sees exactly the items whose page key the role holds", (role, expected) => {
+    expect(labels(role, all)).toEqual(expected);
+  });
+
+  it("with the shipped switches, Logistics has no Quotations and Finance no Inquiries / RFQ Marketplace", () => {
+    expect(labels("logistics", shipped)).toEqual([
+      "Dashboard",
+      "Products",
+      "Inquiries",
+      "RFQ Marketplace",
+      "Profile",
+      "Verification",
+      "Support",
+    ]);
+    expect(labels("finance", shipped)).toEqual([
+      "Dashboard",
+      "Products",
+      "Quotations",
+      "Profile",
+      "Verification",
+      "Support",
+    ]);
+    // Groups left empty disappear (Finance role: no Fulfil / Money while M4 / M5 are off).
+    expect(
+      navFor(gatedNav(SIDEBARS.supplier, shipped), member("finance")).map((g) => g.label),
+    ).toEqual(["Overview", "Sell", "Company", "Help"]);
+  });
+
+  it("every supplier item names the permission key its page guards with", () => {
+    for (const it of SIDEBARS.supplier.flatMap((g) => g.items))
+      expect(it.requires, it.href).toBeTruthy();
+  });
+
+  it("a principal without a supplier membership sees no supplier item", () => {
+    const buyerOnly: Principal = {
+      userId: "u2",
+      staffRoles: [],
+      memberships: [{ companyKind: "buyer", companyId: "b1", role: "owner" }],
+      twoFactorVerified: false,
+    };
+    const items = navFor(gatedNav(SIDEBARS.supplier, all), buyerOnly).flatMap((g) => g.items);
+    expect(items.map((i) => i.href)).toEqual(["/supplier/support"]); // support.tickets.own is held by every customer role
   });
 });

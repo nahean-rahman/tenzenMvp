@@ -88,7 +88,7 @@ export function MarketplaceHeader({
           </span>
           {me ? (
             <>
-              <NotificationsButton signInHref={signInHref} />
+              <NotificationsButton signInHref={signInHref} gates={gates} />
               {/* D2: the buyer inquiry inbox ships with M3 (FF_RELEASE_M3_QUOTING); no link to it before then. */}
               {gates.rfq ? (
                 <Link

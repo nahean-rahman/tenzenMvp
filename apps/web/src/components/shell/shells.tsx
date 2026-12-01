@@ -182,7 +182,7 @@ function PortalTopBar({
               />
             </span>
           ) : null}
-          {nav ? <NotificationsButton workspace={kind} signInHref={signInHref} /> : null}
+          {nav ? <NotificationsButton workspace={kind} signInHref={signInHref} gates={gates} /> : null}
           <Link
             href={kind === "support" && !gates.money ? "/help" : HELP[kind]}
             aria-label="Help"
