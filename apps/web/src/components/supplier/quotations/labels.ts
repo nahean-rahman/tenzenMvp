@@ -62,23 +62,28 @@ export function rfqBuyerText(b: RfqBuyerSummary | null | undefined): string | nu
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** The buyer cell: the inquiry buyer's company, or the RFQ buyer summary (no name, BR-RFQ-13). */
+/**
+ * The buyer cell: the inquiry buyer's company, or the RFQ buyer summary (no name, BR-RFQ-13). "RFQ buyer" only when
+ * the quotation answers an RFQ whose summary is empty; with no linked source at all (rfq_id and inquiry_id are both
+ * nullable, spec 09, ON DELETE SET NULL; e.g. the seeded quotations behind the M1 orders) it is "—" (UX-5).
+ */
 export function buyerText(b: QuotationBuyerRef): string {
-  if (b.kind === "inquiry_buyer" && b.inquiryBuyer) {
+  if (b.kind === "inquiry_buyer") {
+    if (!b.inquiryBuyer) return "—";
     const c = countryLabel(b.inquiryBuyer.country);
     return c ? `${b.inquiryBuyer.companyName} · ${c}` : b.inquiryBuyer.companyName;
   }
   return rfqBuyerText(b.rfqBuyer) ?? "RFQ buyer";
 }
 
-/** "RFQ-1042 · Jute tote bags" or "Inquiry INQ-2001". */
+/** "RFQ-1042 · Jute tote bags" or "INQ-2001"; `id` null when no RFQ or inquiry is linked (shown as "—", UX-5). */
 export function sourceText(q: Pick<QuotationSummary, "source">): {
-  id: string;
+  id: string | null;
   title: string | null;
 } {
   if (q.source.kind === "rfq" && q.source.rfq)
     return { id: q.source.rfq.id, title: q.source.rfq.title };
-  return { id: q.source.inquiry?.id ?? "Inquiry", title: null };
+  return { id: q.source.inquiry?.id ?? null, title: null };
 }
 
 /** CTO D2: while FF_RELEASE_M4_ORDERS is off the order is plain text, never a link. */

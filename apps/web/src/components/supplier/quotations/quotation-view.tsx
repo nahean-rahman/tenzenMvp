@@ -170,9 +170,11 @@ export function QuotationView({
           </dl>
         </Card>
         <Card className="flex min-w-0 flex-col gap-3" data-testid="quotation-source">
-          <h2 className="t-h3 text-ink">{q.source.kind === "rfq" ? "RFQ" : "Inquiry"}</h2>
+          <h2 className="t-h3 text-ink">
+            {!src.id ? "Source" : q.source.kind === "rfq" ? "RFQ" : "Inquiry"}
+          </h2>
           <p className="t-body text-ink">
-            <RecordId id={src.id} />
+            {src.id ? <RecordId id={src.id} /> : "—"}
             {src.title ? <span className="block [overflow-wrap:anywhere]">{src.title}</span> : null}
           </p>
           <p className="t-small text-ink-muted">Buyer: {buyerText(q.buyer)}</p>

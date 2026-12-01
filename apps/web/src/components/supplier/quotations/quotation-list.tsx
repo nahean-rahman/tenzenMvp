@@ -129,7 +129,7 @@ export function QuotationList({
         return (
           <span className="flex min-w-0 flex-col">
             <span className="t-body text-ink [overflow-wrap:anywhere]">
-              <RecordId id={s.id} />
+              {s.id ? <RecordId id={s.id} /> : "—"}
               {s.title ? ` ${s.title}` : r.product ? ` ${r.product.name}` : ""}
             </span>
             <span className="t-small text-ink-muted">{buyerText(r.buyer)}</span>

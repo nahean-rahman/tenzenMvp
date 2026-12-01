@@ -156,7 +156,13 @@ function inquirySource(i: SupplierInquiry): SourceInfo {
 
 function quotationSource(q: SupplierQuotation): SourceInfo {
   const s = sourceText(q);
-  return { kind: q.source.kind, id: s.id, title: s.title, lines: [], buyer: buyerText(q.buyer) };
+  return {
+    kind: q.source.kind,
+    id: s.id ?? "—",
+    title: s.title,
+    lines: [],
+    buyer: buyerText(q.buyer),
+  };
 }
 
 const currentHref = () =>
