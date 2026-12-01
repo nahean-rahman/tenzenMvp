@@ -33,8 +33,8 @@
       "status": "in_progress",
       "attempts": 1,
       "branch": "m3-quoting",
-      "updated": "2026-12-01T00:58:01.890Z",
-      "note": "plan step"
+      "updated": "2026-12-01T05:47:38.429Z",
+      "note": "build done; review panel"
     },
     "M4": {
       "status": "pending",
