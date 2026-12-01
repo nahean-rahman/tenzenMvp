@@ -94,7 +94,28 @@ export const FEATURE_FLAGS = [
  * Release switches (M2 scope, CTO decision D2): entry points to later milestones' screens, off until that milestone
  * ships and re-tests the M2 screens. Release toggles, not business-rule flags; mirrored in @tenzen/shared RELEASE_FLAGS.
  */
-export const RELEASE_FEATURE_FLAGS = ["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"];
+export const RELEASE_FEATURE_FLAGS = [
+  "FF_RELEASE_M3_QUOTING",
+  "FF_RELEASE_M4_ORDERS",
+  "FF_RELEASE_M5_MONEY_SUPPORT", // M3 CTO decision D4 (ADR-007 §8 amendment): M5 sidebar links
+];
+
+/**
+ * M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79), all off. T3-08 registers the same keys in @tenzen/shared
+ * PROPOSED_FLAGS; until then the flag service ignores these rows (resolveFlags reads registered keys only).
+ */
+export const M3_FEATURE_FLAGS = [
+  "FF_NOTIFY_TRADE_EVENTS", // B-68, BR-NOT-20
+  "FF_ACCEPT_SHIP_TO", // B-69, BR-ORD-32
+  "FF_TRADE_HOLD", // B-70, BR-ADM-16
+  "FF_RFQ_MESSAGES", // B-71, BR-RFQ-18
+  "FF_RFQ_FEED_RULES", // B-72, BR-RFQ-19
+  "FF_SAVED_REPLIES", // B-73, BR-INQ-17
+  "FF_QUOTATION_REASON_CODES", // B-74, BR-QT-12
+  "FF_TRADE_ESCALATION", // B-75, BR-ADM-15
+  "FF_NOTIFY_INQUIRY_MESSAGES", // B-78, BR-NOT-21
+  "FF_SUSPENDED_SUPPLIER_QUOTES", // B-79, BR-QT-14
+];
 
 export async function seedOps(db: Db): Promise<void> {
   // ---- verification cases + documents ---------------------------------------------------------
@@ -583,6 +604,17 @@ export async function seedOps(db: Db): Promise<void> {
       })),
     }),
   );
+  await insertMany("feature flags (M3 proposed)", M3_FEATURE_FLAGS, (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({
+        id: uid(`ff:${key}`),
+        key,
+        enabled: false,
+        description: "Proposed default off. See docs/BLOCKERS.md.",
+      })),
+    }),
+  );
   await insertMany("feature flags (release)", RELEASE_FEATURE_FLAGS, (rows) =>
     db.featureFlag.createMany({
       skipDuplicates: true,
@@ -590,7 +622,7 @@ export async function seedOps(db: Db): Promise<void> {
         id: uid(`ff:${key}`),
         key,
         enabled: false,
-        description: "Release switch (M2 decision D2): off until the target milestone ships.",
+        description: "Release switch (M2 decision D2, M3 decision D4): off until the target milestone ships.",
       })),
     }),
   );

@@ -13,6 +13,7 @@ import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
 import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-rules";
 import { uid } from "../../../packages/db/seed/helpers";
 import { repairSeedBuyerContacts } from "../../../packages/db/seed/repair";
+import { M3_FEATURE_FLAGS, RELEASE_FEATURE_FLAGS } from "../../../packages/db/seed/ops";
 
 // The seed runs in its own fresh database: other API tests insert users, companies and categories into the
 // shared run database, so exact counts there would depend on test file order.
@@ -34,12 +35,12 @@ const EXPECTED: Record<string, number> = {
   product_revisions: 45,
   product_images: 133, // 42 sample rows + a 3rd stored image for 19 non-draft products (UX-25; PRD-6305 keeps 2) + 3 x 24 M2
   collections: 2,
-  inquiries: 6,
-  messages: 14,
-  rfqs: 1,
-  quotations: 14,
-  orders: 7,
-  order_items: 7,
+  inquiries: 10, // + M3: INQ-3307 quoted, 3308 closed, 3309 converted to RFQ, 3310 sent (unanswered, flagged)
+  messages: 25, // + M3: 11 inquiry messages (INQ-3303 thread + the four new inquiries)
+  rfqs: 8, // + M3: RFQ-8822..8828
+  quotations: 24, // + M3: 9 head rows QT-1047..1055 and the revision snapshot QT-1047-v1
+  orders: 8, // + M3: ORD-24019 created on accepting QT-1050
+  order_items: 8,
   shipments: 5,
   shipment_events: 21,
   payments: 7,
@@ -53,8 +54,9 @@ const EXPECTED: Record<string, number> = {
   tickets: 3,
   ticket_messages: 6,
   kb_articles: 13, // KB-0101..0105 + 8 WF-030 Help Center articles (M2 scope §6.7)
-  feature_flags: 71, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
-  // 11 M2 proposed flags, 2 M2 release switches and FF_SEARCH_RANKING_BOOSTS (B-66) (all off)
+  feature_flags: 82, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
+  // 11 M2 proposed flags, 2 M2 release switches and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags and the
+  // M3 release switch FF_RELEASE_M5_MONEY_SUPPORT (all off)
   system_settings: 10,
   fx_rates: 2,
   flag_rules: 6,
@@ -63,7 +65,7 @@ const EXPECTED: Record<string, number> = {
   supplier_consents: 60,
   internal_notes: 4,
   moderation_appeals: 1,
-  flag_hits: 3,
+  flag_hits: 4, // + M3: the open manual trade flag on INQ-3310
   product_imports: 0,
   // M2 discovery
   addresses: 6,
@@ -71,6 +73,13 @@ const EXPECTED: Record<string, number> = {
   saved_items: 17,
   saved_searches: 7,
   recent_views: 17,
+  // M3 quoting
+  rfq_invites: 2,
+  rfq_dismissals: 0,
+  trade_cases: 1,
+  trade_notes: 1,
+  quotation_templates: 0,
+  saved_replies: 0,
 };
 
 let first: Record<string, number>;
@@ -258,8 +267,12 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     expect(counters.RFQ).toBeGreaterThanOrEqual(8821n);
     expect(counters.SUP).toBeGreaterThanOrEqual(1014n);
     const flags = await db.featureFlag.findMany({ select: { key: true, enabled: true } });
-    // Every registered flag has a row; only the D-10 proposed-screen flags are on (BR-GEN-19).
-    expect(flags.map((f) => f.key).sort()).toEqual([...FLAG_KEYS].sort());
+    // Every registered flag has a row; only the D-10 proposed-screen flags are on (BR-GEN-19). The M3 flags are seeded
+    // (off) before T3-08 registers them in @tenzen/shared; the union keeps this exact once they are registered.
+    const m3 = [...M3_FEATURE_FLAGS, "FF_RELEASE_M5_MONEY_SUPPORT"];
+    expect(RELEASE_FEATURE_FLAGS).toContain("FF_RELEASE_M5_MONEY_SUPPORT");
+    expect(flags.map((f) => f.key).sort()).toEqual([...new Set([...FLAG_KEYS, ...m3])].sort());
+    for (const key of m3) expect(flags.find((f) => f.key === key)?.enabled, key).toBe(false);
     expect(flags.filter((f) => f.enabled).map((f) => f.key).sort()).toEqual(
       D10_FLAGS.map((f) => f.key).sort(),
     );
@@ -550,5 +563,143 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     for (const k of kb) expect(k.body, k.publicId).toMatch(/^DRAFT: /);
     expect(kb.filter((k) => k.tags.includes("product-faq")).map((k) => k.publicId).sort()).toEqual(["KB-0112", "KB-0113"]);
   });
-});
 
+  it("M3 (scope §5, T3-05): trade records in every status, consistent across RFQ, quotation, inquiry and order", async () => {
+    const rfqs = await db.rfq.findMany({
+      where: { publicId: { gte: "RFQ-8821", lte: "RFQ-8828" } },
+      include: { quotations: true, invites: { include: { supplier: true } } },
+      orderBy: { publicId: "asc" },
+    });
+    const rfq = Object.fromEntries(rfqs.map((r) => [r.publicId, r]));
+    expect(Object.fromEntries(rfqs.map((r) => [r.publicId, [r.status, r.visibility]]))).toEqual({
+      "RFQ-8821": ["shortlisted", "all_verified"],
+      "RFQ-8822": ["published", "all_verified"],
+      "RFQ-8823": ["quotes_received", "exporters_only"],
+      "RFQ-8824": ["quotes_received", "invited"],
+      "RFQ-8825": ["awarded", "all_verified"],
+      "RFQ-8826": ["draft", "all_verified"],
+      "RFQ-8827": ["expired", "all_verified"],
+      "RFQ-8828": ["published", "all_verified"],
+    });
+    for (const r of rfqs) {
+      const heads = r.quotations.filter((q) => q.parentQuotationId === null);
+      // quote_count = submitted head quotations; an RFQ with one is at least Quotes Received.
+      expect(r.quoteCount, r.publicId).toBe(heads.filter((q) => q.submittedAt !== null).length);
+      if (r.quoteCount > 0) expect(["published", "draft"], r.publicId).not.toContain(r.status);
+      if (r.status !== "draft") expect(r.publishedAt, r.publicId).not.toBeNull();
+    }
+
+    // J2 (WORKFLOWS): RFQ-8822 is open, quotable for months, and >= 2 active Verified+ suppliers have its category as a
+    // main category; the unverified SUP-1014 matches too and is locked out of quoting (BR-VER-13).
+    const j2 = rfq["RFQ-8822"]!;
+    expect(j2.quoteCount).toBe(0);
+    expect(j2.deadline!.getTime()).toBeGreaterThan(new Date("2027-02-01T00:00:00Z").getTime());
+    const matching = await db.supplierCompany.findMany({
+      where: { mainCategories: { has: j2.categoryId! }, deletedAt: null },
+      select: { publicId: true, status: true, verificationLevel: true },
+      orderBy: { publicId: "asc" },
+    });
+    expect(matching.filter((s) => s.status === "active" && s.verificationLevel !== "unverified").map((s) => s.publicId)).toEqual(
+      expect.arrayContaining(["SUP-1002", "SUP-1003"]),
+    );
+    expect(matching.find((s) => s.publicId === "SUP-1014")?.verificationLevel).toBe("unverified");
+
+    expect(rfq["RFQ-8824"]!.invites.map((i) => i.supplier.publicId).sort()).toEqual(["SUP-1007", "SUP-1021"]);
+    for (const q of rfq["RFQ-8824"]!.quotations)
+      expect(rfq["RFQ-8824"]!.invites.map((i) => i.supplierId), q.publicId).toContain(q.supplierId);
+    for (const q of rfq["RFQ-8823"]!.quotations) {
+      const s = await db.supplierCompany.findUniqueOrThrow({ where: { id: q.supplierId } });
+      expect(["verified_exporter", "audited"], q.publicId).toContain(s.verificationLevel);
+    }
+    const draft = rfq["RFQ-8826"]!;
+    expect(draft.deadline).toBeNull();
+    expect((await db.inquiry.findUniqueOrThrow({ where: { id: draft.sourceInquiryId! } })).status).toBe("converted_rfq");
+
+    // Awarded RFQ: exactly one Accepted quotation, every other open one Not Selected, one order Pending Supplier
+    // Acceptance with the quotation's money (ADR-008 §4).
+    const awarded = rfq["RFQ-8825"]!;
+    const accepted = awarded.quotations.filter((q) => q.status === "accepted");
+    expect(accepted).toHaveLength(1);
+    expect(awarded.awardedQuotationId).toBe(accepted[0]!.id);
+    for (const q of awarded.quotations.filter((x) => x.id !== accepted[0]!.id))
+      expect(q.status, q.publicId).toBe("not_selected");
+    const order = await db.order.findFirstOrThrow({ where: { quotationId: accepted[0]!.id }, include: { items: true } });
+    expect(order).toMatchObject({
+      publicId: "ORD-24019",
+      status: "pending_supplier_acceptance",
+      buyerCompanyId: awarded.buyerCompanyId,
+      supplierId: accepted[0]!.supplierId,
+      totalMinor: accepted[0]!.totalMinor,
+      currency: accepted[0]!.currency,
+      shipTo: null,
+    });
+    expect(order.acceptanceDeadline!.getTime() - order.submittedAt!.getTime()).toBe(5 * 86_400_000);
+    expect(await db.payment.count({ where: { orderId: order.id } })).toBe(0);
+
+    // One head quotation per status (Revised is v2 with a frozen v1 snapshot, ADR-008 §7).
+    const heads = await db.quotation.findMany({ where: { parentQuotationId: null } });
+    expect(new Set(heads.map((q) => q.status))).toEqual(
+      new Set(["draft", "submitted", "revision_requested", "revised", "accepted", "rejected", "not_selected", "expired", "withdrawn"]),
+    );
+    const revised = heads.find((q) => q.publicId === "QT-1047")!;
+    expect(revised).toMatchObject({ status: "revised", version: 2 });
+    const snap = await db.quotation.findFirstOrThrow({ where: { parentQuotationId: revised.id } });
+    expect(snap).toMatchObject({ publicId: "QT-1047-v1", version: 1, status: "revision_requested", rfqId: revised.rfqId });
+    expect(snap.unitPriceMinor).not.toBe(revised.unitPriceMinor);
+    expect(heads.find((q) => q.status === "withdrawn")?.withdrawReason).toBeTruthy();
+    expect(heads.find((q) => q.status === "draft")?.submittedAt).toBeNull();
+    const expired = heads.find((q) => q.status === "expired")!;
+    expect(expired.validUntil!.getTime()).toBeLessThan(new Date("2026-11-29T00:00:00Z").getTime());
+
+    // Inquiries in every status; quoted/closed ones have a quotation; replies are recorded; unread on both sides.
+    const inq = await db.inquiry.findMany({ include: { quotations: true } });
+    expect(new Set(inq.map((i) => i.status))).toEqual(
+      new Set(["sent", "awaiting_supplier", "replied", "quoted", "closed", "converted_rfq", "converted_order"]),
+    );
+    for (const i of inq.filter((x) => x.status === "quoted" || x.status === "closed"))
+      expect(i.quotations.some((q) => q.submittedAt !== null), i.publicId).toBe(true);
+    const closed = inq.find((i) => i.status === "closed")!;
+    expect(closed.closedAt).not.toBeNull();
+    expect(closed.closedById).not.toBeNull();
+    const unanswered = inq.filter((i) => i.firstRepliedAt === null && i.createdAt < new Date("2026-11-27T09:00:00Z"));
+    expect(unanswered.map((i) => i.publicId)).toContain("INQ-3310");
+    for (const i of inq.filter((x) => ["replied", "quoted", "closed", "converted_rfq", "converted_order"].includes(x.status)))
+      expect(i.firstRepliedAt, i.publicId).not.toBeNull();
+    const unread = await db.message.findMany({ where: { threadType: "inquiry", readAt: null } });
+    const sides = new Set<string>();
+    for (const m of unread) {
+      const thread = inq.find((i) => i.id === m.threadId)!;
+      const fromSupplier = await db.membership.count({ where: { userId: m.senderId!, supplierCompanyId: thread.supplierId } });
+      sides.add(fromSupplier ? "unread by buyer" : "unread by supplier");
+    }
+    expect(sides).toEqual(new Set(["unread by buyer", "unread by supplier"]));
+
+    // BR-RFQ-14: a published RFQ with 0 quotes for more than 72 h at the seed's NOW.
+    expect(
+      rfqs.some((r) => r.status === "published" && r.quoteCount === 0 && r.publishedAt! < new Date("2026-11-26T09:00:00Z")),
+    ).toBe(true);
+
+    // One open trade flag (manual, off-platform payment), assigned, with a staff note.
+    const hit = await db.flagHit.findFirstOrThrow({ where: { targetType: "inquiry", ruleId: null, status: "open" } });
+    expect(hit).toMatchObject({ reasonCode: "off_platform_payment", targetId: inq.find((i) => i.publicId === "INQ-3310")!.id });
+    expect(await db.tradeCase.count({ where: { inquiryId: hit.targetId, assignedToId: { not: null } } })).toBe(1);
+    expect(await db.tradeNote.count({ where: { inquiryId: hit.targetId } })).toBe(1);
+
+    // Every seeded M3 status change has an audit row whose `after.status` is the entity's current status.
+    const rows = await db.auditLog.findMany({ where: { entityType: { in: ["rfq", "quotation", "inquiry", "order"] } } });
+    const last = new Map<string, { at: Date; status: string }>();
+    for (const r of rows) {
+      const status = (r.after as { status?: string } | null)?.status;
+      if (!status || !r.entityId) continue;
+      const prev = last.get(r.entityId);
+      if (!prev || prev.at < r.createdAt) last.set(r.entityId, { at: r.createdAt, status });
+    }
+    const m3Rfqs = rfqs.filter((r) => r.publicId !== "RFQ-8821");
+    for (const r of m3Rfqs) expect(last.get(r.id)?.status, r.publicId).toBe(r.status);
+    for (const q of heads.filter((x) => x.publicId >= "QT-1047" && x.status !== "draft"))
+      expect(last.get(q.id)?.status, q.publicId).toBe(q.status);
+    for (const i of inq.filter((x) => x.publicId >= "INQ-3307" && x.status !== "sent"))
+      expect(last.get(i.id)?.status, i.publicId).toBe(i.status);
+    expect(last.get(order.id)?.status).toBe("pending_supplier_acceptance");
+  });
+});
