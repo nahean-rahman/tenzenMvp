@@ -5,6 +5,8 @@
 // L-1: an Idempotency-Key is bound to its target (route + resource id + user/workspace): reusing it on another
 // quotation is 409 idempotency_key_reused (API_REFERENCE "Idempotency"), never a replay of the first quotation.
 // L-2: negative freight is 422; a total above MONEY_MINOR_MAX (2^53 - 1) is 422, never a 500 or an inexact number.
+// L-3: one live order per quotation is a database guarantee (`orders_one_live_per_quotation`, already in
+// 20261129020000_v1_rules); BQT-06 maps a violation to 409 concurrent_update and rolls back.
 // Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -260,5 +262,29 @@ describe("L-2 money bounds on quotation terms", () => {
       expect((await issue(res)).map((i) => [i.path, i.code])).toContainEqual(["terms.freight.amountMinor", "too_small"]);
       expect(await db.quotationTemplate.count({ where: { supplierId: sup.id, name } })).toBe(0);
     });
+  });
+});
+
+describe("L-3 one live order per quotation (database guarantee)", () => {
+  it("the partial unique index exists and excludes cancelled / rejected orders", async () => {
+    const rows = await db.$queryRaw<{ indexdef: string }[]>`SELECT indexdef FROM pg_indexes WHERE tablename = 'orders' AND indexname = 'orders_one_live_per_quotation'`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.indexdef).toMatch(/CREATE UNIQUE INDEX .* \(quotation_id\) WHERE \(\(quotation_id IS NOT NULL\) AND/);
+    expect(rows[0]!.indexdef).toMatch(/cancelled.*rejected/);
+  });
+
+  it("BQT-06 on a quotation that already has a live order (another path inserted it) is 409 concurrent_update; nothing written", async () => {
+    const rfq = await makeRfq();
+    const q = await makeQuotation({ rfqId: rfq.id });
+    await db.order.create({
+      data: { buyerCompanyId: buyer.id, supplierId: sup.id, quotationId: q.id, createdById: bo.id, subtotalMinor: 250_000n, totalMinor: 250_000n },
+    });
+    const res = await accept(q.publicId);
+    expect(res.status).toBe(409);
+    expect((await json(res)).error.details.reason).toBe("concurrent_update");
+    expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("submitted");
+    expect((await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } })).status).toBe("quotes_received");
+    expect(await db.order.count({ where: { quotationId: q.id } })).toBe(1);
+    expect(await db.auditLog.count({ where: { entityId: q.id } })).toBe(0);
   });
 });

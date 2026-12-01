@@ -143,6 +143,20 @@ export interface TradeContext {
 const LOCK_ERROR_CODES = new Set(["55P03", "57014", "P2028"]);
 const LOCK_ERROR_TEXT = /lock timeout|canceling statement due to (lock|statement) timeout|Transaction already closed|expired transaction/i;
 
+/** A unique violation of `orders_one_live_per_quotation` (P2002 / SQLSTATE 23505 on orders.quotation_id). */
+export function isOneLiveOrderViolation(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let e: unknown = err;
+  while (e && typeof e === "object" && !seen.has(e)) {
+    seen.add(e);
+    const o = e as { code?: unknown; message?: unknown; meta?: unknown; cause?: unknown };
+    const text = `${typeof o.message === "string" ? o.message : ""} ${JSON.stringify(o.meta ?? null)}`;
+    if ((o.code === "P2002" || o.code === "23505") && /orders_one_live_per_quotation|quotation_id/.test(text)) return true;
+    e = o.cause;
+  }
+  return false;
+}
+
 /** True for a lock wait / statement timeout (55P03, 57014) or a Prisma interactive-transaction timeout (P2028). */
 export function isConcurrencyTimeout(err: unknown): boolean {
   const seen = new Set<unknown>();
@@ -835,39 +849,46 @@ export async function acceptLockedQuotation(t: TradeContext, g: AcceptGraph, inp
   // Step 6: the order (BR-ORD-03/04) in the order machine's entry state.
   const acceptanceDeadline = new Date(t.at.getTime() + ORDER_ACCEPTANCE_DAYS * DAY_MS);
   const name = q.product?.name ?? q.rfq?.title ?? q.inquiry?.product?.name ?? `Quotation ${q.publicId}`;
-  const order = await t.tx.order.create({
-    data: {
-      buyerCompanyId: q.buyerCompanyId,
-      supplierId: q.supplierId,
-      quotationId: q.id,
-      createdById: input.userId,
-      status: "pending_supplier_acceptance",
-      subtotalMinor: subtotal,
-      shippingCostMinor: shipping,
-      totalMinor: total,
-      currency: q.currency,
-      fxRateToUsd: fx,
-      incoterm: q.incoterm,
-      paymentTerms: q.paymentTerms,
-      shipTo: shipTo === null ? Prisma.DbNull : (shipTo as Prisma.InputJsonValue),
-      submittedAt: t.at,
-      statusChangedAt: t.at,
-      acceptanceDeadline,
-      items: {
-        create: {
-          productId: q.productId,
-          position: 0,
-          name,
-          specs: { quotationId: q.publicId, quotationVersion: q.version, description: q.rfq?.description ?? q.notes ?? null },
-          quantity: q.quantity,
-          unit: q.unit,
-          unitPriceMinor: q.unitPriceMinor,
-          lineTotalMinor: subtotal,
+  // `orders_one_live_per_quotation` (partial unique index, 20261129020000_v1_rules) is the database guarantee of one
+  // live order per quotation (security review M3 L-3); a violation (a row another path inserted) answers 409, not 500.
+  const order = await t.tx.order
+    .create({
+      data: {
+        buyerCompanyId: q.buyerCompanyId,
+        supplierId: q.supplierId,
+        quotationId: q.id,
+        createdById: input.userId,
+        status: "pending_supplier_acceptance",
+        subtotalMinor: subtotal,
+        shippingCostMinor: shipping,
+        totalMinor: total,
+        currency: q.currency,
+        fxRateToUsd: fx,
+        incoterm: q.incoterm,
+        paymentTerms: q.paymentTerms,
+        shipTo: shipTo === null ? Prisma.DbNull : (shipTo as Prisma.InputJsonValue),
+        submittedAt: t.at,
+        statusChangedAt: t.at,
+        acceptanceDeadline,
+        items: {
+          create: {
+            productId: q.productId,
+            position: 0,
+            name,
+            specs: { quotationId: q.publicId, quotationVersion: q.version, description: q.rfq?.description ?? q.notes ?? null },
+            quantity: q.quantity,
+            unit: q.unit,
+            unitPriceMinor: q.unitPriceMinor,
+            lineTotalMinor: subtotal,
+          },
         },
       },
-    },
-    select: { id: true, publicId: true, createdAt: true },
-  });
+      select: { id: true, publicId: true, createdAt: true },
+    })
+    .catch((err: unknown) => {
+      if (isOneLiveOrderViolation(err)) throw concurrentUpdate();
+      throw err;
+    });
   await audit(t.tx, {
     actor: input.actor,
     action: "order.created",
