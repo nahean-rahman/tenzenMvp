@@ -21,8 +21,15 @@ import {
   flagHitMachine,
   productImportMachine,
   verificationCaseMachine,
+  effectiveQuotationStatus,
+  effectiveRfqStatus,
+  isQuotationPastValidity,
+  QUOTATION_OPEN,
+  RFQ_LIVE,
+  type MachineFlags,
   type StatusMachine,
 } from "./status-machines";
+import type { FlagKey } from "./feature-flags";
 
 describe("status machines are well-formed", () => {
   it.each(Object.entries(MACHINES))("%s uses only its own states, no self loops", (_n, m) => {
@@ -79,10 +86,18 @@ describe("fixed lifecycles (CLAUDE.md)", () => {
     ],
     ["ticket", ticketMachine as StatusMachine<string>, ["open", "assigned", "pending", "assigned", "resolved", "closed"]],
   ];
+  // ADR-008 item 2: the inquiry's Sent → Awaiting Supplier step is the proposed B-05 automation (FF_INQUIRY_STATUS_AUTOMATION),
+  // so the full CLAUDE.md chain is legal with that flag on; the approved path skips it (Sent → Replied, asserted below).
+  const chainFlags = { FF_INQUIRY_STATUS_AUTOMATION: true } as const;
   it.each(chains)("%s happy path", (_n, m, chain) => {
     for (let i = 1; i < chain.length; i++) {
-      expect(canTransition(m, chain[i - 1]!, chain[i]!), `${chain[i - 1]} → ${chain[i]}`).toBe(true);
+      expect(canTransition(m, chain[i - 1]!, chain[i]!, undefined, chainFlags), `${chain[i - 1]} → ${chain[i]}`).toBe(true);
     }
+  });
+  it("inquiry approved path without the B-05 automation: Sent → Replied → Quoted → Closed", () => {
+    const chain = ["sent", "replied", "quoted", "closed"] as const;
+    for (let i = 1; i < chain.length; i++) expect(canTransition(inquiryMachine, chain[i - 1]!, chain[i]!)).toBe(true);
+    expect(canTransition(inquiryMachine, "sent", "awaiting_supplier")).toBe(false);
   });
 });
 
@@ -218,5 +233,171 @@ describe("M1 supply-side machines", () => {
     expect(effectiveInvitationStatus("pending", new Date("2026-11-28T23:59:59Z"), at)).toBe("expired");
     expect(effectiveInvitationStatus("pending", new Date("2026-11-30T00:00:00Z"), at)).toBe("pending");
     expect(effectiveInvitationStatus("accepted", new Date("2026-11-01T00:00:00Z"), at)).toBe("accepted");
+  });
+});
+
+// ADR-008 item 2 (T3-09): the trade machines match docs/WORKFLOWS.md row by row, flagged (proposed) rows count only with
+// their flag on, and the effective-expiry helpers implement BR-QT-13 / BR-RFQ-05.
+describe("M3 trade machines (ADR-008 item 2)", () => {
+  type Row = [from: string, to: string, action: string, actors: string[], flag?: FlagKey];
+  const INQ_OPEN = ["sent", "awaiting_supplier", "replied", "quoted"];
+  const RFQ_LIVE = ["published", "quotes_received", "shortlisted"];
+  const QT_OPEN = ["submitted", "revision_requested", "revised"];
+  const expand = (rows: [string | string[], string, string, string[], FlagKey?][]): Row[] =>
+    rows.flatMap(([from, to, action, actors, flag]) =>
+      (Array.isArray(from) ? from : [from]).map((f): Row => (flag ? [f, to, action, actors, flag] : [f, to, action, actors])),
+    );
+  const expected: [string, StatusMachine<string>, Row[]][] = [
+    [
+      "inquiry",
+      inquiryMachine as StatusMachine<string>,
+      expand([
+        ["sent", "awaiting_supplier", "supplier_opened", ["system"], "FF_INQUIRY_STATUS_AUTOMATION"],
+        [["sent", "awaiting_supplier"], "replied", "supplier_reply", ["supplier.inquiries.write"]],
+        ["replied", "awaiting_supplier", "buyer_message", ["buyer.inquiries.write"], "FF_INQUIRY_STATUS_AUTOMATION"],
+        [["sent", "awaiting_supplier", "replied"], "quoted", "quotation_sent", ["supplier.quotations.write"]],
+        [INQ_OPEN, "converted_rfq", "convert_to_rfq", ["buyer.inquiries.write"]],
+        [INQ_OPEN, "converted_order", "convert_to_order", ["supplier.inquiries.write"]],
+        ["quoted", "converted_order", "quotation_accepted", ["system"], "FF_INQUIRY_STATUS_AUTOMATION"],
+        [INQ_OPEN, "closed", "close", ["buyer.inquiries.write", "supplier.inquiries.write"]],
+        [INQ_OPEN, "closed", "close_held", ["admin.trade.manage"], "FF_TRADE_HOLD"],
+      ]),
+    ],
+    [
+      "rfq",
+      rfqMachine as StatusMachine<string>,
+      expand([
+        ["draft", "published", "publish", ["buyer.rfqs.write"]],
+        ["published", "quotes_received", "first_quotation", ["system"]],
+        ["quotes_received", "shortlisted", "shortlist", ["buyer.quotations.respond"]],
+        ["shortlisted", "quotes_received", "unshortlist", ["buyer.quotations.respond"], "FF_QUOTATION_REASON_CODES"],
+        [["quotes_received", "shortlisted"], "awarded", "award", ["buyer.quotations.accept"]],
+        ["awarded", "closed", "close", ["buyer.rfqs.write"]],
+        ["awarded", "closed", "order_accepted", ["system"], "FF_RFQ_CLOSE_RULES"],
+        [RFQ_LIVE, "cancelled", "cancel", ["buyer.rfqs.write"]],
+        [RFQ_LIVE, "cancelled", "close_before_award", ["buyer.rfqs.write"], "FF_RFQ_CLOSE_RULES"],
+        [RFQ_LIVE, "expired", "expire", ["system"]],
+        [RFQ_LIVE, "removed", "remove", ["admin.trade.manage"]],
+      ]),
+    ],
+    [
+      "quotation",
+      quotationMachine as StatusMachine<string>,
+      expand([
+        ["draft", "submitted", "submit", ["supplier.quotations.write"]],
+        [["submitted", "revised"], "revision_requested", "request_revision", ["buyer.quotations.respond"]],
+        ["revision_requested", "revised", "submit_revision", ["supplier.quotations.write"]],
+        [["submitted", "revised"], "accepted", "accept", ["buyer.quotations.accept"]],
+        [QT_OPEN, "not_selected", "other_accepted", ["system"]],
+        [QT_OPEN, "not_selected", "rfq_ended", ["system"], "FF_RFQ_CLOSE_RULES"],
+        [QT_OPEN, "rejected", "reject", ["buyer.quotations.respond"]],
+        [["submitted", "revised"], "withdrawn", "withdraw", ["supplier.quotations.write"]],
+        [QT_OPEN, "withdrawn", "supplier_suspended", ["system"]],
+        [QT_OPEN, "expired", "expire", ["system"]],
+      ]),
+    ],
+  ];
+
+  it.each(expected)("%s: the table is exactly the WORKFLOWS rows (no more, no fewer)", (_n, m, rows) => {
+    const actual = m.transitions.map((t): Row => (t.flag ? [t.from, t.to, t.action, [...t.actors], t.flag] : [t.from, t.to, t.action, [...t.actors]]));
+    expect(actual).toEqual(rows);
+  });
+
+  const all = expected.flatMap(([name, m, rows]) =>
+    rows.map(([from, to, action, , flag]) => ({ name, m, from, to, action, flag })),
+  );
+  it.each(all)("$name $from → $to ($action): legal with its flag on; flagged rows absent with the flag off", ({ m, from, to, action, flag }) => {
+    const on: MachineFlags = flag ? { [flag]: true } : {};
+    expect(assertTransition(m, from, to, action, on).action).toBe(action);
+    expect(canTransition(m, from, to, action, on)).toBe(true);
+    if (flag) {
+      const off: MachineFlags = { [flag]: false };
+      expect(canTransition(m, from, to, action)).toBe(false);
+      expect(canTransition(m, from, to, action, off)).toBe(false);
+      let err: unknown;
+      try {
+        assertTransition(m, from, to, action, off);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(InvalidTransitionError);
+      expect((err as InvalidTransitionError).reason).toBe("invalid_state_transition");
+    } else {
+      expect(canTransition(m, from, to, action)).toBe(true);
+    }
+  });
+
+  it("a move that matches no row is 409 for every status pair not listed", () => {
+    for (const [, m, rows] of expected) {
+      for (const from of m.states)
+        for (const to of m.states) {
+          if (from === to) continue;
+          const listed = rows.some((r) => r[0] === from && r[1] === to);
+          const allOn = Object.fromEntries(rows.filter((r) => r[4]).map((r) => [r[4], true]));
+          expect(canTransition(m, from, to, undefined, allOn), `${m.name} ${from} → ${to}`).toBe(listed);
+        }
+    }
+  });
+
+  it("BR-SUP-03: supplier suspension withdraws from Submitted, Revision Requested and Revised", () => {
+    for (const s of QT_OPEN) expect(canTransition(quotationMachine, s as never, "withdrawn", "supplier_suspended")).toBe(true);
+    expect(canTransition(quotationMachine, "draft", "withdrawn", "supplier_suspended")).toBe(false);
+    // The supplier's own withdraw stays Submitted / Revised only (WORKFLOWS).
+    expect(canTransition(quotationMachine, "revision_requested", "withdrawn", "withdraw")).toBe(false);
+  });
+
+  it("system → Converted to Order is split: supplier convert stays approved, the accept row is flagged", () => {
+    for (const s of INQ_OPEN) {
+      const t = assertTransition(inquiryMachine, s as never, "converted_order", "convert_to_order");
+      expect(t.actors).toEqual(["supplier.inquiries.write"]);
+    }
+    expect(canTransition(inquiryMachine, "quoted", "converted_order", "quotation_accepted")).toBe(false);
+    expect(canTransition(inquiryMachine, "replied", "converted_order", "quotation_accepted", { FF_INQUIRY_STATUS_AUTOMATION: true })).toBe(false);
+  });
+
+  it("Close before award is not a transition while FF_RFQ_CLOSE_RULES is off (ADR-008 item 3)", () => {
+    for (const s of RFQ_LIVE) {
+      expect(canTransition(rfqMachine, s as never, "closed")).toBe(false);
+      expect(canTransition(rfqMachine, s as never, "cancelled", "close_before_award")).toBe(false);
+      expect(canTransition(rfqMachine, s as never, "cancelled", "close_before_award", { FF_RFQ_CLOSE_RULES: true })).toBe(true);
+    }
+  });
+
+  it("nextStatuses hides flagged rows while their flag is off", () => {
+    expect(nextStatuses(rfqMachine, "shortlisted")).toEqual(["awarded", "cancelled", "expired", "removed"]);
+    expect(nextStatuses(rfqMachine, "shortlisted", { FF_QUOTATION_REASON_CODES: true })).toContain("quotes_received");
+    expect(nextStatuses(inquiryMachine, "sent")).not.toContain("awaiting_supplier");
+  });
+
+  it("InvalidTransitionError carries the effective status (ADR-008 item 6)", () => {
+    const e = new InvalidTransitionError("quotation", "submitted", "accepted", "accept", "expired");
+    expect(e.effectiveStatus).toBe("expired");
+    expect(e.message).toContain("from expired");
+  });
+});
+
+describe("effective expiry (ADR-008 item 6; BR-QT-13 proposed default B-77, BR-RFQ-05)", () => {
+  const validUntil = new Date("2026-12-10T00:00:00.000Z"); // a DATE column as Prisma returns it
+  it("a quotation is valid through the end of its valid_until UTC day and expired from 00:00 UTC the next day", () => {
+    expect(isQuotationPastValidity(validUntil, new Date("2026-12-10T23:59:59.999Z"))).toBe(false);
+    expect(isQuotationPastValidity(validUntil, new Date("2026-12-11T00:00:00.000Z"))).toBe(true);
+    expect(isQuotationPastValidity(null, new Date("2030-01-01T00:00:00Z"))).toBe(false);
+    for (const s of QUOTATION_OPEN) {
+      expect(effectiveQuotationStatus(s, validUntil, new Date("2026-12-10T23:59:59.999Z"))).toBe(s);
+      expect(effectiveQuotationStatus(s, validUntil, new Date("2026-12-11T00:00:00.000Z"))).toBe("expired");
+    }
+    for (const s of ["draft", "accepted", "rejected", "withdrawn", "not_selected"] as const) {
+      expect(effectiveQuotationStatus(s, validUntil, new Date("2027-01-01T00:00:00Z"))).toBe(s);
+    }
+  });
+  it("a live RFQ is expired from its deadline instant (deadline ≤ at)", () => {
+    const deadline = new Date("2026-12-10T12:00:00.000Z");
+    for (const s of RFQ_LIVE) {
+      expect(effectiveRfqStatus(s, deadline, new Date("2026-12-10T11:59:59.999Z"))).toBe(s);
+      expect(effectiveRfqStatus(s, deadline, deadline)).toBe("expired");
+    }
+    expect(effectiveRfqStatus("draft", deadline, new Date("2027-01-01T00:00:00Z"))).toBe("draft");
+    expect(effectiveRfqStatus("awarded", deadline, new Date("2027-01-01T00:00:00Z"))).toBe("awarded");
+    expect(effectiveRfqStatus("published", null, new Date("2027-01-01T00:00:00Z"))).toBe("published");
   });
 });

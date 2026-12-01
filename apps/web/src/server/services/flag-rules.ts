@@ -13,7 +13,7 @@
 import { type Prisma, type DbOrTx } from "@tenzen/db";
 import {
   can,
-  FLAG_RULE_HOLD_UNAVAILABLE_TARGETS,
+  isHoldUnavailable,
   richTextPlain,
   type flagRuleCreateSchema,
   type flagRuleDryRunSchema,
@@ -387,8 +387,9 @@ async function assertActionAllowed(action: string | undefined, target: string) {
   if (action === "warn" && !(await getFlags()).FF_FLAG_RULE_EXTRAS) {
     throw validationFailed([{ path: "action", code: "not_available", message: "Warn sender is not available." }]);
   }
-  // Reviewer R-4: holding an inquiry needs the M3 inquiry moderation queue; until then a hold would not hold anything.
-  if (action === "hold" && (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS as readonly string[]).includes(target)) {
+  // CTO D3 / ADR-008 item 8 (reviewer M2 R-4): hold on trade content (inquiry, rfq, message) is refused while
+  // FF_TRADE_HOLD is off (BR-ADM-16 proposed, B-70); quotation hold is never available.
+  if (action === "hold" && isHoldUnavailable(target, { tradeHold: (await getFlags()).FF_TRADE_HOLD })) {
     throw validationFailed([
       {
         path: "action",

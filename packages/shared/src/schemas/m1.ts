@@ -140,18 +140,29 @@ export const FLAG_SEVERITIES = ["low", "medium", "high"] as const;
 /** components/schemas/FlagRuleAction; `warn` only while FF_FLAG_RULE_EXTRAS is on (BR-PRD-22). */
 export const FLAG_RULE_ACTIONS = ["flag", "hold", "warn"] as const;
 /**
- * Targets whose rules may not use `hold` yet (reviewer R-4): inquiry moderation ships in M3, so until then a held
- * inquiry would still be delivered. FLAG-02/03 refuse `hold` for these targets (422 `not_available`) and the inquiry
- * evaluator treats any stored `hold` rule as `flag`.
+ * Targets for which `hold` is refused (CTO D3, ADR-008 item 8; reviewer M2 R-4): trade content. While FF_TRADE_HOLD is
+ * off, FLAG-02/03 answer 422 `not_available` for these targets and evaluators treat a stored `hold` rule as `flag`.
+ * `quotation` is listed for completeness (rules have no quotation target; manual quotation flags never hold).
  */
-export const FLAG_RULE_HOLD_UNAVAILABLE_TARGETS = ["inquiry"] as const;
+export const FLAG_RULE_HOLD_UNAVAILABLE_TARGETS = ["inquiry", "rfq", "quotation", "message"] as const;
+/** With FF_TRADE_HOLD on (BR-ADM-16 proposed, B-70) hold applies to inquiry, RFQ and message only; never quotation. */
+export const FLAG_RULE_HOLD_NEVER_TARGETS = ["quotation"] as const;
 
-/** The FlagRuleAction values the WF-090 editor may offer for a target (`warn` only while FF_FLAG_RULE_EXTRAS is on). */
+/** True when `hold` is refused for `target` (CTO D3): trade targets while FF_TRADE_HOLD is off; quotation always. */
+export function isHoldUnavailable(target: string, opts: { tradeHold?: boolean } = {}): boolean {
+  if ((FLAG_RULE_HOLD_NEVER_TARGETS as readonly string[]).includes(target)) return true;
+  return !opts.tradeHold && (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS as readonly string[]).includes(target);
+}
+
+/**
+ * The FlagRuleAction values the WF-090 editor may offer for a target (`warn` only while FF_FLAG_RULE_EXTRAS is on;
+ * `hold` per isHoldUnavailable, so FF_TRADE_HOLD off by default hides it for inquiry, rfq and message).
+ */
 export function flagRuleActionsFor(
   target: (typeof FLAG_TARGETS)[number],
-  opts: { extras: boolean },
+  opts: { extras: boolean; tradeHold?: boolean },
 ): (typeof FLAG_RULE_ACTIONS)[number][] {
-  const holdOff = (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS as readonly string[]).includes(target);
+  const holdOff = isHoldUnavailable(target, { tradeHold: opts.tradeHold });
   return FLAG_RULE_ACTIONS.filter((a) => (a === "hold" ? !holdOff : a === "warn" ? opts.extras : true));
 }
 export const INVITATION_STATUSES = ["pending", "accepted", "revoked", "expired"] as const;

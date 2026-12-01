@@ -3,6 +3,15 @@
 // (`invalid_state_transition`, BR-GEN-01). Status values are the snake_case database enums.
 // The "actor" column is the permission key (or `system`) that may trigger the transition; endpoints still
 // run their own permission + ownership checks.
+//
+// ADR-008 item 2: a row may carry a `flag` (a proposed rule behind a feature flag that is off by default). A flagged
+// row counts as absent while its flag is off: findTransition/assertTransition/canTransition/nextStatuses take the
+// resolved flags and skip such rows, so a move that only matches an off row is 409 `invalid_state_transition`.
+// Callers that pass no flags see every flagged row as off.
+import type { FlagKey } from "./feature-flags";
+
+/** Resolved feature flags as the machine helpers read them (a missing key counts as off). */
+export type MachineFlags = Partial<Record<FlagKey, boolean>>;
 
 export interface Transition<S extends string> {
   from: S;
@@ -10,6 +19,8 @@ export interface Transition<S extends string> {
   action: string;
   /** Permission keys (or "system") allowed to perform it, per WORKFLOWS.md. */
   actors: readonly string[];
+  /** Proposed row (ADR-008 item 2): legal only while this flag is on. */
+  flag?: FlagKey;
 }
 
 export interface StatusMachine<S extends string> {
@@ -25,13 +36,16 @@ function machine<S extends string>(
   states: readonly S[],
   initial: readonly S[],
   terminal: readonly S[],
-  rows: readonly [S | readonly S[], S, string, readonly string[]][],
+  rows: readonly (
+    | readonly [S | readonly S[], S, string, readonly string[]]
+    | readonly [S | readonly S[], S, string, readonly string[], FlagKey]
+  )[],
 ): StatusMachine<S> {
   const transitions: Transition<S>[] = [];
-  for (const [from, to, action, actors] of rows) {
+  for (const [from, to, action, actors, flag] of rows) {
     for (const f of (Array.isArray(from) ? from : [from]) as S[]) {
       if (f === to) throw new Error(`${name}: self transition ${f} (${action}) is not a status change`);
-      transitions.push({ from: f, to, action, actors });
+      transitions.push(flag ? { from: f, to, action, actors, flag } : { from: f, to, action, actors });
     }
   }
   return { name, states, initial, terminal, transitions };
@@ -134,20 +148,29 @@ export const INQUIRY_STATUSES = [
   "converted_order",
 ] as const;
 export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
-const INQUIRY_OPEN = ["sent", "awaiting_supplier", "replied", "quoted"] as const;
+export const INQUIRY_OPEN = ["sent", "awaiting_supplier", "replied", "quoted"] as const satisfies readonly InquiryStatus[];
+// docs/WORKFLOWS.md "Inquiry". Messages, internal notes, assignment and Request quotation change no status (ADR-008
+// item 2); a supplier reply on replied/quoted leaves the status unchanged (ADR-008 item 3).
 export const inquiryMachine = machine<InquiryStatus>(
   "inquiry",
   INQUIRY_STATUSES,
   ["sent"],
   ["closed", "converted_rfq", "converted_order"],
   [
-    ["sent", "awaiting_supplier", "supplier_opened", ["system"]],
+    // BR-INQ-13 (proposed, B-05): supplier opens the thread (SINQ-05 read receipt POST, never a GET).
+    ["sent", "awaiting_supplier", "supplier_opened", ["system"], "FF_INQUIRY_STATUS_AUTOMATION"],
     [["sent", "awaiting_supplier"], "replied", "supplier_reply", ["supplier.inquiries.write"]],
-    ["replied", "awaiting_supplier", "buyer_message", ["buyer.inquiries.write"]],
+    // BR-INQ-13 (proposed, B-05): a buyer message on a replied inquiry; off → status unchanged.
+    ["replied", "awaiting_supplier", "buyer_message", ["buyer.inquiries.write"], "FF_INQUIRY_STATUS_AUTOMATION"],
     [["sent", "awaiting_supplier", "replied"], "quoted", "quotation_sent", ["supplier.quotations.write"]],
     [INQUIRY_OPEN, "converted_rfq", "convert_to_rfq", ["buyer.inquiries.write"]],
-    [INQUIRY_OPEN, "converted_order", "convert_to_order", ["supplier.inquiries.write", "system"]],
+    // BR-INQ-07: supplier "Convert to order" (SINQ-08, M4).
+    [INQUIRY_OPEN, "converted_order", "convert_to_order", ["supplier.inquiries.write"]],
+    // B-05 (proposed): an order created from the inquiry's quotation (accept, ADR-008 item 4.5).
+    ["quoted", "converted_order", "quotation_accepted", ["system"], "FF_INQUIRY_STATUS_AUTOMATION"],
     [INQUIRY_OPEN, "closed", "close", ["buyer.inquiries.write", "supplier.inquiries.write"]],
+    // BR-ADM-16 (proposed, B-70): staff Close of a held inquiry (ATRD-14).
+    [INQUIRY_OPEN, "closed", "close_held", ["admin.trade.manage"], "FF_TRADE_HOLD"],
   ],
 );
 
@@ -164,7 +187,8 @@ export const RFQ_STATUSES = [
   "removed",
 ] as const;
 export type RfqStatus = (typeof RFQ_STATUSES)[number];
-const RFQ_LIVE = ["published", "quotes_received", "shortlisted"] as const;
+export const RFQ_LIVE = ["published", "quotes_received", "shortlisted"] as const satisfies readonly RfqStatus[];
+// docs/WORKFLOWS.md "RFQ". Edits and deadline extension change no status (ADR-008 item 2).
 export const rfqMachine = machine<RfqStatus>(
   "rfq",
   RFQ_STATUSES,
@@ -174,9 +198,15 @@ export const rfqMachine = machine<RfqStatus>(
     ["draft", "published", "publish", ["buyer.rfqs.write"]],
     ["published", "quotes_received", "first_quotation", ["system"]],
     ["quotes_received", "shortlisted", "shortlist", ["buyer.quotations.respond"]],
+    // BR-QT-12 (proposed, B-74): the last shortlist removed; off → shortlist is one-way.
+    ["shortlisted", "quotes_received", "unshortlist", ["buyer.quotations.respond"], "FF_QUOTATION_REASON_CODES"],
     [["quotes_received", "shortlisted"], "awarded", "award", ["buyer.quotations.accept"]],
-    ["awarded", "closed", "close", ["buyer.rfqs.write", "system"]],
+    ["awarded", "closed", "close", ["buyer.rfqs.write"]],
+    // BR-RFQ-12 (proposed, B-07): closed by the system when the order is Accepted (trigger in M4).
+    ["awarded", "closed", "order_accepted", ["system"], "FF_RFQ_CLOSE_RULES"],
     [RFQ_LIVE, "cancelled", "cancel", ["buyer.rfqs.write"]],
+    // BR-RFQ-12 (proposed, B-07): Close before award; off → RFQ-08 on a live RFQ is 409 and the buyer uses Cancel.
+    [RFQ_LIVE, "cancelled", "close_before_award", ["buyer.rfqs.write"], "FF_RFQ_CLOSE_RULES"],
     [RFQ_LIVE, "expired", "expire", ["system"]],
     [RFQ_LIVE, "removed", "remove", ["admin.trade.manage"]],
   ],
@@ -195,7 +225,9 @@ export const QUOTATION_STATUSES = [
   "withdrawn",
 ] as const;
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number];
-const QT_OPEN = ["submitted", "revision_requested", "revised"] as const;
+export const QUOTATION_OPEN = ["submitted", "revision_requested", "revised"] as const satisfies readonly QuotationStatus[];
+const QT_OPEN = QUOTATION_OPEN;
+// docs/WORKFLOWS.md "Quotation". Shortlisting is a flag on the row, not a status (ADR-008 item 3).
 export const quotationMachine = machine<QuotationStatus>(
   "quotation",
   QUOTATION_STATUSES,
@@ -206,13 +238,50 @@ export const quotationMachine = machine<QuotationStatus>(
     [["submitted", "revised"], "revision_requested", "request_revision", ["buyer.quotations.respond"]],
     ["revision_requested", "revised", "submit_revision", ["supplier.quotations.write"]],
     [["submitted", "revised"], "accepted", "accept", ["buyer.quotations.accept"]],
+    // BR-RFQ-08: another quotation on the same RFQ accepted (RFQ quotations only, ADR-008 item 4.4).
     [QT_OPEN, "not_selected", "other_accepted", ["system"]],
+    // BR-RFQ-12 (proposed, B-07): the RFQ was Cancelled, Expired or Removed.
+    [QT_OPEN, "not_selected", "rfq_ended", ["system"], "FF_RFQ_CLOSE_RULES"],
     [QT_OPEN, "rejected", "reject", ["buyer.quotations.respond"]],
     [["submitted", "revised"], "withdrawn", "withdraw", ["supplier.quotations.write"]],
-    ["revision_requested", "withdrawn", "supplier_suspended", ["system"]],
+    // BR-SUP-03: every open RFQ quotation of a suspended supplier (ADR-008 item 2 fix: all three open statuses).
+    [QT_OPEN, "withdrawn", "supplier_suspended", ["system"]],
     [QT_OPEN, "expired", "expire", ["system"]],
   ],
 );
+
+// ---- Effective (time-based) status, ADR-008 item 6 ----------------------------------------------------------------
+/** `YYYY-MM-DD` of an instant in UTC. */
+function utcDate(at: Date): string {
+  return at.toISOString().slice(0, 10);
+}
+
+/**
+ * BR-QT-13 (proposed default, B-77): a quotation is valid through the end of its `valid_until` date in UTC and expired
+ * from 00:00 UTC the next day (`valid_until < UTC date(at)`). `validUntil` is the DATE column (Prisma gives midnight
+ * UTC); null means no validity set yet (drafts).
+ */
+export function isQuotationPastValidity(validUntil: Date | null, at: Date): boolean {
+  return validUntil !== null && utcDate(validUntil) < utcDate(at);
+}
+
+/** An open quotation past its validity counts as `expired` before CRON-02 writes it (ADR-008 item 6, BR-QT-03). */
+export function effectiveQuotationStatus(
+  status: QuotationStatus,
+  validUntil: Date | null,
+  at: Date,
+): QuotationStatus {
+  return (QUOTATION_OPEN as readonly string[]).includes(status) && isQuotationPastValidity(validUntil, at)
+    ? "expired"
+    : status;
+}
+
+/** A live RFQ whose deadline is at or before `at` counts as `expired` before CRON-03 writes it (BR-RFQ-05). */
+export function effectiveRfqStatus(status: RfqStatus, deadline: Date | null, at: Date): RfqStatus {
+  return (RFQ_LIVE as readonly string[]).includes(status) && deadline !== null && deadline.getTime() <= at.getTime()
+    ? "expired"
+    : status;
+}
 
 // ---- Product moderation ---------------------------------------------------------------------------------
 export const PRODUCT_STATUSES = [
@@ -642,10 +711,19 @@ export class InvalidTransitionError extends Error {
     readonly from: string,
     readonly to: string,
     readonly attemptedAction?: string,
+    /** ADR-008 item 6: the status time already gave the record (e.g. `expired`) before a job wrote it. */
+    readonly effectiveStatus?: string,
   ) {
-    super(`${machine}: cannot move from ${from} to ${to}${attemptedAction ? ` (${attemptedAction})` : ""}`);
+    super(
+      `${machine}: cannot move from ${effectiveStatus ?? from} to ${to}${attemptedAction ? ` (${attemptedAction})` : ""}`,
+    );
     this.name = "InvalidTransitionError";
   }
+}
+
+/** True when the row is usable with these flags (an unflagged row always is). */
+export function rowEnabled(t: Transition<string>, flags?: MachineFlags): boolean {
+  return !t.flag || flags?.[t.flag] === true;
 }
 
 export function findTransition<S extends string>(
@@ -653,9 +731,14 @@ export function findTransition<S extends string>(
   from: S,
   to: S,
   action?: string,
+  flags?: MachineFlags,
 ): Transition<S> | undefined {
   return m.transitions.find(
-    (t) => t.from === from && t.to === to && (action === undefined || t.action === action),
+    (t) =>
+      t.from === from &&
+      t.to === to &&
+      (action === undefined || t.action === action) &&
+      rowEnabled(t, flags),
   );
 }
 
@@ -664,23 +747,25 @@ export function canTransition<S extends string>(
   from: S,
   to: S,
   action?: string,
+  flags?: MachineFlags,
 ): boolean {
-  return !!findTransition(m, from, to, action);
+  return !!findTransition(m, from, to, action, flags);
 }
 
-/** Returns the transition or throws InvalidTransitionError (→ 409). */
+/** Returns the transition or throws InvalidTransitionError (→ 409). Flagged rows count only with their flag on. */
 export function assertTransition<S extends string>(
   m: StatusMachine<S>,
   from: S,
   to: S,
   action?: string,
+  flags?: MachineFlags,
 ): Transition<S> {
-  const t = findTransition(m, from, to, action);
+  const t = findTransition(m, from, to, action, flags);
   if (!t) throw new InvalidTransitionError(m.name, from, to, action);
   return t;
 }
 
-/** Statuses reachable in one step (for "available actions" UIs). */
-export function nextStatuses<S extends string>(m: StatusMachine<S>, from: S): S[] {
-  return [...new Set(m.transitions.filter((t) => t.from === from).map((t) => t.to))];
+/** Statuses reachable in one step (for "available actions" UIs); flagged rows only with their flag on. */
+export function nextStatuses<S extends string>(m: StatusMachine<S>, from: S, flags?: MachineFlags): S[] {
+  return [...new Set(m.transitions.filter((t) => t.from === from && rowEnabled(t, flags)).map((t) => t.to))];
 }
