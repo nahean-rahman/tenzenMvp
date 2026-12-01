@@ -380,7 +380,9 @@ export function InquiryDetail({
     act && (act.sendQuotation || act.close) ? (
       <div className="flex flex-wrap items-center gap-2" data-testid="inquiry-actions">
         {act.sendQuotation ? (
-          <Button asChild variant="primary">
+          // WF-045 draws the quotation action as `tz-btn-secondary`; the composer's Send Reply is the one orange button
+          // of the screen (spec 02 orange budget; UX-6).
+          <Button asChild variant="secondary">
             <Link href={sendQuotationHref(r.id)} data-testid="inquiry-send-quotation">
               <Send aria-hidden="true" size={16} />
               Send Quotation

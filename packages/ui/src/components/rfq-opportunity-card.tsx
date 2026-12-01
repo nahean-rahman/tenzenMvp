@@ -277,6 +277,9 @@ export function RfqOpportunityCard({
             Not Interested
           </Button>
         ) : null}
+        {/* WF-046 draws the card action as `tz-btn-outline-brand`: a repeated action stays within the spec 02 orange
+            budget (one solid orange button per view region; the RFQ detail page keeps the solid Submit); "View Quote" is
+            `tz-btn-secondary`. UX-2. */}
         <Button asChild variant="outline">
           <L href={href} aria-label={`View RFQ ${rfq.id}`}>
             View RFQ
@@ -284,21 +287,21 @@ export function RfqOpportunityCard({
         </Button>
         {my ? (
           quotationHref || quoteHref ? (
-            <Button asChild variant="primary">
+            <Button asChild variant="secondary">
               <L href={quotationHref ? quotationHref(my.id) : quoteHref!}>
                 {rfq.responseStatus === "draft_quote" ? "Continue Draft" : "View Quotation"}
               </L>
             </Button>
           ) : null
         ) : !quoteHref ? null : rfq.quotable ? (
-          <Button asChild variant="primary">
+          <Button asChild variant="outline-brand">
             <L href={quoteHref} aria-label={`Quote Now on ${rfq.id}`}>
               Quote Now
             </L>
           </Button>
         ) : (
           <Button
-            variant="primary"
+            variant="outline-brand"
             iconLeft={<Lock aria-hidden="true" size={16} />}
             disabledReason={lockText}
             data-locked={rfq.quoteLock?.reason ?? "locked"}

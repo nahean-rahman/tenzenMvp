@@ -323,6 +323,29 @@ describe("RfqOpportunityCard", () => {
     expect(mine).toContain("View Quotation");
     expect(mine).toContain("Quoted · QT-55102 v2");
   });
+  it("no solid orange on the card (WF-046 outline-brand Quote Now, secondary View Quotation; spec 02; UX-2)", () => {
+    const quotable = renderToStaticMarkup(
+      h(RfqOpportunityCard, { rfq: { ...rfq, quotable: true, quoteLock: null }, ...props }),
+    );
+    const locked = renderToStaticMarkup(h(RfqOpportunityCard, { rfq, ...props }));
+    const mine = renderToStaticMarkup(
+      h(RfqOpportunityCard, {
+        rfq: {
+          ...rfq,
+          responseStatus: "draft_quote",
+          myQuotation: { id: "QT-55102", status: "draft", version: 1 },
+        },
+        ...props,
+        quotationHref: (id: string) => `/supplier/quotations/${id}`,
+      }),
+    );
+    for (const html of [quotable, locked, mine])
+      expect(html).not.toContain('data-variant="primary"');
+    expect(quotable).toContain('data-variant="outline-brand"');
+    expect(locked).toContain('data-variant="outline-brand"');
+    expect(mine).toContain('data-variant="secondary"');
+    expect(mine).toContain("Continue Draft");
+  });
   it("dismissed collapses to a line with Undo", () => {
     const html = renderToStaticMarkup(
       h(RfqOpportunityCard, { rfq: { ...rfq, dismissed: true }, ...props, onRestore: noop }),
