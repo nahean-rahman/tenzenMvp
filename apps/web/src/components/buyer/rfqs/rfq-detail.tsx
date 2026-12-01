@@ -236,24 +236,28 @@ export function RfqDetail({
         </div>
       ),
     },
+    // UX-1: unit price and total share one column (total below), so every spec 04 §9 column fits beside the sidebar
+    // from 1280 px; on cards they stay one field and MOQ joins the card fields.
     {
-      id: "unitPrice",
-      header: "Unit Price",
+      id: "price",
+      header: "Unit / Total",
       align: "right",
       mobile: "field",
-      cell: (q) => <Money amountMinor={q.unitPrice.amountMinor} currency={q.unitPrice.currency} />,
-    },
-    {
-      id: "total",
-      header: "Total",
-      align: "right",
-      mobile: "field",
-      cell: (q) => <Money amountMinor={q.total.amountMinor} currency={q.total.currency} />,
+      cell: (q) => (
+        <span className="flex flex-col items-end">
+          <Money amountMinor={q.unitPrice.amountMinor} currency={q.unitPrice.currency} />
+          <span className="t-small text-ink-muted">
+            <Money amountMinor={q.total.amountMinor} currency={q.total.currency} />
+            <span className="sr-only"> total</span>
+          </span>
+        </span>
+      ),
     },
     {
       id: "moq",
       header: "MOQ",
       align: "right",
+      mobile: "field",
       cell: (q) => (q.moq === null ? "—" : q.moq.toLocaleString("en-US")),
     },
     {
@@ -282,7 +286,7 @@ export function RfqDetail({
       header: "Status",
       mobile: "status",
       cell: (q) => (
-        <span className="flex flex-wrap items-center gap-1.5" data-testid="quotation-status">
+        <span className="flex flex-col items-start gap-1" data-testid="quotation-status">
           <QuotationStatusBadge status={q.status} />
           {q.shortlisted ? (
             <span className="t-mono-caps rounded-sm bg-slate-teal-100 px-1.5 text-slate-teal-700 uppercase">
@@ -576,7 +580,10 @@ export function RfqDetail({
           </Card>
         </div>
 
-        <Card className="flex min-w-0 flex-col gap-4 lg:col-span-2" data-testid="rfq-responses">
+        <Card
+          className="flex min-w-0 flex-col gap-4 md:p-4 lg:col-span-2"
+          data-testid="rfq-responses"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="t-h2 text-ink">
               Supplier Responses

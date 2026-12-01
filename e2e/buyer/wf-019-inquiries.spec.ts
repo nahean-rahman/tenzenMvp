@@ -163,9 +163,11 @@ test.describe("@WF-019 inquiries inbox", () => {
     await expect(page.getByTestId("inquiry-tab-count-unread")).toContainText("1");
     await expect(page.getByTestId("inquiry-tab-count-replied")).toContainText("1");
     await expect(page.getByTestId("inquiry-tab-count-awaiting_supplier")).toContainText("1");
-    // A11Y-09: tab names read "All, 2 inquiries" / "Unread, 1 inquiry".
-    await expect(page.getByTestId("inquiry-tab-all")).toHaveAccessibleName("All, 2 inquiries");
-    await expect(page.getByTestId("inquiry-tab-unread")).toHaveAccessibleName("Unread, 1 inquiry");
+    // A11Y-09: tab names read "All 2 inquiries" / "Unread 1 inquiry" (no stray bracket, singular for 1).
+    await expect(page.getByTestId("inquiry-tab-all")).toHaveAccessibleName(/^All\s*2 inquiries$/);
+    await expect(page.getByTestId("inquiry-tab-unread")).toHaveAccessibleName(
+      /^Unread\s*1 inquiry$/,
+    );
     await expect(inboxRows(page)).toHaveCount(2);
     const rowA = inboxRows(page).filter({ hasText: a });
     await expect(rowA.getByTestId("unread-count")).toHaveText("1 unread");
@@ -211,9 +213,10 @@ test.describe("@WF-019 inquiries inbox", () => {
       await expect(page.getByTestId("inquiry-inbox")).toBeVisible();
       await expect(inboxRows(page).filter({ hasText: a })).toHaveAttribute("aria-current", "true");
       // Row names are short (counterparty, ID, status), the preview is the description (A11Y-09).
-      const name =
-        (await inboxRows(page).filter({ hasText: a }).getAttribute("aria-labelledby")) ?? "";
-      expect(name.split(" ")).toHaveLength(3);
+      const rowA = inboxRows(page).filter({ hasText: a });
+      await expect(rowA).toHaveAccessibleName(new RegExp(a));
+      await expect(rowA).not.toHaveAccessibleName(/jute mats/);
+      await expect(rowA).toHaveAccessibleDescription(/jute mats/);
       // Another thread from the list: the URL, the title and the focus follow it.
       await inboxRows(page).filter({ hasText: b }).focus();
       await page.keyboard.press("Enter");

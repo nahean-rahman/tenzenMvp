@@ -249,7 +249,7 @@ test.describe("@WF-017 RFQ detail", () => {
       const table = responses.getByTestId("table-view");
       await expect(table).toBeVisible();
       await expect(responses.getByTestId("card-view")).toBeHidden();
-      for (const h of ["Supplier", "Unit Price", "Total", "MOQ", "Lead Time", "Valid Until", "Status"]) {
+      for (const h of ["Supplier", "Unit / Total", "MOQ", "Lead Time", "Valid Until", "Status"]) {
         await expect(table.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
       }
       expect(await table.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
