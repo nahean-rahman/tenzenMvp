@@ -3,8 +3,8 @@
 // 409 idempotency_key_reused; the original still running → 409 idempotency_in_progress. A key left in progress
 // longer than IN_PROGRESS_STALE_MS (its request crashed before completing or releasing it) is released so the
 // client can retry (review M0 N3). The body hash uses canonical JSON (sorted keys), so key order never matters.
-// The stored hash also covers the request TARGET (method + path with its resource ids, the acting user and the
-// active workspace; security review M3 L-1): reusing a key on another resource is 409 idempotency_key_reused instead
+// The stored hash also covers the request TARGET (method + path with its resource ids and the acting user; security
+// review M3 L-1): reusing a key on another resource is 409 idempotency_key_reused instead
 // of replaying the first resource's response (an empty-body action such as BQT-06 accept would otherwise match).
 import { createHash } from "node:crypto";
 import { Prisma } from "@tenzen/db";

@@ -2,7 +2,7 @@
 // M-1: BR-RFQ-13 / SQT-03 contract: on an RFQ quotation the supplier never sees the buyer's company name or user
 // names, in SQT-03 (and the SQT-04/05/07 responses built from it), the SQT-01 list or the supplier notices (in-app and
 // e-mail) for request revision, reject, accept and order created. Inquiry quotations keep the buyer (known by design).
-// L-1: an Idempotency-Key is bound to its target (route + resource id + user/workspace): reusing it on another
+// L-1: an Idempotency-Key is bound to its target (route + resource id + acting user): reusing it on another
 // quotation is 409 idempotency_key_reused (API_REFERENCE "Idempotency"), never a replay of the first quotation.
 // L-2: negative freight is 422; a total above MONEY_MINOR_MAX (2^53 - 1) is 422, never a 500 or an inexact number.
 // L-3: one live order per quotation is a database guarantee (`orders_one_live_per_quotation`, already in
