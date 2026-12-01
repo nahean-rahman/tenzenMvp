@@ -258,14 +258,17 @@ export async function recordProductHits(
 /**
  * INQ-01 (D-09, CTO decision D11b): evaluates every enabled `inquiry` rule against a new inquiry and stores one open
  * FlagHit per matching rule (target_type `inquiry`, target_id the inquiry). Rules only flag for human review: the
- * inquiry is delivered either way (BR-PRD-12, no auto-ban). `hold` is refused for inquiry rules until M3 builds inquiry
- * moderation (reviewer R-4, FLAG_RULE_HOLD_UNAVAILABLE_TARGETS); a rule stored with `hold` before that is evaluated
- * and recorded as `flag`. `warn` is recorded as the rule's action and has no further effect in M2. `document_expired` never matches an
+ * inquiry is delivered either way (BR-PRD-12, no auto-ban) unless held. `hold` (CTO D3, ADR-008 §8, B-70): while
+ * FF_TRADE_HOLD is off it is refused for inquiry rules (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS) and a rule stored with `hold`
+ * is evaluated and recorded as `flag`; with it on the hit is recorded as `hold` and the caller (INQ-01) holds the inquiry
+ * (`held_at`, `hold_flag_hit_id`) and suppresses the supplier notification until staff release it (T3-09 hand-off).
+ * `warn` is recorded as the rule's action and has no further effect in M2. `document_expired` never matches an
  * inquiry. The hit carries no product or supplier link, so it never shows on the WF-061/063 supplier or product lists.
  */
 export async function recordInquiryHits(
   tx: DbOrTx,
   i: { id: string; publicId: string; facts: Record<string, unknown> },
+  opts: { tradeHold?: boolean } = {},
 ): Promise<RecordedHit[]> {
   const rules = await tx.flagRule.findMany({ where: { target: "inquiry", enabled: true }, orderBy: { createdAt: "asc" } });
   const out: RecordedHit[] = [];
@@ -273,7 +276,7 @@ export async function recordInquiryHits(
     const def = definitionOf(r);
     const matched = evaluate(def, i.facts, "inquiry", false);
     if (matched === null) continue;
-    const action = r.action === "hold" ? "flag" : r.action;
+    const action = r.action === "hold" && !opts.tradeHold ? "flag" : r.action;
     const hit = await tx.flagHit.create({
       data: {
         ruleId: r.id,
