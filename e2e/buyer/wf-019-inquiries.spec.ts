@@ -414,6 +414,58 @@ test.describe("@WF-019 inquiry thread", () => {
     await checkPage(page);
   });
 
+  test("@WF-019 a failed send keeps the text and offers Retry inline; Retry sends it once (BR-INQ-15)", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const tok = token();
+    await freshBuyer(page, `wf019r-${tok.slice(0, 6)}`);
+    const s = await supplierFixture(page, tok);
+    const a = await apiInquiry(page, s.publicId, `Please quote ${tok} jute sacks (fictional).`);
+    await openThread(page, a);
+
+    // The first INQ-05 POST never reaches the server (a dropped connection); later ones go through.
+    let fail = true;
+    await page.route(`**/api/v1/buyer/inquiries/${a}/messages`, (route) =>
+      route.request().method() === "POST" && fail ? route.abort("failed") : route.continue(),
+    );
+    const composer = page.getByTestId("inquiry-composer");
+    const box = composer.getByRole("textbox", { name: /^Reply to/ });
+    const text = `Retry ${tok}: can you ship in March (fictional)?`;
+    await box.fill(text);
+    await composer.getByRole("button", { name: "Send Reply" }).click();
+
+    const failure = composer.getByTestId("composer-send-error");
+    await expect(failure.getByRole("alert")).toHaveText(
+      "We couldn't reach Tenzen. Check your connection and try again.",
+    );
+    const retry = failure.getByRole("button", { name: "Retry" });
+    await expect(retry).toBeFocused();
+    await expect(box).toHaveValue(text);
+    await expect(page.getByTestId("message-log").locator('[data-kind="mine"]')).not.toContainText(
+      text,
+    );
+    await checkPage(page);
+
+    fail = false;
+    await retry.click();
+    const mine = page
+      .getByTestId("message-log")
+      .locator('[data-kind="mine"]')
+      .filter({ hasText: text });
+    await expect(mine).toBeVisible();
+    await expect(failure).toHaveCount(0);
+    // Focus is restored to the message box, emptied for the next message.
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue("");
+    const row = await db.inquiry.findUniqueOrThrow({
+      where: { publicId: a },
+      select: { id: true },
+    });
+    expect(await db.message.count({ where: { threadId: row.id, body: text } })).toBe(1);
+    await s.api.dispose();
+  });
+
   test("@WF-019 the supplier's quotation appears as a card → accept → order as plain text (BQT-02/06, D2)", async ({
     page,
   }) => {

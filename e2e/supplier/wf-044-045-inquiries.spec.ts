@@ -314,6 +314,53 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
     await buyer.api.dispose();
   });
 
+  test("@WF-045 a failed reply keeps the text and offers Retry inline; Retry sends it once (BR-INQ-15)", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const tok = token();
+    const buyer = await fixtureBuyer(tok);
+    const s = await createSupplier({ tag: `inq-f-${tok.slice(0, 6)}`, level: "verified" });
+    const id = await sendInquiry(buyer.api, s.publicId, `We need 2,000 sacks ${tok} (fictional).`);
+    await signInFresh(page, s.owner.email);
+    await page.goto(`/supplier/inquiries/${id}`);
+    await expect(page.getByRole("heading", { level: 1, name: buyer.companyName })).toBeVisible();
+
+    // The first SINQ-04 POST never reaches the server (a dropped connection); later ones go through.
+    let fail = true;
+    await page.route(`**/api/v1/supplier/inquiries/${id}/messages`, (route) =>
+      route.request().method() === "POST" && fail ? route.abort("failed") : route.continue(),
+    );
+    const composer = page.getByTestId("inquiry-composer");
+    const box = composer.getByRole("textbox", { name: `Reply to ${buyer.companyName}` });
+    const reply = `Retry ${tok}: USD 1.30 per sack FOB (fictional).`;
+    await box.fill(reply);
+    await composer.getByRole("button", { name: "Send Reply" }).click();
+
+    const failure = composer.getByTestId("composer-send-error");
+    await expect(failure.getByRole("alert")).toHaveText(
+      "We couldn't reach Tenzen. Check your connection and try again.",
+    );
+    const retry = failure.getByRole("button", { name: "Retry" });
+    await expect(retry).toBeFocused();
+    await expect(box).toHaveValue(reply);
+    await expect(page.getByTestId("inquiry-status")).toContainText("Sent");
+    expect((await inquiryRow(id)).firstRepliedAt).toBeNull();
+    await checkPage(page);
+
+    fail = false;
+    await retry.click();
+    await expect(page.getByTestId("inquiry-status")).toContainText("Replied", { timeout: 15_000 });
+    await expect(page.getByTestId("inquiry-thread")).toContainText(reply);
+    await expect(failure).toHaveCount(0);
+    // Focus is restored to the message box, emptied for the next message.
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue("");
+    const seen = await buyerThread(buyer.api, id);
+    expect(seen.filter((m) => m.body === reply)).toHaveLength(1);
+    await buyer.api.dispose();
+  });
+
   test("@WF-045 assign to a teammate, Send Quotation opens the composer, quotations listed, close", async ({
     page,
   }) => {

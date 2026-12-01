@@ -401,12 +401,20 @@ export function MessageComposer({
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  // Bumped on every failed send, so focus moves to Retry again after a repeat failure with the same message.
+  const [failures, setFailures] = useState(0);
   const [busy, setBusy] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const [uploads, setUploads] = useState<readonly UploadItem[]>([]);
   const [uploadKey, setUploadKey] = useState(0);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const note = allowInternal && mode === "note";
+
+  // BR-INQ-15: after a failed send, focus moves to the inline Retry control (the alert is announced as it appears).
+  useEffect(() => {
+    if (failures > 0) retryRef.current?.focus();
+  }, [failures]);
 
   if (disabledReason) {
     return (
@@ -437,9 +445,10 @@ export function MessageComposer({
       return;
     }
     setBusy(true);
-    setSendError(null);
+    // The failure alert (and its Retry control, which may hold focus) stays until a send succeeds.
     try {
       await onSend({ body: text, attachmentUploadIds: ids, internal: Boolean(note) });
+      setSendError(null);
       setBody("");
       setUploads([]);
       setUploadKey((k) => k + 1);
@@ -449,7 +458,7 @@ export function MessageComposer({
       setSendError(
         e instanceof Error && e.message ? e.message : "Your message wasn't sent. Try again.",
       );
-      textRef.current?.focus();
+      setFailures((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -547,9 +556,24 @@ export function MessageComposer({
       ) : null}
 
       {sendError ? (
-        <p role="alert" className="t-body text-error-strong">
-          {sendError}
-        </p>
+        // BR-INQ-15 (spec 04 §8 "failed send → retry inline"): the text stays in the box; Retry sends it again.
+        <div
+          className="flex flex-col gap-2 rounded-md border border-error/30 bg-error-tint px-3 py-2 md:flex-row md:items-center md:justify-between"
+          data-testid="composer-send-error"
+        >
+          <p role="alert" className="t-body text-error-strong">
+            {sendError}
+          </p>
+          <Button
+            ref={retryRef}
+            variant="outline"
+            loading={busy}
+            className="self-start md:self-auto"
+            onClick={() => void send()}
+          >
+            Retry
+          </Button>
+        </div>
       ) : null}
 
       <div className="flex flex-col-reverse gap-2 md:flex-row md:items-center md:justify-between">
