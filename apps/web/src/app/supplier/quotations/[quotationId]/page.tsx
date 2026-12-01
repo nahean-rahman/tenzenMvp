@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { can } from "@tenzen/shared";
+import { can, quotationIdSchema } from "@tenzen/shared";
 import {
   SupplierPageDenied,
   guardSupplierPage,
@@ -9,7 +9,18 @@ import { QuotationDetailScreen } from "@/components/supplier/quotations/quotatio
 import { isEnabled } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
 
-export const metadata: Metadata = privateMetadata("Quotation");
+/** A11Y-10 (M3 accessibility review): the record id in the tab title, e.g. "QT-1040 · Quotation". */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ quotationId: string }>;
+}): Promise<Metadata> {
+  const { quotationId } = await params;
+  const id = decodeURIComponent(quotationId);
+  return privateMetadata(
+    quotationIdSchema.safeParse(id).success ? `${id} · Quotation` : "Quotation",
+  );
+}
 export const dynamic = "force-dynamic";
 
 /**

@@ -28,6 +28,7 @@ import {
   type MessageSendPayload,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { useRecordArrival } from "@/lib/record-arrival";
 import { INQUIRY_FILE_RULES } from "@/components/inquiry/inquiry-modal";
 import { LoadFailure } from "@/components/supplier/states";
 import {
@@ -117,6 +118,7 @@ export function InquiryDetail({
   const noticeRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const marked = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const opened = useRef(false);
   const sendKey = useRef<{ fp: string; key: string } | null>(null);
   const requestKey = useRef<string | null>(null);
@@ -161,6 +163,15 @@ export function InquiryDetail({
       if (r.ok && r.data.markedCount > 0) onInboxChange?.();
     });
   }, [inq, inquiryId, readOnly, onInboxChange]);
+
+  // A11Y-03: the tab title names the record; focus moves to its heading when navigation left it on <body>.
+  const recordTitle =
+    inq.state === "ready"
+      ? [inq.data.id, inq.data.product?.name ?? inq.data.supplier.name, "Inquiry"]
+          .filter(Boolean)
+          .join(" · ")
+      : null;
+  useRecordArrival(headingRef, recordTitle, '[data-testid="inquiry-inbox"]');
 
   const reload = () => {
     void fetchAll();
@@ -385,7 +396,13 @@ export function InquiryDetail({
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="t-h1 min-w-0 text-ink [overflow-wrap:anywhere]">{r.supplier.name}</h1>
+            <h1
+              ref={headingRef}
+              tabIndex={-1}
+              className="t-h1 min-w-0 text-ink outline-none [overflow-wrap:anywhere]"
+            >
+              {r.supplier.name}
+            </h1>
             <VerificationBadge level={r.supplier.verificationLevel} />
           </div>
           <p className="flex flex-wrap items-center gap-2">
@@ -544,7 +561,7 @@ export function InquiryDetail({
                   {pPath ? (
                     <Link
                       href={pPath}
-                      className="t-small rounded-sm text-ink underline underline-offset-2 hover:text-brand-orange-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+                      className="t-small self-start rounded-sm max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center text-ink underline underline-offset-2 hover:text-brand-orange-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
                     >
                       View Product
                     </Link>
@@ -561,7 +578,7 @@ export function InquiryDetail({
             <VerificationBadge level={r.supplier.verificationLevel} />
             <Link
               href={supplierPath(r.supplier)}
-              className="t-small self-start rounded-sm text-ink underline underline-offset-2 hover:text-brand-orange-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+              className="t-small self-start rounded-sm max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center text-ink underline underline-offset-2 hover:text-brand-orange-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
             >
               View Supplier
             </Link>

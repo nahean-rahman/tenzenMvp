@@ -1,7 +1,8 @@
 "use client";
 import { MessageSquare } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Breadcrumbs } from "@tenzen/ui";
+import { focusAfter } from "@/lib/focus-after";
 import { InquiryDetail } from "./inquiry-detail";
 import { InquiryInbox } from "./inquiry-inbox";
 import { inboxHref, type InboxView } from "./labels";
@@ -19,6 +20,9 @@ interface TeamProps {
  * 1200 px the split view with an empty reading pane until a thread is chosen (selecting one opens the thread).
  */
 export function InquiryListScreen({ view, members, meId }: { view: InboxView } & TeamProps) {
+  // A11Y-03: back from a thread (breadcrumb at 375 px) focus would stay on <body>; start at the inbox heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => focusAfter(() => heading.current, 10), []);
   return (
     <div
       className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6"
@@ -26,7 +30,9 @@ export function InquiryListScreen({ view, members, meId }: { view: InboxView } &
     >
       <Breadcrumbs items={[{ label: "Dashboard", href: "/supplier" }, { label: "Inquiries" }]} />
       <header className="min-w-0">
-        <h1 className="t-h1 text-ink">Inquiries</h1>
+        <h1 ref={heading} tabIndex={-1} className="t-h1 text-ink outline-none">
+          Inquiries
+        </h1>
         <p className="t-body-lg mt-1 text-ink-muted">
           Reply within 24 hours to keep your response rate.
         </p>

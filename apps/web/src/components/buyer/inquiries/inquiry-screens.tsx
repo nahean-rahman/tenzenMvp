@@ -1,7 +1,8 @@
 "use client";
 import { MessageSquare } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Breadcrumbs } from "@tenzen/ui";
+import { focusAfter } from "@/lib/focus-after";
 import Link from "@/components/link";
 import type { BuyerInquiryTab } from "./api";
 import { InquiryDetail } from "./inquiry-detail";
@@ -16,6 +17,9 @@ const frame =
  * the split view with an empty reading pane until a thread is chosen (selecting one opens `/buyer/inquiries/:id`).
  */
 export function InquiryListScreen({ tab, q }: { tab: BuyerInquiryTab; q: string }) {
+  // A11Y-03: back from a thread (breadcrumb at 375 px) focus would stay on <body>; start at the inbox heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => focusAfter(() => heading.current, 10), []);
   return (
     <div
       className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6"
@@ -23,7 +27,9 @@ export function InquiryListScreen({ tab, q }: { tab: BuyerInquiryTab; q: string 
     >
       <Breadcrumbs items={[{ label: "Dashboard", href: "/buyer" }, { label: "Inquiries" }]} />
       <header className="min-w-0">
-        <h1 className="t-h1 text-ink">Inquiries</h1>
+        <h1 ref={heading} tabIndex={-1} className="t-h1 text-ink outline-none">
+          Inquiries
+        </h1>
         <p className="t-body-lg mt-1 text-ink-muted">
           Inquiries and conversations with suppliers.{" "}
           <Link

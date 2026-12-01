@@ -5,7 +5,19 @@ import { BuyerPageDenied, guardBuyerPage } from "@/components/buyer/page-guard";
 import { RfqDetail } from "@/components/buyer/rfqs/rfq-detail";
 import { getFlags } from "@/server/flags";
 
-export const metadata: Metadata = { title: "RFQ | Tenzen.shop" };
+/** A11Y-10 (M3 accessibility review): the record id in the tab title, e.g. "RFQ-8821 · RFQ". */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ rfqId: string }>;
+}): Promise<Metadata> {
+  const { rfqId } = await params;
+  return {
+    title: rfqIdSchema.safeParse(rfqId).success
+      ? `${rfqId} · RFQ | Tenzen.shop`
+      : "RFQ | Tenzen.shop",
+  };
+}
 export const dynamic = "force-dynamic";
 
 async function reasonCodesOn(): Promise<boolean> {

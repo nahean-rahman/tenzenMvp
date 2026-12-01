@@ -114,6 +114,10 @@ export function InquiryInbox({
                 <Link
                   href={inboxHref(t.tab, q)}
                   aria-current={tab === t.tab ? "page" : undefined}
+                  // A11Y-09: one clean name ("All, 2 inquiries"; singular for 1) instead of sr-only fragments.
+                  aria-label={
+                    n !== null ? `${t.label}, ${n} ${n === 1 ? "inquiry" : "inquiries"}` : undefined
+                  }
                   data-testid={`inquiry-tab-${t.tab}`}
                   className={cn(
                     "t-body-strong relative -mb-px inline-flex min-h-11 items-center gap-2 border-b-2 border-transparent px-1 whitespace-nowrap text-ink-muted md:min-h-10",
@@ -125,12 +129,11 @@ export function InquiryInbox({
                   {t.label}
                   {n !== null ? (
                     <span
+                      aria-hidden="true"
                       className="t-small rounded-pill bg-neutral-100 px-2 text-ink-muted tabular-nums"
                       data-testid={`inquiry-tab-count-${t.tab}`}
                     >
-                      <span className="sr-only">(</span>
                       {n}
-                      <span className="sr-only"> inquiries)</span>
                     </span>
                   ) : null}
                 </Link>

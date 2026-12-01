@@ -5,7 +5,19 @@ import { BuyerPageDenied, buyerWorkspaceKey, guardBuyerPage } from "@/components
 import { InquiryThreadScreen } from "@/components/buyer/inquiries/inquiry-screens";
 import { inquiryTab, searchText } from "@/components/buyer/inquiries/labels";
 
-export const metadata: Metadata = { title: "Inquiry | Tenzen.shop" };
+/** A11Y-03 / A11Y-10: the record id in the tab title ("INQ-3303 · Inquiry"); the screen adds the subject once loaded. */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ inquiryId: string }>;
+}): Promise<Metadata> {
+  const { inquiryId } = await params;
+  return {
+    title: inquiryIdSchema.safeParse(inquiryId).success
+      ? `${inquiryId} · Inquiry | Tenzen.shop`
+      : "Inquiry | Tenzen.shop",
+  };
+}
 export const dynamic = "force-dynamic";
 
 /**

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { can } from "@tenzen/shared";
+import { can, inquiryIdSchema } from "@tenzen/shared";
 import {
   SupplierPageDenied,
   guardSupplierPage,
@@ -11,7 +11,16 @@ import { isEnabled } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
 import { inquiryTeamMembers } from "../team-members";
 
-export const metadata: Metadata = privateMetadata("Inquiry");
+/** A11Y-03 / A11Y-10: the record id in the tab title ("INQ-3303 · Inquiry"); the screen adds the subject once loaded. */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ inquiryId: string }>;
+}): Promise<Metadata> {
+  const { inquiryId } = await params;
+  const id = decodeURIComponent(inquiryId);
+  return privateMetadata(inquiryIdSchema.safeParse(id).success ? `${id} · Inquiry` : "Inquiry");
+}
 export const dynamic = "force-dynamic";
 
 /**

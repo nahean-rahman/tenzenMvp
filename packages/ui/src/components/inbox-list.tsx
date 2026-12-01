@@ -1,6 +1,6 @@
 "use client";
 import { Clock, FileQuestion, Inbox, UserRound } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { cn } from "../cn";
 import { formatInboxTime, replyDueState, type ResponseTiming } from "../lib/messaging";
 import type { VerificationLevel } from "../status";
@@ -67,11 +67,23 @@ export function InboxListItem({
   const at = item.lastMessage?.at ?? item.lastMessageAt ?? item.updatedAt;
   const due = showReplyDue ? replyDueState(item.timing, now) : null;
   const mine = viewerSide && item.lastMessage?.side === viewerSide;
+  // A11Y-09 (M3 accessibility review): the link's name is the counterparty, the ID and the status badges; the message
+  // preview and product are its description, not ~40 words of name.
+  const uid = useId();
+  const ids = {
+    name: `${uid}-name`,
+    id: `${uid}-id`,
+    about: `${uid}-about`,
+    preview: `${uid}-preview`,
+    badges: `${uid}-badges`,
+  };
   return (
     <li data-unread={unread || undefined} data-selected={selected || undefined}>
       <L
         href={href}
         {...(selected ? { "aria-current": "true" as const } : {})}
+        aria-labelledby={`${ids.name} ${ids.id} ${ids.badges}`}
+        aria-describedby={item.product ? `${ids.about} ${ids.preview}` : ids.preview}
         className={cn(
           "relative flex min-w-0 gap-3 border-b border-line px-4 py-3 hover:bg-surface",
           selected &&
@@ -83,6 +95,7 @@ export function InboxListItem({
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-baseline gap-2">
             <span
+              id={ids.name}
               className={cn(
                 "t-body min-w-0 flex-1 truncate text-ink",
                 unread ? "font-bold" : "font-semibold",
@@ -95,15 +108,20 @@ export function InboxListItem({
             </time>
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="t-mono-id text-ink-muted">{item.id}</span>
+            <span id={ids.id} className="t-mono-id text-ink-muted">
+              {item.id}
+            </span>
             {item.counterparty.verificationLevel ? (
               <VerificationBadge level={item.counterparty.verificationLevel} />
             ) : null}
           </span>
           {item.product ? (
-            <span className="t-small truncate text-ink-muted">About {item.product.name}</span>
+            <span id={ids.about} className="t-small truncate text-ink-muted">
+              About {item.product.name}
+            </span>
           ) : null}
           <span
+            id={ids.preview}
             className={cn(
               "t-small line-clamp-2 break-words",
               unread ? "text-ink" : "text-ink-muted",
@@ -118,7 +136,7 @@ export function InboxListItem({
               "No messages yet"
             )}
           </span>
-          <span className="flex flex-wrap items-center gap-1.5">
+          <span id={ids.badges} className="flex flex-wrap items-center gap-1.5">
             <StatusBadge domain="inquiry" status={item.status} />
             {unread ? (
               <Badge tone="action" data-testid="unread-count">

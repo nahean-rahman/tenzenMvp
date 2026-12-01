@@ -1,11 +1,20 @@
 import type { Metadata } from "next";
-import { can } from "@tenzen/shared";
+import { can, rfqIdSchema } from "@tenzen/shared";
 import { SupplierPageDenied, guardSupplierPage } from "@/components/supplier/page-guard";
 import { RfqDetailScreen } from "@/components/supplier/rfqs/rfq-detail";
 import { isEnabled } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
 
-export const metadata: Metadata = privateMetadata("RFQ");
+/** A11Y-10 (M3 accessibility review): the record id in the tab title, e.g. "RFQ-8821 · RFQ". */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ rfqId: string }>;
+}): Promise<Metadata> {
+  const { rfqId } = await params;
+  const id = decodeURIComponent(rfqId);
+  return privateMetadata(rfqIdSchema.safeParse(id).success ? `${id} · RFQ` : "RFQ");
+}
 export const dynamic = "force-dynamic";
 
 /**

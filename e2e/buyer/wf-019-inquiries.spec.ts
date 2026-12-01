@@ -163,6 +163,9 @@ test.describe("@WF-019 inquiries inbox", () => {
     await expect(page.getByTestId("inquiry-tab-count-unread")).toContainText("1");
     await expect(page.getByTestId("inquiry-tab-count-replied")).toContainText("1");
     await expect(page.getByTestId("inquiry-tab-count-awaiting_supplier")).toContainText("1");
+    // A11Y-09: tab names read "All, 2 inquiries" / "Unread, 1 inquiry".
+    await expect(page.getByTestId("inquiry-tab-all")).toHaveAccessibleName("All, 2 inquiries");
+    await expect(page.getByTestId("inquiry-tab-unread")).toHaveAccessibleName("Unread, 1 inquiry");
     await expect(inboxRows(page)).toHaveCount(2);
     const rowA = inboxRows(page).filter({ hasText: a });
     await expect(rowA.getByTestId("unread-count")).toHaveText("1 unread");
@@ -193,16 +196,32 @@ test.describe("@WF-019 inquiries inbox", () => {
     await freshBuyer(page, `wf019s-${tok.slice(0, 6)}`);
     const s = await supplierFixture(page, tok);
     const a = await apiInquiry(page, s.publicId, `Please quote ${tok} jute mats (fictional).`);
+    const b = await apiInquiry(page, s.publicId, `Please quote ${tok} jute rugs (fictional).`);
+    const threadHeading = page.getByTestId("inquiry-detail").getByRole("heading", { level: 1 });
     await page.goto("/buyer/inquiries");
-    await inboxRows(page).filter({ hasText: a }).click();
+    // A11Y-03: the keyboard opens a thread; focus lands on its heading and the tab title names it.
+    await inboxRows(page).filter({ hasText: a }).focus();
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`/buyer/inquiries/${a}$`));
     await expect(page.getByTestId("inquiry-detail")).toBeVisible();
+    await expect(page).toHaveTitle(new RegExp(`^${a} · .*Inquiry \\| Tenzen\\.shop$`));
+    await expect(threadHeading).toBeFocused();
     if (wide()) {
       // Split view: the inbox stays beside the thread with this inquiry marked current.
       await expect(page.getByTestId("inquiry-inbox")).toBeVisible();
       await expect(inboxRows(page).filter({ hasText: a })).toHaveAttribute("aria-current", "true");
+      // Row names are short (counterparty, ID, status), the preview is the description (A11Y-09).
+      const name =
+        (await inboxRows(page).filter({ hasText: a }).getAttribute("aria-labelledby")) ?? "";
+      expect(name.split(" ")).toHaveLength(3);
+      // Another thread from the list: the URL, the title and the focus follow it.
+      await inboxRows(page).filter({ hasText: b }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(new RegExp(`/buyer/inquiries/${b}$`));
+      await expect(page).toHaveTitle(new RegExp(`^${b} · `));
+      await expect(threadHeading).toBeFocused();
     } else {
-      // Phones and tablets: the thread alone; the breadcrumb leads back to the list.
+      // Phones and tablets: the thread alone; the breadcrumb leads back to the list, focus on its heading.
       await expect(page.getByTestId("inquiry-inbox")).toBeHidden();
       await page
         .getByRole("navigation", { name: /breadcrumb/i })
@@ -210,6 +229,7 @@ test.describe("@WF-019 inquiries inbox", () => {
         .click();
       await expect(page).toHaveURL(/\/buyer\/inquiries$/);
       await expect(inboxRows(page).filter({ hasText: a })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Inquiries" })).toBeFocused();
     }
     await checkPage(page);
   });
