@@ -209,15 +209,54 @@ describe("database constraints (rules live in the database, not only in the app)
     } finally {
       await db.$executeRaw`DELETE FROM quotations WHERE public_id LIKE 'QT-1040-v%'`;
     }
-    // One "Not interested" row per (RFQ, supplier company).
-    await db.$executeRaw`INSERT INTO rfq_dismissals (id, rfq_id, supplier_id) VALUES (gen_random_uuid(), ${ids!.rfq}::uuid, ${ids!.sup}::uuid)`;
+    // B-72 flag-off: one "Not interested" row per (RFQ, user); two members of one company may each dismiss.
+    const members = await db.$queryRaw<{ user_id: string }[]>`
+      SELECT user_id FROM memberships WHERE supplier_company_id = ${ids!.sup}::uuid ORDER BY user_id LIMIT 2`;
+    const dismiss = (u: string) =>
+      db.$executeRaw`INSERT INTO rfq_dismissals (id, rfq_id, supplier_id, user_id) VALUES (gen_random_uuid(), ${ids!.rfq}::uuid, ${ids!.sup}::uuid, ${u}::uuid)`;
     try {
+      await dismiss(members[0]!.user_id);
+      await expectDbError(dismiss(members[0]!.user_id), /rfq_dismissals_rfq_id_user_id_key|Unique constraint/);
+      if (members[1]) expect(await dismiss(members[1].user_id)).toBe(1);
       await expectDbError(
         db.$executeRaw`INSERT INTO rfq_dismissals (id, rfq_id, supplier_id) VALUES (gen_random_uuid(), ${ids!.rfq}::uuid, ${ids!.sup}::uuid)`,
-        /rfq_dismissals_rfq_id_supplier_id_key|Unique constraint/,
+        /user_id|null value/,
       );
     } finally {
       await db.$executeRaw`DELETE FROM rfq_dismissals WHERE rfq_id = ${ids!.rfq}::uuid AND supplier_id = ${ids!.sup}::uuid`;
+    }
+    // INQ-10: a buyer user's report is a manual hit (no rule, reason code, creator).
+    const [buyer] = await db.$queryRaw<{ id: string }[]>`
+      SELECT u.id FROM users u JOIN memberships m ON m.user_id = u.id WHERE m.company_kind = 'buyer' ORDER BY u.email LIMIT 1`;
+    try {
+      expect(
+        await db.$executeRaw`INSERT INTO flag_hits (id, target_type, target_id, reason, reason_code, created_by_id, updated_at)
+          VALUES (gen_random_uuid(), 'inquiry', ${ids!.inq}::uuid, 'buyer report', 'off_platform_payment', ${buyer!.id}::uuid, now())`,
+      ).toBe(1);
+      await expectDbError(
+        db.$executeRaw`INSERT INTO flag_hits (id, target_type, target_id, reason, created_by_id, updated_at)
+          VALUES (gen_random_uuid(), 'inquiry', ${ids!.inq}::uuid, 'no reason code', ${buyer!.id}::uuid, now())`,
+        /flag_hits_manual_ck/,
+      );
+    } finally {
+      await db.$executeRaw`DELETE FROM flag_hits WHERE created_by_id = ${buyer!.id}::uuid`;
+    }
+    // RFQ-01: a Draft needs only a title; leaving Draft requires the core fields.
+    await expectDbError(
+      db.$executeRaw`UPDATE rfqs SET description = NULL WHERE public_id = 'RFQ-8821'`,
+      /rfqs_draft_fields_ck/,
+    );
+    const [draft] = await db.$queryRaw<{ id: string }[]>`
+      INSERT INTO rfqs (id, public_id, buyer_company_id, created_by_id, title, updated_at)
+      SELECT gen_random_uuid(), 'RFQ-9999901', buyer_company_id, created_by_id, 'Title only draft', now() FROM rfqs WHERE public_id = 'RFQ-8821'
+      RETURNING id`;
+    try {
+      await expectDbError(
+        db.$executeRaw`UPDATE rfqs SET status = 'published' WHERE id = ${draft!.id}::uuid`,
+        /rfqs_draft_fields_ck/,
+      );
+    } finally {
+      await db.$executeRaw`DELETE FROM rfqs WHERE id = ${draft!.id}::uuid`;
     }
   });
 

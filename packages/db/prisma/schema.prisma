@@ -1325,10 +1325,12 @@ model Rfq {
   title                  String
   categoryId             String?         @map("category_id") @db.Uuid
   category               Category?       @relation("Rfq_category", fields: [categoryId], references: [id], onDelete: SetNull)
-  description            String
+  // RFQ-01: a Draft needs only a title; description, quantity, unit and deadline are required once status <> draft
+  // (CHECK rfqs_draft_fields_ck, migration 20261201010000_m3_contract_fields). No placeholders are stored.
+  description            String?
   attachmentFileIds      String[]        @map("attachment_file_ids") @db.Uuid
-  quantity               Int
-  unit                   String
+  quantity               Int?
+  unit                   String?
   targetPriceMinor       BigInt?         @map("target_price_minor")
   currency               String          @default("USD") @db.Char(3)
   frequency              String?
@@ -1343,7 +1345,7 @@ model Rfq {
   // M3 S3: 04 §9 step 1 "Sample required" toggle.
   sampleRequired         Boolean         @default(false) @map("sample_required")
   visibility             RfqVisibility   @default(all_verified)
-  deadline               DateTime        @db.Timestamptz(3)
+  deadline               DateTime?       @db.Timestamptz(3)
   status                 RfqStatus       @default(draft)
   publishedAt            DateTime?       @map("published_at") @db.Timestamptz(3)
   closedAt               DateTime?       @map("closed_at") @db.Timestamptz(3)
@@ -2279,20 +2281,22 @@ model QuotationTemplate {
   @@map("quotation_templates")
 }
 
-// S2: supplier "Not interested" on an RFQ (SRFQ-05, 05 §8). One row per (RFQ, supplier company); user_id records who.
+// S2: supplier "Not interested" on an RFQ (SRFQ-05, 05 §8). One row per (RFQ, user) who marked it: B-72 flag-off
+// default hides the RFQ for the marking user only. supplier_id is kept so FF_RFQ_FEED_RULES on (company-wide hide,
+// B-72 proposed) can read "any member of this company dismissed it" from the same rows.
 model RfqDismissal {
   id         String          @id @default(uuid(7)) @db.Uuid
   rfqId      String          @map("rfq_id") @db.Uuid
   rfq        Rfq             @relation("RfqDismissal_rfq", fields: [rfqId], references: [id], onDelete: Cascade)
   supplierId String          @map("supplier_id") @db.Uuid
   supplier   SupplierCompany @relation("RfqDismissal_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
-  userId     String?         @map("user_id") @db.Uuid
-  user       User?           @relation("RfqDismissal_user", fields: [userId], references: [id], onDelete: SetNull)
+  userId     String          @map("user_id") @db.Uuid
+  user       User            @relation("RfqDismissal_user", fields: [userId], references: [id], onDelete: Cascade)
   createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  @@unique([rfqId, supplierId])
-  @@index([supplierId, createdAt])
-  @@index([userId])
+  @@unique([rfqId, userId])
+  @@index([supplierId, rfqId])
+  @@index([userId, createdAt])
   @@map("rfq_dismissals")
 }
 
