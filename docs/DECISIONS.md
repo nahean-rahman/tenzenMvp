@@ -236,6 +236,23 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
      - The milestone that ships the target flips the code default in its own PR and re-runs the M2 e2e suite with the switch on.
      - They are release toggles, not business rules. The target routes are protected by their own permissions, not by the switch.
      - They are removed after M4.
+     - **Amendment (solution-architect, 1 Dec 2026; M3 T3-07; CTO D4 in `docs/reviews/M3/scope.md` §9, carry-over C8, exit criterion §3).**
+       - **M3 flip.** The M3 PR sets `SHIPPED_RELEASES = ["FF_RELEASE_M3_QUOTING"]` (`packages/shared/src/feature-flags.ts`), so the switch is on in every environment. `./scripts/verify.sh M3` re-runs the M2 e2e suite with it on (regression). An M2 spec that asserted an M3 entry point hidden is rewritten to assert it visible and that its target renders. This is not a loosened assertion: the expected behaviour changed by this decision, and the commit message says so.
+       - **Third switch.** `FF_RELEASE_M5_MONEY_SUPPORT` (kind `release`, code default **off**, source "M3 scope D4 (M5 finance, disputes, audit, admin settings and support console pages)") is registered by T3-08 next to the other two. The same rules apply: `feature_flags` rows are ignored, the value reaches the UI through CFG-01, and the target routes keep their own permission checks.
+       - **Nav gates.** `ReleaseGate` in `apps/web/src/components/shell/nav-config.ts` becomes `"rfq" | "orders" | "money"`. An item whose switch is off is hidden, and a group left empty disappears (`gatedNav`). The admin and support sidebars apply `gatedNav` as well as `navFor`. Entry points per switch:
+
+         | Switch | Code default after M3 | Entry points (hidden while off) | Removed |
+         |---|---|---|---|
+         | `FF_RELEASE_M3_QUOTING` (`rfq`) | **on** | Marketplace header "Post RFQ"; WF-001 RFQ band; WF-002/003/004/012 "Post RFQ"; WF-006/007 "Request quote" (inquiry modal, M2 D3); WF-009 "Request Custom RFQ" → `/buyer/rfqs/new?supplier=…`; footer RFQ link; buyer sidebar Inquiries, RFQs and Quotations, bottom-nav RFQs, avatar menu; **supplier sidebar Inquiries, RFQ Marketplace and Quotations, and the admin Trade group (Inquiries, RFQs, Quotations)**, which are M3 pages and get the gate so that the switch hides every M3 entry point at once | after M4 |
+         | `FF_RELEASE_M4_ORDERS` (`orders`) | off | WF-007/WF-019 "Request order" (was "Buy Now", D-01); RFQ detail and compare "Order ORD-… created" (plain text while off, D2); WF-048 "View Order"; WF-045 "Convert to order" (SINQ-08); order links in notifications (they point to the quotation while off, ADR-008 item 4.7); buyer sidebar Orders and Shipments, bottom-nav Orders; **supplier sidebar Orders (WF-049) and Shipping (WF-051); admin sidebar Orders (WF-068) and Shipments (WF-070)** | after M4 |
+         | `FF_RELEASE_M5_MONEY_SUPPORT` (`money`) | off | **Supplier sidebar Finance** (`/supplier/finance`, WF-053) and any supplier-dashboard tile link to it; **admin sidebar Disputes** (WF-072), **Finance** (WF-071/099), **Audit logs** (`/admin/audit`, WF-074) and **Settings** (`/admin/settings/roles`, the M5 settings area; "Flagging rules" `/admin/settings/verification` is built in M1 and stays ungated); **support sidebar Tickets** (WF-078), **Customer lookup** (`/support/search`) and **Knowledge base** (WF-082) | after M5 |
+
+         The admin (`/admin`) and support (`/support`) dashboards stay ungated: the M0 shells render them with HTTP 200. The `[...rest]` catch-alls still answer 404 for a typed URL. The gate only removes links, and it is not access control.
+       - **E2E "no visible nav link returns 404"** (qa, `e2e/shell/nav-no-404.spec.ts`, runs in `verify.sh` M3 and every later milestone). With the code defaults, the spec signs in as one seeded user per workspace role: anonymous and buyer owner on the marketplace; buyer owner and viewer; supplier owner, logistics and finance; staff super_admin, verification, moderator, operations, finance, disputes and support. For each user it collects every visible same-origin `href` from the sidebar (1280 px), the bottom nav (375 px), the account menu and workspace switcher, and the marketplace header and footer. It then loads each unique href with that session and asserts that the final response is not 404 and that the page does not render the in-shell 404 state. A unit test in `packages/shared` asserts `defaultFlagValue` for the three switches in all four `AppEnv` values (M3 on, M4 off, M5 off) and that overrides are ignored.
+       - **Lane requests:**
+         - backend T3-08: registry entry and unit test.
+         - frontend T3-30: gates in `nav-config.ts` and the entry points listed above, plus updates to the `shell.test.ts` expectations.
+         - qa: the nav spec and the M2 spec rewrites.
   9. **Marketing.**
      - M2 loads no GA4, Meta Pixel/CAPI or Merchant/Commerce feeds, and exposes no `/feeds/*`, whatever `MARKETING_MODE` says (D-11, BR-MKT-01).
      - `MARKETING_MODE=live` stays impossible unless `APP_ENV=production` (`env.ts`, BR-MKT-02).
@@ -354,3 +371,105 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
   - https://www.postgresql.org/docs/16/sql-select.html#SQL-FOR-UPDATE-SHARE (`FOR UPDATE`, `SKIP LOCKED`)
   - https://www.postgresql.org/docs/16/runtime-config-client.html (`lock_timeout`, `statement_timeout`)
   - https://www.prisma.io/docs/orm/prisma-client/queries/transactions (interactive transactions)
+
+## ADR-009 — Cross-company reads of private trade files (UPL-05)
+- **Status:** Accepted (solution-architect, 1 Dec 2026; M3 T3-07). Implements scope §3 "UPL-05 change" and carry-over C10, and closes security M1 L-3 / M2 L-3 for the three M3 trade purposes. It applies BR-FILE-06, BR-INQ-09, ADR-004, ADR-008 §8 (hold) and RFQ_VISIBLE (ROLES_AND_PERMISSIONS "Ownership rules"). Contract: UPL-05 in `docs/api/openapi.yaml` (T3-02, 34fc087 / b01f6f0).
+- **Context:**
+  - UPL-05 (`GET /api/v1/uploads/{id}/content`, `uploadContentLocation` in `apps/web/src/server/services/uploads.ts`) grants a read in two ways. **Ownership:** the caller is the uploader, or the upload's company is the caller's active company for any purpose except owner-only ones. **Attached entity:** `canReadAttachedEntity`. On success it writes `upload.accessed` for every private file and returns a 302 to a 5-minute signed URL (ADR-004).
+  - In M3 three private purposes cross company lines. A buyer's `rfq_attachment` must reach suppliers, a supplier's `quotation_attachment` must reach the addressed buyer, and `inquiry_attachment` files on Messages must reach both parties (M2 already allows this). Staff monitoring (ATRD-02/04/06, `admin.trade.view`) reads all three.
+  - **Gap found in the current code:** the `Message` case of `canReadAttachedEntity` does not check `messages.is_internal`. A buyer who learns the ID of a file on a supplier internal note can therefore download it, which breaks BR-INQ-09. File IDs are UUIDv7, so they are time-ordered and not unguessable by construction. The case also does not check that the file appears in the message's `attachment_file_ids`.
+  - Company membership alone still grants every private purpose (M1 L-3, M2 L-3). For example, a supplier Logistics member, who lacks `supplier.quotations.view`, can read a teammate's quotation files.
+- **Options:**
+  - (a) Add per-purpose checks inside `uploads.ts` (a second copy of RFQ_VISIBLE and the inquiry/quotation party rules).
+  - (b) One trade read-access module that both the trade endpoints and UPL-05 call, with the purpose bound to the attached entity type.
+  - (c) Copy files per recipient, or issue long-lived per-party share tokens.
+- **Decision: (b).**
+  1. **One predicate module.** Backend adds `apps/web/src/server/services/trade-access.ts`, the read-side counterpart of ADR-008's `trade-state.ts`. It exports the single-row checks `canReadRfq`, `canReadQuotation` (head or snapshot), `canReadInquiry` and `canReadInquiryMessage`, each taking `(ctx, row)`, plus the SQL `where` builders used by the lists. These functions are the **only** implementation of "may this caller see this RFQ / quotation / inquiry / message". RFQ-04/05, SRFQ-01/02, INQ-02/03/04, SINQ-01/02/03, BQT-01/02, SQT-01/03 and ATRD-01…06 use them for their 404 checks and list filters, and UPL-05 calls them through `canReadAttachedEntity`. Supplier visibility calls `isRfqVisible` (`packages/shared/src/permissions.ts`) with `quotedSupplierIds`, `invitedSupplierIds` and the supplier's status and level, and adds `held_at IS NULL` (ADR-008 §8). Reviewers treat a second copy of RFQ_VISIBLE or of the party rules (in `uploads.ts`, a page or a DTO builder) as blocking, the same rule as ADR-006 §9 and ADR-008 item 1.
+  2. **Purpose ↔ entity binding.** A trade file passes the attached-entity path only when its purpose, its `attached_type` and the entity row all match. The file's ID must also appear in the entity's `attachment_file_ids`. Anything else is `false`, which returns 404.
+
+     | Purpose | `attached_type` | Entity row must be | Readers (any one) |
+     |---|---|---|---|
+     | `rfq_attachment` | `Rfq` | `rfqs.deleted_at IS NULL`; file ID in `rfqs.attachment_file_ids` | **Buyer:** `buyer.rfqs.view` for `rfq.buyer_company_id`, any status including draft. **Supplier:** `supplier.rfqs.view` for company S **and** RFQ_VISIBLE(rfq, S) **and** not held. A draft RFQ is never open and never quoted, so it is never visible. **Staff:** `admin.trade.view` |
+     | `quotation_attachment` | `Quotation` (the head row) | File ID in `attachment_file_ids` of the head **or of one of its snapshots** (ADR-008 item 7, so the buyer keeps the files of earlier versions for the BR-QT-05 diff) | **Supplier:** `supplier.quotations.view` for `quotation.supplier_id`. **Buyer:** `buyer.quotations.view` for `quotation.buyer_company_id`, and only when the head status ≠ `draft` (ROLES: "never Draft quotations"). This includes `withdrawn`, `rejected`, `not_selected`, `expired` and `accepted`, which the buyer still sees in history. **Staff:** `admin.trade.view`. Other suppliers on the same RFQ: never |
+     | `inquiry_attachment` | `Message` | `thread_type = inquiry`; message and inquiry not deleted; file ID in `messages.attachment_file_ids` | **Not internal:** `buyer.inquiries.view` for `inquiry.buyer_company_id`; `supplier.inquiries.view` for `inquiry.supplier_id`; staff `admin.trade.view`. **Internal note** (`is_internal`): only `supplier.inquiries.view` for `inquiry.supplier_id`. No buyer and no staff, because BR-INQ-09 says "visible only to the supplier team". **Held** (FF_TRADE_HOLD on, `held_at` set): the sender's company and staff `admin.trade.view`; the other party only after ATRD-13 release (ADR-008 §8) |
+
+     Messages of other thread types (RFQ or quotation threads, BR-RFQ-18, FF_RFQ_MESSAGES off) return `false` until an amendment covers them. The existing M1/M2 cases (Document, Product, ProductRevision, ModerationAppeal, SupplierCompany) are unchanged, except that they also move behind the purpose check.
+  3. **Ownership path narrowed for these purposes (M1/M2 L-3 recommendation).** The uploader always keeps the read. A teammate reaches the file through `upload.company_id` only while they hold the purpose's **view** key for that company:
+     - `rfq_attachment`: `buyer.rfqs.view`
+     - `quotation_attachment`: `supplier.quotations.view`
+     - `inquiry_attachment`: `buyer.inquiries.view` or `supplier.inquiries.view`, by company kind
+
+     The keys go in a `view` entry next to `permissions` in `PURPOSE_RULES` (`packages/shared/src/uploads.ts`), exposed as `uploadViewPermissionFor`. `ownershipWhere` keeps its SQL shape for purposes without a view key. M4/M5 purposes (order, shipment, dispute, finance) must declare a view key when they ship. Until then L-3 stays open for them in `docs/SECURITY_AUDIT.md`.
+  4. **Attach-time rules (where IDOR starts).** RFQ-01/02, INQ-05, SINQ-04, SQT-02/04 and SQT-07 accept only upload IDs that meet all of these:
+     - the caller uploaded them (`owner_id` = caller)
+     - the purpose matches the endpoint's purpose
+     - the status is `ready`, and the file is not attached and not deleted
+
+     The attach happens inside the write transaction as a conditional `updateMany` (`status: ready, attachedId: null` → `attached_type`, `attached_id`, `status: attached`), and the returned count must equal the number of IDs. This follows the M2 INQ-01 precedent in `services/inquiries.ts`. Errors are 422 `invalid_upload` and 409 `upload_in_use`.
+     - RFQ-02 can drop a file. The file row stays attached to the RFQ, so it cannot be re-attached elsewhere, and it is no longer in `attachment_file_ids`, so suppliers lose access while the buyer company keeps it through item 3.
+     - SQT-07 copies `attachment_file_ids` into the snapshot (ADR-008 item 7), and new files attach to the head.
+  5. **Caching and URLs.**
+     - The UPL-05 302 carries `Cache-Control: private, no-store` (today only `no-store`), `Referrer-Policy: no-referrer`, and no `ETag`.
+     - Error responses (401/404/429) are `no-store`, which is the `route()` default.
+     - The route stays `force-dynamic`, and no CDN or shared cache ever stores a response.
+     - The signed URL is minted per request **after** the check, with a lifetime of `DOWNLOAD_URL_TTL_MS` (5 minutes). It is never stored, logged, put in a DTO, rendered into SSR HTML, or included in a notification or e-mail. DTOs and pages carry only `uploadContentPath(id)`.
+     - These purposes are `private`, so UPL-09 and `servingUrls` never return a public URL for them (`publicFileIds` already excludes them; a test pins it).
+     - `Content-Disposition` follows `dispositionFor`: attachment for non-images and inline for images on the separate storage origin (security M1 L-2).
+     - Residual risk (accepted): a reader who loses access keeps an already issued signed URL for at most 5 minutes. We control no headers on the storage host beyond what the signature bounds.
+     - The UI links to UPL-05 with plain anchors and no prefetch, the same lesson as D-28.
+  6. **Audit (no new rule).** ADR-004 already audits every UPL-05 read of a private file (`upload.accessed`; the code checks `visibility === "private"`), so all three purposes are audited, and impersonation adds `impersonatorId` and `metadata.impersonationId` (BR-IMP-04, M1 S5). Two engineering metadata fields are added so that the security review can tell the cross-company reads apart:
+     - `metadata.via`: `owner`, `company`, `entity` or `staff`
+     - `metadata.attachedType`
+
+     A 404 writes no row (unchanged). The UPL-05 description in openapi lists only five audited purposes, while the code (and ADR-004) audits every private one. The api-architect aligns the text with the code; the behaviour does not change.
+  7. **Rate class.** UPL-05 keeps `read` (300 per 60 s per user). It gets no new class: a file read is one request per click, not one per rendered image, and `public-file` (D-28) is per IP for public bytes only.
+  8. **Errors.** Every failed check is **404** `NOT_FOUND` ("Upload"), whatever the reason, so the response never reveals whether the file exists:
+     - unknown ID, `pending`, deleted, or detached
+     - purpose or type mismatch, or the ID missing from the entity's list
+     - the predicate returns false
+     - a buyer asking for a draft quotation's file, a buyer or staff asking for an internal-note file, or the other party asking for a held message's file
+
+     An unauthenticated request is 401, and staff without TOTP meet the existing guard. During a "view as" overlay no staff key holds, so the viewed user's rights apply, and the audit row names the staff member.
+- **Consequences:**
+  - The cross-company rules live in one module that the endpoints and the file route share. A change to RFQ_VISIBLE or to hold behaviour therefore reaches the attachments automatically.
+  - `canReadAttachedEntity` grows `Rfq` and `Quotation` cases and a stricter `Message` case. The internal-note gap above is a **must-fix in T3-18**, not a later improvement.
+  - **Tests the backend must ship (T3-18; API tests against the real database).** Each 404 case asserts no `Location` header and no audit row. Each 302 case asserts `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` and one `upload.accessed` row with `via`.
+
+    | # | Case | Expect |
+    |---|---|---|
+    | R1 | Buyer A viewer reads A's RFQ file. Buyer B reads it | 302. 404 |
+    | R2 | Active supplier, `all_verified` RFQ, published. The same file while the RFQ is draft | 302. 404 |
+    | R3 | `exporters_only`: Verified supplier. Verified Exporter | 404. 302 |
+    | R4 | `invited`: supplier not invited. Supplier invited | 404. 302 |
+    | R5 | RFQ awarded, closed, expired or cancelled: supplier that quoted. Supplier that never quoted | 302. 404 |
+    | R6 | Supplier `finance` member (no `supplier.rfqs.view`) of an eligible supplier | 404 |
+    | R7 | File dropped by RFQ-02: eligible supplier. Buyer teammate | 404. 302 |
+    | R8 | FF_TRADE_HOLD on, RFQ held: eligible supplier (flag off: no hold exists) | 404 |
+    | Q1 | Quoting supplier's `sales` member. Another supplier that quoted the same RFQ. Same-company `logistics` member (no `supplier.quotations.view`, item 3) | 302. 404. 404 |
+    | Q2 | Addressed buyer viewer on a submitted quotation. The same buyer on a draft. Another buyer | 302. 404. 404 |
+    | Q3 | File present only in snapshot v1 after SQT-07: addressed buyer | 302 |
+    | Q4 | Withdrawn, rejected, not_selected or expired quotation: addressed buyer | 302 |
+    | I1 | Inquiry parties (buyer, supplier). A third buyer. Another supplier | 302. 404. 404 |
+    | I2 | Internal-note file: supplier teammate. Buyer of the thread. Staff with `admin.trade.view` | 302. 404. 404 |
+    | I3 | FF_TRADE_HOLD on, held supplier message: buyer before release, then after ATRD-13 | 404, then 302 |
+    | X1 | Purpose/type mismatch (for example a `verification_document` ID reached through a trade entity, or a row crafted with the wrong `attached_type`) | 404 |
+    | X2 | Attach-time: another user's upload, wrong purpose, not `ready`, or already attached, on RFQ-01, SINQ-04 and SQT-02 | 422 / 409, nothing attached |
+    | S1 | Staff with `admin.trade.view` (support) on RFQ, quotation and non-internal inquiry files. Staff without it (finance) | 302. 404 |
+    | S2 | Super Admin "view as" a buyer: reads exactly what the buyer reads; the audit row names the staff member | as buyer |
+    | H1 | DTOs of RFQ-05, SRFQ-02, INQ-04, SINQ-03, BQT-02 and SQT-03 carry only `/api/v1/uploads/{id}/content`, never a storage URL. INQ-04 never lists internal-note file IDs. `servingUrls` never returns a UPL-09 URL for the three purposes | — |
+
+    qa adds one e2e download per party in the journeys: J2, the quoting supplier opens the RFQ file; the buyer opens the quotation file.
+  - BR-RFQ-13 (no buyer contact before a quote) covers RFQ fields, not file contents. The platform does not inspect attachments. This matches BR-FILE-05 (no scanning in V1), and no new rule is proposed.
+  - **Lane requests:**
+    - **backend T3-18** (with T3-10…T3-15 for attach-time):
+      - items 1–6 and the test table above
+      - the `view` key in `PURPOSE_RULES`
+      - the `Cache-Control` change
+    - **api-architect (T3-03):**
+      - replace "`quotation_attachment`: T3-03" in UPL-05 with item 2's row
+      - state that internal-note files are not readable by staff (BR-INQ-09)
+      - state that every private purpose is audited, and add `via` to the audit description
+      - state the `private, no-store` header
+    - **security (M3 review):** close L-3 for the three trade purposes in `docs/SECURITY_AUDIT.md` once R/Q/I/X pass, and keep it open for the M4/M5 purposes.
+  - No new blocker: every reader rule above comes from an approved rule, the ROLES ownership table or an accepted ADR.
+- **References:** `docs/ROLES_AND_PERMISSIONS.md` (RFQ_VISIBLE, `buyer.quotations.view` "never Draft", view-key grants); `docs/reviews/M1/security.md` L-3; `docs/reviews/M2/security.md` L-3; ADR-004; ADR-008 items 7 and 8; https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.7 (`private`) and #section-5.2.2.5 (`no-store`).
