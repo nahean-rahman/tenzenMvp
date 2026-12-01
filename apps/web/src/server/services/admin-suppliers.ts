@@ -14,10 +14,11 @@ import {
   type verificationLevelRequestSchema,
 } from "@tenzen/shared";
 import type { z } from "zod";
-import { actorOf, audit, transition, type RequestMeta } from "../audit";
+import { SYSTEM_ACTOR, actorOf, audit, transition, type RequestMeta } from "../audit";
 import { now } from "../clock";
 import { bumpVersion } from "../concurrency";
 import { db } from "../db";
+import { getFlags } from "../flags";
 import { conflict, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { companyView, latestCase } from "./supplier-company";
@@ -25,6 +26,15 @@ import { decodeCursor, encodeCursor } from "./uploads";
 import { actorNames, auditEventDto, decodeOffset, encodeOffset, levelRank, missingForLevel, verificationDocs } from "./verification";
 import { addInternalNote, setCompanyLevel, supplierEntityIds, supplierFlagHits, toCsv } from "./verification-review";
 import { notifySupplierMembers, sendQueuedEmails } from "./verification-notify";
+import { notifyTrade } from "./trade-notify";
+import {
+  TRADE_LOCK_BATCH,
+  TRADE_SIDE_EFFECTS,
+  applySideEffect,
+  lockQuotations,
+  runTradeTransaction,
+  type TradeContext,
+} from "./trade-state";
 
 type Q<T extends z.ZodType> = z.infer<T>;
 type CompanyRow = Prisma.SupplierCompanyGetPayload<object>;
@@ -241,41 +251,92 @@ export async function getAdminSupplier(ctx: SessionContext, publicId: string, me
 
 // ---- ASUP-03 / ASUP-04 ------------------------------------------------------------------------------------------------
 
+/** BR-SUP-03: the withdraw reason written on each quotation the suspension withdraws. */
+export const SUPPLIER_SUSPENDED_REASON = "Supplier suspended";
+
+/**
+ * BR-SUP-03 (ADR-008 item 3, "Suspend supplier" row): every open head RFQ quotation of the supplier (`rfq_id` set;
+ * `submitted`, `revision_requested`, `revised`) → `withdrawn` (`supplier_suspended`, system actor, one audit row each,
+ * `withdraw_reason` "Supplier suspended") in the suspension transaction. Locks wait (no SKIP LOCKED, so none is missed),
+ * ascending id, in batches of TRADE_LOCK_BATCH. The buyer hears about it only with FF_NOTIFY_TRADE_EVENTS (BR-NOT-20,
+ * trade-notify gate); a held RFQ is not notified (ADR-008 item 8). Returns the public IDs withdrawn.
+ */
+async function withdrawOpenRfqQuotations(t: TradeContext, ctx: SessionContext, c: CompanyRow, meta: RequestMeta): Promise<string[]> {
+  const open = await t.tx.quotation.findMany({
+    where: { supplierId: c.id, rfqId: { not: null }, parentQuotationId: null, status: { in: ["submitted", "revision_requested", "revised"] } },
+    select: { id: true },
+    orderBy: { id: "asc" },
+  });
+  const ids = open.map((q) => q.id);
+  const supplierName = c.brandName ?? c.legalName;
+  const withdrawn: string[] = [];
+  for (let i = 0; i < ids.length; i += TRADE_LOCK_BATCH) {
+    for (const q of await lockQuotations(t, ids.slice(i, i + TRADE_LOCK_BATCH))) {
+      const r = await applySideEffect(t, TRADE_SIDE_EFFECTS.quotationOnSupplierSuspended, q, {
+        actor: SYSTEM_ACTOR,
+        data: { withdrawReason: SUPPLIER_SUSPENDED_REASON, withdrawnAt: t.at },
+        after: { withdrawReason: SUPPLIER_SUSPENDED_REASON },
+        metadata: { triggeredBy: ctx.user.id, supplierId: c.publicId },
+        meta,
+      });
+      if (r !== "applied") continue;
+      withdrawn.push(q.publicId);
+      const rfq = await t.tx.rfq.findUniqueOrThrow({ where: { id: q.rfqId! }, select: { publicId: true, heldAt: true } });
+      await notifyTrade(
+        t,
+        "quotation.withdrawn",
+        { kind: "buyer", companyId: q.buyerCompanyId, permission: "buyer.quotations.view" },
+        { quotationPublicId: q.publicId, supplierName, reason: SUPPLIER_SUSPENDED_REASON, source: { kind: "rfq", publicId: rfq.publicId } },
+        { held: !!rfq.heldAt, data: { quotationId: q.publicId } },
+      );
+    }
+  }
+  return withdrawn;
+}
+
 async function changeStatus(ctx: SessionContext, publicId: string, action: "suspend" | "reactivate", body: Q<typeof reasonRequestSchema>, meta: RequestMeta) {
   const actor = actorOf(ctx);
-  const emails = await db().$transaction(async (tx) => {
-    const c = await companyByPublicId(tx, publicId);
-    const to = action === "suspend" ? "suspended" : "active";
-    if (action === "suspend" && c.status === "suspended") {
-      throw conflict("already_suspended", "This supplier is already suspended.", { currentStatus: c.status, attemptedAction: action });
-    }
-    if (action === "reactivate" && c.status !== "suspended") {
-      throw conflict("not_suspended", "This supplier is not suspended.", { currentStatus: c.status, attemptedAction: action });
-    }
-    await transition(tx, {
-      entity: "supplier",
-      entityId: c.id,
-      entityPublicId: c.publicId,
-      from: c.status,
-      to,
-      action,
-      actor,
-      after: { reason: body.reason },
-      meta,
-    });
-    const r = await tx.supplierCompany.updateMany({ where: { id: c.id, status: c.status }, data: { status: to, ...bumpVersion } });
-    if (r.count !== 1) throw conflict("stale_version", "This supplier changed meanwhile. Reload to see the changes.");
-    // BR-SUP-05: the supplier is told, with the reason. Suspension concerns every member.
-    return notifySupplierMembers(
-      tx,
-      c.id,
-      action === "suspend"
-        ? { type: "account.supplier_suspended", title: "Your supplier account was suspended", body: body.reason, link: "/supplier", data: { category: "account" } }
-        : { type: "account.supplier_reactivated", title: "Your supplier account was reactivated", body: body.reason, link: "/supplier", data: { category: "account" } },
-      ALL_SUPPLIER_ROLES,
-    );
-  });
-  await sendQueuedEmails(emails);
+  const flags = await getFlags();
+  // One trade transaction (ADR-008 item 5): the company first (trade paths never lock it), then the quotations.
+  await runTradeTransaction(
+    async (t) => {
+      const tx = t.tx;
+      const c = await companyByPublicId(tx, publicId);
+      const to = action === "suspend" ? "suspended" : "active";
+      if (action === "suspend" && c.status === "suspended") {
+        throw conflict("already_suspended", "This supplier is already suspended.", { currentStatus: c.status, attemptedAction: action });
+      }
+      if (action === "reactivate" && c.status !== "suspended") {
+        throw conflict("not_suspended", "This supplier is not suspended.", { currentStatus: c.status, attemptedAction: action });
+      }
+      await transition(tx, {
+        entity: "supplier",
+        entityId: c.id,
+        entityPublicId: c.publicId,
+        from: c.status,
+        to,
+        action,
+        actor,
+        after: { reason: body.reason },
+        meta,
+      });
+      const r = await tx.supplierCompany.updateMany({ where: { id: c.id, status: c.status }, data: { status: to, ...bumpVersion } });
+      if (r.count !== 1) throw conflict("stale_version", "This supplier changed meanwhile. Reload to see the changes.");
+      if (action === "suspend") await withdrawOpenRfqQuotations(t, ctx, c, meta);
+      // BR-SUP-05: the supplier is told, with the reason. Suspension concerns every member.
+      t.queueEmails(
+        await notifySupplierMembers(
+          tx,
+          c.id,
+          action === "suspend"
+            ? { type: "account.supplier_suspended", title: "Your supplier account was suspended", body: body.reason, link: "/supplier", data: { category: "account" } }
+            : { type: "account.supplier_reactivated", title: "Your supplier account was reactivated", body: body.reason, link: "/supplier", data: { category: "account" } },
+          ALL_SUPPLIER_ROLES,
+        ),
+      );
+    },
+    { flags },
+  );
   return summaryOf(db(), (await companyByPublicId(db(), publicId)).id);
 }
 
