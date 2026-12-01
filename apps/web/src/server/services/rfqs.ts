@@ -36,6 +36,7 @@ import type { SessionContext } from "../session";
 import { servedUrls, uploadIdOfPath } from "./catalog/cards";
 import { isSupplierListable } from "../catalog/visibility";
 import { recordRfqHits } from "./flag-rules";
+import { rfqMatchCategoryIds } from "./rfq-matching";
 import { offsetCursor, readOffset } from "./paging";
 import { suppliersSeeingRfqWhere } from "./trade-access";
 import { notifyTrade } from "./trade-notify";
@@ -798,9 +799,9 @@ async function matchingSupplierIds(
   let narrow: Prisma.SupplierCompanyWhereInput = {};
   if (rfq.visibility !== "invited") {
     if (!rfq.categoryId) return [];
-    // BR-RFQ-02: the supplier's main categories contain the RFQ category (FF_RFQ_FEED_RULES off: exact; on: the
-    // category or any ancestor, BR-RFQ-19 proposed, B-72). Active suppliers only.
-    const cats = t.flags.FF_RFQ_FEED_RULES ? await categoryAndAncestors(t, rfq.categoryId) : [rfq.categoryId];
+    // BR-RFQ-02 (one rule, services/rfq-matching.ts; shared with the SRFQ-01 feed): the supplier's main categories
+    // contain the RFQ category (FF_RFQ_FEED_RULES off: exact; on: the category or any ancestor, B-72). Active only.
+    const cats = await rfqMatchCategoryIds(t.tx, rfq.categoryId, t.flags.FF_RFQ_FEED_RULES === true);
     narrow = { status: "active", mainCategories: { hasSome: cats } };
   }
   const rows = await t.tx.supplierCompany.findMany({
@@ -809,17 +810,6 @@ async function matchingSupplierIds(
     orderBy: { id: "asc" },
   });
   return rows.map((r) => r.id);
-}
-
-async function categoryAndAncestors(t: TradeContext, categoryId: string): Promise<string[]> {
-  const out: string[] = [];
-  let cur: string | null = categoryId;
-  for (let depth = 0; cur && depth < 32 && !out.includes(cur); depth++) {
-    out.push(cur);
-    const c: { parentId: string | null } | null = await t.tx.category.findUnique({ where: { id: cur }, select: { parentId: true } });
-    cur = c?.parentId ?? null;
-  }
-  return out;
 }
 
 export async function publishRfq(ctx: SessionContext, publicId: string, meta: RequestMeta) {
@@ -1112,3 +1102,5 @@ export async function listBuyerRfqs(
 
 // Shared with rfq-responses.ts.
 export { buyerOf, ownedRfqId };
+// Shared with supplier-rfqs.ts (SRFQ-02 attachments, same TradeAttachment shape and UPL-05 path).
+export { attachmentsOf };
