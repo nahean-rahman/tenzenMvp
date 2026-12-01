@@ -4,6 +4,7 @@
 // e-mail) for request revision, reject, accept and order created. Inquiry quotations keep the buyer (known by design).
 // L-1: an Idempotency-Key is bound to its target (route + resource id + user/workspace): reusing it on another
 // quotation is 409 idempotency_key_reused (API_REFERENCE "Idempotency"), never a replay of the first quotation.
+// L-2: negative freight is 422; a total above MONEY_MINOR_MAX (2^53 - 1) is 422, never a 500 or an inexact number.
 // Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,8 +13,10 @@ import * as rejectRoute from "../../apps/web/src/app/api/v1/buyer/quotations/[qu
 import * as acceptRoute from "../../apps/web/src/app/api/v1/buyer/quotations/[quotationId]/accept/route";
 import * as sqtList from "../../apps/web/src/app/api/v1/supplier/quotations/route";
 import * as sqtItem from "../../apps/web/src/app/api/v1/supplier/quotations/[quotationId]/route";
+import * as templatesRoute from "../../apps/web/src/app/api/v1/supplier/quotation-templates/route";
 import { Jar, call, createUser, db, freshIp, json, signIn, uniqueEmail, type Json } from "./_helpers";
 import { buyerMemberOf, makeBuyerCompany } from "./_buyer";
+import { withFlag } from "./_products";
 
 afterAll(async () => db.$disconnect());
 
@@ -74,7 +77,7 @@ async function makeInquiry() {
     data: { id: randomUUID(), buyerCompanyId: buyer.id, supplierId: sup.id, createdById: bo.id, status: "quoted" as never },
   });
 }
-async function makeQuotation(o: { rfqId?: string; inquiryId?: string }) {
+async function makeQuotation(o: { rfqId?: string; inquiryId?: string; status?: "draft" | "submitted" }) {
   return db.quotation.create({
     data: {
       id: randomUUID(),
@@ -90,8 +93,8 @@ async function makeQuotation(o: { rfqId?: string; inquiryId?: string }) {
       incoterm: "FOB",
       paymentTerms: "30% deposit",
       validUntil: new Date("2099-12-31"),
-      status: "submitted",
-      submittedAt: new Date(),
+      status: o.status ?? "submitted",
+      submittedAt: o.status === "draft" ? null : new Date(),
     },
   });
 }
@@ -209,5 +212,53 @@ describe("L-1 idempotency key scoped to the request target", () => {
     expect(again.status).toBe(200);
     expect(again.headers.get("idempotent-replayed")).toBe("true");
     expect((await json(again)).order.id).toBe(firstBody.order.id);
+  });
+});
+
+describe("L-2 money bounds on quotation terms", () => {
+  const patch = (id: string, body: unknown) => call(sqtItem.PATCH, `${S}/${id}`, { jar: so.jar, method: "PATCH", body, params: params(id) });
+  const issue = async (res: Response) => {
+    expect(res.status).toBe(422);
+    return (await json(res)).error.details.issues as Json[];
+  };
+
+  it("SQT-04: negative freight is 422 (FF_QUOTATION_TEMPLATES on); 0 freight is fine; nothing written on refusal", async () => {
+    const rfq = await makeRfq();
+    const q = await makeQuotation({ rfqId: rfq.id, status: "draft" });
+    await withFlag("FF_QUOTATION_TEMPLATES", true, async () => {
+      const bad = await patch(q.publicId, { editVersion: 1, freight: { amountMinor: -10_000, currency: "USD" } });
+      expect((await issue(bad)).map((i) => [i.path, i.code])).toContainEqual(["freight.amountMinor", "too_small"]);
+      expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).freightMinor).toBe(0n);
+      const ok = await patch(q.publicId, { editVersion: 1, freight: { amountMinor: 0, currency: "USD" } });
+      expect(ok.status).toBe(200);
+    });
+  });
+
+  it("SQT-04: a total above 2^53 - 1 is 422 (not a 500, not a rounded total); the largest safe total is accepted exactly", async () => {
+    const rfq = await makeRfq();
+    const q = await makeQuotation({ rfqId: rfq.id, status: "draft" });
+    const bad = await patch(q.publicId, { editVersion: 1, quantity: 99_999_999, unitPrice: { amountMinor: 100_000_001, currency: "USD" } });
+    expect((await issue(bad)).map((i) => [i.path, i.code])).toContainEqual(["total", "too_big"]);
+    const row = await db.quotation.findUniqueOrThrow({ where: { id: q.id } });
+    expect([row.quantity, row.totalMinor, row.editVersion]).toEqual([1000, 250_000n, 1]);
+
+    // 1 x (2^53 - 1) is the largest total: stored and returned as the same number.
+    const max = Number.MAX_SAFE_INTEGER;
+    const ok = await patch(q.publicId, { editVersion: 1, quantity: 1, unitPrice: { amountMinor: max, currency: "USD" } });
+    expect(ok.status).toBe(200);
+    expect((await json(ok)).total).toEqual({ amountMinor: max, currency: "USD" });
+    expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).totalMinor).toBe(BigInt(max));
+  });
+
+  it("SQT-10: a quotation template with negative freight is 422 and is not stored", async () => {
+    await withFlag("FF_QUOTATION_TEMPLATES", true, async () => {
+      const name = `Neg freight ${token()}`;
+      const res = await call(templatesRoute.POST, "/api/v1/supplier/quotation-templates", {
+        jar: so.jar,
+        body: { name, terms: { currency: "USD", freight: { amountMinor: -1, currency: "USD" } } },
+      });
+      expect((await issue(res)).map((i) => [i.path, i.code])).toContainEqual(["terms.freight.amountMinor", "too_small"]);
+      expect(await db.quotationTemplate.count({ where: { supplierId: sup.id, name } })).toBe(0);
+    });
   });
 });

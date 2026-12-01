@@ -12,7 +12,7 @@
 // writes (B-25 off-behaviour); impersonation is refused by the route wrapper. Every write has an audit row
 // (`quotation_template.created|updated|deleted`).
 import type { DbOrTx, Prisma } from "@tenzen/db";
-import { can, type quotationTemplateTermsSchema } from "@tenzen/shared";
+import { MONEY_MINOR_MAX, can, type quotationTemplateTermsSchema } from "@tenzen/shared";
 import type { z } from "zod";
 import { actorOf, audit, type RequestMeta } from "../audit";
 import { staleVersion } from "../concurrency";
@@ -71,6 +71,12 @@ function mergeTerms(base: StoredTerms, input: TermsInput): StoredTerms {
     if (v === undefined) continue;
     if (k === "freight") {
       const f = v as TermsInput["freight"];
+      // Security review M3 L-2: no negative or oversized freight in a template either.
+      if (f && (f.amountMinor < 0n || f.amountMinor > MONEY_MINOR_MAX)) {
+        throw validationFailed([
+          { path: "terms.freight.amountMinor", code: f.amountMinor < 0n ? "too_small" : "too_big", message: "Enter a freight amount of 0 or more." },
+        ]);
+      }
       out.freight = f ? { amountMinor: f.amountMinor.toString(), currency: f.currency } : null;
     } else {
       (out as Record<string, unknown>)[k] = v;

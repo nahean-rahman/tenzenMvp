@@ -22,6 +22,7 @@ import {
   effectiveQuotationStatus,
   effectiveRfqStatus,
   isQuotationPastValidity,
+  MONEY_MINOR_MAX,
   QUOTATION_REJECT_REASONS,
   type FlagKey,
   type QuotationCreateInput,
@@ -201,6 +202,20 @@ async function mergeTerms(
   }
   if (input.unitPrice && input.unitPrice.amountMinor < 0n) {
     issues.push({ path: "unitPrice.amountMinor", code: "too_small", message: "Enter a price above zero." });
+  }
+  // Security review M3 L-2: freight is never negative (a total below the subtotal), and the computed total stays within
+  // MONEY_MINOR_MAX so it never overflows int64 (500) or serialises as a different number than the one stored.
+  if (input.freight && input.freight.amountMinor < 0n) {
+    issues.push({ path: "freight.amountMinor", code: "too_small", message: "Enter a freight amount of 0 or more." });
+  } else if (input.freight && input.freight.amountMinor > MONEY_MINOR_MAX) {
+    issues.push({ path: "freight.amountMinor", code: "too_big", message: "Enter a smaller freight amount." });
+  }
+  if (input.unitPrice && input.unitPrice.amountMinor > MONEY_MINOR_MAX) {
+    issues.push({ path: "unitPrice.amountMinor", code: "too_big", message: "Enter a smaller unit price." });
+  }
+  const total = issues.length ? null : computeTotal(out);
+  if (total !== null && total > MONEY_MINOR_MAX) {
+    issues.push({ path: "total", code: "too_big", message: "The total is too large. Lower the quantity or the unit price." });
   }
   if (input.attachmentUploadIds !== undefined) out.attachmentFileIds = [...input.attachmentUploadIds];
   if (issues.length) throw validationFailed(issues);
