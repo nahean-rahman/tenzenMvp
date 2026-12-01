@@ -402,19 +402,29 @@ export interface StaffOption {
   name: string;
 }
 
+/** Every active staff member holding `role`, following AUSR-01's cursor to the last page (one page of 100 can drop people). */
+async function activeStaff(role: string): Promise<ApiResult<StaffOption[]>> {
+  const all: StaffOption[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < 50; i++) {
+    const page = await request<Page<StaffOption>>(
+      `/api/v1/admin/users${qs({ type: "staff", role, status: "active", sort: "name_asc", limit: 100, cursor })}`,
+    );
+    if (!page.ok) return page;
+    all.push(...page.data.items);
+    if (!page.data.nextCursor) break;
+    cursor = page.data.nextCursor;
+  }
+  return { ok: true, data: all };
+}
+
 /** Active staff a trade record can be assigned to, from AUSR-01 (one call per role), sorted by name. */
 export async function listAssignees(): Promise<ApiResult<StaffOption[]>> {
-  const pages = await Promise.all(
-    TRADE_VIEW_ROLES.map((role) =>
-      request<Page<StaffOption>>(
-        `/api/v1/admin/users${qs({ type: "staff", role, status: "active", sort: "name_asc", limit: 100 })}`,
-      ),
-    ),
-  );
+  const pages = await Promise.all(TRADE_VIEW_ROLES.map((role) => activeStaff(role)));
   const seen = new Map<string, StaffOption>();
   for (const p of pages) {
     if (!p.ok) return p;
-    for (const u of p.data.items) if (!seen.has(u.id)) seen.set(u.id, { id: u.id, name: u.name });
+    for (const u of p.data) if (!seen.has(u.id)) seen.set(u.id, { id: u.id, name: u.name });
   }
   return { ok: true, data: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)) };
 }
