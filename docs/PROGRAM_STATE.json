@@ -30,8 +30,11 @@
       "pr": "9"
     },
     "M3": {
-      "status": "pending",
-      "attempts": 0
+      "status": "in_progress",
+      "attempts": 1,
+      "branch": "m3-quoting",
+      "updated": "2026-12-01T00:58:01.890Z",
+      "note": "plan step"
     },
     "M4": {
       "status": "pending",
