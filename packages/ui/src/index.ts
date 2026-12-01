@@ -106,7 +106,14 @@ export {
   PermissionDenied,
   type StateHeadingLevel,
 } from "./components/states";
-export { Stepper, type StepperStep } from "./components/stepper";
+export {
+  StepPreview,
+  Stepper,
+  type StepPreviewProps,
+  type StepPreviewSection,
+  type StepperProps,
+  type StepperStep,
+} from "./components/stepper";
 export {
   StatusTimeline,
   type StatusTimelineProps,
@@ -198,6 +205,33 @@ export {
   type SectionHeaderProps,
 } from "./components/discovery-home";
 
+// M3 quoting components A (T3-20). Presentational only: props in, callbacks out; money in minor units, no FX.
+export {
+  QuotationComparisonTable,
+  type ComparedQuotation,
+  type QuotationComparisonTableProps,
+} from "./components/quotation-compare";
+export {
+  MoneyField,
+  QuotationLineEditor,
+  type MoneyFieldProps,
+  type QuotationLineEditorProps,
+  type QuotationLineValue,
+} from "./components/money-field";
+export {
+  VersionDiff,
+  type VersionDiffField,
+  type VersionDiffProps,
+  type VersionRef,
+} from "./components/version-diff";
+export {
+  DeadlineCountdown,
+  ValidityChip,
+  useNow,
+  type ValidityChipProps,
+} from "./components/validity";
+export { SummaryRail, type SummaryItem, type SummaryRailProps } from "./components/summary-rail";
+
 // Pure logic (also importable without React).
 export * from "./status";
 export * from "./lib/toast-store";
@@ -209,3 +243,4 @@ export * from "./lib/rich-text";
 export * from "./lib/tree";
 export * from "./lib/document-checklist";
 export * from "./lib/discovery";
+export * from "./lib/quoting";

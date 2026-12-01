@@ -18,6 +18,7 @@ const links = [
   { href: "/__styleguide/skeletons", label: "Loading" },
   { href: "/__styleguide/records", label: "Records & Editors" },
   { href: "/__styleguide/discovery", label: "Discovery" },
+  { href: "/__styleguide/quoting", label: "Quoting" },
 ];
 
 export default function StyleguideLayout({ children }: { children: ReactNode }) {
