@@ -646,3 +646,148 @@ describe("C11 write limit", () => {
     expect(res.headers.get("Retry-After")).not.toBeNull();
   });
 });
+
+describe("BR-RFQ-11 one open quotation per supplier per RFQ (FF_RFQ_LIMITS, B-06)", () => {
+  const ds = {} as { s: { id: string; jar: Jar }; o: { id: string; jar: Jar } };
+  beforeAll(async () => {
+    ds.s = await member(sup.id, "sales");
+    ds.o = await member(other.id, "sales");
+  });
+
+  it("FF_RFQ_LIMITS on: a second non-terminal quotation is 409 already_exists on create and on submit; other companies, revisions and a withdrawn one do not count", async () => {
+    const rfq = await makeRfq();
+    await withFlag("FF_RFQ_LIMITS", true, async () => {
+      const a = await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(150) });
+      expect(a.status).toBe(201);
+      const aId = (await json(a)).id as string;
+
+      // A draft is non-terminal: a second draft on the same RFQ is refused, nothing written.
+      const before = await db.quotation.count({ where: { rfqId: rfq.id, supplierId: sup.id } });
+      const dup = await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(140) });
+      expect(dup.status).toBe(409);
+      expect((await json(dup)).error.details.reason).toBe("already_exists");
+      expect(await db.quotation.count({ where: { rfqId: rfq.id, supplierId: sup.id } })).toBe(before);
+
+      // Another company quotes the same RFQ freely.
+      await submittedOnRfq(ds.o.jar, rfq.publicId, 145);
+
+      // Submitted (open): still the company's one quotation.
+      expect((await submit(ds.s.jar, aId)).status).toBe(200);
+      const dup2 = await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(130) });
+      expect(dup2.status).toBe(409);
+      expect((await json(dup2)).error.details.reason).toBe("already_exists");
+
+      // Revisions are versions of the same quotation (B-06), not a second one.
+      await requestRevision(aId);
+      expect((await revise(ds.s.jar, aId, { unitPrice: price(135) })).status).toBe(200);
+      expect(await db.quotation.count({ where: { rfqId: rfq.id, supplierId: sup.id, parentQuotationId: null } })).toBe(1);
+
+      // Withdrawn is terminal: the company may quote again.
+      expect((await withdraw(ds.s.jar, aId)).status).toBe(200);
+      const again = await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(130) });
+      expect(again.status).toBe(201);
+      expect((await submit(ds.s.jar, (await json(again)).id as string)).status).toBe(200);
+    });
+  });
+
+  it("FF_RFQ_LIMITS on: of two drafts made while it was off, the second open one is 409 at submit until the other is deleted", async () => {
+    const rfq = await makeRfq();
+    let first = "";
+    let second = "";
+    await withFlag("FF_RFQ_LIMITS", false, async () => {
+      first = (await json(await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(150) }))).id as string;
+      second = (await json(await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(149) }))).id as string;
+    });
+    await withFlag("FF_RFQ_LIMITS", true, async () => {
+      const res = await submit(ds.s.jar, first);
+      expect(res.status).toBe(409);
+      expect((await json(res)).error.details.reason).toBe("already_exists");
+      expect((await headRow(first)).status).toBe("draft");
+      expect(await audits((await headRow(first)).id, "quotation.submitted")).toHaveLength(0);
+      expect((await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } })).quoteCount).toBe(0);
+      expect((await del(ds.s.jar, second)).status).toBe(204);
+      expect((await submit(ds.s.jar, first)).status).toBe(200);
+    });
+  });
+
+  it("FF_RFQ_LIMITS off: not enforced, a company may hold several open quotations on one RFQ", async () => {
+    const rfq = await makeRfq();
+    await withFlag("FF_RFQ_LIMITS", false, async () => {
+      const a = await submittedOnRfq(ds.s.jar, rfq.publicId, 150);
+      const b = await submittedOnRfq(ds.s.jar, rfq.publicId, 140);
+      expect(a).not.toBe(b);
+      const d = await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(130) });
+      expect(d.status).toBe(201);
+    });
+    expect(await db.quotation.count({ where: { rfqId: rfq.id, supplierId: sup.id, status: "submitted" } })).toBe(2);
+    expect((await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } })).quoteCount).toBe(2);
+  });
+});
+
+describe("BR-QT-11 freight line: server total = qty × unit price + freight (FF_QUOTATION_TEMPLATES, B-08)", () => {
+  const ds = {} as { s: { id: string; jar: Jar } };
+  beforeAll(async () => {
+    ds.s = await member(sup.id, "sales");
+  });
+
+  it("FF_QUOTATION_TEMPLATES on: create, edit and submit keep total = quantity × unitPrice + freight in minor units; a client total is refused", async () => {
+    const rfq = await makeRfq(); // quantity 2000, USD
+    await withFlag("FF_QUOTATION_TEMPLATES", true, async () => {
+      const c = await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(125), freight: price(12_500) });
+      expect(c.status).toBe(201);
+      const b = await json(c);
+      // 2000 × 125 + 12_500 = 262_500 minor units (USD 2,625.00).
+      expect(b).toMatchObject({ quantity: 2000, unitPrice: price(125), freight: price(12_500), total: price(262_500) });
+      const row = await headRow(b.id);
+      expect(row).toMatchObject({ freightMinor: 12_500n, totalMinor: 262_500n, currency: "USD" });
+
+      // Quantity and freight change: the server recomputes.
+      const p = await patch(ds.s.jar, b.id, { editVersion: 1, quantity: 3000, freight: price(40_000) });
+      expect(p.status).toBe(200);
+      expect(await json(p)).toMatchObject({ quantity: 3000, freight: price(40_000), total: price(415_000) });
+      expect((await headRow(b.id)).totalMinor).toBe(415_000n);
+
+      // Clearing freight (null) stores 0 and drops it from the total.
+      const cleared = await patch(ds.s.jar, b.id, { editVersion: 2, freight: null });
+      expect(await json(cleared)).toMatchObject({ freight: price(0), total: price(375_000) });
+      const back = await patch(ds.s.jar, b.id, { editVersion: 3, freight: price(40_000) });
+      expect(await json(back)).toMatchObject({ total: price(415_000) });
+
+      // A client-sent total is never accepted.
+      expect((await patch(ds.s.jar, b.id, { editVersion: 4, total: price(1) })).status).toBe(422);
+      expect((await post(ds.s.jar, { rfqId: rfq.publicId, unitPrice: price(1), freight: price(1), total: price(1) })).status).toBe(422);
+
+      const s = await submit(ds.s.jar, b.id);
+      expect(s.status).toBe(200);
+      expect(await json(s)).toMatchObject({ status: "submitted", freight: price(40_000), total: price(415_000) });
+      expect((await headRow(b.id)).totalMinor).toBe(415_000n);
+    });
+  });
+});
+
+describe("BR-NOT-20 a supplier's own withdrawal (SQT-06) tells the buyer (FF_NOTIFY_TRADE_EVENTS, B-68)", () => {
+  const ds = {} as { s: { id: string; jar: Jar } };
+  beforeAll(async () => {
+    ds.s = await member(sup.id, "sales");
+  });
+  const withdrawnNotices = (userId: string, quotationPublicId: string) =>
+    db.notification.findMany({ where: { userId, type: "quotation.withdrawn", title: { contains: quotationPublicId } } });
+
+  it("FF_NOTIFY_TRADE_EVENTS on: the buyer's members get one `quotation.withdrawn` notice with the reason; the supplier team gets none", async () => {
+    const rfq = await makeRfq();
+    const viewer = await buyerMemberOf(buyer.id, "viewer", `wd-${token().slice(0, 6)}`);
+    const id = await submittedOnRfq(ds.s.jar, rfq.publicId);
+    await withFlag("FF_NOTIFY_TRADE_EVENTS", true, async () => {
+      const res = await withdraw(ds.s.jar, id, { reason: "Cotton prices rose this week" });
+      expect(res.status).toBe(200);
+      expect((await json(res)).status).toBe("withdrawn");
+    });
+    for (const u of [buyerOwner, viewer]) {
+      const notes = await withdrawnNotices(u.id, id);
+      expect(notes, u.id).toHaveLength(1);
+      expect(notes[0]!.body).toContain("Cotton prices rose this week");
+      expect(notes[0]!.data).toMatchObject({ quotationId: id });
+    }
+    for (const sm of [ds.s, m.owner!]) expect(await withdrawnNotices(sm.id, id)).toHaveLength(0);
+  });
+});
