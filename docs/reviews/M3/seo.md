@@ -59,12 +59,10 @@ I found no blocking issues. The new public route `/rfq/new` is `noindex, nofollo
 - **Core Web Vitals:** the performance reviewer is measuring them. The only layout risk from the new CTAs is SEO-M3-03; every other CTA is rendered inline on the server.
 - **Merchant / Meta feeds:** deferred after V1 (D-11). None exist.
 
-SEO: BLOCKING=0 SHOULD_FIX=1
-
 ## Fixes (T3-37)
-- SEO-M3-01 and SEO-M3-02: `/rfq` added to `PRIVATE_PATH_PREFIXES` (robots.txt `Disallow: /rfq/`, noindex in every environment), unit tests for `/rfq/new` and `/rfq/new?supplier=…` in production and for `/rfqs` staying public. Commit below.
+- SEO-M3-01 and SEO-M3-02: `/rfq` added to `PRIVATE_PATH_PREFIXES` (robots.txt `Disallow: /rfq/`, noindex in every environment), unit tests for `/rfq/new` and `/rfq/new?supplier=…` in production and for `/rfqs` staying public. Commit `2d754cc`.
 - SEO-M3-03: passed to the performance review (below the fold).
 - SEO-M3-04: portal routes stay covered by the response header and robots.txt; no change.
 
-
+SEO: BLOCKING=0 SHOULD_FIX=1
 BLOCKING=0
