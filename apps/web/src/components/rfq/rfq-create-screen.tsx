@@ -5,7 +5,7 @@
 // confirmation. Drafts autosave every 10 s and on blur (BR-GEN-13, RFQ-01/02 with ADR-005 versions; a 409
 // stale_version offers reload or keep-my-changes). `?draft=RFQ-…` reopens a draft (also the INQ-08 "Convert to RFQ"
 // prefill), `?supplier=SUP-…` pre-selects an invite (WF-009 "Request Custom RFQ", BR-RFQ-03), `?category=<slug>` and
-// `?q=` carry the M2 "Post RFQ" context. Heavy islands (rich text, uploads, invite search) load lazily (C2).
+// `?q=` carry the M2 "Post RFQ" context; `?quantity=` / `?destination=` the home RFQ band's fields. Heavy islands (rich text, uploads, invite search) load lazily (C2).
 import {
   ArrowLeft,
   ArrowRight,
@@ -129,8 +129,12 @@ export interface RfqCreatePrefill {
   supplierId: string | null;
   /** `?category=<slug>` (M2 category "Post RFQ"). */
   categorySlug: string | null;
-  /** `?q=` (M2 filtered-empty "Post RFQ"). */
+  /** `?q=` (M2 filtered-empty "Post RFQ", the home RFQ band's Product). */
   title: string | null;
+  /** `?quantity=` (home RFQ band), already validated by prefillQuantity. */
+  quantity?: string | null;
+  /** `?destination=` (home RFQ band) resolved to an ISO country code by prefillCountry. */
+  destinationCountry?: string | null;
 }
 
 type Loaded = {
@@ -202,6 +206,9 @@ export function RfqCreateScreen({
       let values = draft?.ok ? valuesFromRfq(draft.data) : emptyValues(defaultCurrency);
       if (!draft) {
         if (prefill.title) values = { ...values, title: prefill.title.slice(0, 200) };
+        if (prefill.quantity) values = { ...values, quantity: prefill.quantity };
+        if (prefill.destinationCountry)
+          values = { ...values, destinationCountry: prefill.destinationCountry };
         if (prefill.categorySlug) {
           const c = flatten(categories).find((o) => o.slug === prefill.categorySlug);
           if (c) values = { ...values, categoryId: c.value };
@@ -229,7 +236,16 @@ export function RfqCreateScreen({
     return () => {
       live = false;
     };
-  }, [draftId, prefill.supplierId, prefill.categorySlug, prefill.title, defaultCurrency, epoch]);
+  }, [
+    draftId,
+    prefill.supplierId,
+    prefill.categorySlug,
+    prefill.title,
+    prefill.quantity,
+    prefill.destinationCountry,
+    defaultCurrency,
+    epoch,
+  ]);
 
   if (readOnly) {
     return (

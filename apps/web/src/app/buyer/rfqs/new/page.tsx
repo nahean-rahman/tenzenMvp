@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { rfqIdSchema, supplierIdSchema, type Currency } from "@tenzen/shared";
 import { BuyerPageDenied, buyerWorkspaceKey, guardBuyerPage } from "@/components/buyer/page-guard";
 import { RfqCreateScreen } from "@/components/rfq/rfq-create-screen";
+import { prefillCountry, prefillQuantity } from "@/components/rfq/rfq-model";
 import { countryOptions } from "@/lib/countries";
 import { privateMetadata } from "@/server/seo/metadata";
 
@@ -15,7 +16,8 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
  * (sign-in redirect with `?next=`, so a guest resumes here after signing in, BR-AUTH-16 / BR-RFQ-17; supplier-only
  * and staff users see its denial), then `buyer.rfqs.write` (Owner, Manager; a Viewer sees this page's denial).
  * RFQ-01/02/03 enforce the same on the server. Query: `draft=RFQ-…` (reopen a draft, incl. the INQ-08 prefill),
- * `step=1..5`, `supplier=SUP-…` (invite pre-selection), `category=<slug>`, `q=` (the M2 "Post RFQ" context).
+ * `step=1..5`, `supplier=SUP-…` (invite pre-selection), `category=<slug>`, `q=` (the M2 "Post RFQ" context),
+ * `quantity=` / `destination=` (the home RFQ band; carried only when valid for the Quantity / Destination country fields).
  * Reachable directly while FF_RELEASE_M3_QUOTING is off: the switch only hides entry points (ADR-007 §8).
  */
 export default async function Page({
@@ -33,6 +35,7 @@ export default async function Page({
   const supplier = supplierIdSchema.safeParse(one(sp.supplier));
   const category = one(sp.category);
   const q = one(sp.q)?.trim() ?? "";
+  const countries = countryOptions();
   const step = Number(one(sp.step) ?? "1");
   const currency: Currency = r.ctx.user.currency === "BDT" ? "BDT" : "USD";
   return (
@@ -42,12 +45,14 @@ export default async function Page({
         supplierId: supplier.success ? supplier.data : null,
         categorySlug: category && /^[a-z0-9-]{1,120}$/.test(category) ? category : null,
         title: q.length >= 1 && q.length <= 200 ? q : null,
+        quantity: prefillQuantity(one(sp.quantity)),
+        destinationCountry: prefillCountry(one(sp.destination), countries),
       }}
       defaultCurrency={currency}
       workspaceKey={buyerWorkspaceKey(r.ctx)}
       initialStep={Number.isInteger(step) && step >= 1 && step <= 5 ? step - 1 : 0}
       readOnly={!!r.ctx.impersonation}
-      countries={countryOptions()}
+      countries={countries}
     />
   );
 }

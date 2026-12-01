@@ -11,6 +11,7 @@ import {
   APP_LABEL,
   PORTAL_SEARCH,
   SIDEBARS,
+  portalSearchOn,
   gatedNav,
   marketplaceGates,
   navFor,
@@ -25,6 +26,7 @@ import {
   getCategories,
   getCollectionLinks,
   getOptionalMe,
+  getMarketplaceViewer,
   getPublicConfig,
   signInPath,
   type WorkspaceAccess,
@@ -70,11 +72,12 @@ function ImpersonationBanner({ me }: { me: Me }) {
  * Loads ME-01, CAT-01 and CFG-01 on the server; each piece renders its own error state if its call fails.
  */
 export async function MarketplaceShell({ children }: { children: ReactNode }) {
-  const [me, cats, cfg, path] = await Promise.all([
+  const [me, cats, cfg, path, viewer] = await Promise.all([
     getOptionalMe(),
     getCategories(),
     getPublicConfig(),
     currentPath("/"),
+    getMarketplaceViewer(),
   ]);
   const config = cfg.ok ? cfg.data : null;
   // D2 release switch and D-10 flags from CFG-01: off when the config read failed.
@@ -93,15 +96,16 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
           defaultCurrency={config?.defaultCurrency ?? "USD"}
           signInHref={signInPath("buyer", path)}
           gates={gates}
+          viewer={viewer}
           collections={collections}
         />
         <main id="main" tabIndex={-1} className="min-h-[60vh] outline-none">
           {children}
         </main>
-        <SiteFooter gates={gates} />
+        <SiteFooter gates={gates} viewer={viewer} />
         {/* Room for the fixed bottom nav on phones (taller under the PDP sticky action bar: theme.css, A11Y-02). */}
         <div aria-hidden="true" data-bottom-spacer className="h-16 bg-night-deep md:hidden" />
-        <BottomNav signedIn={me !== null} gates={gates} />
+        <BottomNav viewer={viewer} gates={gates} />
       </SearchProvider>
     </ToastProvider>
   );
@@ -166,7 +170,9 @@ function PortalTopBar({
               {APP_LABEL[kind]}
             </span>
             <div className="flex min-w-0 flex-1 justify-end md:justify-start">
-              <PortalSearch {...s} slashFocus={kind !== "buyer"} />
+              {portalSearchOn(kind, gates) ? (
+                <PortalSearch {...s} slashFocus={kind !== "buyer"} />
+              ) : null}
             </div>
           </>
         ) : (
@@ -182,7 +188,9 @@ function PortalTopBar({
               />
             </span>
           ) : null}
-          {nav ? <NotificationsButton workspace={kind} signInHref={signInHref} gates={gates} /> : null}
+          {nav ? (
+            <NotificationsButton workspace={kind} signInHref={signInHref} gates={gates} />
+          ) : null}
           <Link
             href={kind === "support" && !gates.money ? "/help" : HELP[kind]}
             aria-label="Help"
@@ -210,7 +218,11 @@ export async function PortalShell({
   access: WorkspaceAccess;
   children: ReactNode;
 }) {
-  const [cfg, path] = await Promise.all([getPublicConfig(), currentPath(`/${kind}`)]);
+  const [cfg, path, viewer] = await Promise.all([
+    getPublicConfig(),
+    currentPath(`/${kind}`),
+    getMarketplaceViewer(),
+  ]);
   const config = cfg.ok ? cfg.data : null;
   const me = access.me;
   const allowed = access.status === "ok";
@@ -275,7 +287,7 @@ export async function PortalShell({
         {kind === "buyer" && allowed ? (
           <>
             <div aria-hidden="true" className="h-16 md:hidden" />
-            <BottomNav signedIn gates={gates} />
+            <BottomNav viewer={viewer} gates={gates} />
           </>
         ) : null}
       </SearchProvider>

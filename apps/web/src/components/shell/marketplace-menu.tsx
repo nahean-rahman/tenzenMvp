@@ -14,18 +14,21 @@ const linkClass =
 
 /**
  * WF-111 marketplace hamburger drawer (below 768px): categories from CAT-01, live collections (CATL-10, FF_COLLECTIONS)
- * and the main marketplace links. "Post an RFQ" only while FF_RELEASE_M3_QUOTING is on (D2); "Featured suppliers"
- * only while FF_FEATURED_SUPPLIERS_HUB is on.
+ * and the main marketplace links. "Post an RFQ" only while FF_RELEASE_M3_QUOTING is on (D2) and the caller may post
+ * one (`postRfq`: visitors and buyers with buyer.rfqs.write, M3 D4); "Featured suppliers" only while
+ * FF_FEATURED_SUPPLIERS_HUB is on.
  */
 export function MarketplaceMenu({
   categories,
   signedIn,
   gates,
+  postRfq = !signedIn,
   collections = [],
 }: {
   categories: CategoryNode[] | null;
   signedIn: boolean;
   gates: MarketplaceGates;
+  postRfq?: boolean;
   collections?: CollectionLink[];
 }) {
   const [open, setOpen] = useState(false);
@@ -133,7 +136,7 @@ export function MarketplaceMenu({
           <nav aria-label="Marketplace">
             <ul className="flex flex-col border-t border-line pt-4">
               {[
-                ...(gates.rfq ? [{ href: "/rfq/new", label: "Post an RFQ" }] : []),
+                ...(gates.rfq && postRfq ? [{ href: "/rfq/new", label: "Post an RFQ" }] : []),
                 { href: "/suppliers", label: "Supplier directory" },
                 ...(gates.featuredHub
                   ? [{ href: "/suppliers/featured", label: "Featured suppliers" }]

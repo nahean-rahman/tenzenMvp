@@ -182,6 +182,31 @@ export function valuesFromRfq(r: Rfq): FormValues {
   };
 }
 
+/**
+ * Home RFQ band (spec 04 §1 item 9) → wizard prefill. `?quantity=` fills the Quantity field only when it is a valid
+ * whole number the field would accept; otherwise nothing is carried (the buyer types it).
+ */
+export function prefillQuantity(raw: string | null | undefined): string | null {
+  const s = raw?.trim().slice(0, 20) ?? "";
+  if (!s) return null;
+  const r = parseQuantityInput(s);
+  return r.ok && r.value !== null ? String(r.value) : null;
+}
+
+/**
+ * `?destination=` → the Destination country field when it names one of the picker's countries (ISO code or English
+ * name, any case); free text that names no country (a city, a port) is not carried.
+ */
+export function prefillCountry(
+  raw: string | null | undefined,
+  options: readonly { value: string; label: string }[],
+): string | null {
+  const s = raw?.trim().slice(0, 80).toLowerCase() ?? "";
+  if (!s) return null;
+  const hit = options.find((o) => o.value.toLowerCase() === s || o.label.toLowerCase() === s);
+  return hit?.value ?? null;
+}
+
 /** Parsed quantity or null (empty / not a whole number). */
 export function quantityOf(v: FormValues): number | null {
   const r = parseQuantityInput(v.quantity);

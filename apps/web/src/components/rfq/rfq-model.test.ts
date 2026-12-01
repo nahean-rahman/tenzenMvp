@@ -12,6 +12,8 @@ import {
   fieldError,
   fieldOfIssuePath,
   mergeLocal,
+  prefillCountry,
+  prefillQuantity,
   quantityText,
   requiredError,
   stepErrors,
@@ -174,5 +176,25 @@ describe("RFQ wizard model (WF-014/015, RFQ-01/02)", () => {
     expect(fieldOfIssuePath("targetUnitPrice.amountMinor")).toBe("targetMinor");
     expect(fieldOfIssuePath("attachmentUploadIds")).toBe("attachments");
     expect(fieldOfIssuePath("nope")).toBeNull();
+  });
+});
+
+describe("home RFQ band prefill (spec 04 §1 item 9 → /rfq/new → wizard)", () => {
+  const countries = [
+    { value: "DE", label: "Germany" },
+    { value: "US", label: "United States" },
+  ];
+  it("carries a whole-number quantity the Quantity field accepts, else nothing", () => {
+    expect(prefillQuantity("20000")).toBe("20000");
+    expect(prefillQuantity(" 20,000 ")).toBe("20000");
+    for (const bad of [null, undefined, "", "0", "1.5", "abc", "-3", "99999999999999999999"])
+      expect(prefillQuantity(bad), String(bad)).toBeNull();
+  });
+  it("maps a destination naming a country (code or English name) to its ISO code, else nothing", () => {
+    expect(prefillCountry("Germany", countries)).toBe("DE");
+    expect(prefillCountry(" united states ", countries)).toBe("US");
+    expect(prefillCountry("de", countries)).toBe("DE");
+    for (const bad of [null, "", "Hamburg", "Germ"])
+      expect(prefillCountry(bad, countries)).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { getMarketplaceViewer } from "@/components/shell/session";
 import {
   Download,
   FileText,
@@ -156,7 +157,11 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
     permanentRedirect(qs ? `${canonical}?${qs}` : canonical);
   }
 
-  const [viewers, flags] = await Promise.all([loadDiscoveryViewers(), loadSupplierFlags()]);
+  const [viewers, flags, chrome] = await Promise.all([
+    loadDiscoveryViewers(),
+    loadSupplierFlags(),
+    getMarketplaceViewer(),
+  ]);
   const active = p.state === "active";
   const level = levelOf(p.verificationLevel);
   const location = profileLocation(p);
@@ -335,7 +340,8 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                 buyer={viewers.buyer}
                 target={target}
               />
-              {p.actions.requestQuote ? (
+              {/* M3 D4: only for callers who may post an RFQ (visitors, buyers with buyer.rfqs.write). */}
+              {p.actions.requestQuote && chrome.postRfq ? (
                 <section
                   aria-labelledby="profile-custom-rfq"
                   className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4 md:p-6"

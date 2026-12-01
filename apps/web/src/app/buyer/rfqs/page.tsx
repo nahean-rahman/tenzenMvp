@@ -1,3 +1,4 @@
+import { can } from "@tenzen/shared";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@tenzen/ui";
 import { BuyerPageDenied, guardBuyerPage } from "@/components/buyer/page-guard";
@@ -31,7 +32,8 @@ export default async function Page({
         tab={rfqTab(sp.tab)}
         q={q}
         readOnly={!!r.ctx.impersonation}
-        createHref="/buyer/rfqs/new"
+        // M3 D4: "Post an RFQ" only for members who may create one (buyer.rfqs.write; Viewer has view only).
+        {...(can(r.ctx.principal, "buyer.rfqs.write") ? { createHref: "/buyer/rfqs/new" } : {})}
       />
     </div>
   );

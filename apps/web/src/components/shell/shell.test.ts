@@ -10,7 +10,9 @@ import {
   gatedNav,
   kindOfPath,
   marketplaceGates,
+  marketplaceViewer,
   navFor,
+  portalSearchOn,
   notificationsHref,
   supportDeniedExit,
 } from "./nav-config";
@@ -108,12 +110,26 @@ describe("release gates on shell links (D2, review UX-6)", () => {
       "Support",
       "Account",
     ]);
-    expect(bottomNav().map((i) => i.href)).toEqual([
+    // A signed-in buyer owner opens the buyer pages; a visitor's buyer slots go to sign-in first (M3 D4).
+    const owner = marketplaceViewer({
+      userId: "u",
+      staffRoles: [],
+      memberships: [{ companyKind: "buyer", companyId: "b1", role: "owner" }],
+      twoFactorVerified: false,
+    });
+    expect(bottomNav({}, owner).map((i) => i.href)).toEqual([
       "/",
       "/search",
       "/buyer/saved",
       "/buyer/support",
       "/buyer/settings/profile",
+    ]);
+    expect(bottomNav().map((i) => i.href)).toEqual([
+      "/",
+      "/search",
+      "/auth/sign-in?next=%2Fbuyer%2Fsaved",
+      "/auth/sign-in?next=%2Fbuyer%2Fsupport",
+      "/auth/sign-in?next=%2Fbuyer%2Fsettings%2Fprofile",
     ]);
     expect(bottomNav({ rfq: true, orders: true }).map((i) => i.label)).toEqual([
       "Home",
@@ -444,5 +460,115 @@ describe("supplier account menu (M3 D4: no visible link returns 404)", () => {
       "/supplier",
       "/supplier/products",
     ]);
+  });
+});
+
+describe("marketplace chrome per caller (M3 D4: no visible entry ends in a 404 or a denial)", () => {
+  const buyer = (role: "owner" | "manager" | "viewer"): Principal => ({
+    userId: "b",
+    staffRoles: [],
+    memberships: [{ companyKind: "buyer", companyId: "b1", role }],
+    twoFactorVerified: false,
+  });
+  const supplier = (role: MembershipRole): Principal => ({
+    userId: "s",
+    staffRoles: [],
+    memberships: [{ companyKind: "supplier", companyId: "s1", role }],
+    twoFactorVerified: false,
+  });
+  const staff: Principal = {
+    userId: "t",
+    staffRoles: ["finance"],
+    memberships: [],
+    twoFactorVerified: true,
+  };
+  const SUPPLIER_WS = [{ kind: "supplier" as const, homePath: "/supplier", key: "supplier:SUP-1" }];
+  const STAFF_WS = [
+    { kind: "admin" as const, homePath: "/admin", key: "admin" },
+    { kind: "support" as const, homePath: "/help", key: "support" },
+  ];
+  const shipped = { rfq: true, orders: false, money: false, featuredHub: false };
+  const footerHrefs = (v: ReturnType<typeof marketplaceViewer>) =>
+    footerColumns(shipped, v).flatMap((c) => c.links.map((l) => l.href));
+
+  it("Post RFQ: visitors (sign-in prompt) and buyers with buyer.rfqs.write only", () => {
+    expect(marketplaceViewer(null).postRfq).toBe(true);
+    expect(marketplaceViewer(buyer("owner")).postRfq).toBe(true);
+    expect(marketplaceViewer(buyer("manager")).postRfq).toBe(true);
+    expect(marketplaceViewer(buyer("viewer")).postRfq).toBe(false);
+    for (const r of ["owner", "manager", "sales", "logistics", "finance", "viewer"] as const)
+      expect(marketplaceViewer(supplier(r)).postRfq, r).toBe(false);
+    expect(marketplaceViewer(staff).postRfq).toBe(false);
+    // Read-only view-as never posts.
+    expect(
+      marketplaceViewer({ ...buyer("owner"), impersonation: { readOnly: true } }).postRfq,
+    ).toBe(false);
+  });
+
+  it("Messages (/buyer/inquiries) only for buyer roles with buyer.inquiries.view", () => {
+    expect(marketplaceViewer(null).messages).toBe(false);
+    expect(marketplaceViewer(buyer("owner")).messages).toBe(true);
+    expect(marketplaceViewer(buyer("viewer")).messages).toBe(true);
+    expect(marketplaceViewer(supplier("owner"), SUPPLIER_WS).messages).toBe(false);
+    expect(marketplaceViewer(staff, STAFF_WS).messages).toBe(false);
+  });
+
+  it("footer: Post an RFQ follows postRfq; Supplier login fits the caller", () => {
+    expect(footerHrefs(marketplaceViewer(null))).toEqual(
+      expect.arrayContaining(["/rfq/new", "/auth/sign-in?next=/supplier"]),
+    );
+    const b = footerHrefs(marketplaceViewer(buyer("owner")));
+    expect(b).toContain("/rfq/new");
+    expect(b).toContain("/onboarding/supplier");
+    expect(b).not.toContain("/auth/sign-in?next=/supplier");
+    expect(footerHrefs(marketplaceViewer(buyer("viewer")))).not.toContain("/rfq/new");
+    const s = footerHrefs(marketplaceViewer(supplier("sales"), SUPPLIER_WS));
+    expect(s).toContain("/supplier");
+    expect(s).not.toContain("/rfq/new");
+    const t = footerHrefs(marketplaceViewer(staff, STAFF_WS));
+    expect(t).not.toContain("/rfq/new");
+    expect(t).not.toContain("/onboarding/supplier");
+    expect(t).not.toContain("/auth/sign-in?next=/supplier");
+  });
+
+  it("bottom nav: non-buyers get no buyer slot; Account opens their own workspace", () => {
+    const all = { rfq: true, orders: true };
+    for (const gates of [shipped, all, {}]) {
+      const s = bottomNav(gates, marketplaceViewer(supplier("logistics"), SUPPLIER_WS));
+      expect(s.map((i) => i.href)).toEqual(["/", "/search", "/supplier"]);
+      const t = bottomNav(gates, marketplaceViewer(staff, STAFF_WS));
+      expect(t.map((i) => i.href)).toEqual(["/", "/search", "/admin"]);
+      for (const i of [...s, ...t]) expect(i.href.startsWith("/buyer"), i.href).toBe(false);
+    }
+    // The active workspace wins when it is not a buyer one.
+    expect(
+      bottomNav(shipped, marketplaceViewer(staff, STAFF_WS, "support")).map((i) => i.href),
+    ).toContain("/help");
+    // Staff before 2FA hold no usable workspace: no Account slot at all.
+    expect(bottomNav(shipped, marketplaceViewer(staff, [])).map((i) => i.key)).toEqual([
+      "home",
+      "search",
+    ]);
+  });
+
+  it("bottom nav: buyers see RFQs / Support / Account per their keys", () => {
+    expect(bottomNav(shipped, marketplaceViewer(buyer("owner"))).map((i) => i.href)).toEqual([
+      "/",
+      "/search",
+      "/buyer/rfqs",
+      "/buyer/support",
+      "/buyer/settings/profile",
+    ]);
+    // Viewer reads RFQs (buyer.rfqs.view) but never sees a create entry.
+    expect(bottomNav(shipped, marketplaceViewer(buyer("viewer"))).map((i) => i.key)).toContain(
+      "rfqs",
+    );
+  });
+
+  it("support console search (/support/search, M5) shows only while money is on", () => {
+    expect(portalSearchOn("support", shipped)).toBe(false);
+    expect(portalSearchOn("support", { money: true })).toBe(true);
+    for (const k of ["buyer", "supplier", "admin"] as const)
+      expect(portalSearchOn(k, {})).toBe(true);
   });
 });

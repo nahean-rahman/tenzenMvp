@@ -450,7 +450,14 @@ export function navFor(groups: readonly NavGroup[], principal: Principal): NavGr
 /** Where the app-scoped search in the portal top bar sends the query (spec 03 routes). */
 export const PORTAL_SEARCH: Record<
   WorkspaceKind,
-  { action: string; param: string; placeholder: string; scope: string }
+  {
+    action: string;
+    param: string;
+    placeholder: string;
+    scope: string;
+    /** Release switch of the results page; the search is hidden while it is off (M3 D4). */
+    gate?: ReleaseGate;
+  }
 > = {
   buyer: {
     action: "/search",
@@ -475,8 +482,19 @@ export const PORTAL_SEARCH: Record<
     param: "q",
     placeholder: "Search customers, orders, RFQs, shipments",
     scope: "Search support records",
+    // F-SUPP-11 customer lookup `/support/search` is M5 (FF_RELEASE_M5_MONEY_SUPPORT).
+    gate: "money",
   },
 };
+
+/** Whether the portal top-bar search shows: its results page must be released (no search that submits to a 404). */
+export function portalSearchOn(
+  kind: WorkspaceKind,
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+): boolean {
+  const g = PORTAL_SEARCH[kind].gate;
+  return !g || gates[g] === true;
+}
 
 export interface BottomNavItem {
   key: string;
@@ -486,21 +504,128 @@ export interface BottomNavItem {
 }
 
 /**
+ * What the marketplace chrome may offer the caller (M3 D4: no visible link ends in a 404 or a denial). Buyer-workspace
+ * entries need a buyer membership holding the target page's key (the same shared can() the pages guard with); a
+ * visitor keeps the public entries, which prompt sign-in. Hiding is a courtesy; every page still checks on the server.
+ */
+export interface MarketplaceViewer {
+  signedIn: boolean;
+  /** "Post RFQ" entry points: visitors (→ /rfq/new sign-in prompt) and buyers with `buyer.rfqs.write`. */
+  postRfq: boolean;
+  /** Header "Messages" → /buyer/inquiries (`buyer.inquiries.view`). */
+  messages: boolean;
+  /** /buyer/rfqs (`buyer.rfqs.view`). */
+  buyerRfqs: boolean;
+  /** /buyer/orders (`buyer.orders.view`). */
+  buyerOrders: boolean;
+  /** /buyer/saved (`account.saved.manage` in a buyer workspace). */
+  buyerSaved: boolean;
+  /** /buyer/support (`support.tickets.own` in a buyer workspace). */
+  buyerSupport: boolean;
+  /** /buyer/settings/profile (`account.profile.manage` in a buyer workspace). */
+  buyerAccount: boolean;
+  /** Holds a supplier membership (/supplier opens). */
+  supplierMember: boolean;
+  /** Staff account (holds no supplier registration entry). */
+  staff: boolean;
+  /** The caller's own workspace home when it is not a buyer (bottom-nav Account), else null. */
+  workspaceHome: string | null;
+}
+
+export const GUEST_VIEWER: MarketplaceViewer = {
+  signedIn: false,
+  postRfq: true,
+  messages: false,
+  buyerRfqs: false,
+  buyerOrders: false,
+  buyerSaved: false,
+  buyerSupport: false,
+  buyerAccount: false,
+  supplierMember: false,
+  staff: false,
+  workspaceHome: null,
+};
+
+export function marketplaceViewer(
+  principal: Principal | null,
+  workspaces: readonly { kind: WorkspaceKind; homePath: string; key?: string }[] = [],
+  activeKey: string | null = null,
+): MarketplaceViewer {
+  if (!principal) return GUEST_VIEWER;
+  const buyer = principal.memberships.some((m) => m.companyKind === "buyer");
+  const inBuyer = (k: PermissionKey) => buyer && can(principal, k);
+  const own =
+    workspaces.find((w) => w.key !== undefined && w.key === activeKey && w.kind !== "buyer") ??
+    workspaces.find((w) => w.kind !== "buyer");
+  return {
+    signedIn: true,
+    postRfq: inBuyer("buyer.rfqs.write"),
+    messages: inBuyer("buyer.inquiries.view"),
+    buyerRfqs: inBuyer("buyer.rfqs.view"),
+    buyerOrders: inBuyer("buyer.orders.view"),
+    buyerSaved: inBuyer("account.saved.manage"),
+    buyerSupport: inBuyer("support.tickets.own"),
+    buyerAccount: inBuyer("account.profile.manage"),
+    supplierMember: principal.memberships.some((m) => m.companyKind === "supplier"),
+    staff: principal.staffRoles.length > 0,
+    workspaceHome: own?.homePath ?? null,
+  };
+}
+
+/** A visitor's link into the buyer workspace goes to sign-in first, with `next`. */
+const viaSignIn = (href: string) => `/auth/sign-in?next=${encodeURIComponent(href)}`;
+
+/**
  * Buyer bottom navigation (spec 03 Mobile): Home · Search · RFQs · Orders · Account. RFQs and Orders show only while
  * their release switch is on (D2: no link to a page that is not built yet); until then their slots hold built
- * destinations, Saved and Support (review UX-6).
+ * destinations, Saved and Support (review UX-6). Visitors' buyer slots go to sign-in. Signed-in callers see a buyer
+ * slot only when their buyer role holds its page; Account opens a non-buyer's own workspace (M3 D4: no slot ends in
+ * the buyer-workspace denial). Hrefs are final.
  */
-export function bottomNav(gates: Partial<Record<ReleaseGate, boolean>> = {}): BottomNavItem[] {
+export function bottomNav(
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+  viewer: MarketplaceViewer = GUEST_VIEWER,
+): BottomNavItem[] {
+  const slot = (item: BottomNavItem, allowed: boolean): BottomNavItem[] => {
+    if (!viewer.signedIn) return [{ ...item, href: viaSignIn(item.href) }];
+    return allowed ? [item] : [];
+  };
+  const account: BottomNavItem[] = !viewer.signedIn
+    ? [
+        {
+          key: "account",
+          label: "Account",
+          href: viaSignIn("/buyer/settings/profile"),
+          icon: "user",
+        },
+      ]
+    : viewer.buyerAccount
+      ? [{ key: "account", label: "Account", href: "/buyer/settings/profile", icon: "user" }]
+      : viewer.workspaceHome
+        ? [{ key: "account", label: "Account", href: viewer.workspaceHome, icon: "user" }]
+        : [];
   return [
     { key: "home", label: "Home", href: "/", icon: "home" },
     { key: "search", label: "Search", href: "/search", icon: "search" },
-    gates.rfq === true
-      ? { key: "rfqs", label: "RFQs", href: "/buyer/rfqs", icon: "file-text" }
-      : { key: "saved", label: "Saved", href: "/buyer/saved", icon: "star" },
-    gates.orders === true
-      ? { key: "orders", label: "Orders", href: "/buyer/orders", icon: "package" }
-      : { key: "support", label: "Support", href: "/buyer/support", icon: "help" },
-    { key: "account", label: "Account", href: "/buyer/settings/profile", icon: "user" },
+    ...(gates.rfq === true
+      ? slot(
+          { key: "rfqs", label: "RFQs", href: "/buyer/rfqs", icon: "file-text" },
+          viewer.buyerRfqs,
+        )
+      : slot(
+          { key: "saved", label: "Saved", href: "/buyer/saved", icon: "star" },
+          viewer.buyerSaved,
+        )),
+    ...(gates.orders === true
+      ? slot(
+          { key: "orders", label: "Orders", href: "/buyer/orders", icon: "package" },
+          viewer.buyerOrders,
+        )
+      : slot(
+          { key: "support", label: "Support", href: "/buyer/support", icon: "help" },
+          viewer.buyerSupport,
+        )),
+    ...account,
   ];
 }
 
@@ -514,6 +639,8 @@ export interface FooterLink {
   href: string;
   gate?: FooterGate;
 }
+
+const SUPPLIER_LOGIN = "/auth/sign-in?next=/supplier";
 
 export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
@@ -532,7 +659,7 @@ export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: "Sell on Tenzen", href: "/auth/sign-up?type=supplier" },
       { label: "Seller guide", href: "/help" },
-      { label: "Supplier login", href: "/auth/sign-in?next=/supplier" },
+      { label: "Supplier login", href: SUPPLIER_LOGIN },
     ],
   },
   {
@@ -564,11 +691,27 @@ export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   },
 ];
 
-/** The footer columns with gated links removed while their gate is off (every gate defaults to off). */
-export function footerColumns(gates: Partial<Record<FooterGate, boolean>> = {}) {
+/**
+ * The footer columns with gated links removed while their gate is off (every gate defaults to off), adjusted to the
+ * caller (M3 D4): "Post an RFQ" only for visitors and buyers with `buyer.rfqs.write`; "Supplier login" opens the
+ * dashboard for supplier members, the supplier registration (WF-031, `/onboarding/supplier`) for other signed-in
+ * customers, and is hidden for staff (a staff account holds no supplier company).
+ */
+export function footerColumns(
+  gates: Partial<Record<FooterGate, boolean>> = {},
+  viewer: MarketplaceViewer = GUEST_VIEWER,
+) {
   return FOOTER_COLUMNS.map((col) => ({
     title: col.title,
-    links: col.links.filter((l) => !l.gate || gates[l.gate] === true),
+    links: col.links
+      .filter((l) => !l.gate || gates[l.gate] === true)
+      .filter((l) => l.href !== "/rfq/new" || viewer.postRfq)
+      .flatMap((l): FooterLink[] => {
+        if (l.href !== SUPPLIER_LOGIN || !viewer.signedIn) return [l];
+        if (viewer.supplierMember) return [{ label: "Supplier dashboard", href: "/supplier" }];
+        if (viewer.staff) return [];
+        return [{ label: "Register as a supplier", href: "/onboarding/supplier" }];
+      }),
   }));
 }
 

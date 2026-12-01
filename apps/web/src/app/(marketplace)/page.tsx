@@ -1,3 +1,4 @@
+import { getMarketplaceViewer } from "@/components/shell/session";
 import {
   BadgeCheck,
   FileSearch,
@@ -25,10 +26,7 @@ import {
   formatCount,
 } from "@tenzen/ui";
 import { FeatureCard, StepCard } from "@/components/content/info-blocks";
-import {
-  categoryHref,
-  categoryTileProps,
-} from "@/components/discovery/catalog-view";
+import { categoryHref, categoryTileProps } from "@/components/discovery/catalog-view";
 import { ActionProductGrid } from "@/components/discovery/product-card-actions";
 import { SavedItemsProvider } from "@/components/discovery/save-actions";
 import { loadDiscoveryViewers, loadSupplierFlags } from "@/components/discovery/supplier-data";
@@ -451,8 +449,9 @@ function HubTile({ hub }: { hub: CatalogHome["sourcingHubs"][number] }) {
 
 /** Spec 04 §1 item 9, behind the M3 release switch (CTO decision D2): never links to a page that does not exist yet. */
 async function RfqBand() {
-  const flags = await loadHomeFlags();
-  if (!flags.rfq) return null;
+  const [flags, chrome] = await Promise.all([loadHomeFlags(), getMarketplaceViewer()]);
+  // M3 D4: only for callers who may post an RFQ (visitors get the sign-in prompt; buyers need buyer.rfqs.write).
+  if (!flags.rfq || !chrome.postRfq) return null;
   return (
     <section
       aria-labelledby="home-rfq"
@@ -468,8 +467,9 @@ async function RfqBand() {
           method="get"
           className="grid grid-cols-1 gap-4 md:grid-cols-[2fr_1fr_1fr_auto] md:items-end"
         >
+          {/* `q` is the wizard's Product name prefill (the same param the M2 "Post RFQ" links use). */}
           <FormField label="Product">
-            <Input name="product" maxLength={200} />
+            <Input name="q" maxLength={200} />
           </FormField>
           <FormField label="Quantity">
             <Input name="quantity" inputMode="numeric" maxLength={12} />

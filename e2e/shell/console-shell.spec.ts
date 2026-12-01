@@ -113,10 +113,9 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
     await expectNoHorizontalOverflow(page);
     const supportGroups = await sidebarGroups(page, "Support");
     expect(supportGroups[0]).toBe("Overview");
-    if (!isMobile(page)) {
-      await expect(
-        page.getByRole("search", { name: "Search support records" }).getByRole("searchbox"),
-      ).toBeVisible();
-    }
+    // The support top-bar search submits to the customer lookup /support/search (F-SUPP-11, M5): while
+    // FF_RELEASE_M5_MONEY_SUPPORT is off (the shipped default) it is not offered (M3 D4: no search that ends in a 404).
+    await expect(page.getByRole("search", { name: "Search support records" })).toHaveCount(0);
+    await expect(page.locator('form[action="/support/search"]')).toHaveCount(0);
   });
 });

@@ -10,10 +10,13 @@ import { privateMetadata } from "@/server/seo/metadata";
 export const metadata: Metadata = privateMetadata("Post an RFQ");
 export const dynamic = "force-dynamic";
 
-/** The query the M2 entry points pass on to the wizard (`supplier`, `category`, `q`); nothing else is forwarded. */
+/**
+ * The query the entry points pass on to the wizard (`supplier`, `category`, `q`, and the home RFQ band's `quantity` /
+ * `destination`); nothing else is forwarded. The wizard validates each value again.
+ */
 function forwarded(sp: Record<string, string | string[] | undefined>): string {
   const q = new URLSearchParams();
-  for (const k of ["supplier", "category", "q"] as const) {
+  for (const k of ["supplier", "category", "q", "quantity", "destination"] as const) {
     const v = sp[k];
     const s = (Array.isArray(v) ? v[0] : v)?.slice(0, 200);
     if (s) q.set(k, s);
