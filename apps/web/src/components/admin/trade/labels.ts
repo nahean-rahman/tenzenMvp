@@ -120,3 +120,17 @@ export const ASSIGNED_OPTIONS = [
   { value: "me", label: "Assigned to me" },
   { value: "none", label: "Unassigned" },
 ];
+
+/**
+ * The list URL for the filters the page reads back on load (`?signal=`, `?status=`, `?flagged=true`, `?q=`), so a
+ * reload or a shared link shows the same list, and Clear Filters / a new search never leave a stale value behind.
+ */
+export function tradeListUrl(kind: TradeKind, f: { signal: string; status: string; flagged: boolean }, q: string): string {
+  const p = new URLSearchParams();
+  if (f.signal !== "any") p.set("signal", f.signal);
+  if (f.status !== "any") p.set("status", f.status);
+  if (f.flagged) p.set("flagged", "true");
+  if (q.trim()) p.set("q", q.trim());
+  const s = p.toString();
+  return `${LIST_HREF[kind]}${s ? `?${s}` : ""}`;
+}

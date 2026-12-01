@@ -15,6 +15,7 @@ import {
   DeadlineCountdown,
   EmptyState,
   InlineAlert,
+  LoadingRegion,
   Money,
   QUOTE_LOCK_TEXT,
   QUOTE_LOCK_VERIFY_REASONS,
@@ -84,9 +85,10 @@ export function RfqDetailScreen({
     <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6">
       {crumbs}
       {res.state === "loading" ? (
-        <div role="status" aria-label="Loading RFQ" data-testid="rfq-detail-loading">
+        // The shared LoadingRegion (status + aria-busy + announced label) like the other M3 pages.
+        <LoadingRegion label="Loading RFQ" data-testid="rfq-detail-loading">
           <SkeletonDetailPage />
-        </div>
+        </LoadingRegion>
       ) : res.state === "error" ? (
         res.failure.status === 404 ? (
           <div data-testid="rfq-not-found">

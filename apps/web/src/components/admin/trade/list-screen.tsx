@@ -5,6 +5,7 @@
 // > 48h, 0 quotes after 72h, flagged; held / escalated only with their flags), DataTable with the mobile card list,
 // cursor paging and "Inspect" to the detail page. Read-only: every action lives on the detail page.
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { formatMoney, type Currency } from "@tenzen/shared";
@@ -48,6 +49,7 @@ import {
   VISIBILITY_LABEL,
   detailHref,
   signalsFor,
+  tradeListUrl,
   type TradeKind,
 } from "./labels";
 import { MONITORING_SUBTITLE, MONITORING_TITLE, SignalBadges, TradeTabs } from "./shared";
@@ -124,6 +126,10 @@ export function TradeListScreen({
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors[cursors.length - 1];
   const resetPage = () => setCursors([undefined]);
+  const router = useRouter();
+  // Keep the URL in step with the applied filters and search (replace: no history entry per change), so a reload
+  // never re-applies a cleared `?q=` (T3-33).
+  const syncUrl = (f: Filters, nextQ: string) => router.replace(tradeListUrl(kind, f, nextQ), { scroll: false });
 
   const cats = useResource(() => publicCategories(), []);
   const categoryOptions = useMemo(() => {
@@ -189,6 +195,7 @@ export function TradeListScreen({
     setDraftQ("");
     setQ("");
     resetPage();
+    syncUrl(NO_FILTERS, "");
   };
 
   const columns = useMemo(() => columnsFor(kind), [kind]);
@@ -209,6 +216,7 @@ export function TradeListScreen({
             e.preventDefault();
             setApplied(draft);
             resetPage();
+            syncUrl(draft, q);
           }}
         >
           <h2 className="t-h3 text-ink @2xl:col-span-2 @4xl:col-span-4 @6xl:col-span-1">Filters</h2>
@@ -308,6 +316,7 @@ export function TradeListScreen({
                 e.preventDefault();
                 setQ(draftQ.trim());
                 resetPage();
+                syncUrl(applied, draftQ.trim());
               }}
             >
               <FormField label="Search" className="min-w-0 flex-1">

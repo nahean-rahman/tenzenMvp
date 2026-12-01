@@ -18,6 +18,7 @@ import {
   ErrorState,
   IconButton,
   InlineAlert,
+  LoadingRegion,
   Money,
   QuotationStatusBadge,
   ReasonDialog,
@@ -171,7 +172,14 @@ export function RfqDetail({
     reload();
   };
 
-  if (rfq.state === "loading") return <SkeletonDetailPage />;
+  // A11Y: the loading state is announced (polite status), as on the WF-019 inquiry thread.
+  if (rfq.state === "loading") {
+    return (
+      <LoadingRegion label="Loading the RFQ">
+        <SkeletonDetailPage />
+      </LoadingRegion>
+    );
+  }
   if (rfq.state === "error") {
     if (rfq.failure.status === 404) {
       return (
