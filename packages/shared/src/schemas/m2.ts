@@ -33,10 +33,10 @@ import {
 } from "./m1";
 
 // ---- Query helpers -------------------------------------------------------------------------------------------------
-const queryBool = z.enum(["true", "false"]).transform((v) => v === "true");
+export const queryBool = z.enum(["true", "false"]).transform((v) => v === "true");
 
 /** A form-exploded array parameter: one value arrives as a string, several as an array. Duplicates are 422. */
-function queryArray<T extends z.ZodType>(item: T, max: number) {
+export function queryArray<T extends z.ZodType>(item: T, max: number) {
   return z.preprocess(
     (v) => (v === undefined ? undefined : Array.isArray(v) ? v : [v]),
     z
@@ -47,7 +47,7 @@ function queryArray<T extends z.ZodType>(item: T, max: number) {
   );
 }
 /** Integer query value (digits only; no signs, decimals or exponents). */
-const queryInt = (min: number, max: number) =>
+export const queryInt = (min: number, max: number) =>
   z
     .string()
     .regex(/^\d{1,10}$/, "Enter a whole number")

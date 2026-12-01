@@ -1,5 +1,5 @@
 // The /api/v1 error model (OpenAPI components/schemas/Error, docs/API_REFERENCE.md "Errors").
-import { InvalidTransitionError } from "@tenzen/shared";
+import { InvalidTransitionError, type TransitionErrorEntity } from "@tenzen/shared";
 import { ZodError } from "zod";
 
 export type ErrorCode =
@@ -28,10 +28,15 @@ export interface ValidationIssue {
 }
 
 export type ErrorDetails = {
+  /** Machine reason; the contract's examples are API_ERROR_REASONS in @tenzen/shared. */
   reason?: string;
   issues?: ValidationIssue[];
   currentStatus?: string;
   attemptedAction?: string;
+  /** With invalid_state_transition: the record that refused the move (ADR-008 item 9). */
+  entity?: TransitionErrorEntity;
+  /** With invalid_state_transition when time already ended the record (ADR-008 item 6), e.g. `expired`. */
+  effectiveStatus?: string;
   retryAfterSeconds?: number;
   [k: string]: unknown;
 };
