@@ -25,18 +25,21 @@ import { isProductPublic, loadVisibility } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
 import { getFlags } from "../flags";
-import { conflict, forbidden, notFound, validationFailed } from "../http/errors";
+import { conflict, forbidden, notFound } from "../http/errors";
 import type { SessionContext } from "../session";
 import { servedUrls, uploadIdOfPath } from "./catalog/cards";
 import {
   assertInquiryUploads,
   attachInquiryUploads,
   inquiryMessageDto,
+  likePattern,
   messagePreview,
   recordMessageHits,
   shownSide,
+  threadMessage,
+  threadPage,
+  toThreadRow,
   tradeAttachments,
-  type ThreadMessageRow,
 } from "./inquiry-threads";
 import { offsetCursor, readOffset } from "./paging";
 import { getBuyerRfq } from "./rfqs";
@@ -287,8 +290,6 @@ async function buyerInquiryDto(ctx: SessionContext, inquiryId: string) {
 
 // ---- INQ-02 list --------------------------------------------------------------------------------------------------
 
-const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-
 export async function listBuyerInquiries(
   ctx: SessionContext,
   query: { tab?: Tab; status?: InquiryStatus[]; q?: string; cursor?: string; limit: number },
@@ -349,65 +350,12 @@ export async function getBuyerInquiry(ctx: SessionContext, publicId: string) {
 
 // ---- INQ-04 messages ----------------------------------------------------------------------------------------------
 
-const MSG_CURSOR = /^m:(\d{13}):([0-9a-f-]{36})$/;
-
-function readMessageCursor(cursor: string | undefined): { at: Date; id: string } | null {
-  if (!cursor) return null;
-  const m = MSG_CURSOR.exec(Buffer.from(cursor, "base64url").toString("utf8"));
-  if (!m) throw validationFailed([{ path: "cursor", code: "invalid_cursor", message: "Invalid cursor." }]);
-  return { at: new Date(Number(m[1])), id: m[2]! };
-}
-const messageCursor = (at: Date, id: string) =>
-  Buffer.from(`m:${String(at.getTime()).padStart(13, "0")}:${id}`).toString("base64url");
-
-type MessageQueryRow = {
-  id: string;
-  body: string;
-  side: MessageSide;
-  sender_id: string | null;
-  sender_name: string | null;
-  is_internal: boolean;
-  files: string[];
-  read_at: Date | null;
-  created_at: Date;
-};
-
-const toThreadRow = (r: MessageQueryRow): ThreadMessageRow => ({
-  id: r.id,
-  body: r.body,
-  side: r.side,
-  senderId: r.sender_id,
-  senderName: r.sender_name,
-  isInternal: r.is_internal,
-  attachmentFileIds: r.files,
-  readAt: r.read_at,
-  createdAt: r.created_at,
-});
-
-async function buyerMessages(tx: DbOrTx, inquiryId: string, where: Prisma.Sql, limit: number): Promise<MessageQueryRow[]> {
-  return tx.$queryRaw<MessageQueryRow[]>`
-    SELECT m.id::text AS id, m.body, ${messageSideSql("m", "i")} AS side, m.sender_id::text AS sender_id,
-           u.name AS sender_name, m.is_internal, m.attachment_file_ids::text[] AS files, m.read_at, m.created_at
-      FROM inquiries i
-      JOIN messages m ON ${visibleInquiryMessageSql("buyer", "m", "i")}
-      LEFT JOIN users u ON u.id = m.sender_id
-     WHERE i.id = ${inquiryId}::uuid ${where}
-     ORDER BY m.created_at DESC, m.id DESC
-     LIMIT ${limit}`;
-}
-
 export async function listBuyerInquiryMessages(ctx: SessionContext, publicId: string, query: { cursor?: string; limit: number }) {
   const row = await readable(ctx, publicId);
-  const cursor = readMessageCursor(query.cursor);
-  const where = cursor ? Prisma.sql`AND (m.created_at, m.id) < (${cursor.at}, ${cursor.id}::uuid)` : Prisma.empty;
-  const tx = db();
-  const rows = await buyerMessages(tx, row.id, where, query.limit + 1);
-  const page = rows.slice(0, query.limit);
-  const files = await tradeAttachments(tx, page.flatMap((r) => r.files));
-  const last = page[page.length - 1];
+  const page = await threadPage(db(), "buyer", row.id, query);
   return {
-    items: [...page].reverse().map((r) => inquiryMessageDto(toThreadRow(r), "buyer", ctx.user.id, files)),
-    nextCursor: rows.length > query.limit && last ? messageCursor(last.created_at, last.id) : null,
+    items: page.rows.map((r) => inquiryMessageDto(toThreadRow(r), "buyer", ctx.user.id, page.files)),
+    nextCursor: page.nextCursor,
   };
 }
 
@@ -479,14 +427,13 @@ export async function postBuyerInquiryMessage(
   );
 
   const tx = db();
-  const [msg] = await buyerMessages(tx, result.inquiryId, Prisma.sql`AND m.id = ${result.messageId}::uuid`, 1);
+  const msg = await threadMessage(tx, "buyer", result.inquiryId, result.messageId);
   const inquiry = await tx.inquiry.findUniqueOrThrow({
     where: { id: result.inquiryId },
     select: { publicId: true, status: true, lastMessageAt: true, firstRepliedAt: true },
   });
-  const files = await tradeAttachments(tx, msg!.files);
   return {
-    message: inquiryMessageDto(toThreadRow(msg!), "buyer", ctx.user.id, files),
+    message: inquiryMessageDto(toThreadRow(msg.row), "buyer", ctx.user.id, msg.files),
     inquiry: {
       id: inquiry.publicId,
       status: inquiry.status,
