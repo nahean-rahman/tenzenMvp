@@ -10,7 +10,8 @@ export function isNoindex(vars: Record<string, string | undefined> = process.env
 
 /**
  * Path prefixes that are never indexed in any environment (ADR-007 §4): signed-in workspaces, staff consoles, auth and
- * onboarding flows, the API, the maintenance page and internal pages. `/supplier` matches the portal only, never the
+ * onboarding flows, the guest RFQ sign-in prompt (`/rfq/new`, M3 SEO-M3-01: one URL per supplier/category/query would
+ * otherwise be a crawlable noindex page), the API, the maintenance page and internal pages. `/supplier` matches the portal only, never the
  * public `/suppliers` directory.
  */
 export const PRIVATE_PATH_PREFIXES = [
@@ -20,6 +21,7 @@ export const PRIVATE_PATH_PREFIXES = [
   "/support",
   "/auth",
   "/onboarding",
+  "/rfq",
   "/api",
   "/maintenance",
   "/__styleguide",

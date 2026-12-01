@@ -61,6 +61,8 @@ describe("robotsHeader (ADR-007 §4–§5)", () => {
       "/support",
       "/auth/sign-in",
       "/onboarding/buyer",
+      "/rfq/new",
+      "/rfq/new?supplier=SUP-1002",
       "/api/v1/catalog/home",
       "/maintenance",
       "/__styleguide",
@@ -82,6 +84,8 @@ describe("robotsHeader (ADR-007 §4–§5)", () => {
     expect(isPrivatePath("/suppliers")).toBe(false);
     expect(isPrivatePath("/supplierx")).toBe(false);
     expect(isPrivatePath("/apis")).toBe(false);
+    expect(isPrivatePath("/rfqs")).toBe(false);
+    expect(isPrivatePath("/rfq/new")).toBe(true);
     expect(isPrivatePath("/supplier/x")).toBe(true);
   });
 });
