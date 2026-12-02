@@ -69,3 +69,7 @@ Only record runs that actually happened.
 | 2026-12-02 | b2246df | same run | T4-41 `e2e/journeys/m4-fulfilment.spec.ts`, 5 widths | 16 | 0 | 4 (cron test runs once) | UI journeys at 375/390/768/1280/1440; CRON-04/05 at 1280; earlier `--repeat-each=2` 32/32 |
 | 2026-12-02 | b2246df | same run | `e2e/admin/wf-068-091-orders.spec.ts`, 5 widths (after the 332f49d Clear Flag label fix) | 30 | 0 | 0 | — |
 | 2026-12-02 | b2246df | local (QA throwaway worktree) | lint / typecheck | pass | 0 | — | — |
+| 2026-12-02 | b3cfccc + 7bae323 specs | local (QA throwaway worktree, `E2E_PORT=3473`, throwaway DB via scripts/with-db.mjs on the 54329 cluster) | M4 QA: `e2e/security/m4-concurrency.spec.ts` (chromium-1280) + `e2e/buyer/m4-buyer-qa.spec.ts` (chromium-1280), first run | 9 | 0 | 0 | docs/reviews/M4/qa.md |
+| 2026-12-02 | b3cfccc + 7bae323 specs | same worktree | both new specs + `e2e/journeys/m4-fulfilment.spec.ts`, 5 widths, `--repeat-each=3` | 98 | 1 | 96 (width / run-once guards) | the failure is product defect S3 (buyer cancel losing to accept → 403, not 409); docs/reviews/M4/qa.md |
+| 2026-12-02 | b3cfccc + race spec after S3 note | same worktree | `e2e/security/m4-concurrency.spec.ts`, chromium-1280, `--repeat-each=10` | 70 | 0 | 0 | — |
+| 2026-12-02 | b3cfccc + new specs | same worktree | eslint (new specs) / `pnpm typecheck` | pass | 0 | — | — |
