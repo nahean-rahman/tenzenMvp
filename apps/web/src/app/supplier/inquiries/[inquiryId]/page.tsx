@@ -9,7 +9,6 @@ import { InquiryThreadScreen } from "@/components/supplier/inquiries/inquiry-scr
 import { assigneeFilter, inquiryTab, searchText } from "@/components/supplier/inquiries/labels";
 import { isEnabled } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
-import { inquiryTeamMembers } from "../team-members";
 
 /** A11Y-03 / A11Y-10: the record id in the tab title ("INQ-3303 · Inquiry"); the screen adds the subject once loaded. */
 export async function generateMetadata({
@@ -42,10 +41,7 @@ export default async function Page({
   if (r.status === "layout") return null;
   if (r.status === "denied") return <SupplierPageDenied resource="inquiries" />;
   const [{ inquiryId }, sp] = await Promise.all([params, searchParams]);
-  const [members, ordersLive] = await Promise.all([
-    inquiryTeamMembers(r.ctx),
-    isEnabled("FF_RELEASE_M4_ORDERS"),
-  ]);
+  const ordersLive = await isEnabled("FF_RELEASE_M4_ORDERS");
   return (
     <InquiryThreadScreen
       inquiryId={decodeURIComponent(inquiryId).slice(0, 40)}
@@ -54,7 +50,6 @@ export default async function Page({
         q: searchText(sp.q),
         assignee: assigneeFilter(sp.assignee),
       }}
-      members={members}
       meId={r.ctx.user.id}
       readOnly={!!r.ctx.impersonation}
       canWrite={can(r.ctx.principal, "supplier.inquiries.write")}

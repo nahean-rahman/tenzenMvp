@@ -1,5 +1,5 @@
 "use client";
-import { BadgeCheck, Clock, FileText, Send, UserRound } from "lucide-react";
+import { BadgeCheck, Clock, FileText, PackagePlus, Send, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { QUOTATION_OPEN } from "@tenzen/shared";
 import {
@@ -41,6 +41,7 @@ import {
   type SupplierInquiry,
   type TradeAttachment,
 } from "./api";
+import { ConvertOrderDrawer } from "./convert-order-drawer";
 import {
   LIST_PATH,
   businessTypeLabel,
@@ -135,7 +136,8 @@ function AttachmentList({ files }: { files: readonly TradeAttachment[] }) {
  * (SINQ-06, same-company members, BR-INQ-10), the buyer (business card only when the buyer shared it, "Email
  * verified"), the request (product, quantity, requirements, attachments) and this company's quotations with links.
  * Opening the thread marks the buyer's messages read (SINQ-05). Saved replies stay hidden (FF_SAVED_REPLIES off,
- * B-73); Convert to order is M4 (SINQ-08).
+ * B-73). Convert to order (SINQ-08, D7, T4-32) opens the WF-121 drawer when the server's `actions.convertToOrder` allows
+ * it and FF_RELEASE_M4_ORDERS is on (the switch ships in T4-36); success links to the Draft order (WF-050).
  */
 export function InquiryDetail({
   inquiryId,
@@ -170,6 +172,9 @@ export function InquiryDetail({
   const [olderBusy, setOlderBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [closing, setClosing] = useState(false);
+  const [converting, setConverting] = useState(false);
+  const [convertKey, setConvertKey] = useState(0);
+  const [converted, setConverted] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
   const [unreadAtOpen, setUnreadAtOpen] = useState(0);
   const [threadVersion, setThreadVersion] = useState(0);
@@ -387,8 +392,9 @@ export function InquiryDetail({
           ? "Your role can read this inquiry but not reply. Ask your company Owner for access."
           : "Replies are turned off for this inquiry.";
 
+  const canConvert = !!act?.convertToOrder && ordersLive;
   const headerActions =
-    act && (act.sendQuotation || act.close) ? (
+    act && (act.sendQuotation || act.close || canConvert) ? (
       <div className="flex flex-wrap items-center gap-2" data-testid="inquiry-actions">
         {act.sendQuotation ? (
           // WF-045 draws the quotation action as `tz-btn-secondary`; the composer's Send Reply is the one orange button
@@ -398,6 +404,19 @@ export function InquiryDetail({
               <Send aria-hidden="true" size={16} />
               Send Quotation
             </Link>
+          </Button>
+        ) : null}
+        {canConvert ? (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setConvertKey((k) => k + 1);
+              setConverting(true);
+            }}
+            data-testid="inquiry-convert-order"
+          >
+            <PackagePlus aria-hidden="true" size={16} />
+            Convert to Order
           </Button>
         ) : null}
         {act.close ? (
@@ -451,6 +470,28 @@ export function InquiryDetail({
         <div ref={noticeRef} tabIndex={-1} className="outline-none" data-testid="inquiry-notice">
           <InlineAlert tone={notice.tone} title={notice.title} onDismiss={() => setNotice(null)}>
             {notice.body}
+          </InlineAlert>
+        </div>
+      ) : null}
+
+      {converted ? (
+        <div data-testid="inquiry-converted">
+          <InlineAlert
+            tone="success"
+            title={`Draft order ${converted} created`}
+            onDismiss={() => setConverted(null)}
+            action={
+              <Button asChild variant="secondary" size="sm">
+                <Link
+                  href={`/supplier/orders/${encodeURIComponent(converted)}`}
+                  data-testid="inquiry-converted-link"
+                >
+                  Open Draft Order
+                </Link>
+              </Button>
+            }
+          >
+            The buyer is notified and can review, change quantities and place the order.
           </InlineAlert>
         </div>
       ) : null}
@@ -665,6 +706,24 @@ export function InquiryDetail({
           </Section>
         </aside>
       </div>
+
+      {canConvert || converting ? (
+        <ConvertOrderDrawer
+          key={convertKey}
+          open={converting}
+          onOpenChange={setConverting}
+          inquiry={r}
+          onConflict={reload}
+          onConverted={(res) => {
+            setConverting(false);
+            setConverted(res.order.id);
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLElement>('[data-testid="inquiry-converted-link"]')?.focus(),
+            );
+            reload();
+          }}
+        />
+      ) : null}
 
       <ReasonDialog
         open={closing}

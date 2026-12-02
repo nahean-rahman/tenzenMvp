@@ -300,3 +300,43 @@ export const closeInquiry = (id: string) =>
 /** UPL-01/02 with purpose `inquiry_attachment` (the caller's own upload; SINQ-04 attaches it). */
 export const uploadInquiryFile = (file: File, ctx: UploadContext, workspaceKey: string | null) =>
   uploadFile(file, "inquiry_attachment", ctx, workspaceKey);
+
+// ---- SINQ-13 (T4-F3) -----------------------------------------------------------------------------------------------
+
+/** components/schemas/SupplierInquiryAssigneeList: active members of the caller's company (id + name only). */
+export interface InquiryAssigneeList {
+  items: { id: string; name: string; isCaller: boolean }[];
+}
+
+/** SINQ-13: the people an inquiry may be assigned to (WF-044 assignee filter, WF-045 picker; BR-INQ-10). */
+export const listAssignees = () =>
+  request<InquiryAssigneeList>("/api/v1/supplier/inquiries/assignees");
+
+// ---- SINQ-08 Convert to order (T4-32, D7) ---------------------------------------------------------------------------
+
+export interface ConvertToOrderBody {
+  currency: Currency;
+  lines: {
+    productId: string | null;
+    name: string;
+    quantity: number;
+    unit: string;
+    unitPrice: { amountMinor: number; currency: Currency };
+  }[];
+  incoterm: string | null;
+  paymentTerms: string | null;
+  message?: string;
+}
+
+/** components/schemas/InquiryConvertToOrderResult (the order is a SupplierOrder; only these fields are read here). */
+export interface ConvertToOrderResult {
+  order: { id: string; status: string; total: Money };
+  inquiry: { id: string; status: InquiryStatus };
+}
+
+/** SINQ-08: Idempotency-Key required (it creates an order); the caller keeps one key per body. */
+export const convertToOrder = (id: string, body: ConvertToOrderBody, idempotencyKey: string) =>
+  request<ConvertToOrderResult>(`/api/v1/supplier/inquiries/${enc(id)}/convert-to-order`, {
+    body,
+    idempotencyKey,
+  });
