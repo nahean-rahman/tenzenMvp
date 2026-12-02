@@ -565,6 +565,25 @@ describe("UPL-05 order purposes (ADR-010 item 9 binding; ADR-009 item 3 view key
     for (const role of SUPPLIER_ROLES) await expect404(s[role], f.id, `supplier ${role}`);
   });
 
+  it("ASHP-06 incident evidence (FF_SHIPMENT_INCIDENTS) is staff-readable like delivery evidence; parties 404; not listed on an incident of that shipment 404", async () => {
+    const o = await order({ status: "in_transit" });
+    const sh = await shipment(o.id);
+    const f = await file("delivery_evidence", staff.operations.id, null);
+    await db.shipmentException.create({ data: { shipmentId: sh.id, type: "damaged", description: "Crushed cartons (fictional)", evidenceFileIds: [f.id], openedById: staff.operations.id } });
+    await attach(f.id, "Shipment", sh.id);
+    await expect302(staff.operations, f.id, "owner", "uploader");
+    for (const role of ["super_admin", "finance", "disputes", "support"] as const) await expect302(staff[role], f.id, "staff", `staff ${role}`);
+    for (const role of ["verification", "moderator"] as const) await expect404(staff[role], f.id, `staff ${role}`);
+    for (const role of BUYER_ROLES) await expect404(a[role], f.id, `buyer ${role}`);
+    for (const role of SUPPLIER_ROLES) await expect404(s[role], f.id, `supplier ${role}`);
+    // Listed on an incident of ANOTHER shipment: not bound to the shipment it is attached to.
+    const other = await shipment((await order({ status: "in_transit" })).id);
+    const stray = await file("delivery_evidence", staff.operations.id, null);
+    await db.shipmentException.create({ data: { shipmentId: other.id, type: "lost", description: "Missing pallet (fictional)", evidenceFileIds: [stray.id], openedById: staff.operations.id } });
+    await attach(stray.id, "Shipment", sh.id);
+    await expect404(staff.super_admin, stray.id, "incident evidence of another shipment");
+  });
+
   it("binding: purpose ↔ type, file listed on the entity, deleted rows — anything else 404", async () => {
     const o = await order({ status: "shipped" });
     const sh = await shipment(o.id);

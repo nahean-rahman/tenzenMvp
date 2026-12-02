@@ -9,7 +9,8 @@
 // | `shipment_document`        | Document      | owner_type = shipment, file_object_id = file, not deleted      | readers of the shipment's order |
 // | `delivery_photo`           | Order         | orders.delivery_photo_file_id = file                           | readers of the order          |
 // | `order_message_attachment` | Message       | thread_type = order, not deleted, file in attachment_file_ids  | readers of the order          |
-// | `delivery_evidence`        | Shipment      | file in shipments.delivery_evidence_file_ids                   | staff with admin.shipments.view only |
+// | `delivery_evidence`        | Shipment      | file in shipments.delivery_evidence_file_ids, or in the        | staff with admin.shipments.view only |
+// |                            |               | evidence_file_ids of one of that shipment's incidents (ASHP-06) |                               |
 //
 // The company ownership path (a teammate of the uploader) is uploads.ts `ownershipWhere` with the purposes' view keys
 // (PURPOSE_RULES `view`); `delivery_evidence` has no company path (staff uploads carry no company).
@@ -85,9 +86,15 @@ export async function orderFileReadVia(db: DbOrTx, ctx: Caller, f: OrderFileRow)
       return o ? viaOf(orderMessageReadVia(ctx, o, m)) : null;
     }
     case "delivery_evidence": {
-      // Staff-only (ADR-010 sign-off point 3): never a buyer or supplier reader, whatever their order rights.
+      // Staff-only (ADR-010 sign-off point 3): never a buyer or supplier reader, whatever their order rights. Listed on
+      // the shipment by ASHP-05 (mark delivered) or by an ASHP-06 incident of that shipment (ADR-010 item 9 amendment,
+      // FF_SHIPMENT_INCIDENTS on).
       const s = await db.shipment.findFirst({
-        where: { id: f.attachedId, deliveryEvidenceFileIds: { has: f.id }, order: { deletedAt: null } },
+        where: {
+          id: f.attachedId,
+          order: { deletedAt: null },
+          OR: [{ deliveryEvidenceFileIds: { has: f.id } }, { incidents: { some: { evidenceFileIds: { has: f.id } } } }],
+        },
         select: { id: true },
       });
       return s && can(ctx.principal, "admin.shipments.view") ? "staff" : null;
