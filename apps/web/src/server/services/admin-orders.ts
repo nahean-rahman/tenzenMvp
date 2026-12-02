@@ -515,12 +515,13 @@ async function orderMessages(client: DbOrTx, orderId: string) {
       sender_id: string | null;
       sender_name: string | null;
       files: string[];
+      kind: string | null;
       created_at: Date;
     }[]
   >`
     SELECT * FROM (
       SELECT m.id::text AS id, m.body, ${orderMessageSideSql("m", "o")} AS side, m.sender_id::text AS sender_id,
-             u.name AS sender_name, m.attachment_file_ids::text[] AS files, m.created_at
+             u.name AS sender_name, m.attachment_file_ids::text[] AS files, m.kind::text AS kind, m.created_at
         FROM messages m JOIN orders o ON o.id = m.thread_id LEFT JOIN users u ON u.id = m.sender_id
        WHERE m.thread_type = 'order' AND m.thread_id = ${orderId}::uuid AND m.deleted_at IS NULL AND m.is_internal = false
        ORDER BY m.created_at DESC, m.id DESC LIMIT ${ADMIN_MESSAGES_MAX}) t
@@ -535,6 +536,7 @@ async function orderMessages(client: DbOrTx, orderId: string) {
       id: r.id,
       body: r.body,
       side,
+      kind: r.kind === "change_request" ? ("change_request" as const) : ("message" as const),
       sender: r.sender_id ? { id: r.sender_id, name: r.sender_name ?? "Former member" } : null,
       isMine: false,
       attachments: r.files

@@ -483,7 +483,7 @@ describe("SORD-05 request changes", () => {
     expect(message).toMatchObject({ kind: "change_request", side: "supplier", isMine: true, body: "Could we ship 1,800 pcs in the first lot?" });
     expect(message.attachments.map((a) => a.uploadId)).toEqual([f.id]);
     const m = await db.message.findUniqueOrThrow({ where: { id: message.id } });
-    expect(m).toMatchObject({ threadType: "order", threadId: o.id, senderId: w.s.sales.id, isInternal: false });
+    expect(m).toMatchObject({ threadType: "order", threadId: o.id, senderId: w.s.sales.id, isInternal: false, kind: "change_request" });
     expect((await db.fileObject.findUniqueOrThrow({ where: { id: f.id } }))).toMatchObject({ status: "attached", attachedType: "Message", attachedId: message.id });
     const after = await row(o.id);
     expect(after.status).toBe("pending_supplier_acceptance");

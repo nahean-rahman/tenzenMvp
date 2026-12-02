@@ -237,15 +237,18 @@ describe("ORD-09/10 and SORD-11/12 order thread", () => {
     const base = Date.now() - 60_000;
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) {
-      const m = await db.message.create({ data: { threadType: "order", threadId: o.id, senderId: i === 1 ? s.owner.id : a.owner.id, body: `m${i}`, createdAt: new Date(base + i * 1000) } });
+      // SORD-05 stores a change request as `messages.kind = change_request` (null reads as `message`).
+      const m = await db.message.create({
+        data: { threadType: "order", threadId: o.id, senderId: i === 1 ? s.owner.id : a.owner.id, body: `m${i}`, kind: i === 1 ? "change_request" : null, createdAt: new Date(base + i * 1000) },
+      });
       ids.push(m.id);
     }
-    await db.auditLog.create({ data: { action: "order.changes_requested", entityType: "Order", entityId: o.id, actorId: s.owner.id, metadata: { messageId: ids[1], kind: "change_request" } } });
     // A crafted internal row never shows (order threads have no internal notes).
     await db.message.create({ data: { threadType: "order", threadId: o.id, senderId: s.owner.id, body: "hidden", isInternal: true } });
     const p1 = orderMessagePageSchema.parse((await req(buyerMessages, bPath(o.publicId, "/messages?limit=2"), { jar: a.owner.jar, params: { orderId: o.publicId } })).body);
     expect(p1.items.map((m) => m.body)).toEqual(["m1", "m2"]);
     expect(p1.items[0]).toMatchObject({ side: "supplier", kind: "change_request" });
+    expect(p1.items[1]).toMatchObject({ kind: "message" });
     const p2 = await req(buyerMessages, bPath(o.publicId, `/messages?limit=2&cursor=${p1.nextCursor}`), { jar: a.owner.jar, params: { orderId: o.publicId } });
     expect(p2.body.items.map((m: Json) => m.body)).toEqual(["m0"]);
     expect(p2.body.nextCursor).toBeNull();

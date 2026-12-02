@@ -585,9 +585,9 @@ function assertPendingLive(t: TradeContext, order: LockedOrder, attemptedAction:
 }
 
 /**
- * SORD-05 (08 §B; BR-ORD-24 proposed, B-10 off-behaviour): a `change_request` message on the order thread; status and
- * deadline unchanged; no notice beyond the thread. Audit `order.changes_requested` and `order.message_sent`
- * (`metadata.messageId`, `metadata.kind = change_request`: the thread reader derives the message kind from it).
+ * SORD-05 (08 §B; BR-ORD-24 proposed, B-10 off-behaviour): a `change_request` message on the order thread
+ * (`messages.kind`, returned by ORD-09 / SORD-11); status and deadline unchanged; no notice beyond the thread. Audit
+ * `order.changes_requested` and `order.message_sent` (`metadata.messageId`, `metadata.kind = change_request`).
  */
 export async function requestSupplierOrderChanges(
   ctx: SessionContext,
@@ -606,7 +606,7 @@ export async function requestSupplierOrderChanges(
     assertPendingLive(t, order, "request_changes");
     await assertOrderUploads(t.tx, ctx.user.id, "order_message_attachment", uploads, "attachmentUploadIds", true);
     const m = await t.tx.message.create({
-      data: { threadType: "order", threadId: order.id, senderId: ctx.user.id, body: input.message, attachmentFileIds: uploads, createdAt: t.at },
+      data: { threadType: "order", threadId: order.id, senderId: ctx.user.id, body: input.message, attachmentFileIds: uploads, kind: "change_request", createdAt: t.at },
       select: { id: true, body: true, attachmentFileIds: true, createdAt: true },
     });
     await attachOrderUploads(t.tx, ctx.user.id, "order_message_attachment", uploads, m.id);

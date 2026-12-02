@@ -317,6 +317,15 @@ enum PaymentCreatedReason {
   @@map("payment_created_reason")
 }
 
+// M4 T4-16b (contract OrderMessage `kind`, ORD-09 / SORD-11): the kind of an order-thread message. Null = a plain
+// message; `change_request` = posted by SORD-05 Request changes. Other threads leave it null.
+enum MessageKind {
+  message
+  change_request
+
+  @@map("message_kind")
+}
+
 // M4 S2 (CTO D8, ADR-010 item 5): order timeline entry kinds.
 enum OrderEventKind {
   status_changed
@@ -1389,6 +1398,8 @@ model Message {
   body              String
   attachmentFileIds String[]   @map("attachment_file_ids") @db.Uuid
   isInternal        Boolean    @default(false) @map("is_internal")
+  // Order threads only (contract OrderMessage `kind`): SORD-05 sets `change_request`; null reads as `message`.
+  kind              MessageKind?
   readAt            DateTime?  @map("read_at") @db.Timestamptz(3)
   // ADR-008 §8 / D3 / B-70 hold mark (FF_TRADE_HOLD only).
   heldAt            DateTime?  @map("held_at") @db.Timestamptz(3)

@@ -10,8 +10,8 @@
 //   Terminal orders keep their thread open. Attachments: the caller's own `order_message_attachment` uploads
 //   (BR-FILE-03), attached in the same transaction. Audit `order.message_sent`; no notification (08 §L has no
 //   order-message event).
-// - SORD-05 change requests are thread messages too; their kind comes from the `order.changes_requested` audit row
-//   (`metadata.messageId`), written by the supplier order service.
+// - SORD-05 change requests are thread messages too, stored with `messages.kind = change_request` (null reads as
+//   `message`), written by the supplier order service.
 import { InvalidTransitionError, can, type OrderMessageCreateInput, type PermissionKey } from "@tenzen/shared";
 import { actorOf, audit, type RequestMeta } from "../audit";
 import { db } from "../db";
@@ -38,7 +38,6 @@ import { runTradeTransaction } from "./trade-state";
 export type OrderSide = "buyer" | "supplier";
 
 const WRITE_KEY: Record<OrderSide, PermissionKey> = { buyer: "buyer.orders.place", supplier: "supplier.orders.update" };
-export const CHANGE_REQUEST_AUDIT_ACTION = "order.changes_requested";
 
 type Row = OrderAccessRow & { id: string; publicId: string };
 
@@ -60,6 +59,7 @@ interface ThreadRow {
   side: "buyer" | "supplier" | "system" | "unknown";
   sender_id: string | null;
   attachment_file_ids: string[];
+  kind: "message" | "change_request" | null;
   created_at: Date;
 }
 
@@ -74,10 +74,6 @@ async function messageDtos(ctx: SessionContext, order: Row, rows: readonly Threa
     client.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { legalName: true, brandName: true } }),
   ]);
   const companyOf = { buyer: buyer?.name ?? null, supplier: supplier ? supplier.brandName?.trim() || supplier.legalName : null };
-  const changeRequests = rows.length
-    ? await client.auditLog.findMany({ where: { action: CHANGE_REQUEST_AUDIT_ACTION, entityType: "Order", entityId: order.id }, select: { metadata: true } })
-    : [];
-  const crIds = new Set(changeRequests.map((a) => (a.metadata as { messageId?: unknown } | null)?.messageId).filter((x): x is string => typeof x === "string"));
   const files = await tradeAttachments(client, rows.flatMap((r) => r.attachment_file_ids));
   return rows.map((r) => {
     // A sender who has since left the company (or staff) keeps their name; their side is unknown, shown as system.
@@ -87,7 +83,7 @@ async function messageDtos(ctx: SessionContext, order: Row, rows: readonly Threa
       id: r.id,
       body: r.body,
       side,
-      kind: crIds.has(r.id) ? ("change_request" as const) : ("message" as const),
+      kind: r.kind === "change_request" ? ("change_request" as const) : ("message" as const),
       sender: r.sender_id ? { id: r.sender_id, name: names.get(r.sender_id) ?? companyName ?? "Former member", companyName } : null,
       isMine: r.sender_id === ctx.user.id,
       attachments: r.attachment_file_ids.map((id) => files.get(id)).filter((a): a is NonNullable<typeof a> => !!a),
@@ -115,7 +111,7 @@ export async function listOrderMessages(ctx: SessionContext, side: OrderSide, pu
   const rows = page.length
     ? await db().$queryRaw<ThreadRow[]>`
         SELECT m.id::text AS id, m.body, ${orderMessageSideSql("m", "o")} AS side, m.sender_id::text AS sender_id,
-               COALESCE(m.attachment_file_ids, '{}')::text[] AS attachment_file_ids, m.created_at
+               COALESCE(m.attachment_file_ids, '{}')::text[] AS attachment_file_ids, m.kind::text AS kind, m.created_at
           FROM messages m JOIN orders o ON o.id = m.thread_id
          WHERE m.id = ANY(${page}::uuid[])
          ORDER BY m.created_at ASC, m.id ASC`
@@ -168,7 +164,7 @@ export async function postOrderMessage(ctx: SessionContext, side: OrderSide, pub
   );
   const rows = await db().$queryRaw<ThreadRow[]>`
     SELECT m.id::text AS id, m.body, ${orderMessageSideSql("m", "o")} AS side, m.sender_id::text AS sender_id,
-           COALESCE(m.attachment_file_ids, '{}')::text[] AS attachment_file_ids, m.created_at
+           COALESCE(m.attachment_file_ids, '{}')::text[] AS attachment_file_ids, m.kind::text AS kind, m.created_at
       FROM messages m JOIN orders o ON o.id = m.thread_id
      WHERE m.id = ${id}::uuid`;
   const [message] = await messageDtos(ctx, order, rows);
