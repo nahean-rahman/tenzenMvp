@@ -72,7 +72,7 @@ beforeAll(async () => {
 });
 
 describe("CATL-03 product detail", () => {
-  it("available: full live product, supplier rail, server actions (M3 switch on, M4 off), trust and faq off", async () => {
+  it("available: full live product, supplier rail, server actions (M3 and M4 switches on), trust and faq off", async () => {
     await db.productRevision.create({ data: { productId: P.live!.id, revisionNo: 1, status: "pending_review", snapshot: { name: `Revised ${T}` } } });
     const { res, body } = await pdp(P.live!.publicId);
     expect(res.status).toBe(200);
@@ -80,8 +80,9 @@ describe("CATL-03 product detail", () => {
     expect(body).toMatchObject({
       state: "available",
       notice: null,
-      // FF_RELEASE_M3_QUOTING shipped (T3-30, ADR-007 §8 amendment): Request quote shows; Request order is M4.
-      actions: { sendInquiry: true, save: true, requestQuote: true, requestOrder: false },
+      // FF_RELEASE_M3_QUOTING shipped (T3-30) and FF_RELEASE_M4_ORDERS (T4-36, ADR-007 §8 amendments): Request quote
+      // and Request order (ORD-01, D-01) show on an available product.
+      actions: { sendInquiry: true, save: true, requestQuote: true, requestOrder: true },
       trust: { orderCount: null },
       faq: [],
       alternatives: [],
