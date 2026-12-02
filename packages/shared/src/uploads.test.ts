@@ -17,7 +17,7 @@ import {
   sanitizeFileName,
   sniffContentType,
   uploadLimits,
-  uploadPermissionFor,
+  uploadPermissionsFor,
   uploadViewPermissionFor,
 } from "./uploads";
 
@@ -94,7 +94,9 @@ describe("upload purpose → permission key (review M0 B3, ROLES_AND_PERMISSIONS
     .split("\n")
     .filter((l) => l.startsWith("| `"))
     .map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
-  const cell = (c: string) => (c === "—" ? null : /^`([^`]+)`$/.exec(c)![1]!);
+  // A cell is "—" or one or more keys joined by " or " (the caller needs any one of them).
+  const cell = (c: string) =>
+    c === "—" ? [] : c.split(" or ").map((k) => /^`([^`]+)`$/.exec(k.trim())![1]!);
   const KINDS = ["buyer", "supplier", "admin", "support"] as const;
 
   it("the doc table lists every purpose exactly once", () => {
@@ -104,20 +106,20 @@ describe("upload purpose → permission key (review M0 B3, ROLES_AND_PERMISSIONS
   it.each(UPLOAD_PURPOSES.map((p) => [p]))("%s: code matches the doc and every key exists", (purpose) => {
     const row = rows.find((r) => r[0]!.startsWith(`\`${purpose}\``))!;
     KINDS.forEach((kind, i) => {
-      expect(uploadPermissionFor(purpose, kind), `${purpose} ${kind}`).toBe(cell(row[i + 1]!));
-      const key = uploadPermissionFor(purpose, kind);
-      if (key) expect(isPermissionKey(key), key).toBe(true);
+      expect([...uploadPermissionsFor(purpose, kind)], `${purpose} ${kind}`).toEqual(cell(row[i + 1]!));
+      for (const key of uploadPermissionsFor(purpose, kind)) expect(isPermissionKey(key), key).toBe(true);
     });
   });
 
   it("a supplier Viewer holds none of the supplier upload keys; an Owner holds all of them", () => {
     for (const purpose of UPLOAD_PURPOSES) {
-      const key = uploadPermissionFor(purpose, "supplier");
-      if (!key || key === "support.tickets.own") continue;
-      expect(roleGrants("supplier.viewer", key), `${purpose} viewer`).toBe(false);
-      expect(roleGrants("supplier.owner", key), `${purpose} owner`).toBe(true);
+      for (const key of uploadPermissionsFor(purpose, "supplier")) {
+        if (key === "support.tickets.own") continue;
+        expect(roleGrants("supplier.viewer", key), `${purpose} viewer`).toBe(false);
+        expect(roleGrants("supplier.owner", key), `${purpose} owner`).toBe(true);
+      }
     }
-    expect(roleGrants("supplier.viewer", uploadPermissionFor("ticket_attachment", "supplier")!)).toBe(true);
+    expect(roleGrants("supplier.viewer", uploadPermissionsFor("ticket_attachment", "supplier")[0]!)).toBe(true);
   });
 });
 
@@ -207,14 +209,18 @@ describe("M4 order upload purposes (scope §6 S10; ADR-009 item 3 as amended by 
   });
 
   it("upload keys follow the attaching endpoint; viewers and logistics cannot upload order messages", () => {
-    expect(uploadPermissionFor("order_message_attachment", "buyer")).toBe("buyer.orders.place");
-    expect(uploadPermissionFor("order_message_attachment", "supplier")).toBe("supplier.orders.update");
-    expect(uploadPermissionFor("order_message_attachment", "admin")).toBeNull();
-    expect(uploadPermissionFor("delivery_evidence", "admin")).toBe("admin.shipments.manage");
-    for (const kind of ["buyer", "supplier", "support"] as const) expect(uploadPermissionFor("delivery_evidence", kind)).toBeNull();
+    expect(uploadPermissionsFor("order_message_attachment", "buyer")).toEqual(["buyer.orders.place"]);
+    expect(uploadPermissionsFor("order_message_attachment", "supplier")).toEqual(["supplier.orders.update"]);
+    expect(uploadPermissionsFor("order_message_attachment", "admin")).toEqual([]);
+    expect(uploadPermissionsFor("delivery_evidence", "admin")).toEqual(["admin.shipments.manage"]);
+    for (const kind of ["buyer", "supplier", "support"] as const) expect(uploadPermissionsFor("delivery_evidence", kind)).toEqual([]);
     expect(roleGrants("buyer.viewer", "buyer.orders.place")).toBe(false);
     expect(roleGrants("supplier.logistics", "supplier.orders.update")).toBe(false);
     expect(roleGrants("supplier.sales", "supplier.orders.update")).toBe(true);
+    // T4-35b: order documents take either supplier key (SORD-08 decides per kind), so Logistics uploads shipping papers.
+    expect(uploadPermissionsFor("order_document", "supplier")).toEqual(["supplier.orders.update", "supplier.shipments.write"]);
+    expect(roleGrants("supplier.logistics", "supplier.shipments.write")).toBe(true);
+    expect(roleGrants("supplier.viewer", "supplier.shipments.write")).toBe(false);
     expect(checkUploadPolicy("delivery_evidence", "application/pdf", 100)).toBeNull();
     expect(checkUploadPolicy("delivery_evidence", "text/csv", 100)?.code).toBe("content_type_not_allowed");
   });

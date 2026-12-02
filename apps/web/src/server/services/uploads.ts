@@ -23,7 +23,7 @@ import {
   type UploadPurpose,
   type UploadWorkspaceKind,
   VIEW_KEYED_PURPOSES,
-  uploadPermissionFor,
+  uploadPermissionsFor,
   uploadViewPermissionFor,
 } from "@tenzen/shared";
 import { primaryBaseUrl } from "../base-url";
@@ -126,9 +126,9 @@ function holdsUploadKey(
 function assertMayChange(ctx: SessionContext, f: FileRow): void {
   if (f.ownerId === ctx.user.id) return;
   const kind = f.companyKind as UploadWorkspaceKind | null;
-  const key = kind && f.purpose ? uploadPermissionFor(f.purpose as UploadPurpose, kind) : null;
+  const keys = kind && f.purpose ? uploadPermissionsFor(f.purpose as UploadPurpose, kind).filter((k) => k !== "support.tickets.own") : [];
   const company = kind && f.companyId ? { kind: kind as "buyer" | "supplier", id: f.companyId } : null;
-  if (!key || !company || key === "support.tickets.own" || !holdsUploadKey(ctx, key, company)) {
+  if (!company || !keys.some((k) => holdsUploadKey(ctx, k, company))) {
     throw forbidden("missing_permission");
   }
 }
@@ -350,9 +350,9 @@ export async function createUploadIntent(ctx: SessionContext, input: UploadInten
       throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
     }
   } else {
-    const key = uploadPermissionFor(input.purpose, ws.kind);
-    if (!key) throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
-    if (!holdsUploadKey(ctx, key, company)) throw forbidden("missing_permission");
+    const keys = uploadPermissionsFor(input.purpose, ws.kind);
+    if (!keys.length) throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
+    if (!keys.some((k) => holdsUploadKey(ctx, k, company))) throw forbidden("missing_permission");
   }
 
   const storage = selectStorage();
