@@ -34,13 +34,12 @@ import {
   orderAccessSelect,
   orderDocumentsWhere,
   supplierCanReadOrder,
-  type OrderAccessRow,
 } from "./order-access";
 import { lockOrders, writeOrderEvent, type LockedOrder, type OrderCaller } from "./order-state";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
-import { STAFF_ACTOR_NAME } from "./order-views";
+import { orderDocumentDtos, orderDocumentSelect } from "./order-views";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
-import { refOf, uploadContentPath } from "./uploads";
+import { refOf } from "./uploads";
 
 /** SORD-08 kind → key rule (scope §3): order papers need `supplier.orders.update`, shipping papers `supplier.shipments.write`. */
 export const ORDER_KEY_KINDS: readonly OrderDocumentKind[] = ["pi", "ci", "inspection"];
@@ -55,99 +54,31 @@ export function keysForOrderDocumentKind(kind: OrderDocumentKind): PermissionKey
   return ["supplier.orders.update", "supplier.shipments.write"];
 }
 
-type OrderRow = OrderAccessRow & { id: string; publicId: string };
-
 /** Accepted through Completed (and an order held from one of them): documents may be added. */
 function documentsWritable(o: Pick<LockedOrder, "status" | "onHoldFromStatus">): boolean {
   return ORDER_STATUSES_FROM_ACCEPTED.includes(o.status) || (o.status === "on_hold" && !!o.onHoldFromStatus && ORDER_STATUSES_FROM_ACCEPTED.includes(o.onHoldFromStatus));
 }
 
-// ---- DTO ------------------------------------------------------------------------------------------------------------
-const docSelect = {
-  id: true,
-  ownerType: true,
-  ownerId: true,
-  kind: true,
-  label: true,
-  fileName: true,
-  sizeBytes: true,
-  fileObjectId: true,
-  supersedesId: true,
-  locked: true,
-  uploadedById: true,
-  createdAt: true,
-  fileObject: { select: { mime: true, originalName: true, sizeBytes: true } },
-} as const;
-
-type DocRow = Awaited<ReturnType<typeof loadDocs>>[number];
-
+// ---- DTO (order-views `orderDocumentDtos`, shared with the shipment detail) -----------------------------------------
 async function loadDocs(client: DbOrTx, orderId: string, shipments: readonly { id: string; publicId: string }[]) {
   return client.document.findMany({
     where: orderDocumentsWhere(orderId, shipments.map((s) => s.id)),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: docSelect,
+    select: orderDocumentSelect,
   });
 }
 
-/** components/schemas/OrderDocument list; `current` per replacement chain; uploaders named per side (D5). */
-async function documentDtos(client: DbOrTx, order: Pick<OrderRow, "buyerCompanyId" | "supplierId">, docs: readonly DocRow[], shipments: readonly { id: string; publicId: string }[], locksOn: boolean) {
-  const current = currentDocumentIds(docs);
-  const userIds = [...new Set(docs.map((d) => d.uploadedById).filter((x): x is string => !!x))];
-  const [users, memberships, supplier, buyer] = await Promise.all([
-    userIds.length ? client.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [],
-    userIds.length
-      ? client.membership.findMany({
-          where: {
-            userId: { in: userIds },
-            OR: [
-              { companyKind: "supplier", supplierCompanyId: order.supplierId },
-              { companyKind: "buyer", buyerCompanyId: order.buyerCompanyId },
-            ],
-          },
-          select: { userId: true, companyKind: true },
-        })
-      : [],
-    client.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { legalName: true, brandName: true } }),
-    client.buyerCompany.findUnique({ where: { id: order.buyerCompanyId }, select: { name: true } }),
-  ]);
-  const names = new Map(users.map((u) => [u.id, u.name]));
-  const sides = new Map(memberships.map((m) => [m.userId, m.companyKind]));
-  const shipmentIds = new Map(shipments.map((s) => [s.id, s.publicId]));
-  const supplierName = supplier ? supplier.brandName?.trim() || supplier.legalName : null;
-  return docs.map((d) => {
-    const side = d.uploadedById ? sides.get(d.uploadedById) : undefined;
-    const uploadedBy = !d.uploadedById
-      ? { kind: "system" as const, name: "Tenzen" }
-      : side === "supplier"
-        ? { kind: "supplier" as const, name: names.get(d.uploadedById) ?? supplierName ?? "Supplier", companyName: supplierName }
-        : side === "buyer"
-          ? { kind: "buyer" as const, name: names.get(d.uploadedById) ?? buyer?.name ?? "Buyer", companyName: buyer?.name ?? null }
-          : { kind: "staff" as const, name: STAFF_ACTOR_NAME };
-    return {
-      id: d.id,
-      kind: d.kind as OrderDocumentKind,
-      label: d.label,
-      fileName: d.fileName ?? d.fileObject?.originalName ?? "document",
-      contentType: d.fileObject?.mime ?? null,
-      sizeBytes: d.sizeBytes ?? d.fileObject?.sizeBytes ?? null,
-      contentUrl: d.fileObjectId ? uploadContentPath(d.fileObjectId) : "",
-      attachedTo: d.ownerType === "shipment" ? ("shipment" as const) : ("order" as const),
-      shipmentId: d.ownerType === "shipment" ? (shipmentIds.get(d.ownerId) ?? null) : null,
-      uploadedBy,
-      uploadedAt: d.createdAt.toISOString(),
-      current: current.has(d.id),
-      ...(locksOn ? { locked: d.locked } : {}),
-    };
-  });
-}
+const documentDtos = orderDocumentDtos;
 
-// ---- Upload core (SORD-08, SSHP-07; SORD-06 PI can call it with its own lock) --------------------------------------
+// ---- Upload core (SORD-08, SSHP-07, SORD-06 PI) ----------------------------------------------------------------------
 export interface DocumentAddInput {
   uploadId: string;
   kind: OrderDocumentKind;
   label?: string | null;
   /** Set for a shipment document (SSHP-07). */
   shipment?: { id: string; publicId: string } | null;
+  /** The request field named in a 422 `invalid_upload` (default `uploadId`; SORD-06 `piUploadId`). */
+  field?: string;
 }
 
 /**
@@ -159,7 +90,7 @@ export async function addDocumentLocked(t: TradeContext, order: LockedOrder, cal
   if (!documentsWritable(order)) throw new InvalidTransitionError("order", order.status, order.status, "upload_document");
   const userId = caller.party.userId!;
   const purpose = input.shipment ? "shipment_document" : "order_document";
-  const [file] = await assertOrderUploads(t.tx, userId, purpose, [input.uploadId], "uploadId");
+  const [file] = await assertOrderUploads(t.tx, userId, purpose, [input.uploadId], input.field ?? "uploadId");
   const owner = input.shipment ? { ownerType: "shipment" as const, ownerId: input.shipment.id } : { ownerType: "order" as const, ownerId: order.id };
   const label = input.kind === "other" ? (input.label?.trim() || null) : null;
   const live = await t.tx.document.findMany({
@@ -233,7 +164,7 @@ async function supplierWriteGate(t: TradeContext, ctx: SessionContext, order: Lo
 async function documentResult(ctx: SessionContext, orderId: string, docId: string) {
   const client = db();
   const order = await client.order.findUniqueOrThrow({ where: { id: orderId }, select: { ...orderAccessSelect, shipments: { select: { id: true, publicId: true } } } });
-  const docs = await client.document.findMany({ where: { id: docId }, select: docSelect });
+  const docs = await client.document.findMany({ where: { id: docId }, select: orderDocumentSelect });
   const all = await loadDocs(client, order.id, order.shipments);
   const current = currentDocumentIds(all);
   const flags = await getFlags();

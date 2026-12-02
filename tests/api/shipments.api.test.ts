@@ -214,8 +214,8 @@ describe("CARR-01 GET /api/v1/carriers", () => {
     expect(ids).not.toContain(carrierInactive.id);
     const names = body.items.map((c) => c.name);
     expect(names).toEqual([...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
-    // Stored with `{tracking}` (carriers_ck), served with the contract's `{trackingNumber}`.
-    expect(body.items.find((c) => c.id === carrierLink.id)?.trackingUrlTemplate).toBe("https://track.example.test/{trackingNumber}");
+    // Stored and served with `{tracking}` (carriers_ck; CTO ruling: the contract uses the stored placeholder).
+    expect(body.items.find((c) => c.id === carrierLink.id)?.trackingUrlTemplate).toBe("https://track.example.test/{tracking}");
   });
 
   it("`mode` narrows to carriers serving that method; a bad mode is 422; signed out is 401", async () => {

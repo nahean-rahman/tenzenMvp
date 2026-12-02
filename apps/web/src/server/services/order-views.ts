@@ -13,15 +13,16 @@ import {
   addOrderDays,
   autoConfirmDueAt,
   effectiveOrderStatus,
+  type OrderDocumentKind,
   type OrderStatus,
   type Principal,
 } from "@tenzen/shared";
 import { loadVisibility, publicProductWhere } from "../catalog/visibility";
 import { servedUrls, uploadIdOfPath } from "./catalog/cards";
 import { tradeAttachments } from "./inquiry-threads";
-import { orderPaymentDto, orderPaymentSelect } from "./order-access";
-import { orderDocumentsWhere } from "./order-access";
+import { currentDocumentIds, orderDocumentsWhere, orderPaymentDto, orderPaymentSelect } from "./order-access";
 import { partyOrderTimeline } from "./order-access/party-timeline";
+import { uploadContentPath } from "./uploads";
 
 type Caller = { principal: Principal };
 
@@ -206,16 +207,33 @@ export function orderLineOf(l: OrderViewRow["items"][number], currency: string, 
   };
 }
 
+/** The carrier link placeholder: stored (`carriers_ck`) and served (CARR-01 `trackingUrlTemplate`) as is. */
+export const TRACKING_PLACEHOLDER = "{tracking}";
+
+/**
+ * BR-SHP-04 / D-02: the carrier's template with the URL-encoded tracking number; null without both, without the
+ * placeholder, or when the result is not an http(s) URL. The one builder of `trackingUrl` for every order and shipment view.
+ */
+export function trackingUrlOf(template: string | null | undefined, tracking: string | null | undefined): string | null {
+  if (!template || !tracking || !template.includes(TRACKING_PLACEHOLDER)) return null;
+  const url = template.split(TRACKING_PLACEHOLDER).join(encodeURIComponent(tracking));
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /** components/schemas/OrderShipmentRef */
 export function shipmentRefOf(s: OrderViewRow["shipments"][number]) {
-  const tpl = s.carrierRef?.trackingUrlTemplate ?? null;
   return {
     id: s.publicId,
     status: s.status,
     method: s.method,
     carrierName: s.carrierRef?.name ?? s.carrier ?? null,
     trackingNumber: s.trackingNumber,
-    trackingUrl: tpl && s.trackingNumber ? tpl.replace("{tracking}", encodeURIComponent(s.trackingNumber)) : null,
+    trackingUrl: trackingUrlOf(s.carrierRef?.trackingUrlTemplate, s.trackingNumber),
     eta: isoDay(s.eta),
     newEta: isoDay(s.newEta),
     delayed: s.delayed,
@@ -323,8 +341,17 @@ export async function orderTimeline(db: DbOrTx, orderId: string, audience: "part
 }
 
 
-/** components/schemas/OrderDelivery (BR-ORD-14; note and confirmer from the `delivery_confirmed` timeline row). */
-export async function orderDeliveryOf(db: DbOrTx, o: OrderViewRow, timeline: readonly TimelineEntry[]) {
+/** The order columns OrderDelivery reads. */
+export type OrderDeliveryFacts = Pick<
+  OrderViewRow,
+  "status" | "deliveredAt" | "autoConfirmDueAt" | "deliveryConfirmedAt" | "autoConfirmed" | "deliveryCondition" | "deliveryPhotoFileId"
+>;
+
+/**
+ * components/schemas/OrderDelivery (BR-ORD-14; note and confirmer from the `delivery_confirmed` timeline row). The one
+ * builder for order and shipment views; `remindBuyerFrom: false` leaves that supplier / staff field out (buyer views).
+ */
+export async function orderDeliveryOf(db: DbOrTx, o: OrderDeliveryFacts, timeline: readonly TimelineEntry[], opts: { remindBuyerFrom?: boolean } = {}) {
   const confirmed = [...timeline].reverse().find((e) => e.kind === "delivery_confirmed" || e.kind === "auto_confirmed") ?? null;
   const photo = o.deliveryPhotoFileId ? ((await tradeAttachments(db, [o.deliveryPhotoFileId])).get(o.deliveryPhotoFileId) ?? null) : null;
   const waiting = o.status === "delivered" && !o.deliveryConfirmedAt;
@@ -337,7 +364,9 @@ export async function orderDeliveryOf(db: DbOrTx, o: OrderViewRow, timeline: rea
     photo,
     note: confirmed?.kind === "delivery_confirmed" ? (confirmed.note ?? null) : null,
     confirmedBy: o.deliveryConfirmedAt && confirmed ? confirmed.actor : null,
-    remindBuyerFrom: waiting && o.deliveredAt ? addOrderDays(o.deliveredAt, REMIND_BUYER_AFTER_DAYS).toISOString() : null,
+    ...(opts.remindBuyerFrom === false
+      ? {}
+      : { remindBuyerFrom: waiting && o.deliveredAt ? addOrderDays(o.deliveredAt, REMIND_BUYER_AFTER_DAYS).toISOString() : null }),
   };
 }
 
@@ -358,6 +387,85 @@ async function cancelledByOf(db: DbOrTx, o: OrderViewRow, audience: "party" | "s
   const kind = m?.companyKind === "buyer" ? "buyer" : m?.companyKind === "supplier" ? "supplier" : "staff";
   const facts = await actorFacts(db, [{ actorId: o.cancelledById, actorCompanyId: kind === "buyer" ? o.buyerCompanyId : kind === "supplier" ? o.supplierId : null }]);
   return orderActorOf(kind, o.cancelledById, kind === "buyer" ? o.buyerCompanyId : kind === "supplier" ? o.supplierId : null, facts, audience);
+}
+
+// ---- Documents (components/schemas/OrderDocument) ------------------------------------------------------------------
+/** The `documents` columns the OrderDocument builder reads. */
+export const orderDocumentSelect = {
+  id: true,
+  ownerType: true,
+  ownerId: true,
+  kind: true,
+  label: true,
+  fileName: true,
+  sizeBytes: true,
+  fileObjectId: true,
+  supersedesId: true,
+  locked: true,
+  uploadedById: true,
+  createdAt: true,
+  fileObject: { select: { mime: true, originalName: true, sizeBytes: true } },
+} as const satisfies Prisma.DocumentSelect;
+export type OrderDocumentRow = Prisma.DocumentGetPayload<{ select: typeof orderDocumentSelect }>;
+
+/**
+ * components/schemas/OrderDocument list for a party reader, in the order given. `current` is computed over `docs` (pass
+ * every live document of the owners); uploaders are named per side (D5) and staff as "Tenzen Operations" (ADR-010
+ * item 5). `locked` only while FF_ORDER_DOCUMENT_LOCKS is on. Sequential queries: `client` may be a transaction.
+ */
+export async function orderDocumentDtos(
+  client: DbOrTx,
+  order: { buyerCompanyId: string; supplierId: string },
+  docs: readonly OrderDocumentRow[],
+  shipments: readonly { id: string; publicId: string }[],
+  locksOn: boolean,
+) {
+  const current = currentDocumentIds(docs);
+  const userIds = [...new Set(docs.map((d) => d.uploadedById).filter((x): x is string => !!x))];
+  const users = userIds.length ? await client.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [];
+  const memberships = userIds.length
+    ? await client.membership.findMany({
+        where: {
+          userId: { in: userIds },
+          OR: [
+            { companyKind: "supplier", supplierCompanyId: order.supplierId },
+            { companyKind: "buyer", buyerCompanyId: order.buyerCompanyId },
+          ],
+        },
+        select: { userId: true, companyKind: true },
+      })
+    : [];
+  const supplier = await client.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { legalName: true, brandName: true } });
+  const buyer = await client.buyerCompany.findUnique({ where: { id: order.buyerCompanyId }, select: { name: true } });
+  const names = new Map(users.map((u) => [u.id, u.name]));
+  const sides = new Map(memberships.map((m) => [m.userId, m.companyKind]));
+  const shipmentIds = new Map(shipments.map((s) => [s.id, s.publicId]));
+  const supplierName = supplier ? supplier.brandName?.trim() || supplier.legalName : null;
+  return docs.map((d) => {
+    const side = d.uploadedById ? sides.get(d.uploadedById) : undefined;
+    const uploadedBy = !d.uploadedById
+      ? { kind: "system" as const, name: SYSTEM_ACTOR_NAME }
+      : side === "supplier"
+        ? { kind: "supplier" as const, name: names.get(d.uploadedById) ?? supplierName ?? "Supplier", companyName: supplierName }
+        : side === "buyer"
+          ? { kind: "buyer" as const, name: names.get(d.uploadedById) ?? buyer?.name ?? "Buyer", companyName: buyer?.name ?? null }
+          : { kind: "staff" as const, name: STAFF_ACTOR_NAME };
+    return {
+      id: d.id,
+      kind: d.kind as OrderDocumentKind,
+      label: d.label,
+      fileName: d.fileName ?? d.fileObject?.originalName ?? "document",
+      contentType: d.fileObject?.mime ?? null,
+      sizeBytes: d.sizeBytes ?? d.fileObject?.sizeBytes ?? null,
+      contentUrl: d.fileObjectId ? uploadContentPath(d.fileObjectId) : "",
+      attachedTo: d.ownerType === "shipment" ? ("shipment" as const) : ("order" as const),
+      shipmentId: d.ownerType === "shipment" ? (shipmentIds.get(d.ownerId) ?? null) : null,
+      uploadedBy,
+      uploadedAt: d.createdAt.toISOString(),
+      current: current.has(d.id),
+      ...(locksOn ? { locked: d.locked } : {}),
+    };
+  });
 }
 
 /** Live (non-deleted) documents of the order and its shipments (ORD-11 `documentCount`). */

@@ -42,7 +42,6 @@ import {
   assertOrderWriteAllowed,
   assertSupplierOrderWriteAllowed,
   buyerShipmentsWhere,
-  currentDocumentIds,
   orderAccessSelect,
   orderBuyerIdentity,
   shipmentReadVia,
@@ -62,21 +61,16 @@ import {
 } from "./order-state";
 import { offsetCursor, readOffset } from "./paging";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
-import { uploadContentPath } from "./uploads";
+import { STAFF_ACTOR_NAME, orderDeliveryOf, orderDocumentDtos, orderDocumentSelect, orderTimeline, trackingUrlOf } from "./order-views";
 
 type Flags = Record<FlagKey, boolean>;
 type View = "buyer" | "supplier";
 
-/** Party views show staff actors as Tenzen Operations (ADR-010 item 5). */
-const TENZEN_OPERATIONS = "Tenzen Operations";
-const SYSTEM_NAME = "Tenzen.shop";
 const DAY_MS = 86_400_000;
 /** BR-NOT-22 (proposed, FF_REMINDER_LIMITS, B-89): one reminder per order per side per 24 h. */
 export const REMINDER_INTERVAL_MS = DAY_MS;
 /** SSHP-05: `occurredAt` may be at most this far in the future (clock skew). */
 export const EVENT_FUTURE_SKEW_MS = 5 * 60_000;
-/** BR-ORD-17: Remind buyer from delivered_at + 3 days (shown in supplier views). */
-const REMIND_BUYER_AFTER_DAYS = 3;
 
 // ---- Shipment groups (BR-ORD-13 mapping, BR-SHP-05) ----------------------------------------------------------------
 const statusesFor = (order: "shipped" | "in_transit") =>
@@ -110,28 +104,6 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const isoDay = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 const dayOf = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const insensitive = (q: string) => ({ contains: q, mode: "insensitive" as const });
-
-/**
- * Carrier templates are stored with the `{tracking}` placeholder (`carriers_ck`, DATABASE_SCHEMA S6) and exposed with
- * the contract's `{trackingNumber}` (components/schemas/Carrier); both are accepted when building a link.
- */
-const STORED_PLACEHOLDER = "{tracking}";
-const CONTRACT_PLACEHOLDER = "{trackingNumber}";
-export const contractTemplate = (stored: string | null): string | null =>
-  stored ? stored.split(STORED_PLACEHOLDER).join(CONTRACT_PLACEHOLDER) : null;
-
-/** BR-SHP-04 / D-02: the carrier's template with the tracking number; null without both or for an invalid result. */
-export function trackingUrl(template: string | null | undefined, tracking: string | null): string | null {
-  const t = contractTemplate(template ?? null);
-  if (!t || !tracking || !t.includes(CONTRACT_PLACEHOLDER)) return null;
-  const url = t.split(CONTRACT_PLACEHOLDER).join(encodeURIComponent(tracking));
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" || u.protocol === "http:" ? url : null;
-  } catch {
-    return null;
-  }
-}
 
 const destinationOf = (shipTo: unknown): string | null => {
   if (!shipTo || typeof shipTo !== "object") return null;
@@ -233,7 +205,7 @@ function summaryDto(r: SummaryRow, view: View, flags: Flags, logos: ReadonlyMap<
     carrierId: r.carrierId,
     carrierName: r.carrierRef?.name ?? r.carrier ?? null,
     trackingNumber: r.trackingNumber,
-    trackingUrl: trackingUrl(r.carrierRef?.trackingUrlTemplate, r.trackingNumber),
+    trackingUrl: trackingUrlOf(r.carrierRef?.trackingUrlTemplate, r.trackingNumber),
     containerNo: r.containerNo,
     vessel: r.vessel,
     origin: r.origin,
@@ -295,17 +267,8 @@ async function assertActiveCarrier(carrierId: string | null | undefined): Promis
 }
 
 // ---- Detail (BSHP-01, SSHP-03; the Shipment component) --------------------------------------------------------------
-function orderActor(
-  view: View,
-  u: { kind: "buyer" | "supplier" | "staff" | "system"; name: string | null },
-  names: { buyer: string; supplier: string },
-) {
-  if (u.kind === "staff") return { kind: "staff" as const, name: TENZEN_OPERATIONS, companyName: null };
-  if (u.kind === "system") return { kind: "system" as const, name: SYSTEM_NAME, companyName: null };
-  void view;
-  return { kind: u.kind, name: u.name ?? "Former member", companyName: u.kind === "buyer" ? names.buyer : names.supplier };
-}
-
+// Delivery block, documents and actor names come from the order-views builders (one implementation for order and
+// shipment views): `orderDeliveryOf` over the party timeline, `orderDocumentDtos`, `STAFF_ACTOR_NAME`.
 async function shipmentDetail(ctx: SessionContext, shipmentId: string, view: View, flags: Flags) {
   const client = db();
   const r = await client.shipment.findUniqueOrThrow({ where: { id: shipmentId }, select: summarySelect });
@@ -320,11 +283,12 @@ async function shipmentDetail(ctx: SessionContext, shipmentId: string, view: Vie
       deliveryConfirmedAt: true,
       autoConfirmed: true,
       deliveryCondition: true,
-      deliveryPhotoFile: { select: { id: true, originalName: true, mime: true, sizeBytes: true } },
+      deliveryPhotoFileId: true,
       placedByUserId: true,
       createdById: true,
       inquiryId: true,
       buyerCompanyId: true,
+      supplierId: true,
       onHoldFromStatus: true,
       supplier: { select: { status: true } },
     },
@@ -337,86 +301,12 @@ async function shipmentDetail(ctx: SessionContext, shipmentId: string, view: Vie
   const docs = await client.document.findMany({
     where: { ownerType: "shipment", ownerId: shipmentId, deletedAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      kind: true,
-      label: true,
-      fileName: true,
-      sizeBytes: true,
-      supersedesId: true,
-      locked: true,
-      createdAt: true,
-      fileObject: { select: { id: true, originalName: true, mime: true, sizeBytes: true } },
-      uploadedBy: {
-        select: {
-          name: true,
-          staffRoles: { select: { role: true }, take: 1 },
-          memberships: { select: { companyKind: true, buyerCompanyId: true, supplierCompanyId: true } },
-        },
-      },
-    },
-  });
-  const confirmation = await client.orderEvent.findFirst({
-    where: { orderId: r.order.id, kind: { in: ["delivery_confirmed", "auto_confirmed"] } },
-    orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
-    select: { actorKind: true, note: true, actor: { select: { name: true } } },
+    select: orderDocumentSelect,
   });
   const logos = view === "buyer" ? await logosOf([r]) : new Map<string, string>();
-  const names = { buyer: r.order.buyerCompany.name, supplier: r.order.supplier.brandName?.trim() || r.order.supplier.legalName };
-  const current = currentDocumentIds(docs);
   const summary = summaryDto(r, view, flags, logos);
-
-  const documents = docs
-    .filter((d) => d.fileObject)
-    .map((d) => {
-      const u = d.uploadedBy;
-      const kind: "buyer" | "supplier" | "staff" = u?.staffRoles.length
-        ? "staff"
-        : u?.memberships.some((m) => m.companyKind === "buyer" && m.buyerCompanyId === r.order.buyerCompanyId)
-          ? "buyer"
-          : "supplier";
-      return {
-        id: d.id,
-        kind: d.kind,
-        label: d.label,
-        fileName: d.fileName ?? d.fileObject!.originalName ?? "file",
-        contentType: d.fileObject!.mime,
-        sizeBytes: d.sizeBytes ?? d.fileObject!.sizeBytes,
-        contentUrl: uploadContentPath(d.fileObject!.id),
-        attachedTo: "shipment" as const,
-        shipmentId: r.publicId,
-        uploadedBy: orderActor(view, { kind, name: u?.name ?? null }, names),
-        uploadedAt: d.createdAt.toISOString(),
-        current: current.has(d.id),
-        locked: flags.FF_ORDER_DOCUMENT_LOCKS ? d.locked : false,
-      };
-    });
-
-  const photo = order.deliveryPhotoFile
-    ? {
-        uploadId: order.deliveryPhotoFile.id,
-        fileName: order.deliveryPhotoFile.originalName ?? "photo",
-        contentType: order.deliveryPhotoFile.mime,
-        sizeBytes: order.deliveryPhotoFile.sizeBytes,
-        contentUrl: uploadContentPath(order.deliveryPhotoFile.id),
-      }
-    : null;
-  const delivery = {
-    deliveredAt: iso(order.deliveredAt),
-    autoConfirmAt: order.deliveryConfirmedAt ? null : iso(order.autoConfirmDueAt),
-    confirmedAt: iso(order.deliveryConfirmedAt),
-    autoConfirmed: order.autoConfirmed,
-    condition: order.deliveryCondition,
-    photo,
-    note: order.deliveryConfirmedAt ? (confirmation?.note ?? null) : null,
-    confirmedBy:
-      order.deliveryConfirmedAt && confirmation
-        ? orderActor(view, { kind: confirmation.actorKind, name: confirmation.actor?.name ?? null }, names)
-        : null,
-    ...(view === "supplier"
-      ? { remindBuyerFrom: order.deliveredAt ? new Date(order.deliveredAt.getTime() + REMIND_BUYER_AFTER_DAYS * DAY_MS).toISOString() : null }
-      : {}),
-  };
+  const documents = await orderDocumentDtos(client, order, docs, [{ id: shipmentId, publicId: r.publicId }], flags.FF_ORDER_DOCUMENT_LOCKS === true);
+  const delivery = await orderDeliveryOf(client, order, await orderTimeline(client, r.order.id, "party"), { remindBuyerFrom: view === "supplier" });
 
   const delivered = r.status === "delivered";
   let actions;
@@ -468,7 +358,7 @@ async function shipmentDetail(ctx: SessionContext, shipmentId: string, view: Vie
       occurredAt: e.occurredAt.toISOString(),
       note: e.note,
       source: e.source,
-      author: e.source === "admin" ? TENZEN_OPERATIONS : e.source === "supplier" ? (e.createdBy?.name ?? null) : null,
+      author: e.source === "admin" ? STAFF_ACTOR_NAME : e.source === "supplier" ? (e.createdBy?.name ?? null) : null,
       recordedAt: e.createdAt.toISOString(),
     })),
     documents,
@@ -684,7 +574,7 @@ export async function listCarriers(query: { mode?: ShipmentCreateInput["method"]
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, code: true, name: true, modes: true, trackingUrlTemplate: true },
   });
-  return { items: rows.map((r) => ({ ...r, trackingUrlTemplate: contractTemplate(r.trackingUrlTemplate) })) };
+  return { items: rows };
 }
 
 // ---- SSHP-02 create (D4) --------------------------------------------------------------------------------------------
@@ -701,7 +591,6 @@ export async function createSupplierShipment(ctx: SessionContext, orderPublicId:
   }
   await assertActiveCarrier(input.carrierId);
   const caller = partyCaller(ctx, "supplier", "supplier.shipments.write", order.supplierId, meta);
-  const tracking = input.trackingNumber?.trim() || null;
 
   const created = await runTradeTransaction(
     async (t) => {
@@ -709,7 +598,7 @@ export async function createSupplierShipment(ctx: SessionContext, orderPublicId:
         method: input.method,
         carrierId: input.carrierId ?? null,
         carrier: carrierText,
-        trackingNumber: tracking,
+        trackingNumber: input.trackingNumber?.trim() || null,
         containerNo: input.containerNo?.trim() || null,
         vessel: input.vessel?.trim() || null,
         origin: input.origin?.trim() || null,
@@ -718,20 +607,6 @@ export async function createSupplierShipment(ctx: SessionContext, orderPublicId:
         etd: input.etd ? dayOf(input.etd) : null,
         eta: input.eta ? dayOf(input.eta) : null,
       });
-      if (tracking) {
-        // SSHP-02 x-audit-event: a tracking number given at creation also records `shipment.tracking_added`.
-        await audit(t.tx, {
-          actor: caller.audit,
-          action: "shipment.tracking_added",
-          entityType: "Shipment",
-          entityId: res.shipment.id,
-          entityPublicId: res.shipment.publicId,
-          after: { trackingNumber: tracking, carrierId: input.carrierId ?? null },
-          meta,
-        });
-      }
-      // BR-NOT-07 "shipment created" (the service adds "tracking added" itself when a number was given).
-      notifyShipment(t, res.order, { publicId: res.shipment.publicId, status: "ready" }, "shipment.status");
       return res.shipment;
     },
     { flags },

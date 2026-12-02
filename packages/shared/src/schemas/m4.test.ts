@@ -649,6 +649,16 @@ describe("M4 request bodies and queries", () => {
     ok(reasonRequestSchema, { reason: "Buyer asked to cancel" });
   });
 
+  it("carriers: the tracking link template carries the stored {tracking} placeholder (CTO ruling, CARR-01)", () => {
+    const carrier = { id: UUID, code: "msc", name: "MSC", modes: ["sea_fcl"] };
+    ok(m4.carrierSchema, { ...carrier, trackingUrlTemplate: "https://track.example.test/{tracking}" });
+    ok(m4.carrierSchema, { ...carrier, trackingUrlTemplate: null });
+    bad(m4.carrierSchema, { ...carrier, trackingUrlTemplate: "https://track.example.test/{trackingNumber}" });
+    const spec = COMPONENTS.Carrier as { properties: Record<string, { pattern?: string; description?: string }> };
+    expect(spec.properties.trackingUrlTemplate!.pattern).toBe("\\{tracking\\}");
+    expect(spec.properties.trackingUrlTemplate!.description).not.toContain("{trackingNumber}");
+  });
+
   it("shipments: create, update needs a change, mark delivered needs 1–5 evidence files", () => {
     ok(m4.shipmentCreateSchema, {
       method: "sea_fcl",

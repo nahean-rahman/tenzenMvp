@@ -34,7 +34,7 @@ import { isProductPublic, loadVisibility } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
 import { getFlags } from "../flags";
-import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
+import { ApiError, conflict, forbidden, notFound } from "../http/errors";
 import type { SessionContext } from "../session";
 import { servedUrls } from "./catalog/cards";
 import { tradeAttachments } from "./inquiry-threads";
@@ -42,7 +42,6 @@ import { offsetCursor, readOffset } from "./paging";
 import {
   ORDER_STATUSES_FROM_ACCEPTED,
   assertSupplierOrderWriteAllowed,
-  currentDocumentIds,
   orderAccessSelect,
   orderBuyerIdentity,
   orderDocumentsWhere,
@@ -65,6 +64,9 @@ import {
   type LockedOrder,
   type OrderCaller,
 } from "./order-state";
+import { addDocumentLocked } from "./order-documents";
+import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
+import { trackingUrlOf } from "./order-views";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
 
 type ListQuery = z.infer<typeof supplierOrdersQuerySchema>;
@@ -143,15 +145,6 @@ const paymentTermsLabel = (v: string | null) => {
   return code ? PAYMENT_TERM_LABELS[code] : (v ?? null);
 };
 
-function trackingUrl(template: string | null | undefined, tracking: string | null): string | null {
-  if (!template || !tracking) return null;
-  try {
-    return new URL(template.replace("{tracking}", encodeURIComponent(tracking))).toString();
-  } catch {
-    return null;
-  }
-}
-
 const shipmentRefSelect = {
   id: true,
   publicId: true,
@@ -175,7 +168,7 @@ function shipmentRef(s: ShipmentRefRow) {
     method: s.method,
     carrierName: s.carrierRef?.name ?? s.carrier ?? null,
     trackingNumber: s.trackingNumber ?? null,
-    trackingUrl: trackingUrl(s.carrierRef?.trackingUrlTemplate, s.trackingNumber),
+    trackingUrl: trackingUrlOf(s.carrierRef?.trackingUrlTemplate, s.trackingNumber),
     eta: isoDay(s.eta),
     newEta: isoDay(s.newEta),
     delayed: s.delayed,
@@ -567,7 +560,8 @@ export async function startSupplierOrderProcessing(
   await runTradeTransaction(async (t) => {
     const caller = supplierOrderCaller(ctx, by, row.supplierId, meta);
     const order = await startProcessing(t, row.id, caller);
-    if (input.piUploadId) await attachOrderDocument(t, order, caller, { uploadId: input.piUploadId, kind: "pi", path: "piUploadId" });
+    // The SORD-08 rules (order-documents `addDocumentLocked`): own `order_document` upload, versioning, locks, audit, timeline.
+    if (input.piUploadId) await addDocumentLocked(t, order, caller, { uploadId: input.piUploadId, kind: "pi", field: "piUploadId" });
   }, { flags });
   return detailOrThrow(ctx, row.id);
 }
@@ -579,88 +573,6 @@ export async function markSupplierOrderReady(ctx: SessionContext, publicId: stri
   const flags = await getFlags();
   await runTradeTransaction((t) => markReady(t, row.id, supplierOrderCaller(ctx, by, row.supplierId, meta)), { flags });
   return detailOrThrow(ctx, row.id);
-}
-
-// ---- Uploads (order documents, order message attachments) ------------------------------------------------------------
-
-const invalidUpload = (path: string) =>
-  validationFailed([{ path, code: "invalid_upload", message: "Attach your own completed file for this order." }]);
-const uploadInUse = () => conflict("upload_in_use", "A file is already attached elsewhere.");
-
-/** ADR-009 item 4: the caller's own upload of `purpose`, not deleted, `ready` and not attached elsewhere. */
-async function assertOwnUploads(tx: DbOrTx, ownerId: string, ids: readonly string[], purpose: string, path: (i: number) => string) {
-  if (!ids.length) return;
-  const files = await tx.fileObject.findMany({
-    where: { id: { in: [...ids] } },
-    select: { id: true, ownerId: true, purpose: true, status: true, deletedAt: true, attachedId: true },
-  });
-  const byId = new Map(files.map((f) => [f.id, f]));
-  ids.forEach((id, i) => {
-    const f = byId.get(id);
-    if (!f || f.deletedAt || f.ownerId !== ownerId || f.purpose !== purpose) throw invalidUpload(path(i));
-  });
-  ids.forEach((id) => {
-    const f = byId.get(id)!;
-    if (f.status === "attached" || f.attachedId) throw uploadInUse();
-  });
-  ids.forEach((id, i) => {
-    if (byId.get(id)!.status !== "ready") throw invalidUpload(path(i));
-  });
-}
-
-async function attachUploads(tx: DbOrTx, ownerId: string, ids: readonly string[], purpose: string, attachedType: string, attachedId: string) {
-  if (!ids.length) return;
-  const r = await tx.fileObject.updateMany({
-    where: { id: { in: [...ids] }, ownerId, purpose, status: "ready", attachedId: null, deletedAt: null },
-    data: { attachedType, attachedId, status: "attached" },
-  });
-  if (r.count !== ids.length) throw uploadInUse();
-}
-
-/**
- * An order document (SORD-06 PI; the SORD-08 rules): the caller's own `order_document` upload, a new version of the
- * kind's current document (B-85 off: nothing is replaced or locked), audit `order.document_added`, timeline
- * `document_uploaded`. The order must be from Accepted onward (it is: called after the Processing move).
- */
-async function attachOrderDocument(
-  t: TradeContext,
-  order: LockedOrder,
-  caller: OrderCaller,
-  input: { uploadId: string; kind: OrderDocumentKind; path: string },
-): Promise<string> {
-  const userId = caller.party.userId!;
-  await assertOwnUploads(t.tx, userId, [input.uploadId], "order_document", () => input.path);
-  const file = await t.tx.fileObject.findUniqueOrThrow({ where: { id: input.uploadId }, select: { originalName: true, sizeBytes: true } });
-  const live = await t.tx.document.findMany({ where: { ownerType: "order", ownerId: order.id, kind: input.kind, deletedAt: null }, select: { id: true, supersedesId: true, version: true } });
-  const current = currentDocumentIds(live);
-  const previous = live.filter((d) => current.has(d.id)).sort((a, b) => b.version - a.version)[0] ?? null;
-  const doc = await t.tx.document.create({
-    data: {
-      ownerType: "order",
-      ownerId: order.id,
-      kind: input.kind,
-      fileObjectId: input.uploadId,
-      fileName: file.originalName ?? `${input.kind}.pdf`,
-      sizeBytes: file.sizeBytes ?? null,
-      visibility: "private",
-      uploadedById: userId,
-      version: previous ? previous.version + 1 : 1,
-      supersedesId: previous?.id ?? null,
-    },
-    select: { id: true },
-  });
-  await attachUploads(t.tx, userId, [input.uploadId], "order_document", "Document", doc.id);
-  await audit(t.tx, {
-    actor: caller.audit,
-    action: "order.document_added",
-    entityType: "Order",
-    entityId: order.id,
-    entityPublicId: order.publicId,
-    after: { documentId: doc.id, kind: input.kind, version: previous ? previous.version + 1 : 1 },
-    meta: caller.meta,
-  });
-  await writeOrderEvent(t, { orderId: order.id, kind: "document_uploaded", party: caller.party, metadata: { documentId: doc.id, kind: input.kind } });
-  return doc.id;
 }
 
 // ---- SORD-05 request changes -----------------------------------------------------------------------------------------
@@ -692,12 +604,12 @@ export async function requestSupplierOrderChanges(
     const { order } = await lockForWrite(t, row.id);
     await assertSupplierWriteIn(t, caller, order);
     assertPendingLive(t, order, "request_changes");
-    await assertOwnUploads(t.tx, ctx.user.id, uploads, "order_message_attachment", (i) => `attachmentUploadIds.${i}`);
+    await assertOrderUploads(t.tx, ctx.user.id, "order_message_attachment", uploads, "attachmentUploadIds", true);
     const m = await t.tx.message.create({
       data: { threadType: "order", threadId: order.id, senderId: ctx.user.id, body: input.message, attachmentFileIds: uploads, createdAt: t.at },
       select: { id: true, body: true, attachmentFileIds: true, createdAt: true },
     });
-    await attachUploads(t.tx, ctx.user.id, uploads, "order_message_attachment", "Message", m.id);
+    await attachOrderUploads(t.tx, ctx.user.id, "order_message_attachment", uploads, m.id);
     for (const action of ["order.changes_requested", "order.message_sent"] as const) {
       await audit(t.tx, {
         actor: caller.audit,

@@ -42,6 +42,8 @@ import {
 import { lockShipmentGraph, markShipmentDelivered, writeOrderEvent, type OrderCaller } from "./order-state";
 import { offsetCursor, readOffset } from "./paging";
 import { runTradeTransaction } from "./trade-state";
+import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
+import { trackingUrlOf } from "./order-views";
 import { uploadContentPath } from "./uploads";
 
 type Flags = Record<FlagKey, boolean>;
@@ -169,19 +171,6 @@ const summarySelect = {
 } as const satisfies Prisma.ShipmentSelect;
 type SummaryRow = Prisma.ShipmentGetPayload<{ select: typeof summarySelect }>;
 
-function trackingUrlOf(
-  template: string | null | undefined,
-  tracking: string | null,
-): string | null {
-  if (!template || !tracking) return null;
-  const url = template.replace("{tracking}", encodeURIComponent(tracking));
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" || u.protocol === "http:" ? url : null;
-  } catch {
-    return null;
-  }
-}
 
 /** components/schemas/ShipmentSummary for staff: both parties, no amounts. */
 function summaryDto(r: SummaryRow, flags: Flags, logos: ReadonlyMap<string, string>) {
@@ -731,73 +720,6 @@ export async function addShipmentNote(
   );
 }
 
-// ---- Evidence uploads (`delivery_evidence`, staff) -------------------------------------------------------------------
-const EVIDENCE_HINT = "Upload the evidence again (PDF, JPG or PNG) and use the new upload.";
-
-/** The caller's own `delivery_evidence` uploads, live and `ready` (else 422 `invalid_upload`; attached → 409). */
-async function assertEvidence(
-  client: DbOrTx,
-  ownerId: string,
-  ids: readonly string[],
-  field: string,
-): Promise<void> {
-  if (!ids.length) return;
-  const files = await client.fileObject.findMany({
-    where: { id: { in: [...ids] } },
-    select: {
-      id: true,
-      ownerId: true,
-      purpose: true,
-      status: true,
-      deletedAt: true,
-      attachedId: true,
-    },
-  });
-  const byId = new Map(files.map((f) => [f.id, f]));
-  ids.forEach((id, i) => {
-    const f = byId.get(id);
-    if (!f || f.deletedAt || f.ownerId !== ownerId || f.purpose !== "delivery_evidence") {
-      throw validationFailed([
-        { path: `${field}.${i}`, code: "invalid_upload", message: EVIDENCE_HINT },
-      ]);
-    }
-  });
-  for (const id of ids) {
-    const f = byId.get(id)!;
-    if (f.status === "attached" || f.attachedId)
-      throw conflict("upload_in_use", "A file is already attached elsewhere.");
-  }
-  ids.forEach((id, i) => {
-    if (byId.get(id)!.status !== "ready")
-      throw validationFailed([
-        { path: `${field}.${i}`, code: "invalid_upload", message: EVIDENCE_HINT },
-      ]);
-  });
-}
-
-/** Attaches the evidence to the shipment in the write transaction; a file attached meanwhile is 409. */
-async function attachEvidence(
-  tx: DbOrTx,
-  ownerId: string,
-  ids: readonly string[],
-  shipmentId: string,
-): Promise<void> {
-  if (!ids.length) return;
-  const r = await tx.fileObject.updateMany({
-    where: {
-      id: { in: [...ids] },
-      ownerId,
-      purpose: "delivery_evidence",
-      status: "ready",
-      attachedId: null,
-      deletedAt: null,
-    },
-    data: { status: "attached", attachedType: "Shipment", attachedId: shipmentId },
-  });
-  if (r.count !== ids.length)
-    throw conflict("upload_in_use", "A file is already attached elsewhere.");
-}
-
 // ---- ASHP-05 mark delivered -----------------------------------------------------------------------------------------
 /**
  * ASHP-05 (BR-ORD-15, CTO D2 / sign-off 1 and 3): evidence required; the shipment → delivered and the order steps
@@ -830,7 +752,7 @@ export async function markDeliveredByOps(
       },
     ]);
   }
-  await assertEvidence(db(), ctx.user.id, input.evidenceUploadIds, "evidenceUploadIds");
+  await assertOrderUploads(db(), ctx.user.id, "delivery_evidence", input.evidenceUploadIds, "evidenceUploadIds", true);
   const flags = await getFlags();
   const result = await runTradeTransaction(
     async (t) => {
@@ -844,7 +766,7 @@ export async function markDeliveredByOps(
           reason: input.reason,
         },
       );
-      await attachEvidence(t.tx, ctx.user.id, input.evidenceUploadIds, row.id);
+      await attachOrderUploads(t.tx, ctx.user.id, "delivery_evidence", input.evidenceUploadIds, row.id);
       return { orderPublicId: r.order.publicId, orderStatus: r.order.status, steps: r.orderSteps };
     },
     { flags, at },
@@ -903,7 +825,7 @@ export async function openShipmentException(
       },
     ]);
   }
-  await assertEvidence(db(), ctx.user.id, evidence, "evidenceUploadIds");
+  await assertOrderUploads(db(), ctx.user.id, "delivery_evidence", evidence, "evidenceUploadIds", true);
   const note = input.note.trim();
   return runTradeTransaction(
     async (t) => {
@@ -946,7 +868,7 @@ export async function openShipmentException(
           },
           select: exceptionSelect,
         });
-        await attachEvidence(t.tx, ctx.user.id, evidence, row.id);
+        await attachOrderUploads(t.tx, ctx.user.id, "delivery_evidence", evidence, row.id);
       }
       await audit(t.tx, {
         actor: actorOf(ctx),

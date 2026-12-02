@@ -357,8 +357,10 @@ export interface ShipmentCreateFields {
 
 /**
  * SSHP-02 (D4): the order must be Ready for Shipment under its lock; FF_MULTI_SHIPMENT off and a shipment exists → 409
- * `shipment_exists`. Inserts the shipment in `ready` (machine entry state, S1) with audit `shipment.created`, its first
- * `shipment_events` row and the timeline entry `shipment_created`. The order is unchanged (`ready` ↔ Ready for Shipment).
+ * `shipment_exists`. Inserts the shipment in `ready` (machine entry state, S1) with audit `shipment.created` (and
+ * `shipment.tracking_added` when a tracking number is given), its first `shipment_events` row, the timeline entry
+ * `shipment_created` and the BR-NOT-07 buyer notices (`shipment.status`, plus `shipment.tracking_added` with a number).
+ * The order is unchanged (`ready` ↔ Ready for Shipment).
  */
 export async function createShipment(t: TradeContext, orderId: string, caller: OrderCaller, input: ShipmentCreateFields): Promise<{ order: LockedOrder; shipment: { id: string; publicId: string } }> {
   assertWritable(caller);
@@ -416,6 +418,20 @@ export async function createShipment(t: TradeContext, orderId: string, caller: O
     party: caller.party,
     metadata: { shipmentId: shipment.publicId, shipmentStatus: "ready" },
   });
+  if (tracking) {
+    // SSHP-02 x-audit-event: a tracking number given at creation also records `shipment.tracking_added`.
+    await audit(t.tx, {
+      actor: caller.audit,
+      action: "shipment.tracking_added",
+      entityType: "Shipment",
+      entityId: shipment.id,
+      entityPublicId: shipment.publicId,
+      after: { trackingNumber: tracking, carrierId: input.carrierId ?? null },
+      meta: caller.meta,
+    });
+  }
+  // BR-NOT-07: "shipment created" to the buyer, plus "tracking added" when a number was given.
+  notifyShipment(t, order, { ...shipment, status: "ready" }, "shipment.status");
   if (tracking) notifyShipment(t, order, { ...shipment, status: "ready" }, "shipment.tracking_added");
   return { order, shipment };
 }

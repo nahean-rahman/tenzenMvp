@@ -1,6 +1,7 @@
 // Upload checks and attach for the M4 order purposes written by T4-16 / T4-17 (UPL-01/02 make the file; these endpoints
-// attach it): ORD-08 `delivery_photo`, ORD-10 / SORD-12 `order_message_attachment`, SORD-08 `order_document`, SSHP-07
-// `shipment_document` (ADR-009 item 4, BR-FILE-02/03, scope §6 S10). The rule: the caller's OWN upload of exactly that
+// attach it): ORD-08 `delivery_photo`, ORD-10 / SORD-12 / SORD-05 `order_message_attachment`, SORD-08 / SORD-06
+// `order_document`, SSHP-07 `shipment_document`, ASHP-05 / ASHP-06 staff `delivery_evidence` (attached to the shipment)
+// (ADR-009 item 4, BR-FILE-02/03, scope §6 S10). The rule: the caller's OWN upload of exactly that
 // purpose, not deleted, in status `ready` (else 422 `invalid_upload` on that field), not attached elsewhere (else 409
 // `upload_in_use`). Size and type limits (BR-FILE-02: 20 MB documents, images 10 MB, BR-FILE-03 types) are enforced at
 // UPL-01 / UPL-02 for the purpose (PURPOSE_RULES), so a `ready` file of the purpose already passed them.
@@ -17,6 +18,7 @@ export const ORDER_UPLOAD_ATTACH_TYPE = {
   shipment_document: "Document",
   delivery_photo: "Order",
   order_message_attachment: "Message",
+  delivery_evidence: "Shipment",
 } as const satisfies Partial<Record<OrderFilePurpose, string>>;
 
 export type WritableOrderPurpose = keyof typeof ORDER_UPLOAD_ATTACH_TYPE;
@@ -26,6 +28,7 @@ const HINT: Record<WritableOrderPurpose, string> = {
   shipment_document: "Upload the document again (PDF, JPG or PNG up to 20 MB) and use the new upload.",
   delivery_photo: "Upload the photo again (JPG, PNG or WEBP) and use the new upload.",
   order_message_attachment: "Attach your own completed PDF, JPG or XLSX file.",
+  delivery_evidence: "Upload the evidence again (PDF, JPG or PNG) and use the new upload.",
 };
 
 export const uploadInUse = () => conflict("upload_in_use", "A file is already attached elsewhere.");

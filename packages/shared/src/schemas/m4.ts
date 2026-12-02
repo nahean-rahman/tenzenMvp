@@ -1026,13 +1026,19 @@ export const buyerDashboardSchema = z.strictObject({
 });
 
 // ---- Carriers and shipments --------------------------------------------------------------------------------------
+/** The carrier link placeholder (`carriers_ck`; CARR-01 serves the template as stored). */
+export const CARRIER_TRACKING_PLACEHOLDER = "{tracking}";
 /** components/schemas/Carrier (CARR-01). */
 export const carrierSchema = z.strictObject({
   id: uuidSchema,
   code: z.string(),
   name: z.string(),
   modes: z.array(z.enum(SHIPMENT_METHODS)),
-  trackingUrlTemplate: z.string().nullable().optional(),
+  trackingUrlTemplate: z
+    .string()
+    .refine((v) => v.includes(CARRIER_TRACKING_PLACEHOLDER), "The template must contain {tracking}.")
+    .nullable()
+    .optional(),
 });
 /** components/schemas/CarrierList */
 export const carrierListSchema = z.strictObject({ items: z.array(carrierSchema) });
