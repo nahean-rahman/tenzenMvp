@@ -1262,7 +1262,7 @@ paths:
       operationId: getPublicFile
       summary: Public asset (product, company and category images, catalogs)
       tags: [Uploads]
-      description: "ADR-004: streams a file only when its purpose has `public` visibility and an entity has attached it (status `attached`; review M0 S5 / security L-1). Private, pending, ready-but-unattached, deleted or unknown files are 404 (private files go through UPL-05); no entity attaches files in M0, so nothing is public until M1.\n\nM2 extension (scope §5 C6, BR-FILE-06/07, BR-FILE-09; same visibility module as ADR-006 §9): besides product, company and category images, UPL-09 serves files of `Document` rows with `visibility = public` and not deleted when the owner is public: kind `catalog` or `brochure` of a supplier company that is reachable and listable (status `active`, level above Unverified); kind `spec_sheet` or `test_report` of a product that passes BR-DISC-05; kind `certification` only while FF_PUBLIC_CERTIFICATE_DOWNLOAD is on (B-61). Private kinds (trade licence, TIN/BIN, ERC, IRC, ownership, factory evidence, audit report, bank certificate, order and shipment documents) are never served, whatever their visibility value. Logo, cover and photos of a `pending` (unverified) supplier stay 404 unless FF_UNVERIFIED_PROFILE_MEDIA is on (BR-DISC-14, B-61). Images of an open revision stay 404 (security M1 M-1). The Blob store is private, so raw storage URLs are never exposed. Cached briefly because a file can be detached or deleted: `Cache-Control: public, max-age=300, s-maxage=3600` (never `immutable`), `ETag` = SHA-256 of the content, `X-Content-Type-Options: nosniff`, `Content-Disposition` inline for images and attachment for documents under the upload's own name (`filename` + RFC 6266 `filename*`). The route adds `Vary: Accept-Encoding`; Next 16 also sends its own `Vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch` on every app route and a handler cannot remove it (perf N5, KNOWN_ISSUES). Rate class `public-file`, 600 requests per 60 s per client IP, separate from `public-read` (CTO decision D-28): a listing page loads one file per image, so files never spend the catalogue budget; over the limit 429 RATE_LIMITED with `Retry-After`.\n\nOwnership: none (public resource; only attached files with public visibility)."
+      description: "ADR-004: streams a file only when its purpose has `public` visibility and an entity has attached it (status `attached`; review M0 S5 / security L-1). Private, pending, ready-but-unattached, deleted or unknown files are 404 (private files go through UPL-05); no entity attaches files in M0, so nothing is public until M1.\n\nM2 extension (scope §5 C6, BR-FILE-06/07, BR-FILE-09; same visibility module as ADR-006 §9): besides product, company and category images, UPL-09 serves files of `Document` rows with `visibility = public` and not deleted when the owner is public: kind `catalog` or `brochure` of a supplier company that is reachable and listable (status `active`, level above Unverified); kind `spec_sheet` or `test_report` of a product that passes BR-DISC-05; kind `certification` only while FF_PUBLIC_CERTIFICATE_DOWNLOAD is on (B-61). Private kinds (trade licence, TIN/BIN, ERC, IRC, ownership, factory evidence, audit report, bank certificate, order and shipment documents) are never served, whatever their visibility value. Logo, cover and photos of a `pending` (unverified) supplier stay 404 unless FF_UNVERIFIED_PROFILE_MEDIA is on (BR-DISC-14, B-61). Images of an open revision stay 404 (security M1 M-1). The Blob store is private, so raw storage URLs are never exposed. Cached briefly because a file can be detached or deleted: `Cache-Control: public, max-age=300, s-maxage=3600` (never `immutable`), `ETag` = SHA-256 of the content, `X-Content-Type-Options: nosniff`, `Content-Disposition` inline for images and attachment for documents under the upload's own name (`filename` + RFC 6266 `filename*`). The route adds `Vary: Accept-Encoding`; Next 16 also sends its own `Vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch` on every app route and a handler cannot remove it (perf N5, KNOWN_ISSUES). Rate class `public-file`, 600 requests per 60 s per client IP, separate from `public-read` (CTO decision D-28): a listing page loads one file per image, so files never spend the catalogue budget; over the limit 429 RATE_LIMITED with `Retry-After`.\n\nM4 extension (T4-F7, carry-over T3-PERF-S4, performance review M2 S4): optional query parameter `w` (`320`, `640` or `1200`) selects a WebP rendition of an image. UPL-02 creates the renditions for images of the public purposes `product_image`, `company_logo`, `company_cover`, `company_photo` and `category_image` only: each is that width (aspect ratio kept, never upscaled, so a width at or above the original is not created), re-encoded without metadata like the original (security L-2), and stored next to the original. With `w`, the response is the rendition (`Content-Type: image/webp`, `ETag` = SHA-256 of the original plus `-w<width>`) when it exists, otherwise the original exactly as without `w` (a fallback, never an error). Every visibility, 404, rate-limit and cache rule above applies unchanged, so `w` never makes a file reachable that is 404 without it, and it is ignored for documents (the original is served). Any other `w` value (another number, a non-number, a repeated parameter) is 422 VALIDATION_FAILED, before any file lookup. UPL-06 removes the renditions with the original. Pages use the renditions in `srcset` / `sizes`; the original is for the WF-006 gallery zoom.\n\nOwnership: none (public resource; only attached files with public visibility)."
       security: []
       parameters:
         - name: uploadId
@@ -1270,9 +1270,16 @@ paths:
           required: true
           schema:
             $ref: "#/components/schemas/Uuid"
+        - name: w
+          in: query
+          required: false
+          description: "Rendition width in px (T4-F7). The WebP rendition when it exists, otherwise the original. Other values: 422."
+          schema:
+            type: integer
+            enum: [320, 640, 1200]
       responses:
         "200":
-          description: File bytes
+          description: File bytes (the original, or with `w` the WebP rendition when it exists)
           headers:
             Cache-Control:
               schema:
@@ -1291,6 +1298,8 @@ paths:
                 contentMediaType: application/pdf
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: UPL-09

@@ -193,6 +193,20 @@ export const listUploadsQuerySchema = z.object({
   limit: limitSchema,
 });
 
+// ---- Public files (UPL-09) -------------------------------------------------------------------------------
+/** WebP rendition widths UPL-02 creates for public images and UPL-09 `?w=` serves (T4-F7, perf review M2 S4). */
+export const IMAGE_RENDITION_WIDTHS = [320, 640, 1200] as const;
+export type ImageRenditionWidth = (typeof IMAGE_RENDITION_WIDTHS)[number];
+
+/** UPL-09 query: `w` is one of the rendition widths; anything else (another number, text, repeated) is 422. */
+export const publicFileQuerySchema = z.object({
+  w: z
+    .enum(IMAGE_RENDITION_WIDTHS.map(String) as ["320", "640", "1200"])
+    .transform((v) => Number(v) as ImageRenditionWidth)
+    .optional(),
+});
+export type PublicFileQuery = z.infer<typeof publicFileQuerySchema>;
+
 // ---- Notifications (NTF-01 … NTF-04) ---------------------------------------------------------------------
 export const listNotificationsQuerySchema = z.object({
   workspace: workspaceKindSchema.optional(),
