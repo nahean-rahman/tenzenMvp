@@ -15,6 +15,7 @@ import type {
   buyerOrderSchema,
   buyerOrderSummarySchema,
   confirmDeliveryResultSchema,
+  orderCreateResultSchema,
   orderDocumentListSchema,
   orderDocumentSchema,
   orderEventSchema,
@@ -109,6 +110,7 @@ export type OrderMessage = z.infer<typeof orderMessageSchema>;
 export type OrderMessagePage = z.infer<typeof orderMessagePageSchema>;
 export type OrderMessageResult = z.infer<typeof orderMessageResultSchema>;
 export type ConfirmDeliveryResult = z.infer<typeof confirmDeliveryResultSchema>;
+export type OrderCreateResult = z.infer<typeof orderCreateResultSchema>;
 export type ReorderResult = z.infer<typeof reorderResultSchema>;
 export type ReminderResult = z.infer<typeof reminderResultSchema>;
 export type Shipment = z.infer<typeof shipmentSchema>;
@@ -120,7 +122,7 @@ export type BuyerShipmentTab = (typeof BUYER_SHIPMENT_TABS)[number];
 
 /** ORD-01 "Request order" (CTO D6): adds the lines to the company's Draft for that supplier, creating it if none. */
 export const requestOrder = (body: OrderDraftCreateInput, idempotencyKey: string) =>
-  request<BuyerOrder>(`/api/v1/buyer/orders`, { body, idempotencyKey });
+  request<OrderCreateResult>(`/api/v1/buyer/orders`, { body, idempotencyKey });
 
 // ---- ORD-05 / ORD-06 ----------------------------------------------------------------------------------------------
 
