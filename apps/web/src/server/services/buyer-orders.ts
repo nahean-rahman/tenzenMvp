@@ -42,6 +42,7 @@ import {
   createDraftOrder,
   lockOrders,
   submitOrder,
+  systemCaller,
   type LockedOrder,
   type OrderCaller,
 } from "./order-state";
@@ -56,6 +57,7 @@ import {
   supplierRefOf,
   type OrderViewRow,
 } from "./order-views";
+import { raiseOrderFlag } from "./order-flags";
 import { offsetCursor, readOffset } from "./paging";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
 
@@ -736,19 +738,13 @@ export async function confirmBuyerDelivery(ctx: SessionContext, publicId: string
       // BR-ORD-36 (proposed, B-91): with FF_DELIVERY_CONDITION_ALERTS on, Damaged / Short raises a `delivery_issue`
       // order flag for Operations (the alert notice itself is added by order-state and dropped while the flag is off).
       if (t.flags.FF_DELIVERY_CONDITION_ALERTS && (input.condition === "damaged" || input.condition === "short")) {
-        const open = await t.tx.flagHit.findFirst({ where: { orderId: order.id, orderFlagType: "delivery_issue", status: "open" }, select: { id: true } });
-        if (!open) {
-          await t.tx.flagHit.create({
-            data: {
-              targetType: "order",
-              targetId: order.id,
-              orderId: order.id,
-              orderFlagType: "delivery_issue",
-              reason: input.condition === "damaged" ? "Buyer reported a damaged delivery" : "Buyer reported a short delivery",
-              details: { source: "rule", condition: input.condition, orderId: order.publicId },
-            },
-          });
-        }
+        // The one order-flag writer (order-flags.ts, also AORD-10), raised by rule with the system actor.
+        await raiseOrderFlag(t, order, systemCaller(caller), {
+          type: "delivery_issue",
+          note: input.condition === "damaged" ? "Buyer reported a damaged delivery" : "Buyer reported a short delivery",
+          source: "rule",
+          details: { condition: input.condition },
+        });
       }
     },
     { flags },

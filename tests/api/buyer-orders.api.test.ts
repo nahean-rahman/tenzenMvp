@@ -571,6 +571,12 @@ describe("ORD-08 confirm delivery (D1, BR-PAY-03, D12)", () => {
       expect(r.body.order.payment.status).toBe("pending_clearance");
     });
     expect(await db.flagHit.count({ where: { orderId: o.id, orderFlagType: "delivery_issue", status: "open" } })).toBe(1);
+    // Raised through the one order-flag writer (order-flags.ts, as AORD-10): rule source, system audit, staff-only timeline.
+    const flag = await db.flagHit.findFirstOrThrow({ where: { orderId: o.id, orderFlagType: "delivery_issue" } });
+    expect(flag).toMatchObject({ targetType: "order", action: "flag", createdById: null, reason: "Buyer reported a short delivery", details: { source: "rule", condition: "short" } });
+    const flagged = await db.auditLog.findFirstOrThrow({ where: { entityId: o.id, action: "order.flagged" } });
+    expect(flagged).toMatchObject({ actorId: null, actorRole: "system" });
+    expect(await db.orderEvent.findFirstOrThrow({ where: { orderId: o.id, kind: "flag_set" } })).toMatchObject({ visibility: "staff", actorKind: "system" });
     expect((await orderRow(o.publicId)).autoConfirmed).toBe(false);
   });
 

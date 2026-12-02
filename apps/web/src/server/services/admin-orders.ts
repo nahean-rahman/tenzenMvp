@@ -74,6 +74,7 @@ import {
   supplierRefOf,
   type OrderViewRow,
 } from "./order-views";
+import { raiseOrderFlag } from "./order-flags";
 import { offsetCursor, readOffset } from "./paging";
 import { concurrentUpdate, runTradeTransaction, type TradeContext } from "./trade-state";
 import { uploadContentPath } from "./uploads";
@@ -400,6 +401,7 @@ const flagSelect = {
   id: true,
   orderFlagType: true,
   ruleId: true,
+  details: true,
   reason: true,
   status: true,
   createdAt: true,
@@ -415,7 +417,7 @@ export function orderFlagDto(f: FlagRow) {
   return {
     id: f.id,
     type: f.orderFlagType as OrderFlagType,
-    source: f.ruleId ? ("rule" as const) : ("staff" as const),
+    source: f.ruleId || (f.details as { source?: unknown } | null)?.source === "rule" ? ("rule" as const) : ("staff" as const),
     note: f.reason,
     status: f.status === "open" ? ("open" as const) : ("cleared" as const),
     createdBy: staffRef(f.createdBy),
@@ -774,51 +776,9 @@ export async function adminFlagOrder(
   return runTradeTransaction(
     async (t) => {
       const o = await lockForNote(t, row.id);
-      const open = await t.tx.flagHit.findFirst({
-        where: { orderId: o.id, orderFlagType: input.type, status: "open" },
-        select: { id: true },
-      });
-      if (open)
-        throw conflict("already_exists", "This order already has an open flag of this type.", {
-          flagId: open.id,
-        });
-      const note = input.note.trim();
-      const f = await t.tx.flagHit
-        .create({
-          data: {
-            targetType: "order",
-            targetId: o.id,
-            orderId: o.id,
-            orderFlagType: input.type,
-            action: "flag",
-            reason: note,
-            createdById: ctx.user.id,
-          },
-          select: flagSelect,
-        })
-        .catch((err: unknown) => {
-          if ((err as { code?: unknown })?.code === "P2002")
-            throw conflict("already_exists", "This order already has an open flag of this type.");
-          throw err;
-        });
-      await audit(t.tx, {
-        actor: actorOf(ctx),
-        action: "order.flagged",
-        entityType: "Order",
-        entityId: o.id,
-        entityPublicId: o.publicId,
-        after: { flagId: f.id, type: input.type },
-        metadata: { note },
-        meta,
-      });
-      await writeOrderEvent(t, {
-        orderId: o.id,
-        kind: "flag_set",
-        party: staffParty(ctx),
-        visibility: "staff",
-        note,
-        metadata: { type: input.type },
-      });
+      // The one order-flag writer (order-flags.ts): open-type check, flag row, audit `order.flagged`, staff-only timeline.
+      const id = await raiseOrderFlag(t, o, staffCaller(ctx, "admin.orders.intervene", meta), { type: input.type, note: input.note, source: "staff" });
+      const f = await t.tx.flagHit.findUniqueOrThrow({ where: { id: id! }, select: flagSelect });
       return orderFlagDto(f);
     },
     { flags },

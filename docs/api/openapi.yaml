@@ -13563,7 +13563,7 @@ paths:
       x-idempotency: guarded
       x-rate-limit: write
       x-permission: buyer.orders.confirm_delivery
-      x-audit-event: [order.delivered, shipment.delivered, order.delivery_confirmed, payment.pending_clearance, payment.created]
+      x-audit-event: [order.delivered, shipment.delivered, order.delivery_confirmed, payment.pending_clearance, payment.created, order.flagged]
       x-behaviour-flags: [FF_DELIVERY_CONDITION_ALERTS, FF_PAYMENT_INSTALMENTS, FF_HOLD_PAUSES_TIMERS]
   /api/v1/buyer/orders/{orderId}/messages:
     get:
