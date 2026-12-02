@@ -15,7 +15,8 @@
 //   disputed, on hold, supplier-reported delay, missing tracking, awaiting confirmation); the B-84 derived signals only
 //   with the flag on; `delivery_issue` only with FF_DELIVERY_CONDITION_ALERTS on (B-91).
 // - AORD-12 reassign is proposed (BR-SHP-11, B-86): the route is served only while FF_SHIPMENT_REASSIGN is on.
-// - AORD-09 unlock documents is not served here (B-85, FF_ORDER_DOCUMENT_LOCKS; `actions.unlockDocuments` stays false).
+// - AORD-09 unlock documents is served by order-documents.ts (B-85, FF_ORDER_DOCUMENT_LOCKS); `actions.unlockDocuments`
+//   is true only with that flag on, `admin.orders.intervene` and at least one locked document on the order.
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
   ORDER_ACCEPTANCE_DAYS,
@@ -556,6 +557,7 @@ function adminOrderActions(
   o: Pick<OrderViewRow, "status" | "acceptanceDeadline" | "shipments">,
   flags: Flags,
   at: Date,
+  lockedDocuments = 0,
 ) {
   const intervene = can(ctx.principal, "admin.orders.intervene");
   const hold = can(ctx.principal, "admin.orders.hold");
@@ -571,7 +573,7 @@ function adminOrderActions(
     hold: hold && live && row("on_hold", "hold", "admin.orders.hold"),
     releaseHold: hold && o.status === "on_hold",
     cancel: intervene && live && row("cancelled", "cancel", "admin.orders.intervene"),
-    unlockDocuments: false,
+    unlockDocuments: intervene && flags.FF_ORDER_DOCUMENT_LOCKS === true && lockedDocuments > 0,
     addFlag: intervene,
     addNote: hold,
     reassignShipment: intervene && !!flags.FF_SHIPMENT_REASSIGN && o.shipments.length > 0,
@@ -586,6 +588,10 @@ export async function getAdminOrder(ctx: Ctx, publicId: string) {
   const at = now();
   const o = await client.order.findUniqueOrThrow({ where: { id: access.id }, select: listSelect });
   const { core, supplierRef, parts } = await orderDetailCore(client, ctx, o, at, "staff");
+  // AORD-09 (B-85): Unlock documents shows only while FF_ORDER_DOCUMENT_LOCKS is on and something is locked.
+  const lockedDocuments = flags.FF_ORDER_DOCUMENT_LOCKS
+    ? await client.document.count({ where: { ...orderDocumentsWhere(o.id, o.shipments.map((s) => s.id)), locked: true } })
+    : 0;
   const buyerInfo = await orderBuyerIdentity(client, "staff", o);
   const flagRows = await client.flagHit.findMany({
     where: { orderId: o.id, targetType: "order", orderFlagType: { not: null } },
@@ -624,7 +630,7 @@ export async function getAdminOrder(ctx: Ctx, publicId: string) {
     signals: await orderSignals(client, o.id, flags, at),
     linkedDisputes: [],
     linkedTickets: [],
-    actions: adminOrderActions(ctx, o, flags, at),
+    actions: adminOrderActions(ctx, o, flags, at, lockedDocuments),
   };
 }
 
