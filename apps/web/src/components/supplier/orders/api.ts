@@ -25,7 +25,12 @@ import type {
 } from "@tenzen/shared";
 import type { UploadContext } from "@tenzen/ui";
 import { SESSION_EXPIRED_EVENT } from "@/components/shell/client-api";
-import { uploadFile, type ApiFailure, type ApiResult, type FieldIssue } from "@/components/supplier/api";
+import {
+  uploadFile,
+  type ApiFailure,
+  type ApiResult,
+  type FieldIssue,
+} from "@/components/supplier/api";
 
 export type { ApiFailure, ApiResult };
 
@@ -186,9 +191,7 @@ export const postOrderMessage = (
 // ---- Shipment (SSHP-02, CARR-01) -----------------------------------------------------------------------------------
 
 export const listCarriers = (mode: ShipmentMethod | null) =>
-  request<z.infer<typeof carrierListSchema>>(
-    `/api/v1/carriers${mode ? `?mode=${enc(mode)}` : ""}`,
-  );
+  request<z.infer<typeof carrierListSchema>>(`/api/v1/carriers${mode ? `?mode=${enc(mode)}` : ""}`);
 
 /** SSHP-02: Idempotency-Key required (it creates a shipment); the caller keeps one key per form submission. */
 export const createShipment = (id: string, body: ShipmentCreateInput, idempotencyKey: string) =>

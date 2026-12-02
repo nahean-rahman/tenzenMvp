@@ -129,10 +129,7 @@ function Fact({ term, children, testId }: { term: string; children: ReactNode; t
 }
 
 /** The newest page merged with older pages already loaded (no duplicates, oldest first). */
-function mergeThread(
-  prev: Load<Thread>,
-  m: { ok: true; data: Thread } | ApiFailure,
-): Load<Thread> {
+function mergeThread(prev: Load<Thread>, m: { ok: true; data: Thread } | ApiFailure): Load<Thread> {
   if (!m.ok) return { state: "error", failure: m };
   if (prev.state !== "ready") return { state: "ready", data: m.data };
   const ids = new Set(m.data.items.map((x) => x.id));
@@ -183,9 +180,7 @@ export function SupplierOrderDetail({
   const [thread, setThread] = useState<Load<Thread>>({ state: "loading" });
   const [olderBusy, setOlderBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
-  const [dialog, setDialog] = useState<
-    null | "accept" | "reject" | "changes" | "shipment"
-  >(null);
+  const [dialog, setDialog] = useState<null | "accept" | "reject" | "changes" | "shipment">(null);
   const [busy, setBusy] = useState<null | "start" | "ready" | "remind" | "note">(null);
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -238,9 +233,7 @@ export function SupplierOrderDetail({
   }, [orderId, openShipment, readOnly]);
 
   const recordTitle =
-    order.state === "ready"
-      ? `${order.data.id} · ${order.data.buyer.company.name} · Order`
-      : null;
+    order.state === "ready" ? `${order.data.id} · ${order.data.buyer.company.name} · Order` : null;
   useRecordArrival(headingRef, recordTitle);
 
   const announce = (n: NonNullable<Notice>) => {
@@ -309,7 +302,11 @@ export function SupplierOrderDetail({
     const r = await call();
     setBusy(null);
     if (!r.ok) {
-      announce({ tone: "warning", title: `We couldn't ${ORDER_ACTION_TEXT[verb]}`, body: describeOrderFailure(r, verb) });
+      announce({
+        tone: "warning",
+        title: `We couldn't ${ORDER_ACTION_TEXT[verb]}`,
+        body: describeOrderFailure(r, verb),
+      });
       if (r.status === 409) reload();
       return;
     }
@@ -333,7 +330,11 @@ export function SupplierOrderDetail({
     }
     setNote("");
     setNoteError(null);
-    announce({ tone: "success", title: "Progress note added", body: "The buyer sees it in the order activity." });
+    announce({
+      tone: "success",
+      title: "Progress note added",
+      body: "The buyer sees it in the order activity.",
+    });
     reload();
   };
 
@@ -475,8 +476,8 @@ export function SupplierOrderDetail({
         <div data-testid="order-late-cancel">
           <InlineAlert tone="warning" title="This order was not accepted in time">
             The acceptance deadline
-            {o.acceptanceDeadline ? <> ({atText(o.acceptanceDeadline)})</> : null}{" "}
-            has passed, so the order is cancelled automatically and can no longer be accepted.
+            {o.acceptanceDeadline ? <> ({atText(o.acceptanceDeadline)})</> : null} has passed, so
+            the order is cancelled automatically and can no longer be accepted.
           </InlineAlert>
         </div>
       ) : null}
@@ -494,8 +495,8 @@ export function SupplierOrderDetail({
             <Section title="Actions" testId="order-actions-panel">
               {pending && o.acceptanceDeadline ? (
                 <p className="t-body text-ink">
-                  Accept or reject by {atText(o.acceptanceDeadline)}. After that the order
-                  cancels automatically.
+                  Accept or reject by {atText(o.acceptanceDeadline)}. After that the order cancels
+                  automatically.
                 </p>
               ) : o.status === "accepted" ? (
                 <p className="t-body text-ink">
@@ -513,18 +514,29 @@ export function SupplierOrderDetail({
                 <p className="t-body text-ink">
                   Waiting for the buyer to confirm delivery.
                   {o.delivery.autoConfirmAt ? (
-                    <> It confirms automatically on <DateText value={o.delivery.autoConfirmAt} />.</>
+                    <>
+                      {" "}
+                      It confirms automatically on <DateText value={o.delivery.autoConfirmAt} />.
+                    </>
                   ) : null}
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
                 {act.accept ? (
-                  <Button variant={variant("accept")} onClick={() => setDialog("accept")} data-testid="order-accept">
+                  <Button
+                    variant={variant("accept")}
+                    onClick={() => setDialog("accept")}
+                    data-testid="order-accept"
+                  >
                     Accept Order
                   </Button>
                 ) : null}
                 {act.reject ? (
-                  <Button variant="outline" onClick={() => setDialog("reject")} data-testid="order-reject">
+                  <Button
+                    variant="outline"
+                    onClick={() => setDialog("reject")}
+                    data-testid="order-reject"
+                  >
                     Reject Order
                   </Button>
                 ) : null}
@@ -545,7 +557,12 @@ export function SupplierOrderDetail({
                     variant={variant("ready")}
                     loading={busy === "ready"}
                     onClick={() =>
-                      void run("ready", () => markReady(o.id), "ready", "The order is ready for shipment")
+                      void run(
+                        "ready",
+                        () => markReady(o.id),
+                        "ready",
+                        "The order is ready for shipment",
+                      )
                     }
                     data-testid="order-mark-ready"
                   >
@@ -582,10 +599,14 @@ export function SupplierOrderDetail({
                   </Button>
                 ) : null}
                 {act.requestChanges ? (
-                  <Button variant="outline" onClick={() => {
+                  <Button
+                    variant="outline"
+                    onClick={() => {
                       setChangesKey((k) => k + 1);
                       setDialog("changes");
-                    }} data-testid="order-request-changes">
+                    }}
+                    data-testid="order-request-changes"
+                  >
                     Request Changes
                   </Button>
                 ) : null}
@@ -656,7 +677,9 @@ export function SupplierOrderDetail({
             <dl className="grid gap-3 @xl:grid-cols-2">
               <Fact term="Incoterm">{o.incoterm ?? "Not set"}</Fact>
               <Fact term="Payment terms">
-                {o.paymentTermsCode ? PAYMENT_LABELS[o.paymentTermsCode] : (o.paymentTerms ?? "Not set")}
+                {o.paymentTermsCode
+                  ? PAYMENT_LABELS[o.paymentTermsCode]
+                  : (o.paymentTerms ?? "Not set")}
               </Fact>
               {o.buyerPoNumber ? <Fact term="Buyer PO">{o.buyerPoNumber}</Fact> : null}
               {o.forwarderNote ? <Fact term="Forwarder">{o.forwarderNote}</Fact> : null}
@@ -675,7 +698,9 @@ export function SupplierOrderDetail({
               ) : null}
               <Fact term="Source">
                 {o.source.kind === "quotation" && o.source.quotationId ? (
-                  <>Quotation <RecordId id={o.source.quotationId} /></>
+                  <>
+                    Quotation <RecordId id={o.source.quotationId} />
+                  </>
                 ) : o.source.kind === "inquiry" && o.source.inquiryId ? (
                   <>
                     Inquiry{" "}
@@ -701,7 +726,11 @@ export function SupplierOrderDetail({
                 {o.shipments.map((s) => (
                   <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex min-w-0 flex-col gap-1">
-                      <Link href={shipmentHref(s.id)} className={linkClass} data-testid="order-shipment-link">
+                      <Link
+                        href={shipmentHref(s.id)}
+                        className={linkClass}
+                        data-testid="order-shipment-link"
+                      >
                         <RecordId id={s.id} />
                       </Link>
                       <span className="t-small text-ink-muted">
@@ -839,7 +868,10 @@ export function SupplierOrderDetail({
               ) : null}
             </dl>
             {contact ? (
-              <dl className="flex flex-col gap-3 border-t border-line pt-3" data-testid="order-buyer-contact">
+              <dl
+                className="flex flex-col gap-3 border-t border-line pt-3"
+                data-testid="order-buyer-contact"
+              >
                 <Fact term="Contact">{contact.name}</Fact>
                 {contact.email ? (
                   <Fact term="Email">
@@ -871,11 +903,17 @@ export function SupplierOrderDetail({
                 </Fact>
                 <Fact term="Amount" testId="order-payment-amount">
                   {payment.masked || !payment.amount ? (
-                    <span className="inline-flex items-center gap-1.5 text-ink-muted" data-testid="order-payment-masked">
-                                            Hidden. Your role doesn&apos;t include finance access.
+                    <span
+                      className="inline-flex items-center gap-1.5 text-ink-muted"
+                      data-testid="order-payment-masked"
+                    >
+                      Hidden. Your role doesn&apos;t include finance access.
                     </span>
                   ) : (
-                    <Money amountMinor={payment.amount.amountMinor} currency={payment.amount.currency} />
+                    <Money
+                      amountMinor={payment.amount.amountMinor}
+                      currency={payment.amount.currency}
+                    />
                   )}
                 </Fact>
                 {payment.clearanceEligibleAt ? (
@@ -886,8 +924,8 @@ export function SupplierOrderDetail({
               </dl>
             ) : (
               <p className="t-body text-ink-muted" data-testid="order-payment-none">
-                Payment tracking starts when you accept the order. Tenzen records payments; no money moves
-                through this page.
+                Payment tracking starts when you accept the order. Tenzen records payments; no money
+                moves through this page.
               </p>
             )}
           </Section>
@@ -925,7 +963,8 @@ export function SupplierOrderDetail({
         }}
       >
         <p className="t-body text-ink">
-          {buyer.company.name} · <Money amountMinor={o.total.amountMinor} currency={o.total.currency} />
+          {buyer.company.name} ·{" "}
+          <Money amountMinor={o.total.amountMinor} currency={o.total.currency} />
         </p>
       </OrderActionDialog>
 
@@ -942,7 +981,11 @@ export function SupplierOrderDetail({
             throw new Error(describeOrderFailure(r, "reject"));
           }
           setOrder({ state: "ready", data: r.data });
-          announce({ tone: "success", title: `Order ${o.id} rejected`, body: "The buyer is notified with your reason." });
+          announce({
+            tone: "success",
+            title: `Order ${o.id} rejected`,
+            body: "The buyer is notified with your reason.",
+          });
         }}
       />
 
@@ -955,7 +998,11 @@ export function SupplierOrderDetail({
         onConflict={reload}
         onSent={() => {
           setDialog(null);
-          announce({ tone: "success", title: "Change request sent", body: "It's in the order messages." });
+          announce({
+            tone: "success",
+            title: "Change request sent",
+            body: "It's in the order messages.",
+          });
           void fetchThread();
         }}
       />

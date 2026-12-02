@@ -28,7 +28,12 @@ import {
 } from "@tenzen/ui";
 import Link from "@/components/link";
 import { PanelLoadFailure, PanelSkeleton } from "@/components/buyer/states";
-import { listOrders, type ApiFailure, type SupplierOrderPage, type SupplierOrderSummary } from "./api";
+import {
+  listOrders,
+  type ApiFailure,
+  type SupplierOrderPage,
+  type SupplierOrderSummary,
+} from "./api";
 import {
   LIST_PATH,
   ORDER_TABS,
@@ -286,9 +291,7 @@ export function OrderList({ tab, q, canShip }: { tab: OrderTab; q: string; canSh
             {filtered ? (
               <EmptyState
                 headingLevel={2}
-                title={
-                  q ? "No orders match your search" : `No orders in ${tabLabel}`
-                }
+                title={q ? "No orders match your search" : `No orders in ${tabLabel}`}
                 description={
                   q
                     ? "Check the order ID or try another buyer or item name."

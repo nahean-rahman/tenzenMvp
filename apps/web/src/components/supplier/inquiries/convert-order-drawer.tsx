@@ -25,13 +25,14 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "@tenzen/ui";
-import { PAYMENT_LABELS, UNIT_SELECT_OPTIONS, incotermOptions, paymentOptions } from "@/components/rfq/labels";
-import { getQuotation } from "@/components/supplier/quotations/api";
 import {
-  convertToOrder,
-  type ConvertToOrderResult,
-  type SupplierInquiry,
-} from "./api";
+  PAYMENT_LABELS,
+  UNIT_SELECT_OPTIONS,
+  incotermOptions,
+  paymentOptions,
+} from "@/components/rfq/labels";
+import { getQuotation } from "@/components/supplier/quotations/api";
+import { convertToOrder, type ConvertToOrderResult, type SupplierInquiry } from "./api";
 import { describeInquiryFailure } from "./labels";
 
 type Line = {
@@ -83,12 +84,15 @@ function lineErrors(l: Line): LineErrors {
   else if (!Number.isInteger(q) || q < 1 || q > MAX_QTY)
     e.quantity = "Enter a whole number of at least 1.";
   if (!l.unit.trim()) e.unit = "Choose a unit.";
-  if (l.unitPriceMinor === null || l.unitPriceMinor < 1n) e.unitPrice = "Enter a unit price above 0.";
+  if (l.unitPriceMinor === null || l.unitPriceMinor < 1n)
+    e.unitPrice = "Enter a unit price above 0.";
   return e;
 }
 
 /** The prefill (D7): the inquiry's product and quantity, overridden by the latest non-draft quotation's terms. */
-async function prefill(inq: SupplierInquiry): Promise<{ form: Form; fromQuotation: string | null }> {
+async function prefill(
+  inq: SupplierInquiry,
+): Promise<{ form: Form; fromQuotation: string | null }> {
   const base: Line = {
     key: newKey(),
     productId: inq.product?.id ?? null,
@@ -97,13 +101,20 @@ async function prefill(inq: SupplierInquiry): Promise<{ form: Form; fromQuotatio
     unit: inq.unit ?? "",
     unitPriceMinor: null,
   };
-  const form: Form = { currency: "USD", incoterm: NONE, paymentTerms: NONE, message: "", lines: [base] };
+  const form: Form = {
+    currency: "USD",
+    incoterm: NONE,
+    paymentTerms: NONE,
+    message: "",
+    lines: [base],
+  };
   const latest = [...inq.quotations]
     .filter((q) => q.status !== "draft")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   if (!latest) return { form, fromQuotation: null };
   const r = await getQuotation(latest.id);
-  const currency = (r.ok ? (r.data.unitPrice?.currency ?? r.data.total?.currency) : null) ??
+  const currency =
+    (r.ok ? (r.data.unitPrice?.currency ?? r.data.total?.currency) : null) ??
     latest.unitPrice?.currency ??
     latest.total.currency;
   const unitPrice = r.ok ? r.data.unitPrice : (latest.unitPrice ?? null);
@@ -185,11 +196,15 @@ export function ConvertOrderDrawer({
   };
 
   const setLine = (i: number, patch: Partial<Line>) =>
-    setForm((f) => (f ? { ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) } : f));
+    setForm((f) =>
+      f ? { ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) } : f,
+    );
 
   const total = form?.lines.reduce(
     (a, l) =>
-      a + (l.unitPriceMinor ?? 0n) * BigInt(Number.isInteger(Number(l.quantity)) ? Number(l.quantity) : 0),
+      a +
+      (l.unitPriceMinor ?? 0n) *
+        BigInt(Number.isInteger(Number(l.quantity)) ? Number(l.quantity) : 0),
     0n,
   );
 
@@ -339,7 +354,9 @@ export function ConvertOrderDrawer({
                       <Input
                         inputMode="numeric"
                         value={l.quantity}
-                        onChange={(e) => setLine(i, { quantity: e.target.value.replace(/[^\d]/g, "") })}
+                        onChange={(e) =>
+                          setLine(i, { quantity: e.target.value.replace(/[^\d]/g, "") })
+                        }
                         onBlur={() => touch(i, "quantity")}
                         data-testid={`convert-line-${i}-quantity`}
                       />
@@ -380,7 +397,14 @@ export function ConvertOrderDrawer({
                       ...form,
                       lines: [
                         ...form.lines,
-                        { key: newKey(), productId: null, name: "", quantity: "", unit: "", unitPriceMinor: null },
+                        {
+                          key: newKey(),
+                          productId: null,
+                          name: "",
+                          quantity: "",
+                          unit: "",
+                          unitPriceMinor: null,
+                        },
                       ],
                     })
                   }

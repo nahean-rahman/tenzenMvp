@@ -12,7 +12,15 @@ import { defaultFlagValue } from "../../packages/shared/src/feature-flags";
 import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { originHeader, pickOption, signInFresh } from "./helpers";
-import { apiSession, checkPage, db, orderWorld, switchTo, token, type OrderWorld } from "./orders-fixtures";
+import {
+  apiSession,
+  checkPage,
+  db,
+  orderWorld,
+  switchTo,
+  token,
+  type OrderWorld,
+} from "./orders-fixtures";
 
 /** Release switches are code-only (ADR-007 §8): the app under test serves the same default. */
 const ORDERS_LIVE = defaultFlagValue("FF_RELEASE_M4_ORDERS", "test");
@@ -80,11 +88,18 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await page.goto(`/supplier/inquiries/${id}`);
     await sinq13;
     await pickOption(page, "Assigned to", "sales member (fictional)");
-    await expect(page.getByTestId("inquiry-notice")).toContainText("Assigned to sales member (fictional)");
+    await expect(page.getByTestId("inquiry-notice")).toContainText(
+      "Assigned to sales member (fictional)",
+    );
     await expect
-      .poll(async () =>
-        (await db.inquiry.findFirstOrThrow({ where: { publicId: id }, select: { assignedToId: true } }))
-          .assignedToId,
+      .poll(
+        async () =>
+          (
+            await db.inquiry.findFirstOrThrow({
+              where: { publicId: id },
+              select: { assignedToId: true },
+            })
+          ).assignedToId,
       )
       .toBe(w.supplier.members.sales!.id);
     await checkPage(page);
@@ -119,7 +134,14 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
         headers: { ...originHeader(page), "idempotency-key": randomUUID() },
         data: {
           currency: "USD",
-          lines: [{ name: "Jute bags (fictional)", quantity: 10, unit: "pcs", unitPrice: { amountMinor: 100, currency: "USD" } }],
+          lines: [
+            {
+              name: "Jute bags (fictional)",
+              quantity: 10,
+              unit: "pcs",
+              unitPrice: { amountMinor: 100, currency: "USD" },
+            },
+          ],
         },
       });
       expect(res.status()).toBe(403);
@@ -146,12 +168,16 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await page.getByTestId("inquiry-convert-order").click();
     const drawer = drawerOf(page, id);
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByTestId("convert-prefill-source")).toContainText(`Prefilled from quotation ${qt}`);
+    await expect(drawer.getByTestId("convert-prefill-source")).toContainText(
+      `Prefilled from quotation ${qt}`,
+    );
     await expect(drawer.getByTestId("convert-line-0-quantity")).toHaveValue("5000");
     await expect(drawer.getByTestId("convert-line-0-price")).toHaveValue("1.45");
     await expect(drawer.getByTestId("convert-total")).toContainText("$7,250.00");
     await expect(drawer.getByRole("combobox", { name: /Incoterm/ })).toContainText("FOB");
-    await expect(drawer.getByRole("combobox", { name: /Payment terms/ })).toContainText("30/70 T/T");
+    await expect(drawer.getByRole("combobox", { name: /Payment terms/ })).toContainText(
+      "30/70 T/T",
+    );
     await checkPage(page);
 
     // A clean drawer closes without asking.
@@ -210,7 +236,13 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await checkPage(page);
     const order = await db.order.findFirstOrThrow({
       where: { inquiry: { publicId: id } },
-      select: { publicId: true, status: true, totalMinor: true, incoterm: true, paymentTerms: true },
+      select: {
+        publicId: true,
+        status: true,
+        totalMinor: true,
+        incoterm: true,
+        paymentTerms: true,
+      },
     });
     expect(order.status).toBe("draft");
     expect(order.totalMinor).toBe(870_000n);
@@ -222,18 +254,29 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await done.getByTestId("inquiry-converted-link").click();
     await page.waitForURL(`**/supplier/orders/${order.publicId}`);
     await expect(page.getByTestId("order-status")).toContainText("Draft");
-    await expect(page.getByTestId("order-messages")).toContainText(`Draft for your review ${w.tok}`);
+    await expect(page.getByTestId("order-messages")).toContainText(
+      `Draft for your review ${w.tok}`,
+    );
     await expect(page.getByTestId("order-buyer-company")).toContainText(w.buyer.companyName);
     // Converted Drafts are listed for the supplier (D7), unlike the buyer's cart Drafts (D6).
     await page.goto("/supplier/orders");
-    await expect(page.locator(`[data-testid="order-actions-${order.publicId}"]:visible`)).toBeVisible();
+    await expect(
+      page.locator(`[data-testid="order-actions-${order.publicId}"]:visible`),
+    ).toBeVisible();
 
     // A second conversion of the same inquiry is refused (409).
     const again = await owner.post(`/api/v1/supplier/inquiries/${id}/convert-to-order`, {
       headers: { "idempotency-key": randomUUID() },
       data: {
         currency: "USD",
-        lines: [{ name: "Jute bags (fictional)", quantity: 10, unit: "pcs", unitPrice: { amountMinor: 100, currency: "USD" } }],
+        lines: [
+          {
+            name: "Jute bags (fictional)",
+            quantity: 10,
+            unit: "pcs",
+            unitPrice: { amountMinor: 100, currency: "USD" },
+          },
+        ],
       },
     });
     expect(again.status()).toBe(409);
@@ -251,7 +294,9 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await page.goto(`/supplier/inquiries/${id}`);
     await page.getByTestId("inquiry-convert-order").click();
     const drawer = drawerOf(page, id);
-    await expect(drawer.getByTestId("convert-prefill-source")).toContainText("Prefilled from the inquiry");
+    await expect(drawer.getByTestId("convert-prefill-source")).toContainText(
+      "Prefilled from the inquiry",
+    );
     await expect(drawer.getByTestId("convert-line-0-quantity")).toHaveValue("5000");
     await drawer.getByTestId("convert-line-0-name").fill(`Jute shopping bags ${w.tok} (fictional)`);
     await drawer.getByTestId("convert-submit").click();
@@ -260,9 +305,14 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await drawer.getByTestId("convert-line-0-price").fill("1.20");
 
     // The inquiry is closed meanwhile: SINQ-08 answers 409 and the drawer explains it.
-    await db.inquiry.update({ where: { publicId: id }, data: { status: "closed", closedAt: new Date() } });
+    await db.inquiry.update({
+      where: { publicId: id },
+      data: { status: "closed", closedAt: new Date() },
+    });
     await drawer.getByTestId("convert-submit").click();
-    await expect(drawer.getByTestId("convert-error")).toContainText("already converted to an order or closed");
+    await expect(drawer.getByTestId("convert-error")).toContainText(
+      "already converted to an order or closed",
+    );
     await checkPage(page);
   });
 });

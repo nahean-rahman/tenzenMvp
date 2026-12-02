@@ -718,7 +718,9 @@ export function InquiryDetail({
             setConverting(false);
             setConverted(res.order.id);
             requestAnimationFrame(() =>
-              document.querySelector<HTMLElement>('[data-testid="inquiry-converted-link"]')?.focus(),
+              document
+                .querySelector<HTMLElement>('[data-testid="inquiry-converted-link"]')
+                ?.focus(),
             );
             reload();
           }}

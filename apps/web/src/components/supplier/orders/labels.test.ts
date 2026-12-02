@@ -45,7 +45,13 @@ describe("supplier order labels (WF-049 / WF-050)", () => {
   });
 
   it("counts tabs from statusCounts", () => {
-    const counts = { pending_supplier_acceptance: 2, shipped: 1, in_transit: 3, draft: 1, on_hold: 1 };
+    const counts = {
+      pending_supplier_acceptance: 2,
+      shipped: 1,
+      in_transit: 3,
+      draft: 1,
+      on_hold: 1,
+    };
     expect(tabCount("all", counts)).toBe(8);
     expect(tabCount("shipped", counts)).toBe(4);
     expect(tabCount("to_accept", counts)).toBe(2);
@@ -63,22 +69,26 @@ describe("supplier order labels (WF-049 / WF-050)", () => {
 
   it("words failures without blaming the person, with a way forward", () => {
     expect(describeOrderFailure(fail({ status: 0 }), "accept")).toMatch(/connection/);
-    expect(describeOrderFailure(fail({ status: 403, reason: "impersonation_read_only" }), "accept")).toMatch(
-      /viewing this account as support/,
-    );
+    expect(
+      describeOrderFailure(fail({ status: 403, reason: "impersonation_read_only" }), "accept"),
+    ).toMatch(/viewing this account as support/);
     expect(describeOrderFailure(fail({ status: 403 }), "accept")).toMatch(/Owner for access/);
     expect(
       describeOrderFailure(
-        fail({ status: 409, reason: "invalid_state_transition", details: { effectiveStatus: "cancelled" } }),
+        fail({
+          status: 409,
+          reason: "invalid_state_transition",
+          details: { effectiveStatus: "cancelled" },
+        }),
         "accept",
       ),
     ).toMatch(/deadline has passed/);
-    expect(describeOrderFailure(fail({ status: 409, reason: "shipment_exists" }), "shipment")).toMatch(
-      /already has a shipment/,
-    );
-    expect(describeOrderFailure(fail({ status: 429, reason: "reminder_too_soon" }), "remind")).toMatch(
-      /reminder was sent recently/,
-    );
+    expect(
+      describeOrderFailure(fail({ status: 409, reason: "shipment_exists" }), "shipment"),
+    ).toMatch(/already has a shipment/);
+    expect(
+      describeOrderFailure(fail({ status: 429, reason: "reminder_too_soon" }), "remind"),
+    ).toMatch(/reminder was sent recently/);
     expect(describeOrderFailure(fail({ status: 500, requestId: "req_1" }), "ready")).toBe(
       "We couldn't mark the order ready for shipment. Try again in a moment (reference req_1).",
     );
