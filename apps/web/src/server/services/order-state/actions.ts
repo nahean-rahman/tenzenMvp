@@ -108,6 +108,10 @@ export interface DraftOrderInput {
   lines: readonly DraftLineInput[];
   inquiryId?: string | null;
   quotationId?: string | null;
+  /** ORD-13 reorder (BR-ORD-19): the Completed order copied; such a Draft is never the D6 cart. */
+  reorderedFrom?: { id: string; publicId: string } | null;
+  /** OrderShipTo snapshot (BR-ACC-15), copied by ORD-13. */
+  shipTo?: Record<string, unknown> | null;
 }
 
 /**
@@ -138,6 +142,8 @@ export async function createDraftOrder(t: TradeContext, caller: OrderCaller, inp
         paymentTerms: input.paymentTerms ?? null,
         inquiryId: input.inquiryId ?? null,
         quotationId: input.quotationId ?? null,
+        reorderedFromId: input.reorderedFrom?.id ?? null,
+        shipTo: (input.shipTo ?? undefined) as never,
         statusChangedAt: t.at,
         items: {
           create: lines.map((l) => ({
@@ -166,7 +172,11 @@ export async function createDraftOrder(t: TradeContext, caller: OrderCaller, inp
     entityId: order.id,
     entityPublicId: order.publicId,
     after: { status: "draft", totalMinor: Number(subtotal + shipping), currency: input.currency, lines: lines.length },
-    metadata: input.inquiryId ? { source: "inquiry" } : { source: "direct" },
+    metadata: input.inquiryId
+      ? { source: "inquiry" }
+      : input.reorderedFrom
+        ? { source: "reorder", reorderedFromId: input.reorderedFrom.publicId }
+        : { source: "direct" },
     meta: caller.meta,
   });
   return order;
@@ -485,6 +495,8 @@ export async function markShipmentDelivered(
 export interface ConfirmInput {
   condition?: DeliveryCondition | null;
   photoFileId?: string | null;
+  /** ORD-08 optional buyer note: kept as the `delivery_confirmed` timeline note (OrderDelivery `note`). */
+  note?: string | null;
 }
 
 /**
@@ -497,7 +509,7 @@ async function confirmLocked(
   order: LockedOrder,
   payments: LockedPayment[],
   caller: OrderCaller,
-  o: { auto: boolean; condition?: DeliveryCondition | null; photoFileId?: string | null },
+  o: { auto: boolean; condition?: DeliveryCondition | null; photoFileId?: string | null; note?: string | null },
 ): Promise<void> {
   const clearanceEligibleAt = addOrderDays(t.at, ORDER_CLEARANCE_DAYS);
   const { count } = await t.tx.order.updateMany({
@@ -534,6 +546,7 @@ async function confirmLocked(
     orderId: order.id,
     kind: o.auto ? "auto_confirmed" : "delivery_confirmed",
     party: caller.party,
+    note: o.note ?? null,
     metadata: o.condition ? { condition: o.condition } : {},
   });
   await movePaymentOnConfirmation(t, order, payments, caller);
@@ -563,7 +576,7 @@ export async function confirmDelivery(t: TradeContext, orderId: string, caller: 
   } else if (order.status !== "delivered") {
     throw new InvalidTransitionError("order", order.status, "delivered", "confirm_delivery");
   }
-  await confirmLocked(t, order, payments, caller, { auto: false, condition: input.condition, photoFileId: input.photoFileId });
+  await confirmLocked(t, order, payments, caller, { auto: false, condition: input.condition, photoFileId: input.photoFileId, note: input.note });
   const names = await orderParties(t, order.buyerCompanyId, order.supplierId);
   notifyOrder(t, order, "order.delivery_confirmed_supplier", "supplier", { companyName: names.buyerName });
   t.notices.add("order.delivery_confirmed_finance", { kind: "staff", roles: ["finance"] }, { orderPublicId: order.publicId }, { data: { orderId: order.publicId } });
