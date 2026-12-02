@@ -241,7 +241,7 @@ describe("SINQ-02 detail", () => {
     expect(v.attachments.map((a: { uploadId: string }) => a.uploadId)).toEqual([noteFile.id]);
     expect(v.actions).toEqual({ reply: false, note: false, sendQuotation: false, assign: false, close: false, convertToOrder: false });
     const o = await json(await get(detail, w.supSales.jar, inq.publicId));
-    expect(o.actions).toEqual({ reply: true, note: true, sendQuotation: true, assign: true, close: true, convertToOrder: false });
+    expect(o.actions).toEqual({ reply: true, note: true, sendQuotation: true, assign: true, close: true, convertToOrder: true });
 
     await db.inquiry.update({ where: { id: inq.id }, data: { shareBusinessCard: true } });
     expect((await json(await get(detail, w.supOwner.jar, inq.publicId))).buyerInfo.contact).toMatchObject({ name: "Buyer owner", email: w.owner.email });

@@ -1,10 +1,9 @@
-// Server-only read for the WF-044 assignee filter and the WF-045 "Assign to team member" picker (BR-INQ-10): the
-// active members of the caller's own supplier company, id and name only. The contract has no member list for the
-// non-owner roles that may assign (TEAM-01 is Owner-only), so the page reads it here with the same predicate SINQ-06
-// enforces (active, not deleted, same supplier company; any role). Callers have passed the page guard
-// (`supplier.inquiries.view`); SINQ-01/06 re-check the company on every request.
-import { db } from "@/server/db";
+// WF-044 assignee filter and WF-045 "Assign to team member" picker (BR-INQ-10). T4-F3: the members come from the SINQ-13
+// service (`GET /api/v1/supplier/inquiries/assignees`), the one implementation of "who may be assigned" (the predicate
+// SINQ-06 enforces); this server component helper only adapts its shape for the existing screens. Callers have passed
+// the page guard (`supplier.inquiries.view`); SINQ-01/06 re-check the company on every request.
 import type { SessionContext } from "@/server/session";
+import { listSupplierInquiryAssignees } from "@/server/services/supplier-inquiry-assignees";
 
 export interface TeamMemberRef {
   id: string;
@@ -12,18 +11,7 @@ export interface TeamMemberRef {
 }
 
 export async function inquiryTeamMembers(ctx: SessionContext): Promise<TeamMemberRef[]> {
-  const m = ctx.memberships.find((x) => x.companyKind === "supplier");
-  if (!m) return [];
-  const rows = await db().membership.findMany({
-    where: {
-      companyKind: "supplier",
-      supplierCompanyId: m.companyId,
-      user: { status: "active", deletedAt: null },
-    },
-    select: { user: { select: { id: true, name: true } } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  return rows
-    .map((r) => ({ id: r.user.id, name: r.user.name }))
-    .sort((a, b) => a.name.localeCompare(b.name, "en"));
+  if (!ctx.memberships.some((x) => x.companyKind === "supplier")) return [];
+  const { items } = await listSupplierInquiryAssignees(ctx);
+  return items.map(({ id, name }) => ({ id, name }));
 }

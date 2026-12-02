@@ -25,9 +25,11 @@ export interface OrderBuyerInfo {
 
 /**
  * components/schemas/OrderBuyerInfo. `via` is the result of the order access check (orderReadVia), so a caller cannot
- * build it without having passed that check. The contact is the first of the user who placed the order, the user who
- * created it and the buyer who sent the inquiry of a Convert-to-order Draft who is still a member of the buyer company;
- * otherwise the company's contact block (onboarding), otherwise null. A former member's details are never shown.
+ * build it without having passed that check. **Contact source (contract SORD-02, CTO ruling 2 Dec 2026, T4-03):** only
+ * `orders.placed_by_user_id` (the buyer who submitted the order, ORD-03, or accepted the quotation, BQT-06), and only
+ * while that user is still a member of the buyer company (a former member's details are never shown). Null otherwise:
+ * a Convert-to-order Draft before the buyer submits it (D7), or a user removed later. Never derived from
+ * `created_by_id`, the inquiry's sender, the company owner or the company contact block.
  */
 export async function orderBuyerIdentity(db: DbOrTx, via: OrderReadVia, order: OrderIdentityRow): Promise<OrderBuyerInfo | null> {
   void via; // every reader of the order may see it (D5); the parameter proves the access check ran
@@ -39,31 +41,19 @@ export async function orderBuyerIdentity(db: DbOrTx, via: OrderReadVia, order: O
       country: true,
       businessType: true,
       createdAt: true,
-      contactName: true,
-      contactEmail: true,
-      contactPhone: true,
     },
   });
   if (!company) return null;
 
-  const inquiryBuyer = order.inquiryId
-    ? (await db.inquiry.findFirst({ where: { id: order.inquiryId }, select: { createdById: true } }))?.createdById ?? null
+  const person = order.placedByUserId
+    ? ((
+        await db.membership.findFirst({
+          where: { userId: order.placedByUserId, companyKind: "buyer", buyerCompanyId: order.buyerCompanyId },
+          select: { user: { select: { name: true, email: true, phone: true } } },
+        })
+      )?.user ?? null)
     : null;
-  const candidates = [order.placedByUserId, order.createdById, inquiryBuyer].filter((x): x is string => !!x);
-  const members = candidates.length
-    ? await db.membership.findMany({
-        where: { userId: { in: candidates }, companyKind: "buyer", buyerCompanyId: order.buyerCompanyId },
-        select: { user: { select: { id: true, name: true, email: true, phone: true } } },
-      })
-    : [];
-  const byId = new Map(members.map((m) => [m.user.id, m.user]));
-  const person = candidates.map((id) => byId.get(id)).find((u) => !!u && !!u.name);
-
-  const contact = person
-    ? { name: person.name as string, email: person.email ?? null, phone: person.phone ?? null }
-    : company.contactName
-      ? { name: company.contactName, email: company.contactEmail ?? null, phone: company.contactPhone ?? null }
-      : null;
+  const contact = person?.name ? { name: person.name, email: person.email ?? null, phone: person.phone ?? null } : null;
 
   return {
     company: {

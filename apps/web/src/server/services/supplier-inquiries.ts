@@ -341,7 +341,7 @@ async function supplierInquiryDto(ctx: SessionContext, inquiryId: string) {
       sendQuotation: quote,
       assign: write,
       close: write && open,
-      convertToOrder: false, // SINQ-08 is M4
+      convertToOrder: write && open, // SINQ-08 (M4, T4-19): open inquiry + `supplier.inquiries.write`
     },
   };
 }

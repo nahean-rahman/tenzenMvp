@@ -397,12 +397,14 @@ describe("D5 buyer identity: on the order surface, never on SQT-03", () => {
     }
   });
 
-  it("contact falls back to the company contact block when no order user is still a buyer member; a Convert-to-order Draft names the inquiry's buyer", async () => {
+  it("contact comes only from placed_by_user_id (contract SORD-02, CTO ruling T4-03): null for a former member and on a Convert-to-order Draft until the buyer submits", async () => {
     const leaver = await createUser({ email: uniqueEmail(`oa-left-${RUN.slice(0, 5)}`), name: "Former Buyer" });
     const o = await order({ status: "accepted", placedBy: leaver.id });
-    const lone = { ...o, createdById: leaver.id };
+    // The creator being a current member does not fill in the contact, nor does the company contact block.
+    const lone = { ...o, createdById: a.owner.id };
     const info = await orderBuyerIdentity(db, "supplier", lone);
-    expect(info?.contact).toEqual({ name: buyerA.contactName, email: buyerA.contactEmail, phone: buyerA.contactPhone });
+    expect(info?.company.id).toBe(buyerA.publicId);
+    expect(info?.contact).toBeNull();
 
     const SC = await supplierCo();
     const sOwner = await supplierMember(SC.id, "owner");
@@ -414,9 +416,13 @@ describe("D5 buyer identity: on the order surface, never on SQT-03", () => {
     });
     const via = orderReadVia(await ctxOf(sOwner.jar), draft);
     expect(via).toBe("supplier");
+    // D7: the inquiry's sender is not the contact; the company is named, the contact stays null until submit.
+    const draftInfo = await orderBuyerIdentity(db, via!, draft);
+    expect(draftInfo?.company.name).toBe(buyerA.name);
+    expect(draftInfo?.contact).toBeNull();
+    // Once the buyer submits (ORD-03 sets placed_by_user_id), the submitter is the contact.
     const viewerName = (await db.user.findUniqueOrThrow({ where: { id: a.viewer.id } })).name;
-    expect(viewerName).toBeTruthy();
-    expect((await orderBuyerIdentity(db, via!, draft))?.contact).toMatchObject({ name: viewerName, email: a.viewer.email });
+    expect((await orderBuyerIdentity(db, via!, { ...draft, placedByUserId: a.viewer.id }))?.contact).toMatchObject({ name: viewerName, email: a.viewer.email });
   });
 });
 
