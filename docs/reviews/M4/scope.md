@@ -371,3 +371,30 @@ J1 and J3 are due by **M5** (`trace-check` JOURNEYS map: J1 5, J3 5); M4 must ma
 - The Back-button guard (C7) is fixed and tested.
 - M1, M2 and M3 still pass (`./scripts/verify.sh M1`, `M2`, `M3`).
 - Nothing listed here has been silently dropped. Any descoping needs a DECISIONS entry.
+
+## CTO decisions (2 Dec 2026)
+I accept all twelve recommendations in §9 as written (option (a) each time). Notes:
+- **D1 Payment tracking start:** when the supplier accepts the order, the system creates one `awaiting` payment tracking record (D-24: tracking only, no money moves).
+  - Delivery confirmation moves the record to `pending_clearance`, from `awaiting` or `received`.
+  - The "full receipt first" path (B-13) applies only with `FF_PAYMENT_INSTALMENTS` on. The payment machine must be corrected so the approved BR-PAY-03 holds while that flag is off.
+  - Clearance (3 days after confirmation; held by an open dispute) is M5.
+- **D2 Shipment events:** supplier owner, manager and logistics record events up to Delivered. Operations may mark an order delivered, with evidence. The buyer confirms delivery from In Transit or Delivered. No carrier feed exists (D-02).
+  - The order machine keeps the fixed CLAUDE.md sequence. Who may make each move is recorded in the machine's actors and enforced on the server.
+- **D3 Ops exceptions:** only exceptions that come from approved rules or manual flags. Automatic thresholds stay behind `FF_ORDER_EXCEPTION_RULES` (off, B-84).
+- **D4 Shipment creation:** a shipment is created in `ready` when the order reaches Ready for Shipment. The shipment machine must allow that initial state, and the order still steps through every intermediate status.
+- **D5 Buyer identity on RFQ orders (T4-F6):** order pages show the buyer's company and contact from order creation (spec 05 §10). Quotation pages stay anonymous, as the M3 decision said.
+- **D6 Direct order request:** each supplier's Draft order acts as the cart. Place order moves each Draft to Pending Supplier Acceptance, with a 5-day deadline.
+- **D7 Convert inquiry to order (SINQ-08, INQ-07):** the supplier creates a Draft, prefilled from the inquiry's latest quotation. The buyer then edits or submits it as in D6.
+- **D8 Timeline:** a new `order_events` table. Every order and shipment state change still writes its `audit_logs` row too (CLAUDE.md).
+- **D9 `/buyer/shipments`:** built as a list (BSHP-03), so the sidebar link no longer leads nowhere (M3 D4 rule: no nav link may 404).
+- **D10 API changes:** the additions and role/ownership fixes in §3 are accepted. `api-architect` writes them into OpenAPI before anyone implements them.
+- **D11 Release switch:**
+  - The M4 branch turns `FF_RELEASE_M4_ORDERS` on (ADR-007 §8 amendment, as M3 did). The full M0–M3 suite is re-run with it on.
+  - RFQ awarded → closed happens on SORD-03 accept, behind `FF_RFQ_CLOSE_RULES` (B-07).
+  - Both release switches are removed in the first M5 task.
+- **D12 Deadlines:** every write checks the effective deadline on the server, so a late accept gets a 409 even if CRON-04 has not run yet. CRON-04 (auto-cancel at 5 days) and CRON-05 (auto-confirm at 7 days) use the controllable test clock.
+- **Journeys:** `e2e/journeys/m4-fulfilment.spec.ts` covers J1 steps 10–13, J3 step 10 and J4 step 6, tagged with WF-IDs. The `@J1`/`@J3`/`@J4` tags stay reserved for the full M5 journeys.
+- **Blockers B-84…B-92:** proposed defaults behind off flags. They are mirrored as `blocker:founder` issues in one batch, because each needs a founder rule.
+- **Carry-overs:**
+  - T4-F1…F6 and the "Back button (M3)" known issue are M4 tasks.
+  - The Back-button fix goes into the shared unsaved-changes guard: popstate interception.
