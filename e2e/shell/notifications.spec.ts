@@ -3,7 +3,7 @@ import { REMOTE, NEEDS_FIXTURE_RESET } from "../remote";
 import { BUYER_OWNER, SUPPLIER_OWNER, expectNoAxeViolations, hydrated, signIn } from "./helpers";
 
 test.describe("@WF-114 notifications panel", () => {
-  test("@WF-114 bell opens the panel with the caller's NTF-01 feed and a link to the notification centre", async ({
+  test("@WF-114 bell opens the panel with the caller's NTF-01 feed and no link to the unbuilt notification centre", async ({
     page,
   }) => {
     await signIn(page, BUYER_OWNER);
@@ -33,10 +33,10 @@ test.describe("@WF-114 notifications panel", () => {
       await expect(rows).toHaveCount(feed.items.length);
       for (const n of feed.items) await expect(panel.getByText(n.title).first()).toBeVisible();
     }
-    await expect(panel.getByRole("link", { name: "View All Notifications" })).toHaveAttribute(
-      "href",
-      "/buyer/notifications",
-    );
+    // The notification centre (/buyer/notifications) ships with M5: while FF_RELEASE_M5_MONEY_SUPPORT is off (the
+    // shipped default) the panel has no "View all" link (M3 D4: no visible link returns 404).
+    await expect(panel.getByRole("link", { name: "View All Notifications" })).toHaveCount(0);
+    await expect(panel.locator('a[href="/buyer/notifications"]')).toHaveCount(0);
     await expectNoAxeViolations(page);
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();

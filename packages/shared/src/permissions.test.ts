@@ -242,3 +242,190 @@ describe("RFQ visibility rules", () => {
     expect(isRfqQuotable(rfq, { ...supplier, status: "suspended" }, now)).toBe(false);
   });
 });
+
+// ---- M3 trade keys (scope §6, docs/reviews/M3/scope.md; ROLES_AND_PERMISSIONS "M3 endpoint keys") ---------------
+describe("M3 trade keys: holders per scope §6", () => {
+  const holders: Record<string, RoleCode[]> = {
+    "buyer.inquiries.view": ["buyer.owner", "buyer.manager", "buyer.viewer"],
+    "buyer.inquiries.write": ["buyer.owner", "buyer.manager"],
+    "buyer.rfqs.view": ["buyer.owner", "buyer.manager", "buyer.viewer"],
+    "buyer.rfqs.write": ["buyer.owner", "buyer.manager"],
+    "buyer.quotations.view": ["buyer.owner", "buyer.manager", "buyer.viewer"],
+    "buyer.quotations.respond": ["buyer.owner", "buyer.manager"],
+    "buyer.quotations.accept": ["buyer.owner", "buyer.manager"],
+    "supplier.inquiries.view": [
+      "supplier.owner",
+      "supplier.manager",
+      "supplier.sales",
+      "supplier.logistics",
+      "supplier.viewer",
+    ],
+    "supplier.inquiries.write": ["supplier.owner", "supplier.manager", "supplier.sales"],
+    "supplier.rfqs.view": [
+      "supplier.owner",
+      "supplier.manager",
+      "supplier.sales",
+      "supplier.logistics",
+      "supplier.viewer",
+    ],
+    "supplier.rfqs.write": ["supplier.owner", "supplier.manager", "supplier.sales"],
+    "supplier.quotations.view": [
+      "supplier.owner",
+      "supplier.manager",
+      "supplier.sales",
+      "supplier.finance",
+      "supplier.viewer",
+    ],
+    "supplier.quotations.write": ["supplier.owner", "supplier.manager", "supplier.sales"],
+    "admin.trade.view": [
+      "staff.super_admin",
+      "staff.verification",
+      "staff.moderator",
+      "staff.operations",
+      "staff.disputes",
+      "staff.support",
+    ],
+    "admin.trade.flag": ["staff.super_admin", "staff.moderator", "staff.operations"],
+    // CTO D6 (1 Dec 2026): moderator removed from ATRD-10.
+    "admin.trade.manage": ["staff.super_admin", "staff.operations"],
+  };
+
+  it.each(Object.entries(holders))("%s is held by exactly its scope §6 roles", (key, roles) => {
+    for (const role of ROLE_CODES)
+      expect(can(principalFor(role), key as PermissionKey), `${role} ${key}`).toBe(roles.includes(role));
+  });
+
+  it("each key has the documented ownership rule", () => {
+    const ownership = Object.fromEntries(PERMISSION_DEFS.map((d) => [d.key, d.ownership]));
+    for (const key of Object.keys(holders)) {
+      const expected = key.startsWith("buyer.")
+        ? "buyer"
+        : key.startsWith("supplier.rfqs.")
+          ? "rfq_visible"
+          : key.startsWith("supplier.")
+            ? "supplier"
+            : "staff";
+      expect(ownership[key], key).toBe(expected);
+    }
+  });
+});
+
+describe("M3 trade keys: ownership (OWN_BUYER, OWN_SUPPLIER, RFQ_VISIBLE)", () => {
+  const buyerA = principal({ memberships: [{ companyKind: "buyer", companyId: "buy-A", role: "manager" }] });
+  const viewerA = principal({ memberships: [{ companyKind: "buyer", companyId: "buy-A", role: "viewer" }] });
+  const supA = principal({ memberships: [{ companyKind: "supplier", companyId: "sup-A", role: "sales" }] });
+  const future = "2026-12-20T00:00:00Z";
+  const active = (level: "unverified" | "verified" | "verified_exporter" | "audited") => ({
+    id: "sup-A",
+    status: "active" as const,
+    verificationLevel: level,
+  });
+
+  it("buyer A reads and writes its own RFQs, inquiries and quotations, never buyer B's (404 IDOR)", () => {
+    for (const key of [
+      "buyer.inquiries.view",
+      "buyer.inquiries.write",
+      "buyer.rfqs.view",
+      "buyer.rfqs.write",
+      "buyer.quotations.view",
+      "buyer.quotations.respond",
+      "buyer.quotations.accept",
+    ] as const) {
+      expect(can(buyerA, key, { buyerCompanyId: "buy-A" }), key).toBe(true);
+      expect(can(buyerA, key, { buyerCompanyId: "buy-B" }), key).toBe(false);
+    }
+  });
+
+  it("a buyer viewer reads but may not accept, respond or write (403)", () => {
+    expect(can(viewerA, "buyer.quotations.view", { buyerCompanyId: "buy-A" })).toBe(true);
+    expect(can(viewerA, "buyer.quotations.accept", { buyerCompanyId: "buy-A" })).toBe(false);
+    expect(can(viewerA, "buyer.quotations.respond", { buyerCompanyId: "buy-A" })).toBe(false);
+    expect(can(viewerA, "buyer.rfqs.write", { buyerCompanyId: "buy-A" })).toBe(false);
+  });
+
+  it("supplier keys follow OWN_SUPPLIER for inquiries and quotations", () => {
+    for (const key of [
+      "supplier.inquiries.view",
+      "supplier.inquiries.write",
+      "supplier.quotations.view",
+      "supplier.quotations.write",
+    ] as const) {
+      expect(can(supA, key, { supplierCompanyId: "sup-A" }), key).toBe(true);
+      expect(can(supA, key, { supplierCompanyId: "sup-B" }), key).toBe(false);
+    }
+  });
+
+  it("supplier RFQ keys need RFQ_VISIBLE for the caller's own company", () => {
+    const rfq = { status: "published", visibility: "all_verified" as const, deadline: future };
+    expect(can(supA, "supplier.rfqs.view", { rfq, supplier: active("verified") })).toBe(true);
+    expect(can(supA, "supplier.rfqs.write", { rfq, supplier: active("verified") })).toBe(true);
+    // The supplier input must be the caller's company, and both inputs are required.
+    expect(can(supA, "supplier.rfqs.view", { rfq, supplier: { ...active("verified"), id: "sup-B" } })).toBe(false);
+    expect(can(supA, "supplier.rfqs.view", { rfq })).toBe(false);
+    // A draft RFQ is never visible to suppliers.
+    expect(can(supA, "supplier.rfqs.view", { rfq: { ...rfq, status: "draft" }, supplier: active("audited") })).toBe(
+      false,
+    );
+    // A buyer never holds supplier RFQ keys.
+    expect(can(buyerA, "supplier.rfqs.view", { rfq, supplier: active("verified") })).toBe(false);
+  });
+
+  it("impersonation is read-only on every M3 write key", () => {
+    const viewAs = { ...buyerA, impersonation: { readOnly: true as const } };
+    expect(can(viewAs, "buyer.rfqs.view", { buyerCompanyId: "buy-A" })).toBe(true);
+    for (const key of ["buyer.rfqs.write", "buyer.quotations.accept", "buyer.inquiries.write"] as const)
+      expect(can(viewAs, key, { buyerCompanyId: "buy-A" }), key).toBe(false);
+  });
+});
+
+describe("RFQ_VISIBLE / RFQ_QUOTABLE: exporters-only, invites and BR-VER-13", () => {
+  const now = new Date("2026-11-29T00:00:00Z");
+  const future = "2026-12-20T00:00:00Z";
+  const sup = (
+    verificationLevel: "unverified" | "verified" | "verified_exporter" | "audited",
+    status: "pending" | "active" | "suspended" = "active",
+  ) => ({ id: "s1", status, verificationLevel });
+
+  it("all_verified: an Unverified active supplier sees the RFQ read-only but may not quote (BR-VER-13)", () => {
+    const rfq = { status: "published", visibility: "all_verified" as const, deadline: future };
+    expect(isRfqVisible(rfq, sup("unverified"))).toBe(true);
+    expect(isRfqQuotable(rfq, sup("unverified"), now)).toBe(false);
+    expect(isRfqQuotable(rfq, sup("verified"), now)).toBe(true);
+    // A non-active company does not see all_verified RFQs.
+    expect(isRfqVisible(rfq, sup("verified", "suspended"))).toBe(false);
+    expect(isRfqVisible(rfq, sup("verified", "pending"))).toBe(false);
+  });
+
+  it("exporters_only: a Verified supplier neither sees nor quotes; Verified Exporter and Audited do", () => {
+    const rfq = { status: "quotes_received", visibility: "exporters_only" as const, deadline: future };
+    expect(isRfqVisible(rfq, sup("verified"))).toBe(false);
+    expect(isRfqQuotable(rfq, sup("verified"), now)).toBe(false);
+    for (const level of ["verified_exporter", "audited"] as const) {
+      expect(isRfqVisible(rfq, sup(level)), level).toBe(true);
+      expect(isRfqQuotable(rfq, sup(level), now), level).toBe(true);
+    }
+  });
+
+  it("invited: only invited suppliers see it, and quoting still needs ≥ Verified", () => {
+    const rfq = { status: "shortlisted", visibility: "invited" as const, invitedSupplierIds: ["s1"], deadline: future };
+    expect(isRfqVisible(rfq, sup("verified"))).toBe(true);
+    expect(isRfqQuotable(rfq, sup("verified"), now)).toBe(true);
+    expect(isRfqQuotable(rfq, sup("unverified"), now)).toBe(false);
+    expect(isRfqVisible({ ...rfq, invitedSupplierIds: [] }, sup("audited"))).toBe(false);
+  });
+
+  it("closed RFQs stay visible only to suppliers that quoted, and are never quotable", () => {
+    for (const status of ["awarded", "closed", "expired", "cancelled", "removed"]) {
+      const rfq = { status, visibility: "all_verified" as const, deadline: future };
+      expect(isRfqVisible(rfq, sup("verified")), status).toBe(false);
+      expect(isRfqVisible({ ...rfq, quotedSupplierIds: ["s1"] }, sup("verified")), status).toBe(true);
+      expect(isRfqQuotable({ ...rfq, quotedSupplierIds: ["s1"] }, sup("verified"), now), status).toBe(false);
+    }
+  });
+
+  it("the deadline is exclusive and a missing deadline is not quotable", () => {
+    const rfq = { status: "published", visibility: "all_verified" as const };
+    expect(isRfqQuotable({ ...rfq, deadline: now.toISOString() }, sup("verified"), now)).toBe(false);
+    expect(isRfqQuotable({ ...rfq, deadline: null }, sup("verified"), now)).toBe(false);
+  });
+});

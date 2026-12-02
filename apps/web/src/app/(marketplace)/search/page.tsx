@@ -1,3 +1,4 @@
+import { getMarketplaceViewer } from "@/components/shell/session";
 import { getCurrentUser } from "@/server/guards";
 import { FileText } from "lucide-react";
 import type { Metadata } from "next";
@@ -121,12 +122,16 @@ export default async function SearchPage({ searchParams }: Props) {
     if (v === undefined || ["page", "resume", "save"].includes(k)) continue;
     for (const item of Array.isArray(v) ? v : [v]) urlQs.append(k, item);
   }
-  const [flags, viewer, category, session] = await Promise.all([
+  const [rawFlags, viewer, category, session, chrome] = await Promise.all([
     loadSearchFlags(),
     loadSearchViewer(),
     selectedCategory(raw),
     getCurrentUser(),
+    getMarketplaceViewer(),
   ]);
+  // "Post an RFQ" entry points need the M3 switch and a caller who may post one: visitors (sign-in prompt) and buyers
+  // with buyer.rfqs.write (M3 D4: no button that ends in a denial).
+  const flags = { ...rawFlags, rfq: rawFlags.rfq && chrome.postRfq };
   const tabHref = (t: SearchType, withCategory = true) =>
     searchHref(t, {
       ...(q ? { q } : {}),

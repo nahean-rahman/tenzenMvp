@@ -3,6 +3,9 @@
 // 409 idempotency_key_reused; the original still running → 409 idempotency_in_progress. A key left in progress
 // longer than IN_PROGRESS_STALE_MS (its request crashed before completing or releasing it) is released so the
 // client can retry (review M0 N3). The body hash uses canonical JSON (sorted keys), so key order never matters.
+// The stored hash also covers the request TARGET (method + path with its resource ids and the acting user; security
+// review M3 L-1): reusing a key on another resource is 409 idempotency_key_reused instead
+// of replaying the first resource's response (an empty-body action such as BQT-06 accept would otherwise match).
 import { createHash } from "node:crypto";
 import { Prisma } from "@tenzen/db";
 import { idempotencyKeySchema } from "@tenzen/shared";
@@ -33,12 +36,18 @@ export function hashBody(body: unknown): string {
   return createHash("sha256").update(canonicalJson(body)).digest("hex");
 }
 
+/** Hash of the request the key is bound to: the body and, when given, the request target (M3 L-1). */
+export function requestHashOf(body: unknown, target?: string): string {
+  return target === undefined ? hashBody(body) : hashBody({ body: body ?? null, target });
+}
+
 export async function beginIdempotent(
   userId: string,
   operationId: string,
   key: string | null,
   body: unknown,
   required: boolean,
+  target?: string,
 ): Promise<IdempotencyBegin> {
   if (!key) {
     if (required)
@@ -52,7 +61,7 @@ export async function beginIdempotent(
       { path: "Idempotency-Key", code: "invalid_format", message: "Use 8-64 characters: A-Z a-z 0-9 _ -" },
     ]);
   }
-  const requestHash = hashBody(body);
+  const requestHash = requestHashOf(body, target);
   const t = now();
   // Expired keys can be reused; so can keys whose request died while in progress (stale).
   await db().idempotencyKey.deleteMany({
@@ -78,7 +87,7 @@ export async function beginIdempotent(
   const existing = await db().idempotencyKey.findUnique({
     where: { userId_operationId_key: { userId, operationId, key } },
   });
-  if (!existing) return beginIdempotent(userId, operationId, key, body, required);
+  if (!existing) return beginIdempotent(userId, operationId, key, body, required, target);
   if (existing.requestHash !== requestHash) {
     throw conflict("idempotency_key_reused", "This Idempotency-Key was already used with a different request.");
   }

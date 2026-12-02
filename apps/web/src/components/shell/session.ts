@@ -7,6 +7,7 @@ import { getFlags } from "@/server/flags";
 import { categoryTree, publicConfig } from "@/server/services/catalog-config";
 import { listCollections } from "@/server/services/discovery-hub";
 import { withRoleHomes } from "@/lib/workspace-home";
+import { marketplaceViewer, type MarketplaceViewer } from "./nav-config";
 import type {
   ApiResult,
   CategoryNode,
@@ -71,7 +72,7 @@ export function toMe(ctx: SessionContext): Me {
       emailVerified: ctx.user.emailVerified,
     },
     // T1-00: staff consoles open at the first page the role can see (the switcher, logo and denied exits use this).
-    workspaces: usable ? withRoleHomes(ctx.workspaces, ctx.principal) : [],
+    workspaces: usable ? withRoleHomes(ctx.workspaces, ctx.principal, ctx.rules.releaseGates) : [],
     activeWorkspace: usable ? (ctx.activeWorkspace?.key ?? null) : null,
     // Read-only view-as overlay (IMP-01, BR-IMP-03): the shell shows the banner with End Session.
     impersonation: ctx.impersonation
@@ -79,6 +80,17 @@ export function toMe(ctx: SessionContext): Me {
       : null,
   };
 }
+
+/**
+ * What the marketplace chrome may offer the caller (M3 D4): buyer entries only with the target page's buyer key,
+ * the bottom-nav Account of a non-buyer opens its own workspace. Deduplicated per request.
+ */
+export const getMarketplaceViewer = cache(async (): Promise<MarketplaceViewer> => {
+  const ctx = await getCurrentUser();
+  if (!ctx) return marketplaceViewer(null);
+  const me = toMe(ctx);
+  return marketplaceViewer(ctx.principal, me.workspaces, me.activeWorkspace);
+});
 
 /** The signed-in user, or null for visitors. */
 export async function getOptionalMe(): Promise<Me | null> {

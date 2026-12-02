@@ -13,7 +13,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`;
     const names = tables.map((t) => t.table_name);
-    expect(names.length).toBe(65); // + addresses, search_synonyms (M2 S1, S5)
+    expect(names.length).toBe(70); // + addresses, search_synonyms (M2 S1, S5); + 5 M3 tables (S1, S2, S6, S7, S8)
     for (const t of [
       "users",
       "sessions",
@@ -74,6 +74,11 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "supplier_consents",
       "addresses",
       "search_synonyms",
+      "quotation_templates",
+      "rfq_dismissals",
+      "saved_replies",
+      "trade_cases",
+      "trade_notes",
     ])
       expect(names).toContain(t);
     const migs = await db.$queryRaw<
@@ -93,6 +98,9 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261130110000_m2_contract_fields",
       "20261130120000_m2_export_market_codes",
       "20261130130000_m2_url_scheme_repair",
+      "20261201000000_m3_quoting",
+      "20261201010000_m3_contract_fields",
+      "20261201020000_m3_quotation_draft_fields",
     ]);
   });
 

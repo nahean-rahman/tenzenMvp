@@ -174,7 +174,12 @@ export function AccountMenu({
           </DropdownMenuItem>
         ))}
         <DropdownMenuItem
-          onSelect={() => router.push(current?.kind === "support" ? "/support/kb" : "/help")}
+          onSelect={() =>
+            router.push(
+              // The support knowledge base is M5 (FF_RELEASE_M5_MONEY_SUPPORT, ADR-007 §8 amendment).
+              current?.kind === "support" && gates?.money === true ? "/support/kb" : "/help",
+            )
+          }
         >
           <CircleHelp aria-hidden="true" size={16} />
           Help Center

@@ -188,6 +188,9 @@ enum ThreadType {
   order
   dispute
   ticket
+  // M3 S9 (B-71): one thread per submitted quotation between the buyer and that supplier. Used only with
+  // FF_RFQ_MESSAGES on (proposed).
+  quotation
 
   @@map("thread_type")
 }
@@ -491,8 +494,20 @@ enum FlagTarget {
   buyer
   message
   inquiry
+  // M3 S6 (06 §8, ATRD-07, CTO D3): staff may flag a quotation; D-09 rules may target it too.
+  quotation
 
   @@map("flag_target")
+}
+
+// M3 S6: reason for a manual trade flag raised by staff on WF-067 (06 §8: "Flag (spam / off-platform payment attempt
+// / abusive)"). Rule hits leave it null.
+enum TradeFlagReason {
+  spam
+  off_platform_payment
+  abusive
+
+  @@map("trade_flag_reason")
 }
 
 // WF-090 rule actions. Rules flag or hold for human review, never auto-ban (BR-PRD-12, D-09). `warn`
@@ -664,6 +679,15 @@ model User {
   flagHitsResolved             FlagHit[]                @relation("FlagHit_resolvedBy")
   supplierConsents             SupplierConsent[]        @relation("SupplierConsent_acceptedBy")
   searchSynonymsUpdated        SearchSynonym[]          @relation("SearchSynonym_updatedBy")
+  inquiriesClosed              Inquiry[]                @relation("Inquiry_closedBy")
+  quotationsDecided            Quotation[]              @relation("Quotation_decidedBy")
+  flagHitsCreated              FlagHit[]                @relation("FlagHit_createdBy")
+  quotationTemplatesCreated    QuotationTemplate[]      @relation("QuotationTemplate_createdBy")
+  rfqDismissals                RfqDismissal[]           @relation("RfqDismissal_user")
+  savedRepliesCreated          SavedReply[]             @relation("SavedReply_createdBy")
+  tradeCasesAssigned           TradeCase[]              @relation("TradeCase_assignedTo")
+  tradeCasesEscalated          TradeCase[]              @relation("TradeCase_escalatedBy")
+  tradeNotes                   TradeNote[]              @relation("TradeNote_author")
 
   @@index([status])
   @@index([createdAt])
@@ -848,23 +872,26 @@ model SupplierCompany {
   updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt             DateTime?                @map("deleted_at") @db.Timestamptz(3)
 
-  consents          SupplierConsent[]     @relation("SupplierConsent_supplier")
-  internalNotes     InternalNote[]        @relation("InternalNote_supplier")
-  appeals           ModerationAppeal[]    @relation("ModerationAppeal_supplier")
-  productImports    ProductImport[]       @relation("ProductImport_supplier")
-  flagHits          FlagHit[]             @relation("FlagHit_supplier")
-  memberships       Membership[]          @relation("Membership_supplierCompany")
-  invites           TeamInvite[]          @relation("TeamInvite_supplierCompany")
-  products          Product[]             @relation("Product_supplier")
-  inquiries         Inquiry[]             @relation("Inquiry_supplier")
-  rfqInvites        RfqInvite[]           @relation("RfqInvite_supplier")
-  quotations        Quotation[]           @relation("Quotation_supplier")
-  orders            Order[]               @relation("Order_supplier")
-  settlements       Settlement[]          @relation("Settlement_supplier")
-  verificationCases VerificationCase[]    @relation("VerificationCase_supplier")
-  tickets           Ticket[]              @relation("Ticket_supplierCompany")
-  flags             SupplierFlag[]        @relation("SupplierFlag_supplier")
-  bankAccounts      SupplierBankAccount[] @relation("SupplierBankAccount_supplier")
+  consents           SupplierConsent[]     @relation("SupplierConsent_supplier")
+  internalNotes      InternalNote[]        @relation("InternalNote_supplier")
+  appeals            ModerationAppeal[]    @relation("ModerationAppeal_supplier")
+  productImports     ProductImport[]       @relation("ProductImport_supplier")
+  flagHits           FlagHit[]             @relation("FlagHit_supplier")
+  memberships        Membership[]          @relation("Membership_supplierCompany")
+  invites            TeamInvite[]          @relation("TeamInvite_supplierCompany")
+  products           Product[]             @relation("Product_supplier")
+  inquiries          Inquiry[]             @relation("Inquiry_supplier")
+  rfqInvites         RfqInvite[]           @relation("RfqInvite_supplier")
+  quotations         Quotation[]           @relation("Quotation_supplier")
+  orders             Order[]               @relation("Order_supplier")
+  settlements        Settlement[]          @relation("Settlement_supplier")
+  verificationCases  VerificationCase[]    @relation("VerificationCase_supplier")
+  tickets            Ticket[]              @relation("Ticket_supplierCompany")
+  flags              SupplierFlag[]        @relation("SupplierFlag_supplier")
+  bankAccounts       SupplierBankAccount[] @relation("SupplierBankAccount_supplier")
+  quotationTemplates QuotationTemplate[]   @relation("QuotationTemplate_supplier")
+  rfqDismissals      RfqDismissal[]        @relation("RfqDismissal_supplier")
+  savedReplies       SavedReply[]          @relation("SavedReply_supplier")
 
   @@index([verificationLevel, status])
   @@index([status])
@@ -1234,11 +1261,24 @@ model Inquiry {
   assignedToId      String?         @map("assigned_to_id") @db.Uuid
   assignedTo        User?           @relation("Inquiry_assignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
   lastMessageAt     DateTime?       @map("last_message_at") @db.Timestamptz(3)
+  // M3 S5: first supplier-side (non-internal) reply, for the 24 h indicator (BR-INQ-11) and the admin 48 h
+  // "unanswered" signal (BR-INQ-12). Close actor and time (BR-INQ-08).
+  firstRepliedAt    DateTime?       @map("first_replied_at") @db.Timestamptz(3)
+  closedAt          DateTime?       @map("closed_at") @db.Timestamptz(3)
+  closedById        String?         @map("closed_by_id") @db.Uuid
+  closedBy          User?           @relation("Inquiry_closedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  // ADR-008 §8 / D3 / B-70: hold for review is not a status. Set only with FF_TRADE_HOLD on; ATRD-13 Release clears it.
+  heldAt            DateTime?       @map("held_at") @db.Timestamptz(3)
+  holdFlagHitId     String?         @map("hold_flag_hit_id") @db.Uuid
+  holdFlagHit       FlagHit?        @relation("Inquiry_holdFlagHit", fields: [holdFlagHitId], references: [id], onDelete: SetNull)
   createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
   quotations Quotation[] @relation("Quotation_inquiry")
+  rfqs       Rfq[]       @relation("Rfq_sourceInquiry")
+  tradeCase  TradeCase?  @relation("TradeCase_inquiry")
+  tradeNotes TradeNote[] @relation("TradeNote_inquiry")
 
   @@index([buyerCompanyId, status])
   @@index([supplierId, status])
@@ -1246,6 +1286,8 @@ model Inquiry {
   @@index([lastMessageAt])
   @@index([createdById])
   @@index([assignedToId])
+  @@index([closedById])
+  @@index([holdFlagHitId])
   @@map("inquiries")
 }
 
@@ -1259,12 +1301,17 @@ model Message {
   attachmentFileIds String[]   @map("attachment_file_ids") @db.Uuid
   isInternal        Boolean    @default(false) @map("is_internal")
   readAt            DateTime?  @map("read_at") @db.Timestamptz(3)
+  // ADR-008 §8 / D3 / B-70 hold mark (FF_TRADE_HOLD only).
+  heldAt            DateTime?  @map("held_at") @db.Timestamptz(3)
+  holdFlagHitId     String?    @map("hold_flag_hit_id") @db.Uuid
+  holdFlagHit       FlagHit?   @relation("Message_holdFlagHit", fields: [holdFlagHitId], references: [id], onDelete: SetNull)
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
 
   @@index([threadType, threadId, createdAt])
   @@index([senderId])
+  @@index([holdFlagHitId])
   @@map("messages")
 }
 
@@ -1278,10 +1325,12 @@ model Rfq {
   title                  String
   categoryId             String?         @map("category_id") @db.Uuid
   category               Category?       @relation("Rfq_category", fields: [categoryId], references: [id], onDelete: SetNull)
-  description            String
+  // RFQ-01: a Draft needs only a title; description, quantity, unit and deadline are required once status <> draft
+  // (CHECK rfqs_draft_fields_ck, migration 20261201010000_m3_contract_fields). No placeholders are stored.
+  description            String?
   attachmentFileIds      String[]        @map("attachment_file_ids") @db.Uuid
-  quantity               Int
-  unit                   String
+  quantity               Int?
+  unit                   String?
   targetPriceMinor       BigInt?         @map("target_price_minor")
   currency               String          @default("USD") @db.Char(3)
   frequency              String?
@@ -1293,21 +1342,36 @@ model Rfq {
   packaging              String?
   paymentPreference      String?         @map("payment_preference")
   certificationsRequired String[]        @map("certifications_required")
+  // M3 S3: 04 §9 step 1 "Sample required" toggle.
+  sampleRequired         Boolean         @default(false) @map("sample_required")
   visibility             RfqVisibility   @default(all_verified)
-  deadline               DateTime        @db.Timestamptz(3)
+  deadline               DateTime?       @db.Timestamptz(3)
   status                 RfqStatus       @default(draft)
   publishedAt            DateTime?       @map("published_at") @db.Timestamptz(3)
   closedAt               DateTime?       @map("closed_at") @db.Timestamptz(3)
   quoteCount             Int             @default(0) @map("quote_count")
   removedReason          String?         @map("removed_reason")
+  // M3 S3: buyer cancel reason (BR-RFQ-09); Draft RFQ created by "Convert to RFQ" (BR-INQ-06).
+  cancelReason           String?         @map("cancel_reason")
+  sourceInquiryId        String?         @map("source_inquiry_id") @db.Uuid
+  sourceInquiry          Inquiry?        @relation("Rfq_sourceInquiry", fields: [sourceInquiryId], references: [id], onDelete: SetNull)
   awardedQuotationId     String?         @map("awarded_quotation_id") @db.Uuid
   awardedQuotation       Quotation?      @relation("Rfq_awardedQuotation", fields: [awardedQuotationId], references: [id], onDelete: SetNull)
+  // ADR-005 optimistic concurrency token for RFQ-02 edits.
+  version                Int             @default(1)
+  // ADR-008 §8 / D3 / B-70 hold mark (FF_TRADE_HOLD only).
+  heldAt                 DateTime?       @map("held_at") @db.Timestamptz(3)
+  holdFlagHitId          String?         @map("hold_flag_hit_id") @db.Uuid
+  holdFlagHit            FlagHit?        @relation("Rfq_holdFlagHit", fields: [holdFlagHitId], references: [id], onDelete: SetNull)
   createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt              DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
-  invites    RfqInvite[] @relation("RfqInvite_rfq")
-  quotations Quotation[] @relation("Quotation_rfq")
+  invites    RfqInvite[]    @relation("RfqInvite_rfq")
+  quotations Quotation[]    @relation("Quotation_rfq")
+  dismissals RfqDismissal[] @relation("RfqDismissal_rfq")
+  tradeCase  TradeCase?     @relation("TradeCase_rfq")
+  tradeNotes TradeNote[]    @relation("TradeNote_rfq")
 
   @@index([status, categoryId])
   @@index([status, deadline])
@@ -1315,6 +1379,8 @@ model Rfq {
   @@index([createdById])
   @@index([categoryId])
   @@index([awardedQuotationId])
+  @@index([sourceInquiryId])
+  @@index([holdFlagHitId])
   @@map("rfqs")
 }
 
@@ -1333,52 +1399,71 @@ model RfqInvite {
 }
 
 model Quotation {
-  id                  String          @id @default(uuid(7)) @db.Uuid
-  publicId            String          @unique @default(dbgenerated("next_public_id('QT'::text)")) @map("public_id")
-  supplierId          String          @map("supplier_id") @db.Uuid
-  supplier            SupplierCompany @relation("Quotation_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
-  buyerCompanyId      String          @map("buyer_company_id") @db.Uuid
-  buyerCompany        BuyerCompany    @relation("Quotation_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Restrict)
-  rfqId               String?         @map("rfq_id") @db.Uuid
-  rfq                 Rfq?            @relation("Quotation_rfq", fields: [rfqId], references: [id], onDelete: SetNull)
-  inquiryId           String?         @map("inquiry_id") @db.Uuid
-  inquiry             Inquiry?        @relation("Quotation_inquiry", fields: [inquiryId], references: [id], onDelete: SetNull)
-  productId           String?         @map("product_id") @db.Uuid
-  product             Product?        @relation("Quotation_product", fields: [productId], references: [id], onDelete: SetNull)
-  createdById         String?         @map("created_by_id") @db.Uuid
-  createdBy           User?           @relation("Quotation_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
-  parentQuotationId   String?         @map("parent_quotation_id") @db.Uuid
-  parentQuotation     Quotation?      @relation("Quotation_parentQuotation", fields: [parentQuotationId], references: [id], onDelete: SetNull)
-  version             Int             @default(1)
-  items               Json            @default("[]")
-  quantity            Int
-  unit                String
-  unitPriceMinor      BigInt          @map("unit_price_minor")
-  freightMinor        BigInt          @default(0) @map("freight_minor")
-  totalMinor          BigInt          @map("total_minor")
-  currency            String          @default("USD") @db.Char(3)
-  moq                 Int?
-  leadTimeDays        Int?            @map("lead_time_days")
-  incoterm            String?
-  port                String?
-  paymentTerms        String?         @map("payment_terms")
-  validUntil          DateTime?       @map("valid_until") @db.Date
-  sampleTerms         String?         @map("sample_terms")
-  attachmentFileIds   String[]        @map("attachment_file_ids") @db.Uuid
-  notes               String?
-  status              QuotationStatus @default(draft)
-  shortlisted         Boolean         @default(false)
-  shortlistedAt       DateTime?       @map("shortlisted_at") @db.Timestamptz(3)
-  submittedAt         DateTime?       @map("submitted_at") @db.Timestamptz(3)
-  decidedAt           DateTime?       @map("decided_at") @db.Timestamptz(3)
-  revisionRequestNote String?         @map("revision_request_note")
-  withdrawnAt         DateTime?       @map("withdrawn_at") @db.Timestamptz(3)
-  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  publicId              String          @unique @default(dbgenerated("next_public_id('QT'::text)")) @map("public_id")
+  supplierId            String          @map("supplier_id") @db.Uuid
+  supplier              SupplierCompany @relation("Quotation_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  buyerCompanyId        String          @map("buyer_company_id") @db.Uuid
+  buyerCompany          BuyerCompany    @relation("Quotation_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Restrict)
+  rfqId                 String?         @map("rfq_id") @db.Uuid
+  rfq                   Rfq?            @relation("Quotation_rfq", fields: [rfqId], references: [id], onDelete: SetNull)
+  inquiryId             String?         @map("inquiry_id") @db.Uuid
+  inquiry               Inquiry?        @relation("Quotation_inquiry", fields: [inquiryId], references: [id], onDelete: SetNull)
+  productId             String?         @map("product_id") @db.Uuid
+  product               Product?        @relation("Quotation_product", fields: [productId], references: [id], onDelete: SetNull)
+  createdById           String?         @map("created_by_id") @db.Uuid
+  createdBy             User?           @relation("Quotation_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
+  // ADR-008 §7: the head row (parent_quotation_id NULL) keeps the public QT- id and the only live status. A frozen
+  // revision snapshot points at its head and gets public_id `<head public id>-v<n>` set explicitly, so no QT counter
+  // value is used (CHECK quotations_public_id_fmt; partial unique quotations_snapshot_version_uq).
+  parentQuotationId     String?         @map("parent_quotation_id") @db.Uuid
+  parentQuotation       Quotation?      @relation("Quotation_parentQuotation", fields: [parentQuotationId], references: [id], onDelete: SetNull)
+  version               Int             @default(1)
+  items                 Json            @default("[]")
+  // SQT-02/04 drafts autosave with the commercial fields empty; CHECK quotations_draft_fields_ck requires them once
+  // status <> draft (migration 20261201020000_m3_quotation_draft_fields). quotations_money_ck still checks the total.
+  quantity              Int?
+  unit                  String?
+  unitPriceMinor        BigInt?         @map("unit_price_minor")
+  freightMinor          BigInt          @default(0) @map("freight_minor")
+  totalMinor            BigInt?         @map("total_minor")
+  currency              String          @default("USD") @db.Char(3)
+  moq                   Int?
+  leadTimeDays          Int?            @map("lead_time_days")
+  incoterm              String?
+  port                  String?
+  paymentTerms          String?         @map("payment_terms")
+  validUntil            DateTime?       @map("valid_until") @db.Date
+  sampleTerms           String?         @map("sample_terms")
+  attachmentFileIds     String[]        @map("attachment_file_ids") @db.Uuid
+  notes                 String?
+  status                QuotationStatus @default(draft)
+  shortlisted           Boolean         @default(false)
+  shortlistedAt         DateTime?       @map("shortlisted_at") @db.Timestamptz(3)
+  submittedAt           DateTime?       @map("submitted_at") @db.Timestamptz(3)
+  decidedAt             DateTime?       @map("decided_at") @db.Timestamptz(3)
+  // M3 S4: buyer user who accepted / rejected / requested a revision (BR-QT-05/06/07).
+  decidedById           String?         @map("decided_by_id") @db.Uuid
+  decidedBy             User?           @relation("Quotation_decidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  // BR-QT-06 reject "reason select + note". Free text until the reason list (B-74, FF_QUOTATION_REASON_CODES) is approved.
+  rejectReason          String?         @map("reject_reason")
+  rejectNote            String?         @map("reject_note")
+  revisionRequestNote   String?         @map("revision_request_note")
+  // BR-QT-05 "fields to change"; the field list is B-74 (proposed).
+  revisionRequestFields String[]        @map("revision_request_fields")
+  withdrawnAt           DateTime?       @map("withdrawn_at") @db.Timestamptz(3)
+  // BR-QT-04: reason required on withdraw (CHECK quotations_withdraw_reason_ck).
+  withdrawReason        String?         @map("withdraw_reason")
+  // ADR-005 optimistic concurrency token for draft edits (SQT-04). `version` stays the revision number (BR-QT-05).
+  editVersion           Int             @default(1) @map("edit_version")
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   awardedRfqs Rfq[]       @relation("Rfq_awardedQuotation")
   revisions   Quotation[] @relation("Quotation_parentQuotation")
   orders      Order[]     @relation("Order_quotation")
+  tradeCase   TradeCase?  @relation("TradeCase_quotation")
+  tradeNotes  TradeNote[] @relation("TradeNote_quotation")
 
   @@index([rfqId, status])
   @@index([supplierId, status])
@@ -1388,6 +1473,7 @@ model Quotation {
   @@index([productId])
   @@index([createdById])
   @@index([parentQuotationId])
+  @@index([decidedById])
   @@map("quotations")
 }
 
@@ -2130,8 +2216,17 @@ model FlagHit {
   resolvedBy        User?            @relation("FlagHit_resolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
   resolvedAt        DateTime?        @map("resolved_at") @db.Timestamptz(3)
   resolutionNote    String?          @map("resolution_note")
+  // M3 S6: manual trade flag (ATRD-07): rule_id null, reason_code set, created_by_id = staff user
+  // (CHECK flag_hits_manual_ck). Cleared via ATRD-12 = status dismissed + resolved_*.
+  reasonCode        TradeFlagReason? @map("reason_code")
+  createdById       String?          @map("created_by_id") @db.Uuid
+  createdBy         User?            @relation("FlagHit_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  heldInquiries Inquiry[] @relation("Inquiry_holdFlagHit")
+  heldRfqs      Rfq[]     @relation("Rfq_holdFlagHit")
+  heldMessages  Message[] @relation("Message_holdFlagHit")
 
   @@index([ruleId, createdAt])
   @@index([targetType, targetId, status])
@@ -2140,6 +2235,7 @@ model FlagHit {
   @@index([supplierId, status])
   @@index([resolvedById])
   @@index([status, createdAt])
+  @@index([createdById])
   @@map("flag_hits")
 }
 
@@ -2162,6 +2258,117 @@ model InternalNote {
   @@index([verificationCaseId, createdAt])
   @@index([authorId])
   @@map("internal_notes")
+}
+
+// ---------------------------------------------------------------------------------------------
+// M3 Quoting (docs/reviews/M3/scope.md §5, migration 20261201000000_m3_quoting)
+// ---------------------------------------------------------------------------------------------
+
+// S1: supplier quotation templates (SQT-09…12). Used only with FF_QUOTATION_TEMPLATES on (proposed); may stay empty.
+model QuotationTemplate {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  supplierId  String          @map("supplier_id") @db.Uuid
+  supplier    SupplierCompany @relation("QuotationTemplate_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  name        String
+  // Default quotation terms (incoterm, port, payment terms, lead time, validity, sample terms, notes).
+  terms       Json            @default("{}")
+  createdById String?         @map("created_by_id") @db.Uuid
+  createdBy   User?           @relation("QuotationTemplate_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
+  version     Int             @default(1)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([supplierId, updatedAt])
+  @@index([createdById])
+  @@map("quotation_templates")
+}
+
+// S2: supplier "Not interested" on an RFQ (SRFQ-05, 05 §8). One row per (RFQ, user) who marked it: B-72 flag-off
+// default hides the RFQ for the marking user only. supplier_id is kept so FF_RFQ_FEED_RULES on (company-wide hide,
+// B-72 proposed) can read "any member of this company dismissed it" from the same rows.
+model RfqDismissal {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  rfqId      String          @map("rfq_id") @db.Uuid
+  rfq        Rfq             @relation("RfqDismissal_rfq", fields: [rfqId], references: [id], onDelete: Cascade)
+  supplierId String          @map("supplier_id") @db.Uuid
+  supplier   SupplierCompany @relation("RfqDismissal_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  userId     String          @map("user_id") @db.Uuid
+  user       User            @relation("RfqDismissal_user", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([rfqId, userId])
+  @@index([supplierId, rfqId])
+  @@index([userId, createdAt])
+  @@map("rfq_dismissals")
+}
+
+// S8: supplier saved replies for the inquiry composer (B-73). Used only with FF_SAVED_REPLIES on (proposed).
+model SavedReply {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  supplierId  String          @map("supplier_id") @db.Uuid
+  supplier    SupplierCompany @relation("SavedReply_supplier", fields: [supplierId], references: [id], onDelete: Cascade)
+  body        String
+  createdById String?         @map("created_by_id") @db.Uuid
+  createdBy   User?           @relation("SavedReply_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
+  version     Int             @default(1)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([supplierId, createdAt])
+  @@index([createdById])
+  @@map("saved_replies")
+}
+
+// S6: staff case state for one inquiry, RFQ or quotation on WF-067 (06 §8 "Assign staff member" ATRD-09,
+// "Escalate case" ATRD-08 behind FF_TRADE_ESCALATION). Exactly one target (CHECK trade_cases_target_ck); created
+// lazily on first assign / escalate. Flags live in flag_hits, notes in trade_notes.
+model TradeCase {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  inquiryId        String?    @unique @map("inquiry_id") @db.Uuid
+  inquiry          Inquiry?   @relation("TradeCase_inquiry", fields: [inquiryId], references: [id], onDelete: Cascade)
+  rfqId            String?    @unique @map("rfq_id") @db.Uuid
+  rfq              Rfq?       @relation("TradeCase_rfq", fields: [rfqId], references: [id], onDelete: Cascade)
+  quotationId      String?    @unique @map("quotation_id") @db.Uuid
+  quotation        Quotation? @relation("TradeCase_quotation", fields: [quotationId], references: [id], onDelete: Cascade)
+  assignedToId     String?    @map("assigned_to_id") @db.Uuid
+  assignedTo       User?      @relation("TradeCase_assignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedAt       DateTime?  @map("assigned_at") @db.Timestamptz(3)
+  escalatedAt      DateTime?  @map("escalated_at") @db.Timestamptz(3)
+  escalatedById    String?    @map("escalated_by_id") @db.Uuid
+  escalatedBy      User?      @relation("TradeCase_escalatedBy", fields: [escalatedById], references: [id], onDelete: SetNull)
+  escalationReason String?    @map("escalation_reason")
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([assignedToId])
+  @@index([escalatedById])
+  @@index([escalatedAt])
+  @@map("trade_cases")
+}
+
+// S7: staff internal notes on an inquiry, RFQ or quotation (ATRD-10). Never shown to buyers or suppliers. Exactly
+// one target (CHECK trade_notes_target_ck). Supplier/compliance notes stay in internal_notes; supplier-team notes on
+// an inquiry stay messages.is_internal.
+model TradeNote {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  inquiryId   String?    @map("inquiry_id") @db.Uuid
+  inquiry     Inquiry?   @relation("TradeNote_inquiry", fields: [inquiryId], references: [id], onDelete: Cascade)
+  rfqId       String?    @map("rfq_id") @db.Uuid
+  rfq         Rfq?       @relation("TradeNote_rfq", fields: [rfqId], references: [id], onDelete: Cascade)
+  quotationId String?    @map("quotation_id") @db.Uuid
+  quotation   Quotation? @relation("TradeNote_quotation", fields: [quotationId], references: [id], onDelete: Cascade)
+  authorId    String?    @map("author_id") @db.Uuid
+  author      User?      @relation("TradeNote_author", fields: [authorId], references: [id], onDelete: SetNull)
+  authorRole  String?    @map("author_role")
+  body        String
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([inquiryId, createdAt])
+  @@index([rfqId, createdAt])
+  @@index([quotationId, createdAt])
+  @@index([authorId])
+  @@map("trade_notes")
 }
 
 // WF-043 appeal of a Rejected product (PRD-16, MOD-08/09; BR-PRD-19, FF_MODERATION_APPEALS).

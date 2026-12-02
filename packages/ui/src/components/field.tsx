@@ -11,6 +11,20 @@ interface FieldCtx {
 }
 const FieldContext = createContext<FieldCtx | null>(null);
 
+/**
+ * Field errors are live (`role="alert"`) by default, so a blur error is announced. While a form shows its own error
+ * summary (which is the one alert), wrap the fields in `<QuietFieldErrors quiet>` so the summary is not followed by one
+ * alert per field (M3 accessibility A11Y-08). The errors stay linked to their controls with aria-describedby.
+ */
+const QuietErrorsContext = createContext(false);
+export function QuietFieldErrors({ quiet, children }: { quiet: boolean; children: ReactNode }) {
+  return <QuietErrorsContext.Provider value={quiet}>{children}</QuietErrorsContext.Provider>;
+}
+/** `role="alert"` for a field error unless a surrounding error summary already announces it. */
+export function useFieldErrorRole(): "alert" | undefined {
+  return useContext(QuietErrorsContext) ? undefined : "alert";
+}
+
 /** Props that form controls inherit when rendered inside a FormField. */
 export function useFieldProps(own: {
   id?: string | undefined;
@@ -58,6 +72,7 @@ export function FormField({
   const id = `${uid}-control`;
   const hintId = hint ? `${uid}-hint` : undefined;
   const errorId = error ? `${uid}-error` : undefined;
+  const errorRole = useFieldErrorRole();
   const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
   return (
     <FieldContext.Provider
@@ -89,7 +104,11 @@ export function FormField({
           </p>
         ) : null}
         {error ? (
-          <p id={errorId} role="alert" className="t-small flex items-start gap-1 text-error-strong">
+          <p
+            id={errorId}
+            role={errorRole}
+            className="t-small flex items-start gap-1 text-error-strong"
+          >
             {error}
           </p>
         ) : null}

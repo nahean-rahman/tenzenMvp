@@ -269,15 +269,25 @@ test.describe("@WF-006 product detail", () => {
     );
     await expect(page.getByTestId("pdp-related")).toBeVisible();
 
-    // Rejected / deferred wireframe content (D-01, B-23, BR-DISC-08, D3 release switch).
+    // Rejected / deferred wireframe content (D-01, B-23, BR-DISC-08).
     const body = page.locator("main");
     await expect(body).not.toContainText(
-      /Buy Now|Add to Cart|Shipping & Returns|reviews\)|Sourcing Insights|Request Quote/,
+      /Buy Now|Add to Cart|Shipping & Returns|reviews\)|Sourcing Insights/,
     );
     await expect(body).not.toContainText(/★|\d reviews|Sourcing Insights/);
+    // D3 release switch: FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so Request Quote shows (the
+    // buy box from 768 px, the sticky bar below) as the one orange button, and for a guest it opens the sign-in prompt.
+    const quote = isMobile(page)
+      ? page.getByTestId("sticky-action-bar").getByRole("button", { name: "Request Quote" })
+      : page.getByTestId("pdp-request-quote");
+    await expect(quote).toBeVisible();
+    await expect(quote).toHaveText("Request Quote");
 
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
+    await hydrated(page);
+    await quote.click();
+    await expect(page.getByRole("dialog", { name: "Sign in to request a quote" })).toBeVisible();
   });
 
   test("@WF-006 another slug answers 308 to the canonical URL, keeping the query", async ({
@@ -438,9 +448,12 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     await expect(ok).toBeFocused();
     await expect(ok).toContainText(new RegExp(`Inquiry INQ-\\d+ sent to ${p.supplier.name}`));
     const inqId = (await ok.textContent())!.match(/INQ-\d+/)![0];
-    await expect(done.getByTestId("inquiry-success-supplier")).toHaveAttribute(
+    // C9 / FF_RELEASE_M3_QUOTING on (T3-30, ADR-007 §8 amendment): INQ-01 returns the thread path, so the success
+    // state links to the buyer's inquiry thread (WF-019) instead of the supplier profile; the thread renders below.
+    await expect(done.getByTestId("inquiry-success-supplier")).toHaveCount(0);
+    await expect(done.getByTestId("inquiry-success-thread")).toHaveAttribute(
       "href",
-      `/s/${p.supplier.slug}-${p.supplier.id}`,
+      `/buyer/inquiries/${inqId}`,
     );
 
     const row = await db.inquiry.findUniqueOrThrow({
@@ -482,6 +495,11 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     // Close returns focus to the page; the modal is gone.
     await done.getByTestId("inquiry-success-close").click();
     await expect(done).toHaveCount(0);
+
+    // The thread the success state linked to renders for this buyer.
+    await page.goto(`/buyer/inquiries/${inqId}`);
+    await expect(page.getByTestId("inquiry-detail")).toBeVisible();
+    await expect(page.getByTestId("inquiry-detail")).toContainText(message);
   });
 
   test("@WF-006 buyer manager can open the modal; closing a changed form asks first; Esc keeps focus management", async ({
@@ -649,7 +667,7 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     await expect(heart).toBeFocused();
   });
 
-  test("@WF-007 below 768 px the sticky bar holds [Save] [Send Inquiry] above the bottom nav; from 768 px it is hidden", async ({
+  test("@WF-007 below 768 px the sticky bar holds [Save] [Send Inquiry] [Request Quote] above the bottom nav; from 768 px it is hidden", async ({
     page,
   }) => {
     await signIn(page, BUYER_OWNER);
@@ -664,12 +682,13 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     }
     await expect(bar).toBeVisible();
     await expect(page.getByTestId("pdp-actions")).toBeHidden();
+    // CTO D3: FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so the bar holds all three actions.
     const buttons = bar.getByRole("button");
-    await expect(buttons).toHaveCount(2);
+    await expect(buttons).toHaveCount(3);
     await expect(buttons.nth(0)).toHaveAccessibleName(`Save ${p.name}`);
     await expect(buttons.nth(1)).toHaveAccessibleName("Send Inquiry");
-    await expect(bar.getByRole("button", { name: "Request Quote" })).toHaveCount(0); // FF_RELEASE_M3_QUOTING off (D3)
-    for (let i = 0; i < 2; i++)
+    await expect(buttons.nth(2)).toHaveAccessibleName("Request Quote");
+    for (let i = 0; i < 3; i++)
       expect((await buttons.nth(i).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(bar).toContainText(/MOQ/);
     // The bar never covers the bottom navigation.
@@ -680,8 +699,11 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
-    // One orange button in the bar (spec 02 §8).
+    // One orange button in the bar (spec 02 §8): Request Quote, which opens the inquiry modal in quote mode.
     expect(await bar.locator('[data-variant="primary"]').count()).toBe(1);
+    await expect(buttons.nth(2)).toHaveAttribute("data-variant", "primary");
+    await buttons.nth(2).click();
+    await expect(page.getByRole("dialog", { name: "Send inquiry" })).toBeVisible();
   });
 
   test("@WF-007 keyboard focus is never hidden under the fixed bars (A11Y-02)", async ({

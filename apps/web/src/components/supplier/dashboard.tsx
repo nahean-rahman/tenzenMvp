@@ -142,7 +142,7 @@ export function SupplierDashboard({
         />
         <StatCard
           testId="kpi-rfqs"
-          label="Open RFQ opportunities"
+          label="Open RFQs matching you"
           value={k.openMatchingRfqs}
           detail={`${k.submittedQuotations} ${k.submittedQuotations === 1 ? "quotation" : "quotations"} awaiting the buyer`}
           icon={<FileText size={20} />}

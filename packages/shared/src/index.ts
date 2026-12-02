@@ -15,5 +15,6 @@ export * from "./workspaces";
 export * from "./schemas/m0";
 export * from "./schemas/m1";
 export * from "./schemas/m2";
+export * from "./schemas/m3";
 export * from "./rich-text";
 export * from "./verification";

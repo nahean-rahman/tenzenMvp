@@ -9,6 +9,13 @@ export const currencySchema = z.enum(CURRENCIES);
 /** Minor-unit exponent per currency (both supported currencies use 2 decimals). */
 const MINOR_DIGITS: Record<Currency, number> = { USD: 2, BDT: 2 };
 
+/**
+ * Largest money amount (minor units) the API accepts or computes: the safe-integer bound every money input already
+ * has (`z.number().int().safe()`), so a stored amount always serialises exactly as a JSON number (security review M3
+ * L-2). A technical bound, not a business limit.
+ */
+export const MONEY_MINOR_MAX = BigInt(Number.MAX_SAFE_INTEGER);
+
 export const moneySchema = z.object({
   amountMinor: z
     .bigint()

@@ -7,6 +7,14 @@ import { writeAudit, type AuditActor, type DbOrTx } from "@tenzen/db";
 import {
   assertTransition,
   categoryMachine,
+  inquiryMachine,
+  quotationMachine,
+  rfqMachine,
+  TRADE_AUDIT_ENTITY_TYPES,
+  type INQUIRY_TRANSITION_AUDIT_EVENTS,
+  type MachineFlags,
+  type QUOTATION_TRANSITION_AUDIT_EVENTS,
+  type RFQ_TRANSITION_AUDIT_EVENTS,
   documentMachine,
   flagHitMachine,
   invitationMachine,
@@ -22,8 +30,62 @@ import {
 } from "@tenzen/shared";
 import type { SessionContext } from "./session";
 
+type InquiryEvent = (typeof INQUIRY_TRANSITION_AUDIT_EVENTS)[number];
+type RfqEvent = (typeof RFQ_TRANSITION_AUDIT_EVENTS)[number];
+type QuotationEvent = (typeof QUOTATION_TRANSITION_AUDIT_EVENTS)[number];
+
 /** Transition action → AuditLog action (docs/api/openapi.yaml x-audit-event). */
 export const TRANSITION_AUDIT_EVENTS = {
+  // M3 trade machines (ADR-008 item 2; names from @tenzen/shared schemas/m3.ts, entity types TRADE_AUDIT_ENTITY_TYPES).
+  // Only services/trade-state.ts calls transition() for these three.
+  inquiry: {
+    machine: inquiryMachine,
+    entityType: TRADE_AUDIT_ENTITY_TYPES.inquiry,
+    events: {
+      supplier_opened: "inquiry.awaiting_supplier",
+      buyer_message: "inquiry.awaiting_supplier",
+      supplier_reply: "inquiry.replied",
+      quotation_sent: "inquiry.quoted",
+      convert_to_rfq: "inquiry.converted_to_rfq",
+      convert_to_order: "inquiry.converted_to_order",
+      quotation_accepted: "inquiry.converted_to_order",
+      close: "inquiry.closed",
+      close_held: "inquiry.closed",
+    } satisfies Record<string, InquiryEvent>,
+  },
+  rfq: {
+    machine: rfqMachine,
+    entityType: TRADE_AUDIT_ENTITY_TYPES.rfq,
+    events: {
+      publish: "rfq.published",
+      first_quotation: "rfq.quotes_received",
+      shortlist: "rfq.shortlisted",
+      unshortlist: "rfq.unshortlisted",
+      award: "rfq.awarded",
+      close: "rfq.closed",
+      order_accepted: "rfq.closed",
+      cancel: "rfq.cancelled",
+      close_before_award: "rfq.cancelled",
+      expire: "rfq.expired",
+      remove: "rfq.removed",
+    } satisfies Record<string, RfqEvent>,
+  },
+  quotation: {
+    machine: quotationMachine,
+    entityType: TRADE_AUDIT_ENTITY_TYPES.quotation,
+    events: {
+      submit: "quotation.submitted",
+      request_revision: "quotation.revision_requested",
+      submit_revision: "quotation.revised",
+      accept: "quotation.accepted",
+      other_accepted: "quotation.not_selected",
+      rfq_ended: "quotation.not_selected",
+      reject: "quotation.rejected",
+      withdraw: "quotation.withdrawn",
+      supplier_suspended: "quotation.withdrawn",
+      expire: "quotation.expired",
+    } satisfies Record<string, QuotationEvent>,
+  },
   verification_case: {
     machine: verificationCaseMachine,
     entityType: "VerificationCase",
@@ -209,6 +271,8 @@ export interface TransitionInput<E extends AuditedEntity> {
   /** Overrides the default audit action name (e.g. `verification_case.reopened` with a field list). */
   auditAction?: string;
   meta?: RequestMeta;
+  /** Resolved flags: a flagged (proposed) machine row is legal only with its flag on (ADR-008 item 2). */
+  flags?: MachineFlags;
 }
 
 /**
@@ -217,7 +281,7 @@ export interface TransitionInput<E extends AuditedEntity> {
  */
 export async function transition<E extends AuditedEntity>(tx: DbOrTx, t: TransitionInput<E>): Promise<string> {
   const def = TRANSITION_AUDIT_EVENTS[t.entity];
-  assertTransition(def.machine as StatusMachine<string>, t.from, t.to, t.action);
+  assertTransition(def.machine as StatusMachine<string>, t.from, t.to, t.action, t.flags);
   const action = t.auditAction ?? (def.events as Record<string, string>)[t.action]!;
   await writeAudit(tx, {
     actor: t.actor,

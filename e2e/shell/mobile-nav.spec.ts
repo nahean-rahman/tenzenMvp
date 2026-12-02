@@ -24,20 +24,21 @@ test.describe("@WF-111 mobile header and buyer bottom nav", () => {
       return;
     }
     await expect(nav).toBeVisible();
-    // D2 (review UX-6): RFQs and Orders ship in M3 / M4 behind FF_RELEASE_M3_QUOTING / FF_RELEASE_M4_ORDERS (off
-    // in every environment until then), so their slots hold built destinations: Saved and Support.
+    // D2 (review UX-6) / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so slot 3 is RFQs
+    // (/buyer/rfqs); Orders ships in M4 behind FF_RELEASE_M4_ORDERS (still off), so slot 4 keeps Support.
     await expect(nav.getByRole("listitem")).toHaveText([
       "Home",
       "Search",
-      "Saved",
+      "RFQs",
       "Support",
       "Account",
     ]);
     await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
-    await expect(nav.locator('a[href*="/buyer/rfqs"], a[href*="/buyer/orders"]')).toHaveCount(0);
-    // Visitors are sent to sign-in from Saved, Support and Account, and come back there.
+    await expect(nav.locator('a[href*="buyer%2Frfqs"]')).toHaveCount(1);
+    await expect(nav.locator('a[href*="/buyer/orders"], a[href*="buyer%2Forders"]')).toHaveCount(0);
+    // Visitors are sent to sign-in from RFQs, Support and Account, and come back there.
     for (const [name, target] of [
-      ["Saved", "/buyer/saved"],
+      ["RFQs", "/buyer/rfqs"],
       ["Support", "/buyer/support"],
       ["Account", "/buyer/settings/profile"],
     ] as const) {
@@ -58,6 +59,11 @@ test.describe("@WF-111 mobile header and buyer bottom nav", () => {
     await expect(dlg).toBeHidden();
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page, "[data-testid=bottom-nav]");
+ 
+    // The RFQs slot leads to a page that renders: the sign-in page for a visitor (signed-in buyers: nav-no-404.spec).
+    await nav.getByRole("link", { name: "RFQs" }).click();
+    await expect(page).toHaveURL(/\/auth\/sign-in\?next=%2Fbuyer%2Frfqs$/);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   });
 
   test("@WF-111 hamburger drawer lists the categories from CAT-01", async ({ page, request }) => {

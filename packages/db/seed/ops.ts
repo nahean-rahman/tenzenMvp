@@ -94,7 +94,28 @@ export const FEATURE_FLAGS = [
  * Release switches (M2 scope, CTO decision D2): entry points to later milestones' screens, off until that milestone
  * ships and re-tests the M2 screens. Release toggles, not business-rule flags; mirrored in @tenzen/shared RELEASE_FLAGS.
  */
-export const RELEASE_FEATURE_FLAGS = ["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"];
+export const RELEASE_FEATURE_FLAGS = [
+  "FF_RELEASE_M3_QUOTING",
+  "FF_RELEASE_M4_ORDERS",
+  "FF_RELEASE_M5_MONEY_SUPPORT", // M3 CTO decision D4 (ADR-007 §8 amendment): M5 sidebar links
+];
+
+/**
+ * M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79), all off. T3-08 registers the same keys in @tenzen/shared
+ * PROPOSED_FLAGS; until then the flag service ignores these rows (resolveFlags reads registered keys only).
+ */
+export const M3_FEATURE_FLAGS = [
+  "FF_NOTIFY_TRADE_EVENTS", // B-68, BR-NOT-20
+  "FF_ACCEPT_SHIP_TO", // B-69, BR-ORD-32
+  "FF_TRADE_HOLD", // B-70, BR-ADM-16
+  "FF_RFQ_MESSAGES", // B-71, BR-RFQ-18
+  "FF_RFQ_FEED_RULES", // B-72, BR-RFQ-19
+  "FF_SAVED_REPLIES", // B-73, BR-INQ-17
+  "FF_QUOTATION_REASON_CODES", // B-74, BR-QT-12
+  "FF_TRADE_ESCALATION", // B-75, BR-ADM-15
+  "FF_NOTIFY_INQUIRY_MESSAGES", // B-78, BR-NOT-21
+  "FF_SUSPENDED_SUPPLIER_QUOTES", // B-79, BR-QT-14
+];
 
 export async function seedOps(db: Db): Promise<void> {
   // ---- verification cases + documents ---------------------------------------------------------
@@ -583,6 +604,17 @@ export async function seedOps(db: Db): Promise<void> {
       })),
     }),
   );
+  await insertMany("feature flags (M3 proposed)", M3_FEATURE_FLAGS, (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({
+        id: uid(`ff:${key}`),
+        key,
+        enabled: false,
+        description: "Proposed default off. See docs/BLOCKERS.md.",
+      })),
+    }),
+  );
   await insertMany("feature flags (release)", RELEASE_FEATURE_FLAGS, (rows) =>
     db.featureFlag.createMany({
       skipDuplicates: true,
@@ -590,7 +622,7 @@ export async function seedOps(db: Db): Promise<void> {
         id: uid(`ff:${key}`),
         key,
         enabled: false,
-        description: "Release switch (M2 decision D2): off until the target milestone ships.",
+        description: "Release switch (M2 decision D2, M3 decision D4): off until the target milestone ships.",
       })),
     }),
   );
@@ -747,7 +779,7 @@ export async function seedOps(db: Db): Promise<void> {
     u("rafiq.islam"),
     "operations",
     "order.status_changed",
-    "order",
+    "Order",
     "ORD-24018",
     { status: "in_transit" },
     "2026-11-18T10:00:00Z",
@@ -757,7 +789,7 @@ export async function seedOps(db: Db): Promise<void> {
     supplierUser("SUP-1002"),
     "supplier:owner",
     "order.status_changed",
-    "order",
+    "Order",
     "ORD-24011",
     { status: "processing" },
     "2026-11-05T08:30:00Z",
@@ -767,7 +799,7 @@ export async function seedOps(db: Db): Promise<void> {
     u("rafiq.islam"),
     "operations",
     "order.status_changed",
-    "order",
+    "Order",
     "ORD-23987",
     { status: "delivered" },
     "2026-11-27T10:00:00Z",
@@ -777,7 +809,7 @@ export async function seedOps(db: Db): Promise<void> {
     u("nusrat.jahan"),
     "finance",
     "order.status_changed",
-    "order",
+    "Order",
     "ORD-23950",
     { status: "payment_cleared" },
     "2026-11-02T08:00:00Z",
@@ -787,7 +819,7 @@ export async function seedOps(db: Db): Promise<void> {
     u("nusrat.jahan"),
     "finance",
     "order.status_changed",
-    "order",
+    "Order",
     "ORD-23902",
     { status: "completed" },
     "2026-11-20T10:00:00Z",
@@ -797,7 +829,7 @@ export async function seedOps(db: Db): Promise<void> {
     buyerUser("BUY-2007"),
     "buyer:owner",
     "order.created",
-    "order",
+    "Order",
     "ORD-24002",
     { status: "pending_supplier_acceptance" },
     "2026-11-27T11:00:00Z",
@@ -807,7 +839,7 @@ export async function seedOps(db: Db): Promise<void> {
     emma,
     "buyer:owner",
     "rfq.published",
-    "rfq",
+    "Rfq",
     "RFQ-8821",
     { status: "published" },
     "2026-11-12T09:00:00Z",
@@ -816,8 +848,8 @@ export async function seedOps(db: Db): Promise<void> {
     "rfq8821s",
     emma,
     "buyer:owner",
-    "rfq.status_changed",
-    "rfq",
+    "rfq.shortlisted",
+    "Rfq",
     "RFQ-8821",
     { status: "shortlisted" },
     "2026-11-22T10:00:00Z",
@@ -827,7 +859,7 @@ export async function seedOps(db: Db): Promise<void> {
     emma,
     "buyer:owner",
     "quotation.shortlisted",
-    "quotation",
+    "Quotation",
     "QT-1040",
     { shortlisted: true },
     "2026-11-22T10:00:00Z",
@@ -837,7 +869,7 @@ export async function seedOps(db: Db): Promise<void> {
     emma,
     "buyer:owner",
     "quotation.revision_requested",
-    "quotation",
+    "Quotation",
     "QT-1042",
     { status: "revision_requested" },
     "2026-11-20T10:00:00Z",
@@ -847,7 +879,7 @@ export async function seedOps(db: Db): Promise<void> {
     sabbir,
     "disputes",
     "dispute.status_changed",
-    "dispute",
+    "Dispute",
     "DSP-0107",
     { status: "investigating" },
     "2026-11-15T10:00:00Z",
@@ -856,8 +888,8 @@ export async function seedOps(db: Db): Promise<void> {
     "vc311",
     farhana,
     "verification",
-    "verification.info_requested",
-    "verification_case",
+    "verification_case.info_requested",
+    "VerificationCase",
     "VC-311",
     { status: "info_requested" },
     "2026-11-26T09:00:00Z",
@@ -867,7 +899,7 @@ export async function seedOps(db: Db): Promise<void> {
     mitu,
     "support",
     "ticket.assigned",
-    "ticket",
+    "Ticket",
     "TKT-8821",
     { status: "assigned", assignee: "Mitu Chowdhury" },
     "2026-11-29T07:50:00Z",
@@ -877,7 +909,7 @@ export async function seedOps(db: Db): Promise<void> {
     u("nusrat.jahan"),
     "finance",
     "settlement.first_approved",
-    "settlement",
+    "Settlement",
     "STL-0409",
     { status: "scheduled" },
     "2026-11-17T09:00:00Z",
@@ -887,7 +919,7 @@ export async function seedOps(db: Db): Promise<void> {
     superAdmin,
     "super_admin",
     "settlement.second_approved",
-    "settlement",
+    "Settlement",
     "STL-0409",
     { status: "processing" },
     "2026-11-18T09:00:00Z",
@@ -897,7 +929,7 @@ export async function seedOps(db: Db): Promise<void> {
     u("nusrat.jahan"),
     "finance",
     "settlement.paid",
-    "settlement",
+    "Settlement",
     "STL-0409",
     { status: "paid" },
     "2026-11-20T10:00:00Z",

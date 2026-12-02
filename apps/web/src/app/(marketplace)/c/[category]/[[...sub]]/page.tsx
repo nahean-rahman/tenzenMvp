@@ -1,3 +1,4 @@
+import { getMarketplaceViewer } from "@/components/shell/session";
 import { FileText, Search as SearchIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "@/components/link";
@@ -250,7 +251,13 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const { root, node, canonicalPath } = r;
   const qs = queryString(raw);
   // UX-4: the same card actions as /search and home: save heart (SAVE-01..03) and the INQ-01 inquiry modal.
-  const [flags, viewers] = await Promise.all([loadListingFlags(), loadDiscoveryViewers()]);
+  const [rawFlags, viewers, chrome] = await Promise.all([
+    loadListingFlags(),
+    loadDiscoveryViewers(),
+    getMarketplaceViewer(),
+  ]);
+  // "Post RFQ" needs the M3 switch and a caller who may post one (visitors, buyers with buyer.rfqs.write; M3 D4).
+  const flags = { ...rawFlags, rfq: rawFlags.rfq && chrome.postRfq };
   const crumbs = [
     { label: "Home", href: "/" },
     ...node.path.map((p, i) =>

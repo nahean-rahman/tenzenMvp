@@ -308,6 +308,26 @@ describe("FLAG-01..06 rule-based flags (D-09)", () => {
     expect(renamed.status).toBe(200);
   });
 
+  it("CTO D3 (ADR-008 item 8): hold is 422 for rfq and message rules while FF_TRADE_HOLD is off; on, they accept hold", async () => {
+    for (const target of ["rfq", "message"]) {
+      const refused = await call(createRule, R, { jar: verifier.jar, body: rule({ target, action: "hold", enabled: false }) });
+      expect(refused.status, target).toBe(422);
+      expect((await json(refused)).error.details.issues).toEqual(
+        expect.arrayContaining([expect.objectContaining({ path: "action", code: "not_available" })]),
+      );
+      const flagRule = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target, enabled: false }) }));
+      const P = `${R}/${flagRule.id}`;
+      expect((await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: flagRule.id }, body: { action: "hold" } })).status).toBe(422);
+    }
+    await withFlag("FF_TRADE_HOLD", true, async () => {
+      for (const target of ["rfq", "message", "inquiry"]) {
+        const ok = await call(createRule, R, { jar: verifier.jar, body: rule({ target, action: "hold", enabled: false }) });
+        expect(ok.status, target).toBe(201);
+        expect((await json(ok)).action).toBe("hold");
+      }
+    });
+  });
+
   it("an inquiry rule is stored on the inquiry flag_target value and the target filter finds it", async () => {
     const created = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry" }) }));
     expect(created.target).toBe("inquiry");

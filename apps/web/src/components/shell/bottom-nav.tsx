@@ -3,7 +3,7 @@ import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@tenzen/ui";
 import { NavIconGlyph } from "./icons";
-import { bottomNav, type MarketplaceGates } from "./nav-config";
+import { bottomNav, type MarketplaceGates, type MarketplaceViewer } from "./nav-config";
 import { useGlobalSearch } from "./search";
 
 const itemClass = (active: boolean) =>
@@ -22,13 +22,14 @@ function isActive(key: string, href: string, pathname: string): boolean {
 /**
  * WF-111 buyer bottom navigation (spec 03 Mobile): Home · Search · RFQs · Orders · Account. Below 768px only.
  * RFQs / Orders become Saved / Support while their D2 release switch is off. Search opens the full-screen search
- * overlay; Account goes to sign-in for visitors.
+ * overlay; Account goes to sign-in for visitors. Signed in, only the slots the caller's role can open show (M3 D4).
  */
 export function BottomNav({
-  signedIn,
+  viewer,
   gates,
 }: {
-  signedIn: boolean;
+  /** Omitted: a visitor (buyer slots go to sign-in). */
+  viewer?: MarketplaceViewer | undefined;
   gates?: Partial<MarketplaceGates>;
 }) {
   const pathname = usePathname();
@@ -40,7 +41,7 @@ export function BottomNav({
       className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface-raised pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       <ul className="flex">
-        {bottomNav(gates).map((item) => {
+        {bottomNav(gates, viewer).map((item) => {
           const active = isActive(item.key, item.href, pathname);
           const content = (
             <>
@@ -63,11 +64,8 @@ export function BottomNav({
               </li>
             );
           }
-          // Visitors go straight to sign-in for buyer-workspace destinations (Account, Saved, Support...).
-          const href =
-            item.href.startsWith("/buyer/") && !signedIn
-              ? `/auth/sign-in?next=${encodeURIComponent(item.href)}`
-              : item.href;
+          // Visitors' buyer-workspace slots already point at sign-in (bottomNav).
+          const href = item.href;
           return (
             <li key={item.key} className="flex flex-1">
               <Link

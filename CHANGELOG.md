@@ -1,8 +1,33 @@
 # Changelog
 All notable changes are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/), [SemVer](https://semver.org/)).
 
-## [Unreleased] — M2 Discovery
-Branch `m2-discovery`, not yet merged into `develop`. Evidence: `docs/TRACEABILITY.md`, `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M2/`. The last recorded full gate is the QA run of `./scripts/verify.sh M2` at `bb1faae` (FAIL on defects B1, B3, B4, since fixed and re-checked); the closing gate is T2-34. Traceability: 12 of 18 M2 screens Done; WF-001, 002, 006, 008, 009, 010 wait for the T2-34 gate. All 49 M2 operations are API-tested.
+## [Unreleased] — M3 Quoting
+Branch `m3-quoting`, not yet merged into `develop`. Evidence: `docs/TRACEABILITY.md` (80/80 screens Done, 270/270 APIs done; `node scripts/trace-check.mjs M3` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M3/` (all `BLOCKING=0`; security `CRITICAL=0 HIGH=0`). The milestone gate `./scripts/verify.sh M3` (T3-39) has not run yet.
+
+### Added
+- **Buyer RFQs.** RFQ create as four steps plus Preview with autosave, `/rfq/new` sign-in prompt for guests (WF-014/015; RFQ-01..03, CTO D1); My RFQs with status tabs (WF-016; RFQ-04, RFQ-10); RFQ detail with supplier responses, shortlist, request revision, reject, accept, edit, extend, cancel and close (WF-017; RFQ-05..09, BQT-03..06); quotation comparison of 2–4 quotations (WF-018; RFQ-07); `/buyer/quotations` (BQT-01/02).
+- **Accept creates the order.** BQT-06 accepts a quotation and creates the order in Pending Supplier Acceptance in one transaction (ADR-008); the order is shown as text only until M4 (CTO D2).
+- **Inquiries.** Buyer inbox and thread with request quotation, convert to RFQ, close and report (WF-019; INQ-02..10); supplier inbox and detail with reply, internal notes, assign, close and send quotation (WF-044/045; SINQ-*).
+- **Supplier quoting.** RFQ Marketplace feed and detail with matching / all, filters, save, Not Interested and the verified-to-quote lock (WF-046; SRFQ-01..05); quotation composer from an RFQ or inquiry with auto total and 14-day validity (WF-047; SQT-02..05); quotations list with versions, diff, revise, withdraw and draft delete (WF-048; SQT-01, SQT-06..08).
+- **Admin trade monitoring.** Inquiry, RFQ and quotation monitoring lists and details with signals, flags, staff notes, assignment and Remove RFQ (WF-067; ATRD-01..07, ATRD-09..12).
+- **Jobs.** CRON-02 quotation validity expiry and CRON-03 RFQ deadline expiry (ADR-008 item 6, effective status on reads).
+- **Private trade files.** UPL-05 reads RFQ, quotation and inquiry attachments through one trade-access module (ADR-009).
+- **Proposed features behind off flags** (founder decisions pending): quotation templates and freight (FF_QUOTATION_TEMPLATES, B-08), quotation messages (FF_RFQ_MESSAGES, B-71, API only), saved replies (B-73), reason codes (B-74), escalation (B-75), hold for review (FF_TRADE_HOLD, B-70) and others listed in `docs/BLOCKERS.md`.
+- **Tests.** API tests for every M3 operation; Playwright specs tagged `@WF-xxx` for all 12 M3 screens at 5 widths; the M3 permission matrix (73 operations × 17 actors, 1,241 checks); `e2e/shell/nav-no-404.spec.ts`; journeys `e2e/journeys/m3-rfq-award.spec.ts` (`@J2`) and `m3-inquiry-quotation.spec.ts`.
+
+### Changed
+- Release switch `FF_RELEASE_M3_QUOTING` is on: header Post RFQ, the home RFQ band, category, search and supplier RFQ links, and Request Quote reach the M3 screens (ADR-007 §8); `/rfq` is disallowed in robots.txt and noindex everywhere (SEO-M3-01).
+- The supplier sidebar and RFQ pages use the spec term "RFQ Marketplace"; the supplier dashboard KPI counts the matching feed (UX-4, UX-7).
+
+### Security
+- On RFQ quotations the buyer stays anonymous to the supplier in every state, including accept and order-created notices (security M3 M-1).
+- Idempotency keys are bound to the request target; money inputs reject negative freight and totals above the safe bound; a second live order for a quotation returns 409; SQT-02 reads inquiries through trade-access; `cross-spawn` override (L-1..L-5).
+
+### Known issues
+See `docs/KNOWN_ISSUES.md` (rows marked "(M3)"), including Perf S8 (CRON-03 notification fan-out, T4-F1) and the open hold edge cases on B-70.
+
+## M2 Discovery — merged into `develop` as `f87a2c1` (1 Dec 2026)
+Branch `m2-discovery`, merged by `./scripts/merge-milestone.sh M2` after `VERIFY M2: PASS` at `fa801a4`. The notes below were written before the merge. Evidence: `docs/TRACEABILITY.md`, `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M2/`. The last recorded full gate is the QA run of `./scripts/verify.sh M2` at `bb1faae` (FAIL on defects B1, B3, B4, since fixed and re-checked); the closing gate is T2-34. Traceability: 12 of 18 M2 screens Done; WF-001, 002, 006, 008, 009, 010 wait for the T2-34 gate. All 49 M2 operations are API-tested.
 
 ### Added
 - **Public discovery.** Homepage (WF-001, CATL-01), category landing `/c/...` (WF-002), product search `/search` with grid and list views, URL filters, facets, sorts and numbered pages (WF-003, WF-004; CATL-02), product card actions (WF-005), product detail `/p/:slug-:id` with a mobile sticky action bar (WF-006, WF-007; CATL-03/04), supplier discovery `/suppliers` and profile `/s/:slug-:id` (WF-008, WF-009; CATL-05..07), and the global search overlay and desktop header results (WF-113, SRCH-01). Search uses Postgres full-text search, pg_trgm typo tolerance per word and synonyms (ADR-006, BR-GEN-17). Every public read goes through one visibility predicate (BR-DISC-05).

@@ -1,3 +1,4 @@
+import { getMarketplaceViewer } from "@/components/shell/session";
 import { ArrowRight, FileText, Package } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "@/components/link";
@@ -80,7 +81,11 @@ export default async function CollectionPage(props: Props) {
   if (load.kind === "error") failPublicPageLoad("Collection", load.ref);
   const c = load.collection;
   const path = `/collections/${slug}`;
-  const [viewers, flags] = await Promise.all([loadDiscoveryViewers(), loadHubFlags()]);
+  const [viewers, flags, chrome] = await Promise.all([
+    loadDiscoveryViewers(),
+    loadHubFlags(),
+    getMarketplaceViewer(),
+  ]);
   const pastEnd = c.items.length === 0 && c.total > 0;
 
   return (
@@ -129,7 +134,7 @@ export default async function CollectionPage(props: Props) {
                     </a>
                   </Button>
                 ) : null}
-                {flags.rfq ? (
+                {flags.rfq && chrome.postRfq ? (
                   <Button asChild variant="secondary">
                     <Link href="/rfq/new" data-testid="collection-post-rfq">
                       <FileText aria-hidden="true" size={16} />

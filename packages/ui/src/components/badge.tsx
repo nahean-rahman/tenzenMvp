@@ -123,3 +123,13 @@ export function Chip({ selected, onRemove, removeLabel, className, children, ...
     </span>
   );
 }
+
+/* M3 trade status badges (T3-21). Thin wrappers so screens can't pass the wrong domain; labels + tones come from
+ * STATUS_MAP, whose keys match the contract enums InquiryStatus (incl. converted_rfq / converted_order), RfqStatus
+ * and QuotationStatus (incl. revised, not_selected). */
+type TradeBadgeProps = Omit<StatusBadgeProps, "domain">;
+export const InquiryStatusBadge = (p: TradeBadgeProps) => <StatusBadge domain="inquiry" {...p} />;
+export const RfqStatusBadge = (p: TradeBadgeProps) => <StatusBadge domain="rfq" {...p} />;
+export const QuotationStatusBadge = (p: TradeBadgeProps) => (
+  <StatusBadge domain="quotation" {...p} />
+);

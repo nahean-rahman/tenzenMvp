@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMoney, moneySchema, toMinor } from "./money";
+import { MONEY_MINOR_MAX, formatMoney, moneySchema, toMinor } from "./money";
 
 describe("money", () => {
   it("defaults to USD", () => {
@@ -21,5 +21,10 @@ describe("money", () => {
     expect(moneySchema.parse({ amountMinor: 100 })).toEqual({ amountMinor: 100n, currency: "USD" });
     expect(moneySchema.safeParse({ amountMinor: 1, currency: "EUR" }).success).toBe(false);
     expect(moneySchema.safeParse({ amountMinor: 1.5 }).success).toBe(false);
+  });
+  it("MONEY_MINOR_MAX is the safe-integer bound money inputs already use (security review M3 L-2)", () => {
+    expect(MONEY_MINOR_MAX).toBe(9_007_199_254_740_991n);
+    expect(Number(MONEY_MINOR_MAX)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(moneySchema.safeParse({ amountMinor: Number.MAX_SAFE_INTEGER + 1 }).success).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 // The /api/v1 error model (OpenAPI components/schemas/Error, docs/API_REFERENCE.md "Errors").
-import { InvalidTransitionError } from "@tenzen/shared";
+import { InvalidTransitionError, TRANSITION_ERROR_ENTITIES, type TransitionErrorEntity } from "@tenzen/shared";
 import { ZodError } from "zod";
 
 export type ErrorCode =
@@ -28,10 +28,15 @@ export interface ValidationIssue {
 }
 
 export type ErrorDetails = {
+  /** Machine reason; the contract's examples are API_ERROR_REASONS in @tenzen/shared. */
   reason?: string;
   issues?: ValidationIssue[];
   currentStatus?: string;
   attemptedAction?: string;
+  /** With invalid_state_transition: the record that refused the move (ADR-008 item 9). */
+  entity?: TransitionErrorEntity;
+  /** With invalid_state_transition when time already ended the record (ADR-008 item 6), e.g. `expired`. */
+  effectiveStatus?: string;
   retryAfterSeconds?: number;
   [k: string]: unknown;
 };
@@ -79,10 +84,21 @@ export function toApiError(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
   if (err instanceof ZodError) return validationFailed(zodIssues(err));
   if (err instanceof InvalidTransitionError) {
+    // ADR-008 item 9: trade machines name the refusing record (`details.entity`) and, when time already ended it,
+    // `details.effectiveStatus` (item 6).
+    const entity = (TRANSITION_ERROR_ENTITIES as readonly string[]).includes(err.machine)
+      ? (err.machine as TransitionErrorEntity)
+      : undefined;
+    const shown = err.effectiveStatus ?? err.from;
     return conflict(
       "invalid_state_transition",
-      `This ${err.machine.replace(/_/g, " ")} can't move from ${err.from} to ${err.to}.`,
-      { currentStatus: err.from, attemptedAction: err.attemptedAction ?? err.to },
+      `This ${err.machine.replace(/_/g, " ")} can't move from ${shown.replace(/_/g, " ")} to ${err.to.replace(/_/g, " ")}.`,
+      {
+        currentStatus: err.from,
+        attemptedAction: err.attemptedAction ?? err.to,
+        ...(entity ? { entity } : {}),
+        ...(err.effectiveStatus ? { effectiveStatus: err.effectiveStatus } : {}),
+      },
     );
   }
   return new ApiError(

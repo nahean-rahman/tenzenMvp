@@ -7,7 +7,7 @@ import type { z } from "zod";
 import { trustedAppOrigins } from "../base-url";
 import { IDLE_REMAINING_HEADER, idleRemainingSeconds, resolveSession, type SessionContext } from "../session";
 import { ApiError, errorBody, forbidden, toApiError, unauthenticated, zodIssues, validationFailed } from "./errors";
-import { abandonIdempotent, beginIdempotent, completeIdempotent } from "./idempotency";
+import { abandonIdempotent, beginIdempotent, canonicalJson, completeIdempotent } from "./idempotency";
 import { consumeRate, type RateClass } from "./rate-limit";
 
 export type AuthMode = "public" | "user" | "staff";
@@ -253,6 +253,9 @@ export function route<B, Q>(
           req.headers.get("idempotency-key"),
           rawBody ?? body,
           opts.idempotency === "required",
+          // M3 L-1: the key is bound to this target (route + resource ids, acting user). Not the active workspace: a
+          // request may change it (ONB-01 creates the company), and its retry must still replay.
+          canonicalJson({ method: req.method, path: url.pathname, user: session.user.id }),
         );
         if (begin.kind === "replay") {
           return jsonResponse(begin.body, begin.status, requestId, {

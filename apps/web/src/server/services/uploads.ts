@@ -1,6 +1,6 @@
-// UPL-01 … UPL-06 (D-25 J5, BR-FILE-01/02/05/06). Ownership: upload.owner = caller, or upload.company = the
+// UPL-01 … UPL-06 (D-25 J5, BR-FILE-01/02/05/06; ADR-009). Ownership: upload.owner = caller, or upload.company = the
 // caller's active company for company-scoped purposes (personal ones such as ticket attachments are owner-only,
-// security review M2 L-3). Anything else is 404 (no enumeration). Private files are only served through
+// security review M2 L-3; trade purposes need their view key, ADR-009 item 3). Anything else is 404 (no enumeration). Private files are only served through
 // UPL-05 after that check, via a short-lived URL; access to audited purposes writes an audit row.
 // Permissions (review M0 B3, ROLES_AND_PERMISSIONS "Upload purposes"): UPL-01 needs the purpose's key in the active
 // workspace; UPL-02 / UPL-06 are for the uploader or a holder of that key in the upload's company (else 403).
@@ -22,7 +22,9 @@ import {
   type UploadIntentInput,
   type UploadPurpose,
   type UploadWorkspaceKind,
+  VIEW_KEYED_PURPOSES,
   uploadPermissionFor,
+  uploadViewPermissionFor,
 } from "@tenzen/shared";
 import { primaryBaseUrl } from "../base-url";
 import {
@@ -38,6 +40,7 @@ import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { auditMetadata, requestActor } from "../audit";
+import { canReadQuotation, canReadRfq, inquiryMessageReadVia, messageSideOf, rfqAccessSelect } from "./trade-access";
 import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
 import {
   DOWNLOAD_URL_TTL_MS,
@@ -129,8 +132,22 @@ function assertMayChange(ctx: SessionContext, f: FileRow): void {
 }
 
 /**
- * The uploader, or (security review M2 L-3) a member of the upload's company for company-scoped purposes only:
- * personal purposes (`ticket_attachment`, BR-TKT-13) are never reachable through a shared company membership.
+ * Purposes the caller may NOT read through the active company (ADR-009 item 3, security M1/M2 L-3): the owner-only
+ * ones, and every purpose with a view key the caller does not hold for that company.
+ */
+function companyBlockedPurposes(ctx: SessionContext, company: { kind: "buyer" | "supplier"; id: string }): UploadPurpose[] {
+  const keyed = VIEW_KEYED_PURPOSES.filter((p) => {
+    const key = uploadViewPermissionFor(p, company.kind);
+    return !key || !holdsUploadKey(ctx, key, company);
+  });
+  return [...OWNER_ONLY_PURPOSES, ...keyed];
+}
+
+/**
+ * The uploader, or a member of the upload's company for company-scoped purposes only: personal purposes
+ * (`ticket_attachment`, BR-TKT-13; security review M2 L-3) are never reachable through a shared company membership, and
+ * a purpose with a view key (ADR-009 item 3: `rfq_attachment`, `quotation_attachment`, `inquiry_attachment`) only while
+ * the caller holds that key for the company.
  */
 function ownershipWhere(ctx: SessionContext): Prisma.FileObjectWhereInput {
   const company = activeCompany(ctx);
@@ -143,7 +160,7 @@ function ownershipWhere(ctx: SessionContext): Prisma.FileObjectWhereInput {
             {
               companyKind: company.kind,
               companyId: company.id,
-              OR: [{ purpose: null }, { purpose: { notIn: [...OWNER_ONLY_PURPOSES] } }],
+              OR: [{ purpose: null }, { purpose: { notIn: companyBlockedPurposes(ctx, company) } }],
             },
           ]
         : []),
@@ -158,16 +175,38 @@ export async function findOwnedUpload(ctx: SessionContext, id: string): Promise<
   return f;
 }
 
+/** How a UPL-05 read is granted (ADR-009 item 6 `metadata.via`). */
+export type UploadReadVia = "owner" | "company" | "entity" | "staff";
+
 /**
- * "Caller may read the entity the upload is attached to" (UPL-05). Each milestone that attaches files registers its
- * read check here. Staff keys never hold during a "view as" overlay (the principal has no staff roles), so an
- * impersonating staff member reads exactly what the viewed user may read.
+ * ADR-009 item 2: the purposes a file attached to each entity type may have. A file whose purpose does not match its
+ * `attached_type` never passes the attached-entity path (404).
  */
-export async function canReadAttachedEntity(ctx: SessionContext, f: FileRow): Promise<boolean> {
-  if (!f.attachedId) return false;
+const ATTACHED_PURPOSES: Readonly<Record<string, readonly UploadPurpose[]>> = {
+  Document: ["verification_document", "certification"],
+  Product: ["product_image", "product_document"],
+  ProductRevision: ["product_image", "product_document"],
+  ModerationAppeal: ["product_image", "product_document"],
+  SupplierCompany: ["company_logo", "company_cover", "company_photo", "company_catalog", "certification"],
+  Rfq: ["rfq_attachment"],
+  Quotation: ["quotation_attachment"],
+  Message: ["inquiry_attachment"],
+};
+
+const viaOf = (party: string | null): "entity" | "staff" | null => (party === null ? null : party === "staff" ? "staff" : "entity");
+
+/**
+ * "Caller may read the entity the upload is attached to" (UPL-05): `entity` (a party of the entity), `staff` (granted by
+ * a staff key) or null. Each milestone that attaches files registers its read check here; the trade cases decide only
+ * through trade-access (ADR-009 item 1). Staff keys never hold during a "view as" overlay (the principal has no staff
+ * roles), so an impersonating staff member reads exactly what the viewed user may read.
+ */
+export async function attachedEntityReadVia(ctx: SessionContext, f: FileRow): Promise<"entity" | "staff" | null> {
+  if (!f.attachedId || !f.attachedType) return null;
+  if (!f.purpose || !(ATTACHED_PURPOSES[f.attachedType] ?? []).includes(f.purpose as UploadPurpose)) return null;
   const p = ctx.principal;
   const productReader = (supplierId: string) =>
-    can(p, "admin.moderation.view") || can(p, "supplier.products.view", { supplierCompanyId: supplierId });
+    can(p, "supplier.products.view", { supplierCompanyId: supplierId }) ? "entity" : can(p, "admin.moderation.view") ? "staff" : null;
   switch (f.attachedType) {
     // M1 verification documents (VER-02/03, WF-062/086 viewer): staff holding admin.verification.view, or a member of
     // the owning supplier company holding supplier.verification.view.
@@ -176,59 +215,85 @@ export async function canReadAttachedEntity(ctx: SessionContext, f: FileRow): Pr
         where: { id: f.attachedId, fileObjectId: f.id, ownerType: "supplier_company", deletedAt: null },
         select: { ownerId: true },
       });
-      if (!d) return false;
-      return can(p, "admin.verification.view") || can(p, "supplier.verification.view", { supplierCompanyId: d.ownerId });
+      if (!d) return null;
+      if (can(p, "supplier.verification.view", { supplierCompanyId: d.ownerId })) return "entity";
+      return can(p, "admin.verification.view") ? "staff" : null;
     }
     // Review M1 R2: product images / documents of a draft, pending, rejected or archived product (WF-039/041, WF-064)
     // and files of an open revision (security M-1): the owning company's product viewers and moderators.
     case "Product": {
       const pr = await db().product.findFirst({ where: { id: f.attachedId, deletedAt: null }, select: { supplierId: true } });
-      return !!pr && productReader(pr.supplierId);
+      return pr ? productReader(pr.supplierId) : null;
     }
     case "ProductRevision": {
       const rev = await db().productRevision.findFirst({
         where: { id: f.attachedId, product: { deletedAt: null } },
         select: { product: { select: { supplierId: true } } },
       });
-      return !!rev && productReader(rev.product.supplierId);
+      return rev ? productReader(rev.product.supplierId) : null;
     }
     // Review M1 S3: appeal attachments (WF-043): the appealing company's product viewers and moderators.
     case "ModerationAppeal": {
       const a = await db().moderationAppeal.findFirst({ where: { id: f.attachedId }, select: { supplierId: true } });
-      return !!a && productReader(a.supplierId);
+      return a ? productReader(a.supplierId) : null;
     }
     // Review M1 R2: logo, cover, photos, catalogs and certifications of a company that is not public (pending,
     // suspended): its members, and staff reviewing suppliers or verification.
     case "SupplierCompany": {
       const c = await db().supplierCompany.findFirst({ where: { id: f.attachedId, deletedAt: null }, select: { id: true } });
-      if (!c) return false;
-      return (
-        can(p, "admin.suppliers.view") ||
-        can(p, "admin.verification.view") ||
-        can(p, "supplier.company.view", { supplierCompanyId: c.id })
-      );
+      if (!c) return null;
+      if (can(p, "supplier.company.view", { supplierCompanyId: c.id })) return "entity";
+      return can(p, "admin.suppliers.view") || can(p, "admin.verification.view") ? "staff" : null;
     }
-    // M2 INQ-01 inquiry attachments (BR-FILE-03): files of a message in an inquiry thread. The buyer company's inquiry
-    // viewers and the supplier's inquiry viewers (the two parties of the thread); staff read them from M3 monitoring.
+    // ADR-009 item 2 `rfq_attachment`: the file must be listed on the live RFQ; trade-access canReadRfq decides (buyer
+    // company any status, supplier RFQ_VISIBLE and not held, staff admin.trade.view).
+    case "Rfq": {
+      const rfq = await db().rfq.findFirst({
+        where: { id: f.attachedId, deletedAt: null, attachmentFileIds: { has: f.id } },
+        select: rfqAccessSelect,
+      });
+      return rfq ? viaOf(await canReadRfq(db(), ctx, rfq)) : null;
+    }
+    // ADR-009 item 2 `quotation_attachment`: attached to the head row and listed on the head or one of its revision
+    // snapshots (ADR-008 item 7); trade-access canReadQuotation decides (supplier, buyer never on a draft, staff).
+    case "Quotation": {
+      const head = await db().quotation.findFirst({
+        where: { id: f.attachedId, parentQuotationId: null },
+        select: { id: true, supplierId: true, buyerCompanyId: true, status: true, attachmentFileIds: true },
+      });
+      if (!head) return null;
+      const listed =
+        head.attachmentFileIds.includes(f.id) ||
+        (await db().quotation.count({ where: { parentQuotationId: head.id, attachmentFileIds: { has: f.id } } })) > 0;
+      return listed ? viaOf(canReadQuotation(ctx, head)) : null;
+    }
+    // M2 INQ-01 inquiry attachments (BR-FILE-03), ADR-009 item 2: the file must be listed on that inquiry message, and
+    // who may read it is decided only by trade-access (both parties for normal messages, staff with admin.trade.view;
+    // internal notes (BR-INQ-09) only the supplier team; held messages the sender's side and staff). Messages of other
+    // thread types stay unreadable until an amendment covers them.
     case "Message": {
       const m = await db().message.findFirst({
-        where: { id: f.attachedId, threadType: "inquiry", deletedAt: null },
-        select: { threadId: true },
+        where: { id: f.attachedId, threadType: "inquiry", deletedAt: null, attachmentFileIds: { has: f.id } },
+        select: { threadType: true, threadId: true, isInternal: true, heldAt: true, deletedAt: true },
       });
-      if (!m) return false;
+      if (!m) return null;
       const inq = await db().inquiry.findFirst({
         where: { id: m.threadId, deletedAt: null },
-        select: { buyerCompanyId: true, supplierId: true },
+        select: { buyerCompanyId: true, supplierId: true, heldAt: true, deletedAt: true },
       });
-      if (!inq) return false;
-      return (
-        can(p, "buyer.inquiries.view", { buyerCompanyId: inq.buyerCompanyId }) ||
-        can(p, "supplier.inquiries.view", { supplierCompanyId: inq.supplierId })
-      );
+      if (!inq) return null;
+      const side = await messageSideOf(db(), f.attachedId);
+      if (!side) return null;
+      return viaOf(inquiryMessageReadVia(ctx, inq, { ...m, side }));
     }
     default:
-      return false;
+      return null;
   }
+}
+
+/** Boolean form of attachedEntityReadVia. */
+export async function canReadAttachedEntity(ctx: SessionContext, f: FileRow): Promise<boolean> {
+  return (await attachedEntityReadVia(ctx, f)) !== null;
 }
 
 /** UPL-05 path (authorised, session cookie; relative so it stays on the caller's origin). */
@@ -461,14 +526,22 @@ export async function listUploads(
   };
 }
 
-/** UPL-05: authorization, audit for private purposes, then a redirect to a short-lived URL. */
+/**
+ * UPL-05: authorization, audit for private purposes, then a redirect to a short-lived URL. Every failed check is 404
+ * (ADR-009 item 8). The audit row carries how the read was granted (`via`) and the attached entity type (item 6).
+ */
 export async function uploadContentLocation(ctx: SessionContext, id: string, meta: Meta): Promise<string> {
   let f = await db().fileObject.findFirst({ where: { id, ...ownershipWhere(ctx) } });
+  let via: UploadReadVia | null = f ? (f.ownerId === ctx.user.id ? "owner" : "company") : null;
   if (!f) {
     const candidate = await db().fileObject.findFirst({ where: { id, deletedAt: null, attachedId: { not: null } } });
-    if (candidate && (await canReadAttachedEntity(ctx, candidate))) f = candidate;
+    const entityVia = candidate ? await attachedEntityReadVia(ctx, candidate) : null;
+    if (candidate && entityVia) {
+      f = candidate;
+      via = entityVia;
+    }
   }
-  if (!f) throw notFound("Upload");
+  if (!f || !via) throw notFound("Upload");
   if (f.status === "pending") throw notFound("Upload");
   if (AUDITED_DOWNLOAD_PURPOSES.includes(f.purpose as UploadPurpose) || f.visibility === "private") {
     const actor = uploadActor(ctx);
@@ -477,7 +550,7 @@ export async function uploadContentLocation(ctx: SessionContext, id: string, met
       action: "upload.accessed",
       entityType: "Upload",
       entityId: f.id,
-      metadata: auditMetadata(actor, { purpose: f.purpose }),
+      metadata: auditMetadata(actor, { purpose: f.purpose, via, attachedType: f.attachedType }),
       ip: meta.ip,
       userAgent: meta.userAgent,
     });

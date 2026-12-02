@@ -36,8 +36,9 @@ export interface NavItem {
   /** Path prefix that marks this item active when it differs from `href` (e.g. all settings tabs). */
   match?: string;
   /**
-   * Staff consoles: the permission key(s) a role needs to see the item (any one of them), per spec 12 and
-   * docs/ROLES_AND_PERMISSIONS.md. Hiding is a courtesy; every page and endpoint still checks on the server.
+   * Staff consoles and the supplier portal: the permission key(s) a role needs to see the item (any one of them), per
+   * spec 12 and docs/ROLES_AND_PERMISSIONS.md; the same key the target page guards with, so no visible item ends in a
+   * denial (M3 D4). Hiding is a courtesy; every page and endpoint still checks on the server.
    */
   requires?: PermissionKey | readonly PermissionKey[];
   /** D2 release switch the item's target ships behind; the item is hidden while it is off (see `gatedNav`). */
@@ -110,34 +111,119 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
       ],
     },
   ],
+  // Supplier `requires` = the key each page guards with (guardSupplierPage), per supplier role in
+  // docs/ROLES_AND_PERMISSIONS.md: e.g. Logistics has no Quotations, Finance no Inquiries / RFQ Marketplace.
   supplier: [
-    { label: "Overview", items: [{ label: "Dashboard", href: "/supplier", icon: "layout" }] },
+    {
+      label: "Overview",
+      items: [
+        {
+          label: "Dashboard",
+          href: "/supplier",
+          icon: "layout",
+          requires: "supplier.company.view",
+        },
+      ],
+    },
     {
       label: "Sell",
       items: [
-        { label: "Products", href: "/supplier/products", icon: "package" },
-        { label: "Inquiries", href: "/supplier/inquiries", icon: "message" },
-        { label: "RFQ Marketplace", href: "/supplier/rfqs", icon: "file-text" },
-        { label: "Quotations", href: "/supplier/quotations", icon: "quote" },
+        {
+          label: "Products",
+          href: "/supplier/products",
+          icon: "package",
+          requires: "supplier.products.view",
+        },
+        {
+          label: "Inquiries",
+          href: "/supplier/inquiries",
+          icon: "message",
+          requires: "supplier.inquiries.view",
+          gate: "rfq",
+        },
+        {
+          label: "RFQ Marketplace",
+          href: "/supplier/rfqs",
+          icon: "file-text",
+          requires: "supplier.rfqs.view",
+          gate: "rfq",
+        },
+        {
+          label: "Quotations",
+          href: "/supplier/quotations",
+          icon: "quote",
+          requires: "supplier.quotations.view",
+          gate: "rfq",
+        },
       ],
     },
     {
       label: "Fulfil",
       items: [
-        { label: "Orders", href: "/supplier/orders", icon: "check-square" },
-        { label: "Shipping", href: "/supplier/shipments", icon: "truck" },
+        {
+          label: "Orders",
+          href: "/supplier/orders",
+          icon: "check-square",
+          requires: "supplier.orders.view",
+          gate: "orders",
+        },
+        {
+          label: "Shipping",
+          href: "/supplier/shipments",
+          icon: "truck",
+          requires: "supplier.shipments.view",
+          gate: "orders",
+        },
       ],
     },
-    { label: "Money", items: [{ label: "Finance", href: "/supplier/finance", icon: "wallet" }] },
+    {
+      label: "Money",
+      items: [
+        {
+          label: "Finance",
+          href: "/supplier/finance",
+          icon: "wallet",
+          requires: "supplier.finance.view",
+          gate: "money",
+        },
+      ],
+    },
     {
       label: "Company",
       items: [
-        { label: "Profile", href: "/supplier/company", icon: "factory" },
-        { label: "Verification", href: "/supplier/verification", icon: "shield" },
-        { label: "Team", href: "/supplier/settings/team", icon: "users" },
+        {
+          label: "Profile",
+          href: "/supplier/company",
+          icon: "factory",
+          requires: "supplier.company.view",
+        },
+        {
+          label: "Verification",
+          href: "/supplier/verification",
+          icon: "shield",
+          requires: "supplier.verification.view",
+        },
+        {
+          label: "Team",
+          href: "/supplier/settings/team",
+          icon: "users",
+          requires: "supplier.team.manage",
+        },
       ],
     },
-    { label: "Help", items: [{ label: "Support", href: "/supplier/support", icon: "help" }] },
+    {
+      label: "Help",
+      items: [
+        {
+          // F-SUP-08 supplier support tickets (spec 03 §D, 07 Create ticket) is M5 (FEATURE_INVENTORY): no page yet.
+          label: "Support",
+          href: "/supplier/support",
+          icon: "help",
+          requires: "support.tickets.own",
+          gate: "money",
+        },
+      ],
+    },
   ],
   admin: [
     {
@@ -173,6 +259,7 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/disputes",
           icon: "scale",
           requires: "admin.disputes.view",
+          gate: "money",
         },
       ],
     },
@@ -209,25 +296,40 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/inquiries",
           icon: "message",
           requires: "admin.trade.view",
+          gate: "rfq",
         },
-        { label: "RFQs", href: "/admin/rfqs", icon: "file-text", requires: "admin.trade.view" },
+        {
+          label: "RFQs",
+          href: "/admin/rfqs",
+          icon: "file-text",
+          requires: "admin.trade.view",
+          gate: "rfq",
+        },
         {
           label: "Quotations",
           href: "/admin/quotations",
           icon: "quote",
           requires: "admin.trade.view",
+          gate: "rfq",
         },
       ],
     },
     {
       label: "Operations",
       items: [
-        { label: "Orders", href: "/admin/orders", icon: "package", requires: "admin.orders.view" },
+        {
+          label: "Orders",
+          href: "/admin/orders",
+          icon: "package",
+          requires: "admin.orders.view",
+          gate: "orders",
+        },
         {
           label: "Shipments",
           href: "/admin/shipments",
           icon: "truck",
           requires: "admin.shipments.view",
+          gate: "orders",
         },
       ],
     },
@@ -239,19 +341,27 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/finance",
           icon: "wallet",
           requires: "admin.finance.view",
+          gate: "money",
         },
       ],
     },
     {
       label: "System",
       items: [
-        { label: "Audit logs", href: "/admin/audit", icon: "scroll", requires: "admin.audit.view" },
+        {
+          label: "Audit logs",
+          href: "/admin/audit",
+          icon: "scroll",
+          requires: "admin.audit.view",
+          gate: "money",
+        },
         {
           label: "Settings",
           href: "/admin/settings/roles",
           icon: "settings",
           match: "/admin/settings",
           requires: ADMIN_SETTINGS_KEYS,
+          gate: "money",
         },
       ],
     },
@@ -276,6 +386,7 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/tickets",
           icon: "ticket",
           requires: "support.tickets.view",
+          gate: "money",
         },
       ],
     },
@@ -287,21 +398,28 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/search",
           icon: "search",
           requires: "support.lookup",
+          gate: "money",
         },
       ],
     },
     {
       label: "Knowledge",
       items: [
-        { label: "Knowledge base", href: "/support/kb", icon: "book", requires: "support.kb.view" },
+        {
+          label: "Knowledge base",
+          href: "/support/kb",
+          icon: "book",
+          requires: "support.kb.view",
+          gate: "money",
+        },
       ],
     },
   ],
 };
 
 /**
- * D2: drops items whose release switch is off (`gate`), then groups left empty. Every switch defaults to off, so a
- * missing value hides the item. The header, footer and menu use the same gates (`marketplaceGates`).
+ * D2: drops items whose release switch is off (`gate`), then groups left empty. A missing value hides the item (the
+ * caller passes the CFG-01 values, whose code defaults are in `SHIPPED_RELEASES`, packages/shared feature-flags.ts). The header, footer and menu use the same gates (`marketplaceGates`).
  */
 export function gatedNav(
   groups: readonly NavGroup[],
@@ -332,7 +450,14 @@ export function navFor(groups: readonly NavGroup[], principal: Principal): NavGr
 /** Where the app-scoped search in the portal top bar sends the query (spec 03 routes). */
 export const PORTAL_SEARCH: Record<
   WorkspaceKind,
-  { action: string; param: string; placeholder: string; scope: string }
+  {
+    action: string;
+    param: string;
+    placeholder: string;
+    scope: string;
+    /** Release switch of the results page; the search is hidden while it is off (M3 D4). */
+    gate?: ReleaseGate;
+  }
 > = {
   buyer: {
     action: "/search",
@@ -357,8 +482,19 @@ export const PORTAL_SEARCH: Record<
     param: "q",
     placeholder: "Search customers, orders, RFQs, shipments",
     scope: "Search support records",
+    // F-SUPP-11 customer lookup `/support/search` is M5 (FF_RELEASE_M5_MONEY_SUPPORT).
+    gate: "money",
   },
 };
+
+/** Whether the portal top-bar search shows: its results page must be released (no search that submits to a 404). */
+export function portalSearchOn(
+  kind: WorkspaceKind,
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+): boolean {
+  const g = PORTAL_SEARCH[kind].gate;
+  return !g || gates[g] === true;
+}
 
 export interface BottomNavItem {
   key: string;
@@ -368,21 +504,128 @@ export interface BottomNavItem {
 }
 
 /**
+ * What the marketplace chrome may offer the caller (M3 D4: no visible link ends in a 404 or a denial). Buyer-workspace
+ * entries need a buyer membership holding the target page's key (the same shared can() the pages guard with); a
+ * visitor keeps the public entries, which prompt sign-in. Hiding is a courtesy; every page still checks on the server.
+ */
+export interface MarketplaceViewer {
+  signedIn: boolean;
+  /** "Post RFQ" entry points: visitors (→ /rfq/new sign-in prompt) and buyers with `buyer.rfqs.write`. */
+  postRfq: boolean;
+  /** Header "Messages" → /buyer/inquiries (`buyer.inquiries.view`). */
+  messages: boolean;
+  /** /buyer/rfqs (`buyer.rfqs.view`). */
+  buyerRfqs: boolean;
+  /** /buyer/orders (`buyer.orders.view`). */
+  buyerOrders: boolean;
+  /** /buyer/saved (`account.saved.manage` in a buyer workspace). */
+  buyerSaved: boolean;
+  /** /buyer/support (`support.tickets.own` in a buyer workspace). */
+  buyerSupport: boolean;
+  /** /buyer/settings/profile (`account.profile.manage` in a buyer workspace). */
+  buyerAccount: boolean;
+  /** Holds a supplier membership (/supplier opens). */
+  supplierMember: boolean;
+  /** Staff account (holds no supplier registration entry). */
+  staff: boolean;
+  /** The caller's own workspace home when it is not a buyer (bottom-nav Account), else null. */
+  workspaceHome: string | null;
+}
+
+export const GUEST_VIEWER: MarketplaceViewer = {
+  signedIn: false,
+  postRfq: true,
+  messages: false,
+  buyerRfqs: false,
+  buyerOrders: false,
+  buyerSaved: false,
+  buyerSupport: false,
+  buyerAccount: false,
+  supplierMember: false,
+  staff: false,
+  workspaceHome: null,
+};
+
+export function marketplaceViewer(
+  principal: Principal | null,
+  workspaces: readonly { kind: WorkspaceKind; homePath: string; key?: string }[] = [],
+  activeKey: string | null = null,
+): MarketplaceViewer {
+  if (!principal) return GUEST_VIEWER;
+  const buyer = principal.memberships.some((m) => m.companyKind === "buyer");
+  const inBuyer = (k: PermissionKey) => buyer && can(principal, k);
+  const own =
+    workspaces.find((w) => w.key !== undefined && w.key === activeKey && w.kind !== "buyer") ??
+    workspaces.find((w) => w.kind !== "buyer");
+  return {
+    signedIn: true,
+    postRfq: inBuyer("buyer.rfqs.write"),
+    messages: inBuyer("buyer.inquiries.view"),
+    buyerRfqs: inBuyer("buyer.rfqs.view"),
+    buyerOrders: inBuyer("buyer.orders.view"),
+    buyerSaved: inBuyer("account.saved.manage"),
+    buyerSupport: inBuyer("support.tickets.own"),
+    buyerAccount: inBuyer("account.profile.manage"),
+    supplierMember: principal.memberships.some((m) => m.companyKind === "supplier"),
+    staff: principal.staffRoles.length > 0,
+    workspaceHome: own?.homePath ?? null,
+  };
+}
+
+/** A visitor's link into the buyer workspace goes to sign-in first, with `next`. */
+const viaSignIn = (href: string) => `/auth/sign-in?next=${encodeURIComponent(href)}`;
+
+/**
  * Buyer bottom navigation (spec 03 Mobile): Home · Search · RFQs · Orders · Account. RFQs and Orders show only while
  * their release switch is on (D2: no link to a page that is not built yet); until then their slots hold built
- * destinations, Saved and Support (review UX-6).
+ * destinations, Saved and Support (review UX-6). Visitors' buyer slots go to sign-in. Signed-in callers see a buyer
+ * slot only when their buyer role holds its page; Account opens a non-buyer's own workspace (M3 D4: no slot ends in
+ * the buyer-workspace denial). Hrefs are final.
  */
-export function bottomNav(gates: Partial<Record<ReleaseGate, boolean>> = {}): BottomNavItem[] {
+export function bottomNav(
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+  viewer: MarketplaceViewer = GUEST_VIEWER,
+): BottomNavItem[] {
+  const slot = (item: BottomNavItem, allowed: boolean): BottomNavItem[] => {
+    if (!viewer.signedIn) return [{ ...item, href: viaSignIn(item.href) }];
+    return allowed ? [item] : [];
+  };
+  const account: BottomNavItem[] = !viewer.signedIn
+    ? [
+        {
+          key: "account",
+          label: "Account",
+          href: viaSignIn("/buyer/settings/profile"),
+          icon: "user",
+        },
+      ]
+    : viewer.buyerAccount
+      ? [{ key: "account", label: "Account", href: "/buyer/settings/profile", icon: "user" }]
+      : viewer.workspaceHome
+        ? [{ key: "account", label: "Account", href: viewer.workspaceHome, icon: "user" }]
+        : [];
   return [
     { key: "home", label: "Home", href: "/", icon: "home" },
     { key: "search", label: "Search", href: "/search", icon: "search" },
-    gates.rfq === true
-      ? { key: "rfqs", label: "RFQs", href: "/buyer/rfqs", icon: "file-text" }
-      : { key: "saved", label: "Saved", href: "/buyer/saved", icon: "star" },
-    gates.orders === true
-      ? { key: "orders", label: "Orders", href: "/buyer/orders", icon: "package" }
-      : { key: "support", label: "Support", href: "/buyer/support", icon: "help" },
-    { key: "account", label: "Account", href: "/buyer/settings/profile", icon: "user" },
+    ...(gates.rfq === true
+      ? slot(
+          { key: "rfqs", label: "RFQs", href: "/buyer/rfqs", icon: "file-text" },
+          viewer.buyerRfqs,
+        )
+      : slot(
+          { key: "saved", label: "Saved", href: "/buyer/saved", icon: "star" },
+          viewer.buyerSaved,
+        )),
+    ...(gates.orders === true
+      ? slot(
+          { key: "orders", label: "Orders", href: "/buyer/orders", icon: "package" },
+          viewer.buyerOrders,
+        )
+      : slot(
+          { key: "support", label: "Support", href: "/buyer/support", icon: "help" },
+          viewer.buyerSupport,
+        )),
+    ...account,
   ];
 }
 
@@ -396,6 +639,8 @@ export interface FooterLink {
   href: string;
   gate?: FooterGate;
 }
+
+const SUPPLIER_LOGIN = "/auth/sign-in?next=/supplier";
 
 export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
@@ -414,7 +659,7 @@ export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: "Sell on Tenzen", href: "/auth/sign-up?type=supplier" },
       { label: "Seller guide", href: "/help" },
-      { label: "Supplier login", href: "/auth/sign-in?next=/supplier" },
+      { label: "Supplier login", href: SUPPLIER_LOGIN },
     ],
   },
   {
@@ -446,16 +691,36 @@ export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   },
 ];
 
-/** The footer columns with gated links removed while their gate is off (every gate defaults to off). */
-export function footerColumns(gates: Partial<Record<FooterGate, boolean>> = {}) {
+/**
+ * The footer columns with gated links removed while their gate is off (every gate defaults to off), adjusted to the
+ * caller (M3 D4): "Post an RFQ" only for visitors and buyers with `buyer.rfqs.write`; "Supplier login" opens the
+ * dashboard for supplier members, the supplier registration (WF-031, `/onboarding/supplier`) for other signed-in
+ * customers, and is hidden for staff (a staff account holds no supplier company).
+ */
+export function footerColumns(
+  gates: Partial<Record<FooterGate, boolean>> = {},
+  viewer: MarketplaceViewer = GUEST_VIEWER,
+) {
   return FOOTER_COLUMNS.map((col) => ({
     title: col.title,
-    links: col.links.filter((l) => !l.gate || gates[l.gate] === true),
+    links: col.links
+      .filter((l) => !l.gate || gates[l.gate] === true)
+      .filter((l) => l.href !== "/rfq/new" || viewer.postRfq)
+      .flatMap((l): FooterLink[] => {
+        if (l.href !== SUPPLIER_LOGIN || !viewer.signedIn) return [l];
+        if (viewer.supplierMember) return [{ label: "Supplier dashboard", href: "/supplier" }];
+        if (viewer.staff) return [];
+        return [{ label: "Register as a supplier", href: "/onboarding/supplier" }];
+      }),
   }));
 }
 
-/** D2 release switches: `rfq` = FF_RELEASE_M3_QUOTING (M3 sourcing pages), `orders` = FF_RELEASE_M4_ORDERS (M4). */
-export type ReleaseGate = "rfq" | "orders";
+/**
+ * Release switches (D2; ADR-007 §8 amendment, M3 D4): `rfq` = FF_RELEASE_M3_QUOTING (M3 inquiry, RFQ and quotation
+ * pages in every app), `orders` = FF_RELEASE_M4_ORDERS (M4 order and shipment pages), `money` =
+ * FF_RELEASE_M5_MONEY_SUPPORT (M5 finance, disputes, audit, admin settings and support console pages).
+ */
+export type ReleaseGate = "rfq" | "orders" | "money";
 
 /** Marketplace gates the public shell reads from CFG-01 flags (D2 release switch, D-10 discovery flags). */
 export interface MarketplaceGates {
@@ -463,6 +728,8 @@ export interface MarketplaceGates {
   rfq: boolean;
   /** FF_RELEASE_M4_ORDERS: order and shipment pages (D2). */
   orders: boolean;
+  /** FF_RELEASE_M5_MONEY_SUPPORT: finance, disputes, audit, admin settings and support console pages (M3 D4). */
+  money: boolean;
   /** FF_FEATURED_SUPPLIERS_HUB: `/suppliers/featured` (WF-011). */
   featuredHub: boolean;
 }
@@ -473,8 +740,23 @@ export function marketplaceGates(
   return {
     rfq: features?.FF_RELEASE_M3_QUOTING === true,
     orders: features?.FF_RELEASE_M4_ORDERS === true,
+    money: features?.FF_RELEASE_M5_MONEY_SUPPORT === true,
     featuredHub: features?.FF_FEATURED_SUPPLIERS_HUB === true,
   };
+}
+
+/**
+ * Exit of the Support dashboard's permission-denied state (staff who work tickets without `support.dashboard.view`).
+ * The ticket queue is M5 (FF_RELEASE_M5_MONEY_SUPPORT); while it is off the exit is the Help Center, the same fallback
+ * as the support Help link (M3 D4: no link to a page that is not built yet).
+ */
+export function supportDeniedExit(gates: Partial<Record<ReleaseGate, boolean>> = {}): {
+  href: string;
+  label: string;
+} {
+  return gates.money === true
+    ? { href: "/support/tickets", label: "Go to the ticket queue" }
+    : { href: "/help", label: "Open the Help Center" };
 }
 
 /** Trust programmes shown in the footer (WF-116). Names only: partner logos wait for agreements and artwork. */
@@ -485,8 +767,16 @@ export const TRUST_BADGES = [
   { label: "Dispute Support", detail: "Staff-reviewed cases" },
 ] as const;
 
-/** Notification centre route per workspace (NTF panel footer link); admin and support have none in spec 03. */
-export function notificationsHref(kind: WorkspaceKind | null): string | null {
+/**
+ * Notification centre route per workspace (NTF panel "View all" link); admin and support have none in spec 03. The
+ * centres (F-NOT-01) ship with M5, so while FF_RELEASE_M5_MONEY_SUPPORT (`money`) is off there is none (null): the
+ * panel stays, without the link (M3 D4: no visible link returns 404).
+ */
+export function notificationsHref(
+  kind: WorkspaceKind | null,
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+): string | null {
+  if (gates.money !== true) return null;
   if (kind === "supplier") return "/supplier/notifications";
   if (kind === "admin" || kind === "support") return null;
   return "/buyer/notifications";
@@ -521,7 +811,9 @@ export function accountLinks(
         { label: "Supplier dashboard", href: "/supplier" },
         ...(on("orders") ? [{ label: "Orders", href: "/supplier/orders" }] : []),
         { label: "Products", href: "/supplier/products" },
-        { label: "Settings", href: "/supplier/settings/profile" },
+        // No "Settings": spec 03 §D lists /supplier/settings/{profile,security,team,notifications}, but only the
+        // Owner-only Team tab (WF-037) is built and the sidebar already links it; profile and security have no WF or
+        // feature yet (docs/KNOWN_ISSUES.md), notifications is M5 (WF-055). M3 D4: no visible link returns 404.
       ];
     case "admin":
       return [{ label: "Admin dashboard", href: "/admin" }];

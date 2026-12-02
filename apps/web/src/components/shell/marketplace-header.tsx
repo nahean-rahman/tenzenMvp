@@ -8,7 +8,7 @@ import { CategoryStrip, MegaMenu } from "./mega-menu";
 import { NotificationsButton } from "./notifications";
 import { RegionMenu } from "./region-menu";
 import { HeaderSearchForm, SearchIconButton } from "./search";
-import type { MarketplaceGates } from "./nav-config";
+import { GUEST_VIEWER, type MarketplaceGates, type MarketplaceViewer } from "./nav-config";
 import type { CategoryNode, CurrencyCode, Me } from "./types";
 
 const iconLink =
@@ -17,7 +17,8 @@ const iconLink =
 /**
  * WF-110 (desktop) + WF-111 (mobile) marketplace header. Pure view: data comes from the marketplace layout
  * (ME-01 for the signed-in variant, CAT-01 for the mega menu, CFG-01 for currencies and flags, CATL-10 for the
- * Collections menu). "Post RFQ" only shows while FF_RELEASE_M3_QUOTING is on (D2); "Collections" only when
+ * Collections menu). "Post RFQ" only shows while FF_RELEASE_M3_QUOTING is on (D2) and the caller may post one
+ * (visitors, buyers with buyer.rfqs.write; M3 D4), "Messages" only for buyers with buyer.inquiries.view; "Collections" only when
  * FF_COLLECTIONS is on and at least one collection is live (the layout passes an empty list otherwise).
  */
 export function MarketplaceHeader({
@@ -27,6 +28,7 @@ export function MarketplaceHeader({
   defaultCurrency,
   signInHref,
   gates,
+  viewer = GUEST_VIEWER,
   collections = [],
 }: {
   me: Me | null;
@@ -35,6 +37,8 @@ export function MarketplaceHeader({
   defaultCurrency: CurrencyCode;
   signInHref: string;
   gates: MarketplaceGates;
+  /** Caller-specific entries (M3 D4): Post RFQ and Messages only when the caller's buyer role opens them. */
+  viewer?: MarketplaceViewer;
   collections?: CollectionLink[];
 }) {
   const currency = me?.user.currency ?? defaultCurrency;
@@ -49,6 +53,7 @@ export function MarketplaceHeader({
             categories={categories}
             signedIn={me !== null}
             gates={gates}
+            postRfq={viewer.postRfq}
             collections={collections}
           />
         </span>
@@ -74,7 +79,7 @@ export function MarketplaceHeader({
               <CollectionsMenu collections={collections} />
             </span>
           ) : null}
-          {gates.rfq ? (
+          {gates.rfq && viewer.postRfq ? (
             <Link
               href="/rfq/new"
               data-testid="header-post-rfq"
@@ -88,9 +93,9 @@ export function MarketplaceHeader({
           </span>
           {me ? (
             <>
-              <NotificationsButton signInHref={signInHref} />
+              <NotificationsButton signInHref={signInHref} gates={gates} />
               {/* D2: the buyer inquiry inbox ships with M3 (FF_RELEASE_M3_QUOTING); no link to it before then. */}
-              {gates.rfq ? (
+              {gates.rfq && viewer.messages ? (
                 <Link
                   href="/buyer/inquiries"
                   aria-label="Messages"

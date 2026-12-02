@@ -20,7 +20,8 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
   });
 
   it("every other proposed flag is off by default everywhere", () => {
-    const d10 = new Set<string>(D10_FLAGS.map((f) => f.key));
+    // The shipped M3 release switch is the one exception (T3-30, ADR-007 §8 amendment; pinned in the tests below).
+    const d10 = new Set<string>([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M3_QUOTING"]);
     for (const key of FLAG_KEYS.filter((k) => !d10.has(k)))
       for (const env of ["development", "test", "staging", "production"] as const)
         expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
@@ -39,13 +40,14 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 71 unique flags, without the retired duplicate names", () => {
+  it("registers 82 unique flags, without the retired duplicate names", () => {
     // 45 at M0 kickoff + FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) + FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46)
     // + 8 M1 proposed flags (scope §2, B-49..B-52) + 2 from the M1 review (B-56, B-57)
     // + 11 M2 proposed flags (scope §2, B-60..B-64) + 2 M2 release switches (scope D2)
-    // + FF_SEARCH_RANKING_BOOSTS (ADR-006 §6, BR-DISC-20, B-66).
-    expect(FLAG_KEYS).toHaveLength(71);
-    expect(new Set(FLAG_KEYS).size).toBe(71);
+    // + FF_SEARCH_RANKING_BOOSTS (ADR-006 §6, BR-DISC-20, B-66)
+    // + 10 M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79) + FF_RELEASE_M5_MONEY_SUPPORT (M3 scope D4).
+    expect(FLAG_KEYS).toHaveLength(82);
+    expect(new Set(FLAG_KEYS).size).toBe(82);
     for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL"]) expect(FLAG_KEYS).not.toContain(retired);
     expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
   });
@@ -97,11 +99,56 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
         expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
   });
 
-  it("the M2 release switches are off everywhere until their milestone ships (scope D2)", () => {
-    expect(RELEASE_FLAGS.map((f) => f.key)).toEqual(["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"]);
+  it("the M3 proposed flags are registered and off everywhere (scope §2/§9, B-68..B-75, B-78, B-79)", () => {
+    const m3 = [
+      "FF_NOTIFY_TRADE_EVENTS",
+      "FF_ACCEPT_SHIP_TO",
+      "FF_TRADE_HOLD",
+      "FF_RFQ_MESSAGES",
+      "FF_RFQ_FEED_RULES",
+      "FF_SAVED_REPLIES",
+      "FF_QUOTATION_REASON_CODES",
+      "FF_TRADE_ESCALATION",
+      "FF_NOTIFY_INQUIRY_MESSAGES",
+      "FF_SUSPENDED_SUPPLIER_QUOTES",
+    ] as const;
+    expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m3]));
+    for (const key of m3) {
+      expect(flagKind(key), key).toBe("proposed");
+      expect(isOverridable(key), key).toBe(true);
+      for (const env of ["development", "test", "staging", "production"] as const)
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+    }
+  });
+
+  it("registers three release switches, off everywhere until their milestone ships (M2 D2, M3 D4; M3 shipped in T3-30)", () => {
+    expect(RELEASE_FLAGS.map((f) => f.key)).toEqual([
+      "FF_RELEASE_M3_QUOTING",
+      "FF_RELEASE_M4_ORDERS",
+      "FF_RELEASE_M5_MONEY_SUPPORT",
+    ]);
+    // FF_RELEASE_M3_QUOTING flipped to on in T3-30 (ADR-007 §8 amendment): every M3 screen exists.
     for (const { key } of RELEASE_FLAGS)
       for (const env of ["development", "test", "staging", "production"] as const)
-        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
+        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(key === "FF_RELEASE_M3_QUOTING");
+  });
+
+  it("the three switch defaults hold in every environment and DB overrides are ignored (ADR-007 §8 amendment)", () => {
+    // Code defaults after T3-30: M3 on, M4 off, M5 off. Rows of either value never change them.
+    const expected = {
+      FF_RELEASE_M3_QUOTING: true,
+      FF_RELEASE_M4_ORDERS: false,
+      FF_RELEASE_M5_MONEY_SUPPORT: false,
+    } as const;
+    for (const env of ["development", "test", "staging", "production"] as const) {
+      for (const [key, value] of Object.entries(expected) as [keyof typeof expected, boolean][]) {
+        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(value);
+        for (const enabled of [true, false])
+          expect(resolveFlags(env, [{ key, enabled }])[key], `${key} ${env} row=${enabled}`).toBe(value);
+      }
+    }
+    expect(flagKind("FF_RELEASE_M5_MONEY_SUPPORT")).toBe("release");
+    expect(isOverridable("FF_RELEASE_M5_MONEY_SUPPORT")).toBe(false);
   });
 
   it("release switches ignore feature_flags override rows (ADR-007 §8)", () => {
@@ -109,7 +156,10 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       expect(flagKind(key)).toBe("release");
       expect(isOverridable(key)).toBe(false);
       for (const env of ["development", "test", "staging", "production"] as const)
-        expect(resolveFlags(env, [{ key, enabled: true }])[key], `${key} ${env}`).toBe(false);
+        for (const enabled of [true, false])
+          expect(resolveFlags(env, [{ key, enabled }])[key], `${key} ${env} row=${enabled}`).toBe(
+            key === "FF_RELEASE_M3_QUOTING",
+          );
     }
     // Other kinds stay overridable.
     expect(isOverridable("FF_COLLECTIONS")).toBe(true);
@@ -123,12 +173,12 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(false);
   });
 
-  it("staging: only the D-10 flags are on by default (M2 scope §2: FF_COLLECTIONS, FF_FEATURED_SUPPLIERS_HUB, FF_SAVED_SEARCHES on)", () => {
+  it("staging: only the D-10 flags and the shipped M3 switch are on by default (M2 scope §2; ADR-007 §8 amendment)", () => {
     const on = Object.entries(resolveFlags("staging", []))
       .filter(([, v]) => v)
       .map(([k]) => k)
       .sort();
-    expect(on).toEqual(D10_FLAGS.map((f) => f.key).sort());
+    expect(on).toEqual([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M3_QUOTING"].sort());
     expect(on).toEqual(expect.arrayContaining(["FF_COLLECTIONS", "FF_FEATURED_SUPPLIERS_HUB", "FF_SAVED_SEARCHES"]));
   });
 });

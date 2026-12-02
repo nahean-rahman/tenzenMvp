@@ -6,6 +6,8 @@ import {
   escalateSchema,
   fixtureEmailSchema,
   flagRuleActionsFor,
+  isHoldUnavailable,
+  FLAG_RULE_HOLD_UNAVAILABLE_TARGETS,
   flagRuleCreateSchema,
   invitationRegisterSchema,
   productInputSchema,
@@ -128,5 +130,19 @@ describe("flagRuleActionsFor (reviewer R-4)", () => {
     expect(flagRuleActionsFor("supplier", { extras: true })).toEqual(["flag", "hold", "warn"]);
     expect(flagRuleActionsFor("inquiry", { extras: false })).toEqual(["flag"]);
     expect(flagRuleActionsFor("inquiry", { extras: true })).toEqual(["flag", "warn"]);
+  });
+  it("CTO D3: hold is refused for inquiry, rfq and message while FF_TRADE_HOLD is off; buyer keeps hold", () => {
+    for (const t of ["inquiry", "rfq", "message"] as const) {
+      expect(flagRuleActionsFor(t, { extras: false })).toEqual(["flag"]);
+      expect(flagRuleActionsFor(t, { extras: false, tradeHold: false })).toEqual(["flag"]);
+      expect(flagRuleActionsFor(t, { extras: false, tradeHold: true })).toEqual(["flag", "hold"]);
+    }
+    expect(flagRuleActionsFor("buyer", { extras: false })).toEqual(["flag", "hold"]);
+  });
+  it("quotation hold stays refused even with FF_TRADE_HOLD on (B-70 does not cover it)", () => {
+    expect(isHoldUnavailable("quotation")).toBe(true);
+    expect(isHoldUnavailable("quotation", { tradeHold: true })).toBe(true);
+    expect(isHoldUnavailable("product", { tradeHold: false })).toBe(false);
+    expect([...FLAG_RULE_HOLD_UNAVAILABLE_TARGETS]).toEqual(["inquiry", "rfq", "quotation", "message"]);
   });
 });

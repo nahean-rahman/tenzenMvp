@@ -165,6 +165,139 @@ describe("database constraints (rules live in the database, not only in the app)
     expect(ok.role).toBe("sales");
   });
 
+  it("enforces the M3 quoting constraints (withdraw reason, trade case/note targets, manual flags, one dismissal)", async () => {
+    // BR-QT-04: a withdrawn quotation carries a reason.
+    await expectDbError(
+      db.$executeRaw`UPDATE quotations SET status = 'withdrawn', withdrawn_at = now() WHERE public_id = 'QT-1040'`,
+      /quotations_withdraw_reason_ck/,
+    );
+    const [ids] = await db.$queryRaw<{ rfq: string; inq: string; sup: string; rule: string }[]>`
+      SELECT (SELECT id FROM rfqs WHERE public_id = 'RFQ-8821') AS rfq,
+             (SELECT id FROM inquiries ORDER BY public_id LIMIT 1) AS inq,
+             (SELECT id FROM supplier_companies WHERE public_id = 'SUP-1001') AS sup,
+             (SELECT id FROM flag_rules ORDER BY created_at LIMIT 1) AS rule`;
+    // Exactly one target per trade case and trade note.
+    await expectDbError(
+      db.$executeRaw`INSERT INTO trade_cases (id, rfq_id, inquiry_id, updated_at) VALUES (gen_random_uuid(), ${ids!.rfq}::uuid, ${ids!.inq}::uuid, now())`,
+      /trade_cases_target_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`INSERT INTO trade_notes (id, body, updated_at) VALUES (gen_random_uuid(), 'note', now())`,
+      /trade_notes_target_ck/,
+    );
+    // A manual trade flag has no rule; a rule hit has no reason code.
+    await expectDbError(
+      db.$executeRaw`INSERT INTO flag_hits (id, rule_id, target_type, target_id, reason, reason_code, updated_at)
+        VALUES (gen_random_uuid(), ${ids!.rule}::uuid, 'rfq', ${ids!.rfq}::uuid, 'x', 'spam', now())`,
+      /flag_hits_manual_ck/,
+    );
+    // ADR-008 §7: a revision snapshot is `<head>-v<n>` and uses no QT counter value; a head keeps `QT-<n>`.
+    const snap = (pid: string, version: number) => db.$executeRaw`
+      INSERT INTO quotations (id, public_id, supplier_id, buyer_company_id, rfq_id, parent_quotation_id, version, quantity, unit,
+        unit_price_minor, freight_minor, total_minor, currency, status, updated_at)
+      SELECT gen_random_uuid(), ${pid}, supplier_id, buyer_company_id, rfq_id, id, ${version}, quantity, unit,
+        unit_price_minor, freight_minor, total_minor, currency, status, now()
+      FROM quotations WHERE public_id = 'QT-1040'`;
+    const [before] = await db.$queryRaw<{ v: bigint }[]>`SELECT value AS v FROM id_counter WHERE prefix = 'QT'`;
+    try {
+      await expectDbError(snap("QT-1040-v2", 1), /quotations_public_id_fmt/);
+      await expectDbError(snap("QT-99999", 1), /quotations_public_id_fmt/);
+      expect(await snap("QT-1040-v1", 1)).toBe(1);
+      await expectDbError(snap("QT-1040-v1b", 1), /quotations_public_id_fmt/);
+      const [after] = await db.$queryRaw<{ v: bigint }[]>`SELECT value AS v FROM id_counter WHERE prefix = 'QT'`;
+      expect(after!.v).toBe(before!.v);
+    } finally {
+      await db.$executeRaw`DELETE FROM quotations WHERE public_id LIKE 'QT-1040-v%'`;
+    }
+    // B-72 flag-off: one "Not interested" row per (RFQ, user); two members of one company may each dismiss.
+    const members = await db.$queryRaw<{ user_id: string }[]>`
+      SELECT user_id FROM memberships WHERE supplier_company_id = ${ids!.sup}::uuid ORDER BY user_id LIMIT 2`;
+    const dismiss = (u: string) =>
+      db.$executeRaw`INSERT INTO rfq_dismissals (id, rfq_id, supplier_id, user_id) VALUES (gen_random_uuid(), ${ids!.rfq}::uuid, ${ids!.sup}::uuid, ${u}::uuid)`;
+    try {
+      await dismiss(members[0]!.user_id);
+      await expectDbError(dismiss(members[0]!.user_id), /rfq_dismissals_rfq_id_user_id_key|Unique constraint/);
+      if (members[1]) expect(await dismiss(members[1].user_id)).toBe(1);
+      await expectDbError(
+        db.$executeRaw`INSERT INTO rfq_dismissals (id, rfq_id, supplier_id) VALUES (gen_random_uuid(), ${ids!.rfq}::uuid, ${ids!.sup}::uuid)`,
+        /user_id|null value/,
+      );
+    } finally {
+      await db.$executeRaw`DELETE FROM rfq_dismissals WHERE rfq_id = ${ids!.rfq}::uuid AND supplier_id = ${ids!.sup}::uuid`;
+    }
+    // INQ-10: a buyer user's report is a manual hit (no rule, reason code, creator).
+    const [buyer] = await db.$queryRaw<{ id: string }[]>`
+      SELECT u.id FROM users u JOIN memberships m ON m.user_id = u.id WHERE m.company_kind = 'buyer' ORDER BY u.email LIMIT 1`;
+    try {
+      expect(
+        await db.$executeRaw`INSERT INTO flag_hits (id, target_type, target_id, reason, reason_code, created_by_id, updated_at)
+          VALUES (gen_random_uuid(), 'inquiry', ${ids!.inq}::uuid, 'buyer report', 'off_platform_payment', ${buyer!.id}::uuid, now())`,
+      ).toBe(1);
+      await expectDbError(
+        db.$executeRaw`INSERT INTO flag_hits (id, target_type, target_id, reason, created_by_id, updated_at)
+          VALUES (gen_random_uuid(), 'inquiry', ${ids!.inq}::uuid, 'no reason code', ${buyer!.id}::uuid, now())`,
+        /flag_hits_manual_ck/,
+      );
+    } finally {
+      await db.$executeRaw`DELETE FROM flag_hits WHERE created_by_id = ${buyer!.id}::uuid`;
+    }
+    // RFQ-01: a Draft needs only a title; leaving Draft requires the core fields.
+    await expectDbError(
+      db.$executeRaw`UPDATE rfqs SET description = NULL WHERE public_id = 'RFQ-8821'`,
+      /rfqs_draft_fields_ck/,
+    );
+    const [draft] = await db.$queryRaw<{ id: string }[]>`
+      INSERT INTO rfqs (id, public_id, buyer_company_id, created_by_id, title, updated_at)
+      SELECT gen_random_uuid(), 'RFQ-9999901', buyer_company_id, created_by_id, 'Title only draft', now() FROM rfqs WHERE public_id = 'RFQ-8821'
+      RETURNING id`;
+    try {
+      await expectDbError(
+        db.$executeRaw`UPDATE rfqs SET status = 'published' WHERE id = ${draft!.id}::uuid`,
+        /rfqs_draft_fields_ck/,
+      );
+    } finally {
+      await db.$executeRaw`DELETE FROM rfqs WHERE id = ${draft!.id}::uuid`;
+    }
+    // SQT-02/04: a quotation draft may leave quantity, unit, unit price and total empty; every non-draft row needs
+    // all four (quotations_draft_fields_ck), and quotations_money_ck still checks the total once values exist.
+    await expectDbError(
+      db.$executeRaw`UPDATE quotations SET total_minor = NULL WHERE public_id = 'QT-1040'`,
+      /quotations_draft_fields_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE quotations SET quantity = NULL, unit = NULL, unit_price_minor = NULL, total_minor = NULL WHERE public_id = 'QT-1041'`,
+      /quotations_draft_fields_ck/,
+    );
+    const [qd] = await db.$queryRaw<{ id: string }[]>`
+      INSERT INTO quotations (id, public_id, supplier_id, buyer_company_id, rfq_id, status, updated_at)
+      SELECT gen_random_uuid(), 'QT-9999901', supplier_id, buyer_company_id, rfq_id, 'draft', now() FROM quotations WHERE public_id = 'QT-1040'
+      RETURNING id`;
+    try {
+      // Empty draft is valid; a total without quantity and unit price is not, nor a missing total once computable.
+      await expectDbError(
+        db.$executeRaw`UPDATE quotations SET total_minor = 100 WHERE id = ${qd!.id}::uuid`,
+        /quotations_draft_fields_ck/,
+      );
+      await expectDbError(
+        db.$executeRaw`UPDATE quotations SET quantity = 10, unit_price_minor = 5 WHERE id = ${qd!.id}::uuid`,
+        /quotations_draft_fields_ck/,
+      );
+      await expectDbError(
+        db.$executeRaw`UPDATE quotations SET quantity = 10, unit_price_minor = 5, total_minor = 49 WHERE id = ${qd!.id}::uuid`,
+        /quotations_money_ck/,
+      );
+      expect(await db.$executeRaw`UPDATE quotations SET quantity = 10, unit_price_minor = 5, total_minor = 50 WHERE id = ${qd!.id}::uuid`).toBe(1);
+      // Leaving draft without a unit is refused.
+      await expectDbError(
+        db.$executeRaw`UPDATE quotations SET status = 'submitted', submitted_at = now() WHERE id = ${qd!.id}::uuid`,
+        /quotations_draft_fields_ck/,
+      );
+      expect(await db.$executeRaw`UPDATE quotations SET unit = 'pc', status = 'submitted', submitted_at = now() WHERE id = ${qd!.id}::uuid`).toBe(1);
+    } finally {
+      await db.$executeRaw`DELETE FROM quotations WHERE id = ${qd!.id}::uuid`;
+    }
+  });
+
   it("enforces unique, lower-case e-mails and referential integrity", async () => {
     await expectDbError(
       db.user.create({ data: { name: "Dup", email: "emma.schneider@example.test" } }),

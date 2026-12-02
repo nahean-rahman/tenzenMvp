@@ -4,6 +4,9 @@
 // (BR-DISC-05, through the visibility module). In one transaction: Inquiry in the machine's initial state `Sent`
 // (BR-INQ-02), the first Message with the attachments (uploads become `attached`), the audit row `inquiry.created`,
 // D-09 inquiry flag rules (D11b) and the in-app BR-NOT-01 notification; emails are sent after commit (BR-NOT-17/18).
+// M3: with FF_TRADE_HOLD on (B-70, ADR-008 §8) a matching `hold` rule holds the inquiry (`held_at`, `hold_flag_hit_id`):
+// the supplier does not see it and is not notified until staff release it (ATRD-13). `threadPath` links the buyer
+// thread (WF-019) once the M3 release switch is on (scope C9).
 import { randomUUID } from "node:crypto";
 import { inquiryMachine, roleGrants, type InquiryCreateInput, type RoleCode } from "@tenzen/shared";
 import { actorOf, audit, type RequestMeta } from "../audit";
@@ -15,15 +18,12 @@ import { conflict, forbidden, validationFailed } from "../http/errors";
 import { dispatchNotification, flushNotificationEmails, type PendingNotificationEmail } from "../notify/registry";
 import type { SessionContext } from "../session";
 import { recordInquiryHits } from "./flag-rules";
+import { assertInquiryUploads, attachInquiryUploads } from "./inquiry-threads";
 
-export const INQUIRY_ATTACH_TYPE = "Message";
+export { INQUIRY_ATTACH_TYPE } from "./inquiry-threads";
 
 const unavailable = (path: "supplierId" | "productId", what: string) =>
   validationFailed([{ path, code: "unavailable", message: `This ${what} is not available for inquiries.` }]);
-const invalidUpload = (index: number) =>
-  validationFailed([
-    { path: `attachmentUploadIds.${index}`, code: "invalid_upload", message: "Attach your own completed PDF, JPG or XLSX file." },
-  ]);
 
 export async function createInquiry(ctx: SessionContext, input: InquiryCreateInput, meta: RequestMeta) {
   const buyer = ctx.memberships.find((m) => m.companyKind === "buyer");
@@ -71,24 +71,7 @@ export async function createInquiry(ctx: SessionContext, input: InquiryCreateInp
 
   // BR-FILE-03 attachments: the caller's own `inquiry_attachment` uploads in status `ready`.
   const uploadIds = input.attachmentUploadIds ?? [];
-  if (uploadIds.length) {
-    const files = await db().fileObject.findMany({
-      where: { id: { in: uploadIds } },
-      select: { id: true, ownerId: true, purpose: true, status: true, deletedAt: true, attachedId: true },
-    });
-    const byId = new Map(files.map((f) => [f.id, f]));
-    uploadIds.forEach((id, i) => {
-      const f = byId.get(id);
-      if (!f || f.deletedAt || f.ownerId !== ctx.user.id || f.purpose !== "inquiry_attachment") throw invalidUpload(i);
-    });
-    uploadIds.forEach((id) => {
-      const f = byId.get(id)!;
-      if (f.status === "attached" || f.attachedId) throw conflict("upload_in_use", "A file is already attached elsewhere.");
-    });
-    uploadIds.forEach((id, i) => {
-      if (byId.get(id)!.status !== "ready") throw invalidUpload(i);
-    });
-  }
+  await assertInquiryUploads(db(), ctx.user.id, uploadIds);
 
   const status = inquiryMachine.initial[0]!; // `sent` (BR-INQ-02)
   const at = now();
@@ -122,24 +105,25 @@ export async function createInquiry(ctx: SessionContext, input: InquiryCreateInp
       },
       select: { id: true },
     });
-    if (uploadIds.length) {
-      const attached = await tx.fileObject.updateMany({
-        where: { id: { in: uploadIds }, ownerId: ctx.user.id, status: "ready", attachedId: null, deletedAt: null },
-        data: { attachedType: INQUIRY_ATTACH_TYPE, attachedId: message.id, status: "attached" },
-      });
-      if (attached.count !== uploadIds.length) throw conflict("upload_in_use", "A file is already attached elsewhere.");
-    }
-    const hits = await recordInquiryHits(tx, {
-      id: inq.id,
-      publicId: inq.publicId,
-      facts: {
-        message: input.message,
-        unit: input.unit ?? null,
-        productId: input.productId ?? null,
-        quantity: input.quantity ?? null,
-        attachments: uploadIds.length,
+    await attachInquiryUploads(tx, ctx.user.id, uploadIds, message.id);
+    const hits = await recordInquiryHits(
+      tx,
+      {
+        id: inq.id,
+        publicId: inq.publicId,
+        facts: {
+          message: input.message,
+          unit: input.unit ?? null,
+          productId: input.productId ?? null,
+          quantity: input.quantity ?? null,
+          attachments: uploadIds.length,
+        },
       },
-    });
+      { tradeHold: flags.FF_TRADE_HOLD },
+    );
+    // ADR-008 §8 (FF_TRADE_HOLD on only; off, a stored hold rule was recorded as `flag` above).
+    const holdHit = hits.find((h) => h.action === "hold");
+    if (holdHit) await tx.inquiry.update({ where: { id: inq.id }, data: { heldAt: at, holdFlagHitId: holdHit.id } });
     await audit(tx, {
       actor: actorOf(ctx, "buyer"),
       action: "inquiry.created",
@@ -157,9 +141,11 @@ export async function createInquiry(ctx: SessionContext, input: InquiryCreateInp
         shareBusinessCard: input.shareBusinessCard,
         quoteRequested: input.quoteRequested === true && flags.FF_PDP_REQUEST_QUOTE,
       },
-      metadata: { messageId: message.id, flagHits: hits.map((h) => h.ruleId) },
+      metadata: { messageId: message.id, flagHits: hits.map((h) => h.ruleId), ...(holdHit ? { held: true } : {}) },
       meta,
     });
+    // A held inquiry is not notified until staff release it (ADR-008 §8).
+    if (holdHit) return inq;
     // BR-NOT-01: supplier members holding supplier.inquiries.view, active accounts only.
     const members = await tx.membership.findMany({
       where: { companyKind: "supplier", supplierCompanyId: supplier.id, user: { status: "active" } },
@@ -184,8 +170,9 @@ export async function createInquiry(ctx: SessionContext, input: InquiryCreateInp
     status: inquiry.status,
     supplier: { id: supplier.publicId, slug: supplier.slug, name: supplierName },
     product: product ? { id: product.publicId, slug: product.slug, name: product.name, category: product.category } : null,
-    // The buyer inquiry thread ships with WF-019 in M3 (D1); until then the UI links to the supplier profile.
-    threadPath: null,
+    // The buyer inquiry thread (WF-019) ships with the M3 release switch (D1, scope C9); off, the UI links to the
+    // supplier profile.
+    threadPath: flags.FF_RELEASE_M3_QUOTING ? `/buyer/inquiries/${inquiry.publicId}` : null,
     createdAt: inquiry.createdAt.toISOString(),
   };
 }

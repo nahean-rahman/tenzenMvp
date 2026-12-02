@@ -382,19 +382,35 @@ export const listAudit = (query: AuditQuery) => request<Page<VerificationAuditEn
 export const auditExportUrl = (query: Omit<AuditQuery, "cursor" | "limit">) => `${BASE}/audit/export${qs({ ...query })}`;
 
 /**
+ * Every active staff member holding `role`, following AUSR-01's cursor to the last page. One page (100) is not
+ * enough: a team with more reviewers would silently drop people from the pickers, including the signed-in reviewer.
+ */
+async function activeStaff(role: "verification" | "super_admin"): Promise<ApiResult<StaffUser[]>> {
+  const all: StaffUser[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < 50; i++) {
+    const page = await request<Page<StaffUser>>(
+      `/api/v1/admin/users${qs({ type: "staff", role, status: "active", sort: "name_asc", limit: 100, cursor })}`,
+    );
+    if (!page.ok) return page;
+    all.push(...page.data.items);
+    if (!page.data.nextCursor) break;
+    cursor = page.data.nextCursor;
+  }
+  return { ok: true, data: all };
+}
+
+/**
  * Reviewers a case can be assigned or escalated to (VCASE-04/09 accept Super Admin or Verification staff), from
  * AUSR-01 (`admin.users.view`, held by both roles). Active staff only.
  */
 export async function listReviewers(): Promise<ApiResult<StaffUser[]>> {
-  const [ver, sa] = await Promise.all([
-    request<Page<StaffUser>>(`/api/v1/admin/users${qs({ type: "staff", role: "verification", status: "active", sort: "name_asc", limit: 100 })}`),
-    request<Page<StaffUser>>(`/api/v1/admin/users${qs({ type: "staff", role: "super_admin", status: "active", sort: "name_asc", limit: 100 })}`),
-  ]);
+  const [ver, sa] = await Promise.all([activeStaff("verification"), activeStaff("super_admin")]);
   if (!ver.ok) return ver;
   if (!sa.ok) return sa;
   const seen = new Set<string>();
   const out: StaffUser[] = [];
-  for (const u of [...ver.data.items, ...sa.data.items]) {
+  for (const u of [...ver.data, ...sa.data]) {
     if (seen.has(u.id)) continue;
     seen.add(u.id);
     out.push(u);

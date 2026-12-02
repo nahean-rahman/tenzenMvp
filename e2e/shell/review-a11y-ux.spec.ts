@@ -71,7 +71,7 @@ test.describe("@WF-115 console-level permission denial", () => {
 });
 
 test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
-  test("@WF-110 finance sees Finance but not Verification or Moderation; verification the reverse", async ({
+  test("@WF-110 finance sees only its built areas (Finance waits for M5), not Verification or Moderation; verification the reverse", async ({
     page,
   }) => {
     test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
@@ -84,11 +84,23 @@ test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
     await page.goto("/admin");
     await hydrated(page);
     const side = page.getByTestId("portal-sidebar");
-    await expect(side.getByRole("link", { name: "Finance" })).toBeVisible();
+    // ADR-007 §8 amendment (T3-30): /admin/finance ships in M5, so while FF_RELEASE_M5_MONEY_SUPPORT is off Finance
+    // staff have no Finance link (D4: no link to an unbuilt page); they keep the areas their role holds that are
+    // built (spec 12): Dashboard, Users, Suppliers. Each of those renders for them (no denial, no 404).
+    await expect(side.getByRole("link")).toHaveText(["Dashboard", "Users", "Suppliers"]);
+    await expect(side.getByRole("link", { name: "Finance" })).toHaveCount(0);
+    await expect(side.locator('a[href^="/admin/finance"]')).toHaveCount(0);
     await expect(side.getByRole("link", { name: "Verification" })).toHaveCount(0);
     await expect(side.getByRole("link", { name: "Moderation" })).toHaveCount(0);
     await expect(side.getByRole("link", { name: "Categories" })).toHaveCount(0);
     await expectNoAxeViolations(page);
+    for (const href of ["/admin/users", "/admin/suppliers"]) {
+      const res = await page.goto(href);
+      expect(res?.status(), href).toBe(200);
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "You don't have access" })).toHaveCount(0);
+      await expect(page.getByTestId("not-found")).toHaveCount(0);
+    }
 
     await page.context().clearCookies();
     await enrolledStaffSession(page, ["verification"], "nav-ver");

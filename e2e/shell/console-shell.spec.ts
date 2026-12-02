@@ -1,6 +1,9 @@
 // WF-110 console variant of the portal shell (Admin and Support consoles) and the D-13 switcher for staff. (QA)
 // The admin sidebar groups come from spec 03 section E: Overview · Trust · Marketplace · Trade · Operations ·
-// Finance · System. The switcher never offers a Buyer Portal inside the Admin console (spec 03, D-13).
+// Finance · System, filtered by the release switches (ADR-007 §8 amendment, T3-30): with FF_RELEASE_M3_QUOTING on and
+// M4 / M5 off, Operations (Orders, Shipments), Finance and System (Audit logs, Settings) are hidden, so a super admin
+// sees Overview · Trust · Marketplace · Trade. The switcher never offers a Buyer Portal inside the Admin console
+// (spec 03, D-13).
 import { expect, test, type Page } from "@playwright/test";
 import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
 import { createUser, enrolStaffViaUi, isolateClient } from "../auth/helpers";
@@ -12,7 +15,13 @@ import {
   isMobile,
 } from "./helpers";
 
-const ADMIN_GROUPS = ["Overview", "Trust", "Marketplace", "Trade", "Operations", "Finance", "System"];
+const ADMIN_GROUPS = ["Overview", "Trust", "Marketplace", "Trade"];
+/** The Trade group's M3 pages (WF-067) and the tab each one opens on the monitoring page. */
+const TRADE_PAGES = [
+  ["/admin/inquiries", "Inquiries"],
+  ["/admin/rfqs", "RFQs"],
+  ["/admin/quotations", "Quotations"],
+] as const;
 
 async function sidebarGroups(page: Page, appLabel: string): Promise<string[]> {
   if (isMobile(page)) {
@@ -60,11 +69,35 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
     await expectNoHorizontalOverflow(page);
     expect(await sidebarGroups(page, "Admin")).toEqual(ADMIN_GROUPS);
     if (!isMobile(page)) {
+      const side = page.getByTestId("portal-sidebar");
+      await expect(side.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      for (const [href] of TRADE_PAGES) await expect(side.locator(`a[href="${href}"]`)).toHaveCount(1);
+      // M4 / M5 targets stay hidden while their switches are off (D4: no link to an unbuilt page).
       await expect(
-        page.getByTestId("portal-sidebar").getByRole("link", { name: "Dashboard" }),
-      ).toHaveAttribute("aria-current", "page");
+        side.locator(
+          'a[href^="/admin/orders"], a[href^="/admin/shipments"], a[href^="/admin/finance"], a[href^="/admin/disputes"], a[href^="/admin/audit"], a[href="/admin/settings/roles"]',
+        ),
+      ).toHaveCount(0);
       await expectNoAxeViolations(page);
     }
+    // The Trade links' targets render (not the in-shell 404).
+    for (const [href, tab] of TRADE_PAGES) {
+      const res = await page.goto(href);
+      expect(res?.status(), href).toBe(200);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Inquiry, RFQ & Quotation Monitoring" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("trade-tabs").getByRole("link", { name: tab })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await expect(page.getByTestId("not-found")).toHaveCount(0);
+    }
+    await page.goto("/admin");
+    await hydrated(page);
 
     const me = await getMe(page);
     expect(me.workspaces.map((w) => w.key)).toEqual(["admin", "support"]);
@@ -80,10 +113,9 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
     await expectNoHorizontalOverflow(page);
     const supportGroups = await sidebarGroups(page, "Support");
     expect(supportGroups[0]).toBe("Overview");
-    if (!isMobile(page)) {
-      await expect(
-        page.getByRole("search", { name: "Search support records" }).getByRole("searchbox"),
-      ).toBeVisible();
-    }
+    // The support top-bar search submits to the customer lookup /support/search (F-SUPP-11, M5): while
+    // FF_RELEASE_M5_MONEY_SUPPORT is off (the shipped default) it is not offered (M3 D4: no search that ends in a 404).
+    await expect(page.getByRole("search", { name: "Search support records" })).toHaveCount(0);
+    await expect(page.locator('form[action="/support/search"]')).toHaveCount(0);
   });
 });

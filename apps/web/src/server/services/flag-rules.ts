@@ -13,7 +13,7 @@
 import { type Prisma, type DbOrTx } from "@tenzen/db";
 import {
   can,
-  FLAG_RULE_HOLD_UNAVAILABLE_TARGETS,
+  isHoldUnavailable,
   richTextPlain,
   type flagRuleCreateSchema,
   type flagRuleDryRunSchema,
@@ -93,6 +93,16 @@ export const INQUIRY_RULE_FIELDS = {
   numeric: ["quantity", "attachments"],
 } as const;
 
+/**
+ * RFQ fields a rule may test (RFQ-03 publish, D-09; RfqFields API names). Text covers the buyer-typed fields;
+ * `targetUnitPrice` is in major units like product money; `attachments` is the attached file count.
+ */
+export const RFQ_RULE_FIELDS = {
+  text: ["title", "description", "unit", "packaging", "destinationPort"],
+  presence: ["categoryId", "quantity", "unit", "targetUnitPrice", "destinationCountry", "attachments", "requiredBy"],
+  numeric: ["quantity", "targetUnitPrice", "attachments"],
+} as const;
+
 /** The flat, evaluable view of a product (API-shaped fields; money in major units). */
 export type ProductFacts = Record<string, unknown> & { supplierId: string };
 
@@ -103,7 +113,9 @@ function fieldsFor(target: string) {
       ? SUPPLIER_RULE_FIELDS
       : target === "inquiry"
         ? INQUIRY_RULE_FIELDS
-        : null;
+        : target === "rfq"
+          ? RFQ_RULE_FIELDS
+          : null;
 }
 
 /** Config must fit the match type (422 per field); fields must exist for M1 targets. */
@@ -163,7 +175,7 @@ function textOf(v: unknown): string {
 export function evaluate(
   def: RuleDefinition,
   facts: Record<string, unknown>,
-  target: "product" | "supplier" | "inquiry",
+  target: "product" | "supplier" | "inquiry" | "rfq",
   hasExpiredDocument: boolean,
 ): string | null {
   const known = fieldsFor(target)!;
@@ -258,14 +270,17 @@ export async function recordProductHits(
 /**
  * INQ-01 (D-09, CTO decision D11b): evaluates every enabled `inquiry` rule against a new inquiry and stores one open
  * FlagHit per matching rule (target_type `inquiry`, target_id the inquiry). Rules only flag for human review: the
- * inquiry is delivered either way (BR-PRD-12, no auto-ban). `hold` is refused for inquiry rules until M3 builds inquiry
- * moderation (reviewer R-4, FLAG_RULE_HOLD_UNAVAILABLE_TARGETS); a rule stored with `hold` before that is evaluated
- * and recorded as `flag`. `warn` is recorded as the rule's action and has no further effect in M2. `document_expired` never matches an
+ * inquiry is delivered either way (BR-PRD-12, no auto-ban) unless held. `hold` (CTO D3, ADR-008 §8, B-70): while
+ * FF_TRADE_HOLD is off it is refused for inquiry rules (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS) and a rule stored with `hold`
+ * is evaluated and recorded as `flag`; with it on the hit is recorded as `hold` and the caller (INQ-01) holds the inquiry
+ * (`held_at`, `hold_flag_hit_id`) and suppresses the supplier notification until staff release it (T3-09 hand-off).
+ * `warn` is recorded as the rule's action and has no further effect in M2. `document_expired` never matches an
  * inquiry. The hit carries no product or supplier link, so it never shows on the WF-061/063 supplier or product lists.
  */
 export async function recordInquiryHits(
   tx: DbOrTx,
   i: { id: string; publicId: string; facts: Record<string, unknown> },
+  opts: { tradeHold?: boolean } = {},
 ): Promise<RecordedHit[]> {
   const rules = await tx.flagRule.findMany({ where: { target: "inquiry", enabled: true }, orderBy: { createdAt: "asc" } });
   const out: RecordedHit[] = [];
@@ -273,7 +288,7 @@ export async function recordInquiryHits(
     const def = definitionOf(r);
     const matched = evaluate(def, i.facts, "inquiry", false);
     if (matched === null) continue;
-    const action = r.action === "hold" ? "flag" : r.action;
+    const action = r.action === "hold" && !opts.tradeHold ? "flag" : r.action;
     const hit = await tx.flagHit.create({
       data: {
         ruleId: r.id,
@@ -288,6 +303,42 @@ export async function recordInquiryHits(
       select: { id: true },
     });
     out.push({ id: hit.id, ruleId: r.id, action });
+  }
+  return out;
+}
+
+/**
+ * RFQ-03 publish (D-09): evaluates every enabled `rfq` rule against the RFQ being published and stores one open FlagHit
+ * per matching rule (target_type `rfq`). Rules only flag for human review (BR-PRD-12). `hold` (CTO D3, ADR-008 item 8)
+ * is recorded as `hold` only while FF_TRADE_HOLD is on (B-70: the caller then keeps the RFQ out of supplier feeds and
+ * notices); off, a rule stored with `hold` is recorded as `flag`. `document_expired` never matches an RFQ.
+ */
+export async function recordRfqHits(
+  tx: DbOrTx,
+  r: { id: string; publicId: string; facts: Record<string, unknown> },
+  opts: { tradeHold: boolean },
+): Promise<RecordedHit[]> {
+  const rules = await tx.flagRule.findMany({ where: { target: "rfq", enabled: true }, orderBy: { createdAt: "asc" } });
+  const out: RecordedHit[] = [];
+  for (const rule of rules) {
+    const def = definitionOf(rule);
+    const matched = evaluate(def, r.facts, "rfq", false);
+    if (matched === null) continue;
+    const action = rule.action === "hold" && !opts.tradeHold ? "flag" : rule.action;
+    const hit = await tx.flagHit.create({
+      data: {
+        ruleId: rule.id,
+        targetType: "rfq",
+        targetId: r.id,
+        action,
+        severity: rule.severity,
+        reason: rule.name,
+        matched,
+        details: { matchType: def.matchType, rfqId: r.publicId },
+      },
+      select: { id: true },
+    });
+    out.push({ id: hit.id, ruleId: rule.id, action });
   }
   return out;
 }
@@ -387,8 +438,9 @@ async function assertActionAllowed(action: string | undefined, target: string) {
   if (action === "warn" && !(await getFlags()).FF_FLAG_RULE_EXTRAS) {
     throw validationFailed([{ path: "action", code: "not_available", message: "Warn sender is not available." }]);
   }
-  // Reviewer R-4: holding an inquiry needs the M3 inquiry moderation queue; until then a hold would not hold anything.
-  if (action === "hold" && (FLAG_RULE_HOLD_UNAVAILABLE_TARGETS as readonly string[]).includes(target)) {
+  // CTO D3 / ADR-008 item 8 (reviewer M2 R-4): hold on trade content (inquiry, rfq, message) is refused while
+  // FF_TRADE_HOLD is off (BR-ADM-16 proposed, B-70); quotation hold is never available.
+  if (action === "hold" && isHoldUnavailable(target, { tradeHold: (await getFlags()).FF_TRADE_HOLD })) {
     throw validationFailed([
       {
         path: "action",
