@@ -308,6 +308,42 @@ export {
   type SupplierDraftCardProps,
 } from "./components/checkout";
 
+// M4 shipment and document components B (T4-14).
+export {
+  MANUAL_TRACKING_NOTE,
+  ShipmentTracker,
+  type ShipmentTrackerProps,
+  type TrackerEvent,
+  type TrackerShipment,
+} from "./components/shipment-tracker";
+export {
+  EMPTY_SHIPMENT_DELAY,
+  EMPTY_SHIPMENT_EVENT,
+  ShipmentDelayFields,
+  ShipmentEventFields,
+  type ShipmentDelayFieldsProps,
+  type ShipmentEventFieldsProps,
+} from "./components/shipment-event-fields";
+export {
+  DocumentList,
+  type DocumentItem,
+  type DocumentListProps,
+  type DocumentUploadConfig,
+} from "./components/document-list";
+export {
+  DeliveryConfirmDialog,
+  type DeliveryConfirmDialogProps,
+  type DeliveryConfirmResult,
+} from "./components/delivery-confirm-dialog";
+export {
+  OrderActionDialog,
+  type OrderAction,
+  type OrderActionDialogProps,
+  type OrderActionResult,
+} from "./components/order-action-dialog";
+export { ExceptionChip, type ExceptionChipProps } from "./components/exception-chip";
+export { KpiTile, KpiTileGrid, type KpiTileProps } from "./components/kpi-tile";
+
 // Pure logic (also importable without React).
 export * from "./status";
 export * from "./lib/toast-store";
