@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { MembershipRole, StaffRole } from "@tenzen/shared";
 import type { SessionContext } from "@/server/session";
-import { INQUIRY_REASONS, SAVE_REASONS, inquiryViewerOf, saveViewerOf } from "./viewer";
+import {
+  INQUIRY_REASONS,
+  ORDER_REASONS,
+  SAVE_REASONS,
+  inquiryViewerOf,
+  orderViewerOf,
+  saveViewerOf,
+} from "./viewer";
 
 type M = { kind: "buyer" | "supplier"; role: MembershipRole; publicId: string };
 
@@ -125,6 +132,55 @@ describe("saveViewerOf (SAVE / RECV account.saved.manage)", () => {
     expect(saveViewerOf(ctx({ staff: ["super_admin"] }))).toEqual({
       kind: "denied",
       reason: SAVE_REASONS.staff,
+    });
+  });
+});
+
+describe("orderViewerOf (ORD-01 Request order, buyer.orders.place; CTO D6)", () => {
+  it("guest, Owner and Manager allowed, Viewer, supplier-only, staff and view-as denied with a reason", () => {
+    expect(orderViewerOf(null)).toEqual({ kind: "guest" });
+    for (const role of ["owner", "manager"] as const) {
+      expect(
+        orderViewerOf(ctx({ memberships: [{ kind: "buyer", role, publicId: "BUY-2001" }] })),
+      ).toEqual({ kind: "allowed", workspaceKey: "buyer:BUY-2001", ownSupplierIds: [] });
+    }
+    expect(
+      orderViewerOf(
+        ctx({ memberships: [{ kind: "buyer", role: "viewer", publicId: "BUY-2001" }] }),
+      ),
+    ).toEqual({ kind: "denied", reason: ORDER_REASONS.viewer });
+    expect(
+      orderViewerOf(
+        ctx({ memberships: [{ kind: "supplier", role: "owner", publicId: "SUP-1001" }] }),
+      ),
+    ).toEqual({ kind: "denied", reason: ORDER_REASONS.noBuyer });
+    expect(orderViewerOf(ctx({ staff: ["operations"] }))).toEqual({
+      kind: "denied",
+      reason: ORDER_REASONS.staff,
+    });
+    expect(
+      orderViewerOf(
+        ctx({
+          memberships: [{ kind: "buyer", role: "owner", publicId: "BUY-2001" }],
+          impersonation: true,
+        }),
+      ),
+    ).toEqual({ kind: "denied", reason: ORDER_REASONS.impersonation });
+  });
+
+  it("a member of a supplier company and a buyer company gets its own SUP- ids (own company disabled)", () => {
+    const v = orderViewerOf(
+      ctx({
+        memberships: [
+          { kind: "buyer", role: "owner", publicId: "BUY-2001" },
+          { kind: "supplier", role: "owner", publicId: "SUP-1001" },
+        ],
+      }),
+    );
+    expect(v).toEqual({
+      kind: "allowed",
+      workspaceKey: "buyer:BUY-2001",
+      ownSupplierIds: ["SUP-1001"],
     });
   });
 });

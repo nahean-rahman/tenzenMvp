@@ -13,6 +13,7 @@ import {
   type ComparedQuotation,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { OrderRef } from "@/components/buyer/orders/order-ref";
 import { LoadFailure } from "@/components/supplier/states";
 import {
   compareRfqQuotations,
@@ -347,7 +348,7 @@ export function RfqCompare({
           </p>
           {r.order ? (
             <p className="t-body-strong text-ink" data-testid="compare-order">
-              Order {orderText(r.order)}
+              <OrderRef order={r.order} testId="compare-order" />
             </p>
           ) : null}
         </div>

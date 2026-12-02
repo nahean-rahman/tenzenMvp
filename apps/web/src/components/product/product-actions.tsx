@@ -1,5 +1,5 @@
 "use client";
-import { FileQuestion, Heart, Send, Share2 } from "lucide-react";
+import { FileQuestion, Heart, PackagePlus, Send, Share2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, SaveToggle, StickyActionBar, useToast, type BarAction } from "@tenzen/ui";
 import {
@@ -20,6 +20,7 @@ import {
   saveItem,
   unsaveItem,
 } from "@/components/inquiry/inquiry-api";
+import { useRequestOrder } from "@/components/buyer/orders/request-order";
 
 const here = () => ({
   pathname: window.location.pathname,
@@ -156,6 +157,11 @@ export interface ProductActionsProps {
   initialSavedId: string | null;
   /** D3: "Request quote" only while FF_RELEASE_M3_QUOTING is on (server-computed `actions.requestQuote`). */
   requestQuote: boolean;
+  /**
+   * D-01 / D6 "Request order" (ORD-01): who may request it, or null while FF_RELEASE_M4_ORDERS is off (server-computed
+   * `actions.requestOrder`, ADR-007 §8).
+   */
+  orderViewer: ActionViewer | null;
   /** Price and MOQ line above the mobile bar. */
   summary?: string;
   /** RECV-02 for signed-in buyers (BR-DISC-03). */
@@ -164,13 +170,15 @@ export interface ProductActionsProps {
 
 /**
  * WF-006 buy-box actions (≥ 768 px) and the WF-007 mobile sticky bar (< 768 px): [Save] [Send Inquiry]
- * [Request Quote → M3 switch] (CTO D3, at most one orange button). Share copies the canonical link.
+ * [Request Quote → M3 switch] (CTO D3, at most one orange button) [Request order → M4 switch, outline, D-01].
+ * Share copies the canonical link.
  */
 export function ProductActions({
   target,
   saveViewer,
   initialSavedId,
   requestQuote,
+  orderViewer,
   summary,
   recordRecentView,
 }: ProductActionsProps) {
@@ -183,6 +191,10 @@ export function ProductActions({
     resume: requestQuote,
   });
   const save = useProductSave(product.id, saveViewer, initialSavedId);
+  const order = useRequestOrder(
+    { supplierId: target.supplier.id, productId: product.id, quantity: product.moq ?? null },
+    orderViewer ?? { kind: "denied", reason: "" },
+  );
 
   const viewed = useRef(false);
   useEffect(() => {
@@ -251,6 +263,18 @@ export function ProductActions({
           },
         ]
       : []),
+    ...(orderViewer
+      ? [
+          {
+            id: "order",
+            label: order.label,
+            variant: "outline" as const,
+            loading: order.loading ?? false,
+            ...(order.onClick ? { onClick: order.onClick } : {}),
+            ...(order.disabledReason ? { disabledReason: order.disabledReason } : {}),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -278,6 +302,19 @@ export function ProductActions({
         >
           {inquiry.label}
         </Button>
+        {orderViewer ? (
+          <Button
+            variant="outline"
+            size="lg"
+            onClick={order.onClick}
+            loading={order.loading ?? false}
+            {...(order.disabledReason ? { disabledReason: order.disabledReason } : {})}
+            iconLeft={<PackagePlus aria-hidden="true" size={18} />}
+            data-testid="pdp-request-order"
+          >
+            {order.label}
+          </Button>
+        ) : null}
         {save.disabledReason ? (
           <Button
             variant="outline"

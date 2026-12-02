@@ -38,6 +38,32 @@ function buyerWorkspaceKey(ctx: SessionContext): string | null {
   return ctx.workspaces.find((w) => w.kind === "buyer")?.key ?? null;
 }
 
+export const ORDER_REASONS = {
+  impersonation: "You're viewing as another user. This view is read-only.",
+  viewer: "Your buyer role is Viewer. Ask your company Owner for Manager access to request orders.",
+  staff: "Staff accounts can't request orders. Sign in with a buyer account.",
+  noBuyer:
+    "Orders are requested from a buyer account. Set up a buyer account to order from suppliers.",
+  ownCompany: "This is your own company. You can't order from it.",
+} as const;
+
+/** ORD-01 "Request order" `buyer.orders.place`: buyer Owner and Manager (CTO D6). */
+export function orderViewerOf(ctx: SessionContext | null): ActionViewer {
+  if (!ctx) return { kind: "guest" };
+  if (ctx.impersonation) return { kind: "denied", reason: ORDER_REASONS.impersonation };
+  if (can(ctx.principal, "buyer.orders.place")) {
+    return {
+      kind: "allowed",
+      workspaceKey: buyerWorkspaceKey(ctx),
+      ownSupplierIds: ownSuppliers(ctx),
+    };
+  }
+  if (ctx.memberships.some((m) => m.companyKind === "buyer"))
+    return { kind: "denied", reason: ORDER_REASONS.viewer };
+  if (ctx.isStaff) return { kind: "denied", reason: ORDER_REASONS.staff };
+  return { kind: "denied", reason: ORDER_REASONS.noBuyer };
+}
+
 /** INQ-01 `buyer.inquiries.write`: buyer Owner and Manager. */
 export function inquiryViewerOf(ctx: SessionContext | null): ActionViewer {
   if (!ctx) return { kind: "guest" };

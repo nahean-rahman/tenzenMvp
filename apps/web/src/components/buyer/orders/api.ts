@@ -8,6 +8,7 @@ import type { z } from "zod";
 import type {
   BUYER_SHIPMENT_TABS,
   ConfirmDeliveryInput,
+  OrderDraftCreateInput,
   OrderMessageCreateInput,
   OrderStatus,
   buyerOrderPageSchema,
@@ -114,6 +115,12 @@ export type Shipment = z.infer<typeof shipmentSchema>;
 export type ShipmentSummary = z.infer<typeof shipmentSummarySchema>;
 export type ShipmentPage = z.infer<typeof shipmentPageSchema>;
 export type BuyerShipmentTab = (typeof BUYER_SHIPMENT_TABS)[number];
+
+// ---- ORD-01 -------------------------------------------------------------------------------------------------------
+
+/** ORD-01 "Request order" (CTO D6): adds the lines to the company's Draft for that supplier, creating it if none. */
+export const requestOrder = (body: OrderDraftCreateInput, idempotencyKey: string) =>
+  request<BuyerOrder>(`/api/v1/buyer/orders`, { body, idempotencyKey });
 
 // ---- ORD-05 / ORD-06 ----------------------------------------------------------------------------------------------
 

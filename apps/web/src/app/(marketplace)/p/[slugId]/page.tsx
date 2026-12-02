@@ -57,6 +57,7 @@ import {
   InquiryProvider,
   SendInquiryButton,
   inquiryViewerOf,
+  orderViewerOf,
   saveViewerOf,
   type InquiryTarget,
 } from "@/components/inquiry";
@@ -600,6 +601,7 @@ async function ProductView({
               saveViewer={saveViewer}
               initialSavedId={savedId}
               requestQuote={detail.actions.requestQuote}
+              orderViewer={detail.actions.requestOrder ? orderViewerOf(session) : null}
               summary={`${priceLine}${p.moq ? ` · MOQ ${formatQuantity(p.moq, unit)}` : ""}`}
               recordRecentView={saveViewer.kind === "allowed" && detail.state === "available"}
             />

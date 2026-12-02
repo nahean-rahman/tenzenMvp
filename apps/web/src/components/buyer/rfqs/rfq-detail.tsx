@@ -34,6 +34,7 @@ import {
   type TimelineEntry,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { OrderRef } from "@/components/buyer/orders/order-ref";
 import { LoadFailure } from "@/components/supplier/states";
 import {
   cancelRfq,
@@ -492,7 +493,7 @@ export function RfqDetail({
           </p>
           {r.order ? (
             <p className="t-body-strong text-ink" data-testid="rfq-order">
-              Order {orderText(r.order)}
+              <OrderRef order={r.order} testId="rfq-order" />
             </p>
           ) : null}
         </div>

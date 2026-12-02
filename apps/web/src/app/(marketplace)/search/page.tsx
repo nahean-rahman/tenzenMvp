@@ -24,7 +24,12 @@ import {
   type SearchParams,
 } from "@/components/discovery/category-data";
 import { LinkPagination } from "@/components/discovery/link-pagination";
-import { InquiryProvider, inquiryViewerOf } from "@/components/inquiry";
+import {
+  InquiryProvider,
+  inquiryViewerOf,
+  orderViewerOf,
+  type ActionViewer,
+} from "@/components/inquiry";
 import { FilteredEmpty, ProductFilters } from "@/components/discovery/product-filters";
 import { SavedItemsProvider } from "@/components/discovery/save-actions";
 import { SaveSearchButton } from "@/components/discovery/save-search";
@@ -60,6 +65,10 @@ import {
   SearchViewToggle,
   SupplierResults,
 } from "@/components/discovery/search-results";
+
+type SearchPageFlags = Awaited<ReturnType<typeof loadSearchFlags>> & {
+  orderViewer: ActionViewer | null;
+};
 
 export const dynamic = "force-dynamic";
 
@@ -131,7 +140,12 @@ export default async function SearchPage({ searchParams }: Props) {
   ]);
   // "Post an RFQ" entry points need the M3 switch and a caller who may post one: visitors (sign-in prompt) and buyers
   // with buyer.rfqs.write (M3 D4: no button that ends in a denial).
-  const flags = { ...rawFlags, rfq: rawFlags.rfq && chrome.postRfq };
+  const flags: SearchPageFlags = {
+    ...rawFlags,
+    rfq: rawFlags.rfq && chrome.postRfq,
+    // ORD-01 "Request order" on the cards (CTO D6): who may use it, null while FF_RELEASE_M4_ORDERS is off.
+    orderViewer: rawFlags.orders ? orderViewerOf(session) : null,
+  };
   const tabHref = (t: SearchType, withCategory = true) =>
     searchHref(t, {
       ...(q ? { q } : {}),
@@ -375,7 +389,7 @@ async function Results({
   raw: Record<string, string | string[]>;
   urlQs: string;
   category: { slug: string; name: string } | null;
-  flags: Awaited<ReturnType<typeof loadSearchFlags>>;
+  flags: SearchPageFlags;
 }) {
   const load = await loadSearch(type, qs);
   if (!load.ok) {
@@ -417,7 +431,7 @@ function ResultsBody({
   raw: Record<string, string | string[]>;
   urlQs: string;
   category: { slug: string; name: string } | null;
-  flags: Awaited<ReturnType<typeof loadSearchFlags>>;
+  flags: SearchPageFlags;
 }) {
   const { result, invalid } = load;
   const noun = NOUN[type];
@@ -505,7 +519,7 @@ function ResultsBody({
             items={load.result.items}
             view={view}
             label={listLabel}
-            orders={flags.orders}
+            orderViewer={flags.orderViewer}
           />
         ) : (
           <SupplierResults items={load.result.items} label={listLabel} />
