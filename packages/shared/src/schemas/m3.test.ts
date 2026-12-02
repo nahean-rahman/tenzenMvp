@@ -47,6 +47,7 @@ import {
   rfqUpdateSchema,
   savedReplyUpdateSchema,
   supplierInquiriesQuerySchema,
+  supplierInquiryAssigneeListSchema,
   supplierInquiryMessageCreateSchema,
   supplierQuotationsQuerySchema,
   supplierRfqsQuerySchema,
@@ -252,6 +253,42 @@ describe("M3 inquiry schemas (INQ-02…10, SINQ-01…12)", () => {
     bad(inquiryAssignRequestSchema, {});
     ok(savedReplyUpdateSchema, { body: "Thanks!", version: 2 });
     bad(savedReplyUpdateSchema, { body: "Thanks!" });
+  });
+});
+
+/** Body of one top-level component schema (up to the next 4-space key). */
+function componentBlock(name: string): string {
+  const m = new RegExp(`\\n    ${name}:\\n((?:      .*\\n|\\n)+)`).exec(SPEC);
+  if (!m) throw new Error(`no component ${name}`);
+  return m[1]!;
+}
+
+describe("T4-F3 assignable members (SINQ-13) and T4-F2 staffNotes (ATRD-06), T4-03", () => {
+  it("SINQ-13 is contracted with supplier.inquiries.view and the shared schema mirrors its fields", () => {
+    const op = /\n {2}\/api\/v1\/supplier\/inquiries\/assignees:\n([\s\S]*?)\n {2}\/api\//.exec(
+      SPEC,
+    );
+    expect(op).not.toBeNull();
+    expect(op![1]).toContain("x-api-id: SINQ-13");
+    expect(op![1]).toContain("x-permission: supplier.inquiries.view");
+    expect(componentBlock("SupplierInquiryAssignee")).toContain("required: [id, name, isCaller]");
+    ok(supplierInquiryAssigneeListSchema, { items: [{ id: UUID, name: "Rahim", isCaller: true }] });
+    ok(supplierInquiryAssigneeListSchema, { items: [] });
+    // id and name only: no e-mail or role may leak through the shared parser
+    bad(supplierInquiryAssigneeListSchema, {
+      items: [{ id: UUID, name: "Rahim", isCaller: false, email: "r@example.test" }],
+    });
+    bad(supplierInquiryAssigneeListSchema, {
+      items: [{ id: "1", name: "Rahim", isCaller: false }],
+    });
+  });
+
+  it("AdminQuotation names the staff notes staffNotes so QuotationTerms.notes keeps the notes to the buyer", () => {
+    const block = componentBlock("AdminQuotation");
+    expect(block).toContain("required: [versions, diff, decision, flags, staffNotes, actions]");
+    expect(block).toMatch(/\n {12}staffNotes:\n/);
+    expect(block).not.toMatch(/\n {12}notes:\n/);
+    expect(componentBlock("QuotationTerms")).toMatch(/\n {8}notes:\n/);
   });
 });
 

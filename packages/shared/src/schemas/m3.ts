@@ -235,6 +235,20 @@ export const inquiryReportCreateSchema = z.strictObject({
 });
 /** components/schemas/InquiryAssignRequest (SINQ-06, ATRD-09); null unassigns. */
 export const inquiryAssignRequestSchema = z.strictObject({ assigneeUserId: uuidSchema.nullable() });
+/**
+ * components/schemas/SupplierInquiryAssigneeList (SINQ-13, T4-F3): the active members of the caller's supplier company
+ * that SINQ-06 accepts as assignee, id and name only (BR-INQ-10). The WF-044 filter and WF-045 picker parse it.
+ */
+export const supplierInquiryAssigneeSchema = z.strictObject({
+  id: uuidSchema,
+  name: z.string(),
+  isCaller: z.boolean(),
+});
+export type SupplierInquiryAssignee = z.infer<typeof supplierInquiryAssigneeSchema>;
+export const supplierInquiryAssigneeListSchema = z.strictObject({
+  items: z.array(supplierInquiryAssigneeSchema),
+});
+export type SupplierInquiryAssigneeList = z.infer<typeof supplierInquiryAssigneeListSchema>;
 /** components/schemas/SavedReplyCreate (SINQ-10, FF_SAVED_REPLIES). */
 export const savedReplyCreateSchema = z.strictObject({ body: z.string().trim().min(1).max(1000) });
 /** components/schemas/SavedReplyUpdate (SINQ-11, ADR-005 version). */
