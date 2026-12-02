@@ -2,8 +2,8 @@
 // members read (M3)"): the people an inquiry may be assigned to (BR-INQ-10), i.e. exactly the set SINQ-06 accepts as
 // `assigneeUserId`: active, not deleted users with a membership of the caller's active supplier company, any role.
 // Id, name and `isCaller` only (no e-mail, phone, role, membership id or status). Sorted by name (English collation),
-// then id; not paged. The WF-044 assignee filter and the WF-045 picker read it (the M3 server read in
-// `app/supplier/inquiries/team-members.ts` now delegates here, so there is one implementation of the predicate).
+// then id; not paged. The WF-044 assignee filter and the WF-045 picker read it through the SINQ-13 route; this is the
+// only implementation of the predicate (the M3 server read `app/supplier/inquiries/team-members.ts` was removed in T4-32).
 import { forbidden } from "../http/errors";
 import { db } from "../db";
 import type { SessionContext } from "../session";

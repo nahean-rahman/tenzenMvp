@@ -243,6 +243,7 @@ describe("SSHP-02 create shipment (D4)", () => {
     expect(shp.buyerInfo?.contact?.name).toBeTruthy();
     expect(shp.events.map((e) => e.status)).toEqual(["ready"]);
     expect(shp.actions).toMatchObject({ update: true, addEvent: true, reportDelay: true });
+    expect(shp.actions).toMatchObject({ nudgeSupplier: false, nudgeBuyer: false, hold: false });
     expect(shp.actions.nextStatuses).toEqual(expect.arrayContaining(["booked", "picked_up", "delivered"]));
     expect(await orderStatus(o.id)).toBe("ready_for_shipment");
     const row = await db.shipment.findFirstOrThrow({ where: { publicId: shp.id } });
@@ -506,6 +507,8 @@ describe("BSHP-01 / SSHP-03 detail", () => {
     expect(owner.actions).toMatchObject({ remindSupplier: true, confirmDelivery: true, update: false, addEvent: false, reportDelay: false });
     const viewer = shipmentSchema.parse(await (await buyerGet(bViewer.jar, s.publicId)).json());
     expect(viewer.actions).toMatchObject({ remindSupplier: false, confirmDelivery: false });
+    // T4-35b: the staff-only flags are false on the party views.
+    expect(owner.actions).toMatchObject({ nudge: false, nudgeSupplier: false, nudgeBuyer: false, hold: false });
     expect((await buyerGet(bOther.jar, s.publicId)).status).toBe(404);
     expect((await buyerGet(bOwner.jar, "SHP-99999999")).status).toBe(404);
     expect((await buyerGet(bOwner.jar, "nope")).status).toBe(404);

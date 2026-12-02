@@ -51,6 +51,16 @@ const supplierSelect = {
 
 const nameOf = (s: { brandName: string | null; legalName: string }) => s.brandName?.trim() || s.legalName;
 
+/**
+ * BR-GEN-15 for a quotation (T4-35b): quotations have no page of their own, so the link opens the RFQ it answers
+ * (WF-017) or the inquiry thread it was sent in (WF-019), else the quotations list filtered by its id (`/buyer/quotations`).
+ */
+export function quotationHref(q: { publicId: string; rfq: { publicId: string } | null; inquiry: { publicId: string } | null }): string {
+  if (q.rfq) return `/buyer/rfqs/${q.rfq.publicId}`;
+  if (q.inquiry) return `/buyer/inquiries/${q.inquiry.publicId}`;
+  return `/buyer/quotations?q=${encodeURIComponent(q.publicId)}`;
+}
+
 export async function buyerDashboard(ctx: SessionContext) {
   const m = ctx.memberships.find((x) => x.companyKind === "buyer");
   if (!m || !can(ctx.principal, "buyer.orders.view", { buyerCompanyId: m.companyId })) throw forbidden("missing_permission");
@@ -80,7 +90,7 @@ export async function buyerDashboard(ctx: SessionContext) {
       where: awaitingDecision,
       orderBy: [{ validUntil: { sort: "asc", nulls: "last" } }, { id: "asc" }],
       take: NEEDS_ATTENTION_MAX,
-      select: { publicId: true, status: true, validUntil: true, rfq: { select: { title: true } }, product: { select: { name: true } }, supplier: { select: supplierSelect } },
+      select: { publicId: true, status: true, validUntil: true, rfq: { select: { publicId: true, title: true } }, inquiry: { select: { publicId: true } }, product: { select: { name: true } }, supplier: { select: supplierSelect } },
     }),
     client.order.findMany({
       where: { AND: [orders, { status: "delivered", deliveryConfirmedAt: null }] },
@@ -96,7 +106,7 @@ export async function buyerDashboard(ctx: SessionContext) {
       title: q.rfq?.title ?? q.product?.name ?? q.publicId,
       supplierName: nameOf(q.supplier),
       dueAt: q.validUntil?.toISOString() ?? null,
-      href: `/buyer/quotations/${q.publicId}`,
+      href: quotationHref(q),
     })),
     ...deliveries.map((o) => ({
       kind: "delivery_to_confirm" as const,

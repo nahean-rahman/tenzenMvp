@@ -328,8 +328,11 @@ async function shipmentDetail(ctx: SessionContext, shipmentId: string, view: Vie
       remindSupplier: summary.missingTracking && can(ctx.principal, "buyer.orders.place", { buyerCompanyId: r.order.buyerCompanyId }),
       confirmDelivery: confirmable && can(ctx.principal, "buyer.orders.confirm_delivery", { buyerCompanyId: r.order.buyerCompanyId }),
       nudge: false,
+      nudgeSupplier: false,
+      nudgeBuyer: false,
       addNote: false,
       markDelivered: false,
+      hold: false,
     };
   } else {
     const write =
@@ -351,8 +354,11 @@ async function shipmentDetail(ctx: SessionContext, shipmentId: string, view: Vie
       remindSupplier: false,
       confirmDelivery: false,
       nudge: false,
+      nudgeSupplier: false,
+      nudgeBuyer: false,
       addNote: false,
       markDelivered: false,
+      hold: false,
     };
   }
 

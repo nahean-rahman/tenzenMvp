@@ -44,7 +44,6 @@ import {
   assertSupplierOrderWriteAllowed,
   orderAccessSelect,
   orderBuyerIdentity,
-  orderDocumentsWhere,
   orderPaymentDto,
   orderPaymentSelect,
   supplierCanReadOrder,
@@ -67,7 +66,7 @@ import {
 } from "./order-state";
 import { addDocumentLocked } from "./order-documents";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
-import { trackingUrlOf } from "./order-views";
+import { partyOrderDocuments, trackingUrlOf } from "./order-views";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
 
 type ListQuery = z.infer<typeof supplierOrdersQuerySchema>;
@@ -312,13 +311,14 @@ export async function supplierOrderDto(ctx: SessionContext, orderId: string, cli
   const o = await client.order.findUnique({ where: { id: orderId }, select: detailSelect });
   if (!o || !supplierCanReadOrder(ctx, o)) return null;
   const at = now();
-  const [flags, visibility, timeline, buyer, docs] = await Promise.all([
+  const [flags, visibility, timeline, buyer] = await Promise.all([
     getFlags(),
     loadVisibility(),
     partyOrderTimeline(client, o.id),
     orderBuyerIdentity(client, "supplier", o),
-    client.document.count({ where: orderDocumentsWhere(o.id, o.shipments.map((s) => s.id)) }),
   ]);
+  // T4-35b: the document list as ORD-11 builds it (WF-050 lists and downloads earlier documents).
+  const documents = await partyOrderDocuments(client, o, o.shipments, flags.FF_ORDER_DOCUMENT_LOCKS === true);
   const images = await servedUrls(client, o.items.map((i) => i.product?.images[0]?.fileObjectId ?? null));
   const photo = o.deliveryPhotoFileId ? ((await tradeAttachments(client, [o.deliveryPhotoFileId])).get(o.deliveryPhotoFileId) ?? null) : null;
   const lastTo = (s: OrderStatus) => [...timeline].reverse().find((e) => e.kind === "status_changed" && e.toStatus === s) ?? null;
@@ -405,7 +405,8 @@ export async function supplierOrderDto(ctx: SessionContext, orderId: string, cli
     },
     shipments: o.shipments.map(shipmentRef),
     timeline,
-    documentCount: docs,
+    documents,
+    documentCount: documents.length,
     actions: supplierActions(ctx, o, flags, at),
   };
 }

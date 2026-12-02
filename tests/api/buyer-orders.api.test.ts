@@ -733,6 +733,37 @@ describe("BDASH-01 buyer dashboard", () => {
     expect(d.recentInquiries).toHaveLength(1);
     expect((await req(dashboard, "/api/v1/buyer/dashboard", { jar: sOwner.jar })).status).toBe(403);
   });
+
+  it("T4-35b: quotation items link to the RFQ or inquiry that owns them, else the quotations list filtered by id", async () => {
+    const b = await buyer();
+    const rfq = await db.rfq.create({
+      data: {
+        id: randomUUID(), buyerCompanyId: b.company.id, createdById: b.owner.id, title: `Jute bags ${randomUUID().slice(0, 6)}`,
+        description: "Natural jute, 40 x 35 cm", categoryId, quantity: 1000, unit: "pcs", currency: "USD", destinationCountry: "DE",
+        deadline: new Date("2099-06-30T00:00:00Z"), status: "quotes_received", visibility: "all_verified", publishedAt: new Date(), quoteCount: 1,
+      },
+    });
+    const inq = await db.inquiry.create({ data: { buyerCompanyId: b.company.id, supplierId: S.id, createdById: b.owner.id, status: "quoted" } });
+    const quote = (o: { rfqId?: string; inquiryId?: string; status?: "submitted" | "revised"; validUntil: string }) =>
+      db.quotation.create({
+        data: {
+          id: randomUUID(), supplierId: S.id, buyerCompanyId: b.company.id, rfqId: o.rfqId ?? null, inquiryId: o.inquiryId ?? null,
+          quantity: 1000, unit: "pcs", unitPriceMinor: 250n, totalMinor: 250_000n, currency: "USD",
+          validUntil: new Date(o.validUntil), status: o.status ?? "submitted", submittedAt: new Date(),
+        },
+      });
+    const viaRfq = await quote({ rfqId: rfq.id, validUntil: "2099-01-01" });
+    const viaInquiry = await quote({ inquiryId: inq.id, status: "revised", validUntil: "2099-01-02" });
+    const loose = await quote({ validUntil: "2099-01-03" });
+    const d = buyerDashboardSchema.parse((await req(dashboard, "/api/v1/buyer/dashboard", { jar: b.viewer.jar })).body);
+    expect(d.needsAttention.map((a) => [a.kind, a.entityId, a.href])).toEqual([
+      ["quotation_decision", viaRfq.publicId, `/buyer/rfqs/${rfq.publicId}`],
+      ["revision_response", viaInquiry.publicId, `/buyer/inquiries/${inq.publicId}`],
+      ["quotation_decision", loose.publicId, `/buyer/quotations?q=${loose.publicId}`],
+    ]);
+    // Never the page-less quotation route.
+    for (const a of d.needsAttention) expect(a.href).not.toMatch(/^\/buyer\/quotations\/QT-/);
+  });
 });
 
 void json;

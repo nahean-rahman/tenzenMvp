@@ -37,7 +37,7 @@ import {
 } from "./order-access";
 import { assertOrderNotHeld, lockOrders, writeOrderEvent, type LockedOrder, type OrderCaller } from "./order-state";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
-import { orderDocumentDtos, orderDocumentSelect } from "./order-views";
+import { orderDocumentDtos, orderDocumentSelect, partyOrderDocuments } from "./order-views";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
 import { refOf } from "./uploads";
 
@@ -255,8 +255,7 @@ export async function listBuyerOrderDocuments(ctx: SessionContext, publicId: str
   const order = await buyerOrderWithShipments(ctx, publicId);
   const client = db();
   const flags = await getFlags();
-  const docs = await loadDocs(client, order.id, order.shipments);
-  const items = await documentDtos(client, order, docs, order.shipments, flags.FF_ORDER_DOCUMENT_LOCKS === true);
+  const items = await partyOrderDocuments(client, order, order.shipments, flags.FF_ORDER_DOCUMENT_LOCKS === true);
   return { items, documentCount: items.length, archiveUrl: items.length ? archivePath(order.publicId) : null };
 }
 

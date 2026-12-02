@@ -43,6 +43,7 @@ import { lockShipmentGraph, markShipmentDelivered, writeOrderEvent, type OrderCa
 import { offsetCursor, readOffset } from "./paging";
 import { runTradeTransaction } from "./trade-state";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
+import { adminOrderHoldAllowed } from "./admin-orders";
 import { trackingUrlOf } from "./order-views";
 import { uploadContentPath } from "./uploads";
 
@@ -319,7 +320,29 @@ export async function listAdminShipments(
     items: page.map((r) => summaryDto(r, flags, logos)),
     nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null,
     counts,
+    exceptionCauses: await exceptionCauses(client, filters),
   };
+}
+
+/**
+ * WF-070 "Top Exception Causes" (T4-35b): supplier-reported delays (BR-SHP-02/03, `delayed = true`) per BR-SHP-03
+ * reason over the filtered shipments, every tab; a missing or unknown reason counts as `other`. Largest first, then
+ * by reason. Counted in the database, so the card no longer depends on a page of rows.
+ */
+async function exceptionCauses(client: DbOrTx, filters: Prisma.ShipmentWhereInput[]) {
+  const groups = await client.shipment.groupBy({
+    by: ["delayReason"],
+    where: { AND: [...filters, { delayed: true }] },
+    _count: { _all: true },
+  });
+  const counts = new Map<ShipmentDelayReason, number>();
+  for (const g of groups) {
+    const reason = delayReasonOf(g.delayReason) ?? "other";
+    counts.set(reason, (counts.get(reason) ?? 0) + g._count._all);
+  }
+  return [...counts.entries()]
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
 }
 
 // ---- ASHP-02 detail -------------------------------------------------------------------------------------------------
@@ -450,6 +473,8 @@ export async function getAdminShipment(ctx: Ctx, publicId: string) {
   const supplierName = r.order.supplier.brandName?.trim() || r.order.supplier.legalName;
   const o = r.order;
   const manage = can(ctx.principal, "admin.shipments.manage");
+  const awaitingConfirmation = r.status === "delivered" && !o.deliveryConfirmedAt;
+  const hold = await adminOrderHoldAllowed(ctx, o.id, flags, now(), client);
   const confirmedBy =
     o.deliveryConfirmedAt && confirmation
       ? confirmation.actorKind === "system"
@@ -523,11 +548,17 @@ export async function getAdminShipment(ctx: Ctx, publicId: string) {
       remindSupplier: false,
       confirmDelivery: false,
       nudge: manage,
+      // ASHP-03 targets (T4-35b): the supplier while the shipment is not Delivered, the buyer once it is and the
+      // delivery is not confirmed (the rules nudgeShipment enforces).
+      nudgeSupplier: manage && r.status !== "delivered",
+      nudgeBuyer: manage && awaitingConfirmation,
       addNote: manage,
       markDelivered:
         manage &&
         r.status !== "delivered" &&
         !["on_hold", "cancelled", "rejected"].includes(o.status),
+      // AORD-06 on the shipment's order, by the AdminOrderActions `hold` rule (T4-35b).
+      hold,
     },
   };
 }

@@ -12,6 +12,7 @@ import {
   orderDocumentSchema,
   orderMessagePageSchema,
   orderMessageResultSchema,
+  supplierOrderSchema,
   type FlagKey,
   type MembershipRole,
 } from "@tenzen/shared";
@@ -21,6 +22,9 @@ import { GET as buyerDocs } from "../../apps/web/src/app/api/v1/buyer/orders/[or
 import { GET as archive } from "../../apps/web/src/app/api/v1/buyer/orders/[orderId]/documents/archive/route";
 import { GET as buyerOrder } from "../../apps/web/src/app/api/v1/buyer/orders/[orderId]/route";
 import { POST as addOrderDoc } from "../../apps/web/src/app/api/v1/supplier/orders/[orderId]/documents/route";
+import { GET as supplierOrder } from "../../apps/web/src/app/api/v1/supplier/orders/[orderId]/route";
+import { POST as complete } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/complete/route";
+import { PUT as localPut } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/local-content/route";
 import { POST as addShipmentDoc } from "../../apps/web/src/app/api/v1/supplier/shipments/[shipmentId]/documents/route";
 import { POST as intent } from "../../apps/web/src/app/api/v1/uploads/route";
 import { GET as content } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/content/route";
@@ -350,6 +354,96 @@ describe("SORD-08 order documents (kind → key rule) and ORD-11 list", () => {
     const used = await supUpload(s.owner, "order_document", { status: "attached" });
     expect((await addDoc(s.owner, o.publicId, { uploadId: used.id, kind: "pi" })).status).toBe(409);
     expect(await db.document.count({ where: { ownerType: "order", ownerId: o.id } })).toBe(0);
+  });
+});
+
+describe("T4-35b: SORD-02 document list and Logistics uploads of shipping documents", () => {
+  const PDF = Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
+  /** UPL-01 intent → local PUT → UPL-02 complete, as the browser does; returns the intent status and the upload id. */
+  async function uploadVia(m: Member, purpose = "order_document") {
+    const i = await req(intent, "/api/v1/uploads", { jar: m.jar, body: { purpose, fileName: "packing-list.pdf", contentType: "application/pdf", sizeBytes: PDF.byteLength } });
+    if (i.status !== 201) return { status: i.status, id: null };
+    const id = i.body.uploadId as string;
+    const put = await call(localPut, i.body.uploadUrl as string, {
+      method: "PUT",
+      params: { uploadId: id },
+      rawBody: Uint8Array.from(PDF).buffer,
+      origin: null,
+      headers: { authorization: `Bearer ${i.body.clientToken as string}`, "content-type": "application/pdf" },
+    });
+    expect(put.status).toBe(200);
+    expect((await call(complete, `/api/v1/uploads/${id}/complete`, { jar: m.jar, body: {}, params: { uploadId: id } })).status).toBe(200);
+    return { status: 201, id };
+  }
+  const detail = async (m: Member, id: string) => req(supplierOrder, sPath(id, ""), { jar: m.jar, params: { orderId: id } });
+
+  it("UPL-01 order_document: logistics (shipments.write) and sales (orders.update) may upload; finance and viewer 403; buyer and staff keys unchanged", async () => {
+    for (const role of ["owner", "manager", "sales", "logistics"] as const) expect([role, (await uploadVia(s[role])).status]).toEqual([role, 201]);
+    for (const role of ["finance", "viewer"] as const) {
+      const r = await req(intent, "/api/v1/uploads", { jar: s[role].jar, body: { purpose: "order_document", fileName: "a.pdf", contentType: "application/pdf", sizeBytes: 1000 } });
+      expect([role, r.status, r.body.error.details.reason]).toEqual([role, 403, "missing_permission"]);
+    }
+    // Order message files keep supplier.orders.update only: logistics cannot message the buyer (SORD-12).
+    expect((await req(intent, "/api/v1/uploads", { jar: s.logistics.jar, body: { purpose: "order_message_attachment", fileName: "a.pdf", contentType: "application/pdf", sizeBytes: 1000 } })).status).toBe(403);
+    expect((await req(intent, "/api/v1/uploads", { jar: a.viewer.jar, body: { purpose: "order_document", fileName: "a.pdf", contentType: "application/pdf", sizeBytes: 1000 } })).status).toBe(403);
+  });
+
+  it("logistics uploads a packing list end to end and SORD-02 lists it with download; a PI stays 403; ownership holds", async () => {
+    const o = await order("processing");
+    const before = supplierOrderSchema.parse((await detail(s.logistics, o.publicId)).body);
+    expect(before.documents).toEqual([]);
+    expect(before.documentCount).toBe(0);
+    expect(before.actions.uploadDocument).toBe(true);
+    expect(before.actions.uploadableKinds).toEqual(["packing_list", "bl", "awb", "coo", "other"]);
+
+    const up = await uploadVia(s.logistics);
+    const added = await addDoc(s.logistics, o.publicId, { uploadId: up.id!, kind: "packing_list" });
+    expect(added.status).toBe(201);
+    expect(await audits(o.id)).toContain("order.document_added");
+    // The kind → key rule still applies at attach time: a PI from logistics is 403, nothing attached.
+    const pi = await uploadVia(s.logistics);
+    const refused = await addDoc(s.logistics, o.publicId, { uploadId: pi.id!, kind: "pi" });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.details).toMatchObject({ reason: "missing_permission", fields: ["kind"] });
+    expect((await db.fileObject.findUniqueOrThrow({ where: { id: pi.id! } })).status).toBe("ready");
+    // Ownership: a teammate's upload, or one from another supplier company, is never attachable (422 / 404).
+    const salesFile = await uploadVia(s.sales);
+    expect((await addDoc(s.logistics, o.publicId, { uploadId: salesFile.id!, kind: "bl" })).status).toBe(422);
+    expect((await addDoc(s2Owner, o.publicId, { uploadId: up.id!, kind: "bl" })).status).toBe(404);
+
+    // SORD-02 lists the document for every supplier role, newest first, with the UPL-05 path that downloads it.
+    const owner = await uploadVia(s.owner);
+    const piDoc = orderDocumentSchema.parse((await addDoc(s.owner, o.publicId, { uploadId: owner.id!, kind: "pi" })).body);
+    for (const role of ["owner", "logistics", "finance", "viewer"] as const) {
+      const d = supplierOrderSchema.parse((await detail(s[role], o.publicId)).body);
+      expect([role, d.documentCount]).toEqual([role, 2]);
+      expect(d.documents.map((x) => [x.kind, x.current, x.attachedTo])).toEqual([
+        ["pi", true, "order"],
+        ["packing_list", true, "order"],
+      ]);
+      expect(d.documents[0]).toMatchObject({ id: piDoc.id, contentUrl: `/api/v1/uploads/${owner.id}/content`, uploadedBy: { kind: "supplier" }, fileName: "packing-list.pdf" });
+    }
+    expect(allowed((await readFile(s.logistics, up.id!)).status)).toBe(true);
+    expect(allowed((await readFile(s.viewer, owner.id!)).status)).toBe(true);
+    expect((await readFile(s2Owner, up.id!)).status).toBe(404);
+    // The buyer's ORD-11 lists the same documents.
+    const list = orderDocumentListSchema.parse((await req(buyerDocs, bPath(o.publicId, "/documents"), { jar: a.owner.jar, params: { orderId: o.publicId } })).body);
+    expect(list.items.map((x) => x.id)).toEqual((supplierOrderSchema.parse((await detail(s.owner, o.publicId)).body)).documents.map((x) => x.id));
+    // Another supplier company still gets 404 on the order (no document leaks).
+    expect((await detail(s2Owner, o.publicId)).status).toBe(404);
+  });
+
+  it("SORD-02 documents include the shipment's documents (attachedTo shipment) and exclude deleted ones", async () => {
+    const o = await order("ready_for_shipment");
+    const shipment = await db.shipment.create({ data: { orderId: o.id, method: "air", status: "ready" } });
+    const f = await uploadVia(s.logistics, "shipment_document");
+    expect((await req(addShipmentDoc, `/api/v1/supplier/shipments/${shipment.publicId}/documents`, { jar: s.logistics.jar, params: { shipmentId: shipment.publicId }, body: { uploadId: f.id, kind: "awb" } })).status).toBe(201);
+    const gone = await supUpload(s.owner);
+    const dead = (await addDoc(s.owner, o.publicId, { uploadId: gone.id, kind: "ci" })).body;
+    await db.document.update({ where: { id: dead.id }, data: { deletedAt: new Date() } });
+    const d = supplierOrderSchema.parse((await detail(s.owner, o.publicId)).body);
+    expect(d.documents.map((x) => [x.kind, x.attachedTo, x.shipmentId])).toEqual([["awb", "shipment", shipment.publicId]]);
+    expect(d.documentCount).toBe(1);
   });
 });
 

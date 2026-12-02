@@ -4,11 +4,12 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
+  adminShipmentPageSchema,
+  roleGrants,
   orderNoteResultSchema,
   reminderResultSchema,
   shipmentEventResultSchema,
   shipmentExceptionSchema,
-  shipmentPageSchema,
   shipmentSchema,
   type OrderStatus,
   type ShipmentStatus,
@@ -81,7 +82,7 @@ async function makeOrder(status: OrderStatus, o: { onHoldFromStatus?: OrderStatu
     },
   });
 }
-async function withShipment(orderStatus: OrderStatus, status: ShipmentStatus, o: { tracking?: string | null; delayed?: boolean; onHoldFromStatus?: OrderStatus; confirmed?: boolean } = {}) {
+async function withShipment(orderStatus: OrderStatus, status: ShipmentStatus, o: { tracking?: string | null; delayed?: boolean; delayReason?: string | null; onHoldFromStatus?: OrderStatus; confirmed?: boolean } = {}) {
   const order = await makeOrder(orderStatus, { onHoldFromStatus: o.onHoldFromStatus, deliveryConfirmedAt: o.confirmed ? new Date() : undefined });
   const shipment = await db.shipment.create({
     data: {
@@ -92,7 +93,7 @@ async function withShipment(orderStatus: OrderStatus, status: ShipmentStatus, o:
       trackingNumber: o.tracking === undefined ? "MSKU7654321" : o.tracking,
       delayed: o.delayed ?? false,
       delayedAt: o.delayed ? new Date() : null,
-      delayReason: o.delayed ? "vessel_delay" : null,
+      delayReason: o.delayed ? (o.delayReason === undefined ? "vessel_delay" : o.delayReason) : null,
       deliveredAt: status === "delivered" ? new Date() : null,
     },
   });
@@ -154,7 +155,7 @@ describe("ASHP-01 tabs and ASHP-02 detail", () => {
     const awaiting = await withShipment("delivered", "delivered");
     const confirmed = await withShipment("delivered", "delivered", { confirmed: true });
     const jar = S("finance").jar;
-    const tab = async (t: string) => shipmentPageSchema.parse(await json(await list(jar, `&tab=${t}`)));
+    const tab = async (t: string) => adminShipmentPageSchema.parse(await json(await list(jar, `&tab=${t}`)));
     const all = await tab("all");
     const ids = (pg: { items: { id: string }[] }) => pg.items.map((i) => i.id);
     for (const x of [transit, missing, delayed, awaiting, confirmed]) expect(ids(all)).toContain(x.shipment.publicId);
@@ -167,7 +168,7 @@ describe("ASHP-01 tabs and ASHP-02 detail", () => {
     expect(all.counts.all).toBe(all.items.length);
     const row = all.items.find((i) => i.id === missing.shipment.publicId)!;
     expect(row).toMatchObject({ missingTracking: true, orderId: missing.order.publicId, buyer: { id: buyerCo.publicId }, supplier: { id: sup.publicId }, exception: null });
-    expect(ids(shipmentPageSchema.parse(await json(await list(jar, `&q=${transit.order.publicId}`))))).toEqual([transit.shipment.publicId]);
+    expect(ids(adminShipmentPageSchema.parse(await json(await list(jar, `&q=${transit.order.publicId}`))))).toEqual([transit.shipment.publicId]);
     expect((await list(jar, "&tab=bogus")).status).toBe(422);
 
     await post(noteRoute, S("operations").jar, `/api/v1/admin/shipments/${transit.shipment.publicId}/notes`, p(transit.shipment.publicId), { body: "Vessel re-routed via Colombo" });
@@ -180,6 +181,73 @@ describe("ASHP-01 tabs and ASHP-02 detail", () => {
     const opsView = shipmentSchema.parse(await json(await detail(S("operations").jar, transit.shipment.publicId)));
     expect(opsView.actions).toMatchObject({ nudge: true, addNote: true, markDelivered: true });
     expect(await auditActions(transit.shipment.id)).toEqual(["shipment.note_added"]);
+  });
+});
+
+// ---- T4-35b: ASHP-01 exceptionCauses, ASHP-02 action flags ---------------------------------------------------------
+describe("T4-35b ASHP-01 exception causes and ASHP-02 hold / nudge flags", () => {
+  it("exceptionCauses counts supplier-reported delays per reason over the filters (all tabs), largest first; others excluded", async () => {
+    const tag = randomUUID().slice(0, 6);
+    const own = await makeBuyerCompany(`ashp-causes-${tag}`);
+    const ownBuyer = await buyerMemberOf(own.id, "owner", `ashp-c-${tag}`);
+    const mk = async (status: ShipmentStatus, o: { delayed?: boolean; delayReason?: string | null } = {}) => {
+      const order = await db.order.create({
+        data: {
+          id: randomUUID(), buyerCompanyId: own.id, supplierId: sup.id, createdById: ownBuyer.id, placedByUserId: ownBuyer.id,
+          status: status === "delivered" ? "delivered" : "in_transit", subtotalMinor: 1000n, totalMinor: 1000n, currency: "USD",
+          submittedAt: new Date(), acceptedAt: new Date(), deliveredAt: status === "delivered" ? new Date() : null,
+          items: { create: { position: 0, name: "Towels (fictional)", quantity: 10, unit: "pcs", unitPriceMinor: 100n, lineTotalMinor: 1000n } },
+        },
+      });
+      return db.shipment.create({
+        data: {
+          id: randomUUID(), orderId: order.id, method: "air", status, trackingNumber: `TRK${randomUUID().slice(0, 6)}`,
+          delayed: o.delayed ?? false, delayedAt: o.delayed ? new Date() : null, delayReason: o.delayed ? (o.delayReason ?? null) : null,
+        },
+      });
+    };
+    await mk("in_transit", { delayed: true, delayReason: "customs" });
+    await mk("departed", { delayed: true, delayReason: "customs" });
+    const weather = await mk("in_transit", { delayed: true, delayReason: "weather" });
+    await mk("in_transit", { delayed: true, delayReason: null }); // no reason → other
+    await mk("in_transit", { delayed: true, delayReason: "legacy_reason" }); // unknown → other
+    await mk("in_transit"); // not delayed: not counted
+    const pageOf = async (q: string) =>
+      adminShipmentPageSchema.parse(await json(await call(listRoute, `/api/v1/admin/shipments?buyerId=${own.publicId}&limit=1${q}`, { jar: S("finance").jar })));
+    const all = await pageOf("");
+    expect(all.exceptionCauses).toEqual([
+      { reason: "customs", count: 2 },
+      { reason: "other", count: 2 },
+      { reason: "weather", count: 1 },
+    ]);
+    // The tab and the page size do not change the counts; the search filter does.
+    expect((await pageOf("&tab=delivered")).exceptionCauses).toEqual(all.exceptionCauses);
+    expect((await pageOf(`&q=${weather.trackingNumber}`)).exceptionCauses).toEqual([{ reason: "weather", count: 1 }]);
+    const none = await makeBuyerCompany(`ashp-none-${tag}`);
+    expect(adminShipmentPageSchema.parse(await json(await call(listRoute, `/api/v1/admin/shipments?buyerId=${none.publicId}`, { jar: S("support").jar }))).exceptionCauses).toEqual([]);
+  });
+
+  it("actions.hold follows admin.orders.hold and the order status; nudgeSupplier / nudgeBuyer follow the ASHP-03 targets", async () => {
+    const transit = await withShipment("in_transit", "in_transit");
+    const awaiting = await withShipment("delivered", "delivered");
+    const confirmed = await withShipment("delivered", "delivered", { confirmed: true });
+    const held = await withShipment("on_hold", "in_transit", { onHoldFromStatus: "in_transit" });
+    for (const r of ["super_admin", "operations", "finance", "disputes", "support"] as const) {
+      const hold = roleGrants(`staff.${r}`, "admin.orders.hold");
+      const manage = roleGrants(`staff.${r}`, "admin.shipments.manage");
+      const a = async (id: string) => shipmentSchema.parse(await json(await detail(S(r).jar, id))).actions;
+      expect([r, await a(transit.shipment.publicId)]).toEqual([r, expect.objectContaining({ hold, nudgeSupplier: manage, nudgeBuyer: false })]);
+      expect([r, await a(awaiting.shipment.publicId)]).toEqual([r, expect.objectContaining({ hold, nudgeSupplier: false, nudgeBuyer: manage })]);
+      expect([r, await a(confirmed.shipment.publicId)]).toEqual([r, expect.objectContaining({ nudgeSupplier: false, nudgeBuyer: false })]);
+      // An order already On Hold cannot be held again (AORD-06 has no on_hold → on_hold row).
+      expect([r, (await a(held.shipment.publicId)).hold]).toEqual([r, false]);
+    }
+    // Disputes holds orders without managing shipments (spec 06 §10); Finance and Support do neither.
+    expect(roleGrants("staff.disputes", "admin.orders.hold")).toBe(true);
+    expect(shipmentSchema.parse(await json(await detail(S("disputes").jar, transit.shipment.publicId))).actions).toMatchObject({ hold: true, nudge: false, nudgeSupplier: false });
+    expect(shipmentSchema.parse(await json(await detail(S("finance").jar, transit.shipment.publicId))).actions.hold).toBe(false);
+    // The flags match what the endpoints accept: a nudge the flag forbids is refused.
+    expect((await post(nudgeRoute, S("operations").jar, `/api/v1/admin/shipments/${transit.shipment.publicId}/nudge`, p(transit.shipment.publicId), { target: "buyer" })).status).toBe(409);
   });
 });
 

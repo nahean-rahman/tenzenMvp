@@ -582,6 +582,17 @@ function adminOrderActions(
   };
 }
 
+/**
+ * The AdminOrderActions `hold` rule for one order, read fresh (ASHP-02 `actions.hold` on WF-098, T4-35b): the caller
+ * holds admin.orders.hold, the order is not past its effective acceptance deadline (D12) and orderMachine has a `hold`
+ * row from its status for that key.
+ */
+export async function adminOrderHoldAllowed(ctx: Ctx, orderId: string, flags: Flags, at: Date, client: DbOrTx = db()): Promise<boolean> {
+  if (!can(ctx.principal, "admin.orders.hold")) return false;
+  const o = await client.order.findUnique({ where: { id: orderId }, select: { status: true, acceptanceDeadline: true } });
+  return !!o && adminOrderActions(ctx, { ...o, shipments: [] }, flags, at).hold;
+}
+
 /** AORD-02: components/schemas/AdminOrder. */
 export async function getAdminOrder(ctx: Ctx, publicId: string) {
   const client = db();

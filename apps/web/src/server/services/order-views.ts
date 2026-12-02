@@ -468,6 +468,24 @@ export async function orderDocumentDtos(
   });
 }
 
+/**
+ * Every live document of the order and its shipments as components/schemas/OrderDocument, newest first: the list ORD-11
+ * (buyer) and SORD-02 `documents` (supplier, T4-35b) return. Sequential queries: `client` may be a transaction.
+ */
+export async function partyOrderDocuments(
+  client: DbOrTx,
+  order: { id: string; buyerCompanyId: string; supplierId: string },
+  shipments: readonly { id: string; publicId: string }[],
+  locksOn: boolean,
+) {
+  const docs = await client.document.findMany({
+    where: orderDocumentsWhere(order.id, shipments.map((s) => s.id)),
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: orderDocumentSelect,
+  });
+  return orderDocumentDtos(client, order, docs, shipments, locksOn);
+}
+
 /** Live (non-deleted) documents of the order and its shipments (ORD-11 `documentCount`). */
 export async function orderDocumentCount(db: DbOrTx, o: Pick<OrderViewRow, "id" | "shipments">): Promise<number> {
   return db.document.count({ where: orderDocumentsWhere(o.id, o.shipments.map((s) => s.id)) });
