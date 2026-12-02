@@ -838,6 +838,7 @@ export async function seedTrade(db: Db): Promise<void> {
           supplierId: uid(o.supplier),
           quotationId: uid(o.quote),
           createdById: buyerUser(o.buyer),
+          placedByUserId: buyerUser(o.buyer), // M4 T4-02 contract: the buyer user who placed it (SORD-02, D5)
           status: o.status,
           subtotalMinor: total,
           shippingCostMinor: 0n,

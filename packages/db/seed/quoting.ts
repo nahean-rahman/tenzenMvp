@@ -616,6 +616,7 @@ export async function seedQuoting(db: Db): Promise<void> {
         supplierId: uid(q1050.supplier),
         quotationId: uid(q1050.id),
         createdById: buyerUser(q1050.buyer),
+        placedByUserId: buyerUser(q1050.buyer), // the accepting buyer user (M4 T4-02 contract)
         status: "pending_supplier_acceptance",
         subtotalMinor: total,
         shippingCostMinor: 0n,

@@ -337,6 +337,9 @@ enum OrderEventKind {
   flag_cleared
   staff_note
   nudge
+  // staff-only, flag-on only (T4-02 contract): FF_ORDER_DOCUMENT_LOCKS (B-85), FF_SHIPMENT_REASSIGN (B-86)
+  documents_unlocked
+  shipment_reassigned
 
   @@map("order_event_kind")
 }
@@ -765,6 +768,7 @@ model User {
   tradeCasesEscalated          TradeCase[]              @relation("TradeCase_escalatedBy")
   tradeNotes                   TradeNote[]              @relation("TradeNote_author")
   ordersRejected               Order[]                  @relation("Order_rejectedBy")
+  ordersPlaced                 Order[]                  @relation("Order_placedByUser")
   ordersCancelled              Order[]                  @relation("Order_cancelledBy")
   ordersDeadlineExtended       Order[]                  @relation("Order_deadlineExtendedBy")
   orderEvents                  OrderEvent[]             @relation("OrderEvent_actor")
@@ -1603,6 +1607,9 @@ model Order {
   // Convert inquiry to order (SINQ-08, CTO D7): the Draft remembers its inquiry. One live order per inquiry.
   inquiryId              String?            @map("inquiry_id") @db.Uuid
   inquiry                Inquiry?           @relation("Order_inquiry", fields: [inquiryId], references: [id], onDelete: SetNull)
+  // T4-02 contract (SORD-02 buyer contact, CTO D5): the buyer user who placed / submitted the order.
+  placedByUserId         String?            @map("placed_by_user_id") @db.Uuid
+  placedByUser           User?              @relation("Order_placedByUser", fields: [placedByUserId], references: [id], onDelete: SetNull)
   // ADR-005 token for Draft edits (ORD-02); every status change bumps it too.
   version                Int                @default(1)
   rejectReason           String?            @map("reject_reason")
@@ -1659,6 +1666,7 @@ model Order {
   @@index([statusChangedAt(sort: Desc)])
   @@index([inquiryId])
   @@index([rejectedById])
+  @@index([placedByUserId])
   @@index([cancelledById])
   @@index([deadlineExtendedById])
   @@index([deliveryPhotoFileId])
