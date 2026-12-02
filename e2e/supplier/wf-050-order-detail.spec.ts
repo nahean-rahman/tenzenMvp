@@ -67,9 +67,9 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await expect(page.getByTestId("order-terms")).toContainText("FOB");
     await expect(page.getByTestId("order-terms")).toContainText("30/70 T/T");
     await expect(page.getByTestId("order-payment-none")).toBeVisible();
-    await expect(page.getByTestId("order-lifecycle").locator('[aria-current="step"]')).toContainText(
-      "Pending Supplier Acceptance",
-    );
+    await expect(
+      page.getByTestId("order-lifecycle").locator('[aria-current="step"]'),
+    ).toContainText("Pending Supplier Acceptance");
     await expect(page.getByTestId("order-detail")).not.toContainText(/AWB/);
     await checkPage(page);
 
@@ -79,16 +79,22 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await expect(changes.getByTestId("request-changes-text")).toBeFocused();
     await changes.getByTestId("request-changes-submit").click();
     await expect(changes.getByText("Describe the change you need")).toBeVisible();
-    await changes.getByTestId("request-changes-text").fill(`Please confirm the print colour ${w.tok} (fictional).`);
+    await changes
+      .getByTestId("request-changes-text")
+      .fill(`Please confirm the print colour ${w.tok} (fictional).`);
     await checkPage(page);
     await changes.getByTestId("request-changes-submit").click();
     await expect(changes).toBeHidden();
     await expect(notice(page)).toContainText("Change request sent");
-    await expect(page.getByTestId("order-messages")).toContainText(`Change request: Please confirm the print colour ${w.tok}`);
+    await expect(page.getByTestId("order-messages")).toContainText(
+      `Change request: Please confirm the print colour ${w.tok}`,
+    );
 
     // Accept (SORD-03): payment tracking starts as Awaiting Payment (D1); the owner holds finance access.
     await actions(page).getByTestId("order-accept").click();
-    const accept = page.getByRole("alertdialog", { name: new RegExp(`Accept order ${o.publicId}`) });
+    const accept = page.getByRole("alertdialog", {
+      name: new RegExp(`Accept order ${o.publicId}`),
+    });
     await expect(accept).toContainText(w.buyer.companyName);
     await checkPage(page);
     await accept.getByRole("button", { name: "Accept Order" }).click();
@@ -97,24 +103,34 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await expect(status(page)).toContainText("Accepted");
     await expect(page.getByTestId("order-payment")).toContainText("Awaiting Payment");
     await expect(page.getByTestId("order-payment-amount")).toContainText("$2,500.00");
-    await expect.poll(async () => (await orderRow(o.publicId)).payments.map((p) => p.status)).toEqual(["awaiting"]);
+    await expect
+      .poll(async () => (await orderRow(o.publicId)).payments.map((p) => p.status))
+      .toEqual(["awaiting"]);
 
     // Message Buyer jumps to the thread; a message is sent (SORD-12).
     await page.getByTestId("order-message-buyer").click();
     const composer = page.getByTestId("order-composer");
     await composer.getByRole("textbox").fill(`Production starts Monday ${w.tok} (fictional).`);
     await composer.getByRole("button", { name: /Send/ }).click();
-    await expect(page.getByTestId("order-messages")).toContainText(`Production starts Monday ${w.tok}`);
+    await expect(page.getByTestId("order-messages")).toContainText(
+      `Production starts Monday ${w.tok}`,
+    );
 
     // Start processing (SORD-06) → Processing; then a progress note (SORD-07) in the activity.
     await actions(page).getByTestId("order-start-processing").click();
     await expect(status(page)).toContainText("Processing");
     await page.getByTestId("order-progress-note-submit").click();
-    await expect(page.getByTestId("order-progress-note")).toContainText("Write the progress note first.");
-    await page.getByTestId("order-progress-note-text").fill(`Cutting done, printing next ${w.tok}.`);
+    await expect(page.getByTestId("order-progress-note")).toContainText(
+      "Write the progress note first.",
+    );
+    await page
+      .getByTestId("order-progress-note-text")
+      .fill(`Cutting done, printing next ${w.tok}.`);
     await page.getByTestId("order-progress-note-submit").click();
     await expect(notice(page)).toContainText("Progress note added");
-    await expect(page.getByTestId("order-activity")).toContainText(`Cutting done, printing next ${w.tok}.`);
+    await expect(page.getByTestId("order-activity")).toContainText(
+      `Cutting done, printing next ${w.tok}.`,
+    );
 
     // A proforma invoice (UPL-01/02 `order_document` + SORD-08).
     const form = page.getByTestId("order-documents").getByRole("form", { name: "Add a document" });
@@ -123,8 +139,12 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await form.locator('input[type="file"]').setInputFiles(pdfFile(`pi-${w.tok}.pdf`));
     await expect(form.getByText(`pi-${w.tok}.pdf uploaded.`)).toBeAttached();
     await form.getByRole("button", { name: "Add Document" }).click();
-    await expect(page.getByRole("list", { name: "Order documents" })).toContainText("Proforma invoice");
-    await expect(page.getByTestId("order-document-count")).toContainText("1 document on this order");
+    await expect(page.getByRole("list", { name: "Order documents" })).toContainText(
+      "Proforma invoice",
+    );
+    await expect(page.getByTestId("order-document-count")).toContainText(
+      "1 document on this order",
+    );
     await checkPage(page);
 
     // Mark ready (SORD-09) → Create shipment (SSHP-02): validation, then the shipment page (WF-052).
@@ -137,7 +157,9 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await expect(ship.getByText("Enter the pickup date.")).toBeVisible();
     await checkPage(page);
     await pickOption(page, "Shipping method", "Sea freight (FCL)");
-    await ship.getByTestId("shipment-carrier-text").fill(`Karnaphuli Forwarders ${w.tok.slice(0, 4)} (fictional)`);
+    await ship
+      .getByTestId("shipment-carrier-text")
+      .fill(`Karnaphuli Forwarders ${w.tok.slice(0, 4)} (fictional)`);
     const pickup = new Date(Date.now() + 2 * DAY).toISOString().slice(0, 10);
     await ship.getByTestId("shipment-pickup").fill(pickup);
     await ship.getByTestId("shipment-create-submit").click();
@@ -164,21 +186,29 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     const overdue = await makeOrder(w, "pending_supplier_acceptance", {
       deadline: new Date(Date.now() - HOUR),
     });
-    const delivered = await makeOrder(w, "delivered", { deliveredAt: new Date(Date.now() - 4 * DAY) });
+    const delivered = await makeOrder(w, "delivered", {
+      deliveredAt: new Date(Date.now() - 4 * DAY),
+    });
     await signInFresh(page, w.supplier.owner.email);
 
     // Reject: the reason is required (SORD-04).
     await page.goto(path(toReject.publicId));
     await actions(page).getByTestId("order-reject").click();
-    const reject = page.getByRole("alertdialog", { name: new RegExp(`Reject order ${toReject.publicId}`) });
+    const reject = page.getByRole("alertdialog", {
+      name: new RegExp(`Reject order ${toReject.publicId}`),
+    });
     await reject.getByRole("button", { name: "Reject Order" }).click();
     await expect(reject.getByRole("textbox", { name: /Reason/ })).toBeFocused();
-    await reject.getByRole("textbox", { name: /Reason/ }).fill("We can't meet this quantity this month (fictional).");
+    await reject
+      .getByRole("textbox", { name: /Reason/ })
+      .fill("We can't meet this quantity this month (fictional).");
     await checkPage(page);
     await reject.getByRole("button", { name: "Reject Order" }).click();
     await expect(reject).toBeHidden();
     await expect(status(page)).toContainText("Rejected");
-    await expect(page.getByTestId("order-rejected")).toContainText("We can't meet this quantity this month");
+    await expect(page.getByTestId("order-rejected")).toContainText(
+      "We can't meet this quantity this month",
+    );
     await expect(actions(page)).toHaveCount(0);
     expect((await orderRow(toReject.publicId)).rejectReason).toContain("can't meet this quantity");
 
@@ -190,7 +220,9 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
       data: { acceptanceDeadline: new Date(Date.now() - 60_000) },
     });
     await actions(page).getByTestId("order-accept").click();
-    const accept = page.getByRole("alertdialog", { name: new RegExp(`Accept order ${late.publicId}`) });
+    const accept = page.getByRole("alertdialog", {
+      name: new RegExp(`Accept order ${late.publicId}`),
+    });
     await accept.getByRole("button", { name: "Accept Order" }).click();
     await expect(notice(page)).toContainText("The acceptance deadline has passed");
     await expect(page.getByTestId("order-late-cancel")).toBeVisible();
@@ -266,7 +298,9 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await expect(page.getByTestId("order-items")).toContainText("$2,500.00");
     await expect(actions(page)).toHaveCount(0);
     await expect(page.getByTestId("order-message-buyer")).toHaveCount(0);
-    await expect(page.getByTestId("order-composer")).toContainText("Your role can read this order but not message the buyer.");
+    await expect(page.getByTestId("order-composer")).toContainText(
+      "Your role can read this order but not message the buyer.",
+    );
     await checkPage(page);
 
     // Another supplier's owner: not found (page and API).
@@ -275,7 +309,9 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await page.goto(path(pending.publicId));
     await expect(page.getByTestId("order-not-found")).toContainText("Order not found");
     await checkPage(page);
-    expect((await page.request.get(`/api/v1/supplier/orders/${pending.publicId}`)).status()).toBe(404);
+    expect((await page.request.get(`/api/v1/supplier/orders/${pending.publicId}`)).status()).toBe(
+      404,
+    );
 
     // Buyer-only user: the supplier portal denies.
     await page.context().clearCookies();

@@ -53,10 +53,7 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     const cart = await makeOrder(w, "draft", { createdAt: new Date(now - 1 * DAY) });
     // Another supplier's order for the same buyer is never listed.
     const other = await orderWorld(token());
-    const foreign = await makeOrder(
-      { ...other, buyer: w.buyer },
-      "pending_supplier_acceptance",
-    );
+    const foreign = await makeOrder({ ...other, buyer: w.buyer }, "pending_supplier_acceptance");
 
     await signInFresh(page, w.supplier.owner.email);
     await page.goto("/supplier/orders");
@@ -80,7 +77,9 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     await expect(p.getByTestId("order-row-due")).toContainText("Auto-cancel in 4 days");
     await expect(p.getByTestId("order-row-buyer")).toContainText(w.buyer.companyName);
     await expect(p.getByTestId("order-row-status")).toContainText("Pending Supplier Acceptance");
-    await expect(rowActions(page, pending.publicId).getByRole("link", { name: "Review" })).toBeVisible();
+    await expect(
+      rowActions(page, pending.publicId).getByRole("link", { name: "Review" }),
+    ).toBeVisible();
     await expect(page.getByTestId("order-list")).not.toContainText(/ship by|AWB/i);
     // Delivered, unconfirmed: the buyer's auto-confirm date.
     await expect(rowOf(page, delivered.publicId).getByTestId("order-row-due")).toContainText(
@@ -110,12 +109,18 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     // Search by item text, then a search that matches nothing.
     await page.goto("/supplier/orders");
     await page.getByTestId("order-search").fill(`tote bags ${w.tok}`);
-    await page.getByTestId("order-list").getByRole("button", { name: "Search", exact: true }).click();
+    await page
+      .getByTestId("order-list")
+      .getByRole("button", { name: "Search", exact: true })
+      .click();
     await expect(page).toHaveURL(/q=tote/);
     await expect(rowActions(page, pending.publicId)).toBeVisible();
     await expect(rowActions(page, processing.publicId)).toHaveCount(0);
     await page.getByTestId("order-search").fill(`nothing ${token()}`);
-    await page.getByTestId("order-list").getByRole("button", { name: "Search", exact: true }).click();
+    await page
+      .getByTestId("order-list")
+      .getByRole("button", { name: "Search", exact: true })
+      .click();
     await expect(page.getByTestId("order-empty")).toContainText("No orders match your search");
     await checkPage(page);
     await page.getByRole("link", { name: "Show All Orders" }).click();
@@ -125,8 +130,12 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     await switchTo(page, w.supplier.members.viewer!.email);
     await page.goto("/supplier/orders?tab=to_ship");
     await expect(rowActions(page, ready.publicId)).toBeVisible();
-    await expect(rowActions(page, ready.publicId).getByRole("link", { name: "Create Shipment" })).toHaveCount(0);
-    await expect(rowActions(page, ready.publicId).getByRole("link", { name: "Open" })).toBeVisible();
+    await expect(
+      rowActions(page, ready.publicId).getByRole("link", { name: "Create Shipment" }),
+    ).toHaveCount(0);
+    await expect(
+      rowActions(page, ready.publicId).getByRole("link", { name: "Open" }),
+    ).toBeVisible();
   });
 
   test("@WF-049 all six supplier roles view the list; a buyer-only user is denied", async ({
@@ -179,7 +188,9 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
       return route.continue();
     });
     await page.goto("/supplier/orders");
-    await expect(page.getByRole("status").filter({ hasText: "Loading your orders" })).toBeAttached();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Loading your orders" }),
+    ).toBeAttached();
     mode = "fail";
     release();
     await page.reload();
@@ -189,9 +200,13 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     mode = "pass";
     await err.getByRole("button", { name: /Try Again/ }).click();
     await expect(page.getByTestId("order-empty")).toContainText("No orders yet");
-    await expect(page.getByTestId("order-empty").getByRole("link", { name: "Go to Inquiries" })).toBeVisible();
+    await expect(
+      page.getByTestId("order-empty").getByRole("link", { name: "Go to Inquiries" }),
+    ).toBeVisible();
     await checkPage(page);
     await page.getByTestId("order-tab-closed").click();
-    await expect(page.getByTestId("order-empty")).toContainText("No orders in Cancelled / Rejected");
+    await expect(page.getByTestId("order-empty")).toContainText(
+      "No orders in Cancelled / Rejected",
+    );
   });
 });
