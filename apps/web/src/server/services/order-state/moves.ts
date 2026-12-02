@@ -25,6 +25,7 @@ import {
   type ShipmentStatus,
 } from "@tenzen/shared";
 import { transition } from "../../audit";
+import { conflict } from "../../http/errors";
 import { assertOrderWriteAllowed } from "../order-access";
 import type { TradeContext } from "../trade-state";
 import { writeOrderEvent, type OrderCaller } from "./events";
@@ -36,6 +37,27 @@ import { heldOrder, heldPayment, heldShipment, type LockedOrder, type LockedPaym
  */
 export function assertWritable(caller: OrderCaller): void {
   assertOrderWriteAllowed(caller);
+}
+
+/**
+ * B-88 / BR-ORD-35 (proposed, FF_HOLD_PAUSES_TIMERS on; ADR-010 item 11): a buyer or supplier write on an On Hold order
+ * is 409 `order_on_hold` (instead of the off-behaviour `invalid_state_transition`), before anything is written. Staff
+ * (release, force status, notes) and the system are not refused. Order messages stay open, so the thread does not call
+ * this. Flag off → no-op.
+ */
+export function assertOrderNotHeld(
+  t: Pick<TradeContext, "flags">,
+  order: { status: string },
+  caller: Pick<OrderCaller, "party">,
+  attemptedAction: string,
+): void {
+  if (t.flags.FF_HOLD_PAUSES_TIMERS !== true || order.status !== "on_hold") return;
+  if (caller.party.kind !== "buyer" && caller.party.kind !== "supplier") return;
+  throw conflict("order_on_hold", "This order is on hold. Tenzen Operations must release it before it can change.", {
+    entity: "order",
+    currentStatus: "on_hold",
+    attemptedAction,
+  });
 }
 
 /**
@@ -125,6 +147,7 @@ export async function moveOrder(t: TradeContext, row: LockedOrder, m: OrderMoveI
   const order = heldOrder(t, row.id);
   if (!order) throw new Error(`order-state: order ${row.id} must be locked in this transaction before it moves`);
   const from = order.status;
+  assertOrderNotHeld(t, order, m.caller, m.action);
   const effective = effectiveOrderStatus(from, order.acceptanceDeadline, t.at);
   if (effective !== from && !m.allowTimeEnded) throw new InvalidTransitionError("order", from, m.to, m.action, effective);
   assertTransitionBy(orderMachine, from, m.to, m.action, m.caller.by, t.flags);

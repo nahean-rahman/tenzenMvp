@@ -35,7 +35,7 @@ import {
   orderDocumentsWhere,
   supplierCanReadOrder,
 } from "./order-access";
-import { lockOrders, writeOrderEvent, type LockedOrder, type OrderCaller } from "./order-state";
+import { assertOrderNotHeld, lockOrders, writeOrderEvent, type LockedOrder, type OrderCaller } from "./order-state";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
 import { orderDocumentDtos, orderDocumentSelect } from "./order-views";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
@@ -87,6 +87,7 @@ export interface DocumentAddInput {
  * Returns the document id.
  */
 export async function addDocumentLocked(t: TradeContext, order: LockedOrder, caller: OrderCaller, input: DocumentAddInput): Promise<string> {
+  assertOrderNotHeld(t, order, caller, "upload_document");
   if (!documentsWritable(order)) throw new InvalidTransitionError("order", order.status, order.status, "upload_document");
   const userId = caller.party.userId!;
   const purpose = input.shipment ? "shipment_document" : "order_document";

@@ -42,7 +42,7 @@ import {
   type LockedPayment,
   type LockedShipment,
 } from "./locks";
-import { assertWritable, entryStamps, followShipment, holdColumns, moveOrder, moveShipment } from "./moves";
+import { assertOrderNotHeld, assertWritable, entryStamps, followShipment, holdColumns, moveOrder, moveShipment } from "./moves";
 import { ensurePaymentRecord, movePaymentOnConfirmation } from "./payment";
 import { notifyOrder, notifyShipment, orderParties } from "./notices";
 import { assertSupplierOrderWriteAllowed, type SupplierOrderWriteAction } from "../order-access";
@@ -56,8 +56,10 @@ async function assertSupplierWrite(
   caller: OrderCaller,
   order: { status: string; onHoldFromStatus?: string | null; supplierId: string },
   action: SupplierOrderWriteAction = "write",
+  attemptedAction: string = action,
 ): Promise<void> {
   if (caller.party.kind !== "supplier") return;
+  assertOrderNotHeld(t, order, caller, attemptedAction);
   const s = await t.tx.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { status: true } });
   assertSupplierOrderWriteAllowed(caller, { status: order.status, onHoldFromStatus: order.onHoldFromStatus ?? null, supplierStatus: s?.status ?? "suspended" }, t.flags, action);
 }
@@ -195,7 +197,7 @@ export async function convertInquiryToDraft(
 ): Promise<{ id: string; publicId: string }> {
   assertWritable(caller);
   const inquiry = await lockInquiry(t, inquiryId);
-  await assertSupplierWrite(t, caller, { status: "draft", supplierId: inquiry.supplierId });
+  await assertSupplierWrite(t, caller, { status: "draft", supplierId: inquiry.supplierId }, "write", "convert_to_order");
   assertTransitionBy(inquiryMachine, inquiry.status, "converted_order", "convert_to_order", caller.by, t.flags);
   await moveTradeEntity(t, "inquiry", inquiry, { to: "converted_order", action: "convert_to_order", actor: caller.audit, meta: caller.meta });
   const order = await createDraftOrder(t, caller, {
@@ -254,7 +256,7 @@ export async function submitOrder(t: TradeContext, orderId: string, caller: Orde
 export async function acceptOrder(t: TradeContext, orderId: string, caller: OrderCaller): Promise<{ order: LockedOrder; payment: LockedPayment; rfq: "closed" | "unchanged" | null }> {
   assertWritable(caller);
   const g = await lockOrFail(t, orderId, { rfq: true, payments: true });
-  await assertSupplierWrite(t, caller, g.order, "accept");
+  await assertSupplierWrite(t, caller, g.order, "accept", "accept");
   await moveOrder(t, g.order, { to: "accepted", action: "accept", caller });
   const { payment } = await ensurePaymentRecord(t, g.order, g.payments, caller);
   let rfq: "closed" | "unchanged" | null = null;
@@ -276,7 +278,7 @@ export async function acceptOrder(t: TradeContext, orderId: string, caller: Orde
 export async function rejectOrder(t: TradeContext, orderId: string, caller: OrderCaller, input: { reason: string }): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
-  await assertSupplierWrite(t, caller, order);
+  await assertSupplierWrite(t, caller, order, "write", "reject");
   await moveOrder(t, order, {
     to: "rejected",
     action: "reject",
@@ -302,7 +304,7 @@ export async function rejectOrder(t: TradeContext, orderId: string, caller: Orde
 export async function cancelOrder(t: TradeContext, orderId: string, caller: OrderCaller, input: { reason: string }): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
-  await assertSupplierWrite(t, caller, order);
+  await assertSupplierWrite(t, caller, order, "write", "cancel");
   await moveOrder(t, order, {
     to: "cancelled",
     action: "cancel",
@@ -321,7 +323,7 @@ export async function cancelOrder(t: TradeContext, orderId: string, caller: Orde
 export async function startProcessing(t: TradeContext, orderId: string, caller: OrderCaller, input: { note?: string | null } = {}): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
-  await assertSupplierWrite(t, caller, order);
+  await assertSupplierWrite(t, caller, order, "write", "start_processing");
   await moveOrder(t, order, { to: "processing", action: "start_processing", caller, note: input.note ?? null });
   notifyOrder(t, order, "order.status_changed_buyer", "buyer", { status: "processing" });
   return order;
@@ -331,7 +333,7 @@ export async function startProcessing(t: TradeContext, orderId: string, caller: 
 export async function markReady(t: TradeContext, orderId: string, caller: OrderCaller): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
-  await assertSupplierWrite(t, caller, order);
+  await assertSupplierWrite(t, caller, order, "write", "mark_ready");
   await moveOrder(t, order, { to: "ready_for_shipment", action: "mark_ready", caller });
   notifyOrder(t, order, "order.status_changed_buyer", "buyer", { status: "ready_for_shipment" });
   return order;
@@ -365,7 +367,7 @@ export interface ShipmentCreateFields {
 export async function createShipment(t: TradeContext, orderId: string, caller: OrderCaller, input: ShipmentCreateFields): Promise<{ order: LockedOrder; shipment: { id: string; publicId: string } }> {
   assertWritable(caller);
   const { order, shipments } = await lockOrFail(t, orderId, { shipments: true });
-  await assertSupplierWrite(t, caller, order);
+  await assertSupplierWrite(t, caller, order, "write", "create_shipment");
   if (!shipmentMachine.initial.includes("ready")) throw new Error("order-state: shipments enter in ready (D4)");
   if (!["supplier.shipments.write", "admin.shipments.manage"].includes(caller.by)) {
     throw new TransitionActorError("shipment", "none", "ready", "create", caller.by);
@@ -451,7 +453,7 @@ async function shipmentEventOn(
   extra: { data?: Record<string, unknown>; metadata?: Record<string, unknown> } = {},
 ): Promise<{ order: LockedOrder; shipment: LockedShipment; orderSteps: OrderStatus[] }> {
   const { order, shipment } = g;
-  await assertSupplierWrite(t, caller, order);
+  await assertSupplierWrite(t, caller, order, "write", "record_event");
   if (shipment.status === input.status) throw new InvalidTransitionError("shipment", shipment.status, input.status, "record_event");
   const row = findTransition(shipmentMachine, shipment.status, input.status, undefined, t.flags);
   if (!row) throw new InvalidTransitionError("shipment", shipment.status, input.status, "record_event");
@@ -577,6 +579,7 @@ async function confirmLocked(
 export async function confirmDelivery(t: TradeContext, orderId: string, caller: OrderCaller, input: ConfirmInput = {}): Promise<LockedOrder> {
   assertWritable(caller);
   const { order, shipments, payments } = await lockOrFail(t, orderId, { shipments: true, payments: true });
+  assertOrderNotHeld(t, order, caller, "confirm_delivery");
   if (order.status === "in_transit") {
     await moveOrder(t, order, { to: "delivered", action: "confirm_delivery", caller });
     for (const s of shipments) {

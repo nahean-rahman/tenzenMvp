@@ -451,6 +451,50 @@ describe("confirm delivery and the payment record", () => {
   });
 });
 
+// ---- B-88 / BR-ORD-35 (proposed): FF_HOLD_PAUSES_TIMERS refuses party writes on a held order with order_on_hold ----
+describe("held order: party writes → 409, reason order_on_hold only with FF_HOLD_PAUSES_TIMERS on", () => {
+  const ON: MachineFlags = { FF_HOLD_PAUSES_TIMERS: true };
+  type Attempt = [string, (id: string, shipmentId: string) => (t: TradeContext) => Promise<unknown>];
+  const attempts: Attempt[] = [
+    ["start_processing", (id) => (t) => startProcessing(t, id, supplier("supplier.orders.update"))],
+    ["mark_ready", (id) => (t) => markReady(t, id, supplier("supplier.orders.update"))],
+    ["create_shipment", (id) => (t) => createShipment(t, id, supplier("supplier.shipments.write"), { method: "air" })],
+    ["record_event", (_id, sid) => (t) => recordShipmentEvent(t, sid, supplier("supplier.shipments.write"), { status: "picked_up" })],
+    ["cancel", (id) => (t) => cancelOrder(t, id, buyer(), { reason: "No longer needed" })],
+    ["confirm_delivery", (id) => (t) => confirmDelivery(t, id, buyer("buyer.orders.confirm_delivery"))],
+  ];
+
+  for (const [action, call] of attempts) {
+    it(`${action}: flag off → invalid_state_transition, flag on → order_on_hold; nothing written either way`, async () => {
+      const o = await makeOrder("on_hold", { onHoldFromStatus: "ready_for_shipment" });
+      const s = await makeShipment(o.id, "ready");
+      const off = await failure(run(call(o.id, s.id), OFF));
+      expect(off.status).toBe(409);
+      expect(off.details?.reason).toBe("invalid_state_transition");
+      const on = await failure(run(call(o.id, s.id), ON));
+      expect(on.status).toBe(409);
+      expect(on.details).toMatchObject({ reason: "order_on_hold", entity: "order", currentStatus: "on_hold", attemptedAction: action });
+      expect(await orderRow(o.id)).toMatchObject({ status: "on_hold", version: o.version });
+      expect((await db.shipment.findUniqueOrThrow({ where: { id: s.id } })).status).toBe("ready");
+      expect(await db.shipment.count({ where: { orderId: o.id } })).toBe(1);
+      expect(await auditActions(o.id)).toEqual([]);
+      expect(await events(o.id)).toEqual([]);
+    });
+  }
+
+  it("flag on: staff are not refused (release, force status); an order that is not held is unaffected", async () => {
+    const held = await makeOrder("on_hold", { onHoldFromStatus: "processing" });
+    await run((t) => releaseOrder(t, held.id, ops("admin.orders.hold"), { reason: "Checked" }), ON);
+    expect((await orderRow(held.id)).status).toBe("processing");
+    const forced = await makeOrder("on_hold", { onHoldFromStatus: "accepted" });
+    await run((t) => forceOrderStatus(t, forced.id, ops("admin.orders.intervene"), { to: "processing", reason: "Ops fix" }), ON);
+    expect((await orderRow(forced.id)).status).toBe("processing");
+    const live = await makeOrder("processing");
+    await run((t) => markReady(t, live.id, supplier("supplier.orders.update")), ON);
+    expect((await orderRow(live.id)).status).toBe("ready_for_shipment");
+  });
+});
+
 // ---- Hold / release (O5) ----------------------------------------------------------------------------------------------
 describe("hold and release", () => {
   it("hold stores the prior status; release goes back to it; naming another target is 409", async () => {

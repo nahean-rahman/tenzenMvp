@@ -52,6 +52,7 @@ import {
   type OrderReadVia,
 } from "./order-access";
 import {
+  assertOrderNotHeld,
   createShipment,
   lockShipmentGraph,
   notifyShipment,
@@ -253,8 +254,14 @@ async function supplierWritable(ctx: SessionContext, publicId: string) {
   return row;
 }
 
-/** BR-SUP-04 / B-25: the supplier write gate on the locked order, with the supplier's status read fresh. */
-async function assertSupplierWriteOn(t: TradeContext, caller: OrderCaller, order: { status: string; onHoldFromStatus: string | null; supplierId: string }) {
+/** B-88 (`order_on_hold`, flag on) and BR-SUP-04 / B-25: the supplier write gate on the locked order, supplier status read fresh. */
+async function assertSupplierWriteOn(
+  t: TradeContext,
+  caller: OrderCaller,
+  order: { status: string; onHoldFromStatus: string | null; supplierId: string },
+  attemptedAction: string,
+) {
+  assertOrderNotHeld(t, order, caller, attemptedAction);
   const s = await t.tx.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { status: true } });
   assertSupplierOrderWriteAllowed(caller, { status: order.status, onHoldFromStatus: order.onHoldFromStatus, supplierStatus: s?.status ?? "suspended" }, t.flags);
 }
@@ -630,7 +637,7 @@ export async function updateSupplierShipment(ctx: SessionContext, publicId: stri
     async (t) => {
       const g = await lockShipmentGraph(t, row.id);
       if (!g) throw notFound("Shipment");
-      await assertSupplierWriteOn(t, caller, g.order);
+      await assertSupplierWriteOn(t, caller, g.order, "update");
       if (g.shipment.status === "delivered") throw new InvalidTransitionError("shipment", "delivered", "delivered", "update");
       if (g.shipment.version !== input.version) throw staleVersion(g.shipment.version, "shipment");
       const cur = await t.tx.shipment.findUniqueOrThrow({
@@ -745,7 +752,7 @@ export async function reportShipmentDelay(ctx: SessionContext, publicId: string,
     async (t) => {
       const g = await lockShipmentGraph(t, row.id);
       if (!g) throw notFound("Shipment");
-      await assertSupplierWriteOn(t, caller, g.order);
+      await assertSupplierWriteOn(t, caller, g.order, "report_delay");
       if (g.shipment.status === "delivered") throw new InvalidTransitionError("shipment", "delivered", "delivered", "report_delay");
       const cur = await t.tx.shipment.findUniqueOrThrow({ where: { id: row.id }, select: { delayed: true, delayReason: true, newEta: true } });
       const { count } = await t.tx.shipment.updateMany({
