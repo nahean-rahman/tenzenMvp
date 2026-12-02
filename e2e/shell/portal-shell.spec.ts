@@ -39,7 +39,9 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       await expect(drawer.getByRole("heading", { level: 3 })).toHaveText(groups);
       for (const name of sell) await expect(drawer.getByRole("link", { name })).toBeVisible();
       await expect(
-        drawer.locator('a[href^="/supplier/orders"], a[href^="/supplier/shipments"], a[href^="/supplier/finance"], a[href^="/supplier/support"]'),
+        drawer.locator(
+          'a[href^="/supplier/orders"], a[href^="/supplier/shipments"], a[href^="/supplier/finance"], a[href^="/supplier/support"]',
+        ),
       ).toHaveCount(0);
       await expect(drawer.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
         "aria-current",
@@ -61,7 +63,9 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       await expect(lists.nth(i)).toHaveAccessibleName(new RegExp(`^${g}$`, "i"));
     await expect(lists.nth(1).getByRole("link")).toHaveText(sell);
     await expect(
-      side.locator('a[href^="/supplier/orders"], a[href^="/supplier/shipments"], a[href^="/supplier/finance"], a[href^="/supplier/support"]'),
+      side.locator(
+        'a[href^="/supplier/orders"], a[href^="/supplier/shipments"], a[href^="/supplier/finance"], a[href^="/supplier/support"]',
+      ),
     ).toHaveCount(0);
     const active = side.getByRole("link", { name: "Dashboard" });
     await expect(active).toHaveAttribute("aria-current", "page");
@@ -96,10 +100,10 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await page.goto("/buyer");
     await hydrated(page);
     await expect(page.getByTestId("app-chip")).toHaveText("Buyer");
+    // T4-24: the WF-024 dashboard replaced the M2 placeholder (its own spec: e2e/buyer/wf-024-dashboard.spec.ts).
     await expect(
-      page.getByRole("heading", { name: "Your dashboard is coming soon" }),
+      page.getByTestId("buyer-dashboard").getByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeVisible();
-    await expect(page.getByTestId("placeholder-action")).toHaveText("Browse the Marketplace");
     if (isMobile(page)) {
       await expect(page.getByTestId("bottom-nav")).toBeVisible();
       await expect(page.getByTestId("portal-sidebar")).toBeHidden();
@@ -152,7 +156,9 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     ] as const) {
       const res = await page.goto(href);
       expect(res?.status(), href).toBe(200);
-      await expect(page.getByTestId(testId).getByRole("heading", { level: 1, name: h1 })).toBeVisible();
+      await expect(
+        page.getByTestId(testId).getByRole("heading", { level: 1, name: h1 }),
+      ).toBeVisible();
     }
   });
 
