@@ -23,7 +23,7 @@ jobs:
           # Routes whose milestone may not be deployed to staging yet: a 404 is a warning, not a failure. Any other
           # non-200 (401, 500, timeout) still fails. Remove a route from this list once its milestone is on `develop`
           # (M3: CRON-02/03 land with the M3 merge, T3-17).
-          PENDING_ROUTES: "quotations-expire rfqs-expire"
+          PENDING_ROUTES: ""
         run: |
           if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
             echo "STAGING_CRON_SECRET or VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0

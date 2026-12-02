@@ -38,8 +38,10 @@
       "pr": "10"
     },
     "M4": {
-      "status": "pending",
-      "attempts": 0
+      "status": "in_progress",
+      "attempts": 1,
+      "updated": "2026-12-02T07:54:34.438Z",
+      "note": "branch m4-fulfilment created; scope next"
     },
     "M5": {
       "status": "pending",
