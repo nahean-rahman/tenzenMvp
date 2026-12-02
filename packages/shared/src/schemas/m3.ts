@@ -671,6 +671,10 @@ export const API_ERROR_REASONS = [
   "upload_in_use",
   "supplier_suspended",
   "limit_reached",
+  // M4 (T4-02 contract): SSHP-02 / AORD-12, BR-NOT-22 (FF_REMINDER_LIMITS), BR-ORD-35 (FF_HOLD_PAUSES_TIMERS).
+  "shipment_exists",
+  "reminder_too_soon",
+  "order_on_hold",
 ] as const;
 export type ApiErrorReason = (typeof API_ERROR_REASONS)[number];
 /** `details.entity` with `invalid_state_transition` (ADR-008 item 9): which record refused the move. */
@@ -682,6 +686,8 @@ export const TRANSITION_ERROR_ENTITIES = [
   "flag",
   "trade_case",
   "message",
+  "shipment",
+  "payment",
 ] as const;
 export type TransitionErrorEntity = (typeof TRANSITION_ERROR_ENTITIES)[number];
 /** components/schemas/Error `error.details` as the frontend reads it (unknown keys pass through). */
