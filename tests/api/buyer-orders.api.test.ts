@@ -190,6 +190,34 @@ describe("ORD-01 Request order (D6 cart Draft, BR-ORD-37 price)", () => {
     expect(await auditActions(row.id)).toEqual(["order.created", "order.updated"]);
   });
 
+  it("two concurrent first requests for the same supplier both succeed into ONE Draft (unique-violation retry)", async () => {
+    // Several pairs so at least one pair really races on the one-cart-Draft unique index.
+    const buyers = await Promise.all([1, 2, 3, 4, 5].map(() => buyer()));
+    const pairs = await Promise.all(
+      buyers.map((b) =>
+        Promise.all([
+          addLines(b.owner, [{ productId: P.tiered.publicId, quantity: 100 }]),
+          addLines(b.manager, [{ productId: P.fixed.publicId, quantity: 20 }]),
+        ]),
+      ),
+    );
+    for (const [i, [r1, r2]] of pairs.entries()) {
+      const b = buyers[i]!;
+      expect([r1.status, r2.status].sort(), `pair ${i}`).toEqual([200, 201]);
+      expect(r1.body.order.id).toBe(r2.body.order.id);
+      expect([r1.body.created, r2.body.created].sort()).toEqual([false, true]);
+      const drafts = await db.order.findMany({ where: { buyerCompanyId: b.company.id, supplierId: S.id, status: "draft" }, include: { items: true } });
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0]!.items.map((l) => [l.productId, l.quantity]).sort()).toEqual(
+        [
+          [P.tiered.id, 100],
+          [P.fixed.id, 20],
+        ].sort(),
+      );
+      expect((await auditActions(drafts[0]!.id)).sort()).toEqual(["order.created", "order.updated"]);
+    }
+  });
+
   it("prices a fixed product as is and a range product at its lower bound; below the first tier takes the first tier", async () => {
     const b = await buyer();
     const r = await addLines(b.owner, [

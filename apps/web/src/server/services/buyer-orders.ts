@@ -389,87 +389,98 @@ export async function addToDraft(ctx: SessionContext, input: OrderDraftCreateInp
     added.set(l.productId, { quantity: (prev?.quantity ?? 0) + l.quantity, unit: prev?.unit ?? l.unit, index: prev?.index ?? index });
   });
 
-  const result = await runTradeTransaction(
-    async (t) => {
-      await assertSupplierOrderable(t.tx, supplier.id, "supplierId");
-      const products = await loadCatalogProducts(t.tx, { publicId: { in: [...added.keys()] } });
-      const byPublic = new Map(products.map((p) => [p.publicId, p]));
-      const existing = await t.tx.order.findFirst({ where: cartWhere(buyerCompanyId, supplier.id), select: { id: true } });
+  // D6 race: two concurrent first requests for the same supplier both see no Draft; the loser's insert hits the
+  // one-cart-Draft unique index (`order_exists`, P2002) and its transaction rolls back. Retry once: the second attempt
+  // finds the winner's Draft and adds its lines there, so both requests succeed into the same Draft.
+  const attempt = () =>
+    runTradeTransaction(
+      async (t) => {
+        await assertSupplierOrderable(t.tx, supplier.id, "supplierId");
+        const products = await loadCatalogProducts(t.tx, { publicId: { in: [...added.keys()] } });
+        const byPublic = new Map(products.map((p) => [p.publicId, p]));
+        const existing = await t.tx.order.findFirst({ where: cartWhere(buyerCompanyId, supplier.id), select: { id: true } });
 
-      if (!existing) {
+        if (!existing) {
+          const issues: ValidationIssue[] = [];
+          const priced: { line: PricedLine; index: number }[] = [];
+          for (const [pid, a] of added) {
+            const l = priceLine(byPublic.get(pid), supplier.id, a.quantity, a.unit, `lines.${a.index}.productId`, issues);
+            if (l) priced.push({ line: l, index: a.index });
+          }
+          throwLineIssues(issues);
+          const currency = priced[0]!.line.currency;
+          const odd = priced.find((p) => p.line.currency !== currency);
+          if (odd) throw currencyMismatch(`lines.${odd.index}.productId`, currency);
+          const lines = priced.map((p) => p.line);
+          if (lines.length > MAX_ORDER_LINES) throw validationFailed([{ path: "lines", code: "too_big", message: `A Draft holds at most ${MAX_ORDER_LINES} lines.` }]);
+          const order = await createDraftOrder(t, caller, {
+            buyerCompanyId,
+            supplierId: supplier.id,
+            currency: currency as Currency,
+            lines: lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPriceMinor: l.unitPriceMinor })),
+          });
+          return { id: order.id, created: true };
+        }
+
+        const locked = (await lockOrders(t, [existing.id]))[0];
+        assertLockedOwn(locked, buyerCompanyId);
+        if (locked.status !== "draft") throw conflict("concurrent_update", "Someone else is changing this. Try again.");
+        const items = await t.tx.orderItem.findMany({ where: { orderId: locked.id }, orderBy: [{ position: "asc" }, { id: "asc" }] });
         const issues: ValidationIssue[] = [];
-        const priced: { line: PricedLine; index: number }[] = [];
+        const updates: { id: string; quantity: number; unitPriceMinor: bigint }[] = [];
+        const creates: PricedLine[] = [];
         for (const [pid, a] of added) {
-          const l = priceLine(byPublic.get(pid), supplier.id, a.quantity, a.unit, `lines.${a.index}.productId`, issues);
-          if (l) priced.push({ line: l, index: a.index });
+          const p = byPublic.get(pid);
+          const current = p ? items.find((i) => i.productId === p.id) : undefined;
+          const quantity = (current?.quantity ?? 0) + a.quantity;
+          const l = priceLine(p, supplier.id, quantity, current?.unit ?? a.unit, `lines.${a.index}.productId`, issues);
+          if (!l) continue;
+          if (l.currency !== locked.currency) throw currencyMismatch(`lines.${a.index}.productId`, locked.currency);
+          if (current) updates.push({ id: current.id, quantity, unitPriceMinor: l.unitPriceMinor });
+          else creates.push(l);
         }
         throwLineIssues(issues);
-        const currency = priced[0]!.line.currency;
-        const odd = priced.find((p) => p.line.currency !== currency);
-        if (odd) throw currencyMismatch(`lines.${odd.index}.productId`, currency);
-        const lines = priced.map((p) => p.line);
-        if (lines.length > MAX_ORDER_LINES) throw validationFailed([{ path: "lines", code: "too_big", message: `A Draft holds at most ${MAX_ORDER_LINES} lines.` }]);
-        const order = await createDraftOrder(t, caller, {
-          buyerCompanyId,
-          supplierId: supplier.id,
-          currency: currency as Currency,
-          lines: lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPriceMinor: l.unitPriceMinor })),
+        if (items.length + creates.length > MAX_ORDER_LINES) {
+          throw validationFailed([{ path: "lines", code: "too_big", message: `A Draft holds at most ${MAX_ORDER_LINES} lines.` }]);
+        }
+        const before = { totalMinor: Number(locked.totalMinor), lines: items.length };
+        for (const u of updates) {
+          await t.tx.orderItem.update({
+            where: { id: u.id },
+            data: { quantity: u.quantity, unitPriceMinor: u.unitPriceMinor, lineTotalMinor: BigInt(u.quantity) * u.unitPriceMinor },
+          });
+        }
+        let position = items.reduce((m, i) => Math.max(m, i.position), -1);
+        for (const c of creates) {
+          position += 1;
+          await t.tx.orderItem.create({
+            data: { orderId: locked.id, productId: c.productId, position, name: c.name, quantity: c.quantity, unit: c.unit, unitPriceMinor: c.unitPriceMinor, lineTotalMinor: BigInt(c.quantity) * c.unitPriceMinor },
+          });
+        }
+        const totals = await recomputeTotals(t.tx, locked.id);
+        await t.tx.order.update({ where: { id: locked.id }, data: { subtotalMinor: totals.subtotal, totalMinor: totals.total, version: { increment: 1 } } });
+        await audit(t.tx, {
+          actor: caller.audit,
+          action: "order.updated",
+          entityType: "Order",
+          entityId: locked.id,
+          entityPublicId: locked.publicId,
+          before,
+          after: { totalMinor: Number(totals.total), lines: totals.lines },
+          metadata: { source: "direct", linesAdded: input.lines.length },
+          meta,
         });
-        return { id: order.id, created: true };
-      }
-
-      const locked = (await lockOrders(t, [existing.id]))[0];
-      assertLockedOwn(locked, buyerCompanyId);
-      if (locked.status !== "draft") throw conflict("concurrent_update", "Someone else is changing this. Try again.");
-      const items = await t.tx.orderItem.findMany({ where: { orderId: locked.id }, orderBy: [{ position: "asc" }, { id: "asc" }] });
-      const issues: ValidationIssue[] = [];
-      const updates: { id: string; quantity: number; unitPriceMinor: bigint }[] = [];
-      const creates: PricedLine[] = [];
-      for (const [pid, a] of added) {
-        const p = byPublic.get(pid);
-        const current = p ? items.find((i) => i.productId === p.id) : undefined;
-        const quantity = (current?.quantity ?? 0) + a.quantity;
-        const l = priceLine(p, supplier.id, quantity, current?.unit ?? a.unit, `lines.${a.index}.productId`, issues);
-        if (!l) continue;
-        if (l.currency !== locked.currency) throw currencyMismatch(`lines.${a.index}.productId`, locked.currency);
-        if (current) updates.push({ id: current.id, quantity, unitPriceMinor: l.unitPriceMinor });
-        else creates.push(l);
-      }
-      throwLineIssues(issues);
-      if (items.length + creates.length > MAX_ORDER_LINES) {
-        throw validationFailed([{ path: "lines", code: "too_big", message: `A Draft holds at most ${MAX_ORDER_LINES} lines.` }]);
-      }
-      const before = { totalMinor: Number(locked.totalMinor), lines: items.length };
-      for (const u of updates) {
-        await t.tx.orderItem.update({
-          where: { id: u.id },
-          data: { quantity: u.quantity, unitPriceMinor: u.unitPriceMinor, lineTotalMinor: BigInt(u.quantity) * u.unitPriceMinor },
-        });
-      }
-      let position = items.reduce((m, i) => Math.max(m, i.position), -1);
-      for (const c of creates) {
-        position += 1;
-        await t.tx.orderItem.create({
-          data: { orderId: locked.id, productId: c.productId, position, name: c.name, quantity: c.quantity, unit: c.unit, unitPriceMinor: c.unitPriceMinor, lineTotalMinor: BigInt(c.quantity) * c.unitPriceMinor },
-        });
-      }
-      const totals = await recomputeTotals(t.tx, locked.id);
-      await t.tx.order.update({ where: { id: locked.id }, data: { subtotalMinor: totals.subtotal, totalMinor: totals.total, version: { increment: 1 } } });
-      await audit(t.tx, {
-        actor: caller.audit,
-        action: "order.updated",
-        entityType: "Order",
-        entityId: locked.id,
-        entityPublicId: locked.publicId,
-        before,
-        after: { totalMinor: Number(totals.total), lines: totals.lines },
-        metadata: { source: "direct", linesAdded: input.lines.length },
-        meta,
-      });
-      return { id: locked.id, created: false };
-    },
-    { flags },
-  );
+        return { id: locked.id, created: false };
+      },
+      { flags },
+    );
+  let result: Awaited<ReturnType<typeof attempt>>;
+  try {
+    result = await attempt();
+  } catch (err) {
+    if (!(err instanceof ApiError && err.details?.reason === "order_exists")) throw err;
+    result = await attempt();
+  }
   return { status: result.created ? 201 : 200, body: { order: await buyerOrderView(ctx, result.id, flags), created: result.created } };
 }
 
