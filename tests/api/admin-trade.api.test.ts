@@ -484,8 +484,11 @@ describe("ATRD-09 assign and ATRD-10 notes", () => {
     const note = await json(r);
     expect(note).toMatchObject({ body: `Price looks off ${w.T}`, author: { id: ops.id, kind: "staff", role: "operations" } });
     expect(await auditActions(note.id)).toEqual(["trade_note.created"]);
+    await db.quotation.update({ where: { id: qt.id }, data: { notes: `Ships in 30 days ${w.T}` } });
     const d = await json(await call(getQt, `/api/v1/admin/quotations/${qt.publicId}`, { jar: S("verification").jar, params: { quotationId: qt.publicId } }));
-    expect(d.notes.map((n: Json) => n.id)).toEqual([note.id]);
+    // T4-F2: staff notes are `staffNotes`; `notes` is the quotation's notes to the buyer (QuotationTerms).
+    expect(d.staffNotes.map((n: Json) => n.id)).toEqual([note.id]);
+    expect(d.notes).toBe(`Ships in 30 days ${w.T}`);
   });
 });
 

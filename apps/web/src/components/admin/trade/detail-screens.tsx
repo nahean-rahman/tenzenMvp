@@ -504,7 +504,7 @@ export function QuotationDetailScreen({ quotationId, caps }: { quotationId: stri
       status={<StatusBadge domain="quotation" status={d.status} />}
       signals={d.signals}
       openFlagCount={d.openFlagCount}
-      record={d}
+      record={{ ...d, notes: d.staffNotes }}
       caps={caps}
       onChanged={refresh}
       main={
@@ -561,8 +561,7 @@ export function QuotationDetailScreen({ quotationId, caps }: { quotationId: stri
               Terms
             </h2>
             <dl className="grid gap-4 @2xl:grid-cols-2">
-              {/* The current version carries every term, including the notes to the buyer (see AdminQuotation). */}
-              {termRows(current ?? { ...d, notes: null }).map((r) => (
+              {termRows(d).map((r) => (
                 <Field key={r.key} label={r.label}>
                   {r.value ?? "—"}
                 </Field>
