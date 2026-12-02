@@ -466,7 +466,7 @@ export function OrderMonitorScreen({
                         variant="ghost"
                         size="sm"
                         onClick={() => setClearing(r.id)}
-                        aria-label={`Clear a flag on ${r.id}`}
+                        aria-label={`Clear Flag on ${r.id}`}
                         data-testid={`clear-flag-${r.id}`}
                       >
                         Clear Flag
