@@ -41,6 +41,7 @@ import { ApiError, conflict, forbidden, notFound, validationFailed } from "../ht
 import type { SessionContext } from "../session";
 import { auditMetadata, requestActor } from "../audit";
 import { canReadQuotation, canReadRfq, inquiryMessageReadVia, messageSideOf, rfqAccessSelect } from "./trade-access";
+import { isOrderFilePurpose, orderFileReadVia } from "./order-access";
 import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
 import {
   DOWNLOAD_URL_TTL_MS,
@@ -146,8 +147,8 @@ function companyBlockedPurposes(ctx: SessionContext, company: { kind: "buyer" | 
 /**
  * The uploader, or a member of the upload's company for company-scoped purposes only: personal purposes
  * (`ticket_attachment`, BR-TKT-13; security review M2 L-3) are never reachable through a shared company membership, and
- * a purpose with a view key (ADR-009 item 3: `rfq_attachment`, `quotation_attachment`, `inquiry_attachment`) only while
- * the caller holds that key for the company.
+ * a purpose with a view key (ADR-009 item 3: `rfq_attachment`, `quotation_attachment`, `inquiry_attachment`; the five
+ * M4 order purposes as amended by T4-07) only while the caller holds that key for the company.
  */
 function ownershipWhere(ctx: SessionContext): Prisma.FileObjectWhereInput {
   const company = activeCompany(ctx);
@@ -183,14 +184,17 @@ export type UploadReadVia = "owner" | "company" | "entity" | "staff";
  * `attached_type` never passes the attached-entity path (404).
  */
 const ATTACHED_PURPOSES: Readonly<Record<string, readonly UploadPurpose[]>> = {
-  Document: ["verification_document", "certification"],
+  Document: ["verification_document", "certification", "order_document", "shipment_document"],
   Product: ["product_image", "product_document"],
   ProductRevision: ["product_image", "product_document"],
   ModerationAppeal: ["product_image", "product_document"],
   SupplierCompany: ["company_logo", "company_cover", "company_photo", "company_catalog", "certification"],
   Rfq: ["rfq_attachment"],
   Quotation: ["quotation_attachment"],
-  Message: ["inquiry_attachment"],
+  Message: ["inquiry_attachment", "order_message_attachment"],
+  // M4 order purposes (ADR-010 item 9): decided only by order-access/files.ts.
+  Order: ["delivery_photo"],
+  Shipment: ["delivery_evidence"],
 };
 
 const viaOf = (party: string | null): "entity" | "staff" | null => (party === null ? null : party === "staff" ? "staff" : "entity");
@@ -205,6 +209,10 @@ export async function attachedEntityReadVia(ctx: SessionContext, f: FileRow): Pr
   if (!f.attachedId || !f.attachedType) return null;
   if (!f.purpose || !(ATTACHED_PURPOSES[f.attachedType] ?? []).includes(f.purpose as UploadPurpose)) return null;
   const p = ctx.principal;
+  // ADR-010 item 9: the five M4 order purposes (order and shipment documents, delivery photos, order message files,
+  // delivery evidence) are decided only by order-access (purpose ↔ type binding, file listed on the entity, readers of
+  // the order; delivery evidence staff-only). They never reach the M1–M3 cases below.
+  if (isOrderFilePurpose(f.purpose)) return orderFileReadVia(db(), ctx, f);
   const productReader = (supplierId: string) =>
     can(p, "supplier.products.view", { supplierCompanyId: supplierId }) ? "entity" : can(p, "admin.moderation.view") ? "staff" : null;
   switch (f.attachedType) {
