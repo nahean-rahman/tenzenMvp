@@ -30,11 +30,12 @@
       "pr": "9"
     },
     "M3": {
-      "status": "in_progress",
+      "status": "verified",
       "attempts": 1,
       "branch": "m3-quoting",
-      "updated": "2026-12-01T05:47:38.429Z",
-      "note": "build done; review panel"
+      "updated": "2026-12-02T06:56:42.182Z",
+      "note": "merged PR #10 into develop",
+      "pr": "10"
     },
     "M4": {
       "status": "pending",
