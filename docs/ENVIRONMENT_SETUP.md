@@ -38,7 +38,7 @@ pnpm dev                              # http://localhost:3000
 | `pnpm test:unit` | Vitest project `unit` (`packages/*/src` and `apps/web/src`) |
 | `pnpm test:api` | Vitest project `api` (`tests/api`) against a real PostgreSQL via `with-db` |
 | `pnpm db:migrate:check` | Applies all migrations to an empty database, then fails on drift between migrations and `schema.prisma` |
-| `E2E_GREP=@smoke pnpm e2e` | Builds and starts the app on port 3100, runs Playwright at widths 375, 390, 768, 1280 and 1440. Fails if no test matches `E2E_GREP` |
+| `E2E_GREP=@smoke pnpm e2e` | Builds and starts the app on port 3100 (`E2E_PORT=3101` picks another port, e.g. for a second worktree running at the same time), runs Playwright at widths 375, 390, 768, 1280 and 1440. Fails if no test matches `E2E_GREP` |
 | `PLAYWRIGHT_BASE_URL=<url> pnpm e2e` | Runs against a deployed URL; no database or server is started. Set `VERCEL_AUTOMATION_BYPASS_SECRET` (CI secret) when the deployment is protected; Playwright then sends the `x-vercel-protection-bypass` header |
 | `./scripts/verify.sh ci` | The CI gate: lint, typecheck, unit, migrations, API, docs, traceability structure |
 | `pnpm build && node scripts/bundle-budget.mjs` | First-load JS budget for key public routes (CI job `bundle-budget`; budgets in `scripts/bundle-budget.json`) |

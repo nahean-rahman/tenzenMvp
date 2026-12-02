@@ -6,7 +6,10 @@ import { defineConfig, devices } from "@playwright/test";
 process.env.E2E_RUN_ID ??= randomUUID();
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || undefined;
-const localURL = "http://localhost:3100";
+// Local app port: E2E_PORT lets parallel lanes (each in its own worktree and DB) run side by side; 3100 by default.
+const port = Number(process.env.E2E_PORT || 3100);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("E2E_PORT must be a port number 1024-65535");
+const localURL = `http://localhost:${port}`;
 const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 
 const widths = [375, 390, 768, 1280, 1440] as const;
@@ -36,7 +39,8 @@ export default defineConfig({
   webServer: baseURL
     ? undefined
     : {
-        command: "pnpm --filter @tenzen/web build && pnpm --filter @tenzen/web start",
+        // `next start` directly so the port follows E2E_PORT (the package `start` script pins 3100).
+        command: `pnpm --filter @tenzen/web build && pnpm --filter @tenzen/web exec next start --port ${port}`,
         url: `${localURL}/api/health`,
         timeout: 240_000,
         reuseExistingServer: false,
