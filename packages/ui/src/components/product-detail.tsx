@@ -27,6 +27,7 @@ import { Button, IconButton } from "./button";
 import { Dialog } from "./dialog";
 import { DefaultLink, type LinkComponent } from "./link";
 import { RecordId } from "./misc";
+import { IMAGE_SIZES, responsiveImage } from "../lib/responsive-image";
 import { LoadingRegion, Skeleton } from "./skeleton";
 import { StatusTimeline, type TimelineEntry } from "./timeline";
 import { focusRing } from "./ui-classes";
@@ -45,8 +46,10 @@ export interface ImageGalleryProps {
   initialIndex?: number;
   onIndexChange?: (index: number) => void;
   aspect?: "4/3" | "1/1";
-  /** Offer the full-size zoom view (default true). */
+  /** Offer the full-size zoom view (default true). The zoom is the only place the original file loads (T4-F7). */
   zoom?: boolean;
+  /** CSS `sizes` of the main image for the UPL-09 renditions (default: full width on phones, half from 768 px). */
+  sizes?: string;
   loading?: boolean;
   className?: string;
 }
@@ -63,6 +66,7 @@ export function ImageGallery({
   onIndexChange,
   aspect = "4/3",
   zoom = true,
+  sizes = IMAGE_SIZES.gallery,
   loading,
   className,
 }: ImageGalleryProps) {
@@ -151,7 +155,7 @@ export function ImageGallery({
       >
         <img
           key={current.id}
-          src={current.src}
+          {...responsiveImage(current.src, sizes)}
           alt={current.alt}
           // PERF S6: the main gallery image is the PDP's LCP element.
           fetchPriority="high"
@@ -218,7 +222,13 @@ export function ImageGallery({
                     focusRing,
                   )}
                 >
-                  <img src={img.src} alt="" className="size-full object-cover" />
+                  <img
+                    {...responsiveImage(img.src, IMAGE_SIZES.galleryThumb)}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="size-full object-cover"
+                  />
                 </button>
               </li>
             ))}

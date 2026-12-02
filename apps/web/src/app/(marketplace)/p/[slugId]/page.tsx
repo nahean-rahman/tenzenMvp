@@ -38,6 +38,7 @@ import {
   formatQuantity,
   metricText,
   priceRangeSpoken,
+  responsiveImage,
   type PriceRange,
   type UnitLabel,
   type VerificationLevel,
@@ -695,7 +696,7 @@ function SupplierRail({
         >
           {s.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- served by UPL-09
-            <img src={s.logoUrl} alt="" className="size-full object-cover" />
+            <img {...responsiveImage(s.logoUrl, "48px")} alt="" className="size-full object-cover" />
           ) : (
             <span className="t-body-strong">{s.name.slice(0, 1)}</span>
           )}

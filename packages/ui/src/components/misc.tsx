@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { formatDate, formatMoney, type Currency } from "@tenzen/shared";
 import { cn } from "../cn";
+import { responsiveImage } from "../lib/responsive-image";
 
 /* ------------------------------------------------------------------ Avatar */
 const initialsOf = (name: string) =>
@@ -36,7 +37,7 @@ export function Avatar({
       )}
     >
       {src ? (
-        <img src={src} alt="" className="size-full object-cover" />
+        <img {...responsiveImage(src, `${size}px`)} alt="" className="size-full object-cover" />
       ) : (
         <span aria-hidden="true">{initialsOf(name)}</span>
       )}

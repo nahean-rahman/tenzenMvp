@@ -16,6 +16,7 @@ import type { VerificationLevel } from "../status";
 import { Badge, VerificationBadge } from "./badge";
 import { Button, IconButton } from "./button";
 import { DefaultLink, type LinkComponent } from "./link";
+import { IMAGE_SIZES, responsiveImage } from "../lib/responsive-image";
 import { Avatar, RecordId } from "./misc";
 import { LoadingRegion, Skeleton, SkeletonProductCard } from "./skeleton";
 import { focusRing } from "./ui-classes";
@@ -25,6 +26,11 @@ export interface CardImage {
   src: string;
   /** Describe the product/photo. Pass "" only when the image is purely decorative. */
   alt: string;
+  /**
+   * CSS `sizes` for the UPL-09 renditions (T4-F7) when the image is laid out narrower or wider than the component's
+   * default (`IMAGE_SIZES`). Ignored for sources other than UPL-09.
+   */
+  sizes?: string;
 }
 
 /** A card action. `href` renders a link styled as a button; otherwise `onClick`. */
@@ -284,7 +290,7 @@ function ProductGridCard({
       >
         {image ? (
           <img
-            src={image.src}
+            {...responsiveImage(image.src, image.sizes ?? IMAGE_SIZES.productCard)}
             alt={image.alt}
             {...imgLoading(priority)}
             decoding="async"
@@ -415,7 +421,7 @@ function ProductListRow({
         <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-slate-teal-50 @xl:aspect-auto @xl:w-44 @3xl:w-56">
           {image ? (
             <img
-              src={image.src}
+              {...responsiveImage(image.src, image.sizes ?? IMAGE_SIZES.productListCard)}
               alt={image.alt}
               {...imgLoading(priority)}
               decoding="async"
@@ -600,7 +606,7 @@ export function SupplierCard({
       <div className="relative h-16 w-full overflow-hidden bg-slate-teal-100">
         {cover ? (
           <img
-            src={cover.src}
+            {...responsiveImage(cover.src, cover.sizes ?? IMAGE_SIZES.supplierCover)}
             alt={cover.alt}
             data-testid="supplier-card-cover"
             {...imgLoading(priority)}
@@ -665,7 +671,13 @@ export function SupplierCard({
                 key={`${p.src}-${i}`}
                 className="aspect-square overflow-hidden rounded-md bg-slate-teal-50"
               >
-                <img src={p.src} alt={p.alt} loading="lazy" className="size-full object-cover" />
+                <img
+                  {...responsiveImage(p.src, p.sizes ?? IMAGE_SIZES.supplierThumb)}
+                  alt={p.alt}
+                  loading="lazy"
+                  decoding="async"
+                  className="size-full object-cover"
+                />
               </li>
             ))}
           </ul>
@@ -758,7 +770,13 @@ export function CategoryTile({
     >
       <span className="block aspect-[4/3] w-full overflow-hidden bg-slate-teal-50">
         {image ? (
-          <img src={image.src} alt="" loading="lazy" className="size-full object-cover" />
+          <img
+            {...responsiveImage(image.src, image.sizes ?? IMAGE_SIZES.categoryTile)}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+          />
         ) : (
           <span
             className="flex size-full items-center justify-center text-ink-muted"

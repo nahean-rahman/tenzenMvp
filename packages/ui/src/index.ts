@@ -355,6 +355,7 @@ export * from "./lib/rich-text";
 export * from "./lib/tree";
 export * from "./lib/document-checklist";
 export * from "./lib/discovery";
+export * from "./lib/responsive-image";
 export * from "./lib/quoting";
 export * from "./lib/messaging";
 export * from "./lib/orders";
