@@ -167,6 +167,7 @@ export function OrderList({ filters }: { filters: OrderListFilters }) {
     {
       id: "payment",
       header: "Payment",
+      mobile: "field",
       cell: (o) => (
         <span data-testid="order-payment-status">
           <PaymentStatusBadge status={o.paymentStatus ?? null} />
@@ -176,6 +177,7 @@ export function OrderList({ filters }: { filters: OrderListFilters }) {
     {
       id: "eta",
       header: "Shipment ETA",
+      mobile: "field",
       cell: (o) => {
         const eta = o.shipment?.newEta ?? o.shipment?.eta ?? null;
         return eta ? <DateText value={dayInstant(eta)} /> : "—";
@@ -308,6 +310,8 @@ export function OrderList({ filters }: { filters: OrderListFilters }) {
               manualSort
               columnToggle={false}
               tableFrom="4xl"
+              // 04 §11: payment status and shipment ETA stay visible on phone cards too (all short values).
+              mobileFieldLimit={5}
               rowActions={(o) => (
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/buyer/orders/${o.id}`} aria-label={`View order ${o.id}`}>
