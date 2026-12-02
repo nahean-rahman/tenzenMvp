@@ -8,8 +8,12 @@
 // Buyer and supplier roles use the seeded accounts (docs/DATABASE_SCHEMA.md "Seed accounts"). Staff use a fixture
 // account per role with the same single staff role, enrolled in 2FA through the real endpoints (the seeded staff
 // accounts have no TOTP secret, and enrolling them would change the seed other suites sign in with).
+//
+// M4 (T4-37, ADR-007 §8 M4 amendment, CTO D11): FF_RELEASE_M4_ORDERS ships on (T4-36), so each role must also SEE the
+// six M4 nav targets its permissions allow (buyer Orders + Shipments, supplier Orders + Shipping, admin Orders +
+// Shipments) and they must render; FF_RELEASE_M5_MONEY_SUPPORT stays off, so no visible link may lead to an M5 page.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import type { StaffRole } from "@tenzen/shared";
+import { roleGrants, type PermissionKey, type RoleCode, type StaffRole } from "@tenzen/shared";
 import { isolateClient } from "../auth/helpers";
 import { enrolledStaffSession } from "../auth/staff-api";
 import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
@@ -17,19 +21,19 @@ import { BUYER_OWNER, SUPPLIER_OWNER, getMe, hydrated, isMobile, signIn } from "
 
 type Who =
   | { label: string; guest: true }
-  | { label: string; seed: string; footer?: boolean }
+  | { label: string; seed: string; role: RoleCode; footer?: boolean }
   | { label: string; staff: StaffRole };
 
 const PEOPLE: Who[] = [
   { label: "guest", guest: true },
-  { label: "buyer owner", seed: BUYER_OWNER, footer: true },
-  { label: "buyer viewer", seed: "lena.fischer@example.test" },
-  { label: "supplier owner", seed: SUPPLIER_OWNER },
-  { label: "supplier manager", seed: "nabila.sultana@example.test" },
-  { label: "supplier sales", seed: "tariq.aziz@example.test" },
-  { label: "supplier logistics", seed: "shafiq.ullah@example.test" },
-  { label: "supplier finance", seed: "rehana.parvin@example.test" },
-  { label: "supplier viewer", seed: "mizanur.rahman@example.test" },
+  { label: "buyer owner", seed: BUYER_OWNER, role: "buyer.owner", footer: true },
+  { label: "buyer viewer", seed: "lena.fischer@example.test", role: "buyer.viewer" },
+  { label: "supplier owner", seed: SUPPLIER_OWNER, role: "supplier.owner" },
+  { label: "supplier manager", seed: "nabila.sultana@example.test", role: "supplier.manager" },
+  { label: "supplier sales", seed: "tariq.aziz@example.test", role: "supplier.sales" },
+  { label: "supplier logistics", seed: "shafiq.ullah@example.test", role: "supplier.logistics" },
+  { label: "supplier finance", seed: "rehana.parvin@example.test", role: "supplier.finance" },
+  { label: "supplier viewer", seed: "mizanur.rahman@example.test", role: "supplier.viewer" },
   { label: "staff super_admin", staff: "super_admin" },
   { label: "staff verification", staff: "verification" },
   { label: "staff moderator", staff: "moderator" },
@@ -38,6 +42,46 @@ const PEOPLE: Who[] = [
   { label: "staff disputes", staff: "disputes" },
   { label: "staff support", staff: "support" },
 ];
+
+/**
+ * The six M4 nav targets (ADR-007 §8 M4 amendment) and the permission that shows each one (nav-config `requires`;
+ * the buyer sidebar items show for every buyer role, which all hold the view keys). Admin items need the admin console.
+ */
+const M4_NAV: { path: string; kind: "buyer" | "supplier" | "staff"; key: PermissionKey }[] = [
+  { path: "/buyer/orders", kind: "buyer", key: "buyer.orders.view" },
+  { path: "/buyer/shipments", kind: "buyer", key: "buyer.shipments.view" },
+  { path: "/supplier/orders", kind: "supplier", key: "supplier.orders.view" },
+  { path: "/supplier/shipments", kind: "supplier", key: "supplier.shipments.view" },
+  { path: "/admin/orders", kind: "staff", key: "admin.orders.view" },
+  { path: "/admin/shipments", kind: "staff", key: "admin.shipments.view" },
+];
+
+/** M5 pages (FF_RELEASE_M5_MONEY_SUPPORT, off): no visible link may point at them (ADR-007 §8, M4 scope §11). */
+const M5_PATHS = [
+  "/supplier/finance",
+  "/supplier/support",
+  "/admin/disputes",
+  "/admin/finance",
+  "/admin/audit",
+  "/admin/settings/roles",
+  "/admin/settings/orders",
+  "/support/tickets",
+  "/support/search",
+  "/support/kb",
+];
+
+/** The M4 nav targets this person's own role must see. */
+function expectedM4(who: Who): string[] {
+  if ("guest" in who) return [];
+  const role: RoleCode = "staff" in who ? `staff.${who.staff}` : who.role;
+  const kind = role.split(".")[0];
+  return M4_NAV.filter(
+    (t) =>
+      t.kind === kind &&
+      roleGrants(role, t.key) &&
+      (t.kind !== "staff" || roleGrants(role, "console.admin.access")),
+  ).map((t) => t.path);
+}
 
 /** Where each target was seen (surface names), keyed by path + query. */
 type Targets = Map<string, Set<string>>;
@@ -60,7 +104,9 @@ async function visibleHrefs(scope: Locator): Promise<string[]> {
     .locator("a[href]")
     .evaluateAll((els) =>
       els
-        .filter((e) => (e as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+        .filter((e) =>
+          (e as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+        )
         .map((e) => e.getAttribute("href") ?? ""),
     );
 }
@@ -92,7 +138,9 @@ async function collectAccountMenu(page: Page, targets: Targets, surface: string,
     const before = page.url();
     await page.getByTestId("account-menu").getByRole("menuitem", { name, exact: true }).click();
     // An item for the page already open does not navigate; the surface itself is checked anyway.
-    await page.waitForURL((u) => u.toString() !== before, { timeout: 10_000 }).catch(() => undefined);
+    await page
+      .waitForURL((u) => u.toString() !== before, { timeout: 10_000 })
+      .catch(() => undefined);
     add(targets, page, page.url(), `${from} avatar menu › ${name}`);
   }
 }
@@ -161,7 +209,12 @@ async function collectWorkspace(page: Page, targets: Targets, home: string, appL
   await collectAccountMenu(page, targets, home, from);
 }
 
-const APP_LABEL = { buyer: "Buyer", supplier: "Supplier", admin: "Admin", support: "Support" } as const;
+const APP_LABEL = {
+  buyer: "Buyer",
+  supplier: "Supplier",
+  admin: "Admin",
+  support: "Support",
+} as const;
 
 /** Loads one target; returns why it is a dead end, or null. */
 async function deadEnd(page: Page, path: string): Promise<string | null> {
@@ -183,7 +236,7 @@ async function deadEnd(page: Page, path: string): Promise<string | null> {
   return null;
 }
 
-test.describe("@WF-110 @WF-111 @WF-114 @WF-115 @WF-116 no visible nav link is a dead end (M3 D4)", () => {
+test.describe("@WF-110 @WF-111 @WF-114 @WF-115 @WF-116 no visible nav link is a dead end (M3 D4, M4 D11)", () => {
   for (const who of PEOPLE) {
     test(`@WF-110 ${who.label}: every visible nav target renders (no 404, no denial)`, async ({
       page,
@@ -199,9 +252,20 @@ test.describe("@WF-110 @WF-111 @WF-114 @WF-115 @WF-116 no visible nav link is a 
       if (!("guest" in who)) {
         const me = await getMe(page);
         expect(me.workspaces.length, `${who.label} has a workspace`).toBeGreaterThan(0);
-        for (const w of me.workspaces) await collectWorkspace(page, targets, w.homePath, APP_LABEL[w.kind]);
+        for (const w of me.workspaces)
+          await collectWorkspace(page, targets, w.homePath, APP_LABEL[w.kind]);
       }
       expect(targets.size, "links collected").toBeGreaterThan(3);
+
+      // M4 switch on: every M4 nav target this role may use is visible somewhere in its shell.
+      const paths = new Set([...targets.keys()].map((k) => k.split("?")[0]!));
+      const missing = expectedM4(who).filter((p) => !paths.has(p));
+      expect(missing, `${who.label}: M4 nav targets not shown`).toEqual([]);
+      // M5 switch off: no visible link to an M5 page.
+      const m5 = [...targets.keys()].filter((k) =>
+        M5_PATHS.some((p) => k === p || k.startsWith(`${p}/`) || k.startsWith(`${p}?`)),
+      );
+      expect(m5, `${who.label}: visible links to M5 pages`).toEqual([]);
 
       const problems: string[] = [];
       for (const [path, from] of targets) {

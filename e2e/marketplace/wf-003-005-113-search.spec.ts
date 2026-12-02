@@ -234,9 +234,17 @@ test.describe("@WF-003 search results grid", () => {
       new RegExp(`/p/.+-${l.tote.publicId}$`),
     );
     await expect(tote.getByRole("button", { name: "Contact Supplier" })).toBeVisible();
-    // D2: no Request order while FF_RELEASE_M4_ORDERS is off. FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8
-    // amendment), so the Post RFQ aside shows, carries the search words, and its target renders.
-    await expect(list.getByText("Request order")).toHaveCount(0);
+    // FF_RELEASE_M4_ORDERS ships on (T4-36, ADR-007 §8 M4 amendment, CTO D11; hidden under D2 before): the card
+    // offers "Request order" (D-01, ORD-01); a visitor is sent to sign in first and comes back to this search (its
+    // signed-in behaviour, adding to the Draft and opening the cart, is covered in e2e/buyer/request-order.spec.ts).
+    // FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so the Post RFQ aside shows, carries the search
+    // words, and its target renders.
+    const order = tote.getByRole("button", { name: "Request order" });
+    await expect(order).toBeVisible();
+    await order.click();
+    await expect(page).toHaveURL(`/auth/sign-in?next=${encodeURIComponent(`/search?q=${l.tok}`)}`);
+    await page.goBack();
+    await expect(tote.getByRole("button", { name: "Request order" })).toBeVisible();
     const rfq = page.getByTestId("search-post-rfq");
     await expect(rfq).toBeVisible();
     const rfqLink = rfq.getByRole("link", { name: "Post RFQ" });

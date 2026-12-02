@@ -16,10 +16,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { createUser, db, isolateClient } from "../auth/helpers";
-import {
-  expectNoAxeViolations,
-  expectNoHorizontalOverflow,
-} from "../design-system/helpers";
+import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { REMOTE } from "../remote";
 import { jutebagsCategory, pickOption } from "../supplier/helpers";
 import { rolePage } from "./harness";
@@ -128,7 +125,9 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     await page.getByRole("option", { name: `${top.name} › ${sub.name}`, exact: true }).click();
     const editor = page.getByRole("textbox", { name: /^Description and specifications/ });
     await editor.click();
-    await page.keyboard.type("Laminated jute totes, 40 x 35 x 15 cm, two-colour print (fictional).");
+    await page.keyboard.type(
+      "Laminated jute totes, 40 x 35 x 15 cm, two-colour print (fictional).",
+    );
     await page.keyboard.press("Tab");
     await expect(page.getByTestId("rfq-save-state")).toContainText(/Saved ·/);
     await checkPage(page);
@@ -170,8 +169,10 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     expect(Math.round((rfq.deadline!.getTime() - rfq.publishedAt!.getTime()) / DAY)).toBe(30);
     // Matching suppliers are notified (BR-NOT-15 / RFQ-03): both fixture suppliers' owners.
     for (const s of [a, b]) {
-      expect(await noticesFor(s.owner.id, "rfq.matching", rfqId), `rfq.matching for ${s.publicId}`)
-        .toHaveLength(1);
+      expect(
+        await noticesFor(s.owner.id, "rfq.matching", rfqId),
+        `rfq.matching for ${s.publicId}`,
+      ).toHaveLength(1);
     }
 
     // ---- 2-3. Two Verified suppliers find it in /supplier/rfqs and quote through the composer (WF-046 / WF-047) ---
@@ -189,9 +190,9 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     // ---- 4. Buyer: the RFQ detail lists both; shortlist A (BQT-03 → RFQ Shortlisted) -------------------------------
     await page.goto(`/buyer/rfqs/${rfqId}`);
     await expect(page.getByTestId("rfq-detail")).toBeVisible();
-    await expect(page.getByTestId("rfq-responses").getByRole("heading", { level: 2 })).toContainText(
-      "Supplier Responses (2)",
-    );
+    await expect(
+      page.getByTestId("rfq-responses").getByRole("heading", { level: 2 }),
+    ).toContainText("Supplier Responses (2)");
     const rowOf = (qt: string) => page.locator(`[data-testid="quotation-actions-${qt}"]:visible`);
     await rowOf(qa).getByTestId("quotation-menu").click();
     await page.getByRole("menuitem", { name: "Shortlist" }).click();
@@ -215,7 +216,9 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     await expect(table(page).locator("table")).toHaveAttribute("data-columns", "2");
     await expect(table(page).locator("thead th").filter({ hasText: qa })).toContainText("Verified");
     // B is cheaper (Lowest), A is faster.
-    await expect(table(page).locator('[data-row="unit-price"] [data-best="Lowest"]')).toHaveCount(1);
+    await expect(table(page).locator('[data-row="unit-price"] [data-best="Lowest"]')).toHaveCount(
+      1,
+    );
     await checkPage(page);
 
     // ---- 6. Request a revision from A (BQT-04 → Revision Requested) ------------------------------------------------
@@ -243,9 +246,12 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     await expect(supA.getByTestId("quotation-total")).toContainText("$2,700.00");
     await checkPage(supA);
     await supA.getByRole("button", { name: "Submit Revision" }).click();
-    await expect(supA.getByTestId("quotation-flash")).toContainText(`Version 2 of ${qa} was sent.`, {
-      timeout: 15_000,
-    });
+    await expect(supA.getByTestId("quotation-flash")).toContainText(
+      `Version 2 of ${qa} was sent.`,
+      {
+        timeout: 15_000,
+      },
+    );
     const view = supA.getByTestId("quotation-view");
     await expect(view.getByTestId("quotation-status")).toContainText("Revised");
     await expect(supA.getByTestId("quotation-version-diff")).toContainText(
@@ -332,11 +338,13 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     const rfqAfter = await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } });
     expect(rfqAfter).toMatchObject({ status: "awarded", awardedQuotationId: qA.id });
 
-    // The UI: plain text, no order link (FF_RELEASE_M4_ORDERS off), and it survives a reload.
+    // The UI: FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11), so the order is a link to
+    // its WF-026 page (it was plain text under D2), and it survives a reload.
     const text = `${order.publicId} · Pending Supplier Acceptance`;
+    const orderHref = `/buyer/orders/${order.publicId}`;
     await expect(page.getByTestId("compare-notice")).toContainText(`Quotation ${qa} accepted.`);
     await expect(page.getByTestId("compare-order")).toHaveText(`Order ${text}`);
-    await expect(page.locator('a[href*="/orders"]')).toHaveCount(0);
+    await expect(page.getByTestId("compare-order-link")).toHaveAttribute("href", orderHref);
     await checkPage(page);
     await page.reload();
     await expect(page.getByTestId("compare-order")).toHaveText(`Order ${text}`);
@@ -345,6 +353,14 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
       "data-status",
       "awarded",
     );
+    await checkPage(page);
+
+    // J2 step 9 (M4, WORKFLOWS J2): the order link on WF-017 opens the order (WF-026) in Pending Supplier Acceptance.
+    await expect(page.getByTestId("rfq-order-link")).toHaveAttribute("href", orderHref);
+    await page.getByTestId("rfq-order-link").click();
+    await expect(page).toHaveURL(new RegExp(`${orderHref}$`));
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(order.publicId);
+    await expect(page.getByTestId("order-status")).toContainText("Pending Supplier Acceptance");
     await checkPage(page);
 
     // ---- Audit rows: one per state change -----------------------------------------------------------------------
@@ -494,7 +510,9 @@ test.describe("@J2 M3 expiry jobs with a controllable clock (CRON-02, CRON-03)",
       expect(JSON.stringify(await buyerView.json())).toContain('"status":"expired"');
 
       // CRON-02 at the test clock: the quotation past its validity expires.
-      const q = await page.request.get(`/api/cron/quotations-expire?now=${NOW}`, { headers: cronAuth });
+      const q = await page.request.get(`/api/cron/quotations-expire?now=${NOW}`, {
+        headers: cronAuth,
+      });
       expect(q.status(), await q.text()).toBe(200);
       const qBody = (await q.json()) as { affectedIds: string[] };
       expect(qBody.affectedIds).toContain(qt);
@@ -515,7 +533,9 @@ test.describe("@J2 M3 expiry jobs with a controllable clock (CRON-02, CRON-03)",
         headers: cronAuth,
       });
       expect(((await again.json()) as { affectedIds: string[] }).affectedIds).not.toContain(qt);
-      const againR = await page.request.get(`/api/cron/rfqs-expire?now=${NOW}`, { headers: cronAuth });
+      const againR = await page.request.get(`/api/cron/rfqs-expire?now=${NOW}`, {
+        headers: cronAuth,
+      });
       expect(((await againR.json()) as { affectedIds: string[] }).affectedIds).not.toContain(
         rfqDeadline,
       );

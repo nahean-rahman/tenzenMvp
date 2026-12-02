@@ -1,8 +1,8 @@
 // WF-110 console variant of the portal shell (Admin and Support consoles) and the D-13 switcher for staff. (QA)
 // The admin sidebar groups come from spec 03 section E: Overview · Trust · Marketplace · Trade · Operations ·
-// Finance · System, filtered by the release switches (ADR-007 §8 amendment, T3-30): with FF_RELEASE_M3_QUOTING on and
-// M4 / M5 off, Operations (Orders, Shipments), Finance and System (Audit logs, Settings) are hidden, so a super admin
-// sees Overview · Trust · Marketplace · Trade. The switcher never offers a Buyer Portal inside the Admin console
+// Finance · System, filtered by the release switches (ADR-007 §8 amendments, T3-30, T4-36): with FF_RELEASE_M3_QUOTING
+// and FF_RELEASE_M4_ORDERS on and M5 off, Finance and System (Audit logs, Settings) are hidden, so a super admin sees
+// Overview · Trust · Marketplace · Trade · Operations (Orders, Shipments; hidden before T4-36, CTO D11). The switcher never offers a Buyer Portal inside the Admin console
 // (spec 03, D-13).
 import { expect, test, type Page } from "@playwright/test";
 import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
@@ -15,7 +15,12 @@ import {
   isMobile,
 } from "./helpers";
 
-const ADMIN_GROUPS = ["Overview", "Trust", "Marketplace", "Trade"];
+const ADMIN_GROUPS = ["Overview", "Trust", "Marketplace", "Trade", "Operations"];
+/** The Operations group's M4 pages (WF-068, WF-070) and their headings. */
+const OPERATIONS_PAGES = [
+  ["/admin/orders", "Orders"],
+  ["/admin/shipments", "Shipments"],
+] as const;
 /** The Trade group's M3 pages (WF-067) and the tab each one opens on the monitoring page. */
 const TRADE_PAGES = [
   ["/admin/inquiries", "Inquiries"],
@@ -43,7 +48,9 @@ async function sidebarGroups(page: Page, appLabel: string): Promise<string[]> {
   return side
     .getByRole("list")
     .evaluateAll((lists) =>
-      lists.map((l) => document.getElementById(l.getAttribute("aria-labelledby") ?? "")?.textContent ?? ""),
+      lists.map(
+        (l) => document.getElementById(l.getAttribute("aria-labelledby") ?? "")?.textContent ?? "",
+      ),
     );
 }
 
@@ -56,7 +63,11 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
   test("@WF-110 @WF-115 super admin: admin shell with spec 03 groups, switcher lists only the two consoles, switch to Support", async ({
     page,
   }) => {
-    const u = await createUser({ tag: "superadm", name: "Ayesha QA (fictional)", staffRoles: ["super_admin"] });
+    const u = await createUser({
+      tag: "superadm",
+      name: "Ayesha QA (fictional)",
+      staffRoles: ["super_admin"],
+    });
     await enrolStaffViaUi(page, "admin", u.email);
     await page.getByRole("checkbox", { name: "I have saved my backup codes" }).click();
     await page.getByTestId("enrol-continue").click();
@@ -74,11 +85,14 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
         "aria-current",
         "page",
       );
-      for (const [href] of TRADE_PAGES) await expect(side.locator(`a[href="${href}"]`)).toHaveCount(1);
-      // M4 / M5 targets stay hidden while their switches are off (D4: no link to an unbuilt page).
+      for (const [href] of TRADE_PAGES)
+        await expect(side.locator(`a[href="${href}"]`)).toHaveCount(1);
+      for (const [href] of OPERATIONS_PAGES)
+        await expect(side.locator(`a[href="${href}"]`)).toHaveCount(1);
+      // M5 targets stay hidden while their switch is off (D4: no link to an unbuilt page).
       await expect(
         side.locator(
-          'a[href^="/admin/orders"], a[href^="/admin/shipments"], a[href^="/admin/finance"], a[href^="/admin/disputes"], a[href^="/admin/audit"], a[href="/admin/settings/roles"]',
+          'a[href^="/admin/finance"], a[href^="/admin/disputes"], a[href^="/admin/audit"], a[href="/admin/settings/roles"]',
         ),
       ).toHaveCount(0);
       await expectNoAxeViolations(page);
@@ -96,6 +110,14 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
       );
       await expect(page.getByTestId("not-found")).toHaveCount(0);
     }
+    // The Operations links' targets render too (M4, T4-36).
+    for (const [href] of OPERATIONS_PAGES) {
+      const res = await page.goto(href);
+      expect(res?.status(), href).toBe(200);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByTestId("not-found")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "You don't have access" })).toHaveCount(0);
+    }
     await page.goto("/admin");
     await hydrated(page);
 
@@ -104,7 +126,9 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
     await page.getByTestId("account-menu-trigger").click();
     const menu = page.getByRole("menu");
     await expect(page.getByTestId("workspace-option")).toHaveCount(2);
-    await expect(menu.getByText(/Buyer Portal|Supplier Portal|Buyer workspace|Supplier workspace/)).toHaveCount(0);
+    await expect(
+      menu.getByText(/Buyer Portal|Supplier Portal|Buyer workspace|Supplier workspace/),
+    ).toHaveCount(0);
     await page.locator('[data-testid="workspace-option"][data-workspace="support"]').click();
     await expect(page).toHaveURL(/\/support$/);
     await hydrated(page);

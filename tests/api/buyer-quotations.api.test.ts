@@ -3,8 +3,8 @@
 // 409 with details, one audit row per change, and accept per ADR-008 item 4: exactly one order with the copied money
 // (minor units, total = quotation total), siblings Not Selected, RFQ Awarded, idempotent replay, two concurrent accepts
 // on one RFQ → one 200 and one 409, inquiry quotations (no siblings), the BR-QT-13 validity boundary, a missing FX rate
-// (409, nothing written), BR-QT-14 / B-79 and BR-ORD-32 / B-69 flag on and off, and the BR-NOT-05/06 notices (links to
-// the quotation until M4, CTO D2). Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
+// (409, nothing written), BR-QT-14 / B-79 and BR-ORD-32 / B-69 flag on and off, and the BR-NOT-05/06 notices (order
+// notices link to the order pages since FF_RELEASE_M4_ORDERS shipped in T4-36, ADR-008 item 4.7; the quotation before). Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { FlagKey, MembershipRole } from "@tenzen/shared";
@@ -539,13 +539,14 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
     expect(orderAudit.map((a) => [a.action, a.entityType, a.actorId])).toEqual([["order.created", "Order", b.manager.id]]);
     expect(orderAudit[0]!.after).toMatchObject({ status: "pending_supplier_acceptance", quotationId: q1.publicId, quotationVersion: 1, totalMinor: 330_000, currency: "USD" });
 
-    // BR-NOT-05 / BR-NOT-06; CTO D2: order notices link to the quotation's context until M4.
+    // BR-NOT-05 / BR-NOT-06. ADR-008 item 4.7 / CTO D11: with FF_RELEASE_M4_ORDERS shipped (T4-36) the order notices
+    // created from now on link to the order pages; the quotation decision notice still links to the quotation.
     expect((await noticesFor(s1Owner.id, "quotation.accepted")).filter((n) => n.link === `/supplier/quotations/${q1.publicId}`)).toHaveLength(1);
     const supOrder = (await noticesFor(s1Owner.id, "order.created_supplier")).filter((n) => n.title.includes(o.publicId));
-    expect(supOrder.map((n) => n.link)).toEqual([`/supplier/quotations/${q1.publicId}`]);
+    expect(supOrder.map((n) => n.link)).toEqual([`/supplier/orders/${o.publicId}`]);
     for (const m of [b.owner, b.manager, b.viewer]) {
       const n = (await noticesFor(m.id, "order.created_buyer")).filter((x) => x.title.includes(o.publicId));
-      expect(n.map((x) => x.link)).toEqual([`/buyer/rfqs/${rfq.publicId}`]);
+      expect(n.map((x) => x.link)).toEqual([`/buyer/orders/${o.publicId}`]);
     }
     // BR-NOT-20 (B-68): no Not Selected notice while FF_NOTIFY_TRADE_EVENTS is off.
     expect((await noticesFor(s2Owner.id, "quotation.not_selected")).filter((n) => n.title.includes(q2.publicId))).toHaveLength(0);
@@ -603,8 +604,9 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
     expect((await db.quotation.findUniqueOrThrow({ where: { id: qb.id } })).status).toBe("submitted");
     const [o] = await ordersFor([qa.id]);
     expect(o!.items[0]!.name).toBe(`Quotation ${qa.publicId}`);
+    // ADR-008 item 4.7 / CTO D11: the order page once FF_RELEASE_M4_ORDERS ships (T4-36), no longer the inquiry.
     expect((await noticesFor(b.owner.id, "order.created_buyer")).filter((n) => n.title.includes(o!.publicId)).map((n) => n.link)).toEqual([
-      `/buyer/inquiries/${inq.publicId}`,
+      `/buyer/orders/${o!.publicId}`,
     ]);
     expect(await actions(inq.id)).toEqual([]);
 

@@ -667,7 +667,7 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     await expect(heart).toBeFocused();
   });
 
-  test("@WF-007 below 768 px the sticky bar holds [Save] [Send Inquiry] [Request Quote] above the bottom nav; from 768 px it is hidden", async ({
+  test("@WF-007 below 768 px the sticky bar holds [Save] [Send Inquiry] [Request Quote] [Request order] above the bottom nav; from 768 px it is hidden", async ({
     page,
   }) => {
     await signIn(page, BUYER_OWNER);
@@ -682,13 +682,17 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     }
     await expect(bar).toBeVisible();
     await expect(page.getByTestId("pdp-actions")).toBeHidden();
-    // CTO D3: FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so the bar holds all three actions.
+    // CTO D3: FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so the bar holds Request Quote; WF-007
+    // adds Request order in M4 (D-01), shown since FF_RELEASE_M4_ORDERS shipped in T4-36 (CTO D11; three actions
+    // before). Request order is an outline action: the bar keeps one orange button (spec 02 §8).
     const buttons = bar.getByRole("button");
-    await expect(buttons).toHaveCount(3);
+    await expect(buttons).toHaveCount(4);
     await expect(buttons.nth(0)).toHaveAccessibleName(`Save ${p.name}`);
     await expect(buttons.nth(1)).toHaveAccessibleName("Send Inquiry");
     await expect(buttons.nth(2)).toHaveAccessibleName("Request Quote");
-    for (let i = 0; i < 3; i++)
+    await expect(buttons.nth(3)).toHaveAccessibleName("Request order");
+    await expect(bar.locator('[data-variant="primary"]')).toHaveCount(1);
+    for (let i = 0; i < 4; i++)
       expect((await buttons.nth(i).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(bar).toContainText(/MOQ/);
     // The bar never covers the bottom navigation.

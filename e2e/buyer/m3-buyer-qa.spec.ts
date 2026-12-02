@@ -623,13 +623,20 @@ test.describe("@WF-019 received quotations (T3-32 gaps)", () => {
     await expect(list).toContainText(qRfq);
     await expect(list).toContainText(qInq);
     await expect(list).not.toContainText(draft);
-    // D2: the accepted quotation names its order as plain text, never a link (FF_RELEASE_M4_ORDERS off).
+    // The accepted quotation names its order; FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO
+    // D11), so the order id is now a link to its WF-026 page (plain text under D2 before) and that page renders.
     const orderText = page.locator('[data-testid="quotation-order"]:visible');
     await expect(orderText).toHaveCount(1);
     await expect(orderText).toHaveText(`Order ${order.publicId} · Pending Supplier Acceptance`);
-    await expect(orderText.locator("a")).toHaveCount(0);
-    await expect(page.locator('a[href*="/orders"]')).toHaveCount(0);
+    await expect(orderText.locator("a")).toHaveCount(1);
+    await expect(orderText.getByRole("link", { name: order.publicId })).toHaveAttribute(
+      "href",
+      `/buyer/orders/${order.publicId}`,
+    );
     await checkPage(page);
+    await orderText.getByRole("link", { name: order.publicId }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(order.publicId);
+    await page.goto("/buyer/quotations");
 
     // Sort: total, lowest first ($2,400 inquiry before $2,800 RFQ).
     await page.goto("/buyer/quotations?sort=total_asc");
