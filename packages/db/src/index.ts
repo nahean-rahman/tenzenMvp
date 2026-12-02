@@ -25,18 +25,27 @@ export const SESSION_TIME_ZONE = "UTC";
  */
 function sessionPool(url: string, statements: readonly string[]): pg.Pool {
   const sql = statements.join("; ");
-  return new pg.Pool({
+  const pool = new pg.Pool({
     connectionString: url,
     onConnect: async (client) => {
       await client.query(sql);
     },
   });
+  // An idle connection the server ends (restart, DROP DATABASE … WITH (FORCE) in tests) must not crash the process; the
+  // pool drops it and opens a new one on the next query.
+  pool.on("error", (e: Error & { code?: string }) => {
+    if (e.code !== "57P01") console.error("[db] idle connection error", e.message);
+  });
+  return pool;
 }
+
+/** Our pools are owned by the client: `$disconnect()` ends them (as the adapter does with a pool it creates). */
+const adapterFor = (pool: pg.Pool) => new PrismaPg(pool, { disposeExternalPool: true });
 
 function create(url?: string): PrismaClient {
   const connectionString = url ?? process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set");
-  return new PrismaClient({ adapter: new PrismaPg(sessionPool(connectionString, [`SET TIME ZONE '${SESSION_TIME_ZONE}'`])) });
+  return new PrismaClient({ adapter: adapterFor(sessionPool(connectionString, [`SET TIME ZONE '${SESSION_TIME_ZONE}'`])) });
 }
 
 export interface DbOptions {
@@ -57,7 +66,7 @@ export function createDbWithTimeout(url: string, opts: Required<DbOptions>): Pri
   const ms = Math.trunc(opts.statementTimeoutMs);
   if (!Number.isInteger(ms) || ms <= 0) throw new Error("statementTimeoutMs must be a positive integer");
   const pool = sessionPool(url, [`SET statement_timeout = ${ms}`, `SET TIME ZONE '${SESSION_TIME_ZONE}'`]);
-  return new PrismaClient({ adapter: new PrismaPg(pool) });
+  return new PrismaClient({ adapter: adapterFor(pool) });
 }
 
 /** A separate client for another database (tests that need an isolated database). Caller disconnects. */
