@@ -10,6 +10,7 @@
     "./styles.css": "./src/styles/theme.css",
     "./tokens.css": "./src/styles/tokens.css",
     "./status": "./src/status.ts",
+    "./back-guard": "./src/lib/back-guard.ts",
     "./tokens": "./src/tokens.generated.ts"
   },
   "scripts": {

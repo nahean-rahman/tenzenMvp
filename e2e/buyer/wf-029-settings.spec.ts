@@ -238,6 +238,68 @@ test.describe("@WF-029 buyer settings journeys", () => {
     await expect(page.getByTestId("profile-name")).toHaveValue("Greta Hansen (fictional)");
   });
 
+  test("@WF-029 browser Back with unsaved changes asks first; Keep Editing stays, Discard leaves; saved or clean forms leave quietly (T4-15)", async ({
+    page,
+  }) => {
+    await freshOwner(page, "wf029-back");
+    const dlg = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+    const nav = page.getByTestId("settings-nav");
+    const name = page.getByTestId("profile-name");
+    const path = () => new URL(page.url()).pathname;
+    const native: string[] = [];
+    page.on("dialog", (d) => {
+      native.push(d.type());
+      void d.dismiss();
+    });
+    const toProfile = async () => {
+      await nav.getByRole("link", { name: "My Details" }).click();
+      await page.waitForURL((url) => url.pathname === "/buyer/settings/profile");
+      await expect(name).toBeVisible();
+    };
+
+    // 1) Nothing unsaved: Back after in-app navigation leaves with no prompt.
+    await page.goto("/buyer/settings/company");
+    await expect(page.getByTestId("company-settings")).toBeVisible();
+    await toProfile();
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === "/buyer/settings/company");
+    await expect(page.getByTestId("company-settings")).toBeVisible();
+    await expect(dlg).toHaveCount(0);
+
+    // 2) Unsaved edit: Back asks; Keep Editing stays with the edit and the URL restored.
+    await toProfile();
+    await name.fill("Greta Edited (fictional)");
+    await expect(page.getByTestId("profile-bar")).toContainText("You have unsaved changes");
+    await page.goBack();
+    await expect(dlg).toBeVisible();
+    await expect(dlg.getByRole("button", { name: "Keep Editing" })).toBeFocused();
+    await expect.poll(path).toBe("/buyer/settings/profile");
+    await expectNoAxeViolations(page);
+    await dlg.getByRole("button", { name: "Keep Editing" }).click();
+    await expect(dlg).toBeHidden();
+    await expect(name).toHaveValue("Greta Edited (fictional)");
+    expect(path()).toBe("/buyer/settings/profile");
+
+    // Back again asks again; Discard Changes completes it (one entry back, to Company).
+    await page.goBack();
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Discard Changes" }).click();
+    await page.waitForURL((url) => url.pathname === "/buyer/settings/company");
+    await expect(page.getByTestId("company-settings")).toBeVisible();
+    await expect(dlg).toHaveCount(0);
+
+    // 3) After saving, Back leaves quietly and no guard entry is left behind.
+    await toProfile();
+    await name.fill("Greta Saved (fictional)");
+    await page.getByTestId("profile-save").click();
+    await expect(page.getByText("Your details were saved")).toBeVisible();
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === "/buyer/settings/company");
+    await expect(page.getByTestId("company-settings")).toBeVisible();
+    await expect(dlg).toHaveCount(0);
+    expect(native).toEqual([]);
+  });
+
   test("@WF-029 profile, language & region and notifications save (ME-03, NPREF-02)", async ({
     page,
   }) => {
