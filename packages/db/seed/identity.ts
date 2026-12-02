@@ -1,5 +1,6 @@
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { BUY2001_TEAM, BUYERS, STAFF, SUP1001_TEAM, SUPPLIERS, buyerContactOf } from "./data/parties";
+import { M4_SUSPENDED_SUPPLIER } from "./data/fulfilment";
 import { M1_SUPPLIERS, OWNER_DESIGNATION } from "./data/supply";
 import { addDays, categoryIdsFor, employeeRangeFor, insertMany, NOW, uid, type Db } from "./helpers";
 
@@ -43,6 +44,8 @@ export async function seedIdentity(db: Db): Promise<void> {
   // so the credential and SEED_USER_PASSWORD rotation below cover them too.
   for (const s of M1_SUPPLIERS)
     users.push({ key: s.id, name: s.owner.name, email: s.owner.email, tz: "Asia/Dhaka" });
+  // M4 (T4-05): owner of the suspended supplier SUP-1022 whose order continues (BR-SUP-04, B-90 off).
+  users.push({ key: M4_SUSPENDED_SUPPLIER.id, ...M4_SUSPENDED_SUPPLIER.owner, tz: "Asia/Dhaka" });
 
   const created = addDays(NOW, -120);
   await insertMany("users", users, (rows) =>
