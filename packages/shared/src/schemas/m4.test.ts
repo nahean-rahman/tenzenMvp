@@ -190,6 +190,7 @@ const SCHEMAS: Record<string, unknown> = {
   SupplierReview: m4.supplierReviewSchema,
   BuyerDashboard: m4.buyerDashboardSchema,
   ShipmentPage: m4.shipmentPageSchema,
+  AdminShipmentPage: m4.adminShipmentPageSchema,
   Shipment: m4.shipmentSchema,
   ReminderResult: m4.reminderResultSchema,
   CarrierList: m4.carrierListSchema,
@@ -519,6 +520,7 @@ describe("M4 round trips (AC: schema round-trips)", () => {
         contact: { name: "Emma Clarke", email: "emma@example.test" },
       },
       ...party,
+      documents: [],
       actions: {
         accept: false,
         reject: false,
@@ -534,6 +536,10 @@ describe("M4 round trips (AC: schema round-trips)", () => {
       },
     };
     expect(m4.supplierOrderSchema.parse(o)).toEqual(o);
+    // T4-35b: SORD-02 carries the document list (WF-050), not only the count.
+    const { documents: _documents, ...noDocuments } = o;
+    void _documents;
+    expect(m4.supplierOrderSchema.safeParse(noDocuments).success).toBe(false);
     expect(m4.orderPaymentSchema.parse(party.payment).amount).toBeNull();
     expect(
       m4.supplierOrderSchema.safeParse({ ...o, buyer: { company: { id: "SUP-1", name: "x" } } })
@@ -566,8 +572,11 @@ describe("M4 round trips (AC: schema round-trips)", () => {
         remindSupplier: false,
         confirmDelivery: false,
         nudge: false,
+        nudgeSupplier: false,
+        nudgeBuyer: false,
         addNote: false,
         markDelivered: false,
+        hold: false,
       },
     };
     const result = { shipment, order: { id: "ORD-24018", status: "shipped", steps: ["shipped"] } };
@@ -587,6 +596,18 @@ describe("M4 round trips (AC: schema round-trips)", () => {
       counts: { to_prepare: 1 },
     };
     expect(m4.supplierShipmentPageSchema.parse(page)).toEqual(page);
+    // ASHP-01 (T4-35b): the staff page adds the server-counted Top Exception Causes.
+    const adminPage = {
+      items: [],
+      nextCursor: null,
+      counts: { all: 0 },
+      exceptionCauses: [{ reason: "customs", count: 2 }],
+    };
+    expect(m4.adminShipmentPageSchema.parse(adminPage)).toEqual(adminPage);
+    expect(
+      m4.adminShipmentPageSchema.safeParse({ ...adminPage, exceptionCauses: [{ reason: "customs", count: 0 }] })
+        .success,
+    ).toBe(false);
     expect(
       m4.adminOrderLifecycleSchema.safeParse({
         statusCounts: {},

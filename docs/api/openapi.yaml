@@ -14129,7 +14129,7 @@ paths:
       operationId: getSupplierOrder
       summary: "Supplier order detail"
       tags: [Orders]
-      description: "WF-050 (05 §10): buyer info, items and pricing, lifecycle, timeline, documents, messages, payment clearance status and the role actions by status.\n\n**Buyer identity (CTO D5, T4-F6 contract note):** `buyer` names the buyer company (id, name, country, business type, member since) and a contact (name, verified e-mail, phone of the buyer user who placed the order — the submitter of a Draft, the accepting user of a quotation order) from order creation, i.e. from Pending Supplier Acceptance on (spec 05 §10). **Source of the contact (CTO ruling 2 Dec 2026 (T4-03)):** the new column `orders.placed_by_user_id`, set by ORD-03 (submitter) and BQT-06 (accepting user); `contact` is null while it is null (a Convert-to-order Draft before the buyer submits it, or a user later removed: the FK is `ON DELETE SET NULL`). It is never derived from `created_by_id` (on a converted Draft that is the supplier user) or from the buyer company's owner. Quotation surfaces (SQT-01/03, quotation notices) stay anonymous (BR-RFQ-13, M3 T3-37).\n\n**Masking:** `payment.amount` / `receivedAmount` are null with `payment.masked = true` for roles without `supplier.finance.view` (never 0; ADR-010 item 9); the status is always shown; order totals and line prices stay visible to every supplier role (B-28, BR-FIN-12). `actions` per role and status (BR-GEN-10): accept / reject need `supplier.orders.decide`; request changes, start processing, progress notes, remind buyer and message need `supplier.orders.update`; mark ready needs `supplier.orders.update` or `supplier.shipments.write`; create shipment needs `supplier.shipments.write`; `uploadableKinds` follows the SORD-08 kind → key rule; past the effective deadline (D12) accept / reject / request changes are false. A buyer's direct-request Draft, another company's order or a malformed id is 404.\n\nPermission: `supplier.orders.view`. Audit: none (read).\n\nOwnership: order.supplier_id = caller's active supplier company; payment amounts masked without `supplier.finance.view`."
+      description: "WF-050 (05 §10): buyer info, items and pricing, lifecycle, timeline, documents, messages, payment clearance status and the role actions by status.\n\n**Buyer identity (CTO D5, T4-F6 contract note):** `buyer` names the buyer company (id, name, country, business type, member since) and a contact (name, verified e-mail, phone of the buyer user who placed the order — the submitter of a Draft, the accepting user of a quotation order) from order creation, i.e. from Pending Supplier Acceptance on (spec 05 §10). **Source of the contact (CTO ruling 2 Dec 2026 (T4-03)):** the new column `orders.placed_by_user_id`, set by ORD-03 (submitter) and BQT-06 (accepting user); `contact` is null while it is null (a Convert-to-order Draft before the buyer submits it, or a user later removed: the FK is `ON DELETE SET NULL`). It is never derived from `created_by_id` (on a converted Draft that is the supplier user) or from the buyer company's owner. Quotation surfaces (SQT-01/03, quotation notices) stay anonymous (BR-RFQ-13, M3 T3-37).\n\n**Masking:** `payment.amount` / `receivedAmount` are null with `payment.masked = true` for roles without `supplier.finance.view` (never 0; ADR-010 item 9); the status is always shown; order totals and line prices stay visible to every supplier role (B-28, BR-FIN-12). `actions` per role and status (BR-GEN-10): accept / reject need `supplier.orders.decide`; request changes, start processing, progress notes, remind buyer and message need `supplier.orders.update`; mark ready needs `supplier.orders.update` or `supplier.shipments.write`; create shipment needs `supplier.shipments.write`; `uploadableKinds` follows the SORD-08 kind → key rule; past the effective deadline (D12) accept / reject / request changes are false. **Documents (T4-35b):** `documents` lists every live document of the order and its shipments, newest first, built as ORD-11 builds them (OrderDocument: kind, label, file, UPL-05 `contentUrl`, uploader, `current`); `documentCount` is its length. A buyer's direct-request Draft, another company's order or a malformed id is 404.\n\nPermission: `supplier.orders.view`. Audit: none (read).\n\nOwnership: order.supplier_id = caller's active supplier company; payment amounts masked without `supplier.finance.view`."
       parameters:
         - name: orderId
           in: path
@@ -15699,7 +15699,7 @@ paths:
       operationId: adminListShipments
       summary: "Shipment monitoring (delayed, missing tracking, awaiting confirmation)"
       tags: ["Order operations"]
-      description: "WF-070 `/admin/shipments` (06 §10). Tabs with `counts`: `all`, `in_transit` (`picked_up` … `out_for_delivery`), `delayed` (supplier report, BR-SHP-02/03; ETA passed only with FF_ORDER_EXCEPTION_RULES on), `missing_tracking` (BR-SHP-05), `delivered`, `awaiting_confirmation` (Delivered, unconfirmed, with the auto-confirm date). Filters `supplierId`, `buyerId`, `carrierId`, `q` (`SHP-…`, `ORD-…`, tracking number, company names). Rows carry buyer and supplier. The on-time chart is hidden while FF_SUPPLIER_METRICS is off (B-23). Newest activity first, cursor pagination. Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.shipments.view` (super_admin, operations, finance, disputes, support; verification and moderator → 403, scope §7). Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "WF-070 `/admin/shipments` (06 §10). Tabs with `counts`: `all`, `in_transit` (`picked_up` … `out_for_delivery`), `delayed` (supplier report, BR-SHP-02/03; ETA passed only with FF_ORDER_EXCEPTION_RULES on), `missing_tracking` (BR-SHP-05), `delivered`, `awaiting_confirmation` (Delivered, unconfirmed, with the auto-confirm date). Filters `supplierId`, `buyerId`, `carrierId`, `q` (`SHP-…`, `ORD-…`, tracking number, company names). Rows carry buyer and supplier. The on-time chart is hidden while FF_SUPPLIER_METRICS is off (B-23). `exceptionCauses` (\"Top Exception Causes\", T4-35b): the number of supplier-reported delays (BR-SHP-02/03, `delayed = true`) per BR-SHP-03 reason over the filtered shipments (all tabs; a delay without a reason counts as `other`), largest first, then by reason; reasons with no delay are left out. Newest activity first, cursor pagination. Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.shipments.view` (super_admin, operations, finance, disputes, support; verification and moderator → 403, scope §7). Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: tab
           in: query
@@ -15732,7 +15732,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ShipmentPage"
+                $ref: "#/components/schemas/AdminShipmentPage"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -30503,7 +30503,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/OrderCore"
         - type: object
-          required: [buyer, payment, delivery, shipments, timeline, documentCount, actions]
+          required: [buyer, payment, delivery, shipments, timeline, documents, documentCount, actions]
           properties:
             buyer:
               $ref: "#/components/schemas/OrderBuyerInfo"
@@ -30522,6 +30522,11 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/OrderEvent"
+            documents:
+              type: array
+              items:
+                $ref: "#/components/schemas/OrderDocument"
+              description: "Live documents of the order and its shipments, newest first (as ORD-11; T4-35b)"
             documentCount:
               type: integer
               minimum: 0
@@ -30817,7 +30822,7 @@ components:
           description: "Quotation validUntil (end of that UTC day) or the auto-confirm date"
         href:
           type: string
-          description: "Buyer route per BR-GEN-15"
+          description: "Buyer route per BR-GEN-15. Quotations have no page of their own: an RFQ quotation links to its RFQ (`/buyer/rfqs/RFQ-…`), an inquiry quotation to the inquiry thread (`/buyer/inquiries/INQ-…`), any other to the quotations list filtered by its id (`/buyer/quotations?q=QT-…`); deliveries to `/buyer/orders/ORD-…` (T4-35b)"
     BuyerDashboard:
       type: object
       required: [kpis, needsAttention, activeOrders, recentRfqs, recentInquiries, isNewBuyer]
@@ -31077,6 +31082,24 @@ components:
             type: integer
             minimum: 0
           description: "Badge count per tab of this endpoint for the current filters"
+    AdminShipmentPage:
+      allOf:
+        - $ref: "#/components/schemas/ShipmentPage"
+        - type: object
+          required: [exceptionCauses]
+          properties:
+            exceptionCauses:
+              type: array
+              items:
+                type: object
+                required: [reason, count]
+                properties:
+                  reason:
+                    $ref: "#/components/schemas/ShipmentDelayReason"
+                  count:
+                    type: integer
+                    minimum: 1
+              description: "ASHP-01 Top Exception Causes (WF-070, T4-35b): supplier-reported delays per BR-SHP-03 reason over the filtered shipments (all tabs), largest first"
     SupplierShipmentRow:
       type: object
       required: [order, shipment]
@@ -31128,7 +31151,7 @@ components:
           description: "Badge count per SSHP-01 tab"
     ShipmentActions:
       type: object
-      required: [update, addEvent, reportDelay, uploadDocument, remindSupplier, confirmDelivery, nudge, addNote, markDelivered]
+      required: [update, addEvent, reportDelay, uploadDocument, remindSupplier, confirmDelivery, nudge, nudgeSupplier, nudgeBuyer, addNote, markDelivered, hold]
       properties:
         update:
           type: boolean
@@ -31149,10 +31172,20 @@ components:
           type: boolean
         nudge:
           type: boolean
+          description: "ASHP-03 is open to the caller (admin.shipments.manage); see `nudgeSupplier` / `nudgeBuyer` for the targets allowed now"
+        nudgeSupplier:
+          type: boolean
+          description: "ASHP-03 `target = supplier` allowed now: `nudge` and the shipment is not Delivered (T4-35b)"
+        nudgeBuyer:
+          type: boolean
+          description: "ASHP-03 `target = buyer` allowed now: `nudge`, the shipment is Delivered and the order's delivery is not confirmed (T4-35b)"
         addNote:
           type: boolean
         markDelivered:
           type: boolean
+        hold:
+          type: boolean
+          description: "AORD-06 on the shipment's order is allowed now: the caller holds admin.orders.hold and the order may go On Hold (the AdminOrderActions `hold` rule; T4-35b). Always false for buyers and suppliers"
       description: "Buttons for the caller's side; the other sides' entries are false"
     Shipment:
       allOf:

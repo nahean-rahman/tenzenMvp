@@ -864,10 +864,11 @@ export const buyerOrderSchema = orderCoreSchema.extend({
   actions: buyerOrderActionsSchema,
 });
 export type BuyerOrder = z.infer<typeof buyerOrderSchema>;
-/** components/schemas/SupplierOrder (SORD-02/04/06/09). */
+/** components/schemas/SupplierOrder (SORD-02/04/06/09; `documents` as ORD-11 builds them, T4-35b). */
 export const supplierOrderSchema = orderCoreSchema.extend({
   buyer: orderBuyerInfoSchema,
   ...partyOrderShape,
+  documents: z.array(orderDocumentSchema),
   actions: supplierOrderActionsSchema,
 });
 export type SupplierOrder = z.infer<typeof supplierOrderSchema>;
@@ -1086,8 +1087,11 @@ export const shipmentActionsSchema = z.strictObject({
   remindSupplier: z.boolean(),
   confirmDelivery: z.boolean(),
   nudge: z.boolean(),
+  nudgeSupplier: z.boolean(),
+  nudgeBuyer: z.boolean(),
   addNote: z.boolean(),
   markDelivered: z.boolean(),
+  hold: z.boolean(),
 });
 /** components/schemas/ShipmentEventEntry (BR-SHP-07). */
 export const shipmentEventEntrySchema = z.strictObject({
@@ -1139,6 +1143,13 @@ export const shipmentPageSchema = z.strictObject({
   nextCursor: z.string().nullable(),
   counts: z.record(z.string(), count),
 });
+/** components/schemas/AdminShipmentPage (ASHP-01: the page plus the WF-070 Top Exception Causes, T4-35b). */
+export const adminShipmentPageSchema = shipmentPageSchema.extend({
+  exceptionCauses: z.array(
+    z.strictObject({ reason: z.enum(SHIPMENT_DELAY_REASONS), count: z.number().int().min(1) }),
+  ),
+});
+export type AdminShipmentPage = z.infer<typeof adminShipmentPageSchema>;
 /** components/schemas/SupplierShipmentRow (SSHP-01; `shipment` null on the To prepare tab). */
 export const supplierShipmentRowSchema = z.strictObject({
   order: z.strictObject({
