@@ -27,7 +27,25 @@ import {
   QUOTATION_OPEN,
   RFQ_LIVE,
   type MachineFlags,
+  type OrderStatus,
   type StatusMachine,
+  ORDER_ACCEPTANCE_DAYS,
+  ORDER_AUTO_CONFIRM_DAYS,
+  ORDER_CLEARANCE_DAYS,
+  ORDER_LIFECYCLE,
+  ORDER_STEP_ACTIONS,
+  SHIPMENT_STATUSES,
+  TransitionActorError,
+  addOrderDays,
+  assertTransitionBy,
+  autoConfirmDueAt,
+  effectiveOrderStatus,
+  orderLifecycleIndex,
+  orderStatusForShipment,
+  orderStepsTo,
+  paymentMachine,
+  rowEnabled,
+  shipmentMachine,
 } from "./status-machines";
 import type { FlagKey } from "./feature-flags";
 
@@ -399,5 +417,168 @@ describe("effective expiry (ADR-008 item 6; BR-QT-13 proposed default B-77, BR-R
     expect(effectiveRfqStatus("draft", deadline, new Date("2027-01-01T00:00:00Z"))).toBe("draft");
     expect(effectiveRfqStatus("awarded", deadline, new Date("2027-01-01T00:00:00Z"))).toBe("awarded");
     expect(effectiveRfqStatus("published", null, new Date("2027-01-01T00:00:00Z"))).toBe("published");
+  });
+});
+
+// ---- M4 (ADR-010 item 2; CTO D1, D2, D4; scope §5 O1–O7, S1–S4, P1) ------------------------------------------------
+describe("M4 order machines (ADR-010 item 2)", () => {
+  const PI: MachineFlags = { FF_PAYMENT_INSTALMENTS: true };
+
+  it("P1 / D1: Awaiting → Pending Clearance on delivery confirmation only while FF_PAYMENT_INSTALMENTS is off", () => {
+    expect(canTransition(paymentMachine, "awaiting", "pending_clearance", "delivery_confirmed")).toBe(true);
+    expect(canTransition(paymentMachine, "awaiting", "pending_clearance", "delivery_confirmed", {})).toBe(true);
+    expect(canTransition(paymentMachine, "awaiting", "pending_clearance", "delivery_confirmed", PI)).toBe(false);
+    expect(() => assertTransition(paymentMachine, "awaiting", "pending_clearance", "delivery_confirmed", PI)).toThrow(InvalidTransitionError);
+    // "Full receipt first" (B-13): Received → Pending Clearance stays legal with the flag on and off.
+    expect(canTransition(paymentMachine, "received", "pending_clearance", "delivery_confirmed")).toBe(true);
+    expect(canTransition(paymentMachine, "received", "pending_clearance", "delivery_confirmed", PI)).toBe(true);
+    expect(nextStatuses(paymentMachine, "awaiting")).toEqual(["received", "pending_clearance"]);
+    expect(nextStatuses(paymentMachine, "awaiting", PI)).toEqual(["received"]);
+    const row = assertTransition(paymentMachine, "awaiting", "pending_clearance", "delivery_confirmed");
+    expect(row).toMatchObject({ actors: ["system"], unlessFlag: "FF_PAYMENT_INSTALMENTS" });
+    expect(row.flag).toBeUndefined();
+  });
+
+  it("rowEnabled: `flag` rows need the flag on, `unlessFlag` rows need it off", () => {
+    expect(rowEnabled({ from: "a", to: "b", action: "x", actors: ["system"], unlessFlag: "FF_PAYMENT_INSTALMENTS" })).toBe(true);
+    expect(rowEnabled({ from: "a", to: "b", action: "x", actors: ["system"], unlessFlag: "FF_PAYMENT_INSTALMENTS" }, PI)).toBe(false);
+    expect(rowEnabled({ from: "a", to: "b", action: "x", actors: ["system"], flag: "FF_PAYMENT_INSTALMENTS" })).toBe(false);
+    expect(rowEnabled({ from: "a", to: "b", action: "x", actors: ["system"], flag: "FF_PAYMENT_INSTALMENTS" }, PI)).toBe(true);
+  });
+
+  it("S1 / D4: shipments enter in `ready` (and `preparing`, unused in M4); Delivered is terminal", () => {
+    expect(shipmentMachine.initial).toEqual(["preparing", "ready"]);
+    expect(shipmentMachine.terminal).toEqual(["delivered"]);
+  });
+
+  it("D2 shipment actors: supplier logistics records every step; Operations from In Transit on and Delivered from anywhere; system delivers", () => {
+    const SW = "supplier.shipments.write";
+    const AM = "admin.shipments.manage";
+    for (const t of shipmentMachine.transitions) {
+      expect(t.actors, `${t.from} → ${t.to}`).toContain(SW);
+      expect(t.actors, `${t.from} → ${t.to}`).not.toContain("carrier");
+    }
+    for (const from of SHIPMENT_STATUSES.filter((s) => s !== "delivered")) {
+      expect(assertTransitionBy(shipmentMachine, from, "delivered", "deliver", AM).action).toBe("deliver");
+      expect(assertTransitionBy(shipmentMachine, from, "delivered", "deliver", "system").action).toBe("deliver");
+    }
+    expect(() => assertTransitionBy(shipmentMachine, "ready", "picked_up", "pick_up", AM)).toThrow(TransitionActorError);
+    expect(assertTransitionBy(shipmentMachine, "departed", "in_transit", "in_transit", AM).to).toBe("in_transit");
+    expect(() => assertTransitionBy(shipmentMachine, "ready", "picked_up", "pick_up", "system")).toThrow(TransitionActorError);
+  });
+
+  it("D2 order actors: sales may mark ready but not ship; Operations may ship (sign-off 1); no carrier actor", () => {
+    expect(assertTransitionBy(orderMachine, "processing", "ready_for_shipment", "mark_ready", "supplier.orders.update").to).toBe("ready_for_shipment");
+    expect(() => assertTransitionBy(orderMachine, "ready_for_shipment", "shipped", "ship", "supplier.orders.update")).toThrow(TransitionActorError);
+    expect(assertTransitionBy(orderMachine, "ready_for_shipment", "shipped", "ship", "supplier.shipments.write").to).toBe("shipped");
+    expect(assertTransitionBy(orderMachine, "ready_for_shipment", "shipped", "ship", "admin.shipments.manage").to).toBe("shipped");
+    for (const [from, to, action] of [
+      ["shipped", "in_transit", "in_transit"],
+      ["in_transit", "delivered", "deliver"],
+    ] as const) {
+      expect(assertTransition(orderMachine, from, to, action).actors).toEqual(["supplier.shipments.write", "admin.shipments.manage"]);
+    }
+    expect(assertTransition(orderMachine, "in_transit", "delivered", "confirm_delivery").actors).toEqual(["buyer.orders.confirm_delivery"]);
+    expect(() => assertTransitionBy(orderMachine, "in_transit", "delivered", "confirm_delivery", "supplier.shipments.write")).toThrow(TransitionActorError);
+    expect(() => assertTransitionBy(orderMachine, "pending_supplier_acceptance", "accepted", "accept", "supplier.orders.update")).toThrow(TransitionActorError);
+    expect(orderMachine.transitions.some((t) => t.actors.includes("carrier"))).toBe(false);
+  });
+
+  it("assertTransitionBy: an unknown move is 409 before the actor is looked at; the actor error says forbidden", () => {
+    expect(() => assertTransitionBy(orderMachine, "pending_supplier_acceptance", "processing", "start_processing", "supplier.orders.update")).toThrow(
+      InvalidTransitionError,
+    );
+    try {
+      assertTransitionBy(orderMachine, "accepted", "processing", "start_processing", "buyer.orders.place");
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(TransitionActorError);
+      expect((e as TransitionActorError).reason).toBe("forbidden");
+    }
+  });
+
+  it("every order, shipment and payment row is legal for each of its actors and nobody else's key", () => {
+    for (const m of [orderMachine, shipmentMachine, paymentMachine] as StatusMachine<string>[]) {
+      for (const t of m.transitions) {
+        const flags: MachineFlags = t.flag ? { [t.flag]: true } : {};
+        for (const a of t.actors) expect(assertTransitionBy(m, t.from, t.to, t.action, a, flags)).toBe(t);
+        expect(() => assertTransitionBy(m, t.from, t.to, t.action, "buyer.orders.view", flags)).toThrow(TransitionActorError);
+      }
+    }
+  });
+
+  it("ORDER_LIFECYCLE is the CLAUDE.md sequence; side states are outside it", () => {
+    expect(ORDER_LIFECYCLE).toEqual([
+      "draft",
+      "pending_supplier_acceptance",
+      "accepted",
+      "processing",
+      "ready_for_shipment",
+      "shipped",
+      "in_transit",
+      "delivered",
+      "payment_cleared",
+      "completed",
+    ]);
+    for (const s of ["cancelled", "rejected", "on_hold"] as const) expect(orderLifecycleIndex(s)).toBe(-1);
+  });
+
+  it("S2 / BR-ORD-13: every shipment status maps to its order status (null for preparing and booked)", () => {
+    const expected: Record<(typeof SHIPMENT_STATUSES)[number], string | null> = {
+      preparing: null,
+      ready: "ready_for_shipment",
+      booked: null,
+      picked_up: "shipped",
+      at_origin_port: "shipped",
+      departed: "shipped",
+      in_transit: "in_transit",
+      arrived: "in_transit",
+      customs_cleared: "in_transit",
+      out_for_delivery: "in_transit",
+      delivered: "delivered",
+    };
+    expect(SHIPMENT_STATUSES).toHaveLength(11);
+    for (const s of SHIPMENT_STATUSES) expect(orderStatusForShipment(s), s).toBe(expected[s]);
+  });
+
+  it("S3: stepping goes through every intermediate status, each a legal row with its step action", () => {
+    expect(orderStepsTo("ready_for_shipment", "delivered")).toEqual(["shipped", "in_transit", "delivered"]);
+    expect(orderStepsTo("ready_for_shipment", "shipped")).toEqual(["shipped"]);
+    expect(orderStepsTo("shipped", "shipped")).toEqual([]);
+    expect(orderStepsTo("delivered", "in_transit")).toEqual([]); // behind (after a force status): unchanged
+    expect(orderStepsTo("in_transit", null)).toEqual([]);
+    for (const side of ["on_hold", "cancelled", "rejected"] as const) expect(orderStepsTo(side, "shipped")).toBeNull();
+    let from: OrderStatus = "ready_for_shipment";
+    for (const to of orderStepsTo("ready_for_shipment", "delivered")!) {
+      expect(canTransition(orderMachine, from, to, ORDER_STEP_ACTIONS[to])).toBe(true);
+      from = to;
+    }
+  });
+
+  it("D12: an order waiting for the supplier is effectively cancelled from its deadline instant (≤ at); nothing else changes", () => {
+    const deadline = new Date("2027-03-01T10:00:00.000Z");
+    expect(effectiveOrderStatus("pending_supplier_acceptance", deadline, new Date("2027-03-01T09:59:59.999Z"))).toBe("pending_supplier_acceptance");
+    expect(effectiveOrderStatus("pending_supplier_acceptance", deadline, deadline)).toBe("cancelled");
+    expect(effectiveOrderStatus("accepted", deadline, new Date("2027-04-01T00:00:00Z"))).toBe("accepted");
+    expect(effectiveOrderStatus("on_hold", deadline, new Date("2027-04-01T00:00:00Z"))).toBe("on_hold");
+    expect(effectiveOrderStatus("pending_supplier_acceptance", null, new Date("2099-01-01T00:00:00Z"))).toBe("pending_supplier_acceptance");
+  });
+
+  it("autoConfirmDueAt is the stored due date while Delivered and unconfirmed; constants 5 / 7 / 3 days", () => {
+    const due = new Date("2027-03-08T10:00:00.000Z");
+    expect(autoConfirmDueAt({ status: "delivered", deliveryConfirmedAt: null, autoConfirmDueAt: due })).toBe(due);
+    expect(autoConfirmDueAt({ status: "delivered", deliveryConfirmedAt: due, autoConfirmDueAt: due })).toBeNull();
+    expect(autoConfirmDueAt({ status: "in_transit", deliveryConfirmedAt: null, autoConfirmDueAt: null })).toBeNull();
+    expect([ORDER_ACCEPTANCE_DAYS, ORDER_AUTO_CONFIRM_DAYS, ORDER_CLEARANCE_DAYS]).toEqual([5, 7, 3]);
+    expect(addOrderDays(new Date("2027-03-01T10:00:00.000Z"), 7).toISOString()).toBe("2027-03-08T10:00:00.000Z");
+  });
+
+  it("O5 release rows exist for every holdable status; O6 Draft has no hold and no system cancel", () => {
+    expect(canTransition(orderMachine, "draft", "on_hold")).toBe(false);
+    expect(assertTransition(orderMachine, "draft", "cancelled", "cancel").actors).not.toContain("system");
+    for (const s of ["pending_supplier_acceptance", "accepted", "processing", "ready_for_shipment", "shipped", "in_transit", "delivered", "payment_cleared"] as const) {
+      expect(canTransition(orderMachine, s, "on_hold", "hold")).toBe(true);
+      expect(canTransition(orderMachine, "on_hold", s, "release")).toBe(true);
+    }
   });
 });

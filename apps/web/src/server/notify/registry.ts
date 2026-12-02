@@ -1,8 +1,12 @@
 // Notification template registry for the M2 senders (T2-09): INQ-01 (BR-NOT-01), CRON-09 (BR-DISC-17) and the
 // requester ticket replies RTKT-04 (BR-NOT-13); M3 trade senders (T3-09, scope §7): BR-NOT-02..06, BR-NOT-15, BR-INQ-05,
 // and the proposed BR-NOT-20 (FF_NOTIFY_TRADE_EVENTS, B-68) / BR-NOT-21 (FF_NOTIFY_INQUIRY_MESSAGES, B-78) notices,
-// which services/trade-notify.ts sends only while their flag is on. Order links point to the quotation's page until
-// M4 ships order screens (CTO D2, ADR-008 item 4.7). Each notification `type` names the NPREF event key whose in-app and
+// which services/trade-notify.ts sends only while their flag is on. M4 order and shipment senders (T4-11, scope §8):
+// BR-NOT-06/07/08/14/15, BR-ORD-17, BR-SHP-05/08 and the proposed BR-NOT-19 (FF_NOTIFY_EXTRA), BR-NOT-23
+// (FF_NOTIFY_ORDER_EVENTS) and BR-ORD-36 (FF_DELIVERY_CONDITION_ALERTS), gated in trade-notify.ts. Order and shipment
+// notices deep-link to the order and shipment pages of the recipient's workspace (BR-GEN-15). The M3 `order.created_*`
+// notices link to the order pages once FF_RELEASE_M4_ORDERS is on (ADR-008 item 4.7, CTO D11), else to the quotation's
+// page as in M3 (CTO M3 D2). Each notification `type` names the NPREF event key whose in-app and
 // email switches it obeys (BR-NOT-17, NotificationEventKey in the OpenAPI contract), its NTF category and workspace,
 // and a renderer for title, body and deep link. Text is plain English (BR-GEN-16) and dates are never rendered here.
 // Titles (also the email subject) carry fixed text and public IDs only (security review M2 L-2): text a user typed
@@ -14,9 +18,9 @@
 // returns the emails to send after commit with `flushNotificationEmails` (email adapter: outbox on dev/test, sandbox
 // redirect on staging, BR-NOT-18). A failed send never undoes the change.
 import type { DbOrTx } from "@tenzen/db";
-import type { NotificationCategory, WorkspaceKind } from "@tenzen/shared";
+import type { NotificationCategory, OrderStatus, ShipmentDelayReason, ShipmentStatus, WorkspaceKind } from "@tenzen/shared";
 import { primaryBaseUrl } from "../base-url";
-import { notificationEmail, sendEmail } from "../email";
+import { notificationEmail, sendEmails } from "../email";
 
 /** components/schemas/NotificationEventKey values the senders map to (BR-NOT-17 matrix rows, NPREF-01). */
 export type NotificationEventKey =
@@ -26,6 +30,10 @@ export type NotificationEventKey =
   | "quotation.received"
   | "quotation.decision"
   | "order.status"
+  | "order.rejected"
+  | "order.delivery_confirmed"
+  | "shipment.status"
+  | "shipment.delay"
   | "saved_search.alert"
   | "ticket.status"
   | "product.moderation"
@@ -145,7 +153,95 @@ export interface OrderCreatedParams {
    * never rendered (BR-RFQ-13, security review M3 M-1).
    */
   companyName: string | null;
+  /** FF_RELEASE_M4_ORDERS on: link to the order page (ADR-008 item 4.7); off/absent: the M3 quotation links. */
+  orderPage?: boolean;
 }
+
+// ---- M4 orders and shipments (scope §8) ----------------------------------------------------------------------------
+/** Display labels of the order statuses (CLAUDE.md names). */
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  draft: "Draft",
+  pending_supplier_acceptance: "Pending Supplier Acceptance",
+  accepted: "Accepted",
+  processing: "Processing",
+  ready_for_shipment: "Ready for Shipment",
+  shipped: "Shipped",
+  in_transit: "In Transit",
+  delivered: "Delivered",
+  payment_cleared: "Payment Cleared",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  rejected: "Rejected",
+  on_hold: "On Hold",
+};
+/** Display labels of the shipment statuses (spec 08 §H). */
+export const SHIPMENT_STATUS_LABELS: Record<ShipmentStatus, string> = {
+  preparing: "Preparing",
+  ready: "Ready",
+  booked: "Booked",
+  picked_up: "Picked Up",
+  at_origin_port: "At Origin Port",
+  departed: "Departed",
+  in_transit: "In Transit",
+  arrived: "Arrived",
+  customs_cleared: "Customs Cleared",
+  out_for_delivery: "Out for Delivery",
+  delivered: "Delivered",
+};
+/** BR-SHP-03 delay reasons. */
+export const DELAY_REASON_LABELS: Record<ShipmentDelayReason, string> = {
+  port_congestion: "Port congestion",
+  vessel_delay: "Vessel delay",
+  customs: "Customs",
+  weather: "Weather",
+  production_delay: "Production delay",
+  other: "Other",
+};
+
+/** Order page of each workspace (BR-GEN-15). */
+export const orderLink = (workspace: "buyer" | "supplier" | "admin", orderPublicId: string) =>
+  `/${workspace}/orders/${orderPublicId}`;
+/** Shipment page of each workspace (BR-GEN-15). */
+export const shipmentLink = (workspace: "buyer" | "supplier" | "admin", shipmentPublicId: string) =>
+  `/${workspace}/shipments/${shipmentPublicId}`;
+
+export interface OrderNoticeParams {
+  orderPublicId: string;
+  /**
+   * The other party's company name (user-typed: body only). On order surfaces the supplier learns the buyer company
+   * from order creation (CTO D5), so supplier notices may name it.
+   */
+  companyName?: string | null;
+  /** Reason or note typed by a user or staff member (body only). */
+  reason?: string | null;
+}
+export interface OrderDraftParams extends OrderNoticeParams {
+  inquiryPublicId: string;
+}
+export interface OrderStatusParams extends OrderNoticeParams {
+  status: OrderStatus;
+}
+export interface ShipmentNoticeParams {
+  shipmentPublicId: string;
+  orderPublicId: string;
+  status: ShipmentStatus;
+}
+export interface ShipmentDelayParams {
+  shipmentPublicId: string;
+  orderPublicId: string;
+  reason: ShipmentDelayReason;
+  /** Free-text detail (user-typed: body only). */
+  note?: string | null;
+}
+export interface JobFailedParams {
+  job: string;
+}
+
+const statusLine = (s: OrderStatus) => `Status: ${ORDER_STATUS_LABELS[s]}`;
+const joinBody = (...parts: (string | null | undefined)[]): string | null => {
+  const out = parts.filter((p): p is string => !!p);
+  return out.length ? out.join("\n") : null;
+};
 
 /** Longest user-typed value quoted in a notification body (security review M2 L-2). */
 export const QUOTED_TEXT_MAX = 80;
@@ -319,7 +415,7 @@ export const NOTIFICATION_TEMPLATES = {
     render: (p: OrderCreatedParams) => ({
       title: `Order ${p.orderPublicId} created from ${p.quotationPublicId}`,
       body: [labelledLines([["Supplier", p.companyName]]), "Status: Pending Supplier Acceptance"].filter(Boolean).join("\n"),
-      link: buyerSourceLink(p.source),
+      link: p.orderPage ? orderLink("buyer", p.orderPublicId) : buyerSourceLink(p.source),
     }),
   } satisfies TemplateDef<OrderCreatedParams>,
   "order.created_supplier": {
@@ -329,7 +425,7 @@ export const NOTIFICATION_TEMPLATES = {
     render: (p: OrderCreatedParams) => ({
       title: `New order ${p.orderPublicId} from ${p.quotationPublicId}`,
       body: [labelledLines([["Buyer", buyerNameForSupplier(p.source, p.companyName)]]), "Status: Pending Supplier Acceptance"].filter(Boolean).join("\n"),
-      link: `/supplier/quotations/${p.quotationPublicId}`,
+      link: p.orderPage ? orderLink("supplier", p.orderPublicId) : `/supplier/quotations/${p.quotationPublicId}`,
     }),
   } satisfies TemplateDef<OrderCreatedParams>,
   // BR-NOT-15: RFQ expired (CRON-03) → buyer members (event `quotation.decision`) and every supplier with a non-draft
@@ -482,6 +578,295 @@ export const NOTIFICATION_TEMPLATES = {
       link: `/buyer/rfqs/${p.rfqPublicId}`,
     }),
   } satisfies TemplateDef<RfqNoticeParams>,
+  // ---- M4 orders and shipments (T4-11, scope §8) ------------------------------------------------------------------
+  // BR-NOT-06: direct order submitted (ORD-03) → buyer and supplier members; Convert to order Draft (SINQ-08) → buyer.
+  "order.submitted_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} placed`,
+      body: joinBody(labelledLines([["Supplier", p.companyName]]), statusLine("pending_supplier_acceptance")),
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.submitted_supplier": {
+    event: "order.status",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderNoticeParams) => ({
+      title: `New order ${p.orderPublicId}`,
+      body: joinBody(labelledLines([["Buyer", p.companyName]]), statusLine("pending_supplier_acceptance")),
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.draft_created_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderDraftParams) => ({
+      title: `Draft order ${p.orderPublicId} created from ${p.inquiryPublicId}`,
+      body: joinBody(labelledLines([["Supplier", p.companyName]]), "Review the draft and place the order."),
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderDraftParams>,
+  // BR-NOT-06: accepted (SORD-03) → buyer and supplier members.
+  "order.accepted_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} accepted`,
+      body: joinBody(labelledLines([["Supplier", p.companyName]]), statusLine("accepted")),
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.accepted_supplier": {
+    event: "order.status",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} accepted`,
+      body: joinBody(labelledLines([["Buyer", p.companyName]]), statusLine("accepted")),
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  // BR-NOT-06: rejected with a reason (SORD-04) → buyer and supplier members, and Operations (staff key order.rejected).
+  "order.rejected_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} rejected`,
+      body: labelledLines([
+        ["Supplier", p.companyName],
+        ["Reason", p.reason],
+      ]),
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.rejected_supplier": {
+    event: "order.status",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} rejected`,
+      body: labelledLines([["Reason", p.reason]]),
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.rejected_staff": {
+    event: "order.rejected",
+    category: "orders",
+    workspace: "admin",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} rejected by the supplier`,
+      body: labelledLines([["Reason", p.reason]]),
+      link: orderLink("admin", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  // BR-NOT-07: shipment status change (one notice for the final status, not per step) and tracking added → buyer.
+  "shipment.status": {
+    event: "shipment.status",
+    category: "shipments",
+    workspace: "buyer",
+    render: (p: ShipmentNoticeParams) => ({
+      title: `Shipment ${p.shipmentPublicId} is ${SHIPMENT_STATUS_LABELS[p.status]}`,
+      body: `Order: ${p.orderPublicId}`,
+      link: shipmentLink("buyer", p.shipmentPublicId),
+    }),
+  } satisfies TemplateDef<ShipmentNoticeParams>,
+  "shipment.tracking_added": {
+    event: "shipment.status",
+    category: "shipments",
+    workspace: "buyer",
+    render: (p: ShipmentNoticeParams) => ({
+      title: `Tracking added to shipment ${p.shipmentPublicId}`,
+      body: `Order: ${p.orderPublicId}`,
+      link: shipmentLink("buyer", p.shipmentPublicId),
+    }),
+  } satisfies TemplateDef<ShipmentNoticeParams>,
+  // BR-NOT-07: delay (reason, new ETA) → buyer, and Operations (staff key shipment.delay).
+  "shipment.delayed_buyer": {
+    event: "shipment.status",
+    category: "shipments",
+    workspace: "buyer",
+    render: (p: ShipmentDelayParams) => ({
+      title: `Shipment ${p.shipmentPublicId} is delayed`,
+      body: joinBody(`Order: ${p.orderPublicId}`, `Reason: ${DELAY_REASON_LABELS[p.reason]}`, labelledLines([["Note", p.note]])),
+      link: shipmentLink("buyer", p.shipmentPublicId),
+    }),
+  } satisfies TemplateDef<ShipmentDelayParams>,
+  "shipment.delayed_staff": {
+    event: "shipment.delay",
+    category: "shipments",
+    workspace: "admin",
+    render: (p: ShipmentDelayParams) => ({
+      title: `Shipment ${p.shipmentPublicId} reported delayed`,
+      body: joinBody(`Order: ${p.orderPublicId}`, `Reason: ${DELAY_REASON_LABELS[p.reason]}`, labelledLines([["Note", p.note]])),
+      link: shipmentLink("admin", p.shipmentPublicId),
+    }),
+  } satisfies TemplateDef<ShipmentDelayParams>,
+  // BR-NOT-08: delivery confirmed (ORD-08) → supplier members and Finance.
+  "order.delivery_confirmed_supplier": {
+    event: "order.delivery_confirmed",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderNoticeParams) => ({
+      title: `Delivery of order ${p.orderPublicId} confirmed`,
+      body: joinBody(labelledLines([["Buyer", p.companyName]]), "Payment tracking: Pending Clearance"),
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.delivery_confirmed_finance": {
+    event: "order.delivery_confirmed",
+    category: "payments",
+    workspace: "admin",
+    render: (p: OrderNoticeParams) => ({
+      title: `Delivery of order ${p.orderPublicId} confirmed`,
+      body: "Payment tracking: Pending Clearance",
+      link: orderLink("admin", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  // BR-NOT-15: auto-cancel (CRON-04) and auto-confirm (CRON-05) → both parties. The supplier's auto-confirm notice
+  // carries the BR-NOT-08 content (one notice, not two; ADR-010 item 8).
+  "order.auto_cancelled_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} cancelled: not accepted in time`,
+      body: labelledLines([["Supplier", p.companyName]]),
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.auto_cancelled_supplier": {
+    event: "order.status",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} cancelled: not accepted in time`,
+      body: labelledLines([["Buyer", p.companyName]]),
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.auto_confirmed_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderNoticeParams) => ({
+      title: `Delivery of order ${p.orderPublicId} confirmed automatically`,
+      body: "Delivery was confirmed 7 days after the order was delivered.",
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "order.auto_confirmed_supplier": {
+    event: "order.status",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderNoticeParams) => ({
+      title: `Delivery of order ${p.orderPublicId} confirmed automatically`,
+      body: joinBody(labelledLines([["Buyer", p.companyName]]), "Payment tracking: Pending Clearance"),
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  // BR-ORD-17 Remind buyer (SORD-10) → buyer; BR-SHP-05 Remind supplier (BSHP-02) → supplier; BR-SHP-08 Ops nudge →
+  // the party named. Repeat limits are BR-NOT-22 (FF_REMINDER_LIMITS), enforced by the action, not here.
+  "order.reminder_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderNoticeParams) => ({
+      title: `Please confirm delivery of order ${p.orderPublicId}`,
+      body: labelledLines([["From", p.companyName]]),
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  "shipment.reminder_supplier": {
+    event: "order.status",
+    category: "shipments",
+    workspace: "supplier",
+    render: (p: ShipmentNoticeParams) => ({
+      title: `The buyer asked for an update on shipment ${p.shipmentPublicId}`,
+      body: `Order: ${p.orderPublicId}`,
+      link: shipmentLink("supplier", p.shipmentPublicId),
+    }),
+  } satisfies TemplateDef<ShipmentNoticeParams>,
+  "shipment.nudge_supplier": {
+    event: "order.status",
+    category: "shipments",
+    workspace: "supplier",
+    render: (p: ShipmentNoticeParams) => ({
+      title: `Tenzen Operations asked for an update on shipment ${p.shipmentPublicId}`,
+      body: `Order: ${p.orderPublicId}`,
+      link: shipmentLink("supplier", p.shipmentPublicId),
+    }),
+  } satisfies TemplateDef<ShipmentNoticeParams>,
+  "shipment.nudge_buyer": {
+    event: "shipment.status",
+    category: "shipments",
+    workspace: "buyer",
+    render: (p: ShipmentNoticeParams) => ({
+      title: `Tenzen Operations asked you to check shipment ${p.shipmentPublicId}`,
+      body: `Order: ${p.orderPublicId}`,
+      link: shipmentLink("buyer", p.shipmentPublicId),
+    }),
+  } satisfies TemplateDef<ShipmentNoticeParams>,
+  // BR-NOT-14: a scheduled job failed → Super Admin (CRON-04/05 and later jobs).
+  "system.job_failed": {
+    event: "system.alert",
+    category: "system",
+    workspace: "admin",
+    render: (p: JobFailedParams) => ({
+      title: `Scheduled job ${p.job} failed`,
+      body: "The run was rolled back. Check the logs and run it again.",
+      link: "/admin",
+    }),
+  } satisfies TemplateDef<JobFailedParams>,
+  // BR-NOT-23 (proposed, B-92; FF_NOTIFY_ORDER_EVENTS): buyer cancel → supplier; Ops cancel, hold, release, force
+  // status, deadline extension → both parties; Processing and Ready for Shipment → buyer.
+  "order.status_changed_buyer": {
+    event: "order.status",
+    category: "orders",
+    workspace: "buyer",
+    render: (p: OrderStatusParams) => ({
+      title: `Order ${p.orderPublicId} is now ${ORDER_STATUS_LABELS[p.status]}`,
+      body: labelledLines([["Reason", p.reason]]),
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderStatusParams>,
+  "order.status_changed_supplier": {
+    event: "order.status",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderStatusParams) => ({
+      title: `Order ${p.orderPublicId} is now ${ORDER_STATUS_LABELS[p.status]}`,
+      body: labelledLines([["Reason", p.reason]]),
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderStatusParams>,
+  // BR-NOT-19 (proposed, B-36; FF_NOTIFY_EXTRA): auto-cancel warning 24 h before the deadline → supplier.
+  "order.acceptance_warning": {
+    event: "order.status",
+    category: "orders",
+    workspace: "supplier",
+    render: (p: OrderNoticeParams) => ({
+      title: `Order ${p.orderPublicId} will be cancelled within 24 hours unless you accept it`,
+      body: labelledLines([["Buyer", p.companyName]]),
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
+  // BR-ORD-36 (proposed, B-91; FF_DELIVERY_CONDITION_ALERTS): delivery confirmed as Damaged or Short → Operations.
+  "order.delivery_issue_staff": {
+    event: "system.alert",
+    category: "orders",
+    workspace: "admin",
+    render: (p: OrderNoticeParams) => ({
+      title: `Delivery issue reported on order ${p.orderPublicId}`,
+      body: labelledLines([["Condition", p.reason]]),
+      link: orderLink("admin", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<OrderNoticeParams>,
 } as const;
 
 export type NotificationType = keyof typeof NOTIFICATION_TEMPLATES;
@@ -611,18 +996,15 @@ export async function dispatchNotification<T extends NotificationType>(
   return dispatchRendered(tx, { type, ...rendered, category: def.category, workspace: def.workspace }, recipients, data);
 }
 
-/** Sends the emails returned by dispatchNotification, after the transaction committed. Failures are logged only. */
+/**
+ * Sends the emails returned by dispatchNotification, after the transaction committed (T4-F1: the outbox driver writes
+ * them with ONE `createMany`). Failures are logged only.
+ */
 export async function flushNotificationEmails(
   emails: readonly PendingNotificationEmail[],
 ): Promise<void> {
-  for (const e of emails) {
-    try {
-      await sendEmail({
-        to: e.to,
-        ...notificationEmail({ title: e.title, body: e.body, url: e.url }),
-      });
-    } catch (err) {
-      console.error("[notify] email not sent", err instanceof Error ? err.message : err);
-    }
-  }
+  if (!emails.length) return;
+  await sendEmails(emails.map((e) => ({ to: e.to, ...notificationEmail({ title: e.title, body: e.body, url: e.url }) })), (err) =>
+    console.error("[notify] email not sent", err instanceof Error ? err.message : err),
+  );
 }
