@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   D10_FLAGS,
   FLAG_KEYS,
+  PROPOSED_FLAGS,
   RELEASE_FLAGS,
   defaultFlagValue,
   flagKind,
@@ -204,5 +206,24 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       .sort();
     expect(on).toEqual([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M3_QUOTING"].sort());
     expect(on).toEqual(expect.arrayContaining(["FF_COLLECTIONS", "FF_FEATURED_SUPPLIERS_HUB", "FF_SAVED_SEARCHES"]));
+  });
+
+  it("staging-cron.yml MUST_BE_OFF lists registered off-by-default keys, including every M4 proposed flag (T4-12)", () => {
+    const wf = readFileSync(new URL("../../../.github/workflows/staging-cron.yml", import.meta.url), "utf8");
+    const m = /MUST_BE_OFF: >-\n((?: {12}\S.*\n)+)/.exec(wf);
+    expect(m).not.toBeNull();
+    const keys = m![1]!.trim().split(/\s+/);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const key of keys) {
+      expect(FLAG_KEYS, key).toContain(key);
+      expect(resolveFlags("staging", [])[key as (typeof FLAG_KEYS)[number]], key).toBe(false);
+    }
+    const m4 = PROPOSED_FLAGS.filter((k) =>
+      /^FF_(ORDER_EXCEPTION_RULES|ORDER_DOCUMENT_LOCKS|HOLD_PAUSES_TIMERS|DELIVERY_CONDITION_ALERTS|SHIPMENT_REASSIGN|MULTI_SHIPMENT|REMINDER_LIMITS|NOTIFY_ORDER_EVENTS|SUSPENDED_SUPPLIER_ORDERS)$/.test(k),
+    );
+    expect(m4).toHaveLength(9);
+    expect(keys).toEqual(expect.arrayContaining([...m4, "FF_RELEASE_M5_MONEY_SUPPORT"]));
+    expect(wf).toMatch(/PENDING_ROUTES: "orders-auto-cancel orders-auto-confirm"/);
+    expect(wf).toMatch(/for route in [^;]*\borders-auto-cancel orders-auto-confirm; do/);
   });
 });

@@ -2,11 +2,19 @@ name: staging-cron
 # Vercel Cron only invokes production deployments, and staging is the Preview branch URL of `develop` (ADR-002, D-26).
 # This workflow calls the staging cron routes on a schedule instead. Secrets are step-scoped and never printed; the
 # URL is the fixed staging URL. Skips cleanly until the founder has run scripts/ops/staging-secrets.sh (B-54).
+# B-83: GitHub runs `schedule` only from the default branch (`main`, founder-owned, no workflow files), so until the
+# founder resolves B-83 the schedule below never fires. Run the jobs by hand instead (needs the B-54 secrets):
+#   gh workflow run staging-cron.yml --ref develop
+# The gate does not depend on these runs: CRON-04/05 are covered locally with the controllable clock, and every write
+# applies the effective deadline (ADR-010 item 6). First CRON-04 run on staging cancels every M3 staging order still
+# Pending Supplier Acceptance after 5 days (C11, expected).
 on:
   schedule:
     # Hobby allows daily cron only (D-26), so every job shares one daily run:
     # CRON-01 document expiry, CRON-09 saved-search alerts (D-10), CRON-02 quotation expiry and CRON-03 RFQ expiry
-    # (ADR-008 §6: writes already treat overdue rows as expired, so daily is enough). 03:17 UTC.
+    # (ADR-008 §6: writes already treat overdue rows as expired, so daily is enough), CRON-04 orders auto-cancel
+    # (5 days, BR-ORD-05) and CRON-05 orders auto-confirm (7 days, BR-ORD-16) (ADR-010 item 7: writes apply the
+    # effective deadline, so daily is enough). 03:17 UTC.
     - cron: "17 3 * * *"
   workflow_dispatch:
 permissions:
@@ -22,14 +30,15 @@ jobs:
           STAGING_URL: https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app
           # Routes whose milestone may not be deployed to staging yet: a 404 is a warning, not a failure. Any other
           # non-200 (401, 500, timeout) still fails. Remove a route from this list once its milestone is on `develop`
-          # (M3: CRON-02/03 land with the M3 merge, T3-17).
-          PENDING_ROUTES: ""
+          # (M3: CRON-02/03 landed with the M3 merge, T3-17. M4: CRON-04/05 stay pending until the M4 merge; T4-45
+          # removes them from this list after the merge, B-83 note in T4-12.)
+          PENDING_ROUTES: "orders-auto-cancel orders-auto-confirm"
         run: |
           if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
             echo "STAGING_CRON_SECRET or VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0
           fi
           fail=0
-          for route in documents-expiry saved-search-alerts quotations-expire rfqs-expire; do
+          for route in documents-expiry saved-search-alerts quotations-expire rfqs-expire orders-auto-cancel orders-auto-confirm; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 \
               -H "x-vercel-protection-bypass: $BYPASS" -H "Authorization: Bearer $CRON_SECRET" \
               "$STAGING_URL/api/cron/$route") || code=000
@@ -54,10 +63,13 @@ jobs:
         env:
           BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           STAGING_URL: https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app
-          # M3 proposed (B-68..B-75, B-78, B-79) and the M5 release switch (M3 D4).
+          # M3 proposed (B-68..B-75, B-78, B-79), M4 proposed (B-84..B-92, T4-12; the same nine keys as the M4 block of
+          # PROPOSED_FLAGS in packages/shared feature-flags.ts) and the M5 release switch (M3 D4, ADR-007 §8 M4 amendment).
           MUST_BE_OFF: >-
             FF_NOTIFY_TRADE_EVENTS FF_ACCEPT_SHIP_TO FF_TRADE_HOLD FF_RFQ_MESSAGES FF_RFQ_FEED_RULES FF_SAVED_REPLIES
             FF_QUOTATION_REASON_CODES FF_TRADE_ESCALATION FF_NOTIFY_INQUIRY_MESSAGES FF_SUSPENDED_SUPPLIER_QUOTES
+            FF_ORDER_EXCEPTION_RULES FF_ORDER_DOCUMENT_LOCKS FF_HOLD_PAUSES_TIMERS FF_DELIVERY_CONDITION_ALERTS
+            FF_SHIPMENT_REASSIGN FF_MULTI_SHIPMENT FF_REMINDER_LIMITS FF_NOTIFY_ORDER_EVENTS FF_SUSPENDED_SUPPLIER_ORDERS
             FF_RELEASE_M5_MONEY_SUPPORT
         run: |
           if [ -z "$BYPASS" ]; then
