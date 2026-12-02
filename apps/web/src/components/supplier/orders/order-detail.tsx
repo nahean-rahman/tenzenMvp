@@ -7,7 +7,8 @@
 // pickup date → WF-052; D-02: no AWB), Remind buyer to confirm delivery (BR-ORD-17), a progress note (SORD-07). Below:
 // items with totals (never masked, B-28), order terms, the buyer company and contact from order creation (D5 /
 // T4-F6), the payment tracking record (D1; amounts masked without supplier.finance.view, BR-FIN-11), the shipment,
-// documents by kind (SORD-08 kind → key rule; `uploadableKinds` from the server), the order thread (SORD-11/12) and
+// documents by kind with download (SORD-02 `documents`, T4-35b) and the add form for the kinds the caller may upload
+// (SORD-08 kind → key rule; `uploadableKinds` from the server: Logistics adds the shipping papers), the order thread (SORD-11/12) and
 // the party timeline (D8). A late accept answers 409 with `effectiveStatus: cancelled` (D12) and the page shows the
 // effective cancellation. View-as sessions are read-only.
 import { MessageSquare } from "lucide-react";
@@ -60,7 +61,6 @@ import {
   uploadOrderDocument,
   uploadOrderMessageFile,
   type ApiFailure,
-  type OrderDocument,
   type OrderMessage,
   type SupplierOrder,
 } from "./api";
@@ -159,18 +159,12 @@ const threadMessages = (items: readonly OrderMessage[]) =>
 export function SupplierOrderDetail({
   orderId,
   readOnly,
-  canUploadFiles,
   workspaceKey,
   openShipment,
 }: {
   orderId: string;
   /** Support "view as": every write is refused, so no action is offered. */
   readOnly: boolean;
-  /**
-   * The caller holds supplier.orders.update: UPL-01 accepts `order_document` / `order_message_attachment` uploads only
-   * with that key (packages/shared uploads.ts), so Logistics cannot add order files (see the T4-29 backend gap).
-   */
-  canUploadFiles: boolean;
   workspaceKey: string | null;
   /** `?ship=1` from the WF-049 row action: open Create shipment once the order allows it. */
   openShipment: boolean;
@@ -184,7 +178,6 @@ export function SupplierOrderDetail({
   const [busy, setBusy] = useState<null | "start" | "ready" | "remind" | "note">(null);
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
-  const [docs, setDocs] = useState<OrderDocument[]>([]);
   const noticeRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sendKey = useRef<{ fp: string; key: string } | null>(null);
@@ -392,7 +385,8 @@ export function SupplierOrderDetail({
     );
   };
 
-  const kinds = act?.uploadDocument && canUploadFiles ? (act.uploadableKinds ?? []) : [];
+  // UPL-01 takes `order_document` with either supplier key; SORD-08 decides per kind (T4-35b).
+  const kinds = act?.uploadDocument ? (act.uploadableKinds ?? []) : [];
   const hasActions =
     !!act &&
     (act.accept ||
@@ -757,16 +751,17 @@ export function SupplierOrderDetail({
               {o.documentCount === 1
                 ? "1 document on this order."
                 : `${o.documentCount} documents on this order.`}{" "}
-              Each upload is listed in the order activity.
+              Shipment documents are listed here too.
             </p>
             <DocumentList
               label="Order documents"
-              documents={docs}
-              emptyTitle="No documents added in this visit"
+              documents={o.documents}
+              showAttachment
+              emptyTitle="No documents yet"
               emptyDescription={
                 kinds.length
-                  ? "Add a proforma invoice, commercial invoice or inspection report as a PDF up to 20 MB."
-                  : "Documents you and your team add appear in the order activity."
+                  ? "Add the documents your role handles as a PDF up to 20 MB. A new upload of a kind becomes its next version."
+                  : "Documents your team adds to this order appear here."
               }
               {...(kinds.length
                 ? {
@@ -784,8 +779,8 @@ export function SupplierOrderDetail({
                           if (r.status === 409) reload();
                           throw new Error(describeOrderFailure(r, "document"));
                         }
-                        setDocs((d) => [r.data, ...d]);
-                        void fetchOrder();
+                        // SORD-02 lists the new document with its version (`current`) and the new count.
+                        await fetchOrder();
                       },
                     },
                   }
@@ -811,7 +806,7 @@ export function SupplierOrderDetail({
               <MessageComposer
                 recipientName={buyer.company.name}
                 onSend={send}
-                {...(canUploadFiles
+                {...(o.actions.message && !readOnly
                   ? {
                       onUpload: (file: File, ctx: Parameters<typeof uploadOrderMessageFile>[1]) =>
                         uploadOrderMessageFile(file, ctx, workspaceKey).then((id) => ({ id })),

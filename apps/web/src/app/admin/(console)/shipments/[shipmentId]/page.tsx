@@ -18,19 +18,17 @@ export async function generateMetadata({
 
 /**
  * WF-098 shipment detail (ASHP-02…05; spec 06 §10). With FF_SHIPMENT_INCIDENTS off (B-32) this is the shipment detail,
- * not an EXC- incident. View: admin.shipments.view; nudge / note / mark delivered follow the API's `actions`
- * (admin.shipments.manage); Put order on hold needs admin.orders.hold (AORD-06).
+ * not an EXC- incident. View: admin.shipments.view; every action follows the API's `actions` (T4-35b): nudge / note /
+ * mark delivered (admin.shipments.manage) and Put order on hold (`hold`, admin.orders.hold, AORD-06).
  */
 export default async function AdminShipmentDetailPage({
   params,
 }: {
   params: Promise<{ shipmentId: string }>;
 }) {
-  const access = await adminPageAccess("admin.shipments.view", ["admin.orders.hold"] as const);
+  const access = await adminPageAccess("admin.shipments.view", [] as const);
   if (!access.ok) return <DeniedPage resource="Shipment Monitoring" />;
   const { shipmentId } = await params;
   if (!/^SHP-\d{1,12}$/.test(shipmentId)) notFound();
-  return (
-    <ShipmentDetailScreen shipmentId={shipmentId} canHold={access.caps["admin.orders.hold"]} />
-  );
+  return <ShipmentDetailScreen shipmentId={shipmentId} />;
 }

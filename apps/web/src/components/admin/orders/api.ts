@@ -20,7 +20,7 @@ import type {
   reminderResultSchema,
   Shipment,
   shipmentEventResultSchema,
-  shipmentPageSchema,
+  adminShipmentPageSchema,
   shipmentSummarySchema,
   ADMIN_ORDER_SORTS,
   ADMIN_SHIPMENT_TABS,
@@ -34,7 +34,7 @@ export type AdminOrderPage = z.infer<typeof adminOrderPageSchema>;
 export type AdminOrderLifecycle = z.infer<typeof adminOrderLifecycleSchema>;
 export type OrderFlag = z.infer<typeof orderFlagSchema>;
 export type ShipmentSummary = z.infer<typeof shipmentSummarySchema>;
-export type ShipmentPage = z.infer<typeof shipmentPageSchema>;
+export type ShipmentPage = z.infer<typeof adminShipmentPageSchema>;
 export type ShipmentEventResult = z.infer<typeof shipmentEventResultSchema>;
 export type CarrierList = z.infer<typeof carrierListSchema>;
 export type AdminOrderSort = (typeof ADMIN_ORDER_SORTS)[number];

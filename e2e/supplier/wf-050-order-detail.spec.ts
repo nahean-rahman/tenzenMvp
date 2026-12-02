@@ -145,6 +145,17 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await expect(page.getByTestId("order-document-count")).toContainText(
       "1 document on this order",
     );
+    // SORD-02 lists the documents (T4-35b): after a reload the PI is still listed, with its download link (UPL-05).
+    await page.reload();
+    const docList = page.getByRole("list", { name: "Order documents" });
+    await expect(docList).toContainText("Proforma invoice");
+    const download = docList.getByRole("link", {
+      name: new RegExp(`^Download .*pi-${w.tok}\\.pdf$`),
+    });
+    await expect(download).toHaveAttribute("href", /^\/api\/v1\/uploads\/[0-9a-f-]+\/content$/);
+    const file = await page.request.get((await download.getAttribute("href"))!);
+    expect(file.status()).toBe(200);
+    expect((await file.body()).subarray(0, 5).toString()).toBe("%PDF-");
     await checkPage(page);
 
     // Mark ready (SORD-09) → Create shipment (SSHP-02): validation, then the shipment page (WF-052).
@@ -280,6 +291,33 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     });
     expect(denied.status()).toBe(403);
 
+    // Logistics adds the shipping papers (T4-35b: UPL-01 `order_document` with supplier.shipments.write, SORD-08
+    // kind → key rule): the form offers the shipping kinds only, and the packing list is listed with its download.
+    await page.goto(path(accepted.publicId));
+    const docs = page.getByTestId("order-documents");
+    const form = docs.getByRole("form", { name: "Add a document" });
+    await form.getByRole("combobox", { name: "Document type" }).click();
+    await expect(page.getByRole("option", { name: "Packing list", exact: true })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Proforma invoice", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole("option", { name: "Commercial invoice", exact: true })).toHaveCount(
+      0,
+    );
+    await page.getByRole("option", { name: "Packing list", exact: true }).click();
+    await form.locator('input[type="file"]').setInputFiles(pdfFile(`packing-${w.tok}.pdf`));
+    await expect(form.getByText(`packing-${w.tok}.pdf uploaded.`)).toBeAttached();
+    await form.getByRole("button", { name: "Add Document" }).click();
+    const logisticsList = page.getByRole("list", { name: "Order documents" });
+    await expect(logisticsList).toContainText("Packing list");
+    await expect(
+      logisticsList.getByRole("link", { name: new RegExp(`packing-${w.tok}\\.pdf$`) }),
+    ).toBeVisible();
+    await expect(page.getByTestId("order-document-count")).toContainText(
+      "1 document on this order",
+    );
+    await checkPage(page);
+
     // Sales: marks a processing order ready (SORD-09).
     await switchTo(page, w.supplier.members.sales!.email);
     await page.goto(path(processing.publicId));
@@ -297,6 +335,11 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     await expect(page.getByTestId("order-payment-masked")).toBeVisible();
     await expect(page.getByTestId("order-items")).toContainText("$2,500.00");
     await expect(actions(page)).toHaveCount(0);
+    // The Viewer lists and downloads the documents but has no add form.
+    await expect(page.getByRole("list", { name: "Order documents" })).toContainText("Packing list");
+    await expect(
+      page.getByTestId("order-documents").getByRole("form", { name: "Add a document" }),
+    ).toHaveCount(0);
     await expect(page.getByTestId("order-message-buyer")).toHaveCount(0);
     await expect(page.getByTestId("order-composer")).toContainText(
       "Your role can read this order but not message the buyer.",

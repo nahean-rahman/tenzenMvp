@@ -2,8 +2,8 @@
 // WF-070 Shipment Monitoring `/admin/shipments` (spec 06 §10; ASHP-01, CARR-01; CTO D3). The 06 §10 tabs with counts
 // (All · In transit · Delayed · Missing tracking · Delivered · Awaiting confirmation), search and carrier filter, the
 // exception column (supplier-reported delay with its BR-SHP-03 reason and new ETA, missing tracking per BR-SHP-05,
-// awaiting confirmation) and the "Top Exception Causes" card: counts of the BR-SHP-03 delay reasons of the delayed
-// shipments. The "On-time Performance" chart (BR-ADM-08) is not shown while FF_SUPPLIER_METRICS is off (B-23).
+// awaiting confirmation) and the "Top Exception Causes" card: the server's count of supplier-reported delays per
+// BR-SHP-03 reason for the current search and carrier filter (ASHP-01 `exceptionCauses`, T4-35b). The "On-time Performance" chart (BR-ADM-08) is not shown while FF_SUPPLIER_METRICS is off (B-23).
 // Read-only list: nudge, notes and mark delivered live on the WF-098 detail page.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -31,6 +31,7 @@ import {
   listCarriers,
   listShipments,
   type AdminShipmentTab,
+  type ShipmentPage,
   type ShipmentSummary,
 } from "../orders/api";
 import { LinkTabs, Stack, orderHref, shipmentHref } from "../orders/shared";
@@ -209,7 +210,10 @@ export function ShipmentMonitorScreen({
         title="Shipment Monitoring"
         subtitle="Track in-flight shipments and resolve exceptions."
       />
-      <TopCauses />
+      <TopCauses
+        causes={res.state === "ready" ? res.data.exceptionCauses : null}
+        failed={res.state === "error"}
+      />
       <LinkTabs
         label="Shipment tabs"
         testId="shipment-tabs"
@@ -339,48 +343,40 @@ export function ShipmentMonitorScreen({
 }
 
 /**
- * Top Exception Causes (WF-070): counts of the BR-SHP-03 delay reasons over the delayed shipments. ASHP-01 has no
- * per-reason aggregate, so this counts the newest 100 delayed shipments and says so when there are more.
+ * Top Exception Causes (WF-070): supplier-reported delays per BR-SHP-03 reason, counted by the server over the shipments
+ * matching the current search and carrier filter (ASHP-01 `exceptionCauses`, largest first; T4-35b).
  */
-function TopCauses() {
-  const { res } = useResource(() => listShipments({ tab: "delayed", limit: 100 }), []);
+function TopCauses({
+  causes,
+  failed,
+}: {
+  causes: ShipmentPage["exceptionCauses"] | null;
+  failed: boolean;
+}) {
   let body;
-  if (res.state === "loading") body = <p className="t-body text-ink-muted">Loading…</p>;
-  else if (res.state === "error")
+  if (failed)
     body = <p className="t-body text-ink-muted">The exception causes couldn&apos;t be loaded.</p>;
-  else {
-    const counts = new Map<string, number>();
-    for (const s of res.data.items)
-      if (s.delayed)
-        counts.set(s.delayReason ?? "other", (counts.get(s.delayReason ?? "other") ?? 0) + 1);
-    const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  else if (!causes) body = <p className="t-body text-ink-muted">Loading…</p>;
+  else
     body =
-      rows.length === 0 ? (
+      causes.length === 0 ? (
         <p className="t-body text-ink-muted" data-testid="causes-empty">
           No delayed shipments right now.
         </p>
       ) : (
-        <>
-          <ul className="flex flex-col gap-1.5" data-testid="causes">
-            {rows.map(([reason, n]) => (
-              <li
-                key={reason}
-                className="t-body flex items-center justify-between gap-3"
-                data-reason={reason}
-              >
-                <span className="text-ink">{delayLabel(reason)}</span>
-                <span className="t-body-strong tabular-nums text-ink">{n}</span>
-              </li>
-            ))}
-          </ul>
-          {res.data.nextCursor ? (
-            <p className="t-small text-ink-muted">
-              Counted over the 100 most recently updated delayed shipments.
-            </p>
-          ) : null}
-        </>
+        <ul className="flex flex-col gap-1.5" data-testid="causes">
+          {causes.map(({ reason, count }) => (
+            <li
+              key={reason}
+              className="t-body flex items-center justify-between gap-3"
+              data-reason={reason}
+            >
+              <span className="text-ink">{delayLabel(reason)}</span>
+              <span className="t-body-strong tabular-nums text-ink">{count}</span>
+            </li>
+          ))}
+        </ul>
       );
-  }
   return (
     <Card
       as="section"

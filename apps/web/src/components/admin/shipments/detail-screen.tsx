@@ -2,13 +2,13 @@
 // WF-098 `/admin/shipments/:id` (spec 06 §10; ASHP-02…05, AORD-06). With FF_SHIPMENT_INCIDENTS off (B-32, B-33) this is
 // the shipment detail, not the EXC- incident record: carrier and tracking with the status history (ShipmentTracker,
 // D-02 manual tracking), the BR-SHP-02 flags, buyer (D5 contact) and supplier, delivery confirmation, payment clearance
-// status (never amounts on shipment surfaces), documents and the staff-only ops notes. Actions follow the server's
-// `actions` (admin.shipments.manage: Super Admin, Operations): Nudge supplier, Nudge buyer to confirm (Delivered and
-// unconfirmed), Add ops note, Mark delivered with 1–5 evidence files and a reason (BR-ORD-15, CTO D2), and Put order on
-// hold (AORD-06, admin.orders.hold incl. Disputes). The supplier and buyer conversation is the order thread on WF-069.
+// status (never amounts on shipment surfaces), documents and the staff-only ops notes. Every button follows the
+// server's ASHP-02 `actions` (T4-35b): Nudge supplier (`nudgeSupplier`), Nudge buyer to confirm (`nudgeBuyer`), Add
+// ops note, Mark delivered with 1–5 evidence files and a reason (BR-ORD-15, CTO D2) (admin.shipments.manage: Super
+// Admin, Operations), and Put order on hold (`hold`: AORD-06, admin.orders.hold incl. Disputes). The supplier and buyer
+// conversation is the order thread on WF-069.
 import Link from "next/link";
 import { useState } from "react";
-import { ORDER_STATUSES, type OrderStatus } from "@tenzen/shared";
 import {
   Breadcrumbs,
   Button,
@@ -43,19 +43,7 @@ import {
 import { Field, orderHref, partyLine, shipmentHref } from "../orders/shared";
 import { ShipmentExceptions } from "./list-screen";
 
-/** Order statuses an Ops hold applies to (AORD-06: Pending Supplier Acceptance … Payment Cleared). */
-const HOLDABLE: readonly OrderStatus[] = ORDER_STATUSES.slice(
-  ORDER_STATUSES.indexOf("pending_supplier_acceptance"),
-  ORDER_STATUSES.indexOf("payment_cleared") + 1,
-).filter((s) => s !== "on_hold" && s !== "cancelled" && s !== "rejected" && s !== "completed");
-
-export function ShipmentDetailScreen({
-  shipmentId,
-  canHold,
-}: {
-  shipmentId: string;
-  canHold: boolean;
-}) {
+export function ShipmentDetailScreen({ shipmentId }: { shipmentId: string }) {
   const { res, reload, set } = useResource(() => getShipment(shipmentId), [shipmentId]);
   if (res.state === "loading") return <DetailSkeleton label="Loading shipment" />;
   if (res.state === "error") {
@@ -72,7 +60,6 @@ export function ShipmentDetailScreen({
   return (
     <ShipmentDetail
       s={res.data}
-      canHold={canHold}
       onChanged={(next) => (next ? set(next) : void reload({ quiet: true }))}
     />
   );
@@ -80,25 +67,15 @@ export function ShipmentDetailScreen({
 
 type Act = "nudge_supplier" | "nudge_buyer" | "mark_delivered" | "hold";
 
-function ShipmentDetail({
-  s,
-  canHold,
-  onChanged,
-}: {
-  s: Shipment;
-  canHold: boolean;
-  onChanged: (next?: Shipment) => void;
-}) {
+function ShipmentDetail({ s, onChanged }: { s: Shipment; onChanged: (next?: Shipment) => void }) {
   const toast = useToast();
   const [act, setAct] = useState<Act | null>(null);
   const a = s.actions;
-  const awaiting = s.status === "delivered" && !s.delivery.confirmedAt;
-  const holdable = canHold && !!s.orderStatus && HOLDABLE.includes(s.orderStatus);
   const buttons: { key: Act; label: string; show: boolean }[] = [
-    { key: "nudge_supplier", label: "Nudge Supplier", show: a.nudge && s.status !== "delivered" },
-    { key: "nudge_buyer", label: "Nudge Buyer to Confirm", show: a.nudge && awaiting },
+    { key: "nudge_supplier", label: "Nudge Supplier", show: a.nudgeSupplier },
+    { key: "nudge_buyer", label: "Nudge Buyer to Confirm", show: a.nudgeBuyer },
     { key: "mark_delivered", label: "Mark Delivered", show: a.markDelivered },
-    { key: "hold", label: "Put Order On Hold", show: holdable },
+    { key: "hold", label: "Put Order On Hold", show: a.hold },
   ];
   const visible = buttons.filter((b) => b.show);
   const buyerName = s.buyerInfo?.company.name ?? s.buyer?.companyName ?? null;

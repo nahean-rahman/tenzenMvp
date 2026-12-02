@@ -116,8 +116,12 @@ test.describe("@WF-070 shipment monitoring", () => {
       `/admin/orders/${f.o1}`,
     );
 
-    // Top Exception Causes counts the BR-SHP-03 reasons; the on-time chart stays hidden (FF_SUPPLIER_METRICS off).
-    await expect(page.getByTestId("causes").locator('[data-reason="customs"]')).toBeVisible();
+    // Top Exception Causes: the server counts the BR-SHP-03 reasons over the search (ASHP-01 `exceptionCauses`,
+    // T4-35b); the on-time chart stays hidden (FF_SUPPLIER_METRICS off).
+    await expect(page.getByTestId("causes").locator("li")).toHaveCount(1);
+    await expect(page.getByTestId("causes").locator('[data-reason="customs"]')).toHaveText(
+      /Customs\s*1$/,
+    );
     await expect(page.getByText("On-time Performance")).toHaveCount(0);
     await checkPage(page);
 
@@ -139,6 +143,7 @@ test.describe("@WF-070 shipment monitoring", () => {
     await page.getByTestId("shipment-search-submit").click();
     await loaded(page);
     await expect(shown(page.getByText("No shipments match this search"))).toBeVisible();
+    await expect(page.getByTestId("causes-empty")).toBeVisible();
     await shown(page.getByTestId("clear-filters")).click();
     await loaded(page);
     await expect(page.getByTestId("shipment-search")).toHaveValue("");

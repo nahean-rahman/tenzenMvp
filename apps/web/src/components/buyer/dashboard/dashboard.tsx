@@ -48,13 +48,6 @@ import {
 
 const ORDER_PATHS = ["/buyer/orders", "/buyer/shipments"];
 
-/** BDASH-01 links quotations to `/buyer/quotations/QT-…`, which has no page; the received list finds it by id. */
-function attentionHref(a: AttentionItem): string {
-  if (a.kind !== "delivery_to_confirm" && /^\/buyer\/quotations\/[^/?#]+$/.test(a.href))
-    return `/buyer/quotations?q=${encodeURIComponent(a.entityId)}`;
-  return a.href;
-}
-
 const ATTENTION_LABEL: Record<AttentionItem["kind"], string> = {
   quotation_decision: "Quotation to review",
   revision_response: "Revised quotation",
@@ -279,7 +272,7 @@ function Attention({
             >
               <span className="t-small text-ink-muted">{ATTENTION_LABEL[a.kind]}</span>
               <MaybeLink
-                href={attentionHref(a)}
+                href={a.href}
                 ordersLive={ordersLive}
                 className="t-body-strong text-ink [overflow-wrap:anywhere]"
               >

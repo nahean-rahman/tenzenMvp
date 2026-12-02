@@ -130,15 +130,23 @@ test.describe("@WF-024 buyer dashboard", () => {
           await expect(ref).toHaveAttribute("href", `/buyer/orders/${api.activeOrders[0]!.id}`);
         else expect(await ref.evaluate((el) => el.tagName)).toBe("SPAN");
       }
-      // Quotation items open the received-quotations list on that quotation (no `/buyer/quotations/:id` page).
+      // Quotation items use the BDASH-01 link as served (T4-35b): the RFQ or inquiry thread that owns the quotation,
+      // else the quotations list filtered by its id; never the page-less `/buyer/quotations/QT-…`.
       const quote = api.needsAttention.find((a) => a.kind !== "delivery_to_confirm");
       if (quote) {
-        await expect(
-          page
-            .locator(`[data-testid="attention-item"][data-kind="${quote.kind}"]`)
-            .first()
-            .getByRole("link"),
-        ).toHaveAttribute("href", /^\/buyer\/quotations\?q=QT-/);
+        expect(quote.href).toMatch(
+          /^\/buyer\/(rfqs\/RFQ-\d+|inquiries\/INQ-\d+|quotations\?q=QT-\d+)$/,
+        );
+        const link = page
+          .locator(`[data-testid="attention-item"][data-kind="${quote.kind}"]`)
+          .first()
+          .getByRole("link");
+        await expect(link).toHaveAttribute("href", quote.href);
+        await link.click();
+        await page.waitForURL((u) => `${u.pathname}${u.search}` === quote.href);
+        await expect(page.getByText(/not found/i)).toHaveCount(0);
+        await page.goto("/buyer");
+        await expect(page.getByTestId("buyer-dashboard")).toBeVisible();
       }
     }
     await expect(page.getByTestId("new-rfq")).toHaveAttribute("href", "/buyer/rfqs/new");

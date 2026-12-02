@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { can, orderIdSchema } from "@tenzen/shared";
+import { orderIdSchema } from "@tenzen/shared";
 import { Breadcrumbs } from "@tenzen/ui";
 import {
   SupplierPageDenied,
@@ -53,7 +53,6 @@ export default async function Page({
         key={id}
         orderId={id}
         readOnly={!!r.ctx.impersonation}
-        canUploadFiles={can(r.ctx.principal, "supplier.orders.update")}
         workspaceKey={supplierWorkspaceKey(r.ctx)}
         openShipment={sp.ship === "1"}
       />
