@@ -190,7 +190,11 @@ test.describe("@WF-008 supplier directory", () => {
     const root = page.getByTestId("suppliers-page");
     await expect(page.getByRole("heading", { level: 1, name: "Find Suppliers" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-    await expect(root.getByTestId("suppliers-count")).toContainText(`${api.total} verified`);
+    // The page groups thousands ("1,020", formatCount); fixture suppliers created by other specs during a full
+    // run take the total past 1,000, so the API count is formatted the same way before comparing.
+    await expect(root.getByTestId("suppliers-count")).toContainText(
+      `${api.total.toLocaleString("en-US")} verified`,
+    );
     const cards = root.getByTestId("supplier-results").getByRole("article");
     await expect(cards).toHaveCount(api.items.length);
     for (const s of api.items)
