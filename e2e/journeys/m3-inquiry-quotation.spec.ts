@@ -2,8 +2,9 @@
 //   a signed-in buyer opens a product and sends an inquiry from the PDP modal (INQ-01, WF-006 / WF-007) → the
 //   supplier opens it in /supplier/inquiries/:id and replies (WF-045, SINQ-04: Replied) → sends a quotation from the
 //   inquiry through the composer (WF-047, SQT-02/05: inquiry Quoted) → the buyer sees the quotation card in
-//   /buyer/inquiries/:id (WF-019) and accepts it (BQT-06) → "ORD-… · Pending Supplier Acceptance" as plain text
-//   (CTO D2), the order checked in the database. `@J1` stays with M5 (the full journey), so this spec carries only the
+//   /buyer/inquiries/:id (WF-019) and accepts it (BQT-06) → "ORD-… · Pending Supplier Acceptance", the order id a link
+//   to WF-026 since FF_RELEASE_M4_ORDERS shipped (T4-36, CTO D11; plain text under D2 before), the order checked in
+//   the database. `@J1` stays with M5 (the full journey), so this spec carries only the
 //   WF tags it walks.
 // Every fixture is new and fictional (a Verified supplier with one approved Jute Bags product, a buyer company);
 // pages are reached by URL, not by nav links (FF_RELEASE_M3_QUOTING only adds entry points, ADR-007 §8).
@@ -186,7 +187,7 @@ test.describe("M3 inquiry → quotation journey", () => {
     await expect(acc).toBeHidden({ timeout: 15_000 });
     const after = Date.now();
 
-    // ---- 5. The order (CTO D2): plain text in the UI, the row in the database --------------------------------------
+    // ---- 5. The order: a link to WF-026 in the UI (T4-36; plain text under D2 before), the row in the database -----
     const order = await db.order.findFirstOrThrow({
       where: { quotationId: quotation.id },
       select: {
@@ -221,7 +222,12 @@ test.describe("M3 inquiry → quotation journey", () => {
     await expect(page.getByTestId("inquiry-notice")).toContainText(text);
     await expect(card.getByTestId("quotation-order")).toHaveText(`Order ${text}`);
     await expect(page.getByTestId("inquiry-order")).toHaveText(`Order ${text}`);
-    await expect(page.locator('a[href*="/orders"]')).toHaveCount(0);
+    // FF_RELEASE_M4_ORDERS shipped (T4-36, ADR-007 §8 M4 amendment): both mentions link to the order page (WF-026).
+    for (const link of [
+      card.getByTestId("quotation-order-link"),
+      page.getByTestId("inquiry-order-link"),
+    ])
+      await expect(link).toHaveAttribute("href", `/buyer/orders/${order.publicId}`);
     await expect(card.getByTestId("quotation-status").locator("[data-status]")).toHaveAttribute(
       "data-status",
       "accepted",
@@ -231,6 +237,10 @@ test.describe("M3 inquiry → quotation journey", () => {
     await expect(page.getByTestId("inquiry-order")).toHaveText(
       new RegExp(`^Order ${escape(text)}$`),
     );
+    await page.getByTestId("inquiry-order-link").click();
+    await expect(page).toHaveURL(new RegExp(`/buyer/orders/${order.publicId}$`));
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(order.publicId);
+    await expect(page.getByTestId("order-status")).toContainText("Pending Supplier Acceptance");
 
     // Audit rows for each quotation / order state change; both parties notified.
     expect(await auditActions(quotation.id)).toEqual(

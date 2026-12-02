@@ -243,9 +243,11 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
     await expect(page.getByTestId("inquiry-contact")).toContainText("Lena Fischer (fictional)");
     await expect(page.getByTestId("inquiry-contact")).toContainText(buyer.email);
     await expect(page.getByTestId("inquiry-request")).toContainText("5,000 pcs");
-    // Saved replies (FF_SAVED_REPLIES off) and Convert to order (M4) are not offered.
+    // Saved replies (FF_SAVED_REPLIES off) are not offered. Convert to order (SINQ-08, D7) is offered on this open
+    // inquiry since FF_RELEASE_M4_ORDERS shipped (T4-36, ADR-007 §8 M4 amendment, CTO D11; hidden before); its drawer
+    // and the Draft it creates are covered in e2e/supplier/wf-045-convert-to-order.spec.ts.
     await expect(page.getByText(/Saved Replies/i)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Convert to order/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Convert to order/i })).toHaveCount(1);
     await checkPage(page);
 
     // Reply with an attachment → status Replied; the buyer's thread has it.
