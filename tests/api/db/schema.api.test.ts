@@ -107,6 +107,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261202000000_m4_fulfilment",
       "20261202010000_m4_contract_fields",
       "20261202020000_m4_reorder_source",
+      "20261202030000_m4_message_kind",
     ]);
   });
 
