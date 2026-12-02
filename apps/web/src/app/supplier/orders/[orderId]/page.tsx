@@ -1,0 +1,62 @@
+import type { Metadata } from "next";
+import { can, orderIdSchema } from "@tenzen/shared";
+import { Breadcrumbs } from "@tenzen/ui";
+import {
+  SupplierPageDenied,
+  guardSupplierPage,
+  supplierWorkspaceKey,
+} from "@/components/supplier/page-guard";
+import { SupplierOrderDetail } from "@/components/supplier/orders/order-detail";
+import { privateMetadata } from "@/server/seo/metadata";
+
+/** The record id in the tab title ("ORD-24031 · Order"); the screen adds the buyer once loaded. */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ orderId: string }>;
+}): Promise<Metadata> {
+  const { orderId } = await params;
+  const id = decodeURIComponent(orderId);
+  return privateMetadata(orderIdSchema.safeParse(id).success ? `${id} · Order` : "Order");
+}
+export const dynamic = "force-dynamic";
+
+/**
+ * WF-050 `/supplier/orders/:id`, served by the `ORD-…` public id (SORD-02…12, SSHP-02). Server guard:
+ * `supplier.orders.view` (all six supplier roles). Every action follows the server's `actions` (decide: Owner,
+ * Manager; update: Owner, Manager, Sales; ship: Owner, Manager, Logistics); view-as sessions are read-only. The API
+ * checks the key and the company on every call: another company's order is 404. Reachable directly while
+ * FF_RELEASE_M4_ORDERS is off (the switch only hides entry points, T4-36).
+ */
+export default async function Page({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ orderId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const r = await guardSupplierPage("supplier.orders.view");
+  if (r.status === "layout") return null;
+  if (r.status === "denied") return <SupplierPageDenied resource="orders" />;
+  const [{ orderId }, sp] = await Promise.all([params, searchParams]);
+  const id = decodeURIComponent(orderId).slice(0, 40);
+  return (
+    <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6">
+      <Breadcrumbs
+        items={[
+          { label: "Dashboard", href: "/supplier" },
+          { label: "Orders", href: "/supplier/orders" },
+          { label: id },
+        ]}
+      />
+      <SupplierOrderDetail
+        key={id}
+        orderId={id}
+        readOnly={!!r.ctx.impersonation}
+        canUploadFiles={can(r.ctx.principal, "supplier.orders.update")}
+        workspaceKey={supplierWorkspaceKey(r.ctx)}
+        openShipment={sp.ship === "1"}
+      />
+    </div>
+  );
+}
