@@ -119,7 +119,9 @@ test.describe("@WF-052 supplier shipment detail (T4-31)", () => {
     await expect(ev).toContainText("Choose the new shipment status.");
     // Picked Up → Departed keeps the order at Shipped; Departed → In Transit moves it (shipmentMachine rows).
     await choose(page, ev, /New status/, "Departed");
-    await expect(ev.getByTestId("resulting-order-status")).toContainText("The order status does not change.");
+    await expect(ev.getByTestId("resulting-order-status")).toContainText(
+      "The order status does not change.",
+    );
     await ev.getByTestId("add-event-submit").click();
     await expect(page.getByTestId("shipment-status")).toHaveText("Departed");
     await expect(page.getByTestId("order-status")).toHaveText("Shipped");
@@ -384,7 +386,9 @@ test.describe("@WF-052 supplier shipment detail (T4-31)", () => {
       });
     });
     await page.goto(`/supplier/shipments/${shp.publicId}`);
-    await expect(page.getByRole("status").filter({ hasText: "Loading the shipment" })).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Loading the shipment" }),
+    ).toBeVisible();
     mode = "fail";
     release();
     await expect(

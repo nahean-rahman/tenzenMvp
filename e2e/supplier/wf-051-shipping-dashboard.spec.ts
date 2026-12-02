@@ -271,7 +271,9 @@ test.describe("@WF-051 supplier shipping dashboard (T4-30)", () => {
       });
     });
     await page.goto("/supplier/shipments");
-    await expect(page.getByRole("status").filter({ hasText: "Loading your shipments" })).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Loading your shipments" }),
+    ).toBeVisible();
     mode = "fail";
     release();
     await expect(page.getByTestId("shipment-empty")).toBeVisible();

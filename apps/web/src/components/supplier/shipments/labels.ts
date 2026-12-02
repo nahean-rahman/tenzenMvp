@@ -119,6 +119,7 @@ export function eventOccurredAt(
   const t = Date.parse(`${date}T${time}:00Z`);
   if (t <= now && now - t < 60_000) return new Date(now).toISOString();
   const latest = latestAt ? Date.parse(latestAt) : Number.NaN;
-  if (!Number.isNaN(latest) && t < latest && latest - t < 60_000) return new Date(latest).toISOString();
+  if (!Number.isNaN(latest) && t < latest && latest - t < 60_000)
+    return new Date(latest).toISOString();
   return new Date(t).toISOString();
 }
