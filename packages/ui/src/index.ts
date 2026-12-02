@@ -275,6 +275,39 @@ export {
   type ReasonDialogResult,
 } from "./components/reason-dialog";
 
+// M4 order components A (T4-13). Presentational only: props mirror the M4 contract (OrderCore, OrderLine, OrderEvent).
+export {
+  DisputedChip,
+  OrderStatusBadge,
+  PaymentStatusBadge,
+  ShipmentStatusBadge,
+  type OrderStatusBadgeProps,
+  type PaymentStatusBadgeProps,
+} from "./components/order-status";
+export {
+  OrderLifecycleStepper,
+  type OrderLifecycleStepperProps,
+} from "./components/order-lifecycle";
+export {
+  ActivityTimeline,
+  type ActivityEvent,
+  type ActivityTimelineProps,
+} from "./components/activity-timeline";
+export { OrderDeadline, type OrderDeadlineProps } from "./components/order-deadline";
+export {
+  OrderLinesTable,
+  type OrderLineView,
+  type OrderLinesTableProps,
+} from "./components/order-lines";
+export {
+  CHECKOUT_STEPS,
+  CheckoutStepper,
+  SupplierDraftCard,
+  type CheckoutStepId,
+  type CheckoutStepperProps,
+  type SupplierDraftCardProps,
+} from "./components/checkout";
+
 // Pure logic (also importable without React).
 export * from "./status";
 export * from "./lib/toast-store";
@@ -288,3 +321,4 @@ export * from "./lib/document-checklist";
 export * from "./lib/discovery";
 export * from "./lib/quoting";
 export * from "./lib/messaging";
+export * from "./lib/orders";

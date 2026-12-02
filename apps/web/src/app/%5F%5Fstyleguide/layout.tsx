@@ -20,6 +20,7 @@ const links = [
   { href: "/__styleguide/discovery", label: "Discovery" },
   { href: "/__styleguide/quoting", label: "Quoting" },
   { href: "/__styleguide/messaging", label: "Messaging" },
+  { href: "/__styleguide/orders", label: "Orders" },
 ];
 
 export default function StyleguideLayout({ children }: { children: ReactNode }) {
