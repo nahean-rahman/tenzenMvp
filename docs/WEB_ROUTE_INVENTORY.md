@@ -295,5 +295,30 @@ Generated from `docs/api/openapi.yaml` (`x-milestone: M1`). "Key" is `x-permissi
 ## Not yet implemented (planned)
 - `/api/docs` rendered OpenAPI: planned (see `docs/API_REFERENCE.md`).
 - `/api/cron/quotations-expire` (CRON-02) and `/api/cron/rfqs-expire` (CRON-03, M3) use the same `CRON_SECRET` check and run through the ADR-008 trade-state module in `SKIP LOCKED` batches of 100 (at most 20 per run). `.github/workflows/staging-cron.yml` already calls both daily (listed in `PENDING_ROUTES`, so a 404 is a warning until M3 is on `develop`).
-- Other `/api/cron/*` jobs (order auto-cancel, auto-confirm, clearance): M4–M5.
+- Other `/api/cron/*` jobs: `/api/cron/orders-auto-cancel` (CRON-04) and `/api/cron/orders-auto-confirm` (CRON-05) are contracted for M4 (T4-22; `staging-cron.yml` in `PENDING_ROUTES` until M4 reaches `develop`, T4-12); clearance (CRON-06) is M5.
+
+### M4 planned pages (not built yet; synced 2 Dec 2026, T4-01)
+Source: `docs/reviews/M4/scope.md` §1 and "CTO decisions (2 Dec 2026)", `docs/WIREFRAME_INVENTORY.md`, the T4-02 / T4-03 contract. The tech-writer moves each row to **Pages** from the route tree when it is built (T4-44). All sit behind `FF_RELEASE_M4_ORDERS` until T4-36 adds it to `SHIPPED_RELEASES` (M4 CTO D11).
+
+| Route | App | WF-IDs | Auth (planned) | Roles | Task |
+|---|---|---|---|---|---|
+| `/buyer` | Buyer portal | WF-024 dashboard (replaces the M2 placeholder; BDASH-01) | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-24 |
+| `/buyer/orders/new` (`?from=cart`, `?step=review`, `?step=confirm`) | Buyer portal | WF-020, WF-021, WF-022 (tracking-only, D-01): **spec-only step shell**, one route with three steps; the company's Draft orders per supplier are the cart (M4 CTO D6) | workspace:buyer + `buyer.orders.place` | buyer owner, manager | T4-23 |
+| `/buyer/orders/[orderId]/confirmation` | Buyer portal | WF-023 | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-23 |
+| `/buyer/orders` | Buyer portal | WF-025 | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-25 |
+| `/buyer/orders/[orderId]` | Buyer portal | WF-026; WF-095 confirm-delivery view (from In Transit or Delivered, M4 CTO D2) | workspace:buyer + `buyer.orders.view` (actions: `buyer.orders.place`, `buyer.orders.confirm_delivery`) | view owner, manager, viewer; act owner, manager | T4-26 |
+| `/buyer/shipments` | Buyer portal | **spec-only list** (WF-027 "All Shipments" panel; BSHP-03): the buyer sidebar "Shipments" target, so no nav link 404s (M4 CTO D9) | workspace:buyer + `buyer.shipments.view` | buyer owner, manager, viewer | T4-27 |
+| `/buyer/shipments/[shipmentId]` | Buyer portal | WF-027 (remind supplier: `buyer.orders.place`) | workspace:buyer + `buyer.shipments.view` | view owner, manager, viewer; remind / confirm owner, manager | T4-27 |
+| `/supplier/orders` | Supplier portal | WF-049 | workspace:supplier + `supplier.orders.view` | all six supplier roles | T4-28 |
+| `/supplier/orders/[orderId]` | Supplier portal | WF-050 | workspace:supplier + `supplier.orders.view` | all six (actions per ROLES_AND_PERMISSIONS "M4 endpoint keys") | T4-29 |
+| `/supplier/shipments` | Supplier portal | WF-051 | workspace:supplier + `supplier.shipments.view` | all six (write owner, manager, logistics) | T4-30 |
+| `/supplier/shipments/[shipmentId]` | Supplier portal | WF-052 (manual, D-02) | workspace:supplier + `supplier.shipments.view` | all six (write owner, manager, logistics) | T4-31 |
+| `/supplier/inquiries/[inquiryId]` (existing page) | Supplier portal | WF-045 gains the **spec-only** Convert-to-order drawer (WF-121 pattern; SINQ-08, M4 CTO D7) and the SINQ-13 assignee picker (T4-F3) | as today + `supplier.inquiries.write` for the drawer | owner, manager, sales | T4-32, T4-F3 |
+| `/admin/orders` | Admin console | WF-068 | workspace:admin + `admin.orders.view` | all seven staff roles | T4-33 |
+| `/admin/orders/lifecycle` | Admin console | WF-091 | workspace:admin + `admin.orders.view` | all seven staff roles | T4-33 |
+| `/admin/orders/[orderId]` | Admin console | WF-069 | workspace:admin + `admin.orders.view` | all seven (interventions super_admin, operations; hold + disputes) | T4-34 |
+| `/admin/shipments` | Admin console | WF-070 | workspace:admin + `admin.shipments.view` | super_admin, operations, finance, disputes, support | T4-35 |
+| `/admin/shipments/[shipmentId]` | Admin console | WF-098 (with FF_SHIPMENT_INCIDENTS off: shipment detail; mark delivered with staff-only evidence) | workspace:admin + `admin.shipments.view` | view as WF-070; manage super_admin, operations | T4-35 |
+
+Deferred M4 screens have no route: WF-092 (D-05), WF-093, WF-094 (D-02), WF-096, WF-097 (D-06). `/admin/settings/orders` is M5 (F-ADM-33, behind `FF_RELEASE_M5_MONEY_SUPPORT`).
 - `/buyer/notifications`, the buyer and marketplace screens of M3–M4 and the remaining admin and support console screens (M3–M5) listed in `docs/WIREFRAME_INVENTORY.md`. The notification panel's "View All Notifications" link still lands on the 404 page (QA-06); RFQ and order entry points stay hidden behind `FF_RELEASE_M3_QUOTING` / `FF_RELEASE_M4_ORDERS`. Admin and support sidebar items without a page land on the in-console 404.

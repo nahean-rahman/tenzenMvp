@@ -2,6 +2,8 @@
 
 Generated at kickoff, 29 Nov 2026, from `design/wireframes/` (132 files, checksums verified) and `docs/spec/00–13`. Routes come from spec 03 where one exists; **"proposed"** routes are kickoff proposals for screens that spec 03 does not route, and need founder approval. Flags: **GAP** = no or partial spec; **CONFLICT** = contradicts spec 01 scope or another source.
 
+**Later rulings (this map stays the kickoff snapshot; `docs/WIREFRAME_INVENTORY.md` and `docs/TRACEABILITY.md` hold the current routes).** M4 rows, synced 2 Dec 2026 (T4-01): WF-020–023 are tracking-only under D-01 and use one spec-only step shell `/buyer/orders/new` (`?from=cart`, `?step=review`, `?step=confirm`; Draft orders per supplier are the cart, M4 CTO D6) plus `/buyer/orders/:id/confirmation`, not `/buyer/cart` or `/buyer/checkout/*`; WF-027 also gets the spec-only list `/buyer/shipments` (M4 CTO D9); WF-052 is manual tracking (D-02); WF-092 (D-05), WF-093 and WF-094 (D-02), WF-096 and WF-097 (D-06) are deferred; WF-095 is a buyer screen (C-12) at `/buyer/orders/:id`; WF-091 uses `/admin/orders/lifecycle` with spec 08 §B captions.
+
 | WF-ID | Screen | App | Milestone | Spec | Route | Notes |
 |---|---|---|---|---|---|---|
 | WF-001 | Homepage | marketplace | M2 | 04§1 | / |  |
