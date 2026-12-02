@@ -43,6 +43,7 @@ import { auditMetadata, requestActor } from "../audit";
 import { canReadQuotation, canReadRfq, inquiryMessageReadVia, messageSideOf, rfqAccessSelect } from "./trade-access";
 import { isOrderFilePurpose, orderFileReadVia } from "./order-access";
 import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
+import { generateRenditions, hasRenditions, removeRenditions } from "../images/renditions";
 import {
   DOWNLOAD_URL_TTL_MS,
   dispositionFor,
@@ -498,6 +499,9 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
     return tx.fileObject.findUniqueOrThrow({ where: { id: f.id } });
   });
   if (!updated) throw alreadyDone();
+  // T4-F7: WebP renditions (320/640/1200) of public images for UPL-09 `?w=`. Only the request that made the file
+  // `ready` writes them; a failure is logged and leaves the original as the served file (never fails the upload).
+  if (reencoded && hasRenditions(updated)) await generateRenditions(storage, refOf(updated), bytes);
   return uploadDto(updated);
 }
 
@@ -588,9 +592,10 @@ export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta):
       userAgent: meta.userAgent,
     });
   });
-  await driverByName(f.driver)
-    .remove(refOf(f))
-    .catch((e: unknown) => console.error("upload storage delete failed", f.id, e));
+  const storage = driverByName(f.driver);
+  await storage.remove(refOf(f)).catch((e: unknown) => console.error("upload storage delete failed", f.id, e));
+  // T4-F7: the renditions go with the original (UPL-06 delete; a replaced image is detached, then deleted here).
+  if (hasRenditions(f)) await removeRenditions(storage, refOf(f));
 }
 
 /**
