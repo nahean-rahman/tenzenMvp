@@ -172,9 +172,10 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
 
 /**
  * Release switches whose target milestone has shipped (code default on). M3 (T3-30) ships FF_RELEASE_M3_QUOTING: every
- * M3 screen exists, so its entry points link to built pages (ADR-007 §8 amendment). M4 and M5 stay off.
+ * M3 screen exists, so its entry points link to built pages (ADR-007 §8 amendment). M4 (T4-36, CTO D11) ships
+ * FF_RELEASE_M4_ORDERS: every M4 order and shipment screen exists (ADR-007 §8 M4 amendment). M5 stays off.
  */
-const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = ["FF_RELEASE_M3_QUOTING"];
+const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = ["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"];
 
 /** The value a flag has when no `feature_flags` row overrides it. */
 export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {

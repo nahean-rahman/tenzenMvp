@@ -22,8 +22,8 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
   });
 
   it("every other proposed flag is off by default everywhere", () => {
-    // The shipped M3 release switch is the one exception (T3-30, ADR-007 §8 amendment; pinned in the tests below).
-    const d10 = new Set<string>([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M3_QUOTING"]);
+    // The shipped M3 and M4 release switches are the exceptions (T3-30, T4-36, ADR-007 §8 amendments; pinned below).
+    const d10 = new Set<string>([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"]);
     for (const key of FLAG_KEYS.filter((k) => !d10.has(k)))
       for (const env of ["development", "test", "staging", "production"] as const)
         expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
@@ -147,23 +147,24 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     }
   });
 
-  it("registers three release switches, off everywhere until their milestone ships (M2 D2, M3 D4; M3 shipped in T3-30)", () => {
+  it("registers three release switches, off everywhere until their milestone ships (M2 D2, M3 D4; M3 shipped in T3-30, M4 in T4-36)", () => {
     expect(RELEASE_FLAGS.map((f) => f.key)).toEqual([
       "FF_RELEASE_M3_QUOTING",
       "FF_RELEASE_M4_ORDERS",
       "FF_RELEASE_M5_MONEY_SUPPORT",
     ]);
-    // FF_RELEASE_M3_QUOTING flipped to on in T3-30 (ADR-007 §8 amendment): every M3 screen exists.
+    // FF_RELEASE_M3_QUOTING flipped to on in T3-30 and FF_RELEASE_M4_ORDERS in T4-36 (ADR-007 §8 amendments): every
+    // M3 and M4 screen exists. FF_RELEASE_M5_MONEY_SUPPORT stays off.
     for (const { key } of RELEASE_FLAGS)
       for (const env of ["development", "test", "staging", "production"] as const)
-        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(key === "FF_RELEASE_M3_QUOTING");
+        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(key !== "FF_RELEASE_M5_MONEY_SUPPORT");
   });
 
   it("the three switch defaults hold in every environment and DB overrides are ignored (ADR-007 §8 amendment)", () => {
-    // Code defaults after T3-30: M3 on, M4 off, M5 off. Rows of either value never change them.
+    // Code defaults after T4-36 (ADR-007 §8 M4 amendment): M3 on, M4 on, M5 off. Rows of either value never change them.
     const expected = {
       FF_RELEASE_M3_QUOTING: true,
-      FF_RELEASE_M4_ORDERS: false,
+      FF_RELEASE_M4_ORDERS: true,
       FF_RELEASE_M5_MONEY_SUPPORT: false,
     } as const;
     for (const env of ["development", "test", "staging", "production"] as const) {
@@ -184,7 +185,7 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       for (const env of ["development", "test", "staging", "production"] as const)
         for (const enabled of [true, false])
           expect(resolveFlags(env, [{ key, enabled }])[key], `${key} ${env} row=${enabled}`).toBe(
-            key === "FF_RELEASE_M3_QUOTING",
+            key !== "FF_RELEASE_M5_MONEY_SUPPORT",
           );
     }
     // Other kinds stay overridable.
@@ -199,12 +200,12 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(false);
   });
 
-  it("staging: only the D-10 flags and the shipped M3 switch are on by default (M2 scope §2; ADR-007 §8 amendment)", () => {
+  it("staging: only the D-10 flags and the shipped M3 and M4 switches are on by default (M2 scope §2; ADR-007 §8 amendments)", () => {
     const on = Object.entries(resolveFlags("staging", []))
       .filter(([, v]) => v)
       .map(([k]) => k)
       .sort();
-    expect(on).toEqual([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M3_QUOTING"].sort());
+    expect(on).toEqual([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"].sort());
     expect(on).toEqual(expect.arrayContaining(["FF_COLLECTIONS", "FF_FEATURED_SUPPLIERS_HUB", "FF_SAVED_SEARCHES"]));
   });
 
