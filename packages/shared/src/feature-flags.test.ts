@@ -40,14 +40,15 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 82 unique flags, without the retired duplicate names", () => {
+  it("registers 91 unique flags, without the retired duplicate names", () => {
     // 45 at M0 kickoff + FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) + FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46)
     // + 8 M1 proposed flags (scope §2, B-49..B-52) + 2 from the M1 review (B-56, B-57)
     // + 11 M2 proposed flags (scope §2, B-60..B-64) + 2 M2 release switches (scope D2)
     // + FF_SEARCH_RANKING_BOOSTS (ADR-006 §6, BR-DISC-20, B-66)
-    // + 10 M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79) + FF_RELEASE_M5_MONEY_SUPPORT (M3 scope D4).
-    expect(FLAG_KEYS).toHaveLength(82);
-    expect(new Set(FLAG_KEYS).size).toBe(82);
+    // + 10 M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79) + FF_RELEASE_M5_MONEY_SUPPORT (M3 scope D4)
+    // + 9 M4 proposed flags (scope §4/§9, B-84..B-92; T4-08).
+    expect(FLAG_KEYS).toHaveLength(91);
+    expect(new Set(FLAG_KEYS).size).toBe(91);
     for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL"]) expect(FLAG_KEYS).not.toContain(retired);
     expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
   });
@@ -118,6 +119,29 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       expect(isOverridable(key), key).toBe(true);
       for (const env of ["development", "test", "staging", "production"] as const)
         expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+    }
+  });
+
+  it("the M4 proposed flags are registered and off everywhere (scope §4/§9, B-84..B-92)", () => {
+    const m4 = [
+      "FF_ORDER_EXCEPTION_RULES",
+      "FF_ORDER_DOCUMENT_LOCKS",
+      "FF_HOLD_PAUSES_TIMERS",
+      "FF_DELIVERY_CONDITION_ALERTS",
+      "FF_SHIPMENT_REASSIGN",
+      "FF_MULTI_SHIPMENT",
+      "FF_REMINDER_LIMITS",
+      "FF_NOTIFY_ORDER_EVENTS",
+      "FF_SUSPENDED_SUPPLIER_ORDERS",
+    ] as const;
+    expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m4]));
+    for (const key of m4) {
+      expect(flagKind(key), key).toBe("proposed");
+      expect(isOverridable(key), key).toBe(true);
+      for (const env of ["development", "test", "staging", "production"] as const) {
+        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+      }
     }
   });
 

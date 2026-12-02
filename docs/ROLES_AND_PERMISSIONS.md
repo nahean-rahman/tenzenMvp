@@ -401,12 +401,14 @@ Uploads use the existing keys of the area the file belongs to; no upload-specifi
 | `order_document` | `buyer.orders.place` | `supplier.orders.update` | `admin.orders.intervene` | — |
 | `shipment_document` | — | `supplier.shipments.write` | `admin.shipments.manage` | — |
 | `delivery_photo` | `buyer.orders.confirm_delivery` | — | `admin.shipments.manage` | — |
+| `order_message_attachment` | `buyer.orders.place` | `supplier.orders.update` | — | — |
+| `delivery_evidence` | — | — | `admin.shipments.manage` | — |
 | `dispute_evidence` | `buyer.disputes.manage` | `supplier.disputes.respond` | `admin.disputes.manage` | — |
 | `ticket_attachment` | `support.tickets.own` | `support.tickets.own` | `support.tickets.work` | `support.tickets.work` |
 | `kb_attachment` | — | — | `support.kb.manage` | `support.kb.manage` |
 | `category_image` | — | — | `admin.categories.manage` | — |
 | `product_import_csv` (FF_PRODUCT_CSV_IMPORT) | — | `supplier.products.manage` | — | — |
 
-**M4 purposes (registered by T4-08, which adds their rows to this table together with `PURPOSE_RULES`; `uploads.test.ts` compares the two, so the rows land with the code).** Upload keys follow the endpoint that attaches the file: `order_message_attachment` (BR-FILE-03, PDF / JPG / XLSX ≤ 20 MB) buyer `buyer.orders.place` (ORD-10), supplier `supplier.orders.update` (SORD-12); `delivery_evidence` (BR-ORD-15) admin `admin.shipments.manage` (ASHP-05; ASHP-06/07 while their flags are on). Read (UPL-05) view keys, ADR-009 item 3 as amended by T4-07: `order_document` `buyer.orders.view` / `supplier.orders.view`; `shipment_document` `supplier.shipments.view`; `delivery_photo` `buyer.orders.view`; `order_message_attachment` `buyer.orders.view` / `supplier.orders.view`; `delivery_evidence` none (staff-only through the shipment, `admin.shipments.view`; ADR-010 sign-off point 3).
+**M4 purposes (T4-08).** Upload keys follow the endpoint that attaches the file: `order_message_attachment` (BR-FILE-03, PDF / JPG / XLSX ≤ 20 MB) is attached by ORD-10 (buyer) and SORD-05 / SORD-12 (supplier); `delivery_evidence` (BR-ORD-15) by ASHP-05 (ASHP-06/07 while their flags are on). Read (UPL-05) view keys for the company path, ADR-009 item 3 as amended by T4-07 (`PURPOSE_RULES[].view`): `order_document` `buyer.orders.view` / `supplier.orders.view`; `shipment_document` `supplier.shipments.view`; `delivery_photo` `buyer.orders.view`; `order_message_attachment` `buyer.orders.view` / `supplier.orders.view`; `delivery_evidence` none (staff-only through the shipment, `admin.shipments.view`; ADR-010 sign-off point 3). All five are private and every read is audited (`AUDITED_DOWNLOAD_PURPOSES`).
 
 A signed-in user with no workspace yet may upload `ticket_attachment` only (SELF: they own the upload and the ticket they open, spec 07 "Create ticket").

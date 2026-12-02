@@ -6,7 +6,9 @@ import {
   DOCUMENT_MAX_BYTES,
   IMAGE_MAX_BYTES,
   MB,
+  AUDITED_DOWNLOAD_PURPOSES,
   PURPOSE_RULES,
+  VIEW_KEYED_PURPOSES,
   XLSX_TYPE,
   UPLOAD_PURPOSES,
   checkUploadPolicy,
@@ -16,6 +18,7 @@ import {
   sniffContentType,
   uploadLimits,
   uploadPermissionFor,
+  uploadViewPermissionFor,
 } from "./uploads";
 
 const bytes = (...v: number[]) => new Uint8Array(v);
@@ -151,12 +154,68 @@ describe("BR-FILE-03 XLSX inquiry attachments", () => {
     expect(sniffContentType(zipWith("[Content_Types].xml", "word/document.xml"))).toBeNull();
     expect(sniffContentType(zipWith("readme.txt"))).toBeNull();
   });
-  it("only inquiry attachments accept XLSX, within the 20 MB document limit", () => {
-    expect(checkUploadPolicy("inquiry_attachment", XLSX_TYPE, 20 * MB)).toBeNull();
-    expect(checkUploadPolicy("inquiry_attachment", XLSX_TYPE, 20 * MB + 1)?.code).toBe("too_big");
-    for (const p of UPLOAD_PURPOSES.filter((x) => x !== "inquiry_attachment")) {
+  it("only message attachments (inquiry and, from M4, order threads) accept XLSX, within the 20 MB document limit", () => {
+    // BR-FILE-03 covers message attachments; M4 adds order_message_attachment (scope §6 S10, T4-08).
+    const messagePurposes = ["inquiry_attachment", "order_message_attachment"] as const;
+    for (const p of messagePurposes) {
+      expect(checkUploadPolicy(p, XLSX_TYPE, 20 * MB), p).toBeNull();
+      expect(checkUploadPolicy(p, XLSX_TYPE, 20 * MB + 1)?.code, p).toBe("too_big");
+      expect(PURPOSE_RULES[p].visibility, p).toBe("private");
+    }
+    for (const p of UPLOAD_PURPOSES.filter((x) => !(messagePurposes as readonly string[]).includes(x))) {
       expect(checkUploadPolicy(p, XLSX_TYPE, 100)?.code, p).toBe("content_type_not_allowed");
     }
-    expect(PURPOSE_RULES.inquiry_attachment.visibility).toBe("private");
+  });
+});
+
+describe("M4 order upload purposes (scope §6 S10; ADR-009 item 3 as amended by T4-07)", () => {
+  const ORDER_PURPOSES = [
+    "order_document",
+    "shipment_document",
+    "delivery_photo",
+    "order_message_attachment",
+    "delivery_evidence",
+  ] as const;
+
+  it("the purpose list matches the contract's UploadPurpose enum", () => {
+    const spec = readFileSync(new URL("../../../docs/api/openapi.yaml", import.meta.url), "utf8");
+    const m = /\n {4}UploadPurpose:\n {6}type: string\n {6}enum:\n((?: {8}- \S+\n)+)/.exec(spec);
+    expect(m).not.toBeNull();
+    expect([...UPLOAD_PURPOSES]).toEqual(m![1]!.trim().split("\n").map((l) => l.replace(/^\s*- /, "")));
+  });
+
+  it("all five are private and audited on every UPL-05 read", () => {
+    for (const p of ORDER_PURPOSES) {
+      expect(PURPOSE_RULES[p].visibility, p).toBe("private");
+      expect(AUDITED_DOWNLOAD_PURPOSES, p).toContain(p);
+    }
+  });
+
+  it("view keys per company kind; delivery_evidence has no company path", () => {
+    const expected: Record<(typeof ORDER_PURPOSES)[number], [string | null, string | null]> = {
+      order_document: ["buyer.orders.view", "supplier.orders.view"],
+      shipment_document: [null, "supplier.shipments.view"],
+      delivery_photo: ["buyer.orders.view", null],
+      order_message_attachment: ["buyer.orders.view", "supplier.orders.view"],
+      delivery_evidence: [null, null],
+    };
+    for (const p of ORDER_PURPOSES) {
+      expect(VIEW_KEYED_PURPOSES, p).toContain(p);
+      expect(uploadViewPermissionFor(p, "buyer"), `${p} buyer`).toBe(expected[p][0]);
+      expect(uploadViewPermissionFor(p, "supplier"), `${p} supplier`).toBe(expected[p][1]);
+    }
+  });
+
+  it("upload keys follow the attaching endpoint; viewers and logistics cannot upload order messages", () => {
+    expect(uploadPermissionFor("order_message_attachment", "buyer")).toBe("buyer.orders.place");
+    expect(uploadPermissionFor("order_message_attachment", "supplier")).toBe("supplier.orders.update");
+    expect(uploadPermissionFor("order_message_attachment", "admin")).toBeNull();
+    expect(uploadPermissionFor("delivery_evidence", "admin")).toBe("admin.shipments.manage");
+    for (const kind of ["buyer", "supplier", "support"] as const) expect(uploadPermissionFor("delivery_evidence", kind)).toBeNull();
+    expect(roleGrants("buyer.viewer", "buyer.orders.place")).toBe(false);
+    expect(roleGrants("supplier.logistics", "supplier.orders.update")).toBe(false);
+    expect(roleGrants("supplier.sales", "supplier.orders.update")).toBe(true);
+    expect(checkUploadPolicy("delivery_evidence", "application/pdf", 100)).toBeNull();
+    expect(checkUploadPolicy("delivery_evidence", "text/csv", 100)?.code).toBe("content_type_not_allowed");
   });
 });

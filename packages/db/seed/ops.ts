@@ -117,6 +117,19 @@ export const M3_FEATURE_FLAGS = [
   "FF_SUSPENDED_SUPPLIER_QUOTES", // B-79, BR-QT-14
 ];
 
+/** M4 proposed flags (scope §4/§9, B-84..B-92), all off; registered in @tenzen/shared PROPOSED_FLAGS by T4-08. */
+export const M4_FEATURE_FLAGS = [
+  "FF_ORDER_EXCEPTION_RULES", // B-84, BR-ORD-33
+  "FF_ORDER_DOCUMENT_LOCKS", // B-85, BR-ORD-34
+  "FF_SHIPMENT_REASSIGN", // B-86, BR-SHP-11
+  "FF_MULTI_SHIPMENT", // B-87, BR-SHP-12
+  "FF_HOLD_PAUSES_TIMERS", // B-88, BR-ORD-35
+  "FF_REMINDER_LIMITS", // B-89, BR-NOT-22
+  "FF_SUSPENDED_SUPPLIER_ORDERS", // B-90, BR-SUP-07
+  "FF_DELIVERY_CONDITION_ALERTS", // B-91, BR-ORD-36
+  "FF_NOTIFY_ORDER_EVENTS", // B-92, BR-NOT-23
+];
+
 export async function seedOps(db: Db): Promise<void> {
   // ---- verification cases + documents ---------------------------------------------------------
   const cases = SUPPLIERS.map((s, i) => ({
@@ -605,6 +618,17 @@ export async function seedOps(db: Db): Promise<void> {
     }),
   );
   await insertMany("feature flags (M3 proposed)", M3_FEATURE_FLAGS, (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({
+        id: uid(`ff:${key}`),
+        key,
+        enabled: false,
+        description: "Proposed default off. See docs/BLOCKERS.md.",
+      })),
+    }),
+  );
+  await insertMany("feature flags (M4 proposed)", M4_FEATURE_FLAGS, (rows) =>
     db.featureFlag.createMany({
       skipDuplicates: true,
       data: rows.map((key) => ({
