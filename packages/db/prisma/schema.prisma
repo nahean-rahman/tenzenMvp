@@ -1607,6 +1607,10 @@ model Order {
   // Convert inquiry to order (SINQ-08, CTO D7): the Draft remembers its inquiry. One live order per inquiry.
   inquiryId              String?            @map("inquiry_id") @db.Uuid
   inquiry                Inquiry?           @relation("Order_inquiry", fields: [inquiryId], references: [id], onDelete: SetNull)
+  // ORD-13 reorder (BR-ORD-19, CTO ruling 2 Dec 2026): a reorder Draft remembers the Completed order it copies and is
+  // never the buyer's direct-request cart (excluded from orders_one_draft_per_supplier_uq).
+  reorderedFromId        String?            @map("reordered_from_id") @db.Uuid
+  reorderedFrom          Order?             @relation("Order_reorderedFrom", fields: [reorderedFromId], references: [id], onDelete: SetNull)
   // T4-02 contract (SORD-02 buyer contact, CTO D5): the buyer user who placed / submitted the order.
   placedByUserId         String?            @map("placed_by_user_id") @db.Uuid
   placedByUser           User?              @relation("Order_placedByUser", fields: [placedByUserId], references: [id], onDelete: SetNull)
@@ -1649,6 +1653,7 @@ model Order {
   events          OrderEvent[]     @relation("OrderEvent_order")
   flagHits        FlagHit[]        @relation("FlagHit_order")
   tradeNotes      TradeNote[]      @relation("TradeNote_order")
+  reorders        Order[]          @relation("Order_reorderedFrom")
 
   @@index([buyerCompanyId, status])
   @@index([supplierId, status])
@@ -1670,6 +1675,7 @@ model Order {
   @@index([cancelledById])
   @@index([deadlineExtendedById])
   @@index([deliveryPhotoFileId])
+  @@index([reorderedFromId])
   @@map("orders")
 }
 
