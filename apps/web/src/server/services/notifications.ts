@@ -152,12 +152,23 @@ function filters(
   return { AND: and };
 }
 
+/**
+ * NTF-01. `type` is the M5 name of the 05 §13 type filter (WF-055, `/buyer/notifications`; CTO D10); `category` is its
+ * deprecated M0 alias (the query schema refuses both with different values).
+ */
 export async function listNotifications(
   userId: string,
-  q: { workspace?: WorkspaceKind; category?: NotificationCategory; unread?: boolean; cursor?: string; limit: number },
+  q: {
+    workspace?: WorkspaceKind;
+    type?: NotificationCategory;
+    category?: NotificationCategory;
+    unread?: boolean;
+    cursor?: string;
+    limit: number;
+  },
 ) {
   const fallback = await defaultWorkspaceFor(userId);
-  const where = filters(userId, fallback, q.workspace, q.category);
+  const where = filters(userId, fallback, q.workspace, q.type ?? q.category);
   const and = where.AND as Prisma.NotificationWhereInput[];
   if (q.unread) and.push({ readAt: null });
   const cursor = decodeCursor(q.cursor);

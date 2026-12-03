@@ -358,6 +358,37 @@ export async function listBuyerOrders(ctx: SessionContext, q: ListQuery) {
   return { items, nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null, statusCounts };
 }
 
+// ---- ORD-15 facets (C5-3) -------------------------------------------------------------------------------------------
+/** Suppliers listed in the ORD-15 facets at most. */
+export const ORDER_FACET_SUPPLIERS_MAX = 200;
+
+/**
+ * ORD-15: the supplier filter options of WF-025 without a second ORD-05 call (perf N15). Same set, permission and
+ * ownership as ORD-05 (the caller's active buyer company, soft-deleted Drafts excluded); `status` narrows the counted
+ * orders by the effective status like ORD-05. Sorted by name, at most 200.
+ */
+export async function buyerOrderFacets(ctx: SessionContext, q: { status?: OrderStatus[] }) {
+  const { buyerCompanyId } = buyerMembership(ctx);
+  if (!can(ctx.principal, "buyer.orders.view", { buyerCompanyId })) throw forbidden("missing_permission");
+  const base = buyerOrdersWhere(buyerCompanyId);
+  const where: Prisma.OrderWhereInput = q.status?.length ? { AND: [base, effectiveStatusWhere(q.status, now())] } : base;
+  const client = db();
+  const grouped = await client.order.groupBy({ by: ["supplierId"], where, _count: { _all: true } });
+  if (!grouped.length) return { suppliers: [] };
+  const suppliers = await client.supplierCompany.findMany({
+    where: { id: { in: grouped.map((g) => g.supplierId) } },
+    select: { id: true, publicId: true, legalName: true, brandName: true },
+  });
+  const counts = new Map(grouped.map((g) => [g.supplierId, g._count._all]));
+  return {
+    suppliers: suppliers
+      .map((s) => ({ id: s.publicId, name: s.brandName?.trim() || s.legalName, orders: counts.get(s.id) ?? 0 }))
+      .filter((s) => s.orders > 0)
+      .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.id.localeCompare(b.id))
+      .slice(0, ORDER_FACET_SUPPLIERS_MAX),
+  };
+}
+
 // ---- ORD-06 detail --------------------------------------------------------------------------------------------------
 export async function getBuyerOrder(ctx: SessionContext, publicId: string) {
   const row = await ownOrder(ctx, publicId);
