@@ -11,6 +11,7 @@ import {
   type VerificationLevelValue,
 } from "@tenzen/shared";
 import type { PrismaClient } from "@tenzen/db";
+import { imageSize } from "../../../apps/web/src/server/images/reencode";
 import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
 import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-rules";
 import { NOW, addDays, uid } from "../../../packages/db/seed/helpers";
@@ -316,14 +317,16 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
           status: "attached",
           attachedType: "Product",
           attachedId: p.id,
-          mime: "image/png",
+          // D-29: the committed Pexels sample photos (database/seed/assets/photos) are JPEGs.
+          mime: "image/jpeg",
           deletedAt: null,
         });
+        expect(f.storageKey, p.publicId).toMatch(/\.jpg$/);
         expect(i.url).toBe(`/api/v1/files/${f.id}`);
         const bytes = readFileSync(resolve(import.meta.dirname, "..", "..", "..", ".local", "uploads", f.storageKey));
         expect(bytes.length).toBe(f.sizeBytes);
-        const width = bytes.readUInt32BE(16);
-        const height = bytes.readUInt32BE(20);
+        // Decoded with the upload path's own reader, so the stored bytes really are a valid image of that size.
+        const { width, height } = await imageSize(bytes);
         expect(productImageDimensionIssue(width, height), `${p.publicId} ${width}x${height}`).toBeNull();
       }
     }
@@ -559,7 +562,8 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
           status: "attached",
           attachedType: "SupplierCompany",
           attachedId: s.id,
-          mime: "image/png",
+          // D-29: cover and factory photos are Pexels sample photos; the logo stays a labelled placeholder.
+          mime: f.purpose === "company_logo" ? "image/png" : "image/jpeg",
         });
       const details = s.photoDetails as { uploadId: string; kind: string; caption: string }[];
       expect(details.map((d) => d.uploadId), s.publicId).toEqual(ids.slice(2));

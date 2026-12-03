@@ -111,7 +111,8 @@ while true; do
   LOG="logs/program/$M-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
   runner field "$M" log "$LOG"; runner field "$M" ended false; runner field "$M" wait_until -; runner field "$M" resume_sid -
   BUDGET_ARGS=(); [ -n "${MILESTONE_BUDGET_USD:-}" ] && BUDGET_ARGS=(--max-budget-usd "$MILESTONE_BUDGET_USD")
-  COMMON=(--permission-mode "$PERMISSION_MODE" --permission-prompts none --output-format stream-json --verbose "${BUDGET_ARGS[@]}")
+  COMMON=(--permission-mode "$PERMISSION_MODE" --permission-prompts none --output-format stream-json --verbose ${BUDGET_ARGS[@]+"${BUDGET_ARGS[@]}"})
+  # ^ bash 3.2 (macOS /bin/bash) treats an empty array as unbound under `set -u`; expand it only when set.
   START=$(date +%s)
   if [ -n "$RESUME_SID" ]; then
     notify "resuming $M session $RESUME_SID → $LOG"
