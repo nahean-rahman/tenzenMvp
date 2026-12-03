@@ -300,25 +300,29 @@ export async function listAdminShipments(
     });
   }
   const where = { AND: [...filters, tabWhere(q.tab, flags, at)] };
-  const rows = await client.shipment.findMany({
-    where,
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    skip: offset,
-    take: q.limit + 1,
-    select: summarySelect,
-  });
-  const counts: Record<string, number> = {};
-  for (const tab of ADMIN_SHIPMENT_TAB_LIST)
-    counts[tab] = await client.shipment.count({
-      where: { AND: [...filters, tabWhere(tab, flags, at)] },
-    });
+  // Performance review M4 P3: the page (on `shipments_updated_at_id_idx`), the six tab counts and the exception causes
+  // run concurrently instead of one after another.
+  const [rows, tabCounts, causes] = await Promise.all([
+    client.shipment.findMany({
+      where,
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      skip: offset,
+      take: q.limit + 1,
+      select: summarySelect,
+    }),
+    Promise.all(
+      ADMIN_SHIPMENT_TAB_LIST.map((tab) => client.shipment.count({ where: { AND: [...filters, tabWhere(tab, flags, at)] } })),
+    ),
+    exceptionCauses(client, filters),
+  ]);
+  const counts: Record<string, number> = Object.fromEntries(ADMIN_SHIPMENT_TAB_LIST.map((tab, i) => [tab, tabCounts[i]!]));
   const page = rows.slice(0, q.limit);
   const logos = await logosOf(client, page);
   return {
     items: page.map((r) => summaryDto(r, flags, logos)),
     nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null,
     counts,
-    exceptionCauses: await exceptionCauses(client, filters),
+    exceptionCauses: causes,
   };
 }
 

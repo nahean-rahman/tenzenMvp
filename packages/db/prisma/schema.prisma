@@ -1770,6 +1770,8 @@ model Shipment {
   // M4 lists (SSHP-01 tabs, BSHP-03, ASHP-01 tabs): by status, newest first.
   @@index([status, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
+  // ASHP-01 (WF-070): newest activity first (performance review M4 P3, T4-43).
+  @@index([updatedAt(sort: Desc), id(sort: Desc)])
   @@index([carrierId])
   @@index([exceptionSetById])
   @@map("shipments")

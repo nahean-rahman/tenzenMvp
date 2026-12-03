@@ -430,7 +430,6 @@ const summarySelect = {
     take: 1,
     select: { name: true, product: { select: { images: { select: { fileObjectId: true }, orderBy: [{ position: "asc" }, { id: "asc" }], take: 1 } } } },
   },
-  _count: { select: { items: true } },
   shipments: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 1, select: shipmentRefSelect },
   payments: { where: { createdReason: "order_accepted" }, take: 1, select: { status: true } },
 } as const satisfies Prisma.OrderSelect;
@@ -476,7 +475,15 @@ export async function listSupplierOrders(ctx: SessionContext, q: ListQuery) {
     client.order.count({ where: { AND: [countWhere, overdueAcceptanceWhere(at)] } }),
   ]);
   const page = rows.slice(0, q.limit);
-  const images = await servedUrls(client, page.map((r) => r.items[0]?.product?.images[0]?.fileObjectId ?? null));
+  // Perf M4 N13: item counts for this page only (`order_items (order_id, position)` index), not a `_count` that
+  // aggregated the whole order_items table on every call.
+  const [images, itemCounts] = await Promise.all([
+    servedUrls(client, page.map((r) => r.items[0]?.product?.images[0]?.fileObjectId ?? null)),
+    page.length
+      ? client.orderItem.groupBy({ by: ["orderId"], where: { orderId: { in: page.map((r) => r.id) } }, _count: { _all: true } })
+      : Promise.resolve([]),
+  ]);
+  const itemCountOf = new Map(itemCounts.map((c) => [c.orderId, c._count._all]));
   const statusCounts = effectiveStatusCounts(counts.map((c) => [c.status, c._count._all] as const), overdue); // D12 (UX-5)
   return {
     items: page.map((r) => {
@@ -488,7 +495,7 @@ export async function listSupplierOrders(ctx: SessionContext, q: ListQuery) {
         hasOpenDispute: r.hasOpenDispute,
         source: sourceOf(r),
         total: money(r.totalMinor, r.currency),
-        itemCount: r._count.items,
+        itemCount: itemCountOf.get(r.id) ?? 0,
         firstItemName: r.items[0]?.name ?? null,
         firstItemImageUrl: imageId ? (images.get(imageId) ?? null) : null,
         paymentStatus: r.payments[0]?.status ?? null,

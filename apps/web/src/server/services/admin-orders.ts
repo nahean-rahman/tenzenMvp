@@ -201,15 +201,18 @@ function signalBase(flags: Flags, at: Date, extra: Prisma.Sql[]): Prisma.Sql {
       JOIN supplier_companies s ON s.id = o.supplier_id
       JOIN buyer_companies b ON b.id = o.buyer_company_id
       LEFT JOIN quotations q ON q.id = o.quotation_id
-      LEFT JOIN LATERAL (
-        SELECT count(*)::int AS n, min(f.created_at) AS first_at FROM flag_hits f
-         WHERE f.order_id = o.id AND f.status = 'open' AND f.order_flag_type IS NOT NULL) fl ON true
-      LEFT JOIN LATERAL (
-        SELECT COALESCE(bool_or(x.delayed), false) AS delayed, min(x.delayed_at) FILTER (WHERE x.delayed) AS delayed_at,
-               COALESCE(bool_or(x.status::text IN (${tracked}) AND x.tracking_number IS NULL), false) AS missing,
-               COALESCE(bool_or(x.exception_type IS NOT NULL), false) AS exception,
-               COALESCE(bool_or(x.eta < ${today}::date AND x.status <> 'delivered'), false) AS eta_passed
-          FROM shipments x WHERE x.order_id = o.id) sh ON true
+      -- Performance review M4 P2: grouped joins, not per-order LATERAL subqueries. Over the whole table the planner
+      -- aggregates flag_hits and shipments once and hash-joins them; for one order (AORD-02 signals) the join key
+      -- equivalence pushes the id into both groupings.
+      LEFT JOIN (
+        SELECT f.order_id, count(*)::int AS n, min(f.created_at) AS first_at FROM flag_hits f
+         WHERE f.status = 'open' AND f.order_flag_type IS NOT NULL GROUP BY f.order_id) fl ON fl.order_id = o.id
+      LEFT JOIN (
+        SELECT x.order_id, bool_or(x.delayed) AS delayed, min(x.delayed_at) FILTER (WHERE x.delayed) AS delayed_at,
+               bool_or(x.status::text IN (${tracked}) AND x.tracking_number IS NULL) AS missing,
+               bool_or(x.exception_type IS NOT NULL) AS exception,
+               bool_or(x.eta < ${today}::date AND x.status <> 'delivered') AS eta_passed
+          FROM shipments x GROUP BY x.order_id) sh ON sh.order_id = o.id
      WHERE ${staffOrderScopeSql("o")} ${where}`;
 }
 
@@ -328,14 +331,27 @@ export async function listAdminOrders(ctx: Ctx, q: AdminOrdersQuery) {
           ? Prisma.sql`acceptance_deadline ASC NULLS LAST, id ASC`
           : Prisma.sql`(cardinality(signals) = 0) ASC, signal_at ASC NULLS LAST, created_at DESC, id DESC`;
 
-  const page = await client.$queryRaw<{ id: string; signals: string[]; open_flags: number }[]>`
-    WITH base AS (${base})
-    SELECT id::text AS id, signals, open_flags FROM base WHERE ${statusFilter} AND ${signalFilter}
-     ORDER BY ${order} LIMIT ${q.limit + 1} OFFSET ${offset}`;
-  const statusRows = await client.$queryRaw<{ status: string; n: number }[]>`
-    WITH base AS (${base}) SELECT status, count(*)::int AS n FROM base WHERE ${signalFilter} GROUP BY status`;
-  const signalRows = await client.$queryRaw<{ signal: string; n: number }[]>`
-    WITH base AS (${base}) SELECT unnest(signals) AS signal, count(*)::int AS n FROM base WHERE ${statusFilter} GROUP BY 1`;
+  // Performance review M4 P2: ONE statement. The signals of every readable order are computed once (MATERIALIZED
+  // CTE) and the page, the status counts and the signal counts all read that result (was three statements, each
+  // recomputing the CTE).
+  const [mon] = await client.$queryRaw<
+    { page: { id: string; signals: string[]; open_flags: number }[]; status_counts: Record<string, number>; signal_counts: Record<string, number> }[]
+  >`
+    WITH base AS MATERIALIZED (${base}),
+         page AS (
+           SELECT id::text AS id, signals, open_flags, row_number() OVER (ORDER BY ${order}) AS rn
+             FROM base WHERE ${statusFilter} AND ${signalFilter}
+            ORDER BY ${order} LIMIT ${q.limit + 1} OFFSET ${offset})
+    SELECT
+      (SELECT COALESCE(json_agg(json_build_object('id', p.id, 'signals', p.signals, 'open_flags', p.open_flags) ORDER BY p.rn), '[]'::json)
+         FROM page p) AS page,
+      (SELECT COALESCE(json_object_agg(x.status, x.n), '{}'::json)
+         FROM (SELECT status, count(*)::int AS n FROM base WHERE ${signalFilter} GROUP BY status) x) AS status_counts,
+      (SELECT COALESCE(json_object_agg(y.signal, y.n), '{}'::json)
+         FROM (SELECT unnest(signals) AS signal, count(*)::int AS n FROM base WHERE ${statusFilter} GROUP BY 1) y) AS signal_counts`;
+  const page = mon!.page;
+  const statusRows = Object.entries(mon!.status_counts).map(([status, n]) => ({ status, n }));
+  const signalRows = Object.entries(mon!.signal_counts).map(([signal, n]) => ({ signal, n }));
 
   const pageRows = page.slice(0, q.limit);
   const rows = pageRows.length
