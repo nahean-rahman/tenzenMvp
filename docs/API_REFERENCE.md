@@ -10,7 +10,8 @@ Owner: api-architect / tech-writer.
 
 ## Detail level per milestone
 - **M0, M1 and M2** operations are fully specified in the contract: parameters, request and response schemas, errors, roles, ownership, audit and rate-limit class.
-- **M3 to M5** operations are outlines. Each one has a path, operationId, summary, path parameters, `x-roles`, `x-milestone`, `x-wf-ids`, `x-ownership` and `x-audit`.
+- **M3 and M4** operations are fully specified (T3-02, T3-03, T4-02, T4-03).
+- **M5** part 1 is fully specified (T5-02: finance PAY, STL, INV, SFIN, FX-02/03, CRON-06; admin platform ADASH, AUD, SET, ROLE, NTPL; ORD-15). Disputes and support (DSP, ADSP, TKT, SLA, SSET, KB, CRON-07/08) are outlines until T5-03: each has a path, operationId, summary, path parameters, `x-roles`, `x-milestone`, `x-wf-ids`, `x-ownership` and `x-audit`.
 - The api-architect fills in request and response schemas at the start of each milestone, before any implementation. An operation's `x-detail` value is `full` or `outline`.
 
 ## Versioning
@@ -58,8 +59,8 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
 | `UNAUTHENTICATED` | 401 | No session, expired session, staff idle timeout, or a bad cron secret |
 | `FORBIDDEN` | 403 | Role not allowed; permission key missing for a field or target (`missing_permission`, with `details.fields`); staff 2FA not passed; email not verified (`email_not_verified`); supplier not verified for quoting or product submit (`supplier_not_verified`); invitation for another email (`invitation_email_mismatch`); impersonation is read-only (`impersonation_read_only`) |
 | `NOT_FOUND` | 404 | Record missing, or owned by another tenant; also returned when a D-10 feature flag is off, and for any method on an `/api` path that matches no route (`app/api/[...path]`) |
-| `VALIDATION_FAILED` | 422 | Zod schema or business validation fails. `details.issues[]` holds `{ path, code, message }` and drives field-level errors and the error summary in the UI |
-| `CONFLICT` | 409 | Invalid state transition (`invalid_state_transition`), duplicate (`already_exists`), locked field (`locked`), entity still in use (`in_use`), last owner or last active super admin (`last_owner`), action on yourself (`self_action`), stale edit (`stale_version`, with `details.currentVersion`, ADR-005), open product revision (`revision_pending`), level requirements not met (`requirements_not_met`), invitation states (`invitation_expired`, `invitation_revoked`, `invitation_accepted`, `account_exists`), reused idempotency key (`idempotency_key_reused`, `idempotency_in_progress`) |
+| `VALIDATION_FAILED` | 422 | Zod schema or business validation fails. `details.issues[]` holds `{ path, code, message }` and drives field-level errors and the error summary in the UI. M5 reasons: `read_only` (SET-02 fixed values, with `details.fields`), `permission_not_assignable` (ROLE-02/03 `admin.users.impersonate`), `not_staff`, `not_assignable`, `unknown_placeholder` (NTPL-02), `bank_account_missing` (FF_SETTLEMENT_GUARDS) |
+| `CONFLICT` | 409 | Invalid state transition (`invalid_state_transition`; `details.entity` names the record, incl. `payment`, `settlement`, `dispute`, `ticket` from M5; PAY-05 adds `details.blockedBy`, PAY-07 `details.holdSource`), second settlement approval by the same user (`second_approver_required`, STL-04, BR-FIN-04), custom role still assigned (`role_in_use`, ROLE-04), no FX rate for a BDT settlement (`fx_rate_unavailable`), duplicate (`already_exists`), locked field (`locked`), entity still in use (`in_use`), last owner or last active super admin (`last_owner`), action on yourself (`self_action`), stale edit (`stale_version`, with `details.currentVersion`, ADR-005), open product revision (`revision_pending`), level requirements not met (`requirements_not_met`), invitation states (`invitation_expired`, `invitation_revoked`, `invitation_accepted`, `account_exists`), reused idempotency key (`idempotency_key_reused`, `idempotency_in_progress`) |
 | `RATE_LIMITED` | 429 | Rate limit exceeded. Sent with `Retry-After` |
 | `NOT_FOUND` (M2 reasons) | 404 | `product_unavailable` (CATL-03, every non-public product), `supplier_unavailable` (CATL-06/07, suspended or deleted suppliers) |
 | `INTERNAL_ERROR` | 500 | Unexpected error. The message is generic; `requestId` is the "error ref" shown to the user (spec 10) |
@@ -279,14 +280,14 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | RFQs | RFQ, SRFQ | M3 | 15 | WF-014–018, WF-046 |
 | Quotations | BQT, SQT | M3 | 18 | WF-017–019, WF-047, WF-048 |
 | Trade monitoring | ATRD | M3 | 11 | WF-067 |
-| Orders | ORD, BDASH, SORD | M4 | 25 | WF-020–026, WF-049, WF-050, WF-095 |
+| Orders | ORD, BDASH, SORD | M4, M5 (ORD-15) | 28 | WF-020–026, WF-049, WF-050, WF-095 |
 | Shipments | BSHP, CARR, SSHP | M4 | 10 | WF-027, WF-051, WF-052 |
 | Order operations | AORD, ASHP | M4 | 18 | WF-068–070, WF-091, WF-098 |
-| Finance | PAY, STL, INV, SFIN, FX | M5 | 32 | WF-028, WF-053, WF-054, WF-071, WF-099–103 |
+| Finance | PAY, STL, INV, SFIN, FX | M5 | 36 | WF-028, WF-053, WF-054, WF-071, WF-099–103 |
 | Disputes | DSP, ADSP, NTPL | M5 | 22 | WF-072, WF-073, WF-105–109 |
 | Support | TKT, RTKT, SLA, SSET | M5 | 29 | WF-030, WF-077–081, WF-084 |
 | Knowledge base | KB | M5 | 11 | WF-082, WF-083 |
-| Admin system | ADASH, AUD, SET, IMP | M1 (IMP), M5 | 9 | WF-058, WF-060, WF-074, WF-075 |
+| Admin system | ADASH, AUD, SET, ROLE, IMP | M1 (IMP), M5 | 13 | WF-058, WF-060, WF-074, WF-075 |
 | Test support (non-production) | TSUP | M1 | 5 | none (T1-01 e2e harness) |
 
-Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 62 · M4 56 · M5 99 = **412** operations.
+Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 75 · M4 62 · M5 108 = **440** operations.
