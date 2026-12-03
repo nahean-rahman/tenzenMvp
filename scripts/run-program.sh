@@ -46,10 +46,11 @@ recover_tree() { # after a power cut: clear stale git locks, keep any half-finis
   [ -z "$(git status --porcelain -- . ':!logs' ':!.tenzen')" ] && return 0
   local br; br="$(git branch --show-current)"
   if [[ "$br" =~ ^m[0-9]+- ]]; then
-    git add -A -- . ':!logs' ':!.tenzen' && git -c core.hooksPath=/dev/null commit -qm "chore(wip): auto-save after interruption" && notify "auto-saved uncommitted work on $br"
+    # logs/ and .tenzen/ are git-ignored, so plain -A skips them; naming them as :! pathspecs makes git add fail.
+    git add -A && git -c core.hooksPath=/dev/null commit -qm "chore(wip): auto-save after interruption" && notify "auto-saved uncommitted work on $br"
     gitnet git push -q -u origin "$br" || notify "push of $br deferred (offline)"
   else
-    git stash push -u -m "runner auto-stash $(date -u +%FT%TZ)" -- . ':!logs' ':!.tenzen' >/dev/null && notify "stashed uncommitted changes on '$br' (see git stash list)"
+    git stash push -u -m "runner auto-stash $(date -u +%FT%TZ)" >/dev/null && notify "stashed uncommitted changes on '$br' (see git stash list)"
   fi
 }
 

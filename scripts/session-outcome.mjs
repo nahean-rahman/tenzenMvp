@@ -20,7 +20,8 @@ for (const l of lines) {
 const tail = texts.slice(-3).join('\n'); // only the final messages: earlier prose must not trigger matches
 const resText = result ? String(result.result ?? result.error ?? '') + ' ' + JSON.stringify(result.errors ?? '') : '';
 const hay = `${resText}\n${tail}`;
-const LIMIT = /hit your [a-z ]*limit|usage limit|(session|weekly|opus|sonnet) limit|api_retry:rate_limit/i;
+// "hit your 5-hour limit" has a digit and hyphen; "out of usage credits" is the same stop (M5, 3 Dec 2026).
+const LIMIT = /hit your [\w -]*limit|usage limit|out of usage credits|(session|weekly|opus|sonnet) limit|api_retry:rate_limit/i;
 const AUTH = /login expired|please run \/login|not logged in|invalid (api key|token)|authentication_failed|oauth token|401 unauthorized/i;
 const NET = /ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up|network error|fetch failed|connection (error|reset|closed)|no response from api/i;
 let kind = 'completed', reset = '', detail = '';

@@ -75,7 +75,7 @@ switch (cmd) {
     const s = load();
     s.milestones ??= {};
     const cur = (s.milestones[a[0]] ??= { status: 'pending', attempts: 0 });
-    cur.attempts = (cur.attempts || 0) + 1;
+    cur.attempts = (Number(cur.attempts) || 0) + 1; // `field M attempts 0` stores "0": add, don't concatenate
     cur.status = 'in_progress';
     cur.updated = new Date().toISOString();
     save(s);
