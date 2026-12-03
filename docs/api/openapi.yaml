@@ -31319,7 +31319,7 @@ components:
         occurredAt:
           type: string
           format: date-time
-          description: "Not in the future (5 min skew) and not before the latest event"
+          description: "Not in the future (5 min skew) and not before the latest event, judged to the minute: a time inside the latest event's minute is stored at the latest event's instant (422 before_latest_event otherwise)"
         location:
           type: string
           maxLength: 200

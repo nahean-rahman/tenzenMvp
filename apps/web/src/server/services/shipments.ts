@@ -703,12 +703,20 @@ export async function addSupplierShipmentEvent(ctx: SessionContext, publicId: st
         orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
         select: { occurredAt: true },
       });
-      if (latest && occurredAt.getTime() < latest.occurredAt.getTime()) {
-        throw validationFailed([{ path: "occurredAt", code: "before_latest_event", message: "The event time can't be before the latest event." }]);
+      // The event forms take a time to the minute, while system-written events (e.g. Ready on create) carry seconds.
+      // So "not before the latest event" is judged to the minute: a time inside the latest event's minute is
+      // accepted and stored at the latest event's instant, which keeps the timeline ordered.
+      let at = occurredAt;
+      if (latest) {
+        const latestMs = latest.occurredAt.getTime();
+        if (occurredAt.getTime() < latestMs - (latestMs % 60_000)) {
+          throw validationFailed([{ path: "occurredAt", code: "before_latest_event", message: "The event time can't be before the latest event." }]);
+        }
+        if (occurredAt.getTime() < latestMs) at = latest.occurredAt;
       }
       const r = await recordShipmentEvent(t, row.id, caller, {
         status: input.status,
-        occurredAt,
+        occurredAt: at,
         location: input.location?.trim() || null,
         note: input.note?.trim() || null,
       });

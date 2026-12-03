@@ -399,6 +399,25 @@ describe("SSHP-05 shipment events", () => {
     expect((await event(sOwner.jar, s.publicId, "picked_up", { occurredAt: "yesterday" })).status).toBe(422);
     expect(await auditActions(s.id)).toEqual([]);
 
+    // The form sends minutes only: a time in the latest event's minute but before its seconds is accepted and
+    // stored at the latest event's instant (WF-051 "Mark shipped" right after "Create shipment").
+    const sameMinute = await makeOrder("ready_for_shipment");
+    const sm = await makeShipment(sameMinute.id, "ready");
+    const readyAt = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 60_000 + 42_000);
+    await db.shipmentEvent.updateMany({ where: { shipmentId: sm.id }, data: { occurredAt: readyAt } });
+    const minuteOnly = new Date(readyAt.getTime() - 42_000).toISOString();
+    expect((await event(sOwner.jar, sm.publicId, "picked_up", { occurredAt: minuteOnly })).status).toBe(201);
+    const stored = await db.shipmentEvent.findMany({ where: { shipmentId: sm.id }, orderBy: [{ occurredAt: "asc" }, { id: "asc" }] });
+    expect(stored.map((e) => [e.status, e.occurredAt.toISOString()])).toEqual([
+      ["ready", readyAt.toISOString()],
+      ["picked_up", readyAt.toISOString()],
+    ]);
+    const prevMinute = await makeOrder("ready_for_shipment");
+    const pm = await makeShipment(prevMinute.id, "ready");
+    await db.shipmentEvent.updateMany({ where: { shipmentId: pm.id }, data: { occurredAt: readyAt } });
+    const tooEarly = await event(sOwner.jar, pm.publicId, "picked_up", { occurredAt: new Date(readyAt.getTime() - 43_000).toISOString() });
+    expect((await json(tooEarly)).error.details.issues[0]!.code).toBe("before_latest_event");
+
     const held = await makeOrder("on_hold");
     const hs = await makeShipment(held.id, "picked_up");
     const blocked = await event(sOwner.jar, hs.publicId, "departed");
