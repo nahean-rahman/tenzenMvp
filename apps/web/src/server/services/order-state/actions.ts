@@ -47,6 +47,7 @@ import { assertOrderNotHeld, assertWritable, entryStamps, followShipment, holdCo
 import { ensurePaymentRecord, movePaymentOnConfirmation } from "./payment";
 import { notifyOrder, notifyShipment, orderParties } from "./notices";
 import { assertSupplierOrderWrite } from "./gates";
+import { lockConvertedDraftInquiry, reopenInquiryOnDraftEnd } from "./draft-end";
 
 /** `orders.cancel_reason` written by CRON-04 (contract CRON-04: `cancel_reason = auto`). */
 export const AUTO_CANCEL_REASON = "auto";
@@ -312,7 +313,10 @@ export async function cancelOrder(
   input: { reason: string; allowedFrom?: readonly OrderStatus[] },
 ): Promise<LockedOrder> {
   assertWritable(caller);
+  // B-94 (flag on): a converted Draft's inquiry is locked first (lock order inquiry → order).
+  const inquiry = await lockConvertedDraftInquiry(t, orderId);
   const { order } = await lockOrFail(t, orderId);
+  const from = order.status;
   // QA M4 S3: the endpoint's own status rule (ORD-07: Draft / Pending only), re-checked on the LOCKED row, so a cancel
   // that lost a race (the supplier accepted meanwhile) is 409 `invalid_state_transition`, never the 403 the machine
   // gives a non-actor of the Ops cancel row.
@@ -331,6 +335,7 @@ export async function cancelOrder(
   const p = { status: "cancelled" as const, reason: input.reason };
   if (caller.party.kind !== "buyer") notifyOrder(t, order, "order.status_changed_buyer", "buyer", p);
   notifyOrder(t, order, "order.status_changed_supplier", "supplier", p);
+  if (from === "draft") await reopenInquiryOnDraftEnd(t, inquiry, order, caller, "cancelled");
   return order;
 }
 

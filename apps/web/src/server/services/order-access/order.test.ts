@@ -13,6 +13,8 @@ import {
   assertSupplierOrderWriteAllowed,
   buyerOrdersWhere,
   orderReadVia,
+  assertNotSelfOrder,
+  isSelfOrder,
   staffOrderScopeSql,
   staffOrdersWhere,
   supplierOrderWriteAllowed,
@@ -146,5 +148,27 @@ describe("write gates", () => {
     }
     expect(supplierOrderWriteAllowed({}, at("on_hold", "processing"), flags)).toBe(true);
     expect(supplierOrderWriteAllowed({}, at("on_hold", "pending_supplier_acceptance"), flags)).toBe(false);
+  });
+});
+
+describe("self-orders (BR-ORD-38 proposed, B-95; FF_BLOCK_SELF_ORDERS)", () => {
+  const both = { memberships: [{ companyKind: "buyer" as const, companyId: "buy-A" }, { companyKind: "supplier" as const, companyId: "sup-A" }] };
+  it("a user in both the buyer and the supplier company of the order is a self-order; other pairs are not", () => {
+    expect(isSelfOrder(both, "buy-A", "sup-A")).toBe(true);
+    expect(isSelfOrder(both, "buy-A", "sup-B")).toBe(false);
+    expect(isSelfOrder(both, "buy-B", "sup-A")).toBe(false);
+    expect(isSelfOrder({ memberships: [{ companyKind: "buyer", companyId: "buy-A" }] }, "buy-A", "sup-A")).toBe(false);
+  });
+  it("refused with 403 self_order only while the flag is on", () => {
+    expect(() => assertNotSelfOrder(both, "buy-A", "sup-A", {})).not.toThrow();
+    try {
+      assertNotSelfOrder(both, "buy-A", "sup-A", { FF_BLOCK_SELF_ORDERS: true });
+      expect.unreachable("expected 403");
+    } catch (e) {
+      expect(e).toBeInstanceOf(ApiError);
+      expect((e as ApiError).status).toBe(403);
+      expect((e as ApiError).details?.reason).toBe("self_order");
+    }
+    expect(() => assertNotSelfOrder(both, "buy-A", "sup-B", { FF_BLOCK_SELF_ORDERS: true })).not.toThrow();
   });
 });

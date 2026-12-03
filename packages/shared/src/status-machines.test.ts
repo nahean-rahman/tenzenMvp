@@ -283,6 +283,8 @@ describe("M3 trade machines (ADR-008 item 2)", () => {
         ["quoted", "converted_order", "quotation_accepted", ["system"], "FF_INQUIRY_STATUS_AUTOMATION"],
         [INQ_OPEN, "closed", "close", ["buyer.inquiries.write", "supplier.inquiries.write"]],
         [INQ_OPEN, "closed", "close_held", ["admin.trade.manage"], "FF_TRADE_HOLD"],
+        // BR-INQ-18 (proposed, B-94; T4-43): a converted Draft that ended returns the inquiry to its open status.
+        ...INQ_OPEN.map((to): [string, string, string, string[], FlagKey] => ["converted_order", to, "draft_ended", ["system"], "FF_INQUIRY_REOPEN_ON_DRAFT_END"]),
       ]),
     ],
     [

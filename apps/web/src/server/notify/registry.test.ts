@@ -189,6 +189,7 @@ describe("M4 order and shipment templates", () => {
     "order.submitted_buyer": T["order.submitted_buyer"].render(o),
     "order.submitted_supplier": T["order.submitted_supplier"].render(o),
     "order.draft_created_buyer": T["order.draft_created_buyer"].render({ ...o, inquiryPublicId: "INQ-3310" }),
+    "order.draft_ended_supplier": T["order.draft_ended_supplier"].render({ ...o, inquiryPublicId: "INQ-3310", ended: "deleted" }),
     "order.accepted_buyer": T["order.accepted_buyer"].render(o),
     "order.accepted_supplier": T["order.accepted_supplier"].render(o),
     "order.rejected_buyer": T["order.rejected_buyer"].render(o),
@@ -241,6 +242,11 @@ describe("M4 order and shipment templates", () => {
         expect(r.link).toBe("/admin");
         continue;
       }
+      if (type === "order.draft_ended_supplier") {
+        // B-94: the order is gone or cancelled; the supplier's next step is on the inquiry, open again.
+        expect(r.link).toBe("/supplier/inquiries/INQ-3310");
+        continue;
+      }
       expect(r.link, type).toMatch(new RegExp(`^/${ws}/(orders/ORD-24100|shipments/SHP-5001)$`));
     }
     expect(rendered["shipment.status"].link).toBe("/buyer/shipments/SHP-5001");
@@ -279,7 +285,9 @@ describe("M4 order and shipment templates", () => {
     expect(noticeEnabled("order.delivery_issue_staff", {})).toBe(false);
     expect(noticeEnabled("order.delivery_issue_staff", { FF_DELIVERY_CONDITION_ALERTS: true })).toBe(true);
     const gated = Object.entries(ORDER_NOTIFICATION_FLAGS).filter(([, f]) => f !== null).map(([t]) => t);
-    expect(gated.sort()).toEqual(["order.acceptance_warning", "order.delivery_issue_staff", "order.status_changed_buyer", "order.status_changed_supplier"]);
+    expect(gated.sort()).toEqual(["order.acceptance_warning", "order.delivery_issue_staff", "order.draft_ended_supplier", "order.status_changed_buyer", "order.status_changed_supplier"]);
+    expect(noticeEnabled("order.draft_ended_supplier", {})).toBe(false);
+    expect(noticeEnabled("order.draft_ended_supplier", { FF_INQUIRY_REOPEN_ON_DRAFT_END: true })).toBe(true);
     for (const [type, flag] of Object.entries(ORDER_NOTIFICATION_FLAGS)) if (flag === null) expect(noticeEnabled(type as never, {}), type).toBe(true);
     // M3 trade gates keep working through the shared table.
     expect(noticeEnabled("quotation.not_selected", {})).toBe(false);

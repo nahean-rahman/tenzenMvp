@@ -519,6 +519,8 @@ export const INQUIRY_TRANSITION_AUDIT_EVENTS = [
   "inquiry.closed",
   "inquiry.converted_to_rfq",
   "inquiry.converted_to_order",
+  // BR-INQ-18 (proposed, B-94; FF_INQUIRY_REOPEN_ON_DRAFT_END): the converted Draft ended, the inquiry is open again.
+  "inquiry.reopened",
 ] as const;
 /** RFQ status changes (ADR-008 item 2). */
 export const RFQ_TRANSITION_AUDIT_EVENTS = [

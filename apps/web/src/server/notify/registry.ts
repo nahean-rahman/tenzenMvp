@@ -218,6 +218,9 @@ export interface OrderNoticeParams {
 export interface OrderDraftParams extends OrderNoticeParams {
   inquiryPublicId: string;
 }
+export interface OrderDraftEndedParams extends OrderDraftParams {
+  ended: "deleted" | "cancelled";
+}
 export interface OrderStatusParams extends OrderNoticeParams {
   status: OrderStatus;
   /** Hold, release, force status, deadline extension: the staff reason stays staff-only (security M4 L-1). */
@@ -616,6 +619,18 @@ export const NOTIFICATION_TEMPLATES = {
       link: orderLink("buyer", p.orderPublicId),
     }),
   } satisfies TemplateDef<OrderDraftParams>,
+  // BR-INQ-18 (proposed, B-94; FF_INQUIRY_REOPEN_ON_DRAFT_END): the buyer deleted or cancelled the Draft a Convert to
+  // order created → the supplier's inquiry members; the inquiry is open again and can be converted again.
+  "order.draft_ended_supplier": {
+    event: "inquiry.received",
+    category: "inquiries",
+    workspace: "supplier",
+    render: (p: OrderDraftEndedParams) => ({
+      title: `Draft order ${p.orderPublicId} was ${p.ended}; inquiry ${p.inquiryPublicId} is open again`,
+      body: joinBody(labelledLines([["Buyer", p.companyName]]), "You can reply, quote or convert the inquiry again."),
+      link: `/supplier/inquiries/${p.inquiryPublicId}`,
+    }),
+  } satisfies TemplateDef<OrderDraftEndedParams>,
   // BR-NOT-06: accepted (SORD-03) → buyer and supplier members.
   "order.accepted_buyer": {
     event: "order.status",

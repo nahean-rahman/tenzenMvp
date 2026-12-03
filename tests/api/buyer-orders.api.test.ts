@@ -327,6 +327,32 @@ describe("ORD-01 / ORD-02 bounds (security M4 L-5, T4-43)", () => {
   });
 });
 
+describe("self-orders (BR-ORD-38 proposed, B-95; FF_BLOCK_SELF_ORDERS; T4-43)", () => {
+  it("a user in both companies may order while the flag is off; with it on ORD-01, ORD-03 and ORD-13 are 403 self_order, nothing written", async () => {
+    const b = await buyer();
+    await db.membership.create({ data: { userId: b.owner.id, companyKind: "supplier", supplierCompanyId: S.id, role: "sales" } });
+    const off = await readyDraft(b);
+    expect(off.status).toBe("draft");
+    await withFlag("FF_BLOCK_SELF_ORDERS", true, async () => {
+      const add = await addLines(b.owner, [{ productId: P.fixed.publicId, quantity: 20 }]);
+      expect(add.status).toBe(403);
+      expect(add.body.error.details.reason).toBe("self_order");
+      const placed = await req(submit, ordPath(off.id, "/submit"), { jar: b.owner.jar, params: { orderId: off.id }, body: { version: off.version }, headers: key() });
+      expect(placed.status).toBe(403);
+      expect(placed.body.error.details.reason).toBe("self_order");
+      expect((await orderRow(off.id)).status).toBe("draft");
+      const done = await orderIn(b, "completed");
+      const again = await req(reorderRoute, ordPath(done.publicId, "/reorder"), { jar: b.owner.jar, params: { orderId: done.publicId }, headers: key() });
+      expect(again.status).toBe(403);
+      expect(again.body.error.details.reason).toBe("self_order");
+      // A colleague who belongs to the buyer company only is not refused.
+      // (The cart Draft exists, so the manager's lines are added to it: 200.)
+      const add2 = await addLines(b.manager, [{ productId: P.fixed.publicId, quantity: 20 }]);
+      expect(add2.status).toBe(200);
+    });
+  });
+});
+
 // ---- ORD-02 / ORD-04 ------------------------------------------------------------------------------------------------
 describe("ORD-02 edit Draft (versioned) and ORD-04 delete Draft", () => {
   it("edits lines (re-priced on a direct Draft), ship-to snapshot, incoterm and payment terms; audit order.updated", async () => {

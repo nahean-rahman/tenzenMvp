@@ -1195,6 +1195,7 @@ export const ORDER_TRANSITION_AUDIT_EVENTS = [
   "shipment.delivered",
   "payment.pending_clearance",
   "inquiry.converted_to_order",
+  "inquiry.reopened",
   "rfq.closed",
 ] as const;
 /** Non-status writes of the M4 operations (`audit()` rows). */

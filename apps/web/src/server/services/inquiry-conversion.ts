@@ -20,6 +20,7 @@ import { getFlags } from "../flags";
 import { forbidden, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
 import { inquiryParam } from "./buyer-inquiries";
+import { assertNotSelfOrder } from "./order-access";
 import { convertInquiryToDraft, orderCaller, type DraftLineInput } from "./order-state";
 import { supplierOrderDto } from "./supplier-orders";
 import { inquiryAccessSelect, supplierCanReadInquiry } from "./trade-access";
@@ -103,6 +104,7 @@ export async function convertInquiryToOrder(ctx: SessionContext, inquiryPublicId
   const quotationId = await linkedQuotationId(inquiry.id, inquiry.supplierId);
   const caller = orderCaller(ctx, "supplier", "supplier.inquiries.write", inquiry.supplierId, meta);
   const flags = await getFlags();
+  assertNotSelfOrder(ctx, inquiry.buyerCompanyId, inquiry.supplierId, flags);
   const order = await runTradeTransaction(async (t) => {
     const created = await convertInquiryToDraft(t, inquiry.id, caller, {
       currency: input.currency,

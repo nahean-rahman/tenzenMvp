@@ -15,11 +15,14 @@ import {
 import { POST as convertRoute } from "../../apps/web/src/app/api/v1/supplier/inquiries/[inquiryId]/convert-to-order/route";
 import { GET as assigneesRoute } from "../../apps/web/src/app/api/v1/supplier/inquiries/assignees/route";
 import { GET as orderDetail } from "../../apps/web/src/app/api/v1/supplier/orders/[orderId]/route";
+import { DELETE as deleteDraftRoute } from "../../apps/web/src/app/api/v1/buyer/orders/[orderId]/route";
+import { POST as cancelRoute } from "../../apps/web/src/app/api/v1/buyer/orders/[orderId]/cancel/route";
 import { resolveSession } from "../../apps/web/src/server/session";
 import { buyerCanReadOrder, orderAccessSelect } from "../../apps/web/src/server/services/order-access";
 import { Jar, call, createUser, db, freshIp, json, signIn, uniqueEmail } from "./_helpers";
 import { buyerMemberOf, makeBuyerCompany } from "./_buyer";
 import { makeCategory } from "./_supplier";
+import { withFlag } from "./_products";
 
 afterAll(async () => db.$disconnect());
 
@@ -213,6 +216,88 @@ describe("SINQ-08 Convert to order (D7)", () => {
     const res = await convert(so.jar, sInq.publicId);
     expect(res.status).toBe(403);
     expect((await json(res)).error.details.reason).toBe("supplier_suspended");
+  });
+});
+
+// ---- B-94 / BR-INQ-18 (proposed, FF_INQUIRY_REOPEN_ON_DRAFT_END; T4-43, review M4 R-2) ------------------------------
+describe("a converted Draft that is deleted or cancelled (B-94)", () => {
+  const del = (id: string) => call(deleteDraftRoute, `/api/v1/buyer/orders/${id}`, { method: "DELETE", jar: bOwner.jar, params: { orderId: id } });
+  const cancel = (id: string) =>
+    call(cancelRoute, `/api/v1/buyer/orders/${id}/cancel`, { method: "POST", jar: bOwner.jar, params: { orderId: id }, body: { reason: "Not needed any more (fictional)" } });
+  const statusOf = async (id: string) => (await db.inquiry.findUniqueOrThrow({ where: { id } })).status;
+  const reopenNotices = (orderId: string) =>
+    db.notification.findMany({ where: { type: "order.draft_ended_supplier", data: { path: ["orderId"], equals: orderId } }, select: { userId: true, link: true } });
+
+  it("flag off: the inquiry stays converted_order and nobody is told (the approved behaviour)", async () => {
+    const inq = await inquiry({ status: "replied" });
+    const r = inquiryConvertToOrderResultSchema.parse(await json(await convert(s.sales.jar, inq.publicId)));
+    expect((await del(r.order.id)).status).toBe(204);
+    expect(await statusOf(inq.id)).toBe("converted_order");
+    expect(await auditActions(inq.id)).toEqual(["inquiry.converted_to_order"]);
+    expect(await reopenNotices(r.order.id)).toEqual([]);
+  });
+
+  it("flag on: delete (ORD-04) and cancel (ORD-07) return the inquiry to its status before the conversion, tell the supplier, and allow a new conversion", async () => {
+    await withFlag("FF_INQUIRY_REOPEN_ON_DRAFT_END", true, async () => {
+      const inq = await inquiry({ status: "replied" });
+      const first = inquiryConvertToOrderResultSchema.parse(await json(await convert(s.sales.jar, inq.publicId)));
+      expect(await statusOf(inq.id)).toBe("converted_order");
+      expect((await del(first.order.id)).status).toBe(204);
+      expect(await statusOf(inq.id)).toBe("replied");
+      const reopened = await db.auditLog.findFirstOrThrow({ where: { entityId: inq.id, action: "inquiry.reopened" } });
+      expect(reopened).toMatchObject({ actorRole: "system", before: { status: "converted_order" }, after: { status: "replied" } });
+      expect(reopened.metadata).toMatchObject({ orderId: first.order.id, ended: "deleted", triggeredBy: bOwner.id });
+      const told = await reopenNotices(first.order.id);
+      // Supplier members holding supplier.inquiries.view (owner, manager, sales, logistics, viewer; not finance).
+      expect(told.map((n) => n.userId).sort()).toEqual([s.owner.id, s.manager.id, s.sales.id, s.logistics.id, s.viewer.id].sort());
+      expect(new Set(told.map((n) => n.link))).toEqual(new Set([`/supplier/inquiries/${inq.publicId}`]));
+
+      // Converted again, then the buyer cancels the Draft: back to `replied` once more.
+      const second = await convert(s.sales.jar, inq.publicId);
+      expect(second.status).toBe(201);
+      const orderId = inquiryConvertToOrderResultSchema.parse(await json(second)).order.id;
+      expect((await cancel(orderId)).status).toBe(200);
+      expect(await statusOf(inq.id)).toBe("replied");
+      expect((await db.auditLog.findFirstOrThrow({ where: { entityId: inq.id, action: "inquiry.reopened", metadata: { path: ["ended"], equals: "cancelled" } } })).metadata).toMatchObject({ orderId });
+      expect(await reopenNotices(orderId)).toHaveLength(5);
+      expect((await convert(s.sales.jar, inq.publicId)).status).toBe(201);
+    });
+  });
+
+  it("flag on: a quoted inquiry returns to quoted; a submitted (non-Draft) cancel leaves the inquiry converted", async () => {
+    await withFlag("FF_INQUIRY_REOPEN_ON_DRAFT_END", true, async () => {
+      const inq = await inquiry({ status: "quoted" });
+      const r = inquiryConvertToOrderResultSchema.parse(await json(await convert(s.sales.jar, inq.publicId)));
+      expect((await del(r.order.id)).status).toBe(204);
+      expect(await statusOf(inq.id)).toBe("quoted");
+
+      const inq2 = await inquiry({ status: "replied" });
+      const r2 = inquiryConvertToOrderResultSchema.parse(await json(await convert(s.sales.jar, inq2.publicId)));
+      await db.order.updateMany({ where: { publicId: r2.order.id }, data: { status: "pending_supplier_acceptance", submittedAt: new Date(), acceptanceDeadline: new Date(Date.now() + 5 * 86_400_000) } });
+      expect((await cancel(r2.order.id)).status).toBe(200);
+      expect(await statusOf(inq2.id)).toBe("converted_order");
+    });
+  });
+});
+
+describe("SINQ-08 self-orders (BR-ORD-38 proposed, B-95; FF_BLOCK_SELF_ORDERS; T4-43)", () => {
+  it("a supplier member who also belongs to the inquiry's buyer company converts with the flag off; on → 403 self_order", async () => {
+    // Its own supplier company, so the SINQ-13 member list of S is unchanged.
+    const SB = await supplierCo(`${tag}self`);
+    const both = await member(SB.id, "sales", `Both ${tag}`);
+    const sbOwner = await member(SB.id, "owner", `Self Owner ${tag}`);
+    await db.membership.create({ data: { id: randomUUID(), userId: both.id, companyKind: "buyer", buyerCompanyId: buyer.id, role: "manager" } });
+    const custom = body({ lines: [{ productId: null, name: "Custom tote", quantity: 100, unit: "pcs", unitPrice: { amountMinor: 300, currency: "USD" } }] });
+    const inq = await inquiry({ status: "replied", supplierId: SB.id });
+    await withFlag("FF_BLOCK_SELF_ORDERS", true, async () => {
+      const r = await convert(both.jar, inq.publicId, custom);
+      expect(r.status).toBe(403);
+      expect((await json(r)).error.details.reason).toBe("self_order");
+      expect((await db.inquiry.findUniqueOrThrow({ where: { id: inq.id } })).status).toBe("replied");
+      // A member of the supplier only is not refused.
+      expect((await convert(sbOwner.jar, (await inquiry({ status: "replied", supplierId: SB.id })).publicId, custom)).status).toBe(201);
+    });
+    expect((await convert(both.jar, inq.publicId, custom)).status).toBe(201);
   });
 });
 

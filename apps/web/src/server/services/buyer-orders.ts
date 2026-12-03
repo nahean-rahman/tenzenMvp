@@ -37,14 +37,16 @@ import { db } from "../db";
 import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
-import { assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect } from "./order-access";
+import { assertNotSelfOrder, assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect } from "./order-access";
 import {
   assertOrderMoney,
   cancelOrder,
   confirmDelivery,
   createDraftOrder,
+  lockConvertedDraftInquiry,
   lockOrders,
   orderCaller,
+  reopenInquiryOnDraftEnd,
   submitOrder,
   systemCaller,
   type LockedOrder,
@@ -392,6 +394,7 @@ export async function addToDraft(ctx: SessionContext, input: OrderDraftCreateInp
   if (!supplier) {
     throw unprocessable("product_unavailable", "This supplier can't take orders now.", [{ path: "supplierId", code: "product_unavailable", message: "This supplier is not available." }]);
   }
+  assertNotSelfOrder(ctx, buyerCompanyId, supplier.id, flags);
   // Quantities per product (a product listed twice in one request adds up).
   const added = new Map<string, { quantity: number; unit?: string; index: number }>();
   input.lines.forEach((l, index) => {
@@ -655,6 +658,8 @@ export async function deleteDraft(ctx: SessionContext, publicId: string, meta: R
   const caller = buyerCaller(ctx, "buyer.orders.place", meta);
   await runTradeTransaction(
     async (t) => {
+      // B-94 (FF_INQUIRY_REOPEN_ON_DRAFT_END on): a converted Draft's inquiry is locked first (inquiry → order).
+      const inquiry = await lockConvertedDraftInquiry(t, row.id);
       const locked = (await lockOrders(t, [row.id]))[0];
       assertLockedOwn(locked, row.buyerCompanyId);
       if (locked.status !== "draft") throw new InvalidTransitionError("order", locked.status, locked.status, "delete");
@@ -669,6 +674,7 @@ export async function deleteDraft(ctx: SessionContext, publicId: string, meta: R
         after: { deletedAt: t.at.toISOString() },
         meta,
       });
+      await reopenInquiryOnDraftEnd(t, inquiry, locked, caller, "deleted");
     },
     { flags: await getFlags() },
   );
@@ -718,6 +724,7 @@ export async function submitDraft(ctx: SessionContext, publicId: string, input: 
   const row = await ownOrder(ctx, publicId, "buyer.orders.place");
   const caller = buyerCaller(ctx, "buyer.orders.place", meta);
   const flags = await getFlags();
+  assertNotSelfOrder(ctx, row.buyerCompanyId, row.supplierId, flags);
   await runTradeTransaction(
     async (t) => {
       const order = await submitOrder(t, row.id, caller, input);
@@ -798,6 +805,7 @@ export async function reorder(ctx: SessionContext, publicId: string, meta: Reque
   const row = await ownOrder(ctx, publicId, "buyer.orders.place");
   const caller = buyerCaller(ctx, "buyer.orders.place", meta);
   const flags = await getFlags();
+  assertNotSelfOrder(ctx, row.buyerCompanyId, row.supplierId, flags);
   const result = await runTradeTransaction(
     async (t) => {
       const locked = (await lockOrders(t, [row.id]))[0];

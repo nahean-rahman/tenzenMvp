@@ -755,3 +755,26 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
     expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("submitted");
   });
 });
+
+// ---- B-95 / BR-ORD-38 (proposed, FF_BLOCK_SELF_ORDERS; T4-43) --------------------------------------------------------
+describe("BQT-06 accept: self-orders (B-95)", () => {
+  it("a buyer owner who also belongs to the quoting supplier: 403 self_order with the flag on (no order), allowed with it off", async () => {
+    const own = await makeBuyerCompany(token());
+    const both = await buyerMemberOf(own.id, "owner", `self-${token().slice(0, 6)}`);
+    await db.membership.create({ data: { id: randomUUID(), userId: both.id, companyKind: "supplier", supplierCompanyId: s3.id, role: "sales" } });
+    const mk = async () => {
+      const inq = await db.inquiry.create({ data: { id: randomUUID(), buyerCompanyId: own.id, supplierId: s3.id, createdById: both.id, status: "quoted" as never } });
+      return makeQuotation({ inquiryId: inq.id, supplierId: s3.id, buyerCompanyId: own.id });
+    };
+    const q = await mk();
+    await withFlag("FF_BLOCK_SELF_ORDERS", true, async () => {
+      const r = await accept(both.jar, q.publicId);
+      expect(r.status).toBe(403);
+      expect((await json(r)).error.details.reason).toBe("self_order");
+    });
+    expect(await ordersFor([q.id])).toEqual([]);
+    expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("submitted");
+    expect((await accept(both.jar, q.publicId)).status).toBe(200);
+    expect(await ordersFor([q.id])).toHaveLength(1);
+  });
+});

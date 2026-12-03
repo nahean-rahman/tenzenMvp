@@ -183,5 +183,32 @@ export function assertSupplierOrderWriteAllowed(
   }
 }
 
+// ---- Self-orders (BR-ORD-38 proposed, B-95; FF_BLOCK_SELF_ORDERS, off; T4-43) ---------------------------------------
+
+type MembershipCaller = { memberships: readonly { companyKind: "buyer" | "supplier"; companyId: string }[] };
+
+/** The acting user is a member of both the buyer company and the supplier company of the order. */
+export function isSelfOrder(ctx: MembershipCaller, buyerCompanyId: string, supplierId: string): boolean {
+  return (
+    ctx.memberships.some((m) => m.companyKind === "buyer" && m.companyId === buyerCompanyId) &&
+    ctx.memberships.some((m) => m.companyKind === "supplier" && m.companyId === supplierId)
+  );
+}
+
+/**
+ * B-95 proposed default: with FF_BLOCK_SELF_ORDERS on, placing, requesting or creating an order (ORD-01, ORD-03,
+ * ORD-13, SINQ-08, BQT-06 accept) is 403 `self_order` when the acting user belongs to both companies. Off: allowed (no
+ * approved rule forbids it).
+ */
+export function assertNotSelfOrder(
+  ctx: MembershipCaller,
+  buyerCompanyId: string,
+  supplierId: string,
+  flags: Partial<Record<FlagKey, boolean>>,
+): void {
+  if (flags.FF_BLOCK_SELF_ORDERS !== true || !isSelfOrder(ctx, buyerCompanyId, supplierId)) return;
+  throw forbidden("self_order", "You belong to both companies, so you can't order from your own supplier company.");
+}
+
 /** BR-SUP-04: staff surfaces flag orders of a suspended supplier ("Supplier suspended"). */
 export const supplierSuspendedFlag = (supplierStatus: string): boolean => supplierStatus === "suspended";

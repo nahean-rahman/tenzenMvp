@@ -207,6 +207,10 @@ export const inquiryMachine = machine<InquiryStatus>(
     [INQUIRY_OPEN, "closed", "close", ["buyer.inquiries.write", "supplier.inquiries.write"]],
     // BR-ADM-16 (proposed, B-70): staff Close of a held inquiry (ATRD-14).
     [INQUIRY_OPEN, "closed", "close_held", ["admin.trade.manage"], "FF_TRADE_HOLD"],
+    // BR-INQ-18 (proposed, B-94; T4-43): the Draft a Convert to order (SINQ-08) created was deleted (ORD-04) or
+    // cancelled (ORD-07 / AORD-08) → the inquiry returns to the open status it had before the conversion. One row per
+    // open status; the service picks the one the conversion's audit row names. Off → `converted_order` stays terminal.
+    ...INQUIRY_OPEN.map((to) => ["converted_order", to, "draft_ended", ["system"], "FF_INQUIRY_REOPEN_ON_DRAFT_END"] as const),
   ],
 );
 

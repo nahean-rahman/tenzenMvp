@@ -144,7 +144,10 @@ describe("M3 audit actions mirror x-audit-event (ADR-008 item 2)", () => {
       [...ops.values()].filter((o) => o.milestone === "M3").flatMap((o) => o.events),
     );
     for (const e of m3) expect(TRADE_AUDIT_EVENTS as readonly string[], e).toContain(e);
-    const used = new Set(trade.flatMap(([, o]) => o.events));
+    // `inquiry.reopened` (BR-INQ-18, B-94, T4-43) is written when a converted Draft ends, i.e. by the M4 order
+    // operations ORD-04 / ORD-07 / AORD-08, which therefore count as writers of trade events too.
+    const orderWriters = [...ops].filter(([id]) => /^(ORD-0[47]|AORD-08)$/.test(id));
+    const used = new Set([...trade, ...orderWriters].flatMap(([, o]) => o.events));
     for (const e of TRADE_AUDIT_EVENTS) expect(used.has(e), e).toBe(true);
   });
 

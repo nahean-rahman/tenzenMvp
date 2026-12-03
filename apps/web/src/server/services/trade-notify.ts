@@ -109,6 +109,8 @@ export const ORDER_NOTIFICATION_FLAGS = {
   "order.acceptance_warning": "FF_NOTIFY_EXTRA",
   // BR-ORD-36 (proposed, B-91).
   "order.delivery_issue_staff": "FF_DELIVERY_CONDITION_ALERTS",
+  // BR-INQ-18 (proposed, B-94).
+  "order.draft_ended_supplier": "FF_INQUIRY_REOPEN_ON_DRAFT_END",
 } as const satisfies Partial<Record<keyof Templates, FlagKey | null>>;
 export type OrderNotificationType = keyof typeof ORDER_NOTIFICATION_FLAGS;
 

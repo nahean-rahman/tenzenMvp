@@ -60,6 +60,7 @@ export const TRANSITION_AUDIT_EVENTS = {
       quotation_accepted: "inquiry.converted_to_order",
       close: "inquiry.closed",
       close_held: "inquiry.closed",
+      draft_ended: "inquiry.reopened",
     } satisfies Record<string, InquiryEvent>,
   },
   rfq: {

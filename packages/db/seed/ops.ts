@@ -117,7 +117,8 @@ export const M3_FEATURE_FLAGS = [
   "FF_SUSPENDED_SUPPLIER_QUOTES", // B-79, BR-QT-14
 ];
 
-/** M4 proposed flags (scope §4/§9, B-84..B-92), all off; registered in @tenzen/shared PROPOSED_FLAGS by T4-08. */
+/** M4 proposed flags (scope §4/§9, B-84..B-92; review fix loop B-94, B-95), all off; registered in @tenzen/shared
+ * PROPOSED_FLAGS by T4-08 and T4-43. */
 export const M4_FEATURE_FLAGS = [
   "FF_ORDER_EXCEPTION_RULES", // B-84, BR-ORD-33
   "FF_ORDER_DOCUMENT_LOCKS", // B-85, BR-ORD-34
@@ -128,6 +129,8 @@ export const M4_FEATURE_FLAGS = [
   "FF_SUSPENDED_SUPPLIER_ORDERS", // B-90, BR-SUP-07
   "FF_DELIVERY_CONDITION_ALERTS", // B-91, BR-ORD-36
   "FF_NOTIFY_ORDER_EVENTS", // B-92, BR-NOT-23
+  "FF_INQUIRY_REOPEN_ON_DRAFT_END", // B-94, BR-INQ-18 (M4 review fix loop, T4-43)
+  "FF_BLOCK_SELF_ORDERS", // B-95, BR-ORD-38 (M4 review fix loop, T4-43)
 ];
 
 export async function seedOps(db: Db): Promise<void> {

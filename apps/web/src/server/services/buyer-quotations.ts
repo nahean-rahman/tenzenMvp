@@ -33,6 +33,7 @@ import { conflict, forbidden, notFound, validationFailed } from "../http/errors"
 import type { QuotationSource } from "../notify/registry";
 import type { SessionContext } from "../session";
 import { servedUrls, uploadIdOfPath } from "./catalog/cards";
+import { assertNotSelfOrder } from "./order-access";
 import { offsetCursor, readOffset } from "./paging";
 import {
   buyerQuotationActions,
@@ -490,6 +491,8 @@ export async function acceptQuotation(ctx: SessionContext, publicId: string, met
   if (!ctx.user.emailVerified) throw forbidden("email_not_verified", "Verify your email address to accept a quotation.");
   const flags = await getFlags();
   const head = await buyerHead(ctx, publicId, "buyer.quotations.accept");
+  // B-95 (FF_BLOCK_SELF_ORDERS on): accepting creates an order; refused when the caller belongs to both companies.
+  assertNotSelfOrder(ctx, head.buyerCompanyId, head.supplierId, flags);
   const buyer = buyerOf(ctx);
   const actor = actorOf(ctx, "buyer");
 
