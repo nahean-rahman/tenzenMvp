@@ -677,7 +677,11 @@ async function intervene(
   return getAdminOrder(ctx, publicId);
 }
 
-/** AORD-04 force status (BR-ORD-11): any status but the current one and On Hold; reason; before / after audit. */
+/**
+ * AORD-04 force status (BR-ORD-11): any status but the current one and On Hold; reason; before / after audit. C5-4 /
+ * M5 CTO D4 (ADR-011 item 4): `assertForcedOrderStatus` also refuses Payment Cleared / Completed as target AND as source
+ * (409), so Finance clearance (PAY-05) stays the only path into them (tests: finance-payments.api.test.ts).
+ */
 export function adminForceStatus(
   ctx: Ctx,
   publicId: string,
