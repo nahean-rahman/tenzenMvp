@@ -96,3 +96,17 @@ I could not reproduce the WF-098 mark-delivered nit: the message is shown and an
 
 A11Y: BLOCKING=0 SHOULD_FIX=3
 BLOCKING=0
+
+## Fixes (T4-43)
+
+Frontend fix loop (frontend-engineer). Every touched screen spec ran at all five widths (375, 390, 768, 1280, 1440) in a throwaway worktree on `E2E_PORT=3811` against a throwaway database from `scripts/with-db.mjs` (local cluster, port 54329): 350 of 355 passed on the first run, and the 5 failures were one checkout assertion on the step heading's accessible name (fixed in `0229972`). After that fix, `wf-020-023-checkout` and `wf-026-095-order-detail` re-ran 75 of 75 at every width. Lint and typecheck are clean, and unit tests passed 1529 of 1529.
+
+| ID | Outcome | Commit | Test |
+|---|---|---|---|
+| A11Y-01 | WF-026 and WF-027 wrap `SkeletonDetailPage` in `LoadingRegion` ("Loading the order", "Loading the shipment"): `role=status`, `aria-busy`. | `f47866b` | `m4-buyer-qa.spec.ts` "each page shows its loading state…" (status text and `aria-busy` on both detail pages) |
+| A11Y-02 | The checkout shell moves focus to the step `h1` after every step change: Request order → cart, Checkout, Continue to Payment, and the Back guard's Discard. The heading names the step through hidden text ("Checkout: Review & Shipping", "Checkout: Payment & Confirm"). The confirmation focuses its `h1` once it loads. The buyer order and shipment detail pages focus their heading on arrival (`focusAfter`, which does nothing while focus is on a live control). | `f47866b`, `0229972` | `wf-020-023-checkout.spec.ts` (heading focused and named on review, confirm and confirmation, and after Discard), `wf-026-095-order-detail.spec.ts` (list → detail focuses the `h1`) |
+| A11Y-03 | After a successful WF-069 intervention, and after WF-098 Mark Delivered or Put Order On Hold, focus moves to the new status badge once the dialog has closed (`focusAfter`). | `7563cc9` | `wf-069-order-detail.spec.ts` (Put On Hold), `wf-070-098-shipments.spec.ts` (Mark Delivered) |
+| A11Y-04 | WF-091 count links are `inline-flex min-h-11 min-w-11`, and the name uses the singular for 1 ("1 order, open in the monitor"). | `8ed63e4` | `wf-068-091-orders.spec.ts` "live counts…" (every count link ≥ 44 × 44 and its name) |
+| A11Y-05 | Standalone record links get `max-md:inline-flex max-md:min-h-11` on: the WF-024 refs and View All / All Orders / Track All; the order line product links (`OrderLinesTable`, WF-020/023/026); the WF-026 supplier link; the WF-050 SHP link; the WF-051 ORD link; and the WF-069 Lifecycle Map. | `28c2b7a`, `8ed63e4`, `f47866b`, `7563cc9` | `wf-024-dashboard.spec.ts` and `wf-050-order-detail.spec.ts` (height ≥ 44 at 375 / 390) |
+| A11Y-06 | WF-095: Confirm during the photo upload now shows "Wait for the photo to finish uploading." as `role=alert`, the same behaviour as WF-098. Confirm stays focusable and is described by that text while the upload runs. | `f47866b` | `wf-026-095-order-detail.spec.ts` (upload held open, Confirm pressed, alert shown, then gone after the upload) |
+| A11Y-07 | Create Shipment (WF-050 and WF-051), Mark Shipped, Report Delay and Nudge open on their first field (`firstField`). The Convert drawer does the same: `Drawer` gains `initialFocus`, and once the prefill renders, focus moves from Close to the first field. | `7563cc9` | `wf-052-shipment-detail.spec.ts` (Mark Shipped, Report Delay), `wf-070-098-shipments.spec.ts` (Nudge), `wf-045-convert-to-order.spec.ts` (drawer) |
