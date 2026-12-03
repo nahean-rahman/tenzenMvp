@@ -342,8 +342,19 @@ export interface SlaAlertParams {
 }
 /** BR-FIN-22 (proposed, B-58, FF_BANK_CHANGE_ALERTS): the supplier's payout bank details changed. */
 export interface BankChangedParams {
-  /** Last four digits only (BR-FIN-14). */
+  /** New account: last four digits only (BR-FIN-14). */
   bankLast4: string | null;
+  /** Replaced account: last four digits only (BR-FIN-22 names the old and the new account). */
+  previousLast4: string | null;
+}
+/** B-96 (FF_ESCALATION_ROUTING, proposed): TKT-16 closed an escalation → the ticket's assignee. */
+export interface EscalationClosedParams {
+  ticketPublicId: string;
+  /** Ticket subject (user-typed: body only). */
+  subject: string;
+  targetTeam: string;
+  /** Staff-typed close note (body only). */
+  note: string;
 }
 
 const disputeChangeLine = (p: DisputeNoticeParams): string | null => {
@@ -1199,6 +1210,19 @@ export const NOTIFICATION_TEMPLATES = {
       link: `/admin/disputes/${p.publicId}`,
     }),
   } satisfies TemplateDef<EscalationNoticeParams>,
+  "ticket.escalation_closed_agent": {
+    event: "ticket.status",
+    category: "tickets",
+    workspace: "support",
+    render: (p: EscalationClosedParams) => ({
+      title: `Escalation of ${p.ticketPublicId} to ${p.targetTeam} closed`,
+      body: labelledLines([
+        ["Subject", p.subject],
+        ["Note", p.note],
+      ]),
+      link: ticketLink("support", p.ticketPublicId),
+    }),
+  } satisfies TemplateDef<EscalationClosedParams>,
   "ticket.escalated_staff": {
     event: "system.alert",
     category: "tickets",
@@ -1273,7 +1297,14 @@ export const NOTIFICATION_TEMPLATES = {
     workspace: "supplier",
     render: (p: BankChangedParams) => ({
       title: "Your payout bank details were changed",
-      body: p.bankLast4 ? `New account ending ${p.bankLast4}. If you did not make this change, contact Tenzen support.` : "If you did not make this change, contact Tenzen support.",
+      body: joinBody(
+        p.previousLast4 && p.bankLast4
+          ? `Account ending ${p.previousLast4} was replaced by account ending ${p.bankLast4}.`
+          : p.bankLast4
+            ? `New account ending ${p.bankLast4}.`
+            : null,
+        "If you did not make this change, contact Tenzen support.",
+      ),
       link: "/supplier/finance",
     }),
   } satisfies TemplateDef<BankChangedParams>,

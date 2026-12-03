@@ -145,6 +145,7 @@ export const M5_NOTIFICATION_FLAGS = {
   // BR-DSP-16 / BR-TKT-19 (proposed, B-96).
   "dispute.escalated_staff": "FF_ESCALATION_ROUTING",
   "ticket.escalated_staff": "FF_ESCALATION_ROUTING",
+  "ticket.escalation_closed_agent": "FF_ESCALATION_ROUTING",
   // D-10 WF-081 rules.
   "ticket.sla_alert": "FF_SLA_ESCALATION_RULES",
   // BR-FIN-22 (proposed, B-58).

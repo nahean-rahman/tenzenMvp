@@ -1074,7 +1074,7 @@ export async function putSupplierBankAccount(ctx: SessionContext, input: BankInp
   const dto = await db().$transaction(async (tx) => {
     const before = await primaryBank(tx, m.companyId);
     const b = await writeBank(tx, m.companyId, input, ctx.user.id);
-    alertEmails = await queueBankChangedAlert(tx, flags, { supplierId: m.companyId, newLast4: b.last4, replaced: before !== null });
+    alertEmails = await queueBankChangedAlert(tx, flags, { supplierId: m.companyId, newLast4: b.last4, previousLast4: before?.last4?.trim() || null, replaced: before !== null });
     await audit(tx, {
       actor: actorOf(ctx, "supplier"),
       action: "supplier_bank_account.updated",

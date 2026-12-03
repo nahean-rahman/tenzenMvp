@@ -31,6 +31,23 @@ export function notifyTicketEscalated(t: TradeContext, tk: { publicId: string },
   t.notices.add("ticket.escalated_staff", { kind: "staff", roles: targetRoles }, { kind: "ticket", publicId: tk.publicId, reason, targetTeam }, { data: { ticketId: tk.publicId }, inAppOnly: true });
 }
 
+/** B-96 (FF_ESCALATION_ROUTING, proposed): TKT-16 closed an escalation → the ticket's assignee, in-app (dropped while off). */
+export function notifyEscalationClosed(
+  t: TradeContext,
+  tk: { publicId: string; subject: string; assigneeId: string | null },
+  targetTeam: string,
+  note: string,
+  exceptUserId?: string | null,
+): void {
+  if (!tk.assigneeId || tk.assigneeId === exceptUserId) return;
+  t.notices.add(
+    "ticket.escalation_closed_agent",
+    { kind: "users", userIds: [tk.assigneeId] },
+    { ticketPublicId: tk.publicId, subject: tk.subject, targetTeam, note },
+    { data: { ticketId: tk.publicId }, inAppOnly: true },
+  );
+}
+
 /** D-10 (FF_SLA_ESCALATION_RULES): an SLA rule alert to the roles the rule names (CRON-07). */
 export function notifySlaRule(t: TradeContext, tk: { publicId: string }, roles: readonly StaffRole[], kind: "at_risk" | "breached" | "open_for_hours", ruleName: string): void {
   t.notices.add("ticket.sla_alert", { kind: "staff", roles }, { ticketPublicId: tk.publicId, kind, ruleName }, { data: { ticketId: tk.publicId }, inAppOnly: true });

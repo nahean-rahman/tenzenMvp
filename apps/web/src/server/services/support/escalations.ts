@@ -10,7 +10,7 @@ import { conflict, forbidden, notFound } from "../../http/errors";
 import { assertWriteAllowed } from "../../http/write-gate";
 import type { SessionContext } from "../../session";
 import { offsetCursor, readOffset } from "../paging";
-import { writeTicketEvent } from "../ticket-state";
+import { notifyEscalationClosed, writeTicketEvent } from "../ticket-state";
 import { callerTeams, seesAllEscalations, staffCaller, supportTx } from "./common";
 import { escalationDto, escalationSelect } from "./dto";
 
@@ -63,7 +63,7 @@ export async function closeEscalation(ctx: SessionContext, escalationId: string,
     });
     if (count !== 1)
       throw conflict("invalid_state_transition", "This escalation is already closed.", { entity: "ticket", currentStatus: "closed", attemptedAction: "close_escalation" });
-    const ticket = await t.tx.ticket.findUniqueOrThrow({ where: { id: e.ticketId }, select: { id: true, publicId: true } });
+    const ticket = await t.tx.ticket.findUniqueOrThrow({ where: { id: e.ticketId }, select: { id: true, publicId: true, subject: true, assigneeId: true } });
     await audit(t.tx, {
       actor: caller.audit,
       action: "ticket.escalation_closed",
@@ -76,8 +76,8 @@ export async function closeEscalation(ctx: SessionContext, escalationId: string,
       meta,
     });
     await writeTicketEvent(t, { ticketId: ticket.id, kind: "escalation_closed", party: caller.party, note: input.note, metadata: { escalationId: e.id, target: e.targetTeam } });
-    // The assignee notice of B-96 (FF_ESCALATION_ROUTING) needs a registry template that does not exist yet
-    // (T5-13 request); with the flag off (default) nobody is notified, as the contract requires.
+    // B-96 (FF_ESCALATION_ROUTING, proposed): the ticket's assignee in-app; the batch drops it while the flag is off.
+    notifyEscalationClosed(t, ticket, e.targetTeam, input.note, ctx.user.id);
     const row = await t.tx.ticketEscalation.findUniqueOrThrow({ where: { id: e.id }, select: escalationSelect });
     return escalationDto(row);
   });

@@ -20,9 +20,11 @@ import { GET as getTicket, PATCH as patchTicket } from "../../apps/web/src/app/a
 import { POST as setStatus } from "../../apps/web/src/app/api/v1/support/tickets/[ticketId]/status/route";
 import { POST as bulk } from "../../apps/web/src/app/api/v1/support/tickets/bulk/route";
 import { GET as list, POST as create } from "../../apps/web/src/app/api/v1/support/tickets/route";
+import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { slaDueDates } from "../../apps/web/src/server/services/ticket-sla";
 import { call, createUser, db, json, type Jar } from "./_helpers";
 import { staffWithout2fa } from "./_staff";
+import { setFlag } from "./_finance";
 import { ALL_STAFF, auditOf, makeOrder, makeTicket, requesters, staffByRole, ticketUpload, type Staff } from "./_support";
 
 afterAll(async () => db.$disconnect());
@@ -351,10 +353,35 @@ describe("TKT-10 escalate, TKT-15 list, TKT-16 close", () => {
     expect(again.status).toBe(409);
     expect((await json(again)).error.details).toMatchObject({ reason: "invalid_state_transition", attemptedAction: "close_escalation" });
     expect(await auditOf(tk.id)).toEqual(["ticket.escalated", "ticket.escalation_closed"]);
+    // FF_ESCALATION_ROUTING off (B-96): the assignee is not told the escalation closed either.
+    expect(await db.notification.count({ where: { userId: staff.support.id, type: "ticket.escalation_closed_agent" } })).toBe(0);
     expect((await g(listEsc, `/api/v1/support/escalations?status=closed&ticketId=${tk.publicId}`, staff.finance.jar)).status).toBe(200);
     // A resolved ticket cannot be escalated.
     const done = await buyerTicket({ status: "resolved" });
     expect((await p(escalate, `${T}/${done.publicId}/escalate`, staff.support.jar, { targetTeam: "operations", reason: "Too late" }, tp(done.publicId))).status).toBe(409);
+  });
+});
+
+describe("TKT-10 / TKT-16 with FF_ESCALATION_ROUTING on (B-96)", () => {
+  it("escalating alerts the target team; closing tells the ticket's assignee (in-app only)", async () => {
+    await setFlag("FF_ESCALATION_ROUTING", true);
+    resetFlagCache();
+    try {
+      const tk = await buyerTicket({ status: "assigned", assigneeId: staff.support.id });
+      const r = await p(escalate, `${T}/${tk.publicId}/escalate`, staff.support.jar, { targetTeam: "finance", reason: "Payout question needs Finance." }, tp(tk.publicId));
+      expect(r.status).toBe(201);
+      const e = ticketEscalationSchema.parse(await json(r));
+      expect(await db.notification.count({ where: { userId: staff.finance.id, type: "ticket.escalated_staff", link: { contains: tk.publicId } } })).toBe(1);
+      const ok = await p(closeEsc, `/api/v1/support/escalations/${e.id}/close`, staff.finance.jar, { note: "Payout confirmed (fictional)." }, { escalationId: e.id });
+      expect(ok.status).toBe(200);
+      const notes = await db.notification.findMany({ where: { type: "ticket.escalation_closed_agent", link: { contains: tk.publicId } } });
+      expect(notes.map((n) => n.userId)).toEqual([staff.support.id]);
+      expect(notes[0]!.title).toBe(`Escalation of ${tk.publicId} to finance closed`);
+      expect(notes[0]!.body).toContain("Payout confirmed (fictional).");
+    } finally {
+      await setFlag("FF_ESCALATION_ROUTING", false);
+      resetFlagCache();
+    }
   });
 });
 

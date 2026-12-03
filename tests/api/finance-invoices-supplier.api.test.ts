@@ -394,8 +394,10 @@ describe("impersonation, CRON-06, BR-FIN-22", () => {
       expect((await put("1111225555")).status).toBe(200);
       const notes = await db.notification.findMany({ where: { type: "supplier.bank_changed", userId: { in: [owner.id, finance.id, sales.id] } } });
       expect(notes.map((n) => n.userId).sort()).toEqual([owner.id, finance.id].sort());
-      expect(notes[0]!.body).toContain("5555");
+      // BR-FIN-22: the old and the new account, last 4 digits only (BR-FIN-14).
+      expect(notes[0]!.body).toContain("Account ending 4444 was replaced by account ending 5555.");
       expect(notes[0]!.body).not.toContain("1111225555");
+      expect(notes[0]!.body).not.toContain("1111224444");
     } finally {
       await setFlag("FF_BANK_CHANGE_ALERTS", false);
     }
