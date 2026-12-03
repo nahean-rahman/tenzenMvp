@@ -13,6 +13,7 @@ import {
   EmptyState,
   ExceptionChip,
   InlineAlert,
+  LoadingRegion,
   MessageComposer,
   MessageThread,
   Money,
@@ -37,6 +38,7 @@ import {
 } from "@tenzen/ui";
 import { INQUIRY_FILE_RULES } from "@/components/inquiry/inquiry-modal";
 import { productPath, supplierPath } from "@/components/buyer/inquiries/labels";
+import { focusAfter } from "@/lib/focus-after";
 import Link from "@/components/link";
 import { LoadFailure } from "@/components/supplier/states";
 import {
@@ -119,6 +121,7 @@ export function OrderDetail({
   const [reorderBusy, setReorderBusy] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
   const deliveryHeading = useRef<HTMLHeadingElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const actionKey = useRef<{ action: string; key: string } | null>(null);
   const sendKey = useRef<{ fp: string; key: string } | null>(null);
   const seq = useRef(0);
@@ -160,7 +163,13 @@ export function OrderDetail({
   // WF-027 "Confirm delivery" links here with #delivery: bring the delivery section into view once it renders.
   const ready = order.state === "ready";
   useEffect(() => {
-    if (!ready || typeof window === "undefined" || window.location.hash !== "#delivery") return;
+    if (!ready || typeof window === "undefined") return;
+    // A11Y-02 (T4-43): a client navigation here (a row, the confirmation's View Order) leaves focus on <body>; move
+    // it to the order heading. focusAfter does nothing while focus is on a live control.
+    if (window.location.hash !== "#delivery") {
+      focusAfter(() => titleRef.current);
+      return;
+    }
     const h = deliveryHeading.current;
     if (h) {
       h.scrollIntoView({ block: "start" });
@@ -176,7 +185,10 @@ export function OrderDetail({
   if (order.state === "loading") {
     return (
       <div className="mx-auto w-full max-w-(--layout-content-max)" data-testid="order-loading">
-        <SkeletonDetailPage />
+        {/* A11Y-01 (T4-43): a labelled status region, so the load is announced. */}
+        <LoadingRegion label="Loading the order">
+          <SkeletonDetailPage />
+        </LoadingRegion>
       </div>
     );
   }
@@ -379,7 +391,7 @@ export function OrderDetail({
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="t-h1 min-w-0 text-ink">
+            <h1 ref={titleRef} tabIndex={-1} className="t-h1 min-w-0 text-ink outline-none">
               Order <RecordId id={o.id} className="t-h1" />
             </h1>
             <span data-testid="order-status">
@@ -558,15 +570,16 @@ export function OrderDetail({
                   </p>
                   {o.delivery.autoConfirmAt ? (
                     <div className="flex flex-wrap items-center gap-2" data-testid="delivery-auto-confirm">
-                      <span className="t-body text-ink-muted">
-                        Delivery auto-confirms on <DateText value={o.delivery.autoConfirmAt} /> if you take no action.
-                      </span>
+                      {/* UX-6 (T4-43): the shared deadline sentence, which says "confirms automatically (due …)"
+                          once the date has passed instead of a past date in the future tense. */}
+                      <OrderDeadline kind="auto_confirm" at={o.delivery.autoConfirmAt} viewer="buyer" variant="inline" />
                       <OrderDeadline kind="auto_confirm" at={o.delivery.autoConfirmAt} viewer="buyer" />
                     </div>
                   ) : null}
                   <section aria-labelledby="pod-h" className="flex flex-col gap-2" data-testid="proof-of-delivery">
                     <h3 id="pod-h" className="t-h3 text-ink">
-                      Proof of delivery
+                      {/* UX-13 (T4-43): delivery evidence only exists once the order is Delivered. */}
+                      {o.status === "delivered" ? "Proof of delivery" : "Shipment documents"}
                     </h3>
                     {o.deliveredAt ? (
                       <p className="t-body text-ink">
@@ -738,7 +751,7 @@ export function OrderDetail({
           <Card className="flex flex-col gap-3" data-testid="order-supplier">
             <h2 className="t-h3 text-ink">Supplier</h2>
             <div className="flex flex-col gap-1">
-              <Link href={supplierHref} className={`t-body-strong ${linkClass}`}>
+              <Link href={supplierHref} className={`t-body-strong ${linkClass} max-md:inline-flex max-md:min-h-11 max-md:items-center`}>
                 {o.supplier.name}
               </Link>
               <span className="flex flex-wrap items-center gap-2">

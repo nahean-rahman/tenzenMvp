@@ -16,6 +16,7 @@ import {
   FormField,
   InlineAlert,
   Input,
+  LoadingRegion,
   OrderStatusBadge,
   RecordId,
   SHIPMENT_DELAY_REASON_LABELS,
@@ -26,6 +27,7 @@ import {
   type Column,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { focusAfter } from "@/lib/focus-after";
 import { PanelLoadFailure, PanelSkeleton } from "@/components/buyer/states";
 import { LoadFailure } from "@/components/supplier/states";
 import {
@@ -307,11 +309,20 @@ export function ShipmentDetail({ shipmentId, readOnly }: { shipmentId: string; r
       live = false;
     };
   }, [fetchShipment]);
+  // A11Y-02 (T4-43): arriving by a client navigation leaves focus on <body>; move it to the tracking heading.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const shown = res.state === "ready";
+  useEffect(() => {
+    if (shown) focusAfter(() => titleRef.current);
+  }, [shown]);
 
   if (res.state === "loading") {
     return (
       <div className="mx-auto w-full max-w-(--layout-content-max)" data-testid="shipment-loading">
-        <SkeletonDetailPage />
+        {/* A11Y-01 (T4-43): a labelled status region, so the load is announced. */}
+        <LoadingRegion label="Loading the shipment">
+          <SkeletonDetailPage />
+        </LoadingRegion>
       </div>
     );
   }
@@ -411,7 +422,7 @@ export function ShipmentDetail({ shipmentId, readOnly }: { shipmentId: string; r
         ]}
       />
       <header className="flex min-w-0 flex-col gap-1">
-        <h1 className="t-h1 text-ink">
+        <h1 ref={titleRef} tabIndex={-1} className="t-h1 text-ink outline-none">
           Tracking <RecordId id={s.id} className="t-h1" />
         </h1>
         <p className="t-body flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-muted">

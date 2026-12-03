@@ -148,7 +148,8 @@ export function OrderLinesTable({
       {l.href ? (
         <Link
           href={l.href}
-          className="t-body-strong text-ink underline-offset-2 hover:underline [overflow-wrap:anywhere]"
+          // A11Y-05 (M4): a 44 px target below md for this standalone link.
+          className="t-body-strong text-ink underline-offset-2 hover:underline [overflow-wrap:anywhere] max-md:inline-flex max-md:min-h-11 max-md:items-center"
         >
           {l.name}
         </Link>

@@ -273,6 +273,38 @@ test.describe("@WF-026 buyer order detail", () => {
 });
 
 test.describe("@WF-095 confirm delivery", () => {
+  test("@WF-095 @WF-026 a passed auto-confirm date reads as due, not as a future date; arriving from the list focuses the heading", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    test.setTimeout(150_000);
+    const tok = token();
+    const b = await buyerCompany(`wf095d-${tok.slice(0, 6)}`);
+    const s = await supplierWithProduct(`wf095d-${tok.slice(6, 12)}`);
+    const { orderId } = await placeOrder(b, s, "in_transit");
+    // Delivered 8 days ago and CRON-05 has not run yet: the auto-confirm date is yesterday.
+    const day = 86_400_000;
+    await db.order.update({
+      where: { publicId: orderId },
+      data: { status: "delivered", deliveredAt: new Date(Date.now() - 8 * day), autoConfirmDueAt: new Date(Date.now() - day) },
+    });
+    await signInOn(page, b.owner.email);
+
+    // A11Y-02 (T4-43): a client navigation from the list moves focus to the order heading.
+    await page.goto("/buyer/orders");
+    await page.locator(`a[href="/buyer/orders/${orderId}"]:visible`).first().click();
+    await expect(page.getByTestId("order-detail")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+
+    // UX-6 (T4-43): the shared deadline sentence, not "auto-confirms on <past date> if you take no action".
+    const auto = page.getByTestId("delivery-auto-confirm");
+    await expect(auto).toContainText("Delivery confirms automatically (due");
+    await expect(auto).not.toContainText("if you take no action");
+    // UX-13: once Delivered the evidence heading is "Proof of delivery".
+    await expect(page.locator("#pod-h")).toHaveText("Proof of delivery");
+    await expectNoHorizontalOverflow(page);
+  });
+
   test("@WF-095 @WF-026 in transit: proof of delivery panel, a viewer cannot confirm, the owner confirms with condition and photo → payment Pending Clearance (ORD-08)", async ({
     page,
   }) => {
@@ -289,6 +321,8 @@ test.describe("@WF-095 confirm delivery", () => {
     const view = page.getByTestId("delivery-confirmation");
     await expect(view).toBeVisible();
     await expect(view.getByTestId("proof-of-delivery")).toBeVisible();
+    // UX-13 (T4-43): before Delivered the documents are shipment documents, not proof of delivery.
+    await expect(view.locator("#pod-h")).toHaveText("Shipment documents");
     await expect(page.getByTestId("order-confirm-delivery")).toHaveCount(0);
     await expect(view.getByTestId("delivery-confirm-not-allowed")).toContainText("Owner or a Manager");
     const denied = await page.request.post(`/api/v1/buyer/orders/${orderId}/confirm-delivery`, {
@@ -318,8 +352,21 @@ test.describe("@WF-095 confirm delivery", () => {
     await d.getByRole("button", { name: "Confirm Delivery" }).click();
     await expect(d.getByText("Choose the condition the goods arrived in.")).toBeVisible();
     await d.getByRole("radio", { name: "Short" }).click();
+    // A11Y-06 (T4-43): Confirm while the photo is still uploading says why, as an alert (as WF-098 does).
+    let releaseUpload: () => void = () => {};
+    const uploadGate = new Promise<void>((r) => (releaseUpload = r));
+    await page.route(/\/api\/v1\/uploads$/, async (route) => {
+      await uploadGate;
+      await route.continue();
+    });
     await d.locator('input[type="file"]').setInputFiles(pngFile("cartons.png"));
+    await d.getByRole("button", { name: "Confirm Delivery" }).click();
+    await expect(d.getByRole("alert").filter({ hasText: "Wait for the photo to finish uploading." })).toBeVisible();
+    await expect(d).toBeVisible();
+    releaseUpload();
     await expect(d.getByText("cartons.png uploaded.")).toBeAttached();
+    await page.unrouteAll({ behavior: "wait" });
+    await expect(d.getByRole("alert").filter({ hasText: "Wait for the photo" })).toHaveCount(0);
     await d.getByRole("textbox", { name: /Note/ }).fill("Two cartons missing (fictional).");
     await expectNoAxeViolations(page);
     await d.getByRole("button", { name: "Confirm Delivery" }).click();

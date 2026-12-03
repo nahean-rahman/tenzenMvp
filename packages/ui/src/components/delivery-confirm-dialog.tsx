@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { IMAGE_RULE } from "../lib/file-validation";
 import { DELIVERY_CONDITIONS, type DeliveryCondition } from "../lib/orders";
 import { Button } from "./button";
@@ -40,6 +40,8 @@ export interface DeliveryConfirmDialogProps {
  * starts on the condition group and returns to the trigger; a failure keeps the dialog open with an alert; Esc and
  * outside click are blocked while it runs. Damaged / Short only record the condition (B-91 off: no automatic alert).
  */
+const UPLOAD_WAIT = "Wait for the photo to finish uploading.";
+
 export function DeliveryConfirmDialog({
   open,
   onOpenChange,
@@ -56,6 +58,8 @@ export function DeliveryConfirmDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const groupWrap = useRef<HTMLDivElement>(null);
+  const uploadWaitId = useId();
+  const [waitPressed, setWaitPressed] = useState(false);
   const noteRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -65,6 +69,7 @@ export function DeliveryConfirmDialog({
       setPhotoId(null);
       setUploading(false);
       setAttempted(false);
+      setWaitPressed(false);
       setBusy(false);
       setFailure(null);
     }
@@ -82,6 +87,8 @@ export function DeliveryConfirmDialog({
   const submit = async () => {
     setAttempted(true);
     if (conditionError) return focusGroup();
+    // A11Y-06 (M4): pressing Confirm during the upload says why, as an alert (same as OrderActionDialog on WF-098).
+    if (uploading) return setWaitPressed(true);
     if (noteError) return noteRef.current?.focus();
     setBusy(true);
     setFailure(null);
@@ -126,7 +133,7 @@ export function DeliveryConfirmDialog({
             variant="primary"
             loading={busy}
             onClick={submit}
-            {...(uploading ? { disabledReason: "Wait for the photo to finish uploading." } : {})}
+            aria-describedby={uploading ? uploadWaitId : undefined}
             data-testid="delivery-confirm"
           >
             Confirm Delivery
@@ -178,6 +185,17 @@ export function DeliveryConfirmDialog({
               onItemsChange={onItems}
               disabled={busy}
             />
+            {uploading ? (
+              waitPressed ? (
+                <p id={uploadWaitId} role="alert" className="t-small text-error-strong" data-testid="photo-uploading-alert">
+                  {UPLOAD_WAIT}
+                </p>
+              ) : (
+                <p id={uploadWaitId} className="sr-only">
+                  {UPLOAD_WAIT}
+                </p>
+              )
+            ) : null}
           </div>
         ) : null}
         <FormField

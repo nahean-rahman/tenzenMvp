@@ -1,8 +1,7 @@
 // M4 QA buyer screen audit (T4-38): the gaps the builder specs left in the spec 10 states.
 //   - WF-025 orders list, WF-026 order detail, WF-027 shipment detail and the /buyer/shipments list (D9): the LOADING
-//     state (the API held open) and then the content once it answers. The two lists announce it through the shared
-//     LoadingRegion; the two detail skeletons are only checked as present (they are aria-hidden with no status
-//     region: QA M4 S2, reported, not asserted here so the gate stays honest about what is built).
+//     state (the API held open) and then the content once it answers. All four announce it through the shared
+//     LoadingRegion (the two detail skeletons since A11Y-01 / QA M4 S2, T4-43).
 //   - WF-095 confirm delivery from Delivered (not yet confirmed) by a Manager: a server failure keeps the dialog open
 //     with the reason and the reference; another member confirming meanwhile turns the retry into 409 "already
 //     confirmed" with the order reloaded; one confirmation and one Pending Clearance move in the database.
@@ -59,6 +58,10 @@ test.describe("@WF-025 @WF-026 @WF-027 buyer order and shipment pages: loading s
     release = await holdApi(page, new RegExp(`/api/v1/buyer/orders/${orderId}$`));
     await page.goto(`/buyer/orders/${orderId}`);
     await expect(page.getByTestId("order-loading")).toBeVisible();
+    // A11Y-01: a labelled, busy status region announces the load.
+    const orderBusy = page.getByTestId("order-loading").getByRole("status");
+    await expect(orderBusy).toHaveText("Loading the order");
+    await expect(orderBusy).toHaveAttribute("aria-busy", "true");
     await expect(page.getByTestId("order-detail")).toHaveCount(0);
     release();
     await expect(page.getByTestId("order-detail")).toBeVisible();
@@ -78,6 +81,9 @@ test.describe("@WF-025 @WF-026 @WF-027 buyer order and shipment pages: loading s
     release = await holdApi(page, new RegExp(`/api/v1/buyer/shipments/${shipmentId}$`));
     await page.goto(`/buyer/shipments/${shipmentId}`);
     await expect(page.getByTestId("shipment-loading")).toBeVisible();
+    const shipmentBusy = page.getByTestId("shipment-loading").getByRole("status");
+    await expect(shipmentBusy).toHaveText("Loading the shipment");
+    await expect(shipmentBusy).toHaveAttribute("aria-busy", "true");
     release();
     await expect(page.getByTestId("shipment-detail")).toBeVisible();
     await expect(page.getByTestId("shipment-loading")).toHaveCount(0);

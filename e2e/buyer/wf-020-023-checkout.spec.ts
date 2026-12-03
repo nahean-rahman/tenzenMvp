@@ -227,6 +227,10 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     // WF-021: ship-to from the company's addresses (default preselected), incoterm, shipping 0 per agreed incoterm.
     await toReview(page, b!);
     await expect(page).toHaveTitle("Review & Shipping · Checkout | Tenzen.shop");
+    // A11Y-02 (T4-43): each step moves focus to its heading, which names the step.
+    const stepHeading = page.getByTestId("checkout-heading");
+    await expect(stepHeading).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: "Checkout: Review & Shipping" })).toBeVisible();
     await expect(page.getByRole("radio", { name: `${address.label} (default)` })).toBeChecked();
     await expect(page.getByTestId("review-step")).toContainText("per agreed incoterm");
     await expect(page.getByText(/quoted later/i)).toHaveCount(0);
@@ -246,6 +250,8 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     const confirm = page.getByTestId("confirm-step");
     await expect(confirm).toBeVisible();
     await expect(page).toHaveTitle("Payment & Confirm · Checkout | Tenzen.shop");
+    await expect(stepHeading).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: "Checkout: Payment & Confirm" })).toBeVisible();
     await expect(confirm).toContainText("Tenzen does not take payment");
     await expect(page.getByText(/bank details/i)).toHaveCount(0);
     for (const t of ["T/T", "30/70 T/T", "L/C at sight", "D/P"]) {
@@ -265,6 +271,7 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     await page.waitForURL(`**/buyer/orders/${b!.id}/confirmation`);
     const conf = page.getByTestId("order-confirmation");
     await expect(conf.getByRole("heading", { level: 1, name: "Order placed" })).toBeVisible();
+    await expect(conf.getByRole("heading", { level: 1, name: "Order placed" })).toBeFocused();
     await expect(page).toHaveTitle(`${b!.id} · Order placed | Tenzen.shop`);
     await expect(conf).toContainText(`${b!.id} was sent to ${b!.supplier.name}`);
     await expect(page.getByTestId("confirmation-status").locator("[data-status]")).toHaveAttribute(
@@ -410,6 +417,8 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     await dlg.getByRole("button", { name: "Discard Changes" }).click();
     await page.waitForURL((u) => u.searchParams.get("from") === "cart");
     await expect(page.getByTestId("cart-step")).toBeVisible();
+    // A11Y-02: after Discard, focus is on the step heading, not <body>.
+    await expect(page.getByTestId("checkout-heading")).toBeFocused();
     expect((await getOrder(page, d!.id)).incoterm).toBeNull();
 
     // Saved choices leave quietly: Continue saves, Back from the confirm step goes to review with no prompt.
@@ -567,6 +576,15 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
 
     await page.goto(`/buyer/orders/${d!.id}/confirmation`);
     await expect(page.getByRole("heading", { level: 1, name: "Order placed" })).toBeVisible();
+
+    // UX-8 (T4-43): past its acceptance deadline (CRON-04 not run yet) the confirmation says the order was cancelled.
+    await db.order.update({ where: { publicId: d!.id }, data: { acceptanceDeadline: new Date(Date.now() - 60_000) } });
+    await page.reload();
+    const conf = page.getByTestId("order-confirmation");
+    await expect(conf.getByRole("heading", { level: 1, name: "Order cancelled" })).toBeVisible();
+    await expect(conf.getByTestId("confirmation-lead")).toContainText("didn't accept it in time");
+    await expect(conf).not.toContainText("You'll be notified when they accept it");
+    await expect(page.getByTestId("next-steps")).toHaveCount(0);
   });
 });
 
