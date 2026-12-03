@@ -6,12 +6,12 @@ Owner: api-architect / tech-writer.
 - **Rendered reference on staging:** planned route `/api/docs` (Redoc rendering of `openapi.yaml`, served by the backend lane, staging and preview only, `noindex`). The renderer must drop operations and tags marked `x-internal: true` (the non-production test-support API, for example with the Redocly `remove-x-internal` decorator), so they never appear in the public reference. The staging host is recorded in `docs/DECISIONS.md` (D-26): `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`.
 - **Route map:** `docs/WEB_ROUTE_INVENTORY.md` lists every implemented route handler with its API ID (M0 and M1).
 - **Request collections:** none yet. API tests under `tests/api/` serve as the executable collection.
-- **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining 12 warnings are expected: shared status enums and `InternalError` are reserved for M2–M5 outlines, and `UPL-05` responds with a 302.
+- **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining 5 warnings are expected (run 4 Dec 2026, T5-03): `UPL-05` and the invoice PDF redirects `INV-03`, `INV-06`, `INV-08` respond with a 302 (no 2XX), and the M3 schema `QuotationFields` is unused.
 
 ## Detail level per milestone
 - **M0, M1 and M2** operations are fully specified in the contract: parameters, request and response schemas, errors, roles, ownership, audit and rate-limit class.
 - **M3 and M4** operations are fully specified (T3-02, T3-03, T4-02, T4-03).
-- **M5** part 1 is fully specified (T5-02: finance PAY, STL, INV, SFIN, FX-02/03, CRON-06; admin platform ADASH, AUD, SET, ROLE, NTPL; ORD-15). Disputes and support (DSP, ADSP, TKT, SLA, SSET, KB, CRON-07/08) are outlines until T5-03: each has a path, operationId, summary, path parameters, `x-roles`, `x-milestone`, `x-wf-ids`, `x-ownership` and `x-audit`.
+- **M5** is fully specified: T5-02 finance (PAY, STL, INV, SFIN, FX-02/03, CRON-06) and admin platform (ADASH, AUD, SET, ROLE, NTPL, ORD-15); T5-03 disputes (DSP, ADSP, CRON-08) and support (TKT, SLA, SSET, KB, CRON-07). No operation is an outline any more.
 - The api-architect fills in request and response schemas at the start of each milestone, before any implementation. An operation's `x-detail` value is `full` or `outline`.
 
 ## Versioning
@@ -284,10 +284,10 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | Shipments | BSHP, CARR, SSHP | M4 | 10 | WF-027, WF-051, WF-052 |
 | Order operations | AORD, ASHP | M4 | 18 | WF-068–070, WF-091, WF-098 |
 | Finance | PAY, STL, INV, SFIN, FX | M5 | 36 | WF-028, WF-053, WF-054, WF-071, WF-099–103 |
-| Disputes | DSP, ADSP, NTPL | M5 | 22 | WF-072, WF-073, WF-105–109 |
-| Support | TKT, RTKT, SLA, SSET | M5 | 29 | WF-030, WF-077–081, WF-084 |
+| Disputes | DSP, ADSP, NTPL | M5 | 25 | WF-072, WF-073, WF-105–109 |
+| Support | TKT, RTKT, SLA, SSET | M5 | 31 | WF-030, WF-077–081, WF-084 |
 | Knowledge base | KB | M5 | 11 | WF-082, WF-083 |
 | Admin system | ADASH, AUD, SET, ROLE, IMP | M1 (IMP), M5 | 13 | WF-058, WF-060, WF-074, WF-075 |
 | Test support (non-production) | TSUP | M1 | 5 | none (T1-01 e2e harness) |
 
-Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 75 · M4 62 · M5 108 = **440** operations.
+Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 75 · M4 62 · M5 113 = **445** operations.
