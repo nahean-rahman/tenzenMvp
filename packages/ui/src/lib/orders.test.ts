@@ -219,6 +219,13 @@ describe("describeOrderEvent", () => {
     expect(describeOrderEvent({ kind: "shipment_status", shipmentStatus: "in_transit" })).toBe(
       "Shipment status: In Transit",
     );
+    // UX-14 (M4): the payment step names its new status from the `paymentStatus` key order-state writes.
+    expect(
+      describeOrderEvent({ kind: "payment_status", metadata: { fromPaymentStatus: "awaiting", paymentStatus: "pending_clearance" } }),
+    ).toBe("Payment status: Pending Clearance");
+    expect(describeOrderEvent({ kind: "payment_status", metadata: { paymentStatus: "awaiting" } })).toBe(
+      "Payment status: Awaiting Payment",
+    );
     expect(
       describeOrderEvent({ kind: "shipment_delayed", metadata: { reason: "port_congestion" } }),
     ).toBe("Shipment delayed: Port congestion");

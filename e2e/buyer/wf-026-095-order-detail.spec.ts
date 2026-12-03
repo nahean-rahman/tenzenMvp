@@ -381,6 +381,8 @@ test.describe("@WF-095 confirm delivery", () => {
     await expect(confirmed.getByRole("link", { name: "cartons.png" })).toBeVisible();
     await expect(page.getByTestId("order-payment-status")).toContainText("Pending Clearance");
     await expect(page.getByTestId("order-payment")).toContainText(/Clearance eligible/);
+    // UX-14 (T4-43): the timeline names the payment status it moved to.
+    await expect(page.getByTestId("order-tabs")).toContainText("Payment status: Pending Clearance");
     await expect(page.getByTestId("order-confirm-delivery")).toHaveCount(0);
 
     const row = await db.order.findUniqueOrThrow({ where: { publicId: orderId } });

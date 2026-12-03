@@ -427,8 +427,11 @@ export function describeOrderEvent(e: OrderEventLike): string {
       return "Acceptance deadline reminder sent";
     case "reminder_sent":
       return "Reminder sent";
-    case "payment_status":
-      return `Payment status: ${meta(e, "status") ? getStatus("payment", meta(e, "status")!).label : "updated"}`;
+    case "payment_status": {
+      // UX-14 (M4, T4-43): order-state and the seed write `paymentStatus`; `status` is the older key.
+      const to = meta(e, "paymentStatus") ?? meta(e, "status");
+      return `Payment status: ${to ? getStatus("payment", to).label : "updated"}`;
+    }
     case "flag_set":
       return "Flag raised";
     case "flag_cleared":
