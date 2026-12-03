@@ -39,7 +39,13 @@ import {
   shipmentReadVia,
   staffShipmentsWhere,
 } from "./order-access";
-import { lockShipmentGraph, markShipmentDelivered, writeOrderEvent, type OrderCaller } from "./order-state";
+import {
+  lockShipmentGraph,
+  markShipmentDelivered,
+  orderCaller,
+  writeOrderEvent,
+  type OrderCaller,
+} from "./order-state";
 import { offsetCursor, readOffset } from "./paging";
 import { runTradeTransaction } from "./trade-state";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
@@ -81,15 +87,7 @@ const exceptionsServed = (flags: Partial<Flags>) =>
   !!(flags.FF_SHIPMENT_INCIDENTS || flags.FF_ORDER_EXCEPTION_RULES);
 
 /** The order state service caller for a staff write (`by` = the permission key the route checked). */
-function staffCaller(ctx: Ctx, by: string, meta: RequestMeta): OrderCaller {
-  return {
-    by,
-    audit: actorOf(ctx),
-    party: { kind: "staff", userId: ctx.user.id, companyId: null },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
-}
+const staffCaller = (ctx: Ctx, by: string, meta: RequestMeta): OrderCaller => orderCaller(ctx, "staff", by, null, meta);
 
 /** A malformed id can't name a shipment: 404 like any unknown id. */
 export function adminShipmentParam(value: string | undefined): string {

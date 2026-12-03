@@ -18,6 +18,7 @@ import {
   InvalidTransitionError,
   type Currency,
   type FlagKey,
+  type OrderStatus,
   type PermissionKey,
 } from "@tenzen/shared";
 import type {
@@ -27,7 +28,7 @@ import type {
   buyerOrdersQuerySchema,
 } from "@tenzen/shared";
 import type { z } from "zod";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import { audit, type RequestMeta } from "../audit";
 import { isProductPublic, isSupplierListable, loadVisibility } from "../catalog/visibility";
 import { now } from "../clock";
 import { staleVersion } from "../concurrency";
@@ -41,6 +42,7 @@ import {
   confirmDelivery,
   createDraftOrder,
   lockOrders,
+  orderCaller,
   submitOrder,
   systemCaller,
   type LockedOrder,
@@ -83,13 +85,7 @@ function buyerMembership(ctx: SessionContext) {
 /** The OrderCaller order-state receives (ADR-010 item 2: `by` is the key the route checked). */
 export function buyerCaller(ctx: SessionContext, by: PermissionKey, meta?: RequestMeta): OrderCaller {
   const m = buyerMembership(ctx);
-  return {
-    by,
-    audit: actorOf(ctx, "buyer"),
-    party: { kind: "buyer", userId: ctx.user.id, companyId: m.buyerCompanyId },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
+  return orderCaller(ctx, "buyer", by, m.buyerCompanyId, meta);
 }
 
 /** The caller's company's order by public id (order-access), else 404. A write `key` is checked on the company too. */
@@ -709,19 +705,23 @@ export async function submitDraft(ctx: SessionContext, publicId: string, input: 
 }
 
 // ---- ORD-07 cancel --------------------------------------------------------------------------------------------------
+/** BR-ORD-07: the statuses a buyer may cancel from. */
+const BUYER_CANCELLABLE: readonly OrderStatus[] = ["draft", "pending_supplier_acceptance"];
+
 export async function cancelBuyerOrder(ctx: SessionContext, publicId: string, input: { reason: string }, meta: RequestMeta) {
   assertOrderWriteAllowed(ctx);
   const row = await ownOrder(ctx, publicId, "buyer.orders.place");
   const caller = buyerCaller(ctx, "buyer.orders.place", meta);
   const flags = await getFlags();
   // BR-ORD-07: the buyer cancels only a Draft or a Pending order; any other status is 409 (never the 403 the machine
-  // gives a non-actor of the Ops cancel row). order-state re-checks the status under the lock.
-  if (row.status !== "draft" && row.status !== "pending_supplier_acceptance") {
+  // gives a non-actor of the Ops cancel row). Checked here for a fast answer and again on the locked row inside
+  // order-state (`allowedFrom`), so a cancel that loses a race with SORD-03 accept is 409 too (QA M4 S3).
+  if (!BUYER_CANCELLABLE.includes(row.status as OrderStatus)) {
     throw new InvalidTransitionError("order", row.status, "cancelled", "cancel");
   }
   await runTradeTransaction(
     async (t) => {
-      const order = await cancelOrder(t, row.id, caller, input);
+      const order = await cancelOrder(t, row.id, caller, { reason: input.reason, allowedFrom: BUYER_CANCELLABLE });
       assertLockedOwn(order, row.buyerCompanyId);
     },
     { flags },

@@ -10,3 +10,4 @@ export * from "./moves";
 export * from "./payment";
 export * from "./notices";
 export * from "./actions";
+export * from "./gates";

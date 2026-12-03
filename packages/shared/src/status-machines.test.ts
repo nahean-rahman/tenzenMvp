@@ -161,7 +161,11 @@ describe("illegal transitions are rejected (→ 409)", () => {
     expect(canTransition(orderMachine, "on_hold", "processing")).toBe(true);
     expect(canTransition(orderMachine, "on_hold", "completed")).toBe(false);
     expect(() => assertForcedOrderStatus("processing", "processing")).toThrow(InvalidTransitionError);
-    expect(() => assertForcedOrderStatus("processing", "completed")).not.toThrow();
+    // Security M4 L-3 (T4-43): the M5 clearance statuses are refused until M5 Finance clearance exists.
+    expect(() => assertForcedOrderStatus("processing", "completed")).toThrow(InvalidTransitionError);
+    expect(() => assertForcedOrderStatus("delivered", "payment_cleared")).toThrow(InvalidTransitionError);
+    expect(() => assertForcedOrderStatus("processing", "delivered")).not.toThrow();
+    expect(() => assertForcedOrderStatus("cancelled", "pending_supplier_acceptance")).not.toThrow();
   });
 
   it("the 5-day auto-cancel is a system transition from Pending Supplier Acceptance only", () => {

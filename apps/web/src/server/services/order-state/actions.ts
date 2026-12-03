@@ -45,24 +45,7 @@ import {
 import { assertOrderNotHeld, assertWritable, entryStamps, followShipment, holdColumns, moveOrder, moveShipment } from "./moves";
 import { ensurePaymentRecord, movePaymentOnConfirmation } from "./payment";
 import { notifyOrder, notifyShipment, orderParties } from "./notices";
-import { assertSupplierOrderWriteAllowed, type SupplierOrderWriteAction } from "../order-access";
-
-/**
- * BR-SUP-04 (B-25 / B-90 flags) and BR-IMP-02 for a supplier write, as the second, defence-in-depth check behind the
- * route: order-access (T4-10) owns the rule; the supplier's status is read fresh inside the transaction.
- */
-async function assertSupplierWrite(
-  t: TradeContext,
-  caller: OrderCaller,
-  order: { status: string; onHoldFromStatus?: string | null; supplierId: string },
-  action: SupplierOrderWriteAction = "write",
-  attemptedAction: string = action,
-): Promise<void> {
-  if (caller.party.kind !== "supplier") return;
-  assertOrderNotHeld(t, order, caller, attemptedAction);
-  const s = await t.tx.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { status: true } });
-  assertSupplierOrderWriteAllowed(caller, { status: order.status, onHoldFromStatus: order.onHoldFromStatus ?? null, supplierStatus: s?.status ?? "suspended" }, t.flags, action);
-}
+import { assertSupplierOrderWrite } from "./gates";
 
 /** `orders.cancel_reason` written by CRON-04 (contract CRON-04: `cancel_reason = auto`). */
 export const AUTO_CANCEL_REASON = "auto";
@@ -197,7 +180,7 @@ export async function convertInquiryToDraft(
 ): Promise<{ id: string; publicId: string }> {
   assertWritable(caller);
   const inquiry = await lockInquiry(t, inquiryId);
-  await assertSupplierWrite(t, caller, { status: "draft", supplierId: inquiry.supplierId }, "write", "convert_to_order");
+  await assertSupplierOrderWrite(t, caller, { status: "draft", supplierId: inquiry.supplierId }, { attemptedAction: "convert_to_order" });
   assertTransitionBy(inquiryMachine, inquiry.status, "converted_order", "convert_to_order", caller.by, t.flags);
   await moveTradeEntity(t, "inquiry", inquiry, { to: "converted_order", action: "convert_to_order", actor: caller.audit, meta: caller.meta });
   const order = await createDraftOrder(t, caller, {
@@ -256,7 +239,7 @@ export async function submitOrder(t: TradeContext, orderId: string, caller: Orde
 export async function acceptOrder(t: TradeContext, orderId: string, caller: OrderCaller): Promise<{ order: LockedOrder; payment: LockedPayment; rfq: "closed" | "unchanged" | null }> {
   assertWritable(caller);
   const g = await lockOrFail(t, orderId, { rfq: true, payments: true });
-  await assertSupplierWrite(t, caller, g.order, "accept", "accept");
+  await assertSupplierOrderWrite(t, caller, g.order, { action: "accept" });
   await moveOrder(t, g.order, { to: "accepted", action: "accept", caller });
   const { payment } = await ensurePaymentRecord(t, g.order, g.payments, caller);
   let rfq: "closed" | "unchanged" | null = null;
@@ -278,7 +261,7 @@ export async function acceptOrder(t: TradeContext, orderId: string, caller: Orde
 export async function rejectOrder(t: TradeContext, orderId: string, caller: OrderCaller, input: { reason: string }): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
-  await assertSupplierWrite(t, caller, order, "write", "reject");
+  await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "reject" });
   await moveOrder(t, order, {
     to: "rejected",
     action: "reject",
@@ -301,10 +284,21 @@ export async function rejectOrder(t: TradeContext, orderId: string, caller: Orde
  * row of an Ops-cancelled Accepted order stays `awaiting` (CTO sign-off 5). Notices only with FF_NOTIFY_ORDER_EVENTS
  * (BR-NOT-23, B-92): buyer cancel → supplier; Ops cancel → both.
  */
-export async function cancelOrder(t: TradeContext, orderId: string, caller: OrderCaller, input: { reason: string }): Promise<LockedOrder> {
+export async function cancelOrder(
+  t: TradeContext,
+  orderId: string,
+  caller: OrderCaller,
+  input: { reason: string; allowedFrom?: readonly OrderStatus[] },
+): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
-  await assertSupplierWrite(t, caller, order, "write", "cancel");
+  // QA M4 S3: the endpoint's own status rule (ORD-07: Draft / Pending only), re-checked on the LOCKED row, so a cancel
+  // that lost a race (the supplier accepted meanwhile) is 409 `invalid_state_transition`, never the 403 the machine
+  // gives a non-actor of the Ops cancel row.
+  if (input.allowedFrom && !input.allowedFrom.includes(order.status)) {
+    throw new InvalidTransitionError("order", order.status, "cancelled", "cancel");
+  }
+  await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "cancel" });
   await moveOrder(t, order, {
     to: "cancelled",
     action: "cancel",
@@ -323,7 +317,7 @@ export async function cancelOrder(t: TradeContext, orderId: string, caller: Orde
 export async function startProcessing(t: TradeContext, orderId: string, caller: OrderCaller, input: { note?: string | null } = {}): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
-  await assertSupplierWrite(t, caller, order, "write", "start_processing");
+  await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "start_processing" });
   await moveOrder(t, order, { to: "processing", action: "start_processing", caller, note: input.note ?? null });
   notifyOrder(t, order, "order.status_changed_buyer", "buyer", { status: "processing" });
   return order;
@@ -333,7 +327,7 @@ export async function startProcessing(t: TradeContext, orderId: string, caller: 
 export async function markReady(t: TradeContext, orderId: string, caller: OrderCaller): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
-  await assertSupplierWrite(t, caller, order, "write", "mark_ready");
+  await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "mark_ready" });
   await moveOrder(t, order, { to: "ready_for_shipment", action: "mark_ready", caller });
   notifyOrder(t, order, "order.status_changed_buyer", "buyer", { status: "ready_for_shipment" });
   return order;
@@ -367,7 +361,7 @@ export interface ShipmentCreateFields {
 export async function createShipment(t: TradeContext, orderId: string, caller: OrderCaller, input: ShipmentCreateFields): Promise<{ order: LockedOrder; shipment: { id: string; publicId: string } }> {
   assertWritable(caller);
   const { order, shipments } = await lockOrFail(t, orderId, { shipments: true });
-  await assertSupplierWrite(t, caller, order, "write", "create_shipment");
+  await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "create_shipment" });
   if (!shipmentMachine.initial.includes("ready")) throw new Error("order-state: shipments enter in ready (D4)");
   if (!["supplier.shipments.write", "admin.shipments.manage"].includes(caller.by)) {
     throw new TransitionActorError("shipment", "none", "ready", "create", caller.by);
@@ -453,7 +447,7 @@ async function shipmentEventOn(
   extra: { data?: Record<string, unknown>; metadata?: Record<string, unknown> } = {},
 ): Promise<{ order: LockedOrder; shipment: LockedShipment; orderSteps: OrderStatus[] }> {
   const { order, shipment } = g;
-  await assertSupplierWrite(t, caller, order, "write", "record_event");
+  await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "record_event" });
   if (shipment.status === input.status) throw new InvalidTransitionError("shipment", shipment.status, input.status, "record_event");
   const row = findTransition(shipmentMachine, shipment.status, input.status, undefined, t.flags);
   if (!row) throw new InvalidTransitionError("shipment", shipment.status, input.status, "record_event");
@@ -656,15 +650,35 @@ export async function autoConfirmLockedOrder(t: TradeContext, order: LockedOrder
 }
 
 // ---- Operations (AORD-04…07) ----------------------------------------------------------------------------------------
+/**
+ * BR-NOT-23 (FF_NOTIFY_ORDER_EVENTS) for hold, release, force status and deadline extension: the staff reason is
+ * staff-only (ADR-010 item 5, party-timeline), so the parties get a neutral notice without it (security M4 L-1).
+ */
+function notifyOperationsChange(t: TradeContext, order: LockedOrder, status: OrderStatus): void {
+  const p = { status, reason: null, byOperations: true };
+  notifyOrder(t, order, "order.status_changed_buyer", "buyer", p);
+  notifyOrder(t, order, "order.status_changed_supplier", "supplier", p);
+}
+
+/** P2002 (Prisma) or 23505 (Postgres) anywhere in the cause chain. */
+function isUniqueViolation(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let e: unknown = err;
+  while (e && typeof e === "object" && !seen.has(e)) {
+    seen.add(e);
+    const o = e as { code?: unknown; meta?: { code?: unknown }; cause?: unknown };
+    if (o.code === "P2002" || o.code === "23505" || o.meta?.code === "23505") return true;
+    e = o.cause;
+  }
+  return false;
+}
 /** AORD-06 hold (BR-ORD-10): stores the prior status and the reason; D12 overdue → 409. */
 export async function holdOrder(t: TradeContext, orderId: string, caller: OrderCaller, input: { reason: string }): Promise<LockedOrder> {
   assertWritable(caller);
   const { order } = await lockOrFail(t, orderId);
   const from = order.status;
   await moveOrder(t, order, { to: "on_hold", action: "hold", caller, data: { onHoldReason: input.reason }, after: { reason: input.reason, fromStatus: from }, note: input.reason });
-  const p = { status: "on_hold" as const, reason: input.reason };
-  notifyOrder(t, order, "order.status_changed_buyer", "buyer", p);
-  notifyOrder(t, order, "order.status_changed_supplier", "supplier", p);
+  notifyOperationsChange(t, order, "on_hold");
   return order;
 }
 
@@ -684,9 +698,7 @@ export async function releaseOrder(
   if (order.status !== "on_hold" || !target) throw new InvalidTransitionError("order", order.status, input.target ?? "unknown", "release");
   if (input.target && input.target !== target) throw new InvalidTransitionError("order", order.status, input.target, "release");
   await moveOrder(t, order, { to: target, action: "release", caller, after: { reason: input.reason }, note: input.reason });
-  const p = { status: target, reason: input.reason };
-  notifyOrder(t, order, "order.status_changed_buyer", "buyer", p);
-  notifyOrder(t, order, "order.status_changed_supplier", "supplier", p);
+  notifyOperationsChange(t, order, target);
   return order;
 }
 
@@ -713,7 +725,12 @@ export async function forceOrderStatus(t: TradeContext, orderId: string, caller:
   };
   if (input.to === "rejected" && !order.rejectReason) data.rejectReason = input.reason;
   if (input.to === "cancelled" && !order.cancelReason) data.cancelReason = input.reason;
-  const { count } = await t.tx.order.updateMany({ where: { id: order.id, status: from }, data: data as never });
+  // Security M4 L-4: a target that clashes with a partial unique index (another live order of the same inquiry or
+  // quotation, or a second cart Draft of the pair) is 409 `invalid_state_transition`, not a 500.
+  const { count } = await t.tx.order.updateMany({ where: { id: order.id, status: from }, data: data as never }).catch((err: unknown) => {
+    if (isUniqueViolation(err)) throw new InvalidTransitionError("order", from, input.to, "force_status");
+    throw err;
+  });
   if (count !== 1) throw new InvalidTransitionError("order", from, input.to, "force_status");
   await audit(t.tx, {
     actor: caller.audit,
@@ -741,9 +758,7 @@ export async function forceOrderStatus(t: TradeContext, orderId: string, caller:
     if (data[k] instanceof Date) order[k] = data[k] as Date;
   }
   if (from === "on_hold") order.onHoldFromStatus = null;
-  const p = { status: input.to, reason: input.reason };
-  notifyOrder(t, order, "order.status_changed_buyer", "buyer", p);
-  notifyOrder(t, order, "order.status_changed_supplier", "supplier", p);
+  notifyOperationsChange(t, order, input.to);
   return order;
 }
 
@@ -800,9 +815,7 @@ export async function extendAcceptanceDeadline(
   });
   order.acceptanceDeadline = input.newDeadline;
   order.version += 1;
-  const p = { status: order.status, reason: input.reason };
-  notifyOrder(t, order, "order.status_changed_buyer", "buyer", p);
-  notifyOrder(t, order, "order.status_changed_supplier", "supplier", p);
+  notifyOperationsChange(t, order, order.status);
   return order;
 }
 

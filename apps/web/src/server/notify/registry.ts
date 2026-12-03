@@ -220,7 +220,13 @@ export interface OrderDraftParams extends OrderNoticeParams {
 }
 export interface OrderStatusParams extends OrderNoticeParams {
   status: OrderStatus;
+  /** Hold, release, force status, deadline extension: the staff reason stays staff-only (security M4 L-1). */
+  byOperations?: boolean;
 }
+
+/** BR-NOT-23 body: the party's own reason (buyer cancel, Ops cancel), or a neutral line for an Operations change. */
+const orderStatusBody = (p: OrderStatusParams): string | null =>
+  p.byOperations ? "Tenzen Operations updated this order. Open it to see the current status." : labelledLines([["Reason", p.reason]]);
 export interface ShipmentNoticeParams {
   shipmentPublicId: string;
   orderPublicId: string;
@@ -831,7 +837,7 @@ export const NOTIFICATION_TEMPLATES = {
     workspace: "buyer",
     render: (p: OrderStatusParams) => ({
       title: `Order ${p.orderPublicId} is now ${ORDER_STATUS_LABELS[p.status]}`,
-      body: labelledLines([["Reason", p.reason]]),
+      body: orderStatusBody(p),
       link: orderLink("buyer", p.orderPublicId),
     }),
   } satisfies TemplateDef<OrderStatusParams>,
@@ -841,7 +847,7 @@ export const NOTIFICATION_TEMPLATES = {
     workspace: "supplier",
     render: (p: OrderStatusParams) => ({
       title: `Order ${p.orderPublicId} is now ${ORDER_STATUS_LABELS[p.status]}`,
-      body: labelledLines([["Reason", p.reason]]),
+      body: orderStatusBody(p),
       link: orderLink("supplier", p.orderPublicId),
     }),
   } satisfies TemplateDef<OrderStatusParams>,

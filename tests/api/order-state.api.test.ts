@@ -670,3 +670,74 @@ describe("start processing (one more D2 row)", () => {
     expect((await orderRow(o.id)).processingStartedAt).not.toBeNull();
   });
 });
+
+// ---- T4-43 fix loop (QA S3; security M4 L-1, L-3, L-4) ---------------------------------------------------------------
+describe("T4-43: review fixes in the order state service", () => {
+  it("QA S3: a buyer cancel whose status changed before the lock (accepted meanwhile) is 409 invalid_state_transition, never 403", async () => {
+    const o = await makeOrder("accepted");
+    const err = await failure(
+      run((t) => cancelOrder(t, o.id, buyer(), { reason: "Plans changed", allowedFrom: ["draft", "pending_supplier_acceptance"] })),
+    );
+    expect(err.status).toBe(409);
+    expect(err.details).toMatchObject({ reason: "invalid_state_transition", currentStatus: "accepted", attemptedAction: "cancel" });
+    expect((await orderRow(o.id)).status).toBe("accepted");
+    expect(await auditActions(o.id)).toEqual([]);
+  });
+
+  it("security L-1: with FF_NOTIFY_ORDER_EVENTS on, hold / release / force / extend notices carry no staff reason (neutral body)", async () => {
+    const ON: MachineFlags = { FF_NOTIFY_ORDER_EVENTS: true };
+    const secret = `KYC review, suspected fraud ${randomUUID().slice(0, 6)}`;
+    const held = await makeOrder("processing");
+    await run((t) => holdOrder(t, held.id, ops("admin.orders.hold"), { reason: secret }), ON);
+    await run((t) => releaseOrder(t, held.id, ops("admin.orders.hold"), { reason: secret }), ON);
+    await run((t) => forceOrderStatus(t, held.id, ops("admin.orders.intervene"), { to: "ready_for_shipment", reason: secret }), ON);
+    const pending = await makeOrder("pending_supplier_acceptance");
+    await run(
+      (t) => extendAcceptanceDeadline(t, pending.id, ops("admin.orders.intervene"), { newDeadline: new Date(pending.acceptanceDeadline!.getTime() + DAY), reason: secret }),
+      ON,
+    );
+    const rows = await db.notification.findMany({
+      where: { type: { in: ["order.status_changed_buyer", "order.status_changed_supplier"] }, data: { path: ["orderId"], equals: held.publicId } },
+      select: { title: true, body: true, type: true },
+    });
+    // Three changes × (buyer owner + viewer, supplier owner + sales + logistics).
+    expect(rows.length).toBe(15);
+    const ext = await db.notification.findMany({ where: { data: { path: ["orderId"], equals: pending.publicId } }, select: { title: true, body: true } });
+    expect(ext.length).toBe(5);
+    for (const n of [...rows, ...ext]) {
+      expect(`${n.title} ${n.body}`).not.toContain(secret);
+      expect(n.body).toBe("Tenzen Operations updated this order. Open it to see the current status.");
+    }
+    const mails = await db.emailOutbox.findMany({ where: { OR: [{ text: { contains: held.publicId } }, { text: { contains: pending.publicId } }] }, select: { text: true, html: true, subject: true } });
+    for (const m of mails) expect(`${m.subject} ${m.text} ${m.html}`).not.toContain(secret);
+    // The parties' own reasons still reach the other side (buyer cancel → supplier).
+    const c = await makeOrder("pending_supplier_acceptance");
+    await run((t) => cancelOrder(t, c.id, buyer(), { reason: "Ordered elsewhere" }), ON);
+    const cancelled = await db.notification.findMany({ where: { type: "order.status_changed_supplier", data: { path: ["orderId"], equals: c.publicId } }, select: { body: true } });
+    expect(cancelled.map((n) => n.body)).toEqual(Array(3).fill(expect.stringContaining("Ordered elsewhere")));
+  });
+
+  it("security L-3: force status to payment_cleared or completed is 409 in M4 (M5 Finance clearance); nothing written", async () => {
+    for (const to of ["payment_cleared", "completed"] as const) {
+      const o = await makeOrder("delivered");
+      const err = await failure(run((t) => forceOrderStatus(t, o.id, ops("admin.orders.intervene"), { to, reason: "Skip clearance" })));
+      expect(err.status).toBe(409);
+      expect(err.details).toMatchObject({ reason: "invalid_state_transition", attemptedAction: "force_status" });
+      expect((await orderRow(o.id)).status).toBe("delivered");
+      expect(await auditActions(o.id)).toEqual([]);
+    }
+  });
+
+  it("security L-4: force status that clashes with a unique index (a second cart Draft of the pair) is 409, not 500", async () => {
+    const otherBuyer = randomUUID();
+    await db.buyerCompany.create({ data: { id: otherBuyer, name: `Force Clash ${otherBuyer.slice(0, 6)} (fictional)`, businessType: "importer", country: "DE", city: "Bonn" } });
+    const base = { buyerCompanyId: otherBuyer, supplierId, createdById: buyerOwner, subtotalMinor: 100n, shippingCostMinor: 0n, totalMinor: 100n, currency: "USD" };
+    await db.order.create({ data: { id: randomUUID(), ...base, status: "draft" } });
+    const cancelled = await db.order.create({ data: { id: randomUUID(), ...base, status: "cancelled", cancelledAt: new Date() } });
+    const err = await failure(run((t) => forceOrderStatus(t, cancelled.id, ops("admin.orders.intervene"), { to: "draft", reason: "Reopen" })));
+    expect(err.status).toBe(409);
+    expect(err.details?.reason).toBe("invalid_state_transition");
+    expect((await orderRow(cancelled.id)).status).toBe("cancelled");
+    expect(await auditActions(cancelled.id)).toEqual([]);
+  });
+});

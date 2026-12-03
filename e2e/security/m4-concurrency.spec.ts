@@ -157,13 +157,12 @@ test.describe("M4 races through the running app", () => {
         call(buyer, `/api/v1/buyer/orders/${orderId}/cancel`, { reason: "Plans changed, cancelling this order (fictional)." }),
         call(sup, `/api/v1/supplier/orders/${orderId}/accept`),
       ]);
-      // One 200 and one refusal, never a 500. The contract answer for a lost buyer cancel is 409; under this race the
-      // service's pre-lock status check passes and the machine's Ops-only accepted → cancelled row answers 403
-      // `forbidden` instead (docs/reviews/M4/qa.md S3). Tighten to [200, 409] once S3 is fixed.
+      // One 200 and one 409, never a 403 or a 500: a buyer cancel that loses the race is 409 `invalid_state_transition`
+      // (BR-ORD-07; QA M4 S3, fixed in T4-43: the status is re-checked on the locked row).
       const texts = `${cancel.text}\n${accept.text}`;
-      expect([cancel, accept].filter((x) => x.status === 200), texts).toHaveLength(1);
+      expect([cancel.status, accept.status].sort(), texts).toEqual([200, 409]);
       const loser = cancel.status === 200 ? accept : cancel;
-      expect(loser.status === 409 || (loser === cancel && loser.status === 403), texts).toBe(true);
+      if (loser === cancel) expect(JSON.parse(cancel.text).error.details.reason, texts).toBe("invalid_state_transition");
       const r = await rows(orderId);
       if (accept.status === 200) {
         expect(r.status).toBe("accepted");

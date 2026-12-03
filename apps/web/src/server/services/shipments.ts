@@ -30,7 +30,7 @@ import {
 } from "@tenzen/shared";
 import type { shipmentDelayCreateSchema, shipmentEventCreateSchema } from "@tenzen/shared";
 import type { z } from "zod";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import { audit, type RequestMeta } from "../audit";
 import { now } from "../clock";
 import { staleVersion } from "../concurrency";
 import { db } from "../db";
@@ -40,7 +40,6 @@ import type { SessionContext } from "../session";
 import { servedUrls, uploadIdOfPath } from "./catalog/cards";
 import {
   assertOrderWriteAllowed,
-  assertSupplierOrderWriteAllowed,
   buyerShipmentsWhere,
   orderAccessSelect,
   orderBuyerIdentity,
@@ -52,16 +51,17 @@ import {
   type OrderReadVia,
 } from "./order-access";
 import {
-  assertOrderNotHeld,
+  assertSupplierOrderWrite,
   createShipment,
   lockShipmentGraph,
   notifyShipment,
+  orderCaller,
   recordShipmentEvent,
   writeOrderEvent,
   type OrderCaller,
 } from "./order-state";
 import { offsetCursor, readOffset } from "./paging";
-import { runTradeTransaction, type TradeContext } from "./trade-state";
+import { runTradeTransaction } from "./trade-state";
 import { STAFF_ACTOR_NAME, orderDeliveryOf, orderDocumentDtos, orderDocumentSelect, orderTimeline, trackingUrlOf } from "./order-views";
 
 type Flags = Record<FlagKey, boolean>;
@@ -116,15 +116,8 @@ const destinationOf = (shipTo: unknown): string | null => {
 const delayReasonOf = (v: string | null): ShipmentDelayReason | null =>
   v && (SHIPMENT_DELAY_REASONS as readonly string[]).includes(v) ? (v as ShipmentDelayReason) : null;
 
-function partyCaller(ctx: SessionContext, kind: View, by: string, companyId: string, meta: RequestMeta): OrderCaller {
-  return {
-    by,
-    audit: actorOf(ctx, kind),
-    party: { kind, userId: ctx.user.id, companyId },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
-}
+const partyCaller = (ctx: SessionContext, kind: View, by: string, companyId: string, meta: RequestMeta): OrderCaller =>
+  orderCaller(ctx, kind, by, companyId, meta);
 
 function companyOf(ctx: SessionContext, kind: View): string {
   const m = ctx.memberships.find((x) => x.companyKind === kind);
@@ -252,18 +245,6 @@ async function supplierWritable(ctx: SessionContext, publicId: string) {
   if (!can(ctx.principal, "supplier.shipments.write", { supplierCompanyId: row.order.supplierId })) throw forbidden("missing_permission");
   assertOrderWriteAllowed(ctx);
   return row;
-}
-
-/** B-88 (`order_on_hold`, flag on) and BR-SUP-04 / B-25: the supplier write gate on the locked order, supplier status read fresh. */
-async function assertSupplierWriteOn(
-  t: TradeContext,
-  caller: OrderCaller,
-  order: { status: string; onHoldFromStatus: string | null; supplierId: string },
-  attemptedAction: string,
-) {
-  assertOrderNotHeld(t, order, caller, attemptedAction);
-  const s = await t.tx.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { status: true } });
-  assertSupplierOrderWriteAllowed(caller, { status: order.status, onHoldFromStatus: order.onHoldFromStatus, supplierStatus: s?.status ?? "suspended" }, t.flags);
 }
 
 /** CARR-01 carrier id: must name an active carrier (422). */
@@ -643,7 +624,7 @@ export async function updateSupplierShipment(ctx: SessionContext, publicId: stri
     async (t) => {
       const g = await lockShipmentGraph(t, row.id);
       if (!g) throw notFound("Shipment");
-      await assertSupplierWriteOn(t, caller, g.order, "update");
+      await assertSupplierOrderWrite(t, caller, g.order, { attemptedAction: "update" });
       if (g.shipment.status === "delivered") throw new InvalidTransitionError("shipment", "delivered", "delivered", "update");
       if (g.shipment.version !== input.version) throw staleVersion(g.shipment.version, "shipment");
       const cur = await t.tx.shipment.findUniqueOrThrow({
@@ -758,7 +739,7 @@ export async function reportShipmentDelay(ctx: SessionContext, publicId: string,
     async (t) => {
       const g = await lockShipmentGraph(t, row.id);
       if (!g) throw notFound("Shipment");
-      await assertSupplierWriteOn(t, caller, g.order, "report_delay");
+      await assertSupplierOrderWrite(t, caller, g.order, { attemptedAction: "report_delay" });
       if (g.shipment.status === "delivered") throw new InvalidTransitionError("shipment", "delivered", "delivered", "report_delay");
       const cur = await t.tx.shipment.findUniqueOrThrow({ where: { id: row.id }, select: { delayed: true, delayReason: true, newEta: true } });
       const { count } = await t.tx.shipment.updateMany({

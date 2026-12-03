@@ -13,14 +13,13 @@
 // - SORD-05 change requests are thread messages too, stored with `messages.kind = change_request` (null reads as
 //   `message`), written by the supplier order service.
 import { InvalidTransitionError, can, type OrderMessageCreateInput, type PermissionKey } from "@tenzen/shared";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import { audit, type RequestMeta } from "../audit";
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { notFound } from "../http/errors";
 import type { SessionContext } from "../session";
 import {
   assertOrderWriteAllowed,
-  assertSupplierOrderWriteAllowed,
   buyerCanReadOrder,
   isBuyerCartDraft,
   orderAccessSelect,
@@ -29,7 +28,11 @@ import {
   supplierCanReadOrder,
   type OrderAccessRow,
 } from "./order-access";
-import { lockOrders, type OrderCaller } from "./order-state";
+import {
+  assertSupplierOrderWrite,
+  lockOrders,
+  orderCaller,
+} from "./order-state";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
 import { tradeAttachments } from "./inquiry-threads";
 import { offsetCursor, readOffset } from "./paging";
@@ -124,13 +127,7 @@ export async function postOrderMessage(ctx: SessionContext, side: OrderSide, pub
   assertOrderWriteAllowed(ctx);
   const order = await sideOrder(ctx, side, publicId, true);
   const membership = ctx.memberships.find((m) => m.companyKind === side);
-  const caller: OrderCaller = {
-    by: WRITE_KEY[side],
-    audit: actorOf(ctx, side),
-    party: { kind: side, userId: ctx.user.id, companyId: membership?.companyId ?? null },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
+  const caller = orderCaller(ctx, side, WRITE_KEY[side], membership?.companyId ?? null, meta);
   const uploads = input.attachmentUploadIds ?? [];
   await assertOrderUploads(db(), ctx.user.id, "order_message_attachment", uploads, "attachmentUploadIds", true);
   const flags = await getFlags();
@@ -140,10 +137,8 @@ export async function postOrderMessage(ctx: SessionContext, side: OrderSide, pub
       if (!locked || locked.deletedAt) throw notFound("Order");
       // A buyer's own Draft has no counterpart yet (D6): 409, attemptedAction `message`.
       if (isBuyerCartDraft(locked)) throw new InvalidTransitionError("order", locked.status, locked.status, "message");
-      if (side === "supplier") {
-        const s = await t.tx.supplierCompany.findUnique({ where: { id: locked.supplierId }, select: { status: true } });
-        assertSupplierOrderWriteAllowed(ctx, { status: locked.status, onHoldFromStatus: locked.onHoldFromStatus, supplierStatus: s?.status ?? "suspended" }, t.flags);
-      }
+      // The thread stays open on a held order (B-88), so no hold gate here.
+      await assertSupplierOrderWrite(t, caller, locked, { attemptedAction: "message", hold: false });
       const m = await t.tx.message.create({
         data: { threadType: "order", threadId: locked.id, senderId: ctx.user.id, body: input.body, attachmentFileIds: [...uploads], createdAt: t.at },
         select: { id: true },

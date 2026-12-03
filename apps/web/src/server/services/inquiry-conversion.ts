@@ -14,13 +14,13 @@
 // - The optional `message` becomes the first message of the order thread, in the same transaction.
 import type { InquiryConvertToOrderInput } from "@tenzen/shared";
 import { can } from "@tenzen/shared";
-import { actorOf, type RequestMeta } from "../audit";
+import type { RequestMeta } from "../audit";
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { forbidden, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
 import { inquiryParam } from "./buyer-inquiries";
-import { convertInquiryToDraft, type DraftLineInput, type OrderCaller } from "./order-state";
+import { convertInquiryToDraft, orderCaller, type DraftLineInput } from "./order-state";
 import { supplierOrderDto } from "./supplier-orders";
 import { inquiryAccessSelect, supplierCanReadInquiry } from "./trade-access";
 import { runTradeTransaction } from "./trade-state";
@@ -98,13 +98,7 @@ export async function convertInquiryToOrder(ctx: SessionContext, inquiryPublicId
   }
   const lines = await draftLines(inquiry.supplierId, input);
   const quotationId = await linkedQuotationId(inquiry.id, inquiry.supplierId);
-  const caller: OrderCaller = {
-    by: "supplier.inquiries.write",
-    audit: actorOf(ctx, "supplier"),
-    party: { kind: "supplier", userId: ctx.user.id, companyId: inquiry.supplierId },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
+  const caller = orderCaller(ctx, "supplier", "supplier.inquiries.write", inquiry.supplierId, meta);
   const flags = await getFlags();
   const order = await runTradeTransaction(async (t) => {
     const created = await convertInquiryToDraft(t, inquiry.id, caller, {

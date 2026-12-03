@@ -158,7 +158,20 @@ export const orderMachine = machine<OrderStatus>(
 export function assertForcedOrderStatus(from: OrderStatus, to: OrderStatus): void {
   if (from === to) throw new InvalidTransitionError("order", from, to, "force_status");
   if (!ORDER_STATUSES.includes(to)) throw new InvalidTransitionError("order", from, to, "force_status");
+  // Security M4 L-3 (T4-43, ADR-010 item 4 amendment): Payment Cleared and Completed belong to M5 Finance clearance
+  // (`admin.finance.clear`, BR-DSP-02 dispute hold). Until M5 ships them, force status may not reach them (409).
+  if (FORCE_STATUS_REFUSED_TARGETS.includes(to)) throw new InvalidTransitionError("order", from, to, "force_status");
 }
+
+/**
+ * Targets force status refuses: `on_hold` (use AORD-06 so `on_hold_from_status` is set) and, in M4, the M5 clearance
+ * statuses `payment_cleared` / `completed` (security M4 L-3).
+ */
+export const FORCE_STATUS_REFUSED_TARGETS: readonly OrderStatus[] = ["on_hold", "payment_cleared", "completed"];
+
+/** The statuses Operations may choose for force status (AORD-04) from `from`. */
+export const forceStatusTargets = (from: OrderStatus): OrderStatus[] =>
+  ORDER_STATUSES.filter((s) => s !== from && !FORCE_STATUS_REFUSED_TARGETS.includes(s));
 
 // ---- Inquiry --------------------------------------------------------------------------------------------
 export const INQUIRY_STATUSES = [

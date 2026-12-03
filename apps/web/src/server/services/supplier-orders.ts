@@ -29,7 +29,7 @@ import {
   type supplierOrdersQuerySchema,
 } from "@tenzen/shared";
 import type { z } from "zod";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import { audit, type RequestMeta } from "../audit";
 import { isProductPublic, loadVisibility } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
@@ -41,7 +41,6 @@ import { tradeAttachments } from "./inquiry-threads";
 import { offsetCursor, readOffset } from "./paging";
 import {
   ORDER_STATUSES_FROM_ACCEPTED,
-  assertSupplierOrderWriteAllowed,
   orderAccessSelect,
   orderBuyerIdentity,
   orderPaymentDto,
@@ -54,9 +53,10 @@ import {
 import { partyOrderEvent, partyOrderTimeline, type PartyOrderEvent } from "./order-access/party-timeline";
 import {
   acceptOrder,
-  assertOrderNotHeld,
+  assertSupplierOrderWrite,
   lockOrderGraph,
   markReady,
+  orderCaller,
   orderParties,
   rejectOrder,
   startProcessing,
@@ -96,20 +96,7 @@ function requireKey(ctx: SessionContext, row: OrderAccessRow, ...keys: Permissio
 
 /** The order-state caller for a supplier member (ADR-010 item 2: `by` = the key the route checked). */
 export function supplierOrderCaller(ctx: SessionContext, by: string, supplierId: string, meta?: RequestMeta): OrderCaller {
-  return {
-    by,
-    audit: actorOf(ctx, "supplier"),
-    party: { kind: "supplier", userId: ctx.user.id, companyId: supplierId },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
-}
-
-/** B-88 (`order_on_hold`, flag on) and BR-SUP-04 / B-25 / B-90 for a non-status write, supplier status read fresh. */
-async function assertSupplierWriteIn(t: TradeContext, caller: OrderCaller, order: LockedOrder, attemptedAction: string): Promise<void> {
-  assertOrderNotHeld(t, order, caller, attemptedAction);
-  const s = await t.tx.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { status: true } });
-  assertSupplierOrderWriteAllowed(caller, { status: order.status, onHoldFromStatus: order.onHoldFromStatus, supplierStatus: s?.status ?? "suspended" }, t.flags);
+  return orderCaller(ctx, "supplier", by, supplierId, meta);
 }
 
 async function lockForWrite(t: TradeContext, orderId: string, want: { shipments?: boolean } = {}) {
@@ -605,7 +592,7 @@ export async function requestSupplierOrderChanges(
   const uploads = input.attachmentUploadIds ?? [];
   const message = await runTradeTransaction(async (t) => {
     const { order } = await lockForWrite(t, row.id);
-    await assertSupplierWriteIn(t, caller, order, "request_changes");
+    await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "request_changes" });
     assertPendingLive(t, order, "request_changes");
     await assertOrderUploads(t.tx, ctx.user.id, "order_message_attachment", uploads, "attachmentUploadIds", true);
     const m = await t.tx.message.create({
@@ -653,7 +640,7 @@ export async function addSupplierOrderProgressNote(ctx: SessionContext, publicId
   const caller = supplierOrderCaller(ctx, by, row.supplierId, meta);
   const eventId = await runTradeTransaction(async (t) => {
     const { order } = await lockForWrite(t, row.id);
-    await assertSupplierWriteIn(t, caller, order, "progress_note");
+    await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "progress_note" });
     if (order.status !== "processing") throw new InvalidTransitionError("order", order.status, order.status, "progress_note");
     const id = await writeOrderEvent(t, { orderId: order.id, kind: "progress_note", party: caller.party, note: input.note });
     await audit(t.tx, {
@@ -687,7 +674,7 @@ export async function remindBuyerToConfirm(ctx: SessionContext, publicId: string
   const caller = supplierOrderCaller(ctx, by, row.supplierId, meta);
   return runTradeTransaction(async (t) => {
     const { order } = await lockForWrite(t, row.id, { shipments: true });
-    await assertSupplierWriteIn(t, caller, order, "remind_buyer");
+    await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "remind_buyer" });
     if (order.status !== "delivered" || order.deliveryConfirmedAt) throw new InvalidTransitionError("order", order.status, order.status, "remind_buyer");
     const from = new Date((order.deliveredAt ?? t.at).getTime() + REMIND_BUYER_AFTER_DAYS * DAY_MS);
     if (t.at.getTime() < from.getTime()) {

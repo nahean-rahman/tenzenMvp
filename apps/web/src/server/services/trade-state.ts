@@ -160,7 +160,9 @@ export interface TradeContext {
   notices: NoticeBatch;
 }
 
-const LOCK_ERROR_CODES = new Set(["55P03", "57014", "P2028"]);
+// 40P01 (deadlock detected) too, defensively (security M4 L-4): the lock order makes it unexpected, but it is a retryable
+// concurrency failure, never a 500.
+const LOCK_ERROR_CODES = new Set(["55P03", "57014", "P2028", "40P01"]);
 const LOCK_ERROR_TEXT = /lock timeout|canceling statement due to (lock|statement) timeout|Transaction already closed|expired transaction/i;
 
 /** A unique violation of `orders_one_live_per_quotation` (P2002 / SQLSTATE 23505 on orders.quotation_id). */

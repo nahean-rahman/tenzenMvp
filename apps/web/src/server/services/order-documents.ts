@@ -19,7 +19,7 @@ import {
   type OrderDocumentKind,
   type PermissionKey,
 } from "@tenzen/shared";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import { audit, type RequestMeta } from "../audit";
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
@@ -28,14 +28,21 @@ import { driverByName } from "../storage";
 import {
   ORDER_STATUSES_FROM_ACCEPTED,
   assertOrderWriteAllowed,
-  assertSupplierOrderWriteAllowed,
   buyerCanReadOrder,
   currentDocumentIds,
   orderAccessSelect,
   orderDocumentsWhere,
   supplierCanReadOrder,
 } from "./order-access";
-import { assertOrderNotHeld, lockOrders, writeOrderEvent, type LockedOrder, type OrderCaller } from "./order-state";
+import {
+  assertOrderNotHeld,
+  assertSupplierOrderWrite,
+  lockOrders,
+  orderCaller,
+  writeOrderEvent,
+  type LockedOrder,
+  type OrderCaller,
+} from "./order-state";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
 import { orderDocumentDtos, orderDocumentSelect, partyOrderDocuments } from "./order-views";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
@@ -147,20 +154,8 @@ export async function addDocumentLocked(t: TradeContext, order: LockedOrder, cal
   return doc.id;
 }
 
-function supplierCaller(ctx: SessionContext, by: PermissionKey, supplierId: string, meta: RequestMeta): OrderCaller {
-  return {
-    by,
-    audit: actorOf(ctx, "supplier"),
-    party: { kind: "supplier", userId: ctx.user.id, companyId: supplierId },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
-}
-
-async function supplierWriteGate(t: TradeContext, ctx: SessionContext, order: LockedOrder): Promise<void> {
-  const s = await t.tx.supplierCompany.findUnique({ where: { id: order.supplierId }, select: { status: true } });
-  assertSupplierOrderWriteAllowed(ctx, { status: order.status, onHoldFromStatus: order.onHoldFromStatus, supplierStatus: s?.status ?? "suspended" }, t.flags);
-}
+const supplierCaller = (ctx: SessionContext, by: PermissionKey, supplierId: string, meta: RequestMeta): OrderCaller =>
+  orderCaller(ctx, "supplier", by, supplierId, meta);
 
 async function documentResult(ctx: SessionContext, orderId: string, docId: string) {
   const client = db();
@@ -195,7 +190,7 @@ export async function addSupplierOrderDocument(
     async (t) => {
       const order = (await lockOrders(t, [row.id]))[0];
       if (!order || order.deletedAt || order.supplierId !== row.supplierId) throw notFound("Order");
-      await supplierWriteGate(t, ctx, order);
+      await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "upload_document", hold: false }); // hold: addDocumentLocked
       return addDocumentLocked(t, order, caller, input);
     },
     { flags },
@@ -234,7 +229,7 @@ export async function addShipmentDocument(
       // B-86: shipments never move between orders while FF_SHIPMENT_REASSIGN is off; re-check under the order lock.
       const still = await t.tx.shipment.findFirst({ where: { id: shipment.id, orderId: order.id }, select: { id: true } });
       if (!still) throw conflict("concurrent_update", "Someone else is changing this. Try again.");
-      await supplierWriteGate(t, ctx, order);
+      await assertSupplierOrderWrite(t, caller, order, { attemptedAction: "upload_document", hold: false }); // hold: addDocumentLocked
       return addDocumentLocked(t, order, caller, { ...input, shipment: { id: shipment.id, publicId: shipment.publicId } });
     },
     { flags },
@@ -352,13 +347,7 @@ export async function unlockOrderDocuments(ctx: SessionContext, publicId: string
   if (!can(ctx.principal, "admin.orders.intervene")) throw forbidden("missing_permission");
   const row = await db().order.findUnique({ where: { publicId }, select: { id: true, deletedAt: true } });
   if (!row || row.deletedAt) throw notFound("Order");
-  const caller: OrderCaller = {
-    by: "admin.orders.intervene",
-    audit: actorOf(ctx),
-    party: { kind: "staff", userId: ctx.user.id, companyId: null },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
+  const caller = orderCaller(ctx, "staff", "admin.orders.intervene", null, meta);
   const flags = await getFlags();
   await runTradeTransaction(
     async (t) => {

@@ -44,7 +44,7 @@ export function notifyOrder(
   order: Pick<LockedOrder, "publicId" | "buyerCompanyId" | "supplierId">,
   type: OrderNoticeType,
   party: "buyer" | "supplier",
-  params: { companyName?: string | null; reason?: string | null; status?: LockedOrder["status"] },
+  params: { companyName?: string | null; reason?: string | null; status?: LockedOrder["status"]; byOperations?: boolean },
 ): void {
   const audience =
     party === "buyer"

@@ -61,6 +61,7 @@ import {
   holdOrder,
   lockOrders,
   lockShipments,
+  orderCaller,
   releaseOrder,
   writeOrderEvent,
   type OrderCaller,
@@ -124,15 +125,7 @@ export function adminOrderParam(value: string | undefined): string {
   return value;
 }
 
-export function staffCaller(ctx: Ctx, by: string, meta: RequestMeta): OrderCaller {
-  return {
-    by,
-    audit: actorOf(ctx),
-    party: { kind: "staff", userId: ctx.user.id, companyId: null },
-    meta,
-    impersonation: ctx.impersonation ?? undefined,
-  };
-}
+export const staffCaller = (ctx: Ctx, by: string, meta: RequestMeta): OrderCaller => orderCaller(ctx, "staff", by, null, meta);
 
 /** The order as staff may read it, else 404 (unknown, soft-deleted, a buyer's cart Draft, or no `admin.orders.view`). */
 export async function findAdminOrder(ctx: Ctx, publicId: string, client: DbOrTx = db()) {
