@@ -54,6 +54,19 @@ Source: `docs/reviews/M4/scope.md` §3 "Inventory fixes", §7 and "CTO decisions
 
 Actors on order and shipment moves (M4 CTO D2): the supplier (`supplier.shipments.write`: owner, manager, logistics) records shipment events up to Delivered; Operations (`admin.shipments.manage`) record events and mark delivered with evidence; the buyer (`buyer.orders.confirm_delivery`) confirms from In Transit or Delivered, which moves an In Transit shipment to Delivered with the actor `system`; CRON-04 / CRON-05 act as `system`. No carrier actor exists in V1 (D-02). The order and shipment state service rejects an actor that is not listed on the matched machine row with 403 `forbidden` (ADR-010 item 2), behind the route's own key check.
 
+## M5 endpoint keys (scope 3 Dec 2026, pending CTO decision D14)
+Source: `docs/reviews/M5/scope.md` §3 "Inventory fixes" and §7. The keys below already exist in the permission table; API_INVENTORY rows that disagree are corrected by the api-architect (contract first).
+
+| # | Endpoints | Key | Allowed | Denied | Source |
+|---|---|---|---|---|---|
+| 1 | PAY-01, 02, 04; STL-01, 03, 09; INV-01…03 (finance console reads) | `admin.finance.view` | Super Admin, Finance | Disputes 403 (reads amounts through ADSP-02), all other staff 403 | 06 §11, 12 Staff: Finance |
+| 2 | ADASH-01 | `admin.dashboard.view` | every staff role except Support | Support 403 | 12 Dashboard "V (support)", B-46 |
+| 3 | KB-01, 02, 07, 08 | `support.kb.view` | all seven staff roles | customers 403 | 07, 12 Support tickets E |
+| 4 | DSP-02 open a dispute (supplier) | `supplier.disputes.open` | supplier owner, manager | sales, logistics 403 (they respond: DSP-06/08), finance, viewer 403 | BR-DSP-03, 12 Disputes |
+| 5 | DSP-03 buyer dispute view | `buyer.disputes.manage` | buyer owner, manager | viewer 403 (sees the Disputed badge on the order) | 12 Buyer: Confirm delivery / open disputes |
+| 6 | TKT-03 create on behalf, TKT-06 assign, TKT-11 merge, TKT-12 reopen, TKT-13 bulk; TKT-05 priority | `support.tickets.manage` | Super Admin, Support | other staff 403 | 07, `ticketMachine` actors |
+| 7 | Every M5 write during a view-as session | — | — | 403 `impersonation_read_only`; finance amounts follow the staff user's own `admin.finance.amounts.view` | BR-IMP-02, BR-FIN-11, BR-TKT-11, scope D13 |
+
 ## Role codes
 | Code | Role | Kind | Notes |
 |---|---|---|---|

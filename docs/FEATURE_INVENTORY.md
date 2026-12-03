@@ -76,6 +76,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-SUP-06 | Company profile edit + public preview + submit for review (legal fields lock) | supplier | M1 | WF-036 | 05 §3, 03 §D | in | — | done |
 | F-SUP-07 | Supplier team & access management (invite, roles, remove) | supplier | M1 | WF-037 | 05 §13, 12 | in | — | done |
 | F-SUP-08 | Supplier support tickets (`/supplier/support`) | supplier | M5 | — (spec-only) | 03 §D, 07 Create ticket | in | — | todo |
+| F-SUP-09 | Supplier account settings: profile and security (password, 2FA, sessions) at `/supplier/settings/{profile,security}` | supplier | M5 | WF-055 | 03 §D, 05 §13 | in | — | todo |
 | F-VER-01 | Verification center (level progress, checklist, per-doc status, timeline, expiry warnings) | supplier | M1 | WF-034 | 05 §4 | in | — | done |
 | F-VER-02 | Verification resubmission form | supplier | M1 | WF-087 | 05 §4 Resubmit | in | — | done |
 | F-VER-03 | Document expiry job: 30-day warning, Expired flag, notices | platform | M1 | WF-034, WF-085 | 05 §4, 06 §5 | in | — | done |
@@ -236,9 +237,9 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | M2 | 20 | 9 | 0 | 29 |
 | M3 | 16 | 4 | 0 | 20 |
 | M4 | 24 | 2 | 5 | 31 |
-| M5 | 32 | 8 | 1 | 41 |
+| M5 | 33 | 8 | 1 | 42 |
 | post-V1 (marketing, D-11) | 0 | 0 | 6 | 6 |
-| **Total** | **162** | **35** | **12** | **209** |
+| **Total** | **163** | **35** | **12** | **210** |
 
 Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_INVENTORY.md` (209 rows after the M3 scope added F-RFQ-08 and F-ADM-37 on 30 Nov 2026; 207 rows at M2; recounted 30 Nov 2026 at M2 start: the table said 202 while the file held 204, because M1 has 11 proposed features, not 9).
 
@@ -259,3 +260,4 @@ Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_I
   - D1 payment tracking record on accept (F-ORD-07, F-ORD-08, F-ORD-09); D2 actors (F-ORD-08, F-SHP-03, F-ADM-20); D3 ops exceptions (F-ADM-16, F-ADM-19); D4 shipment created in Ready (F-ORD-10, F-SHP-02, F-SHP-03); D5 buyer identity on order surfaces (F-ORD-09, F-ORD-10); D6 Draft per supplier as the cart (F-ORD-01…03); D7 Convert to order (F-ORD-13 on WF-045); D8 order timeline (F-ORD-07, F-ADM-17); D9 `/buyer/shipments` list (F-SHP-01, spec-only route); D10 API additions ORD-13 (F-ORD-14), BSHP-03 (F-SHP-01), AORD-13 (F-ADM-16/17), ORD-14 and AORD-12 proposed (F-ORD-17, F-ADM-17); D11 `FF_RELEASE_M4_ORDERS` flips on in M4, so the M2/M3 entry points of F-DISC-04/06/07, F-INQ-02, F-INQ-04, F-QT-01, F-QT-05, F-RFQ-04 and F-SHELL-01/02 appear; D12 effective deadlines (F-ORD-15, F-ORD-16).
   - T4-F3 adds SINQ-13 (assignable members) to F-INQ-03/04 (WF-044/045); no new feature.
 - The "Buy Now / Add to Cart" labels on WF-004, 006, 007, 019 and 132 become "Request order / Send inquiry" (D-01). "Request Return / Refund" buttons (WF-026, WF-095, WF-105) are hidden (D-06). "Request Payout" (WF-053, WF-054) is removed (D-03). "Create AWB" (WF-050, WF-051) becomes "Create shipment" with manual tracking (D-02).
+- **M5 scope (3 Dec 2026, `docs/reviews/M5/scope.md`):** added **F-SUP-09** (supplier profile and security settings, 03 §D, WF-055 security block; it had no row), so M5 has 42 features: 33 in, 8 proposed, 1 deferred (210 rows in total). F-FIN-05 stays `in` but is a query predicate, not a job (scope §9 D2; CRON-06 moves to proposed under FF_AUTO_CLEAR). New flags that change existing M5 features without adding rows: F-DSP-03 / F-SUPP-03 escalation routing (FF_ESCALATION_ROUTING, B-96), F-ADM-24 refund outcomes and settlement guards (FF_REFUND_OUTCOMES B-97, FF_SETTLEMENT_GUARDS B-99), F-FIN-01 / F-ADM-25 invoice status (FF_INVOICE_STATUS, B-98), F-ADM-32 / F-ADM-33 editable settings (FF_EDITABLE_PLATFORM_SETTINGS, B-101), F-DSP-08 party resume (FF_DISPUTE_PARTY_RESUME, B-31); F-ADM-22 / F-SUPP-01 metric definitions B-100 (implemented as proposed).
