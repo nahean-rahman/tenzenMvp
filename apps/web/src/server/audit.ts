@@ -17,8 +17,14 @@ import {
   type INQUIRY_TRANSITION_AUDIT_EVENTS,
   type MachineFlags,
   type OrderAuditEvent,
+  type UNREACHED_MACHINE_AUDIT_EVENTS,
   type QUOTATION_TRANSITION_AUDIT_EVENTS,
   type RFQ_TRANSITION_AUDIT_EVENTS,
+  type DisputeAuditEvent,
+  type FinanceAuditEvent,
+  type SupportAuditEvent,
+  disputeMachine,
+  settlementMachine,
   documentMachine,
   flagHitMachine,
   invitationMachine,
@@ -38,10 +44,15 @@ type InquiryEvent = (typeof INQUIRY_TRANSITION_AUDIT_EVENTS)[number];
 type RfqEvent = (typeof RFQ_TRANSITION_AUDIT_EVENTS)[number];
 type QuotationEvent = (typeof QUOTATION_TRANSITION_AUDIT_EVENTS)[number];
 /**
- * ADR-010 item 2 (O7): the contract's M4 names (schemas/m4.ts ORDER_AUDIT_EVENTS) plus the M5 order moves the order
- * machine already lists (clear_payment, complete) and the unreached `preparing → ready` shipment row.
+ * ADR-010 item 2 (O7) and C5-2 (M5): the contract's M4 names (schemas/m4.ts ORDER_AUDIT_EVENTS), the M5 order moves
+ * written by PAY-05 / STL-05 / CRON-06 (`order.payment_cleared`, `order.completed`, in FINANCE_AUDIT_EVENTS) and the
+ * unreached `preparing → ready` shipment row (`shipment.ready`, UNREACHED_MACHINE_AUDIT_EVENTS; all three are listed in
+ * the contract's `info.x-machine-audit-events`).
  */
-type OrderMachineEvent = OrderAuditEvent | "order.payment_cleared" | "order.completed" | "shipment.ready";
+type OrderMachineEvent =
+  | OrderAuditEvent
+  | Extract<FinanceAuditEvent, "order.payment_cleared" | "order.completed">
+  | (typeof UNREACHED_MACHINE_AUDIT_EVENTS)[number];
 
 /** Transition action → AuditLog action (docs/api/openapi.yaml x-audit-event). */
 export const TRANSITION_AUDIT_EVENTS = {
@@ -133,13 +144,48 @@ export const TRANSITION_AUDIT_EVENTS = {
       deliver: "shipment.delivered",
     } satisfies Record<string, OrderMachineEvent>,
   },
-  // M4 writes only the delivery-confirmation move (CTO D1); M5 (PAY-03…08) adds the Finance actions.
+  // M4 delivery-confirmation move (CTO D1) and the M5 Finance / dispute / settlement moves (ADR-011 items 3–5, scope
+  // §5 M10; names from schemas/m5-finance.ts FINANCE_AUDIT_EVENTS). Only services/order-state/ calls transition() here.
   payment: {
     machine: paymentMachine,
     entityType: "Payment",
     events: {
       delivery_confirmed: "payment.pending_clearance",
-    } satisfies Record<string, OrderMachineEvent>,
+      record_receipt: "payment.received",
+      clear: "payment.cleared",
+      hold: "payment.on_hold",
+      release: "payment.released",
+      settlement_paid: "payment.settled",
+      record_refund: "payment.refunded",
+      record_partial_refund: "payment.partially_refunded",
+    } satisfies Record<string, OrderMachineEvent | FinanceAuditEvent>,
+  },
+  // M5 settlements (ADR-011 item 5): only services/settlement-state/ calls transition() here. The first of two approvals
+  // is a non-status `settlement.first_approved` (audit()).
+  settlement: {
+    machine: settlementMachine,
+    entityType: "Settlement",
+    events: {
+      approve: "settlement.approved",
+      mark_paid: "settlement.paid",
+      mark_failed: "settlement.failed",
+      retry: "settlement.retried",
+    } satisfies Record<string, FinanceAuditEvent>,
+  },
+  // M5 disputes (ADR-011 item 8): only services/dispute-state/ calls transition() here. Opening is `dispute.opened`
+  // (audit(), a creation), escalation `dispute.escalated` (non-status).
+  dispute: {
+    machine: disputeMachine,
+    entityType: "Dispute",
+    events: {
+      start_investigation: "dispute.investigation_started",
+      request_info: "dispute.info_requested",
+      resume: "dispute.resumed",
+      party_resume: "dispute.resumed",
+      resolve: "dispute.resolved",
+      close: "dispute.closed",
+      appeal: "dispute.appealed",
+    } satisfies Record<string, DisputeAuditEvent>,
   },
   verification_case: {
     machine: verificationCaseMachine,
@@ -233,15 +279,22 @@ export const TRANSITION_AUDIT_EVENTS = {
       resend: "invitation.resent",
     },
   },
-  // Requester side (RTKT-04, M2). The Support Console transitions (assign, set_pending, resolve, close) join in M5.
+  // Requester side (RTKT-04, M2) and the M5 Support Console (ADR-011 item 8; names from schemas/m5-support.ts
+  // SUPPORT_AUDIT_EVENTS). Every ticket status change goes through services/ticket-state/ (`moveTicket`).
   ticket: {
     machine: ticketMachine,
     entityType: "Ticket",
     events: {
+      assign: "ticket.assigned",
+      set_pending: "ticket.pending",
       resume: "ticket.resumed",
+      resolve: "ticket.resolved",
       customer_reply: "ticket.reopened",
+      auto_close: "ticket.auto_closed",
       reopen: "ticket.reopened",
-    },
+      close: "ticket.closed",
+      merge: "ticket.merged",
+    } satisfies Record<string, SupportAuditEvent>,
   },
   user: {
     machine: userStatusMachine,

@@ -106,8 +106,9 @@ describe("statement count (ADR-010 item 8: a small constant, not one per company
     const bigTag = `B${randomUUID().slice(0, 6)}`;
     const big = await measure(cos, 9, bigTag); // 54 orders, 162 entries
     expect(big.orders).toBe(54);
-    // membership read + staff read + NPREF read + one createMany.
-    expect(small.statements).toBe(4);
+    // membership read + staff read + NPREF read + notification_templates read (M5 NTPL overrides, ADR-011 item 7) + one
+    // createMany.
+    expect(small.statements).toBe(5);
     expect(big.statements).toBe(small.statements);
     // Each order: 2 buyer members + 1 supplier member + the Finance staff present in this database (≥ 1).
     const rows = await noticesFor(bigTag);

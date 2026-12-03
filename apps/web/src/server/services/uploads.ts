@@ -42,6 +42,9 @@ import type { SessionContext } from "../session";
 import { auditMetadata, requestActor } from "../audit";
 import { canReadQuotation, canReadRfq, inquiryMessageReadVia, messageSideOf, rfqAccessSelect } from "./trade-access";
 import { isOrderFilePurpose, orderFileReadVia } from "./order-access";
+import { disputeFileReadVia } from "./dispute-access";
+import { invoiceFileReadVia } from "./finance-access/files";
+import { ticketFileReadVia } from "./ticket-state/access";
 import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
 import { generateRenditions, hasRenditions, removeRenditions } from "../images/renditions";
 import {
@@ -192,10 +195,17 @@ const ATTACHED_PURPOSES: Readonly<Record<string, readonly UploadPurpose[]>> = {
   SupplierCompany: ["company_logo", "company_cover", "company_photo", "company_catalog", "certification"],
   Rfq: ["rfq_attachment"],
   Quotation: ["quotation_attachment"],
-  Message: ["inquiry_attachment", "order_message_attachment"],
+  Message: ["inquiry_attachment", "order_message_attachment", "dispute_evidence"],
   // M4 order purposes (ADR-010 item 9): decided only by order-access/files.ts.
   Order: ["delivery_photo"],
   Shipment: ["delivery_evidence"],
+  // M5 purposes (ADR-009 item 3 as amended by T5-06; ADR-011 item 1): decided only by dispute-access, finance-access and
+  // ticket-state access (closes T2-16, the missing `Ticket` read case).
+  Dispute: ["dispute_evidence"],
+  Evidence: ["dispute_evidence"],
+  Invoice: ["invoice_document"],
+  Ticket: ["ticket_attachment"],
+  TicketMessage: ["ticket_attachment"],
 };
 
 const viaOf = (party: string | null): "entity" | "staff" | null => (party === null ? null : party === "staff" ? "staff" : "entity");
@@ -214,6 +224,12 @@ export async function attachedEntityReadVia(ctx: SessionContext, f: FileRow): Pr
   // delivery evidence) are decided only by order-access (purpose ↔ type binding, file listed on the entity, readers of
   // the order; delivery evidence staff-only). They never reach the M1–M3 cases below.
   if (isOrderFilePurpose(f.purpose)) return orderFileReadVia(db(), ctx, f);
+  // M5 (D15): dispute evidence (both parties with their dispute key, staff `admin.disputes.view`), invoice PDFs (buyer /
+  // supplier of the order with the finance view key, staff `admin.finance.view`) and ticket attachments (the requester,
+  // staff `support.tickets.view` in scope; internal-note files staff-only) are decided only by their access modules.
+  if (f.purpose === "dispute_evidence") return disputeFileReadVia(db(), ctx, f);
+  if (f.purpose === "invoice_document") return invoiceFileReadVia(db(), ctx, f);
+  if (f.purpose === "ticket_attachment") return ticketFileReadVia(db(), ctx, f);
   const productReader = (supplierId: string) =>
     can(p, "supplier.products.view", { supplierCompanyId: supplierId }) ? "entity" : can(p, "admin.moderation.view") ? "staff" : null;
   switch (f.attachedType) {

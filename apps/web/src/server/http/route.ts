@@ -9,6 +9,7 @@ import { IDLE_REMAINING_HEADER, idleRemainingSeconds, resolveSession, type Sessi
 import { ApiError, errorBody, forbidden, toApiError, unauthenticated, zodIssues, validationFailed } from "./errors";
 import { abandonIdempotent, beginIdempotent, canonicalJson, completeIdempotent } from "./idempotency";
 import { consumeRate, type RateClass } from "./rate-limit";
+import { IMPERSONATION_READ_ONLY_MESSAGE, recordRefusedWrite } from "./write-gate";
 
 export type AuthMode = "public" | "user" | "staff";
 
@@ -182,8 +183,10 @@ export function route<B, Q>(
           if (opts.impersonationControl) {
             session = { ...session.impersonation.staff, impersonation: session.impersonation };
           } else if (MUTATING.has(req.method)) {
-            // BR-IMP-02: a view-as session is read-only; only IMP-03 (End session) may write.
-            throw forbidden("impersonation_read_only", "You are viewing as another user. This session is read-only.");
+            // BR-IMP-02: a view-as session is read-only; only IMP-03 (End session) may write. ADR-011 item 10: the
+            // attempt is always audit-logged (`impersonation.write_refused`, no body).
+            await recordRefusedWrite(session, req, { ip: clientIp(req), userAgent: req.headers.get("user-agent") });
+            throw forbidden("impersonation_read_only", IMPERSONATION_READ_ONLY_MESSAGE);
           }
         }
         if (session.isStaff && !session.twoFactorSatisfied && !opts.allowStaffWithout2fa) {

@@ -121,7 +121,17 @@ describe("the overlay is read-only (BR-IMP-02) and shows the target", () => {
     const cur = await json(await call(getImp, "/x", { jar: sa.jar }));
     expect(cur).toMatchObject({ id: started.id, target: { id: s.id, type: "supplier" }, readOnly: true });
     expect((await call(endImp, "/x", { method: "DELETE", jar: sa.jar })).status).toBe(204);
-    expect(await auditActions(started.id)).toEqual(["impersonation.started", "impersonation.ended"]);
+    // ADR-011 item 10 (M5, CTO D13): each refused write (the PATCH and the PUT above; IMP-01 itself answers 409) is
+    // audit-logged on the impersonation session as `impersonation.write_refused` (method and path, never the body).
+    expect(await auditActions(started.id)).toEqual([
+      "impersonation.started",
+      "impersonation.write_refused",
+      "impersonation.write_refused",
+      "impersonation.ended",
+    ]);
+    const refused = await db.auditLog.findMany({ where: { entityId: started.id, action: "impersonation.write_refused" }, orderBy: { createdAt: "asc" } });
+    expect(refused.map((r) => (r.metadata as { method: string; path: string }).method)).toEqual(["PATCH", "PUT"]);
+    expect(refused.every((r) => r.actorId === sa.id && !JSON.stringify(r.metadata).includes("Hijacked"))).toBe(true);
     const ended = await db.impersonationSession.findUniqueOrThrow({ where: { id: started.id } });
     expect(ended.endedReason).toBe("ended_by_staff");
     expect(await json(await call(getImp, "/x", { jar: sa.jar }))).toBeNull();
@@ -131,7 +141,7 @@ describe("the overlay is read-only (BR-IMP-02) and shows the target", () => {
     expect((await call(listUsers, "/api/v1/admin/users?limit=1", { jar: sa.jar })).status).toBe(200);
     // Idempotent end: 204 and no extra audit row.
     expect((await call(endImp, "/x", { method: "DELETE", jar: sa.jar })).status).toBe(204);
-    expect(await auditActions(started.id)).toHaveLength(2);
+    expect(await auditActions(started.id)).toHaveLength(4); // started, 2 × write_refused, ended
   });
 
   it("expires after 30 minutes (recorded as expired on the next request) and never carries over to a new sign-in", async () => {

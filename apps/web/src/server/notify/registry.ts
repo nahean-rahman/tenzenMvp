@@ -18,7 +18,15 @@
 // returns the emails to send after commit with `flushNotificationEmails` (email adapter: outbox on dev/test, sandbox
 // redirect on staging, BR-NOT-18). A failed send never undoes the change.
 import type { DbOrTx } from "@tenzen/db";
-import type { NotificationCategory, OrderStatus, ShipmentDelayReason, ShipmentStatus, WorkspaceKind } from "@tenzen/shared";
+import type {
+  DisputeStatus,
+  NotificationCategory,
+  OrderStatus,
+  ShipmentDelayReason,
+  ShipmentStatus,
+  TicketStatus,
+  WorkspaceKind,
+} from "@tenzen/shared";
 import { primaryBaseUrl } from "../base-url";
 import { notificationEmail, sendEmails } from "../email";
 
@@ -34,6 +42,8 @@ export type NotificationEventKey =
   | "order.delivery_confirmed"
   | "shipment.status"
   | "shipment.delay"
+  | "payment.status"
+  | "dispute.status"
   | "saved_search.alert"
   | "ticket.status"
   | "product.moderation"
@@ -243,6 +253,111 @@ export interface ShipmentDelayParams {
 export interface JobFailedParams {
   job: string;
 }
+
+// ---- M5 money, disputes, support (scope §8; ADR-011 item 7) ----------------------------------------------------------
+/** Display labels of the dispute statuses (CLAUDE.md names). */
+export const DISPUTE_STATUS_LABELS: Record<DisputeStatus, string> = {
+  open: "Open",
+  investigating: "Investigating",
+  waiting_info: "Waiting for Information",
+  resolved: "Resolved",
+  closed: "Closed",
+};
+/** Display labels of the ticket statuses (CLAUDE.md names). */
+export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+  open: "Open",
+  assigned: "Assigned",
+  pending: "Pending",
+  resolved: "Resolved",
+  closed: "Closed",
+};
+/** Party dispute page (CTO D7: intake and case view share `/<side>/orders/:id/dispute`) and the admin case. */
+export const disputeLink = (workspace: "buyer" | "supplier" | "admin", d: { orderPublicId: string; disputePublicId: string }) =>
+  workspace === "admin" ? `/admin/disputes/${d.disputePublicId}` : `/${workspace}/orders/${d.orderPublicId}/dispute`;
+/** Requester ticket page (`/buyer/support/:id`, `/supplier/support/:id`) and the support console ticket. */
+export const ticketLink = (workspace: "buyer" | "supplier" | "support", ticketPublicId: string) =>
+  workspace === "support" ? `/support/tickets/${ticketPublicId}` : `/${workspace}/support/${ticketPublicId}`;
+
+/** BR-NOT-09: Finance cleared the order's payment tracking record (PAY-05). */
+export interface PaymentClearedParams {
+  orderPublicId: string;
+}
+/** BR-NOT-09 / BR-FIN-06: a settlement was paid (STL-05). Amounts are never rendered (BR-FIN-11 masking). */
+export interface SettlementPaidParams {
+  settlementPublicId: string;
+  /** Payout bank reference (staff-typed: body only). */
+  reference: string | null;
+}
+/** The buyer notice of a paid settlement names the buyer's order only (no reference, no amounts). */
+export interface SettlementBuyerParams {
+  orderPublicId: string;
+}
+/** BR-NOT-14: a settlement was marked failed (STL-06) → Super Admin. */
+export interface SettlementFailedParams {
+  settlementPublicId: string;
+  /** Staff-typed reason (body only). */
+  reason: string;
+}
+/** PAY-08: a refund was recorded on the order's payment (party notice; amount not rendered). */
+export interface RefundRecordedParams {
+  orderPublicId: string;
+  disputePublicId: string;
+  partial: boolean;
+}
+/** BR-NOT-12 (CTO D7): dispute opened / updated / resolved. */
+export interface DisputeNoticeParams {
+  disputePublicId: string;
+  orderPublicId: string;
+  status: DisputeStatus;
+  /** What changed for "updated": a status change, an information request (to whom), a message or evidence. */
+  change?: "status" | "info_requested" | "message" | "evidence" | null;
+  /** Information request: the party asked (BR-DSP-08). */
+  infoRequestedFrom?: "buyer" | "supplier" | null;
+}
+/** B-96 (FF_ESCALATION_ROUTING, proposed): a dispute or ticket escalation → target role / Super Admins. */
+export interface EscalationNoticeParams {
+  kind: "dispute" | "ticket";
+  publicId: string;
+  /** Staff-typed reason (body only). */
+  reason: string;
+  /** Target team of a ticket escalation (BR-TKT-07). */
+  targetTeam?: string | null;
+}
+/** BR-NOT-13: a ticket reply or status change → the requester (in their workspace) or the assignee (support). */
+export interface TicketNoticeParams {
+  ticketPublicId: string;
+  /** Ticket subject (user-typed: body only). */
+  subject: string;
+  status: TicketStatus;
+  /** `reply`: a non-internal staff reply; `status`: a status change; `assigned`: assigned to the recipient. */
+  change: "reply" | "status" | "assigned";
+}
+/** D-10 (FF_SLA_ESCALATION_RULES) SLA rule alert → the roles a WF-081 rule names. */
+export interface SlaAlertParams {
+  ticketPublicId: string;
+  /** `at_risk` or `breached` (BR-TKT-03), or the rule's open-for-hours trigger. */
+  kind: "at_risk" | "breached" | "open_for_hours";
+  /** WF-081 rule name (staff-typed: body only). */
+  ruleName: string;
+}
+/** BR-FIN-22 (proposed, B-58, FF_BANK_CHANGE_ALERTS): the supplier's payout bank details changed. */
+export interface BankChangedParams {
+  /** Last four digits only (BR-FIN-14). */
+  bankLast4: string | null;
+}
+
+const disputeChangeLine = (p: DisputeNoticeParams): string | null => {
+  switch (p.change) {
+    case "info_requested":
+      return `Tenzen asked the ${p.infoRequestedFrom ?? "parties"} for more information.`;
+    case "message":
+      return "There is a new message on the case.";
+    case "evidence":
+      return "New evidence was added to the case.";
+    default:
+      return null;
+  }
+};
 
 const statusLine = (s: OrderStatus) => `Status: ${ORDER_STATUS_LABELS[s]}`;
 const joinBody = (...parts: (string | null | undefined)[]): string | null => {
@@ -886,6 +1001,282 @@ export const NOTIFICATION_TEMPLATES = {
       link: orderLink("admin", p.orderPublicId),
     }),
   } satisfies TemplateDef<OrderNoticeParams>,
+  // ---- M5 (scope §8; ADR-011 item 7). Amounts are never rendered: notices go to roles that may be masked (BR-FIN-11).
+  // BR-NOT-09: payment cleared (PAY-05) → buyer and supplier members, Finance staff.
+  "payment.cleared_buyer": {
+    event: "payment.status",
+    category: "payments",
+    workspace: "buyer",
+    render: (p: PaymentClearedParams) => ({
+      title: `Payment for order ${p.orderPublicId} cleared`,
+      body: statusLine("payment_cleared"),
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<PaymentClearedParams>,
+  "payment.cleared_supplier": {
+    event: "payment.status",
+    category: "payments",
+    workspace: "supplier",
+    render: (p: PaymentClearedParams) => ({
+      title: `Payment for order ${p.orderPublicId} cleared`,
+      body: "The payment is now ready for settlement.",
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<PaymentClearedParams>,
+  "payment.cleared_finance": {
+    event: "payment.status",
+    category: "payments",
+    workspace: "admin",
+    render: (p: PaymentClearedParams) => ({
+      title: `Payment for order ${p.orderPublicId} cleared`,
+      body: "Ready to include in a settlement.",
+      link: orderLink("admin", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<PaymentClearedParams>,
+  // PAY-08: refund recorded → buyer and supplier members.
+  "payment.refund_recorded_buyer": {
+    event: "payment.status",
+    category: "payments",
+    workspace: "buyer",
+    render: (p: RefundRecordedParams) => ({
+      title: `${p.partial ? "Partial refund" : "Refund"} recorded for order ${p.orderPublicId}`,
+      body: `Dispute: ${p.disputePublicId}`,
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<RefundRecordedParams>,
+  "payment.refund_recorded_supplier": {
+    event: "payment.status",
+    category: "payments",
+    workspace: "supplier",
+    render: (p: RefundRecordedParams) => ({
+      title: `${p.partial ? "Partial refund" : "Refund"} recorded for order ${p.orderPublicId}`,
+      body: `Dispute: ${p.disputePublicId}`,
+      link: orderLink("supplier", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<RefundRecordedParams>,
+  // BR-NOT-09 / BR-FIN-06: settlement paid (STL-05) → supplier members, the buyers of the included orders, Finance.
+  "settlement.paid_supplier": {
+    event: "payment.status",
+    category: "payments",
+    workspace: "supplier",
+    render: (p: SettlementPaidParams) => ({
+      title: `Settlement ${p.settlementPublicId} paid`,
+      body: labelledLines([["Bank reference", p.reference]]),
+      link: `/supplier/finance/settlements/${p.settlementPublicId}`,
+    }),
+  } satisfies TemplateDef<SettlementPaidParams>,
+  "settlement.paid_buyer": {
+    event: "payment.status",
+    category: "payments",
+    workspace: "buyer",
+    render: (p: SettlementBuyerParams) => ({
+      title: `Payment for order ${p.orderPublicId} settled to the supplier`,
+      body: null,
+      link: orderLink("buyer", p.orderPublicId),
+    }),
+  } satisfies TemplateDef<SettlementBuyerParams>,
+  "settlement.paid_finance": {
+    event: "payment.status",
+    category: "payments",
+    workspace: "admin",
+    render: (p: SettlementPaidParams) => ({
+      title: `Settlement ${p.settlementPublicId} paid`,
+      body: labelledLines([["Bank reference", p.reference]]),
+      link: `/admin/finance/settlements/${p.settlementPublicId}`,
+    }),
+  } satisfies TemplateDef<SettlementPaidParams>,
+  // BR-NOT-14: failed settlement → Super Admin (system alert).
+  "settlement.failed_staff": {
+    event: "system.alert",
+    category: "system",
+    workspace: "admin",
+    render: (p: SettlementFailedParams) => ({
+      title: `Settlement ${p.settlementPublicId} failed`,
+      body: labelledLines([["Reason", p.reason]]),
+      link: `/admin/finance/settlements/${p.settlementPublicId}`,
+    }),
+  } satisfies TemplateDef<SettlementFailedParams>,
+  // BR-NOT-12 (CTO D7): dispute opened / updated / resolved → buyer and supplier members holding a dispute key, and
+  // Disputes staff. "Updated" = status change, information request, non-internal message or evidence.
+  "dispute.opened_buyer": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "buyer",
+    render: (p: DisputeNoticeParams) => ({
+      title: `Dispute ${p.disputePublicId} opened on order ${p.orderPublicId}`,
+      body: null,
+      link: disputeLink("buyer", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  "dispute.opened_supplier": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "supplier",
+    render: (p: DisputeNoticeParams) => ({
+      title: `Dispute ${p.disputePublicId} opened on order ${p.orderPublicId}`,
+      body: null,
+      link: disputeLink("supplier", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  "dispute.opened_staff": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "admin",
+    render: (p: DisputeNoticeParams) => ({
+      title: `New dispute ${p.disputePublicId} on order ${p.orderPublicId}`,
+      body: null,
+      link: disputeLink("admin", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  "dispute.updated_buyer": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "buyer",
+    render: (p: DisputeNoticeParams) => ({
+      title: `Dispute ${p.disputePublicId} updated`,
+      body: joinBody(`Status: ${DISPUTE_STATUS_LABELS[p.status]}`, disputeChangeLine(p)),
+      link: disputeLink("buyer", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  "dispute.updated_supplier": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "supplier",
+    render: (p: DisputeNoticeParams) => ({
+      title: `Dispute ${p.disputePublicId} updated`,
+      body: joinBody(`Status: ${DISPUTE_STATUS_LABELS[p.status]}`, disputeChangeLine(p)),
+      link: disputeLink("supplier", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  "dispute.updated_staff": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "admin",
+    render: (p: DisputeNoticeParams) => ({
+      title: `Dispute ${p.disputePublicId} updated`,
+      body: joinBody(`Status: ${DISPUTE_STATUS_LABELS[p.status]}`, disputeChangeLine(p)),
+      link: disputeLink("admin", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  "dispute.resolved_buyer": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "buyer",
+    render: (p: DisputeNoticeParams) => ({
+      title: `Dispute ${p.disputePublicId} resolved`,
+      body: "Open the case to see the decision.",
+      link: disputeLink("buyer", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  "dispute.resolved_supplier": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "supplier",
+    render: (p: DisputeNoticeParams) => ({
+      title: `Dispute ${p.disputePublicId} resolved`,
+      body: "Open the case to see the decision.",
+      link: disputeLink("supplier", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  "dispute.resolved_staff": {
+    event: "dispute.status",
+    category: "disputes",
+    workspace: "admin",
+    render: (p: DisputeNoticeParams) => ({
+      title: `Dispute ${p.disputePublicId} resolved`,
+      body: null,
+      link: disputeLink("admin", p),
+    }),
+  } satisfies TemplateDef<DisputeNoticeParams>,
+  // B-96 (FF_ESCALATION_ROUTING, proposed): escalation routing alerts; gated in trade-notify.ts.
+  "dispute.escalated_staff": {
+    event: "system.alert",
+    category: "disputes",
+    workspace: "admin",
+    render: (p: EscalationNoticeParams) => ({
+      title: `Dispute ${p.publicId} escalated`,
+      body: labelledLines([["Reason", p.reason]]),
+      link: `/admin/disputes/${p.publicId}`,
+    }),
+  } satisfies TemplateDef<EscalationNoticeParams>,
+  "ticket.escalated_staff": {
+    event: "system.alert",
+    category: "tickets",
+    workspace: "support",
+    render: (p: EscalationNoticeParams) => ({
+      title: `Ticket ${p.publicId} escalated${p.targetTeam ? ` to ${p.targetTeam}` : ""}`,
+      body: labelledLines([["Reason", p.reason]]),
+      link: ticketLink("support", p.publicId),
+    }),
+  } satisfies TemplateDef<EscalationNoticeParams>,
+  // BR-NOT-13: ticket reply or status change → the requester (buyer or supplier workspace of the ticket; a requester
+  // without a workspace gets the buyer link, as RTKT); assignment and status changes → the assignee (Support).
+  "ticket.updated_buyer": {
+    event: "ticket.status",
+    category: "tickets",
+    workspace: "buyer",
+    render: (p: TicketNoticeParams) => ({
+      title:
+        p.change === "reply"
+          ? `New reply on ${p.ticketPublicId}`
+          : `Ticket ${p.ticketPublicId} is now ${TICKET_STATUS_LABELS[p.status]}`,
+      body: labelledLines([["Subject", p.subject]]),
+      link: ticketLink("buyer", p.ticketPublicId),
+    }),
+  } satisfies TemplateDef<TicketNoticeParams>,
+  "ticket.updated_supplier": {
+    event: "ticket.status",
+    category: "tickets",
+    workspace: "supplier",
+    render: (p: TicketNoticeParams) => ({
+      title:
+        p.change === "reply"
+          ? `New reply on ${p.ticketPublicId}`
+          : `Ticket ${p.ticketPublicId} is now ${TICKET_STATUS_LABELS[p.status]}`,
+      body: labelledLines([["Subject", p.subject]]),
+      link: ticketLink("supplier", p.ticketPublicId),
+    }),
+  } satisfies TemplateDef<TicketNoticeParams>,
+  "ticket.updated_agent": {
+    event: "ticket.status",
+    category: "tickets",
+    workspace: "support",
+    render: (p: TicketNoticeParams) => ({
+      title:
+        p.change === "assigned"
+          ? `Ticket ${p.ticketPublicId} assigned to you`
+          : `Ticket ${p.ticketPublicId} is now ${TICKET_STATUS_LABELS[p.status]}`,
+      body: labelledLines([["Subject", p.subject]]),
+      link: ticketLink("support", p.ticketPublicId),
+    }),
+  } satisfies TemplateDef<TicketNoticeParams>,
+  // D-10 (FF_SLA_ESCALATION_RULES): an SLA rule fired (CRON-07) → the roles the rule names.
+  "ticket.sla_alert": {
+    event: "system.alert",
+    category: "tickets",
+    workspace: "support",
+    render: (p: SlaAlertParams) => ({
+      title:
+        p.kind === "breached"
+          ? `SLA breached on ${p.ticketPublicId}`
+          : p.kind === "at_risk"
+            ? `SLA at risk on ${p.ticketPublicId}`
+            : `Ticket ${p.ticketPublicId} open too long`,
+      body: labelledLines([["Rule", p.ruleName]]),
+      link: ticketLink("support", p.ticketPublicId),
+    }),
+  } satisfies TemplateDef<SlaAlertParams>,
+  // BR-FIN-22 (proposed, B-58; FF_BANK_CHANGE_ALERTS): payout bank details changed → supplier Owner and Finance.
+  "supplier.bank_changed": {
+    event: "system.alert",
+    category: "account",
+    workspace: "supplier",
+    render: (p: BankChangedParams) => ({
+      title: "Your payout bank details were changed",
+      body: p.bankLast4 ? `New account ending ${p.bankLast4}. If you did not make this change, contact Tenzen support.` : "If you did not make this change, contact Tenzen support.",
+      link: "/supplier/finance",
+    }),
+  } satisfies TemplateDef<BankChangedParams>,
 } as const;
 
 export type NotificationType = keyof typeof NOTIFICATION_TEMPLATES;
@@ -1026,4 +1417,46 @@ export async function flushNotificationEmails(
   await sendEmails(emails.map((e) => ({ to: e.to, ...notificationEmail({ title: e.title, body: e.body, url: e.url }) })), (err) =>
     console.error("[notify] email not sent", err instanceof Error ? err.message : err),
   );
+}
+
+// ---- Notification templates (NTPL-01/02, S7; ADR-011 item 7) -----------------------------------------------------
+// `notification_templates` override the subject and body of each event key per channel; this registry stays the
+// default rendering and the list of allowed placeholders. NTPL-02 refuses text with any other placeholder (422
+// `unknown_placeholder`). The seeded defaults reproduce the registry rendering exactly, so an unedited row changes
+// nothing (`isDefaultTemplateText`).
+
+/** Placeholders a template may use: the registry's rendered title, body and deep link. */
+export const NOTIFICATION_TEMPLATE_PLACEHOLDERS = ["title", "body", "link"] as const;
+export type NotificationTemplatePlaceholder = (typeof NOTIFICATION_TEMPLATE_PLACEHOLDERS)[number];
+
+/** The seeded default text per channel (packages/db/seed/money-support.ts S7). */
+export const DEFAULT_NOTIFICATION_TEMPLATE_TEXT = {
+  in_app: { subject: null, body: "{{body}}" },
+  email: { subject: "{{title}}", body: "{{body}}\n\nOpen in Tenzen.shop: {{link}}" },
+} as const;
+
+const PLACEHOLDER_RE = /\{\{\s*([^{}\s]*)\s*\}\}/g;
+
+/** Every placeholder name used in `text` (in order of appearance, unique). */
+export function templatePlaceholders(text: string | null | undefined): string[] {
+  if (!text) return [];
+  return [...new Set([...text.matchAll(PLACEHOLDER_RE)].map((m) => m[1]!))];
+}
+
+/** Placeholders in `text` that the registry does not provide (NTPL-02 → 422 `unknown_placeholder`). */
+export function unknownTemplatePlaceholders(text: string | null | undefined): string[] {
+  return templatePlaceholders(text).filter((n) => !(NOTIFICATION_TEMPLATE_PLACEHOLDERS as readonly string[]).includes(n));
+}
+
+/** Renders a template text with the registry values; an empty body or title renders as an empty string. */
+export function renderTemplateText(text: string, vars: { title: string; body: string | null; link: string }): string {
+  return text.replace(PLACEHOLDER_RE, (_m, name: string) =>
+    name === "title" ? vars.title : name === "body" ? (vars.body ?? "") : name === "link" ? vars.link : "",
+  );
+}
+
+/** True when a stored template row is the seeded default for its channel (applying it changes nothing). */
+export function isDefaultTemplateText(channel: "in_app" | "email", subject: string | null, body: string): boolean {
+  const d = DEFAULT_NOTIFICATION_TEMPLATE_TEXT[channel];
+  return (subject ?? null) === d.subject && body === d.body;
 }
