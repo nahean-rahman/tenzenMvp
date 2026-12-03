@@ -288,3 +288,43 @@ Design-system / frontend fix loop, 2 Dec 2026 (T4-F5). The full before/after, me
 |---|---|---|---|
 | P1 | `@tenzen/ui` side-effect free (`sideEffects: ["**/*.css"]`) and `@tenzen/shared` side-effect free except `zod-config.ts`, with Zod-free modules for what public islands use (no Zod on public pages; every schema module imports `zod-config` itself). `PRIORITY_CARDS` moved out of the search-results island (it dragged "Request order" into every grid page). "Request order" uses `buyer/orders/request-order-api.ts` instead of the full orders client; the failure copy is in `shell/api-failure.ts`; the inquiry client loads the upload helper on demand. Budgets **lowered** to measurement + ~12 KB. First-load JS gzip: `/` 388.3 → **279.9**, `/search` 389.8 → **284.1**, PDP 396.7 → **288.8**, `/s/` 383.4 → **282.4** (all 7 routes below `develop`). Lighthouse mobile, 5 runs: PDP 84/84/84/83/92 → **88 ×5**, `/search` 84–86 → **88–90**, `/s/ananta…` 83–86 → **87–89**, `/` 100 ×5. | `670cae1` | `node scripts/bundle-budget.mjs` PASS (CI job `bundle-budget`); e2e `e2e/marketplace`, `e2e/buyer/request-order.spec.ts`, `e2e/design-system`, `e2e/security/csp-nonce.spec.ts` at 5 widths: 970 passed, 0 failed, 200 skipped; unit 1531/1531 |
 | P2, P3, S7, N13–N16, N5/N9–N12 | Not in this fix (performance P1 only). | — | — |
+
+**Backend fix loop, 3 Dec 2026 (backend-engineer).**
+
+| # | Fix | Commit | Covered by |
+|---|---|---|---|
+| P2 | AORD-01: the signals CTE is computed **once** per call. The page, the status counts and the signal counts are one statement over a `MATERIALIZED` CTE (was three statements, each recomputing it), and the per-order `LATERAL` subqueries over `flag_hits` and `shipments` are now grouped joins (aggregated once and hash-joined; AORD-02's single-order signals still push the id into both). Filtering and sorting stay in SQL. Response bodies are byte-identical before and after. | `6a05569` | `tests/api/admin-orders.api.test.ts` (monitor, signals, sorts, counts, cart Drafts); re-measure below; e2e WF-068/091 |
+| P3 | ASHP-01: the page, the six tab counts and the exception-cause `groupBy` run concurrently (`Promise.all`) instead of one after another. New migration `20261203000000_m4_shipments_updated_at_idx` adds `shipments (updated_at DESC, id DESC)` for the list order. Drift check clean. | `6a05569`, `f221c7d` (schema test lists the migration) | `tests/api/admin-shipments.api.test.ts`; `tests/api/db/schema.api.test.ts`; `scripts/migrate-check.mjs` "No difference detected"; re-measure below; e2e WF-070/098 |
+| N13 | SORD-01 `itemCount` comes from a `groupBy` over the page's order ids (`order_items (order_id, position)` index) instead of a `_count` that aggregated the whole `order_items` table. | `6a05569` | `tests/api/supplier-orders.api.test.ts`; re-measure below |
+| N15 | **Not done.** A lighter supplier-facet endpoint needs a new contract operation plus a change in `buyer/orders/order-list.tsx` (frontend lane, which had uncommitted work in that file), so it is not the trivial change the brief allowed. It stays a nit for the frontend lane: load the options when the filter opens. | — | — |
+
+**Re-measure** (the review's method: one throwaway DB from `scripts/with-db.mjs`, seeded, then the review's own `gen.sql` volume of 30,023 orders, 15,920 shipments and 90,023 order items, `ANALYZE`; `next start` builds of `b27d681` (before) and `6a05569` (after, with its migration applied to the same DB), run back to back; the review's `bench.mjs`: 20 warm sequential calls plus 2 warm-ups, Super Admin with TOTP and the SUP-1001 Owner). p50 / p95 ms:
+
+| Endpoint | Before (`b27d681`) | After (`6a05569`) |
+|---|---|---|
+| **AORD-01 `attention` (WF-068 landing)** | 152 / 176 | **55 / 74** |
+| AORD-01 `created_desc` | 76 / 82 | 50 / 52 |
+| AORD-01 `value_desc` | 85 / 90 | 49 / 59 |
+| AORD-01 `deadline_asc` | 87 / 99 | 48 / 50 |
+| **AORD-01 `signal=shipment_delayed`** | 187 / 214 | **44 / 47** |
+| AORD-01 `status=in_transit` | 34 / 42 | 41 / 42 |
+| AORD-01 `q` | 85 / 86 | 37 / 46 |
+| AORD-01 `disputed` | 18 / 20 | 14 / 15 |
+| AORD-01 `supplierId` | 49 / 51 | 23 / 24 |
+| AORD-02 detail | 9 / 10 | 7 / 9 |
+| **ASHP-01 all** | 55 / 57 | **16 / 17** |
+| ASHP-01 delayed | 48 / 58 | 14 / 16 |
+| ASHP-01 awaiting_confirmation | 52 / 53 | 14 / 16 |
+| **ASHP-01 `q`** | 169 / 229 | **60 / 66** |
+| SORD-01 default | 22 / 25 | 7 / 10 |
+
+- The "before" column reproduces the review's figures (AORD-01 `attention` 160 / 193 in the review).
+- `status=in_transit` is flat (34 → 41 p50, the same p95): it used to recompute signals for a small filtered set three times, and now computes the signals of every readable order once, which the counts need anyway.
+- AORD-01 still computes the signals of every readable order on each call, because the signal counts need them. It now scales with one hash-joined pass instead of three nested-loop passes. Stored signal columns (the review's longer-term option) are not done.
+- S7 (pooler `statement_timeout` for reads outside a transaction) is unchanged; see KNOWN_ISSUES Perf S7.
+
+**Runs (this session):**
+- Full API suite at `f221c7d`: **101 files, 1146/1146 passed**. The first run at `6a05569` failed only `schema.api.test.ts`, which pins the migration list; fixed in `f221c7d`.
+- `scripts/migrate-check.mjs` on an empty throwaway DB: OK.
+- e2e `wf-068-091-orders` and `wf-070-098-shipments`, 5 widths, worktree at `6a05569`, `E2E_PORT=4519`: **65 passed, 0 failed**.
+- Worktrees removed; throwaway DBs dropped by with-db. The scripts and logs are in my scratchpad folder `perf-t443/`.
