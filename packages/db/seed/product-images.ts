@@ -13,6 +13,9 @@
 // (sample rows without a file, or rows already on their deterministic seed file). A product whose images were edited
 // through the app (writeChildren replaces the rows) is left alone. Without a storage driver nothing changes.
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { M2_PRODUCTS } from "./data/discovery";
 import { M1_PRODUCTS } from "./data/supply";
@@ -174,6 +177,35 @@ export function productImageVariants(): ImageVariant[] {
   return cache;
 }
 
+// ---- sample photos (D-20 amendment, 3 Dec 2026) ----------------------------------------------------------------
+
+/**
+ * Pexels sample photos for the seed (database/seed/assets/photos, credits.json), fetched once by
+ * scripts/fetch-seed-photos.mjs at exactly the sizes above and tagged "Sample · Photo: <name> / Pexels". A slot without
+ * a photo falls back to the generated placeholder, so the seed never depends on the photo set being complete.
+ */
+const PHOTO_DIR = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..", "database", "seed", "assets", "photos");
+
+export interface SeedImage {
+  bytes: Buffer;
+  sha256: string;
+  mime: "image/jpeg" | "image/png";
+  ext: "jpg" | "png";
+}
+
+/** The committed photo at `relPath` (e.g. "products/PRD-5101-0.jpg"), else `fallback` as a PNG. */
+export function seedPhotoOr(relPath: string, fallback: () => Buffer): SeedImage {
+  const file = join(PHOTO_DIR, relPath);
+  const photo = existsSync(file);
+  const bytes = photo ? readFileSync(file) : fallback();
+  return {
+    bytes,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    mime: photo ? "image/jpeg" : "image/png",
+    ext: photo ? "jpg" : "png",
+  };
+}
+
 // ---- seeding ------------------------------------------------------------------------------------------------------
 
 /** Products whose "changes requested" review asks for more images keep fewer (see header). */
@@ -225,9 +257,10 @@ export async function seedProductImageFiles(db: Db): Promise<void> {
     const owner = supplierUser(p.supplier);
     for (let k = 0; k < n; k++) {
       const v = variants[k]!;
+      const img = seedPhotoOr(`products/${p.id}-${k}.jpg`, () => v.bytes);
       const fileId = seedFileIds[k]!;
-      const storageKey = `public/product_image/${fileId}.png`;
-      const put = await putSeedFile(driver, storageKey, v.bytes, "image/png");
+      const storageKey = `public/product_image/${fileId}.${img.ext}`;
+      const put = await putSeedFile(driver, storageKey, img.bytes, img.mime);
       await db.fileObject.createMany({
         skipDuplicates: true,
         data: [
@@ -236,10 +269,10 @@ export async function seedProductImageFiles(db: Db): Promise<void> {
             storageKey,
             driver,
             visibility: "public",
-            mime: "image/png",
-            sizeBytes: v.bytes.length,
-            sha256: v.sha256,
-            originalName: `sample-image-${k + 1}.png`,
+            mime: img.mime,
+            sizeBytes: img.bytes.length,
+            sha256: img.sha256,
+            originalName: `sample-image-${k + 1}.${img.ext}`,
             purpose: "product_image",
             status: "attached",
             ownerId: owner,
@@ -253,10 +286,12 @@ export async function seedProductImageFiles(db: Db): Promise<void> {
         ],
       });
       if (put === "written") {
-        // The stored bytes were (re)written, e.g. after the UX-35 label change: keep this seed file's own row in step.
+        // The stored bytes were (re)written, e.g. after the UX-35 label change or the move from the PNG placeholder to
+        // the sample photo (new key, so no stale renditions): keep this seed file's own row in step. The row is the
+        // seed's own (deterministic id, product untouched in the app, checked above), so it is safe to repoint.
         await db.fileObject.updateMany({
-          where: { id: fileId, storageKey, NOT: { sha256: v.sha256 } },
-          data: { sha256: v.sha256, sizeBytes: v.bytes.length },
+          where: { id: fileId, NOT: { sha256: img.sha256 } },
+          data: { storageKey, mime: img.mime, sha256: img.sha256, sizeBytes: img.bytes.length, originalName: `sample-image-${k + 1}.${img.ext}` },
         });
       }
       const url = `/api/v1/files/${fileId}`;

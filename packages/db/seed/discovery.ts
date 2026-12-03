@@ -29,7 +29,7 @@ import { KB_ARTICLES } from "./data/help";
 import { putSeedFile, seedStorageDriver } from "./files";
 import { addDays, insertMany, log, NOW, raiseCounterAbove, slugify, uid, type Db } from "./helpers";
 import { userId } from "./identity";
-import { labelledPlaceholder } from "./product-images";
+import { labelledPlaceholder, seedPhotoOr } from "./product-images";
 import { assertPublicIdsFree } from "./supply";
 import { supplierUser } from "./trade";
 
@@ -430,8 +430,11 @@ async function seedSupplierMedia(db: Db): Promise<void> {
     const seeded = row.logoUrl === url(0) && row.coverUrl === url(1) && row.photoUrls.join() === photoUrls.join();
     if (!empty && !seeded) continue;
     for (const [k, m] of MEDIA.entries()) {
-      const storageKey = `public/${m.purpose}/${ids[k]}.png`;
-      await putSeedFile(driver, storageKey, bytes[k]!.b, "image/png");
+      // Cover and factory photos are Pexels sample photos when committed (D-20 amendment); logos stay placeholders
+      // (a stock photo is not a logo, and a real mark would break "no real companies").
+      const img = seedPhotoOr(`suppliers/${sup}-${m.slot}.jpg`, () => bytes[k]!.b);
+      const storageKey = `public/${m.purpose}/${ids[k]}.${img.ext}`;
+      const put = await putSeedFile(driver, storageKey, img.bytes, img.mime);
       await db.fileObject.createMany({
         skipDuplicates: true,
         data: [
@@ -440,10 +443,10 @@ async function seedSupplierMedia(db: Db): Promise<void> {
             storageKey,
             driver,
             visibility: "public",
-            mime: "image/png",
-            sizeBytes: bytes[k]!.b.length,
-            sha256: bytes[k]!.sha256,
-            originalName: `sample-${m.slot}.png`,
+            mime: img.mime,
+            sizeBytes: img.bytes.length,
+            sha256: img.sha256,
+            originalName: `sample-${m.slot}.${img.ext}`,
             purpose: m.purpose,
             status: "attached",
             ownerId: supplierUser(sup),
@@ -456,6 +459,12 @@ async function seedSupplierMedia(db: Db): Promise<void> {
           },
         ],
       });
+      // A placeholder stored by an earlier seed: repoint the seed's own row (same id and URL) at the new file.
+      if (put === "written")
+        await db.fileObject.updateMany({
+          where: { id: ids[k]!, NOT: { sha256: img.sha256 } },
+          data: { storageKey, mime: img.mime, sha256: img.sha256, sizeBytes: img.bytes.length, originalName: `sample-${m.slot}.${img.ext}` },
+        });
     }
     stored += 1;
     if (empty) {
