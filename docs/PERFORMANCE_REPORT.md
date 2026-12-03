@@ -52,3 +52,49 @@ Before = `2e97310` (no renditions; every UPL-09 image at its re-encoded original
 - **The original stays out of page loads.** No page loaded an original. The original is requested only by the WF-006 zoom dialog.
 - **LCP.** On the three pages whose LCP element is an image (search, PDP, supplier profile), mobile LCP falls from 7–16 s to under 1 s. The homepage's LCP element is its H1, so its LCP is unchanged.
 - **Fallback.** Images without renditions (not yet backfilled) keep working, because UPL-09 answers the original for `?w=`. The M2 marketplace e2e runs that way.
+
+## Public first-load JS and Lighthouse (T4-F5, perf review M4 P1), 2 Dec 2026
+Before = `05a7b81` (M4 as reviewed: `bundle-budget.mjs` failed on 7 of 7 routes). After = `670cae1` (bundle fix) + `a527e16` (SEO-M4-01 image URLs). `develop` numbers are the review's (`a5c064b`, same script).
+
+**Method.** Same as the M4 performance review:
+- **Build and data.** A throwaway detached worktree per build, `node scripts/with-db.mjs pnpm build`, then `next start` (APP_ENV=test, `MARKETING_MODE=off`): before on port 3962, after on 3963. Each server ran on its own throwaway database on the local cluster (54329), created, migrated and seeded by `with-db.mjs` and dropped by it at the end.
+- **Bundle.** `node scripts/bundle-budget.mjs` (the CI job), plus the same build-manifest sum for some portal routes and marker strings to see which chunk holds what.
+- **Lighthouse 13.6.0**, mobile (default simulated throttling), performance only, 5 runs per page, before and after interleaved on the same machine. Pages: `/`, `/search?q=jute`, PDP `…-PRD-5101`, supplier profile `/s/ananta-apparels-SUP-1002`.
+- **Host.** Apple-silicon Mac, other agents active part of the time.
+
+**What changed.**
+- `@tenzen/ui` is side-effect free (`"sideEffects": ["**/*.css"]`). Barrel imports no longer pull the M4 order, shipment, document and dialog components into the shared chunk.
+- `@tenzen/shared` is side-effect free except `zod-config.ts`. ID parsing, currencies, export markets and image rendition widths moved to Zod-free modules, so the public pages ship no Zod (about 31 KB gzip). Every schema module imports `zod-config` itself, so jitless mode is still set first (CSP e2e green).
+- `PRIORITY_CARDS` moved out of the search-results island. The home, collection, not-found and supplier grids imported it from there, which pulled "Request order" and the buyer orders client into every page.
+- "Request order" imports `request-order-api.ts` (ORD-01 only), not the full buyer orders client. The failure copy lives in `shell/api-failure.ts`. The inquiry client loads the upload helper on demand.
+- The budgets were lowered to the new measurement plus about 12 KB of margin.
+
+### First-load JS (gzip KB, `bundle-budget.mjs`)
+| Route | `develop` | Before (`05a7b81`) | After (`a527e16`) | Budget before → after |
+|---|---|---|---|---|
+| `/` | 345.8 | 388.3 | **279.9** | 355 → 295 |
+| `/search` | 347.0 | 389.8 | **284.1** | 360 → 300 |
+| `/suppliers` | 346.7 | 388.9 | **279.4** | 360 → 295 |
+| `/c/:category` | 346.5 | 389.0 | **281.9** | 360 → 295 |
+| PDP | 344.9 | 396.7 | **288.8** | 365 → 305 |
+| `/s/:slugId` | 344.4 | 383.4 | **282.4** | 355 → 295 |
+| `/collections/:slug` | 344.2 | 386.5 | **279.1** | 355 → 295 |
+| Result | — | **FAIL** (7 over) | **PASS** | — |
+
+The portal routes shrink too: `/buyer` 387.1 → 272.8, `/buyer/orders/:id` 390.7 → 309.0, `/supplier/orders/:id` 393.5 → 362.6, `/admin/orders/:id` 384.5 → 302.5. No order lifecycle, shipment, document or delivery-dialog code and no orders client remain in any public route's chunks (checked by marker strings).
+
+### Lighthouse mobile (performance score, 5 runs each)
+| Page | Before (`05a7b81`) | Interim (`@tenzen/ui` + request-order split only) | After (final) | After median TBT / LCP |
+|---|---|---|---|---|
+| `/` | 100 ×5 | 100 ×5 | **100 ×5** | 12 ms / 0.94 s |
+| `/search?q=jute` | 84 / 86 / 85 / 84 / 85 | 87 / 85 / 85 / 87 / 87 | **90 / 90 / 88 / 88 / 88** | 23 ms / 3.9 s |
+| PDP `…-PRD-5101` | 84 / 84 / 84 / 83 / 92 | 85 / 85 / 86 / 86 / 84 | **88 / 88 / 88 / 88 / 88** | 7 ms / 3.9 s |
+| `/s/ananta-apparels-SUP-1002` | 84 / 83 / 83 / 86 / 84 | 87 / 84 / 83 / 86 / 87 | **87 / 87 / 87 / 89 / 87** | 8 ms / 4.1 s |
+
+- Every page is ≥ 85 in every final run. Before, the PDP and the supplier profile were below 85 in 4 of 5 runs.
+- On the image-LCP pages, simulated LCP is close to all the bytes requested before LCP (JS, fonts, document) at the slow-4G rate. Removing about 108 KB gzip of JS brings it from 4.2–4.7 s down to 3.7–4.1 s. TBT fell from 44–102 ms to 4–24 ms.
+- The interim build (before the `@tenzen/shared` change) still had PDP and profile runs at 83–84. Its run was interleaved with "before". In the final round the "before" server lost its throwaway database partway through (its pages answered 500), so only the "after" runs of that round are reported. Those runs used the final code before the rebase onto `f221c7d`. After the rebase, the bundle measured +0.2 KB.
+
+**Checks.**
+- `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` 1531/1531 at `a527e16`.
+- e2e (throwaway worktree, `E2E_PORT=3964`, throwaway DB, 5 widths), covering `e2e/marketplace` (M2), `e2e/buyer/request-order.spec.ts`, `e2e/design-system` and `e2e/security/csp-nonce.spec.ts`: **970 passed, 0 failed, 200 skipped** (the existing width and once-only guards).

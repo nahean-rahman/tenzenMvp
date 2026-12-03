@@ -65,3 +65,10 @@ I found no blocking issues and nothing that must be fixed before production. "Re
 
 SEO: BLOCKING=0 SHOULD_FIX=0
 BLOCKING=0
+
+## Fixes (T4-43)
+| # | Fix | Commit | Covered by |
+|---|---|---|---|
+| SEO-M4-01 | `shareImageUrl()` (`server/seo/metadata.ts`) maps a UPL-09 public file URL to its `?w=1200` rendition (UPL-09 falls back to the original when no rendition that wide exists). `publicMetadata` uses it for every `og:image` (PDP, supplier profile, collections), and the PDP passes it for every Product JSON-LD `image`. Other URLs are unchanged. `og:image:width`/`height` are not added, because the rendition's height is not known on the page. | `a527e16` | `metadata.test.ts` "share image rendition (SEO-M4-01)"; checked on a local build: PDP `og:image` and JSON-LD `image[]` end in `?w=1200` and answer 200; `e2e/marketplace/seo*.spec.ts` green |
+| SEO-M4-03 | Handed off as performance P1, which is fixed above in `performance.md`. | `670cae1` | see performance.md |
+| SEO-M4-02 | Not changed (optional nit). | — | — |

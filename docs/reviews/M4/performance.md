@@ -280,3 +280,11 @@ The M2/M3 carry-overs are tracked in `docs/KNOWN_ISSUES.md`. S1 is now P1 (block
 
 PERF: BLOCKING=1 SHOULD_FIX=3
 BLOCKING=1
+
+## Fixes (T4-43)
+Design-system / frontend fix loop, 2 Dec 2026 (T4-F5). The full before/after, method and runs are in `docs/PERFORMANCE_REPORT.md` ("Public first-load JS and Lighthouse").
+
+| # | Fix | Commit | Covered by |
+|---|---|---|---|
+| P1 | `@tenzen/ui` side-effect free (`sideEffects: ["**/*.css"]`) and `@tenzen/shared` side-effect free except `zod-config.ts`, with Zod-free modules for what public islands use (no Zod on public pages; every schema module imports `zod-config` itself). `PRIORITY_CARDS` moved out of the search-results island (it dragged "Request order" into every grid page). "Request order" uses `buyer/orders/request-order-api.ts` instead of the full orders client; the failure copy is in `shell/api-failure.ts`; the inquiry client loads the upload helper on demand. Budgets **lowered** to measurement + ~12 KB. First-load JS gzip: `/` 388.3 → **279.9**, `/search` 389.8 → **284.1**, PDP 396.7 → **288.8**, `/s/` 383.4 → **282.4** (all 7 routes below `develop`). Lighthouse mobile, 5 runs: PDP 84/84/84/83/92 → **88 ×5**, `/search` 84–86 → **88–90**, `/s/ananta…` 83–86 → **87–89**, `/` 100 ×5. | `670cae1` | `node scripts/bundle-budget.mjs` PASS (CI job `bundle-budget`); e2e `e2e/marketplace`, `e2e/buyer/request-order.spec.ts`, `e2e/design-system`, `e2e/security/csp-nonce.spec.ts` at 5 widths: 970 passed, 0 failed, 200 skipped; unit 1531/1531 |
+| P2, P3, S7, N13–N16, N5/N9–N12 | Not in this fix (performance P1 only). | — | — |
