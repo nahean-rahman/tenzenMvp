@@ -209,13 +209,21 @@ export const publicFileQuerySchema = z.object({
 export type PublicFileQuery = z.infer<typeof publicFileQuerySchema>;
 
 // ---- Notifications (NTF-01 … NTF-04) ---------------------------------------------------------------------
-export const listNotificationsQuerySchema = z.object({
-  workspace: workspaceKindSchema.optional(),
-  category: notificationCategorySchema.optional(),
-  unread: queryBool.optional(),
-  cursor: cursorSchema.optional(),
-  limit: limitSchema,
-});
+// M5 (scope §9 D10, 05 §13): `type` is the notification type filter; `category` is its deprecated M0 alias. Sending both
+// with different values is 422. Services read `type ?? category`.
+export const listNotificationsQuerySchema = z
+  .object({
+    workspace: workspaceKindSchema.optional(),
+    category: notificationCategorySchema.optional(),
+    type: notificationCategorySchema.optional(),
+    unread: queryBool.optional(),
+    cursor: cursorSchema.optional(),
+    limit: limitSchema,
+  })
+  .refine((q) => q.type === undefined || q.category === undefined || q.type === q.category, {
+    message: "type and category must match when both are sent",
+    path: ["type"],
+  });
 
 export const unreadCountQuerySchema = z.object({
   workspace: workspaceKindSchema.optional(),

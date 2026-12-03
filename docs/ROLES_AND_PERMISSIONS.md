@@ -445,6 +445,7 @@ Uploads use the existing keys of the area the file belongs to; no upload-specifi
 | `order_message_attachment` | `buyer.orders.place` | `supplier.orders.update` | — | — |
 | `delivery_evidence` | — | — | `admin.shipments.manage` | — |
 | `dispute_evidence` | `buyer.disputes.manage` | `supplier.disputes.respond` | `admin.disputes.manage` | — |
+| `invoice_document` | — | — | `admin.finance.clear` | — |
 | `ticket_attachment` | `support.tickets.own` | `support.tickets.own` | `support.tickets.work` | `support.tickets.work` |
 | `kb_attachment` | — | — | `support.kb.manage` | `support.kb.manage` |
 | `category_image` | — | — | `admin.categories.manage` | — |

@@ -1238,3 +1238,10 @@ export const ORDER_AUDIT_EVENTS = [
   ...ORDER_WRITE_AUDIT_EVENTS,
 ] as const;
 export type OrderAuditEvent = (typeof ORDER_AUDIT_EVENTS)[number];
+/**
+ * C5-2 (M5, `info.x-machine-audit-events` in the contract): machine audit names no endpoint writes in V1. Shipments are
+ * created in Ready (M4 CTO D4), so the `preparing → ready` row (`shipment.ready`) is named but never reached. The other
+ * two names listed there (`order.payment_cleared`, `order.completed`) are written by PAY-05 / STL-05 / CRON-06 and live in
+ * FINANCE_AUDIT_EVENTS (schemas/m5-finance.ts).
+ */
+export const UNREACHED_MACHINE_AUDIT_EVENTS = ["shipment.ready"] as const;

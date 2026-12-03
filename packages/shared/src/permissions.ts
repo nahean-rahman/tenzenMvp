@@ -89,6 +89,12 @@ export interface Principal {
    * keys (and the public catalogue) are granted; every write is also refused by the /api/v1 wrapper.
    */
   impersonation?: { readOnly: true } | null;
+  /**
+   * BR-ADM-04 / ADR-011 item 11 (CTO D12): keys granted by the staff user's custom roles (`custom_roles`, loaded by
+   * session.ts). Honoured only for a staff principal (one that already holds a system staff role, so 2FA and the
+   * 30-minute idle limit apply) and only for keys in CUSTOM_ROLE_ASSIGNABLE_KEYS; never during impersonation.
+   */
+  customPermissions?: readonly PermissionKey[];
 }
 
 /** The resource being acted on, for ownership rules. Unset fields are "not applicable". */
@@ -145,8 +151,33 @@ const SCOPED_STAFF: Record<string, Partial<Record<StaffRole, (r: PermissionResou
   },
 };
 
+/**
+ * BR-ADM-04 / ADR-011 item 11 (CTO D12): the keys a custom role may grant. Staff-workspace keys only (`ownership:
+ * staff`), never `admin.users.impersonate` (CLAUDE.md limits impersonation to Super Admin and Support) and never the
+ * console access keys (a custom role adds rights to a staff member; it never opens a console the system roles keep
+ * closed). ROLE-02/03 refuse anything else with 422 `permission_not_assignable`.
+ */
+export const CUSTOM_ROLE_REFUSED_KEYS: readonly PermissionKey[] = [
+  "admin.users.impersonate",
+  "console.admin.access",
+  "console.support.access",
+];
+export const CUSTOM_ROLE_ASSIGNABLE_KEYS: readonly PermissionKey[] = PERMISSION_DEFS.filter(
+  (d) => d.ownership === "staff" && !CUSTOM_ROLE_REFUSED_KEYS.includes(d.key),
+).map((d) => d.key);
+
+export function isCustomRoleAssignableKey(key: string): key is PermissionKey {
+  return (CUSTOM_ROLE_ASSIGNABLE_KEYS as readonly string[]).includes(key);
+}
+
+/** A custom-role grant of `key` (no area scope: the role holds the key across the console). */
+function customGrants(p: Principal, key: PermissionKey): boolean {
+  return !!p.customPermissions?.includes(key) && isCustomRoleAssignableKey(key);
+}
+
 function staffMayUse(p: Principal, key: PermissionKey, resource?: PermissionResource): boolean {
   if (!p.twoFactorVerified) return false; // STAFF_GLOBAL: 2FA verified in this session
+  if (customGrants(p, key)) return true;
   for (const role of p.staffRoles) {
     if (!roleGrants(`staff.${role}` as RoleCode, key)) continue;
     const scope = SCOPED_STAFF[key]?.[role];

@@ -37,6 +37,7 @@ export const UPLOAD_PURPOSES = [
   "order_message_attachment",
   "delivery_evidence",
   "dispute_evidence",
+  "invoice_document",
   "ticket_attachment",
   "kb_attachment",
   "category_image",
@@ -167,10 +168,23 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
     permissions: { admin: "admin.shipments.manage" },
     view: {},
   },
+  // M5 purposes (scope §9 D15; ADR-009 item 3 as amended by T5-06; entity paths in the ADR-011 access modules).
+  // Dispute evidence (DSP-01/02/07/08, ADSP-12): a teammate of the uploader reads it through the company only with the
+  // dispute view key of that side; both parties and `admin.disputes.view` staff read it through the dispute (UPL-05).
   dispute_evidence: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
     permissions: { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.respond", admin: "admin.disputes.manage" },
+    view: { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.view" },
+  },
+  // Invoice PDFs (INV-04, D6; PDF <= 20 MB). Finance uploads carry no company: no company path; buyers and suppliers
+  // of the invoice's order (`buyer.finance.view` / `supplier.finance.view`) and `admin.finance.view` staff read it
+  // through the invoice (UPL-05 `Invoice` case, INV-03/06/08).
+  invoice_document: {
+    contentTypes: DOCUMENT_TYPES,
+    visibility: "private",
+    permissions: { admin: "admin.finance.clear" },
+    view: {},
   },
   ticket_attachment: {
     contentTypes: DOC_OR_IMG,
@@ -224,7 +238,7 @@ export function uploadViewPermissionFor(purpose: UploadPurpose, kind: "buyer" | 
 /** Purposes whose files only their uploader reaches by ownership (security review M2 L-3). */
 export const OWNER_ONLY_PURPOSES: readonly UploadPurpose[] = UPLOAD_PURPOSES.filter((p) => PURPOSE_RULES[p].ownerOnly === true);
 
-/** Private purposes whose downloads are audit-logged (UPL-05 description; the five M4 order purposes, ADR-009 item 3). */
+/** Private purposes whose downloads are audit-logged (UPL-05 description; the M4 order and M5 purposes, ADR-009 item 3). */
 export const AUDITED_DOWNLOAD_PURPOSES: readonly UploadPurpose[] = [
   "verification_document",
   "order_document",
@@ -233,6 +247,7 @@ export const AUDITED_DOWNLOAD_PURPOSES: readonly UploadPurpose[] = [
   "order_message_attachment",
   "delivery_evidence",
   "dispute_evidence",
+  "invoice_document",
   "ticket_attachment",
 ];
 
