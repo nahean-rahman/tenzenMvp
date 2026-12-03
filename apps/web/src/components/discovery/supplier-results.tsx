@@ -3,7 +3,7 @@ import Link from "@/components/link";
 import { CardGrid, RecordId, SupplierCard, VerificationBadge, metricText } from "@tenzen/ui";
 import { SendInquiryButton, useInquiryAction, type InquiryTarget } from "@/components/inquiry";
 import { SaveButton } from "./save-actions";
-import { PRIORITY_SUPPLIER_CARDS } from "./search-results";
+import { PRIORITY_SUPPLIER_CARDS } from "./priority";
 import {
   supplierCardProps,
   supplierHref,

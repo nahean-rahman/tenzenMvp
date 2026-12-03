@@ -11,6 +11,8 @@
 //
 // Also the shared names the M3 services use: the contract's `x-audit-event` values (ADR-008 item 2, BR-GEN-06/07) and
 // the error `details` of components/schemas/Error (reasons, `entity`, `effectiveStatus`).
+// Zod is configured (jitless in the browser) before this module creates a schema; see zod-config.ts.
+import "../zod-config";
 import { z } from "zod";
 import { currencySchema } from "../money";
 import { publicIdSchema } from "../ids";

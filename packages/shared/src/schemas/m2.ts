@@ -5,6 +5,8 @@
 //
 // Query strings: repeated keys (`?verification=verified&verification=audited`, OpenAPI style form + explode) arrive as
 // arrays and single keys as strings (`searchParamsObject` in the route wrapper), so array filters accept both.
+// Zod is configured (jitless in the browser) before this module creates a schema; see zod-config.ts.
+import "../zod-config";
 import { z } from "zod";
 import { CURRENCIES } from "../money";
 import { publicIdSchema } from "../ids";

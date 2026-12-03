@@ -8,11 +8,10 @@ import type { UploadContext } from "@tenzen/ui";
 import {
   describeFailure,
   issuesByPath,
-  uploadFile,
   type ApiFailure,
   type ApiResult,
   type FieldIssue,
-} from "@/components/supplier/api";
+} from "@/components/shell/api-failure";
 
 export type { ApiFailure, ApiResult, FieldIssue };
 export { describeFailure, issuesByPath };
@@ -101,11 +100,16 @@ export const sendInquiry = (body: InquiryCreateRequest) =>
   request<InquiryCreated>("/api/v1/buyer/inquiries", { body, idempotent: true });
 
 /** UPL-01 → storage → UPL-02 with purpose `inquiry_attachment` (BR-FILE-03: PDF, JPG, PNG, WEBP, XLSX). */
-export const uploadInquiryAttachment = (
+// The upload helper lives in the supplier client; it is loaded when the first attachment is picked, so the product
+// and search pages do not ship that whole client (perf M4 P1).
+export async function uploadInquiryAttachment(
   file: File,
   ctx: UploadContext,
   workspaceKey: string | null,
-) => uploadFile(file, "inquiry_attachment", ctx, workspaceKey);
+): Promise<string> {
+  const { uploadFile } = await import("@/components/supplier/api");
+  return uploadFile(file, "inquiry_attachment", ctx, workspaceKey);
+}
 
 // ---- SAVE-01..03, RECV-02 ----------------------------------------------------------------------------------------
 

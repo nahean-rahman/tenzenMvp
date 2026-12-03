@@ -26,14 +26,8 @@ import {
   type ProductCardDto,
   type SupplierCardDto,
 } from "./catalog-view";
+import { PRIORITY_CARDS, PRIORITY_SUPPLIER_CARDS } from "./priority";
 import { SaveButton } from "./save-actions";
-
-/**
- * PERF B1/B2: the first row of cards is above the fold (2 product cards at 375, 4 on desktop; 1–3 supplier cards):
- * their images load eagerly with high fetch priority, the rest stay lazy.
- */
-export const PRIORITY_CARDS = 4;
-export const PRIORITY_SUPPLIER_CARDS = 3;
 
 /** Inquiry target of a product card (INQ-01 modal, shared with the product page). */
 function productTarget(p: ProductCardDto, priceText: string | null): InquiryTarget {

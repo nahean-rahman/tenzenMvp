@@ -10,7 +10,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import { useToast, type CardAction } from "@tenzen/ui";
 import { ORDER_REASONS, type ActionViewer } from "@/components/inquiry/viewer";
-import { describeFailure, requestOrder } from "./api";
+import { describeFailure } from "@/components/shell/api-failure";
+import { requestOrder } from "./request-order-api";
 
 export const REQUEST_ORDER_LABEL = "Request order";
 export const CART_HREF = "/buyer/orders/new?from=cart";

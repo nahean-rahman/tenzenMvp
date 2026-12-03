@@ -13,6 +13,8 @@
 //
 // SINQ-13 (supplier inquiry assignees, x-milestone M4) lives in m3.ts next to the other inquiry schemas
 // (`supplierInquiryAssigneeListSchema`).
+// Zod is configured (jitless in the browser) before this module creates a schema; see zod-config.ts.
+import "../zod-config";
 import { z } from "zod";
 import { currencySchema } from "../money";
 import { publicIdSchema } from "../ids";
