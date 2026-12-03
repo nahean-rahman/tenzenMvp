@@ -230,7 +230,7 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     // A11Y-02 (T4-43): each step moves focus to its heading, which names the step.
     const stepHeading = page.getByTestId("checkout-heading");
     await expect(stepHeading).toBeFocused();
-    await expect(page.getByRole("heading", { level: 1, name: "Checkout: Review & Shipping" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Checkout\s*:\s*Review & Shipping$/ })).toBeVisible();
     await expect(page.getByRole("radio", { name: `${address.label} (default)` })).toBeChecked();
     await expect(page.getByTestId("review-step")).toContainText("per agreed incoterm");
     await expect(page.getByText(/quoted later/i)).toHaveCount(0);
@@ -251,7 +251,7 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     await expect(confirm).toBeVisible();
     await expect(page).toHaveTitle("Payment & Confirm · Checkout | Tenzen.shop");
     await expect(stepHeading).toBeFocused();
-    await expect(page.getByRole("heading", { level: 1, name: "Checkout: Payment & Confirm" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Checkout\s*:\s*Payment & Confirm$/ })).toBeVisible();
     await expect(confirm).toContainText("Tenzen does not take payment");
     await expect(page.getByText(/bank details/i)).toHaveCount(0);
     for (const t of ["T/T", "30/70 T/T", "L/C at sight", "D/P"]) {
