@@ -17,20 +17,66 @@ const globalForPrisma = globalThis as unknown as { __tenzenPrisma?: PrismaClient
  */
 export const SESSION_TIME_ZONE = "UTC";
 
+/** A request waits at most this long for a free pool connection, then fails instead of hanging (security M4 L-6). */
+export const POOL_CONNECTION_TIMEOUT_MS = 5_000;
+
+/** Neon's pooled endpoint (PgBouncer, transaction mode) has `-pooler` in its host name. */
+export function isPooledUrl(url: string): boolean {
+  try {
+    return new URL(url).hostname.includes("-pooler");
+  } catch {
+    return false;
+  }
+}
+
+export interface SessionSettings {
+  /** Session `statement_timeout` (ms), the app's backstop; omitted for seed, tests and tools. */
+  statementTimeoutMs?: number;
+}
+
 /**
- * A pool whose new connections run `statements` BEFORE the pool hands them out (pg-pool `onConnect`, awaited). The
- * previous `pool.on("connect")` fire-and-forget query raced the first real query on the same client, which pg 8
- * reports as "Calling client.query() when the client is already executing a query" (T4-16b). A plain `SET` after
- * connect, not a startup parameter, because the Neon pooler (PgBouncer) refuses unknown startup parameters.
+ * The pg pool configuration for a URL (T4-43, security M4 L-6 and review N-1). How the UTC time zone and the
+ * `statement_timeout` backstop reach every statement:
+ * - **Direct connection** (local cluster, Neon's unpooled endpoint): libpq `options` startup parameters
+ *   (`-c TimeZone=UTC -c statement_timeout=…`). The server applies them before the first query, they are the session's
+ *   RESET defaults (a `RESET ALL` / `DISCARD ALL` keeps them), and no extra round trip is needed.
+ * - **Pooled endpoint** (PgBouncer, transaction mode): PgBouncer refuses unknown startup parameters, so the values are
+ *   sent as `SET`s when a pool connection opens (`onConnect`, awaited). PgBouncer tracks `TimeZone` per client and
+ *   restores it on whichever server connection runs the client's next transaction, so the UTC pin holds there too; a
+ *   session `statement_timeout` is not tracked (KNOWN_ISSUES Perf S7: reads outside a transaction rely on a role default).
+ * - **Per transaction** (both): `runTradeTransaction` (every order, trade and job write) sets `TimeZone`,
+ *   `statement_timeout` and `lock_timeout`, and `timed()` (public reads) sets `statement_timeout`, with
+ *   `set_config(…, true)`, which PgBouncer's transaction mode always keeps for that transaction.
+ * Every pool also bounds the wait for a free connection (`connectionTimeoutMillis`).
  */
-function sessionPool(url: string, statements: readonly string[]): pg.Pool {
-  const sql = statements.join("; ");
-  const pool = new pg.Pool({
-    connectionString: url,
-    onConnect: async (client) => {
-      await client.query(sql);
-    },
-  });
+export function poolConfig(url: string, settings: SessionSettings = {}): { config: pg.PoolConfig; onConnectSql: string | null } {
+  const ms = settings.statementTimeoutMs;
+  if (ms !== undefined && (!Number.isInteger(ms) || ms <= 0)) throw new Error("statementTimeoutMs must be a positive integer");
+  const base: pg.PoolConfig = { connectionString: url, connectionTimeoutMillis: POOL_CONNECTION_TIMEOUT_MS };
+  if (isPooledUrl(url)) {
+    const sets = [...(ms ? [`SET statement_timeout = ${ms}`] : []), `SET TIME ZONE '${SESSION_TIME_ZONE}'`];
+    return { config: base, onConnectSql: sets.join("; ") };
+  }
+  const options = [`-c TimeZone=${SESSION_TIME_ZONE}`, ...(ms ? [`-c statement_timeout=${ms}`] : [])].join(" ");
+  return { config: { ...base, options }, onConnectSql: null };
+}
+
+/**
+ * A pool built from `poolConfig`. On the pooled endpoint its new connections run the `SET`s BEFORE the pool hands them
+ * out (pg-pool `onConnect`, awaited; the old fire-and-forget `on("connect")` raced the first query, T4-16b).
+ */
+function sessionPool(url: string, settings: SessionSettings = {}): pg.Pool {
+  const { config, onConnectSql } = poolConfig(url, settings);
+  const pool = new pg.Pool(
+    onConnectSql
+      ? {
+          ...config,
+          onConnect: async (client) => {
+            await client.query(onConnectSql);
+          },
+        }
+      : config,
+  );
   // An idle connection the server ends (restart, DROP DATABASE … WITH (FORCE) in tests) must not crash the process; the
   // pool drops it and opens a new one on the next query.
   pool.on("error", (e: Error & { code?: string }) => {
@@ -45,28 +91,25 @@ const adapterFor = (pool: pg.Pool) => new PrismaPg(pool, { disposeExternalPool: 
 function create(url?: string): PrismaClient {
   const connectionString = url ?? process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set");
-  return new PrismaClient({ adapter: adapterFor(sessionPool(connectionString, [`SET TIME ZONE '${SESSION_TIME_ZONE}'`])) });
+  return new PrismaClient({ adapter: adapterFor(sessionPool(connectionString)) });
 }
 
 export interface DbOptions {
   /**
-   * Session `statement_timeout` (ms) set on every new pool connection: a backstop for statements that run outside a
-   * transaction-local `SET LOCAL statement_timeout` (performance review M2 S5). It is a plain `SET` after connect, not
-   * a startup parameter, because the Neon pooler (PgBouncer) refuses unknown startup parameters.
+   * Session `statement_timeout` (ms) on every pool connection: a backstop for statements that run outside a
+   * transaction-local budget (performance review M2 S5). See `poolConfig` for how it is applied.
    */
   statementTimeoutMs?: number;
 }
 
 /**
- * A client whose pool sets `statement_timeout` (and the UTC session time zone) on every new connection before first use
- * (the web app's backstop, `server/db.ts`).
+ * A client whose connections carry `statement_timeout` and the UTC time zone (the web app's backstop, `server/db.ts`).
  * Caller owns the lifetime (`$disconnect` ends the pool).
  */
 export function createDbWithTimeout(url: string, opts: Required<DbOptions>): PrismaClient {
   const ms = Math.trunc(opts.statementTimeoutMs);
   if (!Number.isInteger(ms) || ms <= 0) throw new Error("statementTimeoutMs must be a positive integer");
-  const pool = sessionPool(url, [`SET statement_timeout = ${ms}`, `SET TIME ZONE '${SESSION_TIME_ZONE}'`]);
-  return new PrismaClient({ adapter: adapterFor(pool) });
+  return new PrismaClient({ adapter: adapterFor(sessionPool(url, { statementTimeoutMs: ms })) });
 }
 
 /** A separate client for another database (tests that need an isolated database). Caller disconnects. */

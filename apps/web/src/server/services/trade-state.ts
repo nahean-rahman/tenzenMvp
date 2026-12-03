@@ -22,7 +22,7 @@
 // - Side effects (item 3): `applySideEffect()` with a TRADE_SIDE_EFFECTS row is idempotent (target already reached, or a
 //   status where WORKFLOWS keeps it unchanged → nothing written), applies a legal move with its own audit row, and
 //   otherwise fails the WHOLE operation with 409 `invalid_state_transition` naming the refusing record (`details.entity`).
-import { Prisma, type PrismaClient } from "@tenzen/db";
+import { Prisma, SESSION_TIME_ZONE, type PrismaClient } from "@tenzen/db";
 import {
   InvalidTransitionError,
   MACHINES,
@@ -218,7 +218,9 @@ export async function runTradeTransaction<T>(
   try {
     result = await (opts.client ?? db()).$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT set_config('lock_timeout', ${TRADE_LOCK_TIMEOUT}, true), set_config('statement_timeout', ${TRADE_STATEMENT_TIMEOUT}, true)`;
+        // Transaction-local, so they hold through Neon's pooled (transaction-mode) endpoint whatever the session has
+        // (ADR-010 item 3; security M4 L-6 / review M4 N-1: the UTC pin the deadline comparisons depend on).
+        await tx.$queryRaw`SELECT set_config('lock_timeout', ${TRADE_LOCK_TIMEOUT}, true), set_config('statement_timeout', ${TRADE_STATEMENT_TIMEOUT}, true), set_config('TimeZone', ${SESSION_TIME_ZONE}, true)`;
         const t: TradeContext = {
           tx,
           flags: opts.flags,
