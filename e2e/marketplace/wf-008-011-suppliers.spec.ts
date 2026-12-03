@@ -288,7 +288,7 @@ test.describe("@WF-008 supplier directory", () => {
       `/api/v1/catalog/suppliers?verification=${value}&pageSize=24&facets=false`,
     );
     await expect(root.getByRole("status").filter({ hasText: "Showing" })).toContainText(
-      `of ${filtered.total}`,
+      `of ${filtered.total.toLocaleString("en-US")}`,
     );
     await expect(root.getByTestId("supplier-results").getByRole("article")).toHaveCount(
       filtered.items.length,
