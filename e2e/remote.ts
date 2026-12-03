@@ -1,4 +1,4 @@
-import { test, type APIRequestContext, type APIResponse } from "@playwright/test";
+import { test, type APIRequestContext, type APIResponse, type Page, type Response } from "@playwright/test";
 
 // Remote runs (preview / staging): PLAYWRIGHT_BASE_URL points at a deployed app and there is NO DATABASE_URL (CI must
 // never touch the staging database). Tests that read or write the database directly skip themselves there with
@@ -40,5 +40,26 @@ export async function getPacingRateLimit(request: APIRequestContext, url: string
     const waitSec = Math.min(Math.max(Number(res.headers()["retry-after"]) || 60, 1), 61);
     test.info().setTimeout(test.info().timeout + waitSec * 1000 + 5_000);
     await new Promise((r) => setTimeout(r, waitSec * 1000));
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * page.goto for public catalogue pages. Those pages spend the same per-IP `public-read` budget as /api/v1/catalog
+ * (security review M2 M-2, page-rate-limit.ts), and a refused page renders its error state with status 500
+ * ("Product could not be loaded (RATE-LIMITED)" in the runtime log). Remotely only: after a 5xx, one cheap
+ * public-read call (CATL home) tells whether the runner's IP is over budget; only then wait for its Retry-After and
+ * load the page again, at most twice. Any other 5xx, and every 5xx locally, is returned to the caller's assertions.
+ */
+export async function gotoPacingRateLimit(page: Page, url: string): Promise<Response | null> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await page.goto(url);
+    if (!REMOTE || !res || res.status() < 500 || attempt >= 2) return res;
+    const probe = await page.request.get("/api/v1/catalog/home");
+    if (probe.status() !== 429) return res;
+    const waitSec = Math.min(Math.max(Number(probe.headers()["retry-after"]) || 60, 1), 61);
+    test.info().setTimeout(test.info().timeout + waitSec * 1000 + 15_000);
+    await sleep(waitSec * 1000);
   }
 }
