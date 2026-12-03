@@ -1157,6 +1157,10 @@ export async function seedTrade(db: Db): Promise<void> {
     pay("ORD-23871", "on_hold", 192000n, {
       methodNote: "T/T in advance; clearance held by open dispute DSP-0107",
       receivedAt: d("2026-09-27T09:00:00Z"),
+      // M5 S1 (ADR-011 item 3, CHECK payments_hold_ck): held by the dispute opened 13 Nov, released to Received.
+      onHoldFromStatus: "received",
+      holdSource: "dispute",
+      heldAt: d("2026-11-13T09:00:00Z"),
     }),
     // ORD-24002 is Pending Supplier Acceptance: no payment record until the supplier accepts (CTO D1). The row earlier
     // seeds wrote is removed by the M4 seed (fulfilment.ts) while it is still the untouched seed row.

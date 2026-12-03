@@ -132,6 +132,18 @@ export const M4_FEATURE_FLAGS = [
   "FF_BLOCK_SELF_ORDERS", // B-95, BR-ORD-38 (M4 review fix loop, T4-43)
 ];
 
+/** M5 proposed flags (scope §9 D3, D5, D6, D12, D16; B-31, B-58, B-96..B-99, B-101), all off; registered in @tenzen/shared
+ * PROPOSED_FLAGS by T5-07. */
+export const M5_FEATURE_FLAGS = [
+  "FF_ESCALATION_ROUTING", // B-96, BR-DSP-16, BR-TKT-19
+  "FF_REFUND_OUTCOMES", // B-97, BR-PAY-12
+  "FF_INVOICE_STATUS", // B-98, BR-FIN-23
+  "FF_SETTLEMENT_GUARDS", // B-99, BR-FIN-24
+  "FF_EDITABLE_PLATFORM_SETTINGS", // B-101, BR-ADM-18
+  "FF_DISPUTE_PARTY_RESUME", // B-31
+  "FF_BANK_CHANGE_ALERTS", // B-58, BR-FIN-22
+];
+
 export async function seedOps(db: Db): Promise<void> {
   // ---- verification cases + documents ---------------------------------------------------------
   const cases = SUPPLIERS.map((s, i) => ({
@@ -315,6 +327,8 @@ export async function seedOps(db: Db): Promise<void> {
         priority: "medium",
         status: "investigating",
         ownerId: sabbir,
+        assignedAt: d("2026-11-15T10:00:00Z"), // M5 S3 stamps (money-support.ts repairs older rows)
+        investigationStartedAt: d("2026-11-15T10:00:00Z"),
         firstResponseDue: d("2026-11-15T09:00:00Z"),
         createdAt: d("2026-11-13T09:00:00Z"),
         updatedAt: d("2026-11-18T10:00:00Z"),
@@ -378,6 +392,7 @@ export async function seedOps(db: Db): Promise<void> {
       priority: "medium",
       status: "pending",
       assigneeId: arif,
+      slaPausedAt: d("2026-11-25T11:00:00Z"), // BR-TKT-03: Pending pauses the SLA (money-support.ts repairs older rows)
       subject: "Verified badge not showing after approval",
       description:
         "Our verification was approved last week but the badge is missing on our profile.",
@@ -631,6 +646,17 @@ export async function seedOps(db: Db): Promise<void> {
     }),
   );
   await insertMany("feature flags (M4 proposed)", M4_FEATURE_FLAGS, (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({
+        id: uid(`ff:${key}`),
+        key,
+        enabled: false,
+        description: "Proposed default off. See docs/BLOCKERS.md.",
+      })),
+    }),
+  );
+  await insertMany("feature flags (M5 proposed)", M5_FEATURE_FLAGS, (rows) =>
     db.featureFlag.createMany({
       skipDuplicates: true,
       data: rows.map((key) => ({

@@ -28,6 +28,7 @@ import {
   type ShipStatus,
   type Who,
 } from "./data/fulfilment";
+import { M5_ORDERS } from "./data/money-support";
 import { putSeedFile, seedStorageDriver } from "./files";
 import { addDays, categoryIdsFor, d, employeeRangeFor, insertMany, log, raiseCounterAbove, uid, type Db } from "./helpers";
 import { userId } from "./identity";
@@ -200,11 +201,14 @@ function m4History(o: M4OrderDef): Hist {
       ? { id: s.id, events: s.events.map((e) => [e[0], e[1], e[3], author(e[3])]), trackingAt: s.trackingAt, delay: s.delay, buyerReminderAt: s.buyerReminderAt }
       : undefined,
     confirm: o.confirm ? { at: o.confirm.at, auto: o.confirm.auto } : undefined,
+    // M5 (CTO D4): Finance clears, the order completes at once (system) while FF_COMPLETE_ON_SETTLEMENT is off.
+    cleared: o.cleared ? { at: o.cleared.at, who: "finance" } : undefined,
+    completed: o.completed ? { at: o.completed.at, who: "system" } : undefined,
     cancel: o.cancel,
     reject: o.reject,
     hold: o.hold,
     progressNote: o.progressNote,
-    payments: true,
+    payments: !o.m5Payment, // M5 orders: payment row and history by money-support.ts
   };
 }
 
@@ -464,10 +468,10 @@ function actorOf(h: Hist, who: Who): { id: string | null; role: string; kind: "b
 
 // ---- public ids -------------------------------------------------------------------------------------------------
 
-const TABLE = { ORD: "orders", SHP: "shipments", DSP: "disputes" } as const;
+const TABLE = { ORD: "orders", SHP: "shipments", DSP: "disputes", STL: "settlements", INV: "invoices", TKT: "tickets" } as const;
 
 /** Seed public IDs already held by another row: those rows go in without one (the database issues a free number). */
-async function takenIds(db: Db, prefix: keyof typeof TABLE, ids: string[]): Promise<Set<string>> {
+export async function takenIds(db: Db, prefix: keyof typeof TABLE, ids: string[]): Promise<Set<string>> {
   await raiseCounterAbove(db, prefix, ids);
   const rows = await db.$queryRawUnsafe<{ id: string; public_id: string }[]>(
     `SELECT id::text, public_id FROM ${TABLE[prefix]} WHERE public_id = ANY($1::text[])`,
@@ -477,9 +481,9 @@ async function takenIds(db: Db, prefix: keyof typeof TABLE, ids: string[]): Prom
   if (taken.size) log(`${TABLE[prefix]} renumbered (id taken)`, taken.size);
   return taken;
 }
-const pid = (taken: Set<string>, id: string) => (taken.has(id) ? {} : { publicId: id });
+export const pid = (taken: Set<string>, id: string) => (taken.has(id) ? {} : { publicId: id });
 
-async function publicIds(db: Db, table: string, keys: string[]): Promise<Map<string, string>> {
+export async function publicIds(db: Db, table: string, keys: string[]): Promise<Map<string, string>> {
   const rows = await db.$queryRawUnsafe<{ id: string; public_id: string }[]>(
     `SELECT id::text, public_id FROM ${table} WHERE id = ANY($1::uuid[])`,
     keys.map((k) => uid(k)),
@@ -492,9 +496,18 @@ async function publicIds(db: Db, table: string, keys: string[]): Promise<Map<str
 
 const ASSETS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "database", "seed", "assets");
 
-type FileSpec = {
+export type FileSpec = {
   key: string;
-  purpose: "order_document" | "shipment_document" | "delivery_photo" | "order_message_attachment" | "delivery_evidence";
+  purpose:
+    | "order_document"
+    | "shipment_document"
+    | "delivery_photo"
+    | "order_message_attachment"
+    | "delivery_evidence"
+    // M5 purposes (scope §6 S10, ADR-009 item 3 M5 amendment); seeded by money-support.ts
+    | "dispute_evidence"
+    | "invoice_document"
+    | "ticket_attachment";
   png?: boolean;
   name: string;
   owner: string;
@@ -509,7 +522,7 @@ type FileSpec = {
  * driver like the verification documents (files.ts). Without a driver the rows still exist (local driver) so the
  * references stay valid; UPL-05 then has no bytes to serve, as for every other seed file in that environment.
  */
-async function seedFiles(db: Db, files: FileSpec[]): Promise<void> {
+export async function seedFiles(db: Db, files: FileSpec[], label = "order files"): Promise<void> {
   const driver = seedStorageDriver();
   const pdf = readFileSync(join(ASSETS, "sample-document.pdf"));
   const png = readFileSync(join(ASSETS, "sample-photo.png"));
@@ -540,7 +553,7 @@ async function seedFiles(db: Db, files: FileSpec[]): Promise<void> {
       updatedAt: f.at,
     });
   }
-  await insertMany(`order files (${driver ?? "rows only"})`, rows, (batch) => db.fileObject.createMany({ skipDuplicates: true, data: batch }));
+  await insertMany(`${label} (${driver ?? "rows only"})`, rows, (batch) => db.fileObject.createMany({ skipDuplicates: true, data: batch }));
 }
 
 // ---- main -------------------------------------------------------------------------------------------------------
@@ -549,12 +562,15 @@ export async function seedFulfilment(db: Db): Promise<void> {
   await seedCarriers(db);
   await seedSuspendedSupplier(db);
 
-  const m4 = M4_ORDERS.map((o) => ({ def: o, h: m4History(o) }));
+  // M5 orders (ORD-24060..24069, seed/data/money-support.ts) go through the same order, shipment and timeline path;
+  // their payment rows and payment history are written by money-support.ts (T5-05).
+  const ORDER_DEFS = [...M4_ORDERS, ...M5_ORDERS];
+  const m4 = ORDER_DEFS.map((o) => ({ def: o, h: m4History(o) }));
   const built = new Map(m4.map(({ def, h }) => [def.id, build(h)]));
 
   // ---- orders + items ------------------------------------------------------------------------------------------
-  const ordTaken = await takenIds(db, "ORD", M4_ORDERS.map((o) => o.id));
-  await insertMany("orders (M4)", M4_ORDERS, (rows) =>
+  const ordTaken = await takenIds(db, "ORD", ORDER_DEFS.map((o) => o.id));
+  await insertMany("orders (M4, M5)", ORDER_DEFS, (rows) =>
     db.order.createMany({
       skipDuplicates: true,
       data: rows.map((o) => {
@@ -582,7 +598,7 @@ export async function seedFulfilment(db: Db): Promise<void> {
           paymentTerms: o.terms,
           shipTo: o.status === "draft" ? undefined : { city: o.to.city, country: o.to.country, note: "Fictional sample address" },
           buyerPoNumber: o.po ?? null,
-          hasOpenDispute: Boolean(o.dispute),
+          hasOpenDispute: Boolean(o.dispute) || Boolean(o.hasOpenDispute),
           statusChangedAt: last,
           submittedAt: submitted,
           acceptanceDeadline: submitted ? (o.extend ? d(o.extend.to) : addDays(submitted, 5)) : null,
@@ -603,6 +619,8 @@ export async function seedFulfilment(db: Db): Promise<void> {
           deliveryCondition: o.confirm?.condition ?? null,
           deliveryPhotoFileId: null, // set below once its file row exists (FK)
           clearanceEligibleAt: o.confirm ? addDays(d(o.confirm.at), 3) : null,
+          clearedAt: o.cleared ? d(o.cleared.at) : null,
+          completedAt: o.completed ? d(o.completed.at) : null,
           cancelledAt: o.cancel ? d(o.cancel.at) : null,
           cancelReason: o.cancel?.reason ?? null,
           cancelledById: o.cancel && o.cancel.by !== "system" ? actorOf(m4History(o), o.cancel.by).id : null,
@@ -618,10 +636,10 @@ export async function seedFulfilment(db: Db): Promise<void> {
   // A seed order the database refused (e.g. a Draft for the same buyer and supplier already created by a test on a
   // shared database, orders_one_draft_per_supplier_uq) is skipped together with everything that hangs off it.
   const present = new Set(
-    (await db.order.findMany({ where: { id: { in: M4_ORDERS.map((o) => uid(o.id)) } }, select: { id: true } })).map((r) => r.id),
+    (await db.order.findMany({ where: { id: { in: ORDER_DEFS.map((o) => uid(o.id)) } }, select: { id: true } })).map((r) => r.id),
   );
-  const live = M4_ORDERS.filter((o) => present.has(uid(o.id)));
-  if (live.length !== M4_ORDERS.length) log("M4 orders skipped (conflict)", M4_ORDERS.length - live.length);
+  const live = ORDER_DEFS.filter((o) => present.has(uid(o.id)));
+  if (live.length !== ORDER_DEFS.length) log("M4/M5 orders skipped (conflict)", ORDER_DEFS.length - live.length);
 
   await insertMany("order items (M4)", live, (rows) =>
     db.orderItem.createMany({

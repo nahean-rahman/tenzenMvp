@@ -13,7 +13,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`;
     const names = tables.map((t) => t.table_name);
-    expect(names.length).toBe(73); // + addresses, search_synonyms (M2 S1, S5); + 5 M3 tables (S1, S2, S6, S7, S8); + 3 M4 tables (S2, S6, S9)
+    expect(names.length).toBe(85); // + addresses, search_synonyms (M2 S1, S5); + 5 M3 tables (S1, S2, S6, S7, S8); + 3 M4 tables (S2, S6, S9); + 12 M5 tables (S3, S4, S6–S9)
     for (const t of [
       "users",
       "sessions",
@@ -82,6 +82,18 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "order_events",
       "carriers",
       "shipment_exceptions",
+      "dispute_events",
+      "ticket_events",
+      "ticket_escalations",
+      "canned_responses",
+      "notification_templates",
+      "custom_roles",
+      "custom_role_permissions",
+      "custom_role_assignments",
+      "sla_policies",
+      "escalation_rules",
+      "support_agent_profiles",
+      "payment_receipts",
     ])
       expect(names).toContain(t);
     const migs = await db.$queryRaw<
@@ -109,6 +121,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261202020000_m4_reorder_source",
       "20261202030000_m4_message_kind",
       "20261203000000_m4_shipments_updated_at_idx", // T4-43, performance review M4 P3
+      "20261203100000_m5_money_trust_support", // T5-04, scope §6 S1–S10, ADR-011
     ]);
   });
 
@@ -155,7 +168,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
     >`
       SELECT table_name, data_type, character_maximum_length FROM information_schema.columns
       WHERE table_schema = 'public' AND column_name = 'currency'`;
-    expect(cur.length).toBe(9);
+    expect(cur.length).toBe(10); // + payment_receipts (M5 S9)
     for (const c of cur) {
       expect(c.data_type).toBe("character");
       expect(c.character_maximum_length).toBe(3);

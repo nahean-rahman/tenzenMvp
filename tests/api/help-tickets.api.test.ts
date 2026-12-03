@@ -332,7 +332,7 @@ describe("RTKT-04 reply", () => {
   it("Resolved → Assigned (BR-TKT-05, ticket.reopened) with reopened_count + 1", async () => {
     const b = await createBuyer("tkt-resolved");
     const t = await openTicket(b.jar);
-    const row = await db.ticket.update({ where: { publicId: t.id }, data: { status: "resolved", resolvedAt: new Date() } });
+    const row = await db.ticket.update({ where: { publicId: t.id }, data: { status: "resolved", resolvedAt: new Date(), resolutionType: "answered", resolutionSummary: "Explained the FCL threshold." } });
     const res = await replyTo(b.jar, t.id, { body: "This is not fixed yet." });
     expect(res.status).toBe(201);
     expect((await json(res)).ticket).toMatchObject({ status: "assigned", resolvedAt: null });

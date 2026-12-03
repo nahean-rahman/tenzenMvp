@@ -531,8 +531,104 @@ enum TicketChannel {
   email
   chat
   phone
+  // M5 S5 (BR-TKT-12, CTO D8): staff-created ticket on behalf of an internal requester. `web` stays for self-service.
+  internal
 
   @@map("ticket_channel")
+}
+
+// M5 S1 (ADR-011 item 3, CTO D3): who holds a payment. A dispute hold is released only by the dispute flow, a Finance
+// hold only by Finance (PAY-07); the payment returns to payments.on_hold_from_status.
+enum PaymentHoldSource {
+  finance
+  dispute
+
+  @@map("payment_hold_source")
+}
+
+// M5 S3 (ADR-011 item 8, CTO D9): dispute timeline entry kinds (dispute_events). A status move, including the
+// opening (from NULL to open), the decision (to resolved) and the CRON-08 close, is `status_changed`.
+enum DisputeEventKind {
+  status_changed
+  assigned
+  priority_changed
+  info_requested
+  evidence_added
+  message_posted
+  refund_recorded
+  // staff-only kinds (visibility = staff)
+  internal_note
+  escalated
+
+  @@map("dispute_event_kind")
+}
+
+// M5 S4 (BR-TKT-04): resolution type required to resolve a ticket (Answered, Fixed, Escalated & resolved,
+// Duplicate, Won't fix). A merge (scope §5 M9) closes the merged ticket with `duplicate`.
+enum TicketResolutionType {
+  answered
+  fixed
+  escalated_resolved
+  duplicate
+  wont_fix
+
+  @@map("ticket_resolution_type")
+}
+
+// M5 S4 (ADR-011 item 8, CTO D9): ticket timeline entry kinds (ticket_events). Creation is `status_changed` from NULL.
+enum TicketEventKind {
+  status_changed
+  assigned
+  priority_changed
+  replied
+  merged
+  linked
+  // CRON-07 stamps (07 "SLA events"); written once per ticket
+  sla_at_risk
+  sla_breached
+  first_response_breached
+  // staff-only kinds (visibility = staff)
+  internal_note
+  escalated
+  escalation_closed
+
+  @@map("ticket_event_kind")
+}
+
+// M5 S4 (BR-TKT-07, CTO D8, B-96): the team a ticket is escalated to (07 "Escalate to Ops / Finance / Verification /
+// Disputes, creating a linked case").
+enum TicketEscalationTarget {
+  operations
+  finance
+  verification
+  disputes
+
+  @@map("ticket_escalation_target")
+}
+
+enum TicketEscalationStatus {
+  open
+  closed
+
+  @@map("ticket_escalation_status")
+}
+
+// M5 S9 (D-10, FF_SLA_ESCALATION_RULES, WF-081): when an escalation rule fires.
+enum EscalationRuleTrigger {
+  sla_at_risk
+  sla_breached
+  open_for_hours
+
+  @@map("escalation_rule_trigger")
+}
+
+// M5 S9 (WF-081 "Then"): what an escalation rule does.
+enum EscalationRuleAction {
+  notify
+  reassign
+  escalate
+
+  @@map("escalation_rule_action")
 }
 
 enum KbStatus {
@@ -785,6 +881,25 @@ model User {
   documentsUnlocked            Document[]               @relation("Document_unlockedBy")
   shipmentIncidentsOpened      ShipmentException[]      @relation("ShipmentException_openedBy")
   shipmentIncidentsResolved    ShipmentException[]      @relation("ShipmentException_resolvedBy")
+  paymentsHeld                 Payment[]                @relation("Payment_heldBy")
+  disputesEscalated            Dispute[]                @relation("Dispute_escalatedBy")
+  disputesEscalatedTo          Dispute[]                @relation("Dispute_escalatedTo")
+  disputesDecided              Dispute[]                @relation("Dispute_decidedBy")
+  disputeEvents                DisputeEvent[]           @relation("DisputeEvent_actor")
+  ticketEvents                 TicketEvent[]            @relation("TicketEvent_actor")
+  ticketEscalationsCreated     TicketEscalation[]       @relation("TicketEscalation_createdBy")
+  ticketEscalationsClosed      TicketEscalation[]       @relation("TicketEscalation_closedBy")
+  cannedResponses              CannedResponse[]         @relation("CannedResponse_author")
+  notificationTemplatesUpdated NotificationTemplate[]   @relation("NotificationTemplate_updatedBy")
+  customRolesCreated           CustomRole[]             @relation("CustomRole_createdBy")
+  customRolesUpdated           CustomRole[]             @relation("CustomRole_updatedBy")
+  customRoles                  CustomRoleAssignment[]   @relation("CustomRoleAssignment_user")
+  customRolesGranted           CustomRoleAssignment[]   @relation("CustomRoleAssignment_grantedBy")
+  escalationRulesCreated       EscalationRule[]         @relation("EscalationRule_createdBy")
+  escalationRulesUpdated       EscalationRule[]         @relation("EscalationRule_updatedBy")
+  supportAgentProfile          SupportAgentProfile?     @relation("SupportAgentProfile_user")
+  supportAgentProfilesUpdated  SupportAgentProfile[]    @relation("SupportAgentProfile_updatedBy")
+  paymentReceiptsIssued        PaymentReceipt[]         @relation("PaymentReceipt_issuedBy")
 
   @@index([status])
   @@index([createdAt])
@@ -1390,24 +1505,24 @@ model Inquiry {
 }
 
 model Message {
-  id                String     @id @default(uuid(7)) @db.Uuid
-  threadType        ThreadType @map("thread_type")
-  threadId          String     @map("thread_id") @db.Uuid
-  senderId          String?    @map("sender_id") @db.Uuid
-  sender            User?      @relation("Message_sender", fields: [senderId], references: [id], onDelete: SetNull)
+  id                String       @id @default(uuid(7)) @db.Uuid
+  threadType        ThreadType   @map("thread_type")
+  threadId          String       @map("thread_id") @db.Uuid
+  senderId          String?      @map("sender_id") @db.Uuid
+  sender            User?        @relation("Message_sender", fields: [senderId], references: [id], onDelete: SetNull)
   body              String
-  attachmentFileIds String[]   @map("attachment_file_ids") @db.Uuid
-  isInternal        Boolean    @default(false) @map("is_internal")
+  attachmentFileIds String[]     @map("attachment_file_ids") @db.Uuid
+  isInternal        Boolean      @default(false) @map("is_internal")
   // Order threads only (contract OrderMessage `kind`): SORD-05 sets `change_request`; null reads as `message`.
   kind              MessageKind?
-  readAt            DateTime?  @map("read_at") @db.Timestamptz(3)
+  readAt            DateTime?    @map("read_at") @db.Timestamptz(3)
   // ADR-008 §8 / D3 / B-70 hold mark (FF_TRADE_HOLD only).
-  heldAt            DateTime?  @map("held_at") @db.Timestamptz(3)
-  holdFlagHitId     String?    @map("hold_flag_hit_id") @db.Uuid
-  holdFlagHit       FlagHit?   @relation("Message_holdFlagHit", fields: [holdFlagHitId], references: [id], onDelete: SetNull)
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  heldAt            DateTime?    @map("held_at") @db.Timestamptz(3)
+  holdFlagHitId     String?      @map("hold_flag_hit_id") @db.Uuid
+  holdFlagHit       FlagHit?     @relation("Message_holdFlagHit", fields: [holdFlagHitId], references: [id], onDelete: SetNull)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt         DateTime?    @map("deleted_at") @db.Timestamptz(3)
 
   @@index([threadType, threadId, createdAt])
   @@index([senderId])
@@ -1816,15 +1931,33 @@ model Payment {
   recordedBy          User?                @relation("Payment_recordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
   // M4 S3 (CTO D1): why the record exists. Tracking only (D-24): no money moves.
   createdReason       PaymentCreatedReason @default(order_accepted) @map("created_reason")
+  // M5 S1 (ADR-011 item 3, CTO D3): hold state, set exactly while status = on_hold (CHECK payments_hold_ck). Release
+  // returns to on_hold_from_status (received | pending_clearance), never to a client-chosen status.
+  onHoldFromStatus    PaymentStatus?       @map("on_hold_from_status")
+  holdSource          PaymentHoldSource?   @map("hold_source")
+  holdReason          String?              @map("hold_reason")
+  heldById            String?              @map("held_by_id") @db.Uuid
+  heldBy              User?                @relation("Payment_heldBy", fields: [heldById], references: [id], onDelete: SetNull)
+  heldAt              DateTime?            @map("held_at") @db.Timestamptz(3)
+  // M5 S1 (BR-PAY-05, PAY-04): reference of the recorded receipt (bank / L/C reference); tracking only (D-24).
+  receivedReference   String?              @map("received_reference")
+  // M5 S1 (PAY-08, D-06): the resolved dispute a recorded refund belongs to.
+  refundDisputeId     String?              @map("refund_dispute_id") @db.Uuid
+  refundDispute       Dispute?             @relation("Payment_refundDispute", fields: [refundDisputeId], references: [id], onDelete: Restrict)
+  // M5 S1 (ADR-005 optimistic concurrency): bumped by every guarded write.
+  version             Int                  @default(1)
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   settlementItems SettlementItem[] @relation("SettlementItem_payment")
+  receipts        PaymentReceipt[] @relation("PaymentReceipt_payment")
 
   @@index([orderId])
   @@index([status, clearanceEligibleAt])
   @@index([clearedById])
   @@index([recordedById])
+  @@index([heldById])
+  @@index([refundDisputeId])
   @@map("payments")
 }
 
@@ -1854,6 +1987,14 @@ model Settlement {
   secondApprovedById     String?          @map("second_approved_by_id") @db.Uuid
   secondApprovedBy       User?            @relation("Settlement_secondApprovedBy", fields: [secondApprovedById], references: [id], onDelete: SetNull)
   secondApprovedAt       DateTime?        @map("second_approved_at") @db.Timestamptz(3)
+  // M5 S2 (STL-06/07, BR-FIN-02/03): failure time (set while failed, kept after a retry) and retry count.
+  failedAt               DateTime?        @map("failed_at") @db.Timestamptz(3)
+  retryCount             Int              @default(0) @map("retry_count")
+  // M5 (ADR-011 item 5, B-15): rate used for net_usd_minor (1 for USD) and the effective_at of that fx_rates row;
+  // frozen at creation together with requires_second_approval.
+  fxRateToUsd            Decimal          @default(1) @map("fx_rate_to_usd") @db.Decimal(18, 8)
+  fxRateEffectiveAt      DateTime?        @map("fx_rate_effective_at") @db.Timestamptz(3)
+  version                Int              @default(1)
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1861,6 +2002,8 @@ model Settlement {
 
   @@index([supplierId, status])
   @@index([status, periodEnd])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
   @@index([createdById])
   @@index([firstApprovedById])
   @@index([secondApprovedById])
@@ -1902,11 +2045,14 @@ model Invoice {
   issuedAt     DateTime    @map("issued_at") @db.Timestamptz(3)
   issuedById   String?     @map("issued_by_id") @db.Uuid
   issuedBy     User?       @relation("Invoice_issuedBy", fields: [issuedById], references: [id], onDelete: SetNull)
+  // M5 S9 (BR-FIN-23 proposed, B-98, FF_INVOICE_STATUS): due date for status / aging; NULL while the flag is off.
+  dueAt        DateTime?   @map("due_at") @db.Timestamptz(3)
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([orderId, type, number])
   @@index([orderId])
+  @@index([issuedAt(sort: Desc)])
   @@index([fileObjectId])
   @@index([issuedById])
   @@map("invoices")
@@ -2014,36 +2160,59 @@ model Document {
 }
 
 model Dispute {
-  id                 String           @id @default(uuid(7)) @db.Uuid
-  publicId           String           @unique @default(dbgenerated("next_public_id('DSP'::text)")) @map("public_id")
-  orderId            String           @map("order_id") @db.Uuid
-  order              Order            @relation("Dispute_order", fields: [orderId], references: [id], onDelete: Restrict)
-  openedById         String           @map("opened_by_id") @db.Uuid
-  openedBy           User             @relation("Dispute_openedBy", fields: [openedById], references: [id], onDelete: Restrict)
-  openedByKind       CompanyKind      @map("opened_by_kind")
-  category           String
-  description        String
-  amountClaimedMinor BigInt?          @map("amount_claimed_minor")
-  currency           String           @default("USD") @db.Char(3)
-  priority           DisputePriority  @default(medium)
-  status             DisputeStatus    @default(open)
-  ownerId            String?          @map("owner_id") @db.Uuid
-  owner              User?            @relation("Dispute_owner", fields: [ownerId], references: [id], onDelete: SetNull)
-  decision           DisputeDecision?
-  resolutionNotes    String?          @map("resolution_notes")
-  refundAmountMinor  BigInt?          @map("refund_amount_minor")
-  firstResponseDue   DateTime?        @map("first_response_due") @db.Timestamptz(3)
-  resolvedAt         DateTime?        @map("resolved_at") @db.Timestamptz(3)
-  closedAt           DateTime?        @map("closed_at") @db.Timestamptz(3)
-  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                     String           @id @default(uuid(7)) @db.Uuid
+  publicId               String           @unique @default(dbgenerated("next_public_id('DSP'::text)")) @map("public_id")
+  orderId                String           @map("order_id") @db.Uuid
+  order                  Order            @relation("Dispute_order", fields: [orderId], references: [id], onDelete: Restrict)
+  openedById             String           @map("opened_by_id") @db.Uuid
+  openedBy               User             @relation("Dispute_openedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  openedByKind           CompanyKind      @map("opened_by_kind")
+  category               String
+  description            String
+  amountClaimedMinor     BigInt?          @map("amount_claimed_minor")
+  currency               String           @default("USD") @db.Char(3)
+  priority               DisputePriority  @default(medium)
+  status                 DisputeStatus    @default(open)
+  ownerId                String?          @map("owner_id") @db.Uuid
+  owner                  User?            @relation("Dispute_owner", fields: [ownerId], references: [id], onDelete: SetNull)
+  decision               DisputeDecision?
+  resolutionNotes        String?          @map("resolution_notes")
+  refundAmountMinor      BigInt?          @map("refund_amount_minor")
+  firstResponseDue       DateTime?        @map("first_response_due") @db.Timestamptz(3)
+  resolvedAt             DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  closedAt               DateTime?        @map("closed_at") @db.Timestamptz(3)
+  // M5 S3 (06 §12, BR-DSP-08/12, ADR-011 item 8): workflow stamps.
+  assignedAt             DateTime?        @map("assigned_at") @db.Timestamptz(3)
+  investigationStartedAt DateTime?        @map("investigation_started_at") @db.Timestamptz(3)
+  // Set exactly while waiting_info (CHECK disputes_m5_ck): the party asked for information (BR-DSP-08).
+  infoRequestedFrom      CompanyKind?     @map("info_requested_from")
+  infoRequestedAt        DateTime?        @map("info_requested_at") @db.Timestamptz(3)
+  // Escalation is a non-status update (scope §5 M4). escalated_to_id only with FF_ESCALATION_ROUTING on (B-96).
+  escalatedAt            DateTime?        @map("escalated_at") @db.Timestamptz(3)
+  escalatedById          String?          @map("escalated_by_id") @db.Uuid
+  escalatedBy            User?            @relation("Dispute_escalatedBy", fields: [escalatedById], references: [id], onDelete: SetNull)
+  escalationReason       String?          @map("escalation_reason")
+  escalatedToId          String?          @map("escalated_to_id") @db.Uuid
+  escalatedTo            User?            @relation("Dispute_escalatedTo", fields: [escalatedToId], references: [id], onDelete: SetNull)
+  decidedById            String?          @map("decided_by_id") @db.Uuid
+  decidedBy              User?            @relation("Dispute_decidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  version                Int              @default(1)
+  createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  evidence Evidence[] @relation("Evidence_dispute")
+  evidence       Evidence[]     @relation("Evidence_dispute")
+  events         DisputeEvent[] @relation("DisputeEvent_dispute")
+  refundPayments Payment[]      @relation("Payment_refundDispute")
 
   @@index([orderId])
   @@index([status, priority])
   @@index([ownerId, status])
   @@index([openedById])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@index([escalatedById])
+  @@index([escalatedToId])
+  @@index([decidedById])
   @@map("disputes")
 }
 
@@ -2067,39 +2236,55 @@ model Evidence {
 }
 
 model Ticket {
-  id                String           @id @default(uuid(7)) @db.Uuid
-  publicId          String           @unique @default(dbgenerated("next_public_id('TKT'::text)")) @map("public_id")
-  requesterId       String           @map("requester_id") @db.Uuid
-  requester         User             @relation("Ticket_requester", fields: [requesterId], references: [id], onDelete: Restrict)
-  companyKind       CompanyKind?     @map("company_kind")
-  buyerCompanyId    String?          @map("buyer_company_id") @db.Uuid
-  buyerCompany      BuyerCompany?    @relation("Ticket_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: SetNull)
-  supplierCompanyId String?          @map("supplier_company_id") @db.Uuid
-  supplierCompany   SupplierCompany? @relation("Ticket_supplierCompany", fields: [supplierCompanyId], references: [id], onDelete: SetNull)
-  channel           TicketChannel    @default(web)
-  category          String
-  priority          TicketPriority   @default(medium)
-  status            TicketStatus     @default(open)
-  assigneeId        String?          @map("assignee_id") @db.Uuid
-  assignee          User?            @relation("Ticket_assignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  subject           String
-  description       String?
-  relatedType       String?          @map("related_type")
-  relatedId         String?          @map("related_id") @db.Uuid
-  firstResponseDue  DateTime?        @map("first_response_due") @db.Timestamptz(3)
-  resolutionDue     DateTime?        @map("resolution_due") @db.Timestamptz(3)
-  firstRespondedAt  DateTime?        @map("first_responded_at") @db.Timestamptz(3)
-  resolvedAt        DateTime?        @map("resolved_at") @db.Timestamptz(3)
-  closedAt          DateTime?        @map("closed_at") @db.Timestamptz(3)
-  resolutionType    String?          @map("resolution_type")
-  resolutionSummary String?          @map("resolution_summary")
-  slaPausedMs       BigInt           @default(0) @map("sla_paused_ms")
-  slaPausedAt       DateTime?        @map("sla_paused_at") @db.Timestamptz(3)
-  reopenedCount     Int              @default(0) @map("reopened_count")
-  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                    String                @id @default(uuid(7)) @db.Uuid
+  publicId              String                @unique @default(dbgenerated("next_public_id('TKT'::text)")) @map("public_id")
+  requesterId           String                @map("requester_id") @db.Uuid
+  requester             User                  @relation("Ticket_requester", fields: [requesterId], references: [id], onDelete: Restrict)
+  companyKind           CompanyKind?          @map("company_kind")
+  buyerCompanyId        String?               @map("buyer_company_id") @db.Uuid
+  buyerCompany          BuyerCompany?         @relation("Ticket_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: SetNull)
+  supplierCompanyId     String?               @map("supplier_company_id") @db.Uuid
+  supplierCompany       SupplierCompany?      @relation("Ticket_supplierCompany", fields: [supplierCompanyId], references: [id], onDelete: SetNull)
+  channel               TicketChannel         @default(web)
+  category              String
+  priority              TicketPriority        @default(medium)
+  status                TicketStatus          @default(open)
+  assigneeId            String?               @map("assignee_id") @db.Uuid
+  assignee              User?                 @relation("Ticket_assignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  subject               String
+  description           String?
+  relatedType           String?               @map("related_type")
+  relatedId             String?               @map("related_id") @db.Uuid
+  firstResponseDue      DateTime?             @map("first_response_due") @db.Timestamptz(3)
+  resolutionDue         DateTime?             @map("resolution_due") @db.Timestamptz(3)
+  firstRespondedAt      DateTime?             @map("first_responded_at") @db.Timestamptz(3)
+  resolvedAt            DateTime?             @map("resolved_at") @db.Timestamptz(3)
+  closedAt              DateTime?             @map("closed_at") @db.Timestamptz(3)
+  // M5 S4 (BR-TKT-04): enum since M5 (was free text, never written before M5).
+  resolutionType        TicketResolutionType? @map("resolution_type")
+  resolutionSummary     String?               @map("resolution_summary")
+  slaPausedMs           BigInt                @default(0) @map("sla_paused_ms")
+  slaPausedAt           DateTime?             @map("sla_paused_at") @db.Timestamptz(3)
+  reopenedCount         Int                   @default(0) @map("reopened_count")
+  // M5 S4 (scope §5 M9): a merged ticket is closed as duplicate and points at the ticket it was merged into.
+  mergedIntoId          String?               @map("merged_into_id") @db.Uuid
+  mergedInto            Ticket?               @relation("Ticket_mergedInto", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  // M5 S4 (BR-TKT-06): a new ticket created after the 30-day reopen window links to the old one.
+  linkedTicketId        String?               @map("linked_ticket_id") @db.Uuid
+  linkedTicket          Ticket?               @relation("Ticket_linkedTicket", fields: [linkedTicketId], references: [id], onDelete: SetNull)
+  // M5 S4 (ADR-011 item 8): CRON-07 stamps, written once. Reads compute the indicator from the due times.
+  slaAtRiskAt           DateTime?             @map("sla_at_risk_at") @db.Timestamptz(3)
+  slaBreachedAt         DateTime?             @map("sla_breached_at") @db.Timestamptz(3)
+  firstResponseBreached Boolean               @default(false) @map("first_response_breached")
+  version               Int                   @default(1)
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  messages TicketMessage[] @relation("TicketMessage_ticket")
+  messages      TicketMessage[]    @relation("TicketMessage_ticket")
+  mergedTickets Ticket[]           @relation("Ticket_mergedInto")
+  linkedFrom    Ticket[]           @relation("Ticket_linkedTicket")
+  events        TicketEvent[]      @relation("TicketEvent_ticket")
+  escalations   TicketEscalation[] @relation("TicketEscalation_ticket")
 
   @@index([status, priority])
   @@index([assigneeId, status])
@@ -2108,6 +2293,10 @@ model Ticket {
   @@index([relatedType, relatedId])
   @@index([buyerCompanyId])
   @@index([supplierCompanyId])
+  @@index([status, updatedAt(sort: Desc)])
+  @@index([category, status])
+  @@index([mergedIntoId])
+  @@index([linkedTicketId])
   @@map("tickets")
 }
 
@@ -2735,13 +2924,14 @@ model FileObject {
   updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt    DateTime?      @map("deleted_at") @db.Timestamptz(3)
 
-  productImages  ProductImage[]  @relation("ProductImage_fileObject")
-  invoices       Invoice[]       @relation("Invoice_fileObject")
-  documents      Document[]      @relation("Document_fileObject")
-  evidence       Evidence[]      @relation("Evidence_fileObject")
-  productImports ProductImport[] @relation("ProductImport_fileObject")
-  categoryImages Category[]      @relation("Category_imageUpload")
-  deliveryPhotos Order[]         @relation("Order_deliveryPhotoFile")
+  productImages   ProductImage[]   @relation("ProductImage_fileObject")
+  invoices        Invoice[]        @relation("Invoice_fileObject")
+  documents       Document[]       @relation("Document_fileObject")
+  evidence        Evidence[]       @relation("Evidence_fileObject")
+  productImports  ProductImport[]  @relation("ProductImport_fileObject")
+  categoryImages  Category[]       @relation("Category_imageUpload")
+  deliveryPhotos  Order[]          @relation("Order_deliveryPhotoFile")
+  paymentReceipts PaymentReceipt[] @relation("PaymentReceipt_fileObject")
 
   @@index([sha256])
   @@index([ownerId])
@@ -2906,4 +3096,259 @@ model IdempotencyKey {
   @@unique([userId, operationId, key])
   @@index([createdAt])
   @@map("idempotency_keys")
+}
+
+// =============================================================================================================
+// M5 Money, trust, support (docs/reviews/M5/scope.md §6 S1–S10, ADR-011; migration 20261203100000_m5_money_trust_support)
+// =============================================================================================================
+
+// M5 S3 (CTO D9, ADR-011 item 8): dispute timeline, shaped like order_events. Only writeDisputeEvent writes it, in
+// the same transaction as the audit_logs row. visibility = staff rows (internal notes, escalation) are never
+// returned to the parties. metadata holds public IDs and statuses only (never IP, user agent or e-mail).
+model DisputeEvent {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  disputeId      String               @map("dispute_id") @db.Uuid
+  dispute        Dispute              @relation("DisputeEvent_dispute", fields: [disputeId], references: [id], onDelete: Cascade)
+  kind           DisputeEventKind
+  fromStatus     DisputeStatus?       @map("from_status")
+  toStatus       DisputeStatus?       @map("to_status")
+  actorKind      OrderEventActor      @map("actor_kind")
+  actorId        String?              @map("actor_id") @db.Uuid
+  actor          User?                @relation("DisputeEvent_actor", fields: [actorId], references: [id], onDelete: SetNull)
+  // Buyer or supplier company the actor acted for (polymorphic by actor_kind, no FK); NULL for staff and system.
+  actorCompanyId String?              @map("actor_company_id") @db.Uuid
+  visibility     OrderEventVisibility @default(parties)
+  note           String?
+  metadata       Json                 @default("{}")
+  occurredAt     DateTime             @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([disputeId, occurredAt, id])
+  @@index([actorId])
+  @@index([kind, occurredAt])
+  @@map("dispute_events")
+}
+
+// M5 S4 (CTO D9, ADR-011 item 8): ticket timeline ("Activity timeline": created, assigned, status changes, SLA
+// events, escalations). Only writeTicketEvent writes it, with the audit row. Requester-visible = `parties`.
+model TicketEvent {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  ticketId       String               @map("ticket_id") @db.Uuid
+  ticket         Ticket               @relation("TicketEvent_ticket", fields: [ticketId], references: [id], onDelete: Cascade)
+  kind           TicketEventKind
+  fromStatus     TicketStatus?        @map("from_status")
+  toStatus       TicketStatus?        @map("to_status")
+  actorKind      OrderEventActor      @map("actor_kind")
+  actorId        String?              @map("actor_id") @db.Uuid
+  actor          User?                @relation("TicketEvent_actor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorCompanyId String?              @map("actor_company_id") @db.Uuid
+  visibility     OrderEventVisibility @default(parties)
+  note           String?
+  metadata       Json                 @default("{}")
+  occurredAt     DateTime             @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([ticketId, occurredAt, id])
+  @@index([actorId])
+  @@index([kind, occurredAt])
+  @@map("ticket_events")
+}
+
+// M5 S4 (BR-TKT-07, CTO D8, TKT-15/16): the linked case of a ticket escalation. Listed for the target team until a
+// member closes it with a note. Routing and notices (BR-TKT-19) only with FF_ESCALATION_ROUTING on (B-96).
+model TicketEscalation {
+  id          String                 @id @default(uuid(7)) @db.Uuid
+  ticketId    String                 @map("ticket_id") @db.Uuid
+  ticket      Ticket                 @relation("TicketEscalation_ticket", fields: [ticketId], references: [id], onDelete: Cascade)
+  targetTeam  TicketEscalationTarget @map("target_team")
+  reason      String
+  status      TicketEscalationStatus @default(open)
+  createdById String?                @map("created_by_id") @db.Uuid
+  createdBy   User?                  @relation("TicketEscalation_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
+  closedAt    DateTime?              @map("closed_at") @db.Timestamptz(3)
+  closedById  String?                @map("closed_by_id") @db.Uuid
+  closedBy    User?                  @relation("TicketEscalation_closedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  closeNote   String?                @map("close_note")
+  version     Int                    @default(1)
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([ticketId, createdAt])
+  @@index([targetTeam, status, createdAt(sort: Desc)])
+  @@index([createdById])
+  @@index([closedById])
+  @@map("ticket_escalations")
+}
+
+// M5 S6 (07 "canned responses", KB-07…11): staff reply snippets. KB-09…11 writes behind FF_KB_EDITOR (D-10).
+model CannedResponse {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  title     String
+  body      String
+  category  String?
+  status    KbStatus  @default(draft)
+  authorId  String?   @map("author_id") @db.Uuid
+  author    User?     @relation("CannedResponse_author", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([status, category])
+  @@index([authorId])
+  @@map("canned_responses")
+}
+
+// M5 S7 (06 §14, ADR-011 item 7, NTPL-01/02): per-notification and channel override of the registry default text
+// (apps/web/src/server/notify/registry.ts keys). Placeholders are validated by the API against the registry.
+model NotificationTemplate {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  eventKey    String              @map("event_key")
+  channel     NotificationChannel
+  subject     String?
+  body        String
+  updatedById String?             @map("updated_by_id") @db.Uuid
+  updatedBy   User?               @relation("NotificationTemplate_updatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([eventKey, channel])
+  @@index([updatedById])
+  @@map("notification_templates")
+}
+
+// M5 S8 (BR-ADM-04, CTO D12, ADR-011 item 11, ROLE-01…04): custom staff roles = extra grants of existing staff
+// permission keys on top of a system staff role. System roles (StaffRole enum) stay read-only.
+model CustomRole {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String
+  description String?
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdBy   User?    @relation("CustomRole_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedBy   User?    @relation("CustomRole_updatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  permissions CustomRolePermission[] @relation("CustomRolePermission_role")
+  assignments CustomRoleAssignment[] @relation("CustomRoleAssignment_role")
+
+  @@index([createdById])
+  @@index([updatedById])
+  @@map("custom_roles")
+}
+
+// Keys come from packages/shared PERMISSION_KEYS (checked by the API); the database refuses non-staff prefixes and
+// admin.users.impersonate (CLAUDE.md: impersonation is Super Admin and Support only).
+model CustomRolePermission {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  customRoleId  String     @map("custom_role_id") @db.Uuid
+  customRole    CustomRole @relation("CustomRolePermission_role", fields: [customRoleId], references: [id], onDelete: Cascade)
+  permissionKey String     @map("permission_key")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([customRoleId, permissionKey])
+  @@map("custom_role_permissions")
+}
+
+// Assignment of a custom role to a staff user. The API assigns only to users holding a system staff role (so 2FA
+// and the 30-minute timeout apply); deleting a role that has assignments is 409 role_in_use (FK Restrict).
+model CustomRoleAssignment {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  userId       String     @map("user_id") @db.Uuid
+  user         User       @relation("CustomRoleAssignment_user", fields: [userId], references: [id], onDelete: Cascade)
+  customRoleId String     @map("custom_role_id") @db.Uuid
+  customRole   CustomRole @relation("CustomRoleAssignment_role", fields: [customRoleId], references: [id], onDelete: Restrict)
+  grantedById  String?    @map("granted_by_id") @db.Uuid
+  grantedBy    User?      @relation("CustomRoleAssignment_grantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([userId, customRoleId])
+  @@index([customRoleId])
+  @@index([grantedById])
+  @@map("custom_role_assignments")
+}
+
+// M5 S9 (BR-TKT-02, SLA-01/02, read-only): seeded copy of the SLA targets per priority for display. The service
+// computes due times from packages/shared / ticket-sla.ts SLA_TARGETS; editing is B-101 (FF_EDITABLE_PLATFORM_SETTINGS).
+// Resolution is either clock minutes (Urgent 8 h, High 24 h) or business days (Medium 3, Low 5; B-30 calendar).
+model SlaPolicy {
+  id                     String         @id @default(uuid(7)) @db.Uuid
+  priority               TicketPriority @unique
+  firstResponseMinutes   Int            @map("first_response_minutes")
+  resolutionMinutes      Int?           @map("resolution_minutes")
+  resolutionBusinessDays Int?           @map("resolution_business_days")
+  createdAt              DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("sla_policies")
+}
+
+// M5 S9 (D-10, FF_SLA_ESCALATION_RULES, WF-081, SLA-04…07): "When … Then …" rules evaluated by CRON-07.
+model EscalationRule {
+  id               String                  @id @default(uuid(7)) @db.Uuid
+  name             String
+  trigger          EscalationRuleTrigger
+  // sla_at_risk: share of the SLA used (1–99 %); open_for_hours: hours a ticket stays open.
+  thresholdPercent Int?                    @map("threshold_percent")
+  openForHours     Int?                    @map("open_for_hours")
+  // Optional filters: empty priorities = any priority; NULL category = any category.
+  priorities       TicketPriority[]        @default([])
+  category         String?
+  action           EscalationRuleAction
+  notifyRoles      StaffRole[]             @default([]) @map("notify_roles")
+  targetTeam       TicketEscalationTarget? @map("target_team")
+  raisePriority    Boolean                 @default(false) @map("raise_priority")
+  enabled          Boolean                 @default(true)
+  position         Int                     @default(0)
+  createdById      String?                 @map("created_by_id") @db.Uuid
+  createdBy        User?                   @relation("EscalationRule_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById      String?                 @map("updated_by_id") @db.Uuid
+  updatedBy        User?                   @relation("EscalationRule_updatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([enabled, position])
+  @@index([createdById])
+  @@index([updatedById])
+  @@map("escalation_rules")
+}
+
+// M5 S9 (D-10, WF-084, SSET-01/02): per-agent support settings (queues = ticket categories, max load, availability).
+model SupportAgentProfile {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @unique @map("user_id") @db.Uuid
+  user        User     @relation("SupportAgentProfile_user", fields: [userId], references: [id], onDelete: Cascade)
+  queues      String[] @default([])
+  maxLoad     Int?     @map("max_load")
+  available   Boolean  @default(true)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedBy   User?    @relation("SupportAgentProfile_updatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([updatedById])
+  @@map("support_agent_profiles")
+}
+
+// M5 S9 (BR-FIN-09 proposed, B-19, FF_PAYMENT_RECEIPTS): buyer receipt documents for a payment. Ships empty.
+model PaymentReceipt {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  paymentId    String      @map("payment_id") @db.Uuid
+  payment      Payment     @relation("PaymentReceipt_payment", fields: [paymentId], references: [id], onDelete: Restrict)
+  number       String      @unique
+  amountMinor  BigInt      @map("amount_minor")
+  currency     String      @default("USD") @db.Char(3)
+  issuedAt     DateTime    @map("issued_at") @db.Timestamptz(3)
+  fileObjectId String?     @map("file_object_id") @db.Uuid
+  fileObject   FileObject? @relation("PaymentReceipt_fileObject", fields: [fileObjectId], references: [id], onDelete: SetNull)
+  issuedById   String?     @map("issued_by_id") @db.Uuid
+  issuedBy     User?       @relation("PaymentReceipt_issuedBy", fields: [issuedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([paymentId, issuedAt])
+  @@index([fileObjectId])
+  @@index([issuedById])
+  @@map("payment_receipts")
 }
