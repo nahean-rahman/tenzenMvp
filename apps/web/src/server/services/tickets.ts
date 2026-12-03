@@ -6,9 +6,12 @@
 //   SLA due times from BR-TKT-02 on the B-30 calendar. The description is also the first requester message, which
 //   carries the attachments (BR-FILE-03 ticket attachments).
 // - Replies (WORKFLOWS §Support ticket): pending → assigned (resume, B-30), resolved → assigned (BR-TKT-05), closed is
-//   read-only while FF_TICKET_CUSTOMER_REOPEN is off (409); with it on, BR-TKT-18 / BR-TKT-06 apply. Every status change
-//   goes through the ticket machine via transition() with its audit row; the assignee and Support are notified
-//   (BR-NOT-13). Internal notes are never returned (BR-TKT-08).
+//   read-only while FF_TICKET_CUSTOMER_REOPEN is off (409); with it on, BR-TKT-18 / BR-TKT-06 apply. Since M5 (T5-11,
+//   ADR-011 item 1) every status change goes through the ticket state service (`moveTicket`: machine row and actor,
+//   status-guarded update, audit row and `ticket_events` row in one transaction; the SLA pause is pushed on the B-30
+//   calendar); the assignee and Support are notified (BR-NOT-13). Internal notes are never returned (BR-TKT-08).
+// - Timeline (CTO D9): creation writes `status_changed` (null → open), a reply writes `replied`.
+// - WF-084 auto-reply (D-10, FF_SUPPORT_SETTINGS; settings SSET-04): sent after commit through the sandboxed adapter.
 import type { DbOrTx, Prisma } from "@tenzen/db";
 import {
   can,
@@ -18,17 +21,20 @@ import {
   type MyTicketReplyInput,
   type TicketStatus,
 } from "@tenzen/shared";
-import { actorOf, audit, transition, type RequestMeta } from "../audit";
+import { actorOf, audit, type RequestMeta } from "../audit";
 import { primaryBaseUrl } from "../base-url";
 import { now } from "../clock";
 import { db } from "../db";
 import { notificationEmail, sendEmail } from "../email";
 import { getFlags } from "../flags";
 import { conflict, notFound, validationFailed } from "../http/errors";
-import { dispatchNotification, flushNotificationEmails, type PendingNotificationEmail } from "../notify/registry";
+import { dispatchNotification, type PendingNotificationEmail } from "../notify/registry";
 import type { SessionContext } from "../session";
+import type { OrderCaller, OrderParty } from "./order-state/events";
 import { offsetCursor, readOffset } from "./paging";
+import { lockTickets, moveTicket, writeTicketEvent } from "./ticket-state";
 import { slaDueDates } from "./ticket-sla";
+import { runTradeTransaction } from "./trade-state";
 import { uploadContentPath } from "./uploads";
 
 /** Attachment owner type on file_objects (UPL-05 reads it). */
@@ -80,6 +86,9 @@ export function ticketCategoryOf(stored: string): TicketCategoryValue {
 
 // ---- DTOs -------------------------------------------------------------------------------------------------------------
 
+/** BR-TKT-06 link: `linked_ticket_id` (M5 S4); M2 rows stored it as related type `ticket`. */
+const linkedIdOf = (t: TicketRow): string | null => t.linkedTicketId ?? (t.relatedType === "ticket" ? t.relatedId : null);
+
 interface Lookups {
   orders: Map<string, string>;
   tickets: Map<string, string>;
@@ -88,7 +97,7 @@ interface Lookups {
 
 async function lookups(tx: DbOrTx, rows: TicketRow[]): Promise<Lookups> {
   const orderIds = rows.filter((t) => t.relatedType === "order" && t.relatedId).map((t) => t.relatedId!);
-  const ticketIds = rows.filter((t) => t.relatedType === "ticket" && t.relatedId).map((t) => t.relatedId!);
+  const ticketIds = rows.map(linkedIdOf).filter((x): x is string => !!x);
   const [orders, tickets, last] = await Promise.all([
     orderIds.length ? tx.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, publicId: true } }) : [],
     ticketIds.length ? tx.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true, publicId: true } }) : [],
@@ -161,7 +170,7 @@ async function ticketDto(tx: DbOrTx, t: TicketRow, reopenFlag: boolean) {
     messages: await messageDtos(tx, t, messages),
     // B-64: Closed is read-only to the customer while FF_TICKET_CUSTOMER_REOPEN is off ("Create a new ticket").
     canReply: t.status !== "closed" || reopenFlag,
-    linkedTicketId: t.relatedType === "ticket" && t.relatedId ? (l.tickets.get(t.relatedId) ?? null) : null,
+    linkedTicketId: linkedIdOf(t) ? (l.tickets.get(linkedIdOf(t)!) ?? null) : null,
     resolvedAt: t.resolvedAt?.toISOString() ?? null,
     closedAt: t.closedAt?.toISOString() ?? null,
   };
@@ -247,53 +256,99 @@ async function readableOrderId(ctx: SessionContext, publicId: string | undefined
   return o.id;
 }
 
+/** The requester's timeline party: the buyer or supplier side of the ticket (a requester without a company is shown on the buyer side, as RTKT links do). */
+function requesterParty(ctx: SessionContext, t: { companyKind: "buyer" | "supplier" | null; buyerCompanyId: string | null; supplierCompanyId: string | null }): OrderParty {
+  if (t.companyKind === "buyer" && t.buyerCompanyId) return { kind: "buyer", userId: ctx.user.id, companyId: t.buyerCompanyId };
+  if (t.companyKind === "supplier" && t.supplierCompanyId) return { kind: "supplier", userId: ctx.user.id, companyId: t.supplierCompanyId };
+  return { kind: "buyer", userId: ctx.user.id, companyId: null };
+}
+
+/**
+ * The state-service caller for a requester-driven move. `by` is the machine actor: `system` for the B-30 resume and the
+ * BR-TKT-05 customer reply (scope §5 M8, the machine lists those rows for `system`), `support.tickets.own` for the
+ * BR-TKT-18 reopen. The audit row names the requester (with `metadata.trigger`, reviewer R-11).
+ */
+function requesterCaller(ctx: SessionContext, t: Parameters<typeof requesterParty>[1], by: string, meta: RequestMeta): OrderCaller {
+  return {
+    by,
+    audit: actorOf(ctx, t.companyKind ?? undefined),
+    party: requesterParty(ctx, t),
+    meta,
+    impersonation: ctx.impersonation ?? undefined,
+  };
+}
+
+/** WF-084 auto-reply (D-10, FF_SUPPORT_SETTINGS) to the requester of a new self-service ticket; failures are logged. */
+async function sendAutoReply(ctx: SessionContext, ticket: { publicId: string; companyKind: "buyer" | "supplier" | null }): Promise<void> {
+  try {
+    const { loadSupportSettings } = await import("./support/settings");
+    const s = await loadSupportSettings();
+    if (!s.autoReply.enabled || !s.autoReply.subject || !s.autoReply.body) return;
+    const base = primaryBaseUrl();
+    const path = ticket.companyKind === "supplier" ? "/supplier/support" : "/buyer/support";
+    await sendEmail({
+      to: ctx.user.email,
+      ...notificationEmail({ title: `${s.autoReply.subject} (${ticket.publicId})`, body: s.autoReply.body, url: `${base}${path}/${ticket.publicId}` }),
+    });
+  } catch (err) {
+    console.error("[tickets] auto-reply not sent", err instanceof Error ? err.message : err);
+  }
+}
+
 export async function createMyTicket(ctx: SessionContext, input: MyTicketCreateInput, meta: RequestMeta) {
   const relatedOrder = await readableOrderId(ctx, input.relatedOrderId);
   const flags = await getFlags();
   const company = requesterCompany(ctx);
-  return db().$transaction(async (tx) => {
-    const at = now();
-    const t = await tx.ticket.create({
-      data: {
-        requesterId: ctx.user.id,
-        ...company,
-        channel: "web",
-        category: input.category,
-        priority: "medium",
-        status: "open",
-        subject: input.subject,
-        description: input.description,
-        ...(relatedOrder ? { relatedType: "order", relatedId: relatedOrder } : {}),
-        ...slaDueDates("medium", at),
-        createdAt: at,
-      },
-    });
-    const files = await claimAttachments(tx, ctx, input.attachmentUploadIds, t.id);
-    await tx.ticketMessage.create({
-      data: { ticketId: t.id, senderId: ctx.user.id, body: input.description, isInternal: false, attachmentFileIds: files, createdAt: at },
-    });
-    await audit(tx, {
-      actor: actorOf(ctx, company.companyKind ?? undefined),
-      action: "ticket.created",
-      entityType: "Ticket",
-      entityId: t.id,
-      entityPublicId: t.publicId,
-      after: {
-        status: "open",
-        category: input.category,
-        priority: "medium",
-        channel: "web",
-        companyKind: company.companyKind,
-        relatedOrderId: input.relatedOrderId ?? null,
-        attachments: files.length,
-        firstResponseDue: t.firstResponseDue?.toISOString() ?? null,
-        resolutionDue: t.resolutionDue?.toISOString() ?? null,
-      },
-      meta,
-    });
-    // No notification on creation (BR-NOT-13 covers replies and status changes); the M5 queue lists new tickets.
-    return ticketDto(tx, t, flags.FF_TICKET_CUSTOMER_REOPEN);
-  });
+  const dto = await runTradeTransaction(
+    async (tt) => {
+      const tx = tt.tx;
+      const at = tt.at;
+      const t = await tx.ticket.create({
+        data: {
+          requesterId: ctx.user.id,
+          ...company,
+          channel: "web",
+          category: input.category,
+          priority: "medium",
+          status: "open",
+          subject: input.subject,
+          description: input.description,
+          ...(relatedOrder ? { relatedType: "order", relatedId: relatedOrder } : {}),
+          ...slaDueDates("medium", at),
+          createdAt: at,
+        },
+      });
+      const files = await claimAttachments(tx, ctx, input.attachmentUploadIds, t.id);
+      await tx.ticketMessage.create({
+        data: { ticketId: t.id, senderId: ctx.user.id, body: input.description, isInternal: false, attachmentFileIds: files, createdAt: at },
+      });
+      await audit(tx, {
+        actor: actorOf(ctx, company.companyKind ?? undefined),
+        action: "ticket.created",
+        entityType: "Ticket",
+        entityId: t.id,
+        entityPublicId: t.publicId,
+        after: {
+          status: "open",
+          category: input.category,
+          priority: "medium",
+          channel: "web",
+          companyKind: company.companyKind,
+          relatedOrderId: input.relatedOrderId ?? null,
+          attachments: files.length,
+          firstResponseDue: t.firstResponseDue?.toISOString() ?? null,
+          resolutionDue: t.resolutionDue?.toISOString() ?? null,
+        },
+        meta,
+      });
+      await writeTicketEvent(tt, { ticketId: t.id, kind: "status_changed", fromStatus: null, toStatus: "open", party: requesterCaller(ctx, company, "system", meta).party, metadata: { channel: "web" } });
+      // No notification on creation (BR-NOT-13 covers replies and status changes); the M5 queue lists new tickets.
+      return ticketDto(tx, t, flags.FF_TICKET_CUSTOMER_REOPEN);
+    },
+    { flags },
+  );
+  if (flags.FF_SUPPORT_SETTINGS) await sendAutoReply(ctx, { publicId: dto.id, companyKind: dto.workspace });
+  return dto;
 }
 
 // ---- RTKT-03 ----------------------------------------------------------------------------------------------------------
@@ -334,98 +389,98 @@ async function notifySupport(tx: DbOrTx, t: TicketRow): Promise<PendingNotificat
 export async function replyMyTicket(ctx: SessionContext, publicId: string, input: MyTicketReplyInput, meta: RequestMeta) {
   const flags = await getFlags();
   const reopenFlag = flags.FF_TICKET_CUSTOMER_REOPEN;
-  const { result, emails } = await db().$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM tickets WHERE public_id = ${publicId} AND requester_id = ${ctx.user.id}::uuid FOR UPDATE`;
-    if (locked.length === 0) throw notFound("Ticket");
-    let t = await tx.ticket.findUniqueOrThrow({ where: { id: locked[0]!.id } });
-    const at = now();
-    const actor = actorOf(ctx, t.companyKind ?? undefined);
-    const from = t.status;
-    let target = t;
+  return runTradeTransaction(
+    async (tt) => {
+      const tx = tt.tx;
+      const own = await tx.ticket.findFirst({ where: { publicId, requesterId: ctx.user.id }, select: { id: true } });
+      if (!own) throw notFound("Ticket");
+      const [locked] = await lockTickets(tt, [own.id]);
+      if (!locked) throw notFound("Ticket");
+      let t = await tx.ticket.findUniqueOrThrow({ where: { id: own.id } });
+      const at = tt.at;
+      const actor = actorOf(ctx, t.companyKind ?? undefined);
+      const from = t.status;
+      let target = t;
+      const trigger = { trigger: "customer_reply" };
 
-    if (from === "pending") {
-      // B-30 default (BR-TKT-13): a customer reply resumes the ticket and the SLA timer.
-      await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "resume", actor, metadata: { trigger: "customer_reply" }, meta });
-      const paused = t.slaPausedAt ? Math.max(0, at.getTime() - t.slaPausedAt.getTime()) : 0;
-      target = await tx.ticket.update({
-        where: { id: t.id },
-        data: {
-          status: "assigned",
-          slaPausedAt: null,
-          slaPausedMs: { increment: BigInt(paused) },
-          ...(t.resolutionDue && paused ? { resolutionDue: new Date(t.resolutionDue.getTime() + paused) } : {}),
-        },
+      if (from === "pending") {
+        // B-30 default (BR-TKT-13, scope §5 M8): a customer reply resumes the ticket and the SLA timer.
+        await moveTicket(tt, locked, { to: "assigned", action: "resume", caller: requesterCaller(ctx, t, "system", meta), metadata: trigger, eventMetadata: trigger });
+        target = await tx.ticket.findUniqueOrThrow({ where: { id: t.id } });
+      } else if (from === "resolved") {
+        // BR-TKT-05: a customer reply on Resolved reopens to Assigned. The machine lists this transition for the system
+        // actor; the audit row names the requester, so `metadata.trigger` records why (reviewer R-11).
+        await moveTicket(tt, locked, { to: "assigned", action: "customer_reply", caller: requesterCaller(ctx, t, "system", meta), after: { reopenedCount: t.reopenedCount + 1 }, metadata: trigger, eventMetadata: trigger });
+        target = await tx.ticket.findUniqueOrThrow({ where: { id: t.id } });
+      } else if (from === "closed") {
+        if (!reopenFlag) {
+          // B-64: read-only to the customer; the UI offers "Create a new ticket" (RTKT-02).
+          throw conflict("invalid_state_transition", "This ticket is closed. Create a new ticket instead.", { entity: "ticket", currentStatus: "closed", attemptedAction: "reply" });
+        }
+        const withinWindow = !!t.closedAt && at.getTime() - t.closedAt.getTime() <= REOPEN_WINDOW_DAYS * DAY_MS;
+        if (withinWindow && !t.mergedIntoId) {
+          // BR-TKT-18 (proposed, FF_TICKET_CUSTOMER_REOPEN) with BR-TKT-06: reopen within 30 days of closing.
+          await moveTicket(tt, locked, { to: "assigned", action: "reopen", caller: requesterCaller(ctx, t, "support.tickets.own", meta), after: { reopenedCount: t.reopenedCount + 1 }, metadata: trigger, eventMetadata: trigger });
+          target = await tx.ticket.findUniqueOrThrow({ where: { id: t.id } });
+        } else {
+          // BR-TKT-06: later replies start a new ticket linked to the old one.
+          target = await tx.ticket.create({
+            data: {
+              requesterId: t.requesterId,
+              companyKind: t.companyKind,
+              buyerCompanyId: t.buyerCompanyId,
+              supplierCompanyId: t.supplierCompanyId,
+              channel: "web",
+              category: ticketCategoryOf(t.category),
+              priority: "medium",
+              status: "open",
+              subject: t.subject,
+              description: input.body,
+              linkedTicketId: t.id,
+              ...slaDueDates("medium", at),
+              createdAt: at,
+            },
+          });
+          await audit(tx, {
+            actor,
+            action: "ticket.created",
+            entityType: "Ticket",
+            entityId: target.id,
+            entityPublicId: target.publicId,
+            after: { status: "open", category: target.category, priority: "medium", channel: "web", linkedTicketId: t.publicId },
+            metadata: { linkedFrom: t.publicId, ...trigger },
+            meta,
+          });
+          const party = requesterCaller(ctx, t, "system", meta).party;
+          await writeTicketEvent(tt, { ticketId: target.id, kind: "status_changed", fromStatus: null, toStatus: "open", party, metadata: { linkedFrom: t.publicId } });
+          await writeTicketEvent(tt, { ticketId: target.id, kind: "linked", party, metadata: { linkedId: t.publicId } });
+          await writeTicketEvent(tt, { ticketId: t.id, kind: "linked", party, metadata: { linkedId: target.publicId } });
+        }
+      }
+
+      const files = await claimAttachments(tx, ctx, input.attachmentUploadIds, target.id);
+      const msg = await tx.ticketMessage.create({
+        data: { ticketId: target.id, senderId: ctx.user.id, body: input.body, isInternal: false, attachmentFileIds: files, createdAt: at },
+        include: { sender: { select: { id: true, name: true } } },
       });
-    } else if (from === "resolved") {
-      // BR-TKT-05: a customer reply on Resolved reopens to Assigned. The machine lists this transition for system /
-      // support actors; the audit row names the requester, so `metadata.trigger` records why (reviewer R-11).
-      await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "customer_reply", actor, after: { reopenedCount: t.reopenedCount + 1 }, metadata: { trigger: "customer_reply" }, meta });
-      target = await tx.ticket.update({ where: { id: t.id }, data: { status: "assigned", resolvedAt: null, reopenedCount: { increment: 1 } } });
-    } else if (from === "closed") {
-      if (!reopenFlag) {
-        // B-64: read-only to the customer; the UI offers "Create a new ticket" (RTKT-02).
-        throw conflict("invalid_state_transition", "This ticket is closed. Create a new ticket instead.", { currentStatus: "closed", attemptedAction: "reply" });
-      }
-      const withinWindow = !!t.closedAt && at.getTime() - t.closedAt.getTime() <= REOPEN_WINDOW_DAYS * DAY_MS;
-      if (withinWindow) {
-        // BR-TKT-18 (proposed, FF_TICKET_CUSTOMER_REOPEN) with BR-TKT-06: reopen within 30 days of closing.
-        await transition(tx, { entity: "ticket", entityId: t.id, entityPublicId: t.publicId, from, to: "assigned", action: "reopen", actor, after: { reopenedCount: t.reopenedCount + 1 }, metadata: { trigger: "customer_reply" }, meta });
-        target = await tx.ticket.update({ where: { id: t.id }, data: { status: "assigned", closedAt: null, resolvedAt: null, reopenedCount: { increment: 1 } } });
-      } else {
-        // BR-TKT-06: later replies start a new ticket linked to the old one.
-        target = await tx.ticket.create({
-          data: {
-            requesterId: t.requesterId,
-            companyKind: t.companyKind,
-            buyerCompanyId: t.buyerCompanyId,
-            supplierCompanyId: t.supplierCompanyId,
-            channel: "web",
-            category: ticketCategoryOf(t.category),
-            priority: "medium",
-            status: "open",
-            subject: t.subject,
-            description: input.body,
-            relatedType: "ticket",
-            relatedId: t.id,
-            ...slaDueDates("medium", at),
-            createdAt: at,
-          },
-        });
-        await audit(tx, {
-          actor,
-          action: "ticket.created",
-          entityType: "Ticket",
-          entityId: target.id,
-          entityPublicId: target.publicId,
-          after: { status: "open", category: target.category, priority: "medium", channel: "web", linkedTicketId: t.publicId },
-          meta,
-        });
-      }
-    }
-
-    const files = await claimAttachments(tx, ctx, input.attachmentUploadIds, target.id);
-    const msg = await tx.ticketMessage.create({
-      data: { ticketId: target.id, senderId: ctx.user.id, body: input.body, isInternal: false, attachmentFileIds: files, createdAt: at },
-      include: { sender: { select: { id: true, name: true } } },
-    });
-    await audit(tx, {
-      actor,
-      action: "ticket_message.created",
-      entityType: "TicketMessage",
-      entityId: msg.id,
-      entityPublicId: target.publicId,
-      after: { ticketId: target.publicId, author: "requester", attachments: files.length, statusBefore: from, statusAfter: target.status },
-      meta,
-    });
-    // Newest activity first in RTKT-01 (updatedAt), also when the status did not change.
-    t = await tx.ticket.update({ where: { id: target.id }, data: { updatedAt: at } });
-    const emails = await notifySupport(tx, t);
-    const [message] = await messageDtos(tx, t, [msg]);
-    return { result: { message: message!, ticket: await ticketDto(tx, t, reopenFlag) }, emails };
-  });
-  await flushNotificationEmails(emails);
-  return result;
+      await audit(tx, {
+        actor,
+        action: "ticket_message.created",
+        entityType: "TicketMessage",
+        entityId: msg.id,
+        entityPublicId: target.publicId,
+        after: { ticketId: target.publicId, author: "requester", attachments: files.length, statusBefore: from, statusAfter: target.status },
+        meta,
+      });
+      await writeTicketEvent(tt, { ticketId: target.id, kind: "replied", party: requesterCaller(ctx, target, "system", meta).party, metadata: { messageId: msg.id, author: "requester" } });
+      // Newest activity first in RTKT-01 (updatedAt), also when the status did not change.
+      t = await tx.ticket.update({ where: { id: target.id }, data: { updatedAt: at } });
+      tt.queueEmails(await notifySupport(tx, t));
+      const [message] = await messageDtos(tx, t, [msg]);
+      return { message: message!, ticket: await ticketDto(tx, t, reopenFlag) };
+    },
+    { flags },
+  );
 }
 
 // ---- CONT-01 (FF_CONTACT_FORM_TICKETS) ----------------------------------------------------------------------------------
