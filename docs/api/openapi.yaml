@@ -17640,7 +17640,7 @@ paths:
       operationId: getSupplierFinanceSummary
       summary: "Finance tiles"
       tags: [Finance]
-      description: "WF-053 summary tiles (05 §12): Pending clearance (payments `pending_clearance` or held from it), Cleared (30 d), Settled (YTD) and Exceptions (on hold, refunded, partially refunded), each a count plus one total per currency (no conversion); the clearance days for the status explainer and the current payout account's last 4 digits. Sales, logistics and viewer get 403 (\"Finance is restricted for your role\", BR-FIN-20). Payout requests and an \"available balance\" are not built (D-03, BR-FIN-17 rejected); the ledger, adjustments and running balance are B-18 (FF_BANK_RECONCILIATION, off).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: caller's active supplier membership company = target supplier company."
+      description: "WF-053 summary tiles (05 §12): Pending clearance (payments `pending_clearance` or held from it), Cleared (30 d), Settled (YTD) and Exceptions (on hold, refunded, partially refunded), each a count plus one total per currency (no conversion); the clearance days for the status explainer and the current payout account's last 4 digits. Amounts are `null` with `masked: true` when a \"view as\" session's staff user lacks `admin.finance.amounts.view` (CTO D13, ADR-011 item 9); counts, statuses and dates stay visible. Sales, logistics and viewer get 403 (\"Finance is restricted for your role\", BR-FIN-20). Payout requests and an \"available balance\" are not built (D-03, BR-FIN-17 rejected); the ledger, adjustments and running balance are B-18 (FF_BANK_RECONCILIATION, off).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: caller's active supplier membership company = target supplier company."
       responses:
         "200":
           description: Summary
@@ -17674,7 +17674,7 @@ paths:
       operationId: listSupplierPayments
       summary: "Order payments with clearance status"
       tags: [Finance]
-      description: "WF-053 order payment table and WF-054 history (05 §12: order, buyer, amount, payment status, clearance status, expected clearance date). Payments of the company's orders, newest first; filters `status` (repeatable), `q` (order id, buyer name). `clearance` is the ADR-011 item 2 predicate (expected date = `clearance_eligible_at`; \"Held: dispute\" when blocked). Hold reasons and staff names are never returned. Sales, logistics and viewer get 403 (\"Finance is restricted for your role\", BR-FIN-20). Payout requests and an \"available balance\" are not built (D-03, BR-FIN-17 rejected); the ledger, adjustments and running balance are B-18 (FF_BANK_RECONCILIATION, off).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: payment.order.supplier_id = caller's active supplier company."
+      description: "WF-053 order payment table and WF-054 history (05 §12: order, buyer, amount, payment status, clearance status, expected clearance date). Payments of the company's orders, newest first; filters `status` (repeatable), `q` (order id, buyer name). `clearance` is the ADR-011 item 2 predicate (expected date = `clearance_eligible_at`; \"Held: dispute\" when blocked). Hold reasons and staff names are never returned. Amounts are `null` with `masked: true` when a \"view as\" session's staff user lacks `admin.finance.amounts.view` (CTO D13, ADR-011 item 9); counts, statuses and dates stay visible. Sales, logistics and viewer get 403 (\"Finance is restricted for your role\", BR-FIN-20). Payout requests and an \"available balance\" are not built (D-03, BR-FIN-17 rejected); the ledger, adjustments and running balance are B-18 (FF_BANK_RECONCILIATION, off).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: payment.order.supplier_id = caller's active supplier company."
       parameters:
         - name: status
           in: query
@@ -17720,7 +17720,7 @@ paths:
       operationId: listSupplierSettlements
       summary: "Settlement history (D-03, no payout request)"
       tags: [Finance]
-      description: "WF-053 settlement history and WF-054 Payment History (tracking-only, D-03): settlement ID, period, orders, gross, fees (hidden while FF_PLATFORM_FEE is off, B-17), net, payout date, status. Newest first; filter `status`. Sales, logistics and viewer get 403 (\"Finance is restricted for your role\", BR-FIN-20). Payout requests and an \"available balance\" are not built (D-03, BR-FIN-17 rejected); the ledger, adjustments and running balance are B-18 (FF_BANK_RECONCILIATION, off).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: settlement.supplier_id = caller's active supplier company."
+      description: "WF-053 settlement history and WF-054 Payment History (tracking-only, D-03): settlement ID, period, orders, gross, fees (hidden while FF_PLATFORM_FEE is off, B-17), net, payout date, status. Newest first; filter `status`. Amounts are `null` with `masked: true` when a \"view as\" session's staff user lacks `admin.finance.amounts.view` (CTO D13, ADR-011 item 9); counts, statuses and dates stay visible. Sales, logistics and viewer get 403 (\"Finance is restricted for your role\", BR-FIN-20). Payout requests and an \"available balance\" are not built (D-03, BR-FIN-17 rejected); the ledger, adjustments and running balance are B-18 (FF_BANK_RECONCILIATION, off).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: settlement.supplier_id = caller's active supplier company."
       parameters:
         - name: status
           in: query
@@ -17766,7 +17766,7 @@ paths:
       operationId: getSupplierSettlement
       summary: "Settlement detail (bank masked)"
       tags: [Finance]
-      description: "WF-053 settlement detail (05 §12): orders included, fee breakdown (hidden while FF_PLATFORM_FEE is off), bank last 4 digits (BR-FIN-14, snapshot at creation), payout reference. No approver identities. Another company's settlement → 404 (OWN_SUPPLIER). Sales, logistics and viewer get 403 (\"Finance is restricted for your role\", BR-FIN-20). Payout requests and an \"available balance\" are not built (D-03, BR-FIN-17 rejected); the ledger, adjustments and running balance are B-18 (FF_BANK_RECONCILIATION, off).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: settlement.supplier_id = caller's active supplier company."
+      description: "WF-053 settlement detail (05 §12): orders included, fee breakdown (hidden while FF_PLATFORM_FEE is off), bank last 4 digits (BR-FIN-14, snapshot at creation), payout reference. No approver identities. Another company's settlement → 404 (OWN_SUPPLIER). Amounts are `null` with `masked: true` when a \"view as\" session's staff user lacks `admin.finance.amounts.view` (CTO D13, ADR-011 item 9); counts, statuses and dates stay visible. Sales, logistics and viewer get 403 (\"Finance is restricted for your role\", BR-FIN-20). Payout requests and an \"available balance\" are not built (D-03, BR-FIN-17 rejected); the ledger, adjustments and running balance are B-18 (FF_BANK_RECONCILIATION, off).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: settlement.supplier_id = caller's active supplier company."
       parameters:
         - name: settlementId
           in: path
@@ -34647,16 +34647,18 @@ components:
       additionalProperties: false
     SupplierFinanceTile:
       type: object
-      required: [count, totals]
+      required: [count, totals, masked]
       properties:
         count:
           type: integer
           minimum: 0
         totals:
-          type: array
+          type: [array, "null"]
           items:
             $ref: "#/components/schemas/Money"
-          description: "One total per currency present (USD, BDT); no conversion"
+          description: "One total per currency present (USD, BDT); no conversion. Null when masked (CTO D13: a view-as session whose staff user lacks admin.finance.amounts.view)"
+        masked:
+          type: boolean
     SupplierFinanceSummary:
       type: object
       required: [pendingClearance, cleared30d, settledYtd, exceptions, clearanceDays, bankLast4]
@@ -34682,7 +34684,7 @@ components:
           description: "Current payout account, last 4 digits only (BR-FIN-14)"
     SupplierPaymentRow:
       type: object
-      required: [id, order, buyer, amount, status, clearance, settlement]
+      required: [id, order, buyer, amount, masked, status, clearance, settlement]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -34707,7 +34709,12 @@ components:
                 - $ref: "#/components/schemas/CountryCode"
                 - type: "null"
         amount:
-          $ref: "#/components/schemas/Money"
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "Null when masked (CTO D13)"
+        masked:
+          type: boolean
         status:
           $ref: "#/components/schemas/PaymentStatus"
         clearance:
@@ -34731,7 +34738,7 @@ components:
           $ref: "#/components/schemas/NextCursor"
     SupplierSettlementSummary:
       type: object
-      required: [id, status, periodStart, periodEnd, paymentCount, gross, fees, net, paidAt]
+      required: [id, status, periodStart, periodEnd, paymentCount, gross, fees, net, masked, paidAt]
       properties:
         id:
           $ref: "#/components/schemas/SettlementId"
@@ -34747,14 +34754,22 @@ components:
           type: integer
           minimum: 1
         gross:
-          $ref: "#/components/schemas/Money"
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "Null when masked (CTO D13)"
         fees:
           anyOf:
             - $ref: "#/components/schemas/Money"
-              description: "Null while FF_PLATFORM_FEE is off: the fee line is hidden (B-17)"
+              description: "Null while FF_PLATFORM_FEE is off: the fee line is hidden (B-17); also null when masked"
             - type: "null"
         net:
-          $ref: "#/components/schemas/Money"
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "Null when masked (CTO D13)"
+        masked:
+          type: boolean
         paidAt:
           type: [string, "null"]
           format: date-time
@@ -34785,13 +34800,19 @@ components:
                   buyerName:
                     type: [string, "null"]
                   gross:
-                    $ref: "#/components/schemas/Money"
+                    anyOf:
+                      - $ref: "#/components/schemas/Money"
+                      - type: "null"
+                    description: "Null when masked (CTO D13)"
                   fee:
                     anyOf:
                       - $ref: "#/components/schemas/Money"
                       - type: "null"
                   net:
-                    $ref: "#/components/schemas/Money"
+                    anyOf:
+                      - $ref: "#/components/schemas/Money"
+                      - type: "null"
+                    description: "Null when masked (CTO D13)"
             bankLast4:
               type: [string, "null"]
               pattern: "^[0-9]{4}$"

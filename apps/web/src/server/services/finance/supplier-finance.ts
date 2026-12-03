@@ -5,9 +5,10 @@
 // scopes; another company's settlement → 404). Roles without `supplier.finance.view` are refused by the route (403,
 // BR-FIN-20). Hold reasons and staff names are never returned.
 //
-// CTO D13 (masking under impersonation): the supplier DTOs have non-nullable amounts in the contract, so a "view as"
-// session whose staff user lacks `admin.finance.amounts.view` is refused (403 `amounts_masked`) instead of leaking them
-// (requested contract change: nullable amounts + `masked` on the Supplier* schemas, T5-13).
+// CTO D13 (masking under impersonation): a "view as" session whose staff user lacks `admin.finance.amounts.view` (e.g.
+// Support viewing as a supplier Finance user) reads SFIN-01…04 with every amount `null` and `masked: true`
+// (`mayViewSettlementAmounts`, finance-access/mask.ts; T5-13). Counts, statuses and dates stay visible. SFIN-05 needs
+// `supplier.finance.manage`, which a view-as principal never holds.
 import { type Prisma } from "@tenzen/db";
 import { ORDER_CLEARANCE_DAYS, clearanceState, type PaymentStatus, type SettlementStatus } from "@tenzen/shared";
 import { audit, actorOf, type RequestMeta } from "../../audit";
@@ -17,6 +18,7 @@ import { getFlags } from "../../flags";
 import { forbidden, notFound, validationFailed } from "../../http/errors";
 import type { MembershipInfo } from "../../session";
 import {
+  maskedMoney,
   mayViewSettlementAmounts,
   moneyDto,
   settlementReadVia,
@@ -30,13 +32,16 @@ import { dayRange, iso, utcDay, type Ctx } from "./common";
 
 const DAY = 86_400_000;
 
-function supplierScope(ctx: Ctx): MembershipInfo {
+/** The caller's supplier company and whether its amounts are visible (D13: false only under a masking view-as). */
+function supplierScope(ctx: Ctx): { m: MembershipInfo; visible: boolean } {
   const m = ctx.memberships.find((x) => x.companyKind === "supplier");
   if (!m) throw forbidden("missing_permission");
-  if (!mayViewSettlementAmounts(ctx, { supplierId: m.companyId }))
-    throw forbidden("amounts_masked", "Finance amounts are restricted for your staff role while viewing as this user.");
-  return m;
+  return { m, visible: mayViewSettlementAmounts(ctx, { supplierId: m.companyId }) };
 }
+
+/** A masked amount (`null`) or its money DTO. */
+const amountOrNull = (visible: boolean, minor: bigint | number, currency: string): MoneyDto | null =>
+  visible ? moneyDto(minor, currency) : null;
 
 /** One total per currency (no conversion). */
 function totals(rows: { currency: string; sum: bigint | null }[]): MoneyDto[] {
@@ -46,25 +51,26 @@ function totals(rows: { currency: string; sum: bigint | null }[]): MoneyDto[] {
     .map((r) => moneyDto(r.sum ?? 0n, r.currency));
 }
 
-async function paymentTile(where: Prisma.PaymentWhereInput) {
+async function paymentTile(where: Prisma.PaymentWhereInput, visible: boolean) {
   const g = await db().payment.groupBy({ by: ["currency"], where, _count: { _all: true }, _sum: { amountMinor: true } });
   return {
     count: g.reduce((n, r) => n + r._count._all, 0),
-    totals: totals(g.map((r) => ({ currency: r.currency, sum: r._sum.amountMinor }))),
+    totals: visible ? totals(g.map((r) => ({ currency: r.currency, sum: r._sum.amountMinor }))) : null,
+    masked: !visible,
   };
 }
 
 /** SFIN-01. */
 export async function getSupplierFinanceSummary(ctx: Ctx) {
-  const m = supplierScope(ctx);
+  const { m, visible } = supplierScope(ctx);
   const at = now();
   const scope = supplierPaymentsWhere(m.companyId);
   const yearStart = new Date(Date.UTC(at.getUTCFullYear(), 0, 1));
   const [pending, cleared, settled, exceptions, bank] = await Promise.all([
     paymentTile({
       AND: [scope, { OR: [{ status: "pending_clearance" }, { status: "on_hold", onHoldFromStatus: "pending_clearance" }] }],
-    }),
-    paymentTile({ AND: [scope, { clearedAt: { gte: new Date(at.getTime() - 30 * DAY) } }] }),
+    }, visible),
+    paymentTile({ AND: [scope, { clearedAt: { gte: new Date(at.getTime() - 30 * DAY) } }] }, visible),
     db()
       .settlement.groupBy({
         by: ["currency"],
@@ -74,9 +80,10 @@ export async function getSupplierFinanceSummary(ctx: Ctx) {
       })
       .then((g) => ({
         count: g.reduce((n, r) => n + r._count._all, 0),
-        totals: totals(g.map((r) => ({ currency: r.currency, sum: r._sum.netMinor }))),
+        totals: visible ? totals(g.map((r) => ({ currency: r.currency, sum: r._sum.netMinor }))) : null,
+        masked: !visible,
       })),
-    paymentTile({ AND: [scope, { status: { in: ["on_hold", "refunded", "partially_refunded"] } }] }),
+    paymentTile({ AND: [scope, { status: { in: ["on_hold", "refunded", "partially_refunded"] } }] }, visible),
     db().supplierBankAccount.findFirst({
       where: { supplierId: m.companyId, isPrimary: true, deletedAt: null },
       orderBy: { createdAt: "desc" },
@@ -108,7 +115,7 @@ const paymentRowSelect = {
 } as const satisfies Prisma.PaymentSelect;
 
 export async function listSupplierPayments(ctx: Ctx, q: { status?: PaymentStatus[]; q?: string; cursor?: string; limit: number }) {
-  const m = supplierScope(ctx);
+  const { m, visible } = supplierScope(ctx);
   const at = now();
   const offset = readOffset(q.cursor);
   const and: Prisma.PaymentWhereInput[] = [supplierPaymentsWhere(m.companyId)];
@@ -131,7 +138,7 @@ export async function listSupplierPayments(ctx: Ctx, q: { status?: PaymentStatus
         id: r.id,
         order: { id: r.order.publicId, status: r.order.status, hasOpenDispute: r.order.hasOpenDispute },
         buyer: { name: r.order.buyerCompany.name, country: r.order.buyerCompany.country?.trim() || null },
-        amount: moneyDto(r.amountMinor, r.currency),
+        ...maskedMoney(visible, r.amountMinor, r.currency),
         status: r.status,
         clearance: clearanceState(
           { status: r.status, clearanceEligibleAt: r.clearanceEligibleAt, holdSource: r.holdSource ?? null },
@@ -166,22 +173,23 @@ const settlementSelect = {
 } as const satisfies Prisma.SettlementSelect;
 type SettlementRow = Prisma.SettlementGetPayload<{ select: typeof settlementSelect }>;
 
-function supplierSettlementSummary(s: SettlementRow, showFees: boolean) {
+function supplierSettlementSummary(s: SettlementRow, showFees: boolean, visible: boolean) {
   return {
     id: s.publicId,
     status: s.status,
     periodStart: utcDay(s.periodStart),
     periodEnd: utcDay(s.periodEnd),
     paymentCount: Math.max(1, s._count.items),
-    gross: moneyDto(s.grossMinor, s.currency),
-    fees: showFees ? moneyDto(s.feesMinor, s.currency) : null,
-    net: moneyDto(s.netMinor, s.currency),
+    gross: amountOrNull(visible, s.grossMinor, s.currency),
+    fees: showFees ? amountOrNull(visible, s.feesMinor, s.currency) : null,
+    net: amountOrNull(visible, s.netMinor, s.currency),
+    masked: !visible,
     paidAt: iso(s.paidAt),
   };
 }
 
 export async function listSupplierSettlements(ctx: Ctx, q: { status?: SettlementStatus[]; cursor?: string; limit: number }) {
-  const m = supplierScope(ctx);
+  const { m, visible } = supplierScope(ctx);
   const flags = await getFlags();
   const offset = readOffset(q.cursor);
   const rows = await db().settlement.findMany({
@@ -192,13 +200,13 @@ export async function listSupplierSettlements(ctx: Ctx, q: { status?: Settlement
     select: settlementSelect,
   });
   return {
-    items: rows.slice(0, q.limit).map((s) => supplierSettlementSummary(s, flags.FF_PLATFORM_FEE)),
+    items: rows.slice(0, q.limit).map((s) => supplierSettlementSummary(s, flags.FF_PLATFORM_FEE, visible)),
     nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null,
   };
 }
 
 export async function getSupplierSettlement(ctx: Ctx, publicId: string) {
-  const m = supplierScope(ctx);
+  const { m, visible } = supplierScope(ctx);
   const s = await db().settlement.findUnique({ where: { publicId }, select: settlementSelect });
   // OWN_SUPPLIER: another company's settlement answers exactly like an unknown one.
   if (!s || s.supplierId !== m.companyId || settlementReadVia(ctx, s) !== "supplier") throw notFound("Settlement");
@@ -209,13 +217,13 @@ export async function getSupplierSettlement(ctx: Ctx, publicId: string) {
     select: { grossMinor: true, feeMinor: true, netMinor: true, order: { select: { publicId: true, buyerCompany: { select: { name: true } } } } },
   });
   return {
-    ...supplierSettlementSummary(s, flags.FF_PLATFORM_FEE),
+    ...supplierSettlementSummary(s, flags.FF_PLATFORM_FEE, visible),
     items: items.map((i) => ({
       orderId: i.order.publicId,
       buyerName: i.order.buyerCompany.name,
-      gross: moneyDto(i.grossMinor, s.currency),
-      fee: flags.FF_PLATFORM_FEE ? moneyDto(i.feeMinor, s.currency) : null,
-      net: moneyDto(i.netMinor, s.currency),
+      gross: amountOrNull(visible, i.grossMinor, s.currency),
+      fee: flags.FF_PLATFORM_FEE ? amountOrNull(visible, i.feeMinor, s.currency) : null,
+      net: amountOrNull(visible, i.netMinor, s.currency),
     })),
     bankLast4: s.bankLast4?.trim() || null,
     payoutReference: s.payoutReference ?? null,
@@ -239,7 +247,9 @@ export const limitReached = () =>
   validationFailed([{ path: "", code: "limit_reached", message: `The export is limited to ${EXPORT_MAX_ROWS.toLocaleString("en-GB")} rows. Narrow the date range.` }]);
 
 export async function exportSupplierFinance(ctx: Ctx, q: { report: "payments" | "settlements"; from: string; to: string }, meta: RequestMeta) {
-  const m = supplierScope(ctx);
+  const { m, visible } = supplierScope(ctx);
+  // A CSV has no masked form: refuse it outright (unreachable today, the route needs supplier.finance.manage).
+  if (!visible) throw forbidden("amounts_masked", "Finance amounts are restricted for your staff role while viewing as this user.");
   const range = exportRange(q.from, q.to);
   let rows: unknown[][];
   if (q.report === "payments") {

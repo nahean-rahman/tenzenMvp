@@ -243,7 +243,7 @@ describe("SFIN-01…05 supplier finance (WF-053 / WF-054)", () => {
 
     const page = supplierPaymentPageSchema.parse(await json(await get(sPaymentsRoute, w.sup.finance.jar, "/api/v1/supplier/finance/payments?limit=100")));
     const byId = new Map(page.items.map((i) => [i.id, i]));
-    expect(byId.get(e.payment.id)).toMatchObject({ status: "pending_clearance", clearance: { eligible: true }, buyer: { name: expect.any(String) } });
+    expect(byId.get(e.payment.id)).toMatchObject({ status: "pending_clearance", masked: false, amount: { currency: "USD" }, clearance: { eligible: true }, buyer: { name: expect.any(String) } });
     expect(byId.get(held.id)!.clearance.blockedBy).toBe("dispute");
     expect(byId.get(cp.id)).toMatchObject({ status: "settled", settlement: { id: stlId, status: "paid" } });
     const s2Page = supplierPaymentPageSchema.parse(await json(await get(sPaymentsRoute, w.s2Owner.jar, "/api/v1/supplier/finance/payments")));
@@ -251,7 +251,7 @@ describe("SFIN-01…05 supplier finance (WF-053 / WF-054)", () => {
 
     const hist = supplierSettlementPageSchema.parse(await json(await get(sSettlementsRoute, w.sup.owner.jar, "/api/v1/supplier/finance/settlements?status=paid")));
     expect(hist.items.map((i) => i.id)).toContain(stlId);
-    expect(hist.items.find((i) => i.id === stlId)).toMatchObject({ fees: null, gross: { amountMinor: 800_000 }, net: { amountMinor: 800_000 } });
+    expect(hist.items.find((i) => i.id === stlId)).toMatchObject({ fees: null, gross: { amountMinor: 800_000 }, net: { amountMinor: 800_000 }, masked: false });
     const det = await get(sSettlementRoute, w.sup.finance.jar, `/api/v1/supplier/finance/settlements/${stlId}`, { settlementId: stlId });
     expect(det.status).toBe(200);
     expect(supplierSettlementSchema.parse(await json(det))).toMatchObject({ id: stlId, bankLast4: "9921", payoutReference: "BEFTN-SUP-1", items: [{ net: { amountMinor: 800_000 } }] });
@@ -277,7 +277,7 @@ describe("SFIN-01…05 supplier finance (WF-053 / WF-054)", () => {
     }
   });
 
-  it("D13: Support viewing as a supplier Finance user is refused supplier finance amounts (403 amounts_masked); Super Admin sees them", async () => {
+  it("D13: Support viewing as a supplier Finance user reads SFIN-01…04 with amounts null + masked: true; Super Admin sees them", async () => {
     const support = await staffWith2fa(["support"], "fin-imp-support");
     const sa = await staffWith2fa(["super_admin"], "fin-imp-sa2");
     const target = await supplierMember(w.s1.id, "finance");
@@ -285,11 +285,32 @@ describe("SFIN-01…05 supplier finance (WF-053 / WF-054)", () => {
       const s = await send(startImp, v.jar, "/api/v1/admin/impersonation", {}, { targetUserId: target.id, reason: "Fictional finance view" }, { key: null });
       expect(s.status).toBe(201);
     }
-    const masked = await get(sPaymentsRoute, support.jar, "/api/v1/supplier/finance/payments");
-    expect(masked.status).toBe(403);
-    expect((await json(masked)).error.details.reason).toBe("amounts_masked");
-    expect((await get(summaryRoute, support.jar, "/api/v1/supplier/finance/summary")).status).toBe(403);
-    expect((await get(sPaymentsRoute, sa.jar, "/api/v1/supplier/finance/payments")).status).toBe(200);
+    // A settled payment so every SFIN read has a row to mask.
+    const { payment: cp } = await clearedPayment(w, { amount: 610_000n });
+    const created = await send(createSettlementRoute, w.staff.finance.jar, "/api/v1/admin/finance/settlements", {}, { supplierId: w.s1.publicId, paymentIds: [cp.id] });
+    expect(created.status).toBe(201);
+    const stlId = (await json(created)).id as string;
+
+    const mp = await get(sPaymentsRoute, support.jar, "/api/v1/supplier/finance/payments?limit=100");
+    expect(mp.status).toBe(200);
+    const maskedRows = supplierPaymentPageSchema.parse(await json(mp)).items;
+    expect(maskedRows.length).toBeGreaterThan(0);
+    for (const r of maskedRows) expect(r).toMatchObject({ amount: null, masked: true });
+    const ms = supplierFinanceSummarySchema.parse(await json(await get(summaryRoute, support.jar, "/api/v1/supplier/finance/summary")));
+    for (const tile of [ms.pendingClearance, ms.cleared30d, ms.settledYtd, ms.exceptions]) expect(tile).toMatchObject({ totals: null, masked: true });
+    expect(ms.pendingClearance.count).toBeGreaterThan(0);
+    const mList = supplierSettlementPageSchema.parse(await json(await get(sSettlementsRoute, support.jar, "/api/v1/supplier/finance/settlements")));
+    expect(mList.items.find((i) => i.id === stlId)).toMatchObject({ gross: null, net: null, fees: null, masked: true });
+    const mDet = supplierSettlementSchema.parse(await json(await get(sSettlementRoute, support.jar, `/api/v1/supplier/finance/settlements/${stlId}`, { settlementId: stlId })));
+    expect(mDet).toMatchObject({ id: stlId, gross: null, net: null, masked: true, items: [{ gross: null, net: null }] });
+
+    const sp = supplierPaymentPageSchema.parse(await json(await get(sPaymentsRoute, sa.jar, "/api/v1/supplier/finance/payments?limit=100")));
+    expect(sp.items.find((i) => i.id === cp.id)).toMatchObject({ amount: { amountMinor: 610_000 }, masked: false });
+    const ss = supplierFinanceSummarySchema.parse(await json(await get(summaryRoute, sa.jar, "/api/v1/supplier/finance/summary")));
+    expect(ss.pendingClearance.masked).toBe(false);
+    expect(Array.isArray(ss.cleared30d.totals)).toBe(true);
+    const sDet = supplierSettlementSchema.parse(await json(await get(sSettlementRoute, sa.jar, `/api/v1/supplier/finance/settlements/${stlId}`, { settlementId: stlId })));
+    expect(sDet).toMatchObject({ masked: false, net: { amountMinor: 610_000 } });
     // Invoices carry `masked`: Support sees them with amounts null.
     const order = await makeOrder(w, "delivered");
     await invoiceFor(order);

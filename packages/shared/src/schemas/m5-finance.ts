@@ -544,7 +544,8 @@ export type SettlementRetryRequestInput = z.input<typeof settlementRetryRequestS
 /** components/schemas/SupplierFinanceTile */
 export const supplierFinanceTileSchema = z.strictObject({
   count: z.number().int().min(0),
-  totals: z.array(moneyResponseSchema),
+  totals: z.array(moneyResponseSchema).nullable(),
+  masked: z.boolean(),
 });
 export type SupplierFinanceTile = z.infer<typeof supplierFinanceTileSchema>;
 
@@ -574,7 +575,8 @@ export const supplierPaymentRowSchema = z.strictObject({
     name: z.string(),
     country: countryCodeSchema.nullable().optional(),
   }),
-  amount: moneyResponseSchema,
+  amount: moneyResponseSchema.nullable(),
+  masked: z.boolean(),
   status: z.enum(PAYMENT_STATUSES),
   clearance: clearanceStateSchema,
   clearedAt: isoDateTime.nullable().optional(),
@@ -596,9 +598,10 @@ export const supplierSettlementSummarySchema = z.strictObject({
   periodStart: isoDate,
   periodEnd: isoDate,
   paymentCount: z.number().int().min(1),
-  gross: moneyResponseSchema,
+  gross: moneyResponseSchema.nullable(),
   fees: moneyResponseSchema.nullable(),
-  net: moneyResponseSchema,
+  net: moneyResponseSchema.nullable(),
+  masked: z.boolean(),
   paidAt: isoDateTime.nullable(),
 });
 export type SupplierSettlementSummary = z.infer<typeof supplierSettlementSummarySchema>;
@@ -609,9 +612,9 @@ export const supplierSettlementSchema = supplierSettlementSummarySchema.extend({
     z.strictObject({
       orderId: orderIdSchema,
       buyerName: z.string().nullable().optional(),
-      gross: moneyResponseSchema,
+      gross: moneyResponseSchema.nullable(),
       fee: moneyResponseSchema.nullable().optional(),
-      net: moneyResponseSchema,
+      net: moneyResponseSchema.nullable(),
     }),
   ),
   bankLast4: z
