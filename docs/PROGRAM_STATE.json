@@ -46,8 +46,11 @@
       "pr": "25"
     },
     "M5": {
-      "status": "pending",
-      "attempts": 0
+      "status": "in_progress",
+      "attempts": 0,
+      "branch": "m5-money-trust-support",
+      "updated": "2026-12-03T14:00:00.000Z",
+      "note": "planning done: T5-00..T5-31; next T5-00"
     },
     "M6": {
       "status": "pending",

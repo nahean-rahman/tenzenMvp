@@ -2,6 +2,8 @@
 
 Owner: product-analyst. Written 3 Dec 2026 on `m5-money-trust-support` (from `develop` @ `5d49f0b`, M0–M4 verified and merged). Sources: `docs/spec/03 §C–F`, `04 §11–13`, `05 §10, §12, §13`, `06 §2, §11–14`, `07`, `08 §A, §B, §I–L`, `09 Orders, shipping, money; Trust & ops`, `12`, `13 Phase 5`; `docs/DECISIONS.md` (D-03, D-04, D-06, D-07, D-08, D-10, D-13, D-24, D-25, ADR-007 §8, ADR-009 item 3, ADR-010 incl. the item 4 amendment); `docs/GOALS.md` M5 and J1/J3/J4; wireframes WF-028, 053–055, 058, 071–075, 077–084, 099–109; `WIREFRAME_INVENTORY`, `FEATURE_INVENTORY`, `API_INVENTORY`, `BUSINESS_RULES`, `BLOCKERS`, `WORKFLOWS`, `ROLES_AND_PERMISSIONS`, `TASK_TRACKER` (M5 carry-over C5-1…C5-6); `packages/shared/src/status-machines.ts`, `feature-flags.ts`, `schemas/m2.ts`; `packages/db/prisma/schema.prisma`; `apps/web/src/components/shell/nav-config.ts`.
 
+**CTO acceptance (3 Dec 2026):** decisions D1–D16 in §9 are accepted as written and binding for M5 (task plan T5-00…T5-31 in `docs/TASK_TRACKER.md`).
+
 This is a planning input, not a review report. It carries no `BLOCKING=` line, and `merge-milestone.sh` does not read it.
 
 ## 1. Screens (29 rows: 27 in, 1 tracking-only, 1 deferred)
