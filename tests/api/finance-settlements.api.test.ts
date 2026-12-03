@@ -43,7 +43,12 @@ beforeAll(async () => {
   await bankAccount(w.s1.id, "4417");
 });
 afterEach(() => resetFlagCache());
-afterAll(async () => db.$disconnect());
+afterAll(async () => {
+  // FX-03 rows written here are newer than every other file's fixtures (CFG-01 / SAVE-01 read the rate in force): remove
+  // them, so this file leaves the FX table as it found it.
+  await db.fxRate.deleteMany({ where: { createdById: { in: [w.staff.finance.id, w.staff.super_admin.id, w.finance2.id] } } });
+  await db.$disconnect();
+});
 
 const S = (id: string, action = "") => `/api/v1/admin/finance/settlements/${id}${action ? `/${action}` : ""}`;
 const sp = (id: string) => ({ settlementId: id });
@@ -188,7 +193,6 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
     expect((await setRate(w.staff.super_admin.jar, "50")).status).toBe(200);
     expect((await settlementOf(await act(approveRoute, "approve", w.staff.finance.jar, s1.id))).status).toBe("processing");
     expect((await settlementOf(await get(detailRoute, w.staff.finance.jar, S(s1.id), sp(s1.id)))).fxRateToUsd).toBe("0.01000000");
-    expect((await setRate(w.staff.finance.jar, "122.5")).status).toBe(200);
   });
 
   it("STL-05 mark paid: reference required; payments → Settled; audit rows; BR-NOT-09 notices to supplier, buyer, Finance", async () => {
@@ -356,6 +360,5 @@ describe("FX-02 / FX-03 (WF-103, BR-FIN-15, D-07)", () => {
       expect((await get(fxListRoute, w.staff[role].jar, "/api/v1/admin/settings/fx-rates")).status).toBe(403);
       expect((await setRate(w.staff[role].jar, "120")).status).toBe(403);
     }
-    expect((await setRate(w.staff.finance.jar, "122.5")).status).toBe(200);
   });
 });
