@@ -330,14 +330,28 @@ describe("impersonation, CRON-06, BR-FIN-22", () => {
     expect((await db.payment.findUniqueOrThrow({ where: { id: pid } })).status).toBe("pending_clearance");
   });
 
-  it("CRON-06 is 404 while FF_AUTO_CLEAR is off (even with the secret); on: 401 without the secret", async () => {
+  it("CRON-06 is 404 while FF_AUTO_CLEAR is off (even with the secret); on: 401 without the secret, and it clears eligible payments as system", async () => {
     const auth = { authorization: `Bearer ${DEV_ONLY_CRON_SECRET}` };
+    const e = await eligiblePayment(w);
     expect((await call(cronRoute, "/api/cron/clearance-eligibility", { headers: auth, origin: null })).status).toBe(404);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: e.payment.id } })).status).toBe("pending_clearance");
     await setFlag("FF_AUTO_CLEAR", true);
     resetFlagCache();
     try {
       expect((await call(cronRoute, "/api/cron/clearance-eligibility", { origin: null })).status).toBe(401);
       expect((await call(cronRoute, "/api/cron/clearance-eligibility", { headers: { authorization: "Bearer wrong" }, origin: null })).status).toBe(401);
+      // T5-13: the payment `clear` and order `clear_payment` rows accept `system` with the flag on.
+      const r = await call(cronRoute, "/api/cron/clearance-eligibility", { headers: auth, origin: null });
+      expect(r.status).toBe(200);
+      const body = await json(r);
+      expect(body.affectedIds).toContain(e.order.publicId);
+      expect(await db.payment.findUniqueOrThrow({ where: { id: e.payment.id } })).toMatchObject({ status: "cleared", clearedById: null });
+      expect((await db.order.findUniqueOrThrow({ where: { id: e.order.id } })).status).toBe("completed");
+      const audit = await db.auditLog.findFirstOrThrow({ where: { entityId: e.payment.id, action: "payment.cleared" } });
+      expect(audit.actorId).toBeNull();
+      // Idempotent: a second run clears nothing twice.
+      const again = await json(await call(cronRoute, "/api/cron/clearance-eligibility", { headers: auth, origin: null }));
+      expect(again.affectedIds).not.toContain(e.order.publicId);
     } finally {
       await setFlag("FF_AUTO_CLEAR", false);
     }

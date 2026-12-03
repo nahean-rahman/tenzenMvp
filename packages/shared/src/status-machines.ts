@@ -131,6 +131,8 @@ export const orderMachine = machine<OrderStatus>(
     ["in_transit", "delivered", "deliver", ["supplier.shipments.write", "admin.shipments.manage"]],
     ["in_transit", "delivered", "confirm_delivery", ["buyer.orders.confirm_delivery"]],
     ["delivered", "payment_cleared", "clear_payment", ["admin.finance.clear"]],
+    // BR-PAY-09 (proposed, B-14): CRON-06 clears with the system actor only while FF_AUTO_CLEAR is on (T5-13).
+    ["delivered", "payment_cleared", "clear_payment", ["system"], "FF_AUTO_CLEAR"],
     ["payment_cleared", "completed", "complete", ["system"]],
     [ORDER_HOLDABLE, "on_hold", "hold", ["admin.orders.hold"]],
     [
@@ -673,6 +675,8 @@ export const paymentMachine = machine<PaymentStatus>(
     ["awaiting", "pending_clearance", "delivery_confirmed", ["system"], { unlessFlag: "FF_PAYMENT_INSTALMENTS" }],
     ["received", "pending_clearance", "delivery_confirmed", ["system"]],
     ["pending_clearance", "cleared", "clear", ["admin.finance.clear"]],
+    // BR-PAY-09 (proposed, B-14): CRON-06 automatic clearance, system actor, only while FF_AUTO_CLEAR is on (T5-13).
+    ["pending_clearance", "cleared", "clear", ["system"], "FF_AUTO_CLEAR"],
     [["pending_clearance", "received"], "on_hold", "hold", ["admin.finance.clear", "system"]],
     ["on_hold", "received", "release", ["admin.finance.clear", "system"]],
     ["on_hold", "pending_clearance", "release", ["admin.finance.clear", "system"]],
@@ -885,8 +889,14 @@ export function assertTransitionBy<S extends string>(
   flags?: MachineFlags,
 ): Transition<S> {
   const t = assertTransition(m, from, to, action, flags);
-  if (!t.actors.includes(actor)) throw new TransitionActorError(m.name, from, to, action, actor);
-  return t;
+  if (t.actors.includes(actor)) return t;
+  // A flagged row may add an actor to an existing move (e.g. `system` on `clear` behind FF_AUTO_CLEAR): any enabled
+  // row with the same (from, to, action) that lists the actor makes the move legal for it.
+  const alt = m.transitions.find(
+    (r) => r.from === from && r.to === to && r.action === action && rowEnabled(r, flags) && r.actors.includes(actor),
+  );
+  if (!alt) throw new TransitionActorError(m.name, from, to, action, actor);
+  return alt;
 }
 
 // ---- Orders and shipments: lifecycle, BR-ORD-13 mapping and deadlines (ADR-010 items 2, 4 and 6) ---------------------

@@ -8,9 +8,8 @@
 // cleared in its own transaction that locks order → payment with `SKIP LOCKED` and re-checks the predicate under the
 // lock, so a row a user request holds is left for the next run and a re-run clears nothing twice (idempotent).
 //
-// Open issue (T5-13): the frozen payment and order machines list only `admin.finance.clear` on `clear` /
-// `clear_payment`; until they also allow `system` behind FF_AUTO_CLEAR, every row is refused (403) and counted as
-// processed but not affected.
+// The payment `clear` and order `clear_payment` machine rows accept the `system` actor only while FF_AUTO_CLEAR is on
+// (status-machines.ts, T5-13), so with the flag off even a direct call is refused.
 import { clearanceState } from "@tenzen/shared";
 import { db } from "../../db";
 import { getFlags } from "../../flags";

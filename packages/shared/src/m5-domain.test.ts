@@ -14,6 +14,7 @@ import {
   canTransition,
   disputeMachine,
   forceStatusTargets,
+  orderMachine,
   paymentMachine,
   requiresSecondApproval,
   settlementMachine,
@@ -184,6 +185,22 @@ describe("scope §5 machine findings", () => {
       expect(canTransition(paymentMachine, from, "on_hold", "hold")).toBe(false);
     expect(canTransition(paymentMachine, "pending_clearance", "cleared", "clear")).toBe(true);
     expect(canTransition(paymentMachine, "cleared", "settled", "settlement_paid")).toBe(true);
+  });
+  it("CRON-06 (BR-PAY-09, B-14): `system` may clear the payment and the order only with FF_AUTO_CLEAR on", () => {
+    // Flag off (default): Finance only; the system actor is refused (403), the move itself stays legal.
+    for (const flags of [undefined, { FF_AUTO_CLEAR: false }]) {
+      expect(() => assertTransitionBy(paymentMachine, "pending_clearance", "cleared", "clear", "system", flags)).toThrow(TransitionActorError);
+      expect(() => assertTransitionBy(orderMachine, "delivered", "payment_cleared", "clear_payment", "system", flags)).toThrow(TransitionActorError);
+      expect(() => assertTransitionBy(paymentMachine, "pending_clearance", "cleared", "clear", "admin.finance.clear", flags)).not.toThrow();
+    }
+    // Flag on: the system actor is accepted on both rows; Finance still is; other keys still are not.
+    const on = { FF_AUTO_CLEAR: true };
+    expect(assertTransitionBy(paymentMachine, "pending_clearance", "cleared", "clear", "system", on).actors).toEqual(["system"]);
+    expect(assertTransitionBy(orderMachine, "delivered", "payment_cleared", "clear_payment", "system", on).actors).toEqual(["system"]);
+    expect(assertTransitionBy(orderMachine, "delivered", "payment_cleared", "clear_payment", "admin.finance.clear", on).actors).toEqual(["admin.finance.clear"]);
+    expect(() => assertTransitionBy(paymentMachine, "pending_clearance", "cleared", "clear", "admin.finance.settle", on)).toThrow(TransitionActorError);
+    // The flag adds no new move: system still cannot clear from anywhere but Pending Clearance.
+    expect(() => assertTransitionBy(paymentMachine, "received", "cleared", "clear", "system", on)).toThrow(InvalidTransitionError);
   });
   it("M7: approve is the single status row Scheduled → Processing; threshold strictly above 5,000,000 USD minor", () => {
     expect(canTransition(settlementMachine, "scheduled", "processing", "approve")).toBe(true);
