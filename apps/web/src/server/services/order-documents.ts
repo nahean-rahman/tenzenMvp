@@ -11,7 +11,7 @@
 //   (the replacement is locked again).
 // - Every upload writes audit `order.document_added` / `shipment.document_added` (BR-GEN-07) and a party-visible
 //   `document_uploaded` timeline row. No notification.
-import { crc32, deflateRawSync } from "node:zlib";
+import { crc32 } from "node:zlib";
 import type { DbOrTx } from "@tenzen/db";
 import {
   InvalidTransitionError,
@@ -19,7 +19,7 @@ import {
   type OrderDocumentKind,
   type PermissionKey,
 } from "@tenzen/shared";
-import { audit, type RequestMeta } from "../audit";
+import { actorOf, audit, type RequestMeta } from "../audit";
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
@@ -262,15 +262,29 @@ function entryName(s: string): string {
   return clean.slice(0, 180) || "document";
 }
 
-/** A minimal zip writer (deflate, UTF-8 names, no zip64: documents are ≤ 20 MB each, BR-FILE-02). */
-export function buildZip(entries: readonly { name: string; data: Uint8Array; at: Date }[]): Buffer {
-  const locals: Buffer[] = [];
+/** ORD-12 caps (security M4 M-1): at most 50 files and 200 MB in one archive. */
+export const ARCHIVE_MAX_FILES = 50;
+export const ARCHIVE_MAX_BYTES = 200 * 1024 * 1024;
+
+export interface ZipEntry {
+  name: string;
+  data: Uint8Array;
+  at: Date;
+}
+
+/**
+ * A minimal streaming zip writer (security M4 M-1): entries are STORED (PDF / JPG / XLSX are already compressed, and
+ * no synchronous deflate blocks the event loop), UTF-8 names, no zip64 (the caps keep every size and offset far below
+ * 4 GiB and 65,535 entries). Each entry is pulled from `entries` only when the consumer asks for more bytes, so at most
+ * one file is held in memory at a time. Yields the local header + data per entry, then the central directory.
+ */
+export async function* zipChunks(entries: AsyncIterable<ZipEntry> | Iterable<ZipEntry>): AsyncGenerator<Buffer> {
   const centrals: Buffer[] = [];
   let offset = 0;
-  for (const e of entries) {
+  let count = 0;
+  for await (const e of entries) {
     const name = Buffer.from(e.name, "utf8");
     const data = Buffer.from(e.data);
-    const deflated = deflateRawSync(data);
     const crc = crc32(data) >>> 0;
     const d = e.at;
     const dosTime = ((d.getUTCHours() & 31) << 11) | ((d.getUTCMinutes() & 63) << 5) | (Math.floor(d.getUTCSeconds() / 2) & 31);
@@ -279,11 +293,11 @@ export function buildZip(entries: readonly { name: string; data: Uint8Array; at:
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(0x0800, 6);
-    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(0, 8); // stored
     local.writeUInt16LE(dosTime, 10);
     local.writeUInt16LE(dosDate, 12);
     local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(deflated.length, 18);
+    local.writeUInt32LE(data.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(name.length, 26);
     local.writeUInt16LE(0, 28);
@@ -292,53 +306,122 @@ export function buildZip(entries: readonly { name: string; data: Uint8Array; at:
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(8, 10);
+    central.writeUInt16LE(0, 10); // stored
     central.writeUInt16LE(dosTime, 12);
     central.writeUInt16LE(dosDate, 14);
     central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(deflated.length, 20);
+    central.writeUInt32LE(data.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
     central.writeUInt32LE(offset, 42);
-    locals.push(local, name, deflated);
     centrals.push(central, name);
-    offset += local.length + name.length + deflated.length;
+    offset += local.length + name.length + data.length;
+    count += 1;
+    yield Buffer.concat([local, name]);
+    yield data;
   }
   const cd = Buffer.concat(centrals);
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt16LE(count, 8);
+  end.writeUInt16LE(count, 10);
   end.writeUInt32LE(cd.length, 12);
   end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, cd, end]);
+  yield Buffer.concat([cd, end]);
+}
+
+/** The whole archive in one Buffer (unit tests and small callers). */
+export async function buildZip(entries: readonly ZipEntry[]): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const c of zipChunks(entries)) parts.push(c);
+  return Buffer.concat(parts);
 }
 
 /**
- * ORD-12: every document ORD-11 returns, read from storage on the server, as `<kind>-<n>-<fileName>` (n counts per
- * kind, oldest first). No documents → 409 `not_available`. A file missing in storage is 409 `not_available` too (never
- * a partial archive).
+ * ORD-12: the CURRENT version of every document ORD-11 returns (security M4 M-1; superseded versions stay downloadable
+ * one by one through UPL-05), read from storage on the server, as `<kind>-<n>-<fileName>` (n counts per kind, oldest
+ * first). No documents → 409 `not_available`; more than ARCHIVE_MAX_FILES files or ARCHIVE_MAX_BYTES bytes → 422
+ * `not_available` (download them one by one). One `order.documents_downloaded` audit row per archive lists the
+ * document and file ids (security M4 M-2; `via` and, during "view as", the staff member through `actorOf`).
+ * The archive is streamed one file at a time. The first file is read before the response starts, so a storage outage
+ * is 409 `not_available`; a file that disappears mid-transfer aborts the download (the client never gets an archive
+ * with a missing entry).
  */
-export async function buyerOrderDocumentArchive(ctx: SessionContext, publicId: string): Promise<{ fileName: string; bytes: Buffer }> {
+export async function buyerOrderDocumentArchive(
+  ctx: SessionContext,
+  publicId: string,
+  meta: RequestMeta,
+): Promise<{ fileName: string; stream: ReadableStream<Uint8Array> }> {
   const order = await buyerOrderWithShipments(ctx, publicId);
   const client = db();
-  const docs = (await loadDocs(client, order.id, order.shipments)).reverse();
+  const all = await loadDocs(client, order.id, order.shipments);
+  const current = currentDocumentIds(all);
+  const docs = all.filter((d) => current.has(d.id)).reverse();
   if (!docs.length) throw conflict("not_available", "This order has no documents yet.");
   const files = await client.fileObject.findMany({
     where: { id: { in: docs.map((d) => d.fileObjectId).filter((x): x is string => !!x) }, deletedAt: null },
   });
   const byId = new Map(files.map((f) => [f.id, f]));
+  const totalBytes = docs.reduce((n, d) => n + Number((d.fileObjectId ? byId.get(d.fileObjectId)?.sizeBytes : null) ?? d.sizeBytes ?? 0), 0);
+  if (docs.length > ARCHIVE_MAX_FILES || totalBytes > ARCHIVE_MAX_BYTES) {
+    throw new ApiError("VALIDATION_FAILED", "This order has too many documents to download as one file. Download them one by one.", {
+      reason: "not_available",
+      issues: [],
+      fileCount: docs.length,
+      totalBytes,
+      maxFiles: ARCHIVE_MAX_FILES,
+      maxBytes: ARCHIVE_MAX_BYTES,
+    });
+  }
   const counters = new Map<string, number>();
-  const entries: { name: string; data: Uint8Array; at: Date }[] = [];
-  for (const d of docs) {
+  const plan = docs.map((d) => {
     const f = d.fileObjectId ? byId.get(d.fileObjectId) : undefined;
-    const bytes = f ? await driverByName(f.driver).read(refOf(f)) : null;
-    if (!bytes) throw conflict("not_available", "A document file is not available right now. Try again later.");
     const n = (counters.get(d.kind) ?? 0) + 1;
     counters.set(d.kind, n);
-    entries.push({ name: `${d.kind}-${n}-${entryName(d.fileName ?? f!.originalName ?? "document")}`, data: bytes, at: d.createdAt });
+    return { doc: d, file: f, name: `${d.kind}-${n}-${entryName(d.fileName ?? f?.originalName ?? "document")}` };
+  });
+  if (plan.some((p) => !p.file)) throw conflict("not_available", "A document file is not available right now. Try again later.");
+  const read = async (p: (typeof plan)[number]): Promise<ZipEntry> => {
+    const bytes = await driverByName(p.file!.driver).read(refOf(p.file!));
+    if (!bytes) throw conflict("not_available", "A document file is not available right now. Try again later.");
+    return { name: p.name, data: bytes, at: p.doc.createdAt };
+  };
+  const first = await read(plan[0]!);
+  await audit(client, {
+    actor: actorOf(ctx, "buyer"),
+    action: "order.documents_downloaded",
+    entityType: "Order",
+    entityId: order.id,
+    entityPublicId: order.publicId,
+    metadata: {
+      via: "buyer",
+      documentIds: plan.map((p) => p.doc.id),
+      fileIds: plan.map((p) => p.file!.id),
+      count: plan.length,
+      totalBytes,
+    },
+    meta,
+  });
+  async function* entries(): AsyncGenerator<ZipEntry> {
+    yield first;
+    for (const p of plan.slice(1)) yield read(p);
   }
-  return { fileName: `${order.publicId}-documents.zip`, bytes: buildZip(entries) };
+  const chunks = zipChunks(entries());
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { value, done } = await chunks.next();
+        if (done) controller.close();
+        else controller.enqueue(new Uint8Array(value));
+      } catch (e) {
+        controller.error(e);
+      }
+    },
+    async cancel() {
+      await chunks.return(undefined);
+    },
+  });
+  return { fileName: `${order.publicId}-documents.zip`, stream };
 }
 
 // ---- AORD-09 (proposed, FF_ORDER_DOCUMENT_LOCKS; the route answers 404 while off) ---------------------------------

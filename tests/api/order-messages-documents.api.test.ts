@@ -473,7 +473,7 @@ describe("SSHP-07 shipment documents", () => {
 });
 
 describe("ORD-12 documents zip", () => {
-  it("streams every document as <kind>-<n>-<fileName> read from storage; empty → 409 not_available; other company 404", async () => {
+  it("streams the current version of every document as <kind>-<n>-<fileName> read from storage, one audit row; empty → 409 not_available; other company 404", async () => {
     const o = await order("delivered", { deliveredAt: new Date() });
     const sh = await db.shipment.create({ data: { orderId: o.id, method: "air", status: "delivered" } });
     const bytes = (t: string) => new TextEncoder().encode(`%PDF-1.4 fictional ${t}`);
@@ -489,14 +489,60 @@ describe("ORD-12 documents zip", () => {
     expect(r.headers.get("content-disposition")).toBe(`attachment; filename="${o.publicId}-documents.zip"`);
     expect(r.headers.get("cache-control")).toBe("no-store");
     const entries = unzip(r.bytes!);
-    expect([...entries.keys()]).toEqual(["pi-1-proforma.pdf", "pi-2-proforma v2.pdf", "awb-1-awb_.._x.pdf"]);
-    expect(entries.get("pi-2-proforma v2.pdf")!.toString()).toBe("%PDF-1.4 fictional pi2");
+    // Security M4 M-1 (T4-43): only current versions (pi2 supersedes pi1; pi1 stays downloadable through UPL-05).
+    expect([...entries.keys()]).toEqual(["pi-1-proforma v2.pdf", "awb-1-awb_.._x.pdf"]);
+    expect(entries.get("pi-1-proforma v2.pdf")!.toString()).toBe("%PDF-1.4 fictional pi2");
+    // Security M4 M-2: one audit row per archive, naming the documents and files.
+    const rows = await db.auditLog.findMany({ where: { entityId: o.id, action: "order.documents_downloaded" } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actorId: a.viewer.id, entityType: "Order", entityPublicId: o.publicId });
+    expect((rows[0]!.metadata as { fileIds: string[] }).fileIds.sort()).toEqual([pi2.id, awb.id].sort());
+    expect(rows[0]!.metadata).toMatchObject({ via: "buyer", count: 2 });
     expect((await req(archive, bPath(o.publicId, "/documents/archive"), { jar: bOwner.jar, params: { orderId: o.publicId } })).status).toBe(404);
     const empty = await order("accepted");
     const none = await req(archive, bPath(empty.publicId, "/documents/archive"), { jar: a.owner.jar, params: { orderId: empty.publicId } });
     expect(none.status).toBe(409);
     expect(none.body.error.details.reason).toBe("not_available");
     expect((await req(buyerDocs, bPath(empty.publicId, "/documents"), { jar: a.owner.jar, params: { orderId: empty.publicId } })).body).toEqual({ items: [], documentCount: 0, archiveUrl: null });
+  });
+
+  it("security M-1: more than 50 files or 200 MB → 422 not_available with the caps; nothing is read or audited", async () => {
+    const tooMany = await order("accepted");
+    const f = await supUpload(s.owner, "order_document", { name: "cert.pdf", bytes: new TextEncoder().encode("%PDF-1.4 fictional") });
+    await db.document.createMany({
+      data: Array.from({ length: 51 }, (_, i) => ({
+        id: randomUUID(), ownerType: "order" as const, ownerId: tooMany.id, kind: "other" as const, label: `Certificate ${i}`,
+        fileObjectId: f.id, fileName: `cert-${i}.pdf`, sizeBytes: 18, status: "approved" as const, uploadedById: s.owner.id,
+      })),
+    });
+    const r1 = await req(archive, bPath(tooMany.publicId, "/documents/archive"), { jar: a.manager.jar, params: { orderId: tooMany.publicId } });
+    expect(r1.status).toBe(422);
+    expect(r1.body.error.details).toMatchObject({ reason: "not_available", fileCount: 51, maxFiles: 50, maxBytes: 209_715_200 });
+    const tooBig = await order("accepted");
+    const big = await supUpload(s.owner, "order_document", { name: "huge.pdf" });
+    await db.fileObject.update({ where: { id: big.id }, data: { sizeBytes: 209_715_201 } });
+    await db.document.create({
+      data: { id: randomUUID(), ownerType: "order", ownerId: tooBig.id, kind: "pi", fileObjectId: big.id, fileName: "huge.pdf", sizeBytes: 209_715_201, status: "approved", uploadedById: s.owner.id },
+    });
+    const r2 = await req(archive, bPath(tooBig.publicId, "/documents/archive"), { jar: a.manager.jar, params: { orderId: tooBig.publicId } });
+    expect(r2.status).toBe(422);
+    expect(r2.body.error.details).toMatchObject({ reason: "not_available", fileCount: 1, totalBytes: 209_715_201 });
+    expect(await audits(tooMany.id)).not.toContain("order.documents_downloaded");
+    expect(await audits(tooBig.id)).not.toContain("order.documents_downloaded");
+  });
+
+  it("security M-2: a 'view as' download is audited with the staff member and the impersonation ids", async () => {
+    const o = await order("accepted");
+    const pi = await supUpload(s.owner, "order_document", { name: "pi.pdf", bytes: new TextEncoder().encode("%PDF-1.4 fictional view-as") });
+    expect((await addDoc(s.owner, o.publicId, { uploadId: pi.id, kind: "pi" })).status).toBe(201);
+    const admin = await staffWith2fa(["support"], `omd-zip-${randomUUID().slice(0, 4)}`);
+    expect((await call(startImp, "/api/v1/admin/impersonation", { jar: admin.jar, body: { targetUserId: a.owner.id, reason: "Fictional support case" } })).status).toBe(201);
+    const r = await req(archive, bPath(o.publicId, "/documents/archive"), { jar: admin.jar, params: { orderId: o.publicId } });
+    expect(r.status).toBe(200);
+    const [row] = await db.auditLog.findMany({ where: { entityId: o.id, action: "order.documents_downloaded" } });
+    expect(row).toMatchObject({ actorId: admin.id });
+    expect(row!.metadata).toMatchObject({ fileIds: [pi.id], viewingAsUserId: a.owner.id });
+    expect((row!.metadata as { impersonationId?: string }).impersonationId).toBeTruthy();
   });
 });
 

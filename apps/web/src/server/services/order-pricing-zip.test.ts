@@ -1,8 +1,8 @@
 // T4-16 / T4-17 pure rules: BR-ORD-37 catalog unit price (proposed default, B-93) and the ORD-12 zip writer.
-import { inflateRawSync } from "node:zlib";
+import { crc32 } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { catalogUnitPrice } from "./buyer-orders";
-import { buildZip } from "./order-documents";
+import { buildZip, zipChunks } from "./order-documents";
 
 const tiers = [
   { minQty: 100, unitPrice: { amountMinor: 400, currency: "USD" } },
@@ -26,10 +26,10 @@ describe("BR-ORD-37 catalogUnitPrice", () => {
   });
 });
 
-describe("ORD-12 buildZip", () => {
-  it("writes a readable archive: names, sizes and deflated contents in the central directory", () => {
+describe("ORD-12 zip writer (stored entries, streamed; security M4 M-1)", () => {
+  it("writes a readable archive: names, sizes, CRCs and stored contents in the central directory", async () => {
     const at = new Date("2026-12-02T10:20:30Z");
-    const zip = buildZip([
+    const zip = await buildZip([
       { name: "pi-1-proforma.pdf", data: new TextEncoder().encode("first"), at },
       { name: "bl-1-bill of lading.pdf", data: new TextEncoder().encode("second file"), at },
     ]);
@@ -40,15 +40,35 @@ describe("ORD-12 buildZip", () => {
     const names: string[] = [];
     const bodies: string[] = [];
     for (let i = 0; i < 2; i++) {
+      expect(zip.readUInt16LE(p + 10)).toBe(0); // stored
       const csize = zip.readUInt32LE(p + 20);
+      expect(zip.readUInt32LE(p + 24)).toBe(csize);
       const nameLen = zip.readUInt16LE(p + 28);
       const local = zip.readUInt32LE(p + 42);
       names.push(zip.subarray(p + 46, p + 46 + nameLen).toString());
       const start = local + 30 + zip.readUInt16LE(local + 26);
-      bodies.push(inflateRawSync(zip.subarray(start, start + csize)).toString());
+      const body = zip.subarray(start, start + csize);
+      expect(zip.readUInt32LE(p + 16)).toBe(crc32(body) >>> 0);
+      bodies.push(body.toString());
       p += 46 + nameLen;
     }
     expect(names).toEqual(["pi-1-proforma.pdf", "bl-1-bill of lading.pdf"]);
     expect(bodies).toEqual(["first", "second file"]);
+  });
+
+  it("streams: pulls one entry at a time, only as the consumer reads", async () => {
+    const pulled: number[] = [];
+    async function* entries() {
+      for (let i = 0; i < 3; i++) {
+        pulled.push(i);
+        yield { name: `f-${i}.pdf`, data: new Uint8Array([i]), at: new Date("2026-12-02T00:00:00Z") };
+      }
+    }
+    const it = zipChunks(entries());
+    await it.next(); // first header
+    expect(pulled).toEqual([0]);
+    const rest: Buffer[] = [];
+    for await (const c of it) rest.push(c);
+    expect(pulled).toEqual([0, 1, 2]);
   });
 });

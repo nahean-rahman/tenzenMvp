@@ -13707,7 +13707,7 @@ paths:
       operationId: downloadBuyerOrderDocuments
       summary: "Download all documents as zip"
       tags: [Orders]
-      description: "WF-026 \"Download all\" (BR-ORD-21). Streams `application/zip` (`Content-Disposition: attachment; filename=\"ORD-…-documents.zip\"`) with every document ORD-11 returns, named `<kind>-<n>-<fileName>`; files are read from storage on the server (never public URLs). An order without documents answers 409 `not_available` (the UI hides the button when `documentCount` is 0). `Cache-Control: no-store`. Rate limit `read`. These choices (zip built on the server, entry naming, 409 when empty) are accepted (CTO ruling 2 Dec 2026 (T4-03)).\n\nPermission: `buyer.orders.view`. Audit: none (read).\n\nOwnership: order.buyer_company_id = caller's active buyer company."
+      description: "WF-026 \"Download all\" (BR-ORD-21). Streams `application/zip` (`Content-Disposition: attachment; filename=\"ORD-…-documents.zip\"`) with the **current version** of every document ORD-11 returns (superseded versions stay downloadable one by one through UPL-05), named `<kind>-<n>-<fileName>`; entries are stored (not re-compressed) and streamed one file at a time; files are read from storage on the server (never public URLs). An order without documents answers 409 `not_available` (the UI hides the button when `documentCount` is 0). More than 50 files or more than 200 MB (209,715,200 bytes) in total answers 422 `not_available` with `details.fileCount`, `totalBytes`, `maxFiles` and `maxBytes` (download the files one by one). A file missing in storage before the transfer starts is 409 `not_available`; one that disappears during the transfer aborts the download (never a partial archive). `Cache-Control: no-store`. Rate limit `export` (security M4 M-1, T4-43). These choices (zip built on the server, entry naming, 409 when empty) are accepted (CTO ruling 2 Dec 2026 (T4-03)).\n\nPermission: `buyer.orders.view`. Audit: `order.documents_downloaded`, one row per archive with the document and file ids and `via` (during \"view as\" the staff member and the impersonation ids; security M4 M-2, ADR-009 item 6).\n\nOwnership: order.buyer_company_id = caller's active buyer company."
       parameters:
         - name: orderId
           in: path
@@ -13730,6 +13730,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
       x-api-id: ORD-12
@@ -13740,11 +13742,11 @@ paths:
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "order.buyer_company_id = caller's active buyer company"
       x-entities: [Document, FileObject]
-      x-audit: "no"
+      x-audit: "yes"
       x-idempotency: safe
-      x-rate-limit: read
+      x-rate-limit: export
       x-permission: buyer.orders.view
-      x-audit-event: []
+      x-audit-event: [order.documents_downloaded]
   /api/v1/buyer/orders/{orderId}/reorder:
     post:
       operationId: reorderOrder

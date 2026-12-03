@@ -1205,6 +1205,7 @@ export const ORDER_WRITE_AUDIT_EVENTS = [
   "order.status_forced",
   "order.deadline_extended",
   "order.documents_unlocked",
+  "order.documents_downloaded",
   "order.flagged",
   "order.flag_cleared",
   "order.note_added",
