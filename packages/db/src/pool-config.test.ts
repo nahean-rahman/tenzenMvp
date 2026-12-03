@@ -29,7 +29,7 @@ describe("poolConfig", () => {
   });
 
   it("every pool bounds the wait for a free connection; a bad timeout is refused", () => {
-    expect(POOL_CONNECTION_TIMEOUT_MS).toBe(5000);
+    expect(POOL_CONNECTION_TIMEOUT_MS).toBe(10_000);
     for (const url of [DIRECT, POOLED]) expect(poolConfig(url).config.connectionTimeoutMillis).toBe(POOL_CONNECTION_TIMEOUT_MS);
     expect(() => poolConfig(DIRECT, { statementTimeoutMs: 0 })).toThrow();
     expect(() => poolConfig(DIRECT, { statementTimeoutMs: 1.5 })).toThrow();

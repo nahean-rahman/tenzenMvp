@@ -17,8 +17,12 @@ const globalForPrisma = globalThis as unknown as { __tenzenPrisma?: PrismaClient
  */
 export const SESSION_TIME_ZONE = "UTC";
 
-/** A request waits at most this long for a free pool connection, then fails instead of hanging (security M4 L-6). */
-export const POOL_CONNECTION_TIMEOUT_MS = 5_000;
+/**
+ * A request waits at most this long for a pool connection (a free one, or a new one being opened), then fails instead
+ * of hanging (security M4 L-6). 10 s, not 5: opening a connection is part of the budget, and a cold connect (Neon
+ * waking a suspended compute, or the full API suite starting every worker at once) can take several seconds.
+ */
+export const POOL_CONNECTION_TIMEOUT_MS = 10_000;
 
 /** Neon's pooled endpoint (PgBouncer, transaction mode) has `-pooler` in its host name. */
 export function isPooledUrl(url: string): boolean {
