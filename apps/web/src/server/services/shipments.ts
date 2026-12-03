@@ -565,10 +565,12 @@ export async function listSupplierShipments(
 export async function listCarriers(query: { mode?: ShipmentCreateInput["method"] }) {
   const rows = await db().carrier.findMany({
     where: { active: true, ...(query.mode ? { modes: { has: query.mode } } : {}) },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, code: true, name: true, modes: true, trackingUrlTemplate: true },
   });
-  return { items: rows };
+  // Sorted by name (English collation), then id, in code: the database collation differs between environments
+  // (C locally, en_US in CI), so an ORDER BY name gave a different order per database. Same rule as SINQ-13.
+  const items = rows.sort((a, b) => a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { items };
 }
 
 // ---- SSHP-02 create (D4) --------------------------------------------------------------------------------------------

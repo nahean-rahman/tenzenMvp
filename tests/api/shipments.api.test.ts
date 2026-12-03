@@ -213,7 +213,7 @@ describe("CARR-01 GET /api/v1/carriers", () => {
     expect(ids).toContain(carrierPlain.id);
     expect(ids).not.toContain(carrierInactive.id);
     const names = body.items.map((c) => c.name);
-    expect(names).toEqual([...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "en")));
     // Stored and served with `{tracking}` (carriers_ck; CTO ruling: the contract uses the stored placeholder).
     expect(body.items.find((c) => c.id === carrierLink.id)?.trackingUrlTemplate).toBe("https://track.example.test/{tracking}");
   });
