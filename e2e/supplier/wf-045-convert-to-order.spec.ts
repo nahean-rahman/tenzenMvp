@@ -171,6 +171,9 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await expect(drawer.getByTestId("convert-prefill-source")).toContainText(
       `Prefilled from quotation ${qt}`,
     );
+    // A11Y-07 (T4-43): the drawer lands on its first field, not on Close.
+    await expect(drawer.locator("form :focus")).toHaveCount(1);
+    await expect(drawer.getByRole("button", { name: "Close drawer" })).not.toBeFocused();
     await expect(drawer.getByTestId("convert-line-0-quantity")).toHaveValue("5000");
     await expect(drawer.getByTestId("convert-line-0-price")).toHaveValue("1.45");
     await expect(drawer.getByTestId("convert-total")).toContainText("$7,250.00");
@@ -181,7 +184,7 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await checkPage(page);
 
     // A clean drawer closes without asking.
-    await drawer.getByRole("button", { name: "Cancel" }).click();
+    await drawer.getByRole("button", { name: "Go Back" }).click();
     await expect(drawer).toBeHidden();
 
     // Validation: the inquiry names no catalogue product, so the item name is empty; with an added empty line the

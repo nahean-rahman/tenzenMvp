@@ -90,6 +90,10 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
       `Change request: Please confirm the print colour ${w.tok}`,
     );
 
+    // UX-9 (T4-43): while Accept Order is the orange step action, the composer's Send Reply is secondary.
+    await expect(page.getByRole("button", { name: "Send Reply" })).toHaveAttribute("data-variant", "secondary");
+    await expect(actions(page).getByTestId("order-accept")).toHaveAttribute("data-variant", "primary");
+
     // Accept (SORD-03): payment tracking starts as Awaiting Payment (D1); the owner holds finance access.
     await actions(page).getByTestId("order-accept").click();
     const accept = page.getByRole("alertdialog", {
@@ -184,6 +188,9 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     // Back on the order: the shipment is linked; no second Create shipment (FF_MULTI_SHIPMENT off).
     await page.goto(path(o.publicId));
     await expect(page.getByTestId("order-shipment-link")).toContainText(row.shipments[0]!.publicId);
+    // A11Y-05 (T4-43): the standalone shipment link is a 44 px target below md.
+    if (page.viewportSize()!.width < 768)
+      expect((await page.getByTestId("order-shipment-link").boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(page.getByTestId("order-create-shipment")).toHaveCount(0);
   });
 

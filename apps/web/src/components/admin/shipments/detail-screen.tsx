@@ -8,7 +8,7 @@
 // Admin, Operations), and Put order on hold (`hold`: AORD-06, admin.orders.hold incl. Disputes). The supplier and buyer
 // conversation is the order thread on WF-069.
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Breadcrumbs,
   Button,
@@ -29,6 +29,7 @@ import {
   useToast,
 } from "@tenzen/ui";
 import { uploadFile } from "@/components/supplier/api";
+import { focusAfter } from "@/lib/focus-after";
 import { describeFailure } from "../common/api";
 import { DetailSkeleton, LoadFailure, PageHeader, useResource } from "../common/ui";
 import { NotesPanel } from "../orders/detail-screen";
@@ -42,6 +43,7 @@ import {
 } from "../orders/api";
 import { Field, orderHref, partyLine, shipmentHref } from "../orders/shared";
 import { ShipmentExceptions } from "./list-screen";
+import { firstField } from "@/lib/first-field";
 
 export function ShipmentDetailScreen({ shipmentId }: { shipmentId: string }) {
   const { res, reload, set } = useResource(() => getShipment(shipmentId), [shipmentId]);
@@ -54,6 +56,7 @@ export function ShipmentDetailScreen({ shipmentId }: { shipmentId: string }) {
         resource="this shipment"
         next={shipmentHref(shipmentId)}
         headingLevel={1}
+        notFoundExit={{ href: "/admin/shipments", label: "Back to Shipments" }}
       />
     );
   }
@@ -334,6 +337,7 @@ function ShipmentDetail({ s, onChanged }: { s: Shipment; onChanged: (next?: Ship
             toast.toast({ tone: "success", title: "Marked delivered", description: s.id });
             setAct(null);
             onChanged(res.data.shipment);
+            focusStatus();
           }}
         />
       ) : null}
@@ -350,11 +354,20 @@ function ShipmentDetail({ s, onChanged }: { s: Shipment; onChanged: (next?: Ship
             toast.toast({ tone: "success", title: "Order put on hold", description: s.orderId });
             setAct(null);
             onChanged();
+            focusStatus();
           }}
         />
       ) : null}
     </div>
   );
+}
+
+/**
+ * A11Y-03 (T4-43): after Mark Delivered or Put Order On Hold the trigger is no longer offered, so focus would fall to
+ * <body>; once the dialog has closed, move it to the shipment's status.
+ */
+function focusStatus() {
+  focusAfter(() => document.querySelector<HTMLElement>('[data-testid="shipment-detail"] [data-testid="shipment-status"]'));
 }
 
 function NudgeDialog({
@@ -382,6 +395,7 @@ function NudgeDialog({
     if (!r.ok) setError(describeFailure(r));
     else onDone();
   };
+  const formRef = useRef<HTMLFormElement>(null);
   const who =
     target === "supplier"
       ? (shipment.supplier?.name ?? "the supplier")
@@ -390,6 +404,7 @@ function NudgeDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && !busy && onClose()}
+      initialFocus={() => firstField(formRef.current)}
       title={
         target === "supplier"
           ? `Nudge the supplier on ${shipment.id}?`
@@ -405,7 +420,7 @@ function NudgeDialog({
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={busy}>
-            Cancel
+            Go Back
           </Button>
           <Button
             variant="primary"
@@ -419,6 +434,7 @@ function NudgeDialog({
       }
     >
       <form
+        ref={formRef}
         noValidate
         className="flex flex-col gap-4"
         data-testid="nudge-dialog"

@@ -16,6 +16,8 @@ export interface DrawerProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  /** Element to focus on open (e.g. a form's first field, A11Y-07); default: the first focusable (Close). */
+  initialFocus?: () => HTMLElement | null;
 }
 
 /** WF-121 right-side drawer for detail previews and quick actions: focus trap, Esc closes, focus returns to the trigger. */
@@ -28,6 +30,7 @@ export function Drawer({
   children,
   footer,
   className,
+  initialFocus,
 }: DrawerProps) {
   const returnFocus = useReturnFocus(open);
   return (
@@ -36,6 +39,13 @@ export function Drawer({
         <D.Overlay className="tz-overlay fixed inset-0 z-[80] bg-ink/40" />
         <D.Content
           onCloseAutoFocus={returnFocus}
+          onOpenAutoFocus={(e) => {
+            const el = initialFocus?.();
+            if (el) {
+              e.preventDefault();
+              el.focus();
+            }
+          }}
           {...(description ? {} : { "aria-describedby": undefined })}
           className={cn(
             "tz-drawer fixed inset-y-0 right-0 z-[90] flex w-full flex-col border-l border-line bg-surface-raised shadow-raised outline-none",

@@ -34,6 +34,7 @@ import {
 import { getQuotation } from "@/components/supplier/quotations/api";
 import { convertToOrder, type ConvertToOrderResult, type SupplierInquiry } from "./api";
 import { describeInquiryFailure } from "./labels";
+import { firstField } from "@/lib/first-field";
 
 type Line = {
   key: string;
@@ -180,6 +181,15 @@ export function ConvertOrderDrawer({
     };
   }, [open]);
 
+  // A11Y-07 (T4-43): the prefill arrives after the drawer opened on Close; once the form shows, and while focus is
+  // still on that Close button, move it to the first field.
+  const formShown = open && !!form;
+  useEffect(() => {
+    if (!formShown) return;
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && a.getAttribute("aria-label") === "Close drawer") firstField(formRef.current)?.focus();
+  }, [formShown]);
+
   const dirty = open && !!form && fingerprint(form) !== initial;
   const { requestLeave, dialogProps } = useUnsavedChangesGuard(dirty);
 
@@ -259,11 +269,12 @@ export function ConvertOrderDrawer({
         onOpenChange={close}
         width="lg"
         title={`Convert ${inquiry.id} to an order`}
+        initialFocus={() => firstField(formRef.current)}
         description={`Creates a Draft order for ${inquiry.buyerInfo.companyName} to review and place. Nothing is charged.`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => close(false)} disabled={busy}>
-              Cancel
+            <Button variant="outline" onClick={() => close(false)} disabled={busy}>
+              Go Back
             </Button>
             <Button
               variant="primary"

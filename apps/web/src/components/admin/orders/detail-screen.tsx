@@ -11,7 +11,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Flag } from "lucide-react";
-import { ORDER_STATUSES, type Currency, type OrderStatus } from "@tenzen/shared";
+import { forceStatusTargets, type Currency, type OrderStatus } from "@tenzen/shared";
 import {
   ActivityTimeline,
   Badge,
@@ -40,6 +40,7 @@ import {
   type OrderAction,
 } from "@tenzen/ui";
 import { describeFailure, type ApiFailure } from "../common/api";
+import { focusAfter } from "@/lib/focus-after";
 import { DetailSkeleton, LoadFailure, PageHeader, useResource } from "../common/ui";
 import {
   addFlag,
@@ -85,6 +86,7 @@ export function OrderDetailScreen({ orderId }: { orderId: string }) {
         resource="this order"
         next={orderHref(orderId)}
         headingLevel={1}
+        notFoundExit={{ href: "/admin/orders", label: "Back to Orders" }}
       />
     );
   }
@@ -362,7 +364,7 @@ function OrderDetail({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
               </h2>
               <Link
                 href="/admin/orders/lifecycle"
-                className="t-small text-brand-orange-ink underline underline-offset-2"
+                className="t-small text-brand-orange-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
               >
                 Lifecycle Map
               </Link>
@@ -567,6 +569,9 @@ function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
     toast.toast({ tone: "success", title: SUCCESS[action!], description: o.id });
     setAction(null);
     onChanged(res.data && typeof res.data === "object" && "id" in res.data ? res.data : undefined);
+    // A11Y-03 (T4-43): the trigger may no longer be offered (Put On Hold → Release Hold); once the dialog has closed
+    // and focus is lost, move it to the order's new status.
+    focusAfter(() => document.querySelector<HTMLElement>('[data-testid="order-detail"] [data-testid="order-status"]'));
   };
   return (
     <Card
@@ -613,7 +618,7 @@ function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
                   "The order moves to Cancelled. The buyer and the supplier see the change on the order. This can't be undone.",
               }
             : {})}
-          statusOptions={ORDER_STATUSES.filter((s) => s !== o.status && s !== "on_hold")}
+          statusOptions={forceStatusTargets(o.status)} // security L-3: no on_hold / payment_cleared / completed
           releaseTo={o.onHold?.fromStatus ?? null}
           currentDeadline={o.acceptanceDeadline ?? null}
           onConfirm={run}

@@ -71,12 +71,17 @@ test.describe("@WF-052 supplier shipment detail (T4-31)", () => {
     await expect(page.getByTestId("shipment-detail")).not.toContainText(/Create AWB|Print label/i);
     await checkPage(page);
 
+    // UX-9 (T4-43): while Mark Shipped is offered it is the one orange button; Add Event is secondary.
+    await expect(page.getByTestId("add-event-submit")).toHaveAttribute("data-variant", "secondary");
+
     // 1) Mark shipped = Picked Up (CTO D4); no document required (B-32).
     await page
       .getByTestId("shipment-header-actions")
       .getByRole("button", { name: "Mark Shipped" })
       .click();
     const ship = page.getByRole("dialog", { name: `Mark ${shp.publicId} shipped?` });
+    // A11Y-07 (T4-43): the form dialog opens on its first field, not on Close.
+    await expect(ship.locator("form :focus")).toHaveCount(1);
     await expect(ship).toContainText(/20 MB/);
     await ship.getByTestId("mark-shipped-submit").click();
     await expect(ship).toBeHidden();
@@ -88,6 +93,7 @@ test.describe("@WF-052 supplier shipment detail (T4-31)", () => {
     await expect(
       page.getByTestId("shipment-header-actions").getByRole("button", { name: "Mark Shipped" }),
     ).toHaveCount(0);
+    await expect(page.getByTestId("add-event-submit")).toHaveAttribute("data-variant", "primary");
 
     // 2) Shipment details (SSHP-04): carrier from the list, tracking number, ETA → saved; Missing Tracking clears.
     const form = detailsForm(page);
@@ -140,6 +146,7 @@ test.describe("@WF-052 supplier shipment detail (T4-31)", () => {
     // 4) Report delay (SSHP-06): Other needs a note; then a BR-SHP-03 reason and new ETA.
     await page.getByRole("button", { name: "Report Delay" }).click();
     const delay = page.getByRole("dialog", { name: `Report a delay on ${shp.publicId}` });
+    await expect(delay.locator("form :focus")).toHaveCount(1);
     await choose(page, delay, /Reason/, "Other");
     await delay.getByTestId("report-delay-submit").click();
     await expect(delay).toContainText("Describe the delay when the reason is Other.");

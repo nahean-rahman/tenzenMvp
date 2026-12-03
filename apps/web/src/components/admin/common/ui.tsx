@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Dialog,
+  EmptyState,
   ErrorState,
   FormField,
   InlineAlert,
@@ -158,6 +159,7 @@ export function LoadFailure({
   resource,
   next,
   headingLevel = 2,
+  notFoundExit,
 }: {
   failure: ApiFailure;
   onRetry: () => void;
@@ -165,6 +167,8 @@ export function LoadFailure({
   resource: string;
   next: string;
   headingLevel?: 1 | 2;
+  /** UX-11 (T4-43): on a record page, a 404 offers a way back to the list instead of Try Again (spec 10). */
+  notFoundExit?: { href: string; label: string };
 }) {
   if (isSessionExpired(failure)) return <SessionExpired next={next} />;
   if (failure.status === 403) {
@@ -175,6 +179,24 @@ export function LoadFailure({
           resource={resource}
           hint="Your staff role doesn't include it. Ask a Super Admin if you need access."
           exit={{ href: "/admin", label: "Go to Admin Console" }}
+        />
+      </div>
+    );
+  }
+  if (failure.status === 404 && notFoundExit) {
+    return (
+      <div data-testid="not-found">
+        <EmptyState
+          headingLevel={headingLevel}
+          title="We couldn't find this record"
+          description="It may have been removed, or the link is out of date."
+          action={
+            <Button asChild variant="secondary">
+              <Link href={notFoundExit.href} data-testid="not-found-exit">
+                {notFoundExit.label}
+              </Link>
+            </Button>
+          }
         />
       </div>
     );

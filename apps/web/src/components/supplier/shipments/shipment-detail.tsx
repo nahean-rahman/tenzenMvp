@@ -241,6 +241,8 @@ export function ShipmentDetailScreen({
               key={`${s.id}:${s.events.length}`}
               shipment={s}
               latestAt={latestAt}
+              // UX-9 (T4-43): Mark Shipped in the header is the page's one orange button while it is offered.
+              secondary={canShip}
               onDirty={setEventDirty}
               onRecorded={(shipment, orderStatus, orderId) => {
                 set({ ...shipment, orderStatus });
@@ -432,11 +434,13 @@ export function ShipmentDetailScreen({
 function AddEventCard({
   shipment,
   latestAt,
+  secondary,
   onDirty,
   onRecorded,
 }: {
   shipment: Shipment;
   latestAt: string | null;
+  secondary: boolean;
   onDirty: (dirty: boolean) => void;
   onRecorded: (s: Shipment, orderStatus: OrderStatus, orderId: string) => void;
 }) {
@@ -528,7 +532,7 @@ function AddEventCard({
           </p>
         ) : null}
         <div>
-          <Button type="submit" variant="primary" loading={busy} data-testid="add-event-submit">
+          <Button type="submit" variant={secondary ? "secondary" : "primary"} loading={busy} data-testid="add-event-submit">
             Add Event
           </Button>
         </div>

@@ -25,6 +25,7 @@ import {
   type ShipmentSummary,
 } from "./api";
 import { describeOrderFailure } from "./labels";
+import { firstField } from "@/lib/first-field";
 
 const methodOptions = SHIPMENT_METHODS.map((m) => ({ value: m, label: SHIPMENT_METHOD_LABELS[m] }));
 
@@ -55,6 +56,7 @@ export function CreateShipmentDialog({
   const methodRef = useRef<HTMLDivElement>(null);
   const carrierRef = useRef<HTMLDivElement>(null);
   const pickupRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   // CARR-01 for the chosen method (the carrier list is configuration, D-02: unknown carriers are free text).
   useEffect(() => {
@@ -114,10 +116,11 @@ export function CreateShipmentDialog({
       title={`Create shipment for ${orderId}`}
       description="Enter how and when the goods leave. You add the tracking number and events on the shipment page."
       size="md"
+      initialFocus={() => firstField(formRef.current)}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+            Go Back
           </Button>
           <Button
             variant="primary"
@@ -131,6 +134,7 @@ export function CreateShipmentDialog({
       }
     >
       <form
+        ref={formRef}
         className="flex flex-col gap-4"
         data-testid="shipment-create-form"
         onSubmit={(ev) => {
@@ -267,8 +271,8 @@ export function RequestChangesDialog({
       initialFocus={() => area.current}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+            Go Back
           </Button>
           <Button
             variant="primary"

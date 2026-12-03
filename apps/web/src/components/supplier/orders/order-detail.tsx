@@ -722,7 +722,7 @@ export function SupplierOrderDetail({
                     <span className="flex min-w-0 flex-col gap-1">
                       <Link
                         href={shipmentHref(s.id)}
-                        className={linkClass}
+                        className={`${linkClass} max-md:inline-flex max-md:min-h-11 max-md:items-center`}
                         data-testid="order-shipment-link"
                       >
                         <RecordId id={s.id} />
@@ -806,6 +806,9 @@ export function SupplierOrderDetail({
               <MessageComposer
                 recipientName={buyer.company.name}
                 onSend={send}
+                // UX-9 (T4-43): while a step action (Accept Order, Start Processing…) is the orange button, Send
+                // Reply is secondary, so the page keeps one solid orange button (spec 02).
+                sendVariant={primary ? "secondary" : "primary"}
                 {...(o.actions.message && !readOnly
                   ? {
                       onUpload: (file: File, ctx: Parameters<typeof uploadOrderMessageFile>[1]) =>

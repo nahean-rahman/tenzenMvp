@@ -94,6 +94,8 @@ test.describe("@WF-069 admin order detail", () => {
     await expect(page.getByRole("alertdialog")).toBeVisible(); // reason required
     await confirmWithReason(page);
     await expect(status(page)).toContainText("On Hold");
+    // A11Y-03 (T4-43): Put On Hold is no longer offered; focus moves to the new status, not <body>.
+    await expect(page.locator('[data-testid="order-detail"] [data-testid="order-status"]')).toBeFocused();
     await expect(page.getByTestId("hold-alert")).toContainText(reason);
     expect(await dbStatus(o.publicId)).toBe("on_hold");
     expect((await auditRows("order.on_hold", { entityPublicId: o.publicId })).length).toBe(1);
@@ -186,6 +188,9 @@ test.describe("@WF-069 admin order detail", () => {
     await dialog.getByRole("combobox", { name: "New status" }).click();
     await expect(page.getByRole("option", { name: "Processing", exact: true })).toHaveCount(0);
     await expect(page.getByRole("option", { name: "On Hold", exact: true })).toHaveCount(0);
+    // Security L-3 (ADR-010 item 4): forceStatusTargets leaves out the finance-owned statuses the server refuses.
+    await expect(page.getByRole("option", { name: "Payment Cleared", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "Completed", exact: true })).toHaveCount(0);
     await page.getByRole("option", { name: "Ready for Shipment", exact: true }).click();
     await confirmWithReason(page);
     await expect(status(page)).toContainText("Ready for Shipment");
@@ -292,5 +297,9 @@ test.describe("@WF-069 admin order detail", () => {
 
     await open(page, "/admin/orders/ORD-99999999");
     await expect(page.getByTestId("not-found")).toContainText("We couldn't find this record");
+    // UX-11 (T4-43): a safe way back instead of Try Again.
+    await expect(page.getByTestId("not-found-exit")).toHaveText("Back to Orders");
+    await expect(page.getByTestId("not-found-exit")).toHaveAttribute("href", "/admin/orders");
+    await expect(page.getByTestId("not-found").getByRole("button", { name: "Try Again" })).toHaveCount(0);
   });
 });

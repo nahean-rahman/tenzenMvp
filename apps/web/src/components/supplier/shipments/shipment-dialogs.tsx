@@ -48,6 +48,7 @@ import {
   utcTime,
   utcToday,
 } from "./labels";
+import { firstField } from "@/lib/first-field";
 
 /** Focuses the first invalid control inside `root` (after React has rendered the errors). */
 function focusFirstInvalid(root: HTMLElement | null) {
@@ -238,6 +239,7 @@ function CreateShipmentBody({
       open={open}
       onOpenChange={(o) => !busy && onOpenChange(o)}
       title={`Create shipment for ${orderId}`}
+      initialFocus={() => firstField(form.current)}
       description={
         <>
           {buyerName ? `For ${buyerName}. ` : ""}The shipment starts at Ready. Mark it shipped when
@@ -247,7 +249,7 @@ function CreateShipmentBody({
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
+            Go Back
           </Button>
           <Button
             variant="primary"
@@ -437,11 +439,12 @@ function MarkShippedBody({
       open={open}
       onOpenChange={(o) => !busy && onOpenChange(o)}
       title={`Mark ${shipmentId} shipped?`}
+      initialFocus={() => firstField(form.current)}
       description={`Records Picked Up and moves order ${orderId} to Shipped. The buyer can follow the shipment from now on.`}
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
+            Go Back
           </Button>
           <Button
             variant="primary"
@@ -627,11 +630,12 @@ function ReportDelayBody({ open, onOpenChange, shipmentId, onReported }: ReportD
       open={open}
       onOpenChange={(o) => !busy && onOpenChange(o)}
       title={`Report a delay on ${shipmentId}`}
+      initialFocus={() => firstField(form.current)}
       description="The buyer and Tenzen operations are told the reason and the new arrival date."
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
+            Go Back
           </Button>
           <Button
             variant="primary"

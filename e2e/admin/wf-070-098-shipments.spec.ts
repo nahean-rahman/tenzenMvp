@@ -9,7 +9,7 @@
 // 10 states. Every fixture is new and fictional in the run's throwaway database.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
+import { expectNoAxeViolations, expectNoHorizontalOverflow, expectTableFitsBox } from "../design-system/helpers";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
 import { pdfFile } from "../supplier/helpers";
 import { apiPost, auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
@@ -102,6 +102,9 @@ test.describe("@WF-070 shipment monitoring", () => {
     };
     for (const [tab, n] of Object.entries(counts))
       await expect(page.getByTestId(`tab-count-${tab}`), tab).toHaveText(`(${n})`);
+    // UX-2 (T4-43): from 1440 the table shows Open inside its box; narrower, cards.
+    if (page.viewportSize()!.width >= 1440) await expectTableFitsBox(page.getByTestId("table-view"));
+    else await expect(page.getByTestId("table-view")).toBeHidden();
 
     const row = (id: string) =>
       shown(page.locator("tr, li").filter({ has: page.getByTestId(`shipment-link-${id}`) }));
@@ -252,6 +255,10 @@ test.describe("@WF-098 shipment detail", () => {
 
     await page.getByTestId("action-nudge_supplier").click();
     await expect(page.getByRole("dialog")).toContainText(p.supplierName);
+    // A11Y-07 / UX-15 (T4-43): opens on the message field; the dismiss button reads Go Back, as on every order dialog.
+    await expect(page.getByRole("dialog").getByRole("textbox", { name: /Message/ })).toBeFocused();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Go Back" })).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
     await page
       .getByRole("dialog")
       .getByRole("textbox", { name: /Message/ })
@@ -301,6 +308,8 @@ test.describe("@WF-098 shipment detail", () => {
     await dialog.getByTestId("reason-dialog-confirm").click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(page.getByTestId("shipment-status")).toContainText("Delivered");
+    // A11Y-03 (T4-43): Mark Delivered is gone; focus moves to the new status, not <body>.
+    await expect(page.locator('[data-testid="shipment-detail"] [data-testid="shipment-status"]')).toBeFocused();
     await expect(page.getByTestId("delivery-confirmation")).toContainText(/auto-confirms on/i);
 
     const ship = await db.shipment.findUniqueOrThrow({ where: { id: s.id } });
@@ -394,5 +403,8 @@ test.describe("@WF-098 shipment detail", () => {
 
     await open(page, "/admin/shipments/SHP-99999999");
     await expect(page.getByTestId("not-found")).toContainText("We couldn't find this record");
+    // UX-11 (T4-43): a safe way back instead of Try Again.
+    await expect(page.getByTestId("not-found-exit")).toHaveAttribute("href", "/admin/shipments");
+    await expect(page.getByTestId("not-found-exit")).toHaveText("Back to Shipments");
   });
 });
