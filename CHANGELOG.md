@@ -1,8 +1,36 @@
 # Changelog
 All notable changes are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/), [SemVer](https://semver.org/)).
 
-## [Unreleased] — M3 Quoting
-Branch `m3-quoting`, not yet merged into `develop`. Evidence: `docs/TRACEABILITY.md` (80/80 screens Done, 270/270 APIs done; `node scripts/trace-check.mjs M3` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M3/` (all `BLOCKING=0`; security `CRITICAL=0 HIGH=0`). The milestone gate `./scripts/verify.sh M3` (T3-39) has not run yet.
+## [Unreleased] — M4 Orders and fulfilment
+Branch `m4-fulfilment`, not yet merged into `develop`. Evidence: `docs/TRACEABILITY.md` (98/98 screens Done, 332/332 APIs done; `node scripts/trace-check.mjs M4` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M4/` with their "Fixes (T4-43)" sections (reviewer, qa, ux-reviewer, accessibility and seo `BLOCKING=0`; security `CRITICAL=0 HIGH=0`; the one performance blocking finding, P1, fixed in `670cae1`). `./scripts/verify.sh M4` passed at `2f4e4cf` (unit 1517, api 1126, e2e 3114 passed / 0 failed / 581 skipped); the gate re-runs after the T4-43 fix loop in T4-45.
+
+### Added
+- **Buyer ordering.** "Request order" adds lines to one Draft per supplier (the cart; ORD-01, CTO D6, direct-order price BR-ORD-37 / B-93), checkout with review & shipping, payment terms and confirmation (WF-020…023; ORD-02…04), buyer dashboard (WF-024; BDASH-01), orders list and detail with lifecycle, timeline, items, payment status, documents, messages, cancel, reorder and confirm delivery (WF-025, WF-026, WF-095; ORD-05…13), shipments list and tracking (WF-027, `/buyer/shipments`; BSHP-01…03).
+- **Supplier fulfilment.** Orders list and detail with accept / reject, processing, documents, mark ready, create shipment and remind buyer (WF-049, WF-050; SORD-01…12), Convert inquiry to order (WF-045; SINQ-08, CTO D7), assignable members SINQ-13, shipping dashboard and shipment detail with manual tracking, events, delay and documents (WF-051, WF-052; SSHP-01…07, CARR-01).
+- **Operations.** Order monitor with exceptions first, lifecycle map, order detail with interventions (hold, release, force status, extend deadline, cancel, flags), shipment monitor and exception detail with nudge, notes and mark delivered with staff-only evidence (WF-068…070, WF-091, WF-098; AORD-01…13, ASHP-01…07).
+- **Jobs.** CRON-04 auto-cancel after 5 days and CRON-05 auto-confirm after 7 days, with effective deadlines on every read and write (ADR-010, CTO D12); batched notices (`NoticeBatch`, also used by CRON-02/03, T4-F1).
+- **Order state service and order access** (ADR-010): one transition helper with audit and `order_events` rows in the same transaction, one order-access module for reads, file purposes and masks; one payment tracking record per accepted order (CTO D1).
+- **Image renditions.** 320 / 640 / 1200 px WebP renditions for public images, UPL-09 `?w=`, `srcset` / `sizes` on public pages, idempotent backfill (T4-F7).
+- **Proposed features behind off flags** (founder items B-84…B-95): order exception rules, document locks, shipment reassign, multiple shipments, hold pauses timers, reminder limits, suspended-supplier orders, delivery-condition alerts, order notices, supplier reviews (ORD-14), shipment incidents (ASHP-06/07), and from T4-43 B-94 `FF_INQUIRY_REOPEN_ON_DRAFT_END` and B-95 `FF_BLOCK_SELF_ORDERS` (`06ea830`).
+- **Tests.** API tests for every M4 operation; Playwright specs tagged `@WF-xxx` for all M4 screens at 5 widths; the M4 permission matrix (62 operations × 17 actors, 1,284 checks); race tests through real HTTP; the journey `e2e/journeys/m4-fulfilment.spec.ts`.
+
+### Changed
+- Release switch `FF_RELEASE_M4_ORDERS` is on: "Request order", order links from RFQs, quotations and inquiries, Convert to order and the order / shipment navigation reach the M4 screens (CTO D11).
+- ATRD-06 staff notes are `staffNotes` (T4-F2); the staff quotation thread uses the shared side SQL (T4-F4).
+- Public first-load JS is about 108 KB gzip smaller than before the fix (`/` 388.3 → 279.9 KB): `@tenzen/ui` and `@tenzen/shared` are side-effect free and public islands load no Zod; bundle budgets lowered (`670cae1`). `og:image` and Product JSON-LD use the 1200 px rendition (`a527e16`).
+- Lists, tab counts and the lifecycle map use the effective status (`037ce7b`); the AORD-01 monitor computes signals once per call, ASHP-01 counts run concurrently with a new `shipments (updated_at DESC, id DESC)` index (`6a05569`).
+- UX and accessibility fixes from the M4 review: table fit, mobile cards, dashboard blocks, honest deadline and confirmation copy, focus management after steps and interventions, first-field dialogs, 44 px targets (`8ed63e4`, `28c2b7a`, `f47866b`, `7563cc9`, `4483f6d`, `0229972`).
+
+### Security
+- ORD-12 documents zip: current versions only, capped at 50 files / 200 MB, streamed, `export` rate class, one audit row per archive including "view as" (M-1, M-2, `9cacf7f`).
+- Staff-only reasons no longer reach parties in notices (L-1); force status refuses `payment_cleared` / `completed` in M4 and maps unique clashes to 409 (L-3, L-4, `229a8e6`; WF-069 picker `7563cc9`); summed quantities and order money are bounded (L-5, `3004cc2`); UTC and statement budgets are pinned per transaction and as startup options, with a 10 s pool wait (L-6, `123ffe5`, `05a7b81`).
+- A buyer cancel that loses a race with accept is 409, not 403 (QA S3, `229a8e6`); staff never read buyer cart Drafts (R-3, `524b878`).
+
+### Known issues
+See `docs/KNOWN_ISSUES.md` (rows marked "(M4)"): UX-12 Draft cancel label, perf N15 (M5), stored admin-order signals, Perf S7 role-level `statement_timeout` (M6), staging renditions backfill (M6), B-83 staging cron schedule, the remaining pg warning from Prisma.
+
+## M3 Quoting — merged into `develop` as `a5c064b`
+Branch `m3-quoting`, merged (PR #10) after `VERIFY M3: PASS` at `c8c7945`. The notes below were written before the merge. Evidence: `docs/TRACEABILITY.md` (80/80 screens Done, 270/270 APIs done; `node scripts/trace-check.mjs M3` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M3/` (all `BLOCKING=0`; security `CRITICAL=0 HIGH=0`). The milestone gate `./scripts/verify.sh M3` (T3-39) later passed at `c8c7945` (8 checks).
 
 ### Added
 - **Buyer RFQs.** RFQ create as four steps plus Preview with autosave, `/rfq/new` sign-in prompt for guests (WF-014/015; RFQ-01..03, CTO D1); My RFQs with status tabs (WF-016; RFQ-04, RFQ-10); RFQ detail with supplier responses, shortlist, request revision, reject, accept, edit, extend, cancel and close (WF-017; RFQ-05..09, BQT-03..06); quotation comparison of 2–4 quotations (WF-018; RFQ-07); `/buyer/quotations` (BQT-01/02).
