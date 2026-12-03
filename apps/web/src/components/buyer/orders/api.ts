@@ -133,12 +133,15 @@ export interface OrderListQuery {
   createdTo?: string | null;
   disputed?: boolean;
   q?: string;
+  /** ORD-05 sort (default `created_desc`); the WF-024 recent activity reads `updated_desc`. */
+  sort?: "created_desc" | "updated_desc" | "total_desc";
   cursor?: string | null;
   limit?: number;
 }
 
 export function listOrders(q: OrderListQuery = {}) {
   const p = new URLSearchParams({ limit: String(q.limit ?? 20) });
+  if (q.sort && q.sort !== "created_desc") p.set("sort", q.sort);
   if (q.status) p.append("status", q.status);
   if (q.supplierId) p.set("supplierId", q.supplierId);
   if (q.createdFrom) p.set("createdFrom", q.createdFrom);

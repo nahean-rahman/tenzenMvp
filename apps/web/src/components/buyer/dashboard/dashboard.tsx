@@ -5,7 +5,10 @@
 // recent RFQs and inquiries. Saved products with "Send inquiry" (SAVE-01, INQ-01; M2 CTO D1) and recently viewed
 // (RECV-01) load on their own, so a failure there leaves the rest usable. Order and shipment links appear only while
 // FF_RELEASE_M4_ORDERS is on (D11: no visible link before its target is released); before that they are plain text.
-import { Heart, History, LayoutDashboard } from "lucide-react";
+// UX-7 (T4-43) adds the rest of 04 §7 and the WF-024 Active Shipments, each from an existing endpoint and loading on its
+// own: header Post RFQ + Find Suppliers, Active Shipments with Track All (BSHP-03 `tab=active`), Recent activity (the
+// latest order updates, ORD-05 `sort=updated_desc`), Quick actions, and Saved suppliers (SAVE-01 `itemType=supplier`).
+import { Heart, History, LayoutDashboard, Truck } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import {
   Button,
@@ -19,7 +22,9 @@ import {
   OrderStatusBadge,
   ProductCard,
   RecordId,
+  ShipmentStatusBadge,
   StatusBadge,
+  VerificationBadge,
 } from "@tenzen/ui";
 import Link from "@/components/link";
 import {
@@ -35,6 +40,8 @@ import {
   type ActionViewer,
   type InquiryTarget,
 } from "@/components/inquiry";
+import { listOrders, listShipments } from "@/components/buyer/orders/api";
+import { dayInstant } from "@/components/buyer/orders/labels";
 import { LoadFailure, PageSkeleton, useResource } from "@/components/supplier/states";
 import {
   describeFailure,
@@ -47,6 +54,10 @@ import {
 } from "./api";
 
 const ORDER_PATHS = ["/buyer/orders", "/buyer/shipments"];
+
+/** A11Y-05 (T4-43): standalone text links get a 44 px target below md (as M3 A11Y-07). */
+const TOUCH = "max-md:inline-flex max-md:min-h-11 max-md:items-center";
+const SECTION_LINK = `t-body text-ink underline underline-offset-2 ${TOUCH}`;
 
 const ATTENTION_LABEL: Record<AttentionItem["kind"], string> = {
   quotation_decision: "Quotation to review",
@@ -78,7 +89,7 @@ function MaybeLink({
   return (
     <Link
       href={href}
-      className={`underline-offset-2 hover:underline ${className ?? ""}`}
+      className={`underline-offset-2 hover:underline ${TOUCH} ${className ?? ""}`}
       data-testid={testId}
     >
       {children}
@@ -147,13 +158,21 @@ export function BuyerDashboardScreen({
             Your inquiries, RFQs, orders and shipments in one place.
           </p>
         </div>
-        {canCreateRfq ? (
-          <Button asChild variant="primary" className="self-start md:self-auto">
-            <Link href="/buyer/rfqs/new" data-testid="new-rfq">
-              New RFQ
+        {/* 04 §7 header actions: Post RFQ (the one orange action, UX-10) and Find Suppliers (UX-7). */}
+        <div className="flex flex-wrap gap-2 self-start md:self-auto">
+          {canCreateRfq ? (
+            <Button asChild variant="primary">
+              <Link href="/buyer/rfqs/new" data-testid="new-rfq">
+                Post RFQ
+              </Link>
+            </Button>
+          ) : null}
+          <Button asChild variant="outline">
+            <Link href="/suppliers" data-testid="find-suppliers">
+              Find Suppliers
             </Link>
           </Button>
-        ) : null}
+        </div>
       </header>
       {res.state === "loading" ? (
         <PageSkeleton label="Loading your dashboard" cards={3} />
@@ -172,11 +191,244 @@ export function BuyerDashboardScreen({
           ordersLive={ordersLive}
         />
       )}
+      <div className="grid gap-6 lg:grid-cols-2">
+        {ordersLive ? <RecentActivity /> : null}
+        <div className="flex min-w-0 flex-col gap-6">
+          <QuickActions canCreateRfq={canCreateRfq} />
+          <SavedSuppliers />
+        </div>
+      </div>
       <InquiryProvider viewer={inquiryViewer} quoteRequestEnabled={quoteRequestEnabled}>
         <SavedProducts currency={currency} />
       </InquiryProvider>
       <RecentlyViewed currency={currency} />
     </div>
+  );
+}
+
+/** A section's own load failure: the rest of the dashboard stays usable. */
+function SectionFailure({ what, failure, onRetry }: { what: string; failure: Parameters<typeof describeFailure>[0]; onRetry: () => void }) {
+  return (
+    <InlineAlert
+      tone="error"
+      title={`We couldn't load ${what}`}
+      action={
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Try Again
+        </Button>
+      }
+    >
+      {describeFailure(failure, "load")}
+    </InlineAlert>
+  );
+}
+
+const sectionLoading = (label: string) => (
+  <p className="t-body text-ink-muted" role="status" aria-busy="true">
+    {label}
+  </p>
+);
+
+/** WF-024 Active Shipments (BSHP-03 `tab=active`, newest first) with Track All → `/buyer/shipments?tab=active`. */
+function ActiveShipments() {
+  const { res, reload } = useResource(() => listShipments({ tab: "active", limit: 3 }));
+  const total = res.state === "ready" ? (res.data.counts.active ?? res.data.items.length) : 0;
+  return (
+    <Section
+      id="active-shipments"
+      title="Active Shipments"
+      testId="active-shipments"
+      action={
+        <Link href="/buyer/shipments?tab=active" className={SECTION_LINK} data-testid="track-all">
+          Track All{total > 0 ? ` ${total}` : ""}
+        </Link>
+      }
+    >
+      {res.state === "loading" ? (
+        sectionLoading("Loading active shipments…")
+      ) : res.state === "error" ? (
+        <SectionFailure what="your shipments" failure={res.failure} onRetry={() => void reload()} />
+      ) : res.data.items.length === 0 ? (
+        <p className="t-body flex items-center gap-2 text-ink-muted" data-testid="active-shipments-empty">
+          <Truck aria-hidden="true" size={16} />
+          No shipments on the way.
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line">
+          {res.data.items.map((sh) => {
+            const eta = sh.newEta ?? sh.eta ?? null;
+            return (
+              <li
+                key={sh.id}
+                className="flex flex-col gap-1 py-2 first:pt-0"
+                data-testid="active-shipment"
+                data-shipment-id={sh.id}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Link
+                    href={`/buyer/shipments/${encodeURIComponent(sh.id)}`}
+                    className={`t-body-strong text-ink underline-offset-2 hover:underline ${TOUCH}`}
+                  >
+                    <RecordId id={sh.id} />
+                  </Link>
+                  <ShipmentStatusBadge status={sh.status} />
+                </div>
+                <div className="t-small flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-ink-muted">
+                  <span className="[overflow-wrap:anywhere]">
+                    <RecordId id={sh.orderId} />
+                    {sh.origin || sh.destination
+                      ? ` · ${sh.origin ?? "—"} → ${sh.destination ?? "—"}`
+                      : ""}
+                  </span>
+                  <span>
+                    {eta ? (
+                      <>
+                        ETA <DateText value={dayInstant(eta)} />
+                      </>
+                    ) : (
+                      "No ETA yet"
+                    )}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * 04 §7 Recent activity: the orders updated most recently (ORD-05 `sort=updated_desc`), each with its current status
+ * and when it last changed. RFQs and inquiries are listed under "Recent RFQs & Inquiries".
+ */
+function RecentActivity() {
+  const { res, reload } = useResource(() => listOrders({ sort: "updated_desc", limit: 5 }));
+  return (
+    <Section id="recent-activity" title="Recent activity" testId="recent-activity">
+      {res.state === "loading" ? (
+        sectionLoading("Loading recent activity…")
+      ) : res.state === "error" ? (
+        <SectionFailure what="recent activity" failure={res.failure} onRetry={() => void reload()} />
+      ) : res.data.items.length === 0 ? (
+        <p className="t-body text-ink-muted" data-testid="recent-activity-empty">
+          Order updates appear here.
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line">
+          {res.data.items.map((o) => (
+            <li
+              key={o.id}
+              className="flex flex-col gap-1 py-2 first:pt-0"
+              data-testid="activity-item"
+              data-order-id={o.id}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Link
+                  href={`/buyer/orders/${encodeURIComponent(o.id)}`}
+                  className={`t-body-strong text-ink underline-offset-2 hover:underline ${TOUCH}`}
+                >
+                  <RecordId id={o.id} />
+                </Link>
+                <OrderStatusBadge
+                  status={o.status}
+                  effectiveStatus={o.effectiveStatus}
+                  hasOpenDispute={o.hasOpenDispute}
+                />
+              </div>
+              <span className="t-small text-ink-muted [overflow-wrap:anywhere]">
+                {o.supplier.name} · Updated <DateText value={o.updatedAt} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/** 04 §7 Quick actions: Post RFQ, Browse categories, Contact support (outline: Post RFQ is orange in the header). */
+function QuickActions({ canCreateRfq }: { canCreateRfq: boolean }) {
+  const actions = [
+    ...(canCreateRfq ? [{ href: "/buyer/rfqs/new", label: "Post RFQ", testId: "quick-post-rfq" }] : []),
+    { href: "/#categories", label: "Browse Categories", testId: "quick-categories" },
+    { href: "/buyer/support", label: "Contact Support", testId: "quick-support" },
+  ];
+  return (
+    <Section id="quick-actions" title="Quick actions" testId="quick-actions">
+      <ul className="flex flex-wrap gap-2">
+        {actions.map((a) => (
+          <li key={a.href}>
+            <Button asChild variant="outline">
+              <Link href={a.href} data-testid={a.testId}>
+                {a.label}
+              </Link>
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** 04 §7 Saved suppliers (SAVE-01 `itemType=supplier`, the newest 4) with View All → the saved suppliers tab. */
+function SavedSuppliers() {
+  const { res, reload } = useResource(() => listSavedItems({ itemType: "supplier", limit: 4 }));
+  const total = res.state === "ready" ? res.data.counts.suppliers : 0;
+  return (
+    <Section
+      id="saved-suppliers"
+      title="Saved Suppliers"
+      testId="saved-suppliers"
+      action={
+        total > 0 ? (
+          <Link href="/buyer/saved?tab=suppliers" className={SECTION_LINK}>
+            View All {total}
+          </Link>
+        ) : null
+      }
+    >
+      {res.state === "loading" ? (
+        sectionLoading("Loading saved suppliers…")
+      ) : res.state === "error" ? (
+        <SectionFailure what="your saved suppliers" failure={res.failure} onRetry={() => void reload()} />
+      ) : res.data.items.every((i) => !i.supplier) ? (
+        <p className="t-body text-ink-muted" data-testid="saved-suppliers-empty">
+          Suppliers you save appear here.{" "}
+          <Link href="/suppliers" className={`text-ink underline underline-offset-2 ${TOUCH}`}>
+            Find suppliers
+          </Link>
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line">
+          {res.data.items.flatMap((i) =>
+            i.supplier
+              ? [
+                  <li
+                    key={i.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0"
+                    data-testid="saved-supplier"
+                  >
+                    <span className="flex min-w-0 flex-col">
+                      <Link
+                        href={supplierHref(i.supplier)}
+                        className={`t-body-strong text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline ${TOUCH}`}
+                      >
+                        {i.supplier.name}
+                      </Link>
+                      <span className="t-small text-ink-muted">
+                        {[i.supplier.district, i.supplier.mainCategories[0]?.name].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                    <VerificationBadge level={i.supplier.verificationLevel} />
+                  </li>,
+                ]
+              : [],
+          )}
+        </ul>
+      )}
+    </Section>
   );
 }
 
@@ -225,6 +477,8 @@ function Overview({
           <Attention items={data.needsAttention} drafts={drafts} ordersLive={ordersLive} />
           <ActiveOrders orders={data.activeOrders} ordersLive={ordersLive} />
           <RecentRfqsInquiries data={data} />
+          {/* WF-024 Active Shipments fills the column beside Recent RFQs & Inquiries (UX-7). */}
+          {ordersLive ? <ActiveShipments /> : null}
         </div>
       )}
     </>
@@ -310,7 +564,7 @@ function ActiveOrders({
       testId="active-orders"
       action={
         ordersLive ? (
-          <Link href="/buyer/orders" className="t-body text-ink underline underline-offset-2">
+          <Link href="/buyer/orders" className={SECTION_LINK}>
             All Orders
           </Link>
         ) : null
@@ -348,7 +602,8 @@ function ActiveOrders({
                     className="text-ink"
                   />
                   {" · "}Step {o.step} of 10
-                  {o.shipmentEta ? (
+                  {/* UX-10 (T4-43): a Delivered order has arrived; its ETA is no longer an estimate. */}
+                  {o.shipmentEta && o.status !== "delivered" ? (
                     <>
                       {" · ETA "}
                       <DateText value={o.shipmentEta} />
@@ -372,7 +627,7 @@ function RecentRfqsInquiries({ data }: { data: Data }) {
       title="Recent RFQs & Inquiries"
       testId="recent-rfqs-inquiries"
       action={
-        <Link href="/buyer/rfqs" className="t-body text-ink underline underline-offset-2">
+        <Link href="/buyer/rfqs" className={SECTION_LINK}>
           View All
         </Link>
       }
@@ -444,6 +699,8 @@ function SavedProductCard({ p }: { p: ProductCardDto }) {
       headingLevel={3}
       linkComponent={Link}
       primaryAction={inquiry}
+      // UX-9 (T4-43): four cards in one region; Post RFQ is the region's one solid orange button (spec 02).
+      primaryVariant="outline-brand"
     />
   );
 }
@@ -460,10 +717,7 @@ function SavedProducts({ currency }: { currency: string | null }) {
       testId="saved-products"
       action={
         total > 0 ? (
-          <Link
-            href="/buyer/saved?tab=products"
-            className="t-body text-ink underline underline-offset-2"
-          >
+          <Link href="/buyer/saved?tab=products" className={SECTION_LINK}>
             View All {total}
           </Link>
         ) : null
@@ -513,7 +767,7 @@ function RecentlyViewed({ currency }: { currency: string | null }) {
       testId="recently-viewed"
       action={
         res.state === "ready" && res.data.items.length > 0 ? (
-          <Link href="/buyer/recent" className="t-body text-ink underline underline-offset-2">
+          <Link href="/buyer/recent" className={SECTION_LINK}>
             View All
           </Link>
         ) : null

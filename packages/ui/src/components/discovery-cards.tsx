@@ -188,6 +188,11 @@ export interface ProductCardProps {
   saveSlot?: ReactNode;
   /** The one orange action (Contact Supplier / Send Inquiry). */
   primaryAction?: CardAction;
+  /**
+   * `outline-brand` where several cards share one view region (spec 02 orange budget: one solid orange button per
+   * region, M3 UX-2 / M4 UX-9), e.g. the saved products on the buyer dashboard. Default `primary`.
+   */
+  primaryVariant?: "primary" | "outline-brand";
   /** Outline action (e.g. Request order, behind its release switch). */
   secondaryAction?: CardAction;
   headingLevel?: 2 | 3 | 4;
@@ -268,6 +273,7 @@ function ProductGridCard({
   unavailableLabel = "No longer available",
   saveSlot,
   primaryAction,
+  primaryVariant = "primary",
   secondaryAction,
   headingLevel = 3,
   linkComponent: Link = DefaultLink,
@@ -361,7 +367,7 @@ function ProductGridCard({
                 {primaryAction ? (
                   <ActionButton
                     action={primaryAction}
-                    variant="primary"
+                    variant={primaryVariant}
                     describedBy={titleId}
                     Link={Link}
                   />
@@ -403,6 +409,7 @@ function ProductListRow({
   unavailableLabel = "No longer available",
   saveSlot,
   primaryAction,
+  primaryVariant = "primary",
   secondaryAction,
   headingLevel = 3,
   linkComponent: Link = DefaultLink,
@@ -515,7 +522,7 @@ function ProductListRow({
                 {primaryAction ? (
                   <ActionButton
                     action={primaryAction}
-                    variant="primary"
+                    variant={primaryVariant}
                     describedBy={titleId}
                     Link={Link}
                   />

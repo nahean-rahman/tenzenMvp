@@ -162,6 +162,22 @@ describe("ProductCard", () => {
     expect(html).toContain("EU, USA");
     expect(html).toContain("About $1.20 to $1.65 per Piece");
   });
+  it("primaryVariant outline-brand keeps repeated card actions inside the orange budget (M4 UX-9)", () => {
+    const solid = "bg-brand-orange text-ink";
+    const props = {
+      name: "Jute Bag",
+      href: "/p/jute-bag-PRD-1",
+      supplier,
+      price,
+      primaryAction: { label: "Contact Supplier", onClick: noop },
+    };
+    expect(renderToStaticMarkup(h(ProductCard, props))).toContain(solid);
+    for (const variant of ["grid", "list"] as const) {
+      const html = renderToStaticMarkup(h(ProductCard, { ...props, variant, primaryVariant: "outline-brand" }));
+      expect(html, variant).toContain("text-brand-orange-ink");
+      expect(html, variant).not.toContain(solid);
+    }
+  });
 });
 
 describe("SupplierCard, CategoryTile, CardGrid", () => {

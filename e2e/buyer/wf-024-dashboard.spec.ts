@@ -152,6 +152,42 @@ test.describe("@WF-024 buyer dashboard", () => {
     await expect(page.getByTestId("new-rfq")).toHaveAttribute("href", "/buyer/rfqs/new");
     await expect(page.getByTestId("saved-products")).toBeVisible();
     await expect(page.getByTestId("recently-viewed")).toBeVisible();
+
+    // UX-7 / UX-10 (T4-43): the rest of 04 §7 and the WF-024 Active Shipments, each from its own endpoint.
+    await expect(page.getByTestId("new-rfq")).toHaveText("Post RFQ");
+    await expect(page.getByTestId("find-suppliers")).toHaveAttribute("href", "/suppliers");
+    const quick = page.getByTestId("quick-actions");
+    await expect(quick.getByTestId("quick-post-rfq")).toHaveAttribute("href", "/buyer/rfqs/new");
+    await expect(quick.getByTestId("quick-categories")).toHaveAttribute("href", "/#categories");
+    await expect(quick.getByTestId("quick-support")).toHaveAttribute("href", "/buyer/support");
+    const savedSup = (await (await page.request.get("/api/v1/me/saved-items?itemType=supplier&limit=4")).json()) as {
+      items: { supplier: unknown }[];
+    };
+    await expect(page.getByTestId("saved-supplier")).toHaveCount(savedSup.items.filter((i) => i.supplier).length);
+    if (live) {
+      const ships = (await (await page.request.get("/api/v1/buyer/shipments?tab=active&limit=3")).json()) as {
+        items: { id: string }[];
+      };
+      await expect(page.getByTestId("active-shipment")).toHaveCount(ships.items.length);
+      await expect(page.getByTestId("track-all")).toHaveAttribute("href", "/buyer/shipments?tab=active");
+      const recent = (await (await page.request.get("/api/v1/buyer/orders?sort=updated_desc&limit=5")).json()) as {
+        items: { id: string }[];
+      };
+      await expect(page.getByTestId("activity-item")).toHaveCount(recent.items.length);
+      if (recent.items.length)
+        await expect(page.getByTestId("activity-item").first()).toHaveAttribute("data-order-id", recent.items[0]!.id);
+      // UX-10: a Delivered order shows no ETA.
+      for (const o of await page.locator('[data-testid="active-order"]').all())
+        if ((await o.locator('[data-status="delivered"]').count()) > 0) await expect(o).not.toContainText("ETA");
+    }
+    // UX-9: Post RFQ is the one solid orange button; the saved product cards use the orange outline.
+    await expect(page.getByTestId("saved-products").locator('[data-variant="primary"]')).toHaveCount(0);
+    await expect(page.locator('main [data-variant="primary"]:visible')).toHaveCount(1);
+    // A11Y-05: standalone record links are 44 px tall below md.
+    if (page.viewportSize()!.width < 768 && live && api.activeOrders.length) {
+      const box = await page.getByTestId("order-ref").first().boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
 
