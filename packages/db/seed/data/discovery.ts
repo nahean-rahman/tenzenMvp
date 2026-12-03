@@ -724,6 +724,19 @@ export const ADDRESSES: AddressDef[] = [
     isDefault: true,
   },
   {
+    // UX-16 (M4, T4-43): James's seeded cart Draft ORD-24040 can be checked out without editing settings first.
+    key: "BUY-2004:ship:manchester",
+    buyer: "BUY-2004",
+    type: "ship_to",
+    label: "Manchester consolidation warehouse",
+    contactName: "James Whitaker",
+    line1: "Sample Mill Street 5 (fictional)",
+    city: "Manchester",
+    postcode: "00005",
+    country: "GB",
+    isDefault: true,
+  },
+  {
     key: "BUY-2007:ship:dhaka",
     buyer: "BUY-2007",
     type: "ship_to",

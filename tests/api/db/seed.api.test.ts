@@ -75,7 +75,7 @@ const EXPECTED: Record<string, number> = {
   flag_hits: 8, // + M3: the open manual trade flag on INQ-3310; + M4: 4 open Ops order flags (BR-ORD-23)
   product_imports: 0,
   // M2 discovery
-  addresses: 6,
+  addresses: 7, // + M4 review (UX-16): BUY-2004's ship-to for the seeded cart Draft ORD-24040
   search_synonyms: 28,
   saved_items: 17,
   saved_searches: 7,
@@ -490,6 +490,8 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     });
     expect([daniel.savedItems.length, daniel.savedSearches.length, daniel.recentViews.length]).toEqual([0, 0, 0]);
     expect(await db.address.count({ where: { buyerCompanyId: uid("BUY-2002") } })).toBe(0);
+    // UX-16 (M4): BUY-2004 (James Whitaker) has a default ship-to, so his seeded cart Draft ORD-24040 can be checked out.
+    expect(await db.address.count({ where: { buyerCompanyId: uid("BUY-2004"), type: "ship_to", isDefault: true, deletedAt: null } })).toBe(1);
     const kinds = new Set((await db.savedSearch.findMany({ select: { kind: true } })).map((s) => s.kind));
     expect([...kinds].sort()).toEqual(["filter_set", "search"]);
   });
