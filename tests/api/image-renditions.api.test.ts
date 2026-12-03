@@ -226,5 +226,8 @@ describe("backfill (T4-F7)", () => {
     const second = await backfillRenditions();
     expect(second).toMatchObject({ updated: 0, renditionsWritten: 0 });
     expect(second.complete).toBeGreaterThanOrEqual(1);
-  });
+    // The backfill scans every public image in the shared API test database, which (once any file has run the seed)
+    // holds the D-29 sample photos: 183 real JPEGs at 1200 px to render, where the old placeholders were tiny PNGs.
+    // The first pass over them took > 30 s in CI, so this test gets a budget sized for that work.
+  }, 180_000);
 });
