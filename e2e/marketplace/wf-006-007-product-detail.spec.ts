@@ -10,7 +10,7 @@ import { crc32 } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { baseUrl, createUser, isolateClient, siteUrl, TEST_PASSWORD } from "../auth/helpers";
 import { staffPage } from "../admin/fixtures";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, getPacingRateLimit } from "../remote";
 import {
   BUYER_OWNER,
   PDF_BYTES,
@@ -59,11 +59,14 @@ function detail(page: Page, id: string, currency?: string): Promise<Detail> {
   if (!memo.has(key)) {
     memo.set(
       key,
-      page.request
-        .get(`/api/v1/catalog/products/${id}${currency ? `?currency=${currency}` : ""}`)
+      getPacingRateLimit(page.request, `/api/v1/catalog/products/${id}${currency ? `?currency=${currency}` : ""}`)
         .then(async (r) => {
           expect(r.status(), `CATL-03 ${id}`).toBe(200);
           return (await r.json()) as Detail;
+        })
+        .catch((e: unknown) => {
+          memo.delete(key); // a failed read must not fail every later test that asks for the same product
+          throw e;
         }),
     );
   }

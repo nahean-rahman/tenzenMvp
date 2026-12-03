@@ -19,7 +19,7 @@ import {
   siteAbs as abs,
   TEST_PASSWORD,
 } from "../auth/helpers";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, getPacingRateLimit } from "../remote";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -87,7 +87,7 @@ test.beforeEach(async ({ page }) => {
 const profilePath = (s: { slug: string; id: string }) => `/s/${s.slug}-${s.id}`;
 
 async function getJson<T>(page: Page, path: string): Promise<T> {
-  const res = await page.request.get(path);
+  const res = await getPacingRateLimit(page.request, path);
   expect(res.status(), path).toBe(200);
   return (await res.json()) as T;
 }

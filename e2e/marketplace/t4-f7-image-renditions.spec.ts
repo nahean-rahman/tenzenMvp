@@ -5,6 +5,7 @@
 // uploaded through UPL-02 (or backfilled); otherwise UPL-09 answers the original for `?w=`, which these checks accept.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";
+import { REMOTE } from "../remote";
 
 test.beforeEach(async ({ page }) => {
   await isolateClient(page);
@@ -44,12 +45,18 @@ async function expectLoadedRendition(page: Page, img: Locator, maxWidth: number)
   expect(chosen).toBeLessThanOrEqual(maxWidth);
   expect(naturalWidth).toBeGreaterThan(0);
   // `naturalWidth` of a `srcset` candidate is density-corrected (it equals the slot width), so decode the served bytes.
-  const served = await img.evaluate(async (el: HTMLImageElement) => {
-    const r = await fetch(el.currentSrc);
-    const type = r.headers.get("content-type");
-    const bitmap = await createImageBitmap(await r.blob());
-    return { status: r.status, type, width: bitmap.width };
-  });
+  // Read them through the request context, not an in-page fetch(): on a preview the image URLs use the primary site
+  // origin (publicFileUrl), and a cross-origin fetch() without CORS fails although the <img> itself loads.
+  const r = await page.request.get(currentSrc);
+  const type = r.headers()["content-type"] ?? null;
+  const width = await page.evaluate(
+    async ({ b64, mime }) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      return (await createImageBitmap(new Blob([bytes], { type: mime ?? "" }))).width;
+    },
+    { b64: (await r.body()).toString("base64"), mime: type },
+  );
+  const served = { status: r.status(), type, width };
   expect(served.status).toBe(200);
   if (served.type === "image/webp") expect(served.width, "rendition pixel width").toBe(chosen);
   else expect(served.type).toMatch(/^image\/(png|jpeg)$/);
@@ -130,7 +137,8 @@ test.describe("@WF-001 @WF-005 @WF-006 @WF-008 @WF-009 image renditions (T4-F7)"
       const r = await page.request.get(`${path}?w=${w}`);
       expect(r.status()).toBe(200);
       expect(r.headers()["content-type"]).toMatch(/^image\//);
-      expect(r.headers()["cache-control"]).toBe("public, max-age=300, s-maxage=3600");
+      // Vercel's CDN consumes `s-maxage` and does not pass it on to the client, so a remote run sees the browser part.
+      expect(r.headers()["cache-control"]).toBe(REMOTE ? "public, max-age=300" : "public, max-age=300, s-maxage=3600");
     }
     expect((await page.request.get(`${path}?w=500`)).status()).toBe(422);
   });

@@ -116,6 +116,7 @@ test.describe("@WF-006 @WF-007 @WF-020 Request order on the product page (ORD-01
   test("@WF-006 @WF-007 a buyer Viewer sees Request order disabled with the reason; a visitor is sent to sign in", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const p = await orderableProduct();
     // Visitor: sign in first, then back to this product.
     await page.goto(`/p/${p.slug}-${p.id}`);

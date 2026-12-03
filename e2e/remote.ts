@@ -1,3 +1,5 @@
+import { test, type APIRequestContext, type APIResponse } from "@playwright/test";
+
 // Remote runs (preview / staging): PLAYWRIGHT_BASE_URL points at a deployed app and there is NO DATABASE_URL (CI must
 // never touch the staging database). Tests that read or write the database directly skip themselves there with
 // NEEDS_DB; they still run in full locally (`pnpm e2e`, throwaway database from scripts/with-db.mjs) and the same
@@ -24,3 +26,19 @@ export const TSUP_AVAILABLE = (process.env.TEST_SUPPORT_SECRET ?? "").length >= 
 
 export const NEEDS_TSUP =
   "needs the test-support API (TEST_SUPPORT_SECRET in the runner environment, TSUP-03/04); the same rules run locally in the DB-fixture specs (e2e/marketplace/m2-visibility.spec.ts, e2e/security/m2-permission-matrix.spec.ts)";
+
+/**
+ * GET through the API request context. On a remote run every request comes from one CI runner IP, so the per-IP
+ * limits (`public-read` 120/min, API_REFERENCE "Rate limits") can answer 429 to the suite itself. Remotely a 429 waits
+ * for its Retry-After (the test timeout grows by the wait) and retries, at most twice; the caller still asserts the
+ * final status. Locally a 429 is returned as is: there it is a real finding. Rate limiting itself is covered by tests/api.
+ */
+export async function getPacingRateLimit(request: APIRequestContext, url: string): Promise<APIResponse> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await request.get(url);
+    if (!REMOTE || res.status() !== 429 || attempt >= 2) return res;
+    const waitSec = Math.min(Math.max(Number(res.headers()["retry-after"]) || 60, 1), 61);
+    test.info().setTimeout(test.info().timeout + waitSec * 1000 + 5_000);
+    await new Promise((r) => setTimeout(r, waitSec * 1000));
+  }
+}
