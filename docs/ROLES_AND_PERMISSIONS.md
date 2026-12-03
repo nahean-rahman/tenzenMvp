@@ -54,8 +54,10 @@ Source: `docs/reviews/M4/scope.md` §3 "Inventory fixes", §7 and "CTO decisions
 
 Actors on order and shipment moves (M4 CTO D2): the supplier (`supplier.shipments.write`: owner, manager, logistics) records shipment events up to Delivered; Operations (`admin.shipments.manage`) record events and mark delivered with evidence; the buyer (`buyer.orders.confirm_delivery`) confirms from In Transit or Delivered, which moves an In Transit shipment to Delivered with the actor `system`; CRON-04 / CRON-05 act as `system`. No carrier actor exists in V1 (D-02). The order and shipment state service rejects an actor that is not listed on the matched machine row with 403 `forbidden` (ADR-010 item 2), behind the route's own key check.
 
-## M5 endpoint keys (scope 3 Dec 2026, pending CTO decision D14)
-Source: `docs/reviews/M5/scope.md` §3 "Inventory fixes" and §7. The keys below already exist in the permission table; API_INVENTORY rows that disagree are corrected by the api-architect (contract first).
+## M5 endpoint keys (scope 3 Dec 2026; CTO decisions D12–D15 accepted 3 Dec 2026)
+Source: `docs/reviews/M5/scope.md` §3 "Inventory fixes" and §7, CTO decision D14 ("ROLES_AND_PERMISSIONS and spec 12 win"). Every key below already exists in the permission table; no key is added. API_INVENTORY rows that disagree are corrected by the api-architect (T5-02 / T5-03, contract first).
+
+**Inventory fixes (API_INVENTORY today → binding value):**
 
 | # | Endpoints | Key | Allowed | Denied | Source |
 |---|---|---|---|---|---|
@@ -64,8 +66,34 @@ Source: `docs/reviews/M5/scope.md` §3 "Inventory fixes" and §7. The keys below
 | 3 | KB-01, 02, 07, 08 | `support.kb.view` | all seven staff roles | customers 403 | 07, 12 Support tickets E |
 | 4 | DSP-02 open a dispute (supplier) | `supplier.disputes.open` | supplier owner, manager | sales, logistics 403 (they respond: DSP-06/08), finance, viewer 403 | BR-DSP-03, 12 Disputes |
 | 5 | DSP-03 buyer dispute view | `buyer.disputes.manage` | buyer owner, manager | viewer 403 (sees the Disputed badge on the order) | 12 Buyer: Confirm delivery / open disputes |
-| 6 | TKT-03 create on behalf, TKT-06 assign, TKT-11 merge, TKT-12 reopen, TKT-13 bulk; TKT-05 priority | `support.tickets.manage` | Super Admin, Support | other staff 403 | 07, `ticketMachine` actors |
-| 7 | Every M5 write during a view-as session | — | — | 403 `impersonation_read_only`; finance amounts follow the staff user's own `admin.finance.amounts.view` | BR-IMP-02, BR-FIN-11, BR-TKT-11, scope D13 |
+| 6 | TKT-03 create on behalf, TKT-06 assign, TKT-11 merge, TKT-12 reopen, TKT-13 bulk; TKT-05 priority change | `support.tickets.manage` | Super Admin, Support | other staff 403 | 07, `ticketMachine` actors |
+| 7 | TKT-05 category / related object change | `support.tickets.work` | all staff in scope (verification, moderator category-scoped) | out-of-scope ticket 404 | 07, scope §3 |
+| 8 | CRON-06 clearance job | `cron` | — | 404 while FF_AUTO_CLEAR is off (eligibility is a predicate, CTO D2) | B-14 |
+| 9 | STL-08 reconcile | `admin.finance.settle` | Super Admin, Finance | 404 while FF_BANK_RECONCILIATION is off | B-18 |
+| 10 | SLA-03 edit targets | `support.settings.manage` | — | 404 even with FF_SLA_ESCALATION_RULES on (BR-TKT-02 values fixed) | B-101 |
+| 11 | Every M5 write during a view-as session | — | — | 403 `impersonation_read_only`; finance amounts follow the staff user's own `admin.finance.amounts.view` | BR-IMP-02, BR-FIN-11, BR-TKT-11, CTO D13 |
+
+**Keys per M5 endpoint (scope §7):**
+
+| Key | Holders | M5 endpoints |
+|---|---|---|
+| `buyer.finance.view` / `buyer.finance.manage` | buyer owner, manager, viewer / owner | INV-05, 06 / INV-09, 10 *(proposed, FF_PAYMENT_RECEIPTS, B-19)* |
+| `buyer.disputes.manage` | buyer owner, manager | DSP-01, 03, 05, 07; DSP-09 *(proposed, FF_DISPUTE_APPEAL, B-31)* |
+| `supplier.finance.view` / `supplier.finance.manage` | owner, manager, finance / owner, finance | SFIN-01…04, INV-07, 08 / SFIN-05 *(proposed, FF_EXTRA_EXPORTS)* |
+| `supplier.disputes.open` / `.respond` / `.view` | owner, manager / + sales, logistics / + finance | DSP-02 / DSP-06, 08 (DSP-10 proposed) / DSP-04 |
+| `admin.finance.view`, `.clear`, `.settle`, `.export`, `.refund_record` | Super Admin, Finance | PAY-01…09, STL-01…10, INV-01…04, FX-02/03 (with `admin.settings.fx_rates`) |
+| `admin.finance.amounts.view` | Super Admin, Finance, Disputes | unmasks every finance amount (PAY / STL / INV / ADSP / ADASH / TKT-04 / TKT-14 / AUD-02) |
+| `admin.disputes.view` / `.manage` | Super Admin, Disputes, Operations, Finance, Support / Super Admin, Disputes | ADSP-01, 02, 10 / ADSP-03…09, 11, 12 (ADSP-13 proposed, FF_DISPUTE_MEDIATION) |
+| `support.tickets.view` / `.work` / `.manage` | all staff (verification, moderator category-scoped) / same / Super Admin, Support | TKT-02, 04, 08 / TKT-05 (category, related object), 07, 09, 10, 15, 16 / TKT-03, 05 (priority), 06, 11, 12, 13 |
+| `support.dashboard.view`, `support.lookup` | Super Admin, Support | TKT-01, TKT-14 |
+| `support.kb.view` / `.manage` | all staff / Super Admin, Support | KB-01, 02, 07, 08 / KB-03…06, 09…11 (FF_KB_EDITOR, D-10) |
+| `support.settings.manage` | Super Admin | SLA-04…07 (FF_SLA_ESCALATION_RULES, D-10), SSET-02, 04 |
+| `admin.dashboard.view` | staff except Support | ADASH-01 |
+| `admin.audit.view` / `.export` | Super Admin, Operations, Finance, Disputes; Verification, Moderator own area / Super Admin | AUD-01, 02 / AUD-03 (the export is itself audited) |
+| `admin.settings.roles`, `.notifications`, `.marketplace`, `.security`, `.system` / `.fees`, `.fx_rates` / `.orders` | Super Admin / + Finance / + Operations | ROLE-01…04 (custom roles only; never `admin.users.impersonate`, CTO D12), NTPL-01/02, SET-01/02, FX-02/03 |
+| `cron` (`CRON_SECRET`) | scheduler | CRON-07, CRON-08 (CRON-06 flagged) |
+
+Named denials tested in T5-24: supplier sales opening a dispute → 403; buyer viewer on a dispute → 403; Disputes on `/admin/finance` → 403; Support on `/admin` → 403; moderator on a ticket outside Product listing → 404; the same Finance user approving twice above $50,000 → 409 `second_approver_required`; another company's invoice, dispute, evidence or settlement → 404 (OWN_*).
 
 ## Role codes
 | Code | Role | Kind | Notes |

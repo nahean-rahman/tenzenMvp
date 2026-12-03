@@ -294,3 +294,37 @@ Tags: `@J1`, `@J3`, `@J4` are used now (full journeys, controllable clock for +3
 - `FF_RELEASE_M5_MONEY_SUPPORT` on in code; M0–M4 pass with it on; `nav-no-404.spec.ts` covers every M5 link.
 - Permission and impersonation tests per §7 and D13; masking verified per staff role.
 - Nothing listed here silently dropped; any descoping needs a DECISIONS entry.
+
+## 13. Plan coverage check (T5-01, 3 Dec 2026)
+Checked against the task plan T5-00…T5-31 (`docs/TASK_TRACKER.md`). Inventories synced on this branch: WORKFLOWS (Order clear / complete, Payment, Settlement, Dispute, Support ticket tables per D2–D9), ROLES_AND_PERMISSIONS "M5 endpoint keys" (§3 fixes + §7), BUSINESS_RULES (D-sources on 19 existing rules, new flags listed; no rule added, no status changed), FEATURE_INVENTORY (F-FIN-05 predicate wording, feature → task map), WEB_ROUTE_INVENTORY "M5 planned pages", WIREFRAME_SPEC_MAP M5 rulings, TRACEABILITY (F-FIN-05, F-DSP-07 links).
+
+**Screens (27 in + WF-054 tracking-only), all mapped:** WF-028, 053, 054, 071, 099…103 → T5-09 · T5-15 · T5-20; WF-072/106, 073/107, 105, 108, 109 → T5-10 · T5-16 · T5-21; WF-077…084 → T5-11 · T5-17 · T5-22; WF-055, 058, 074, 075 → T5-12 · T5-18 · T5-23; journeys → T5-26. WF-104 deferred, no task.
+
+**Features (42), all mapped:** see FEATURE_INVENTORY "M5 plan coverage".
+
+**Business rules (§4), all mapped:**
+| Rules | Tasks |
+|---|---|
+| BR-GEN-01, 06, 07 (409 + audit in the transaction) | T5-02, T5-03 (contract), T5-07 (machines, audit names), T5-08 (audit), T5-09…T5-12 |
+| BR-GEN-02 (INV-, STL-, DSP-, TKT-), 03, 04, 05, 12 (version) | T5-04, T5-05, builders |
+| BR-GEN-08, BR-ADM-05 (append-only audit) | T5-12 |
+| BR-GEN-09 (server authorization) | T5-07, builders, T5-24 |
+| BR-GEN-14, 15 (confirm dialogs, deep links) | T5-14, T5-15…T5-18, T5-08 (notification links), T5-19 |
+| BR-GEN-16, BR-ADM-01, 02, 04, 13, BR-ADM-17, 18, BR-ORD-31 | T5-12, T5-18 |
+| BR-PAY-01…07, 10, 12; BR-PAY-08, 09; BR-ORD-20 | T5-08, T5-09, T5-15, T5-20 |
+| BR-FIN-01…16, 19, 20, 22…24; BR-FIN-05 two-person | T5-09, T5-15, T5-20 (two-person spec), T5-24 |
+| BR-DSP-01…16 | T5-07 (M1, M2 flags), T5-08 (holds), T5-10, T5-16, T5-21 |
+| BR-TKT-01…13, 15…19 | T5-04 (`internal` channel), T5-11, T5-17, T5-22 |
+| BR-NOT-09, 12, 13, 14, 16, 17, 18, 19; BR-GEN-21 | T5-08 (registry), T5-09…T5-12, T5-18 |
+| BR-IMP-01…06, BR-FIN-11, BR-TKT-11 (masking under impersonation) | T5-08 (masking), T5-12, T5-23, T5-24 |
+| BR-GEN-20 (KB- display IDs) | T5-04, T5-11 |
+
+**Gaps for the CTO (no rule added; each has a recommended default):**
+| # | Gap | Recommended default |
+|---|---|---|
+| G1 | TKT-15 lists escalations for the target role (Ops, Finance, Verification, Disputes), but no frontend task gives those roles a place to see them: WF-077 "Escalations awaiting me" is Super Admin and Support only (`support.dashboard.view`) | Add a saved view "Escalated to my team" on `/support/tickets` (all staff hold `support.tickets.view`) to T5-17, with TKT-16 close there; QA in T5-22 |
+| G2 | PAY-09 order-level financial detail (06 §11: amount, fees, FX used, net) has an API task (T5-09) but no named screen in T5-15 | A detail drawer from the WF-071 clearance queue and the WF-101 invoice detail, in T5-15 |
+| G3 | Scope §7 assigns no key to SLA-01/02 and SSET-01/03 (API_INVENTORY: Super Admin, Support) | T5-03 contract uses `support.dashboard.view` for SLA-01/02 and SSET-01/03 (Super Admin, Support), `support.settings.manage` for writes |
+| G4 | BR-NOT-19 "Order auto-cancel warning" preference row (WF-055, FF_NOTIFY_EXTRA off) is not named in T5-12 / T5-18 | T5-18 hides the row while the flag is off; T5-23 asserts it |
+| G5 | `docs/WEB_ROUTE_INVENTORY.md` "M4 planned pages" still lists the built M4 routes as planned | tech-writer moves them to **Pages** in T5-29 (docs only) |
+

@@ -190,7 +190,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-FIN-02 | Buyer payment-receipt upload for Finance reconciliation | buyer | M5 | WF-028 | WF only (B-19) | proposed | FF_PAYMENT_RECEIPTS | todo |
 | F-FIN-03 | Supplier finance & settlements (tiles, order payments, settlement history/detail, invoices, explainer) | supplier | M5 | WF-053 | 05 §12 | in | — | todo |
 | F-FIN-04 | Supplier payment & settlement history (no payout request) | supplier | M5 | WF-054 | 05 §12, D-03 | in | — | todo |
-| F-FIN-05 | Clearance eligibility job (confirmed + 3 days, no open dispute) | platform | M5 | — | 08 §B, CLAUDE.md | in | — | todo |
+| F-FIN-05 | Clearance eligibility (confirmed + 3 days, no open dispute, not on hold): a query predicate read by the clearance queue, no job (M5 CTO D2; CRON-06 only with FF_AUTO_CLEAR, B-14) | platform | M5 | — | 08 §B, CLAUDE.md, M5 CTO D2 | in | — | todo |
 | F-FIN-06 | Platform-generated invoice PDFs | admin | M5 | WF-101 | WF only (B-19) | proposed | FF_INVOICE_PDF | todo |
 | F-NOT-01 | Notification center pages and preferences matrix (buyer, supplier) | shared | M5 | WF-055, WF-114, WF-029 | 03 §C/§D, 04 §13, 05 §13, 08 §L | in | — | todo |
 | F-ADM-22 | Admin dashboard (KPIs, attention queues, charts, clearance overview, activity, alerts) | admin | M5 | WF-058 | 06 §2 | in | — | todo |
@@ -198,7 +198,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-ADM-24 | Finance settlement operations (clearance queue, clear/hold, settlement batches, two-person approval, mark paid/failed/retry) | admin | M5 | WF-071 | 06 §11, 12 Rules | in | — | todo |
 | F-ADM-25 | Invoices list & filters | admin | M5 | WF-100 | 06 §11 | in | — | todo |
 | F-ADM-26 | Invoice detail / PDF viewer | admin | M5 | WF-101 | 06 §11 | in | — | todo |
-| F-ADM-27 | Settlement reconciliation screen (settlement records + matching) | admin | M5 | WF-102 | 06 §11 | in | — | todo |
+| F-ADM-27 | Settlement reconciliation screen (settlement records and approvals; matching is F-ADM-28) | admin | M5 | WF-102 | 06 §11 | in | — | todo |
 | F-ADM-28 | Bank-statement import, line matching, manual adjustments | admin | M5 | WF-102, WF-071, WF-053 | WF only (B-18) | proposed | FF_BANK_RECONCILIATION | todo |
 | F-ADM-29 | FX display rates (USD/BDT) and off-platform payment methods list | admin | M5 | WF-103 | D-07 | in | — | todo |
 | F-ADM-30 | Finance exports (CSV/XLSX by date range) | admin | M5 | WF-071, WF-100 | 06 §11 | in | — | todo |
@@ -261,3 +261,11 @@ Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_I
   - T4-F3 adds SINQ-13 (assignable members) to F-INQ-03/04 (WF-044/045); no new feature.
 - The "Buy Now / Add to Cart" labels on WF-004, 006, 007, 019 and 132 become "Request order / Send inquiry" (D-01). "Request Return / Refund" buttons (WF-026, WF-095, WF-105) are hidden (D-06). "Request Payout" (WF-053, WF-054) is removed (D-03). "Create AWB" (WF-050, WF-051) becomes "Create shipment" with manual tracking (D-02).
 - **M5 scope (3 Dec 2026, `docs/reviews/M5/scope.md`):** added **F-SUP-09** (supplier profile and security settings, 03 §D, WF-055 security block; it had no row), so M5 has 42 features: 33 in, 8 proposed, 1 deferred (210 rows in total). F-FIN-05 stays `in` but is a query predicate, not a job (scope §9 D2; CRON-06 moves to proposed under FF_AUTO_CLEAR). New flags that change existing M5 features without adding rows: F-DSP-03 / F-SUPP-03 escalation routing (FF_ESCALATION_ROUTING, B-96), F-ADM-24 refund outcomes and settlement guards (FF_REFUND_OUTCOMES B-97, FF_SETTLEMENT_GUARDS B-99), F-FIN-01 / F-ADM-25 invoice status (FF_INVOICE_STATUS, B-98), F-ADM-32 / F-ADM-33 editable settings (FF_EDITABLE_PLATFORM_SETTINGS, B-101), F-DSP-08 party resume (FF_DISPUTE_PARTY_RESUME, B-31); F-ADM-22 / F-SUPP-01 metric definitions B-100 (implemented as proposed).
+- **M5 plan coverage (3 Dec 2026, T5-01; CTO decisions D1–D16 accepted, task plan T5-00…T5-31 in `docs/TASK_TRACKER.md`):** no row added or removed; 42 M5 features (33 in, 8 proposed, 1 deferred). Feature → tasks (backend · frontend · QA):
+  - F-FIN-01, F-FIN-03, F-FIN-04, F-ADM-23…27, F-ADM-29, F-ADM-30 → T5-09 · T5-15 · T5-20; F-FIN-05 → T5-08 (predicate), T5-09 (CRON-06 404); F-FIN-02, F-FIN-06, F-ADM-28 (proposed) → T5-02 / T5-09 (404 or hidden while off).
+  - F-DSP-01…04, F-DSP-06, F-DSP-08 → T5-10 · T5-16 · T5-21; F-DSP-07 → T5-10 (CRON-08), T5-31 (staging cron); F-DSP-05 (proposed) → T5-03 / T5-10 (ADSP-13 404).
+  - F-SUPP-01…04, F-SUPP-07, F-SUPP-10…12, F-SUP-08 → T5-11 · T5-17 · T5-22 (F-SUPP-12 also T5-31); F-SUPP-05 (proposed) → T5-11 (off); D-10 screens F-SUPP-06, F-SUPP-08, F-SUPP-09 → T5-11 · T5-17 · T5-22, staging flags on in T5-31.
+  - F-NOT-01, F-SUP-09, F-ADM-22, F-ADM-31…33 → T5-12 · T5-18 · T5-23.
+  - F-DEF-06 (WF-104, D-08) → no task, out of the M5 gate (T5-30).
+  - Cross-cutting: entry points on M4 screens (F-ORD-07 WF-026, F-ORD-10 WF-050, F-ADM-17 WF-069) → T5-19; M5 release switch (D1) → T5-00, T5-19, T5-25; F-ADM-03 impersonation regression (D13) → T5-23, T5-24.
+

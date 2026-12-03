@@ -7,6 +7,7 @@ Conventions:
 - **Notify** names recipients per spec 08 §L (BR-NOT-01…15). "Ops", "Finance", "Disputes", "Verification" and "Support" mean the staff role group.
 - **Timers** run in scheduled jobs with the injectable clock (F-PLAT-07). `system` is the job actor.
 - Rows marked *(proposed, B-xx)* run only when their flag is on.
+- **M5 sync (3 Dec 2026, T5-01):** the Order clear / complete rows and the Payment, Settlement, Dispute and Support ticket tables carry the M5 CTO decisions D2–D9 (`docs/reviews/M5/scope.md` §9; ADR-011 records the implementation). Escalate and assign owner are non-status updates; a settlement's first approval above $50,000 is a non-status update.
 
 ## Journeys (acceptance flows, spec 08 §A + GOALS)
 | Journey | Steps | Roles | WF-IDs | API IDs | E2E tag | Must pass by | Status |
@@ -111,12 +112,12 @@ Conventions:
 | Ready for Shipment, Shipped, In Transit | Mark delivered (reason + evidence required, ASHP-05) | Delivered (unconfirmed) | `admin.shipments.manage` | Steps through each intermediate status; as above. Evidence files are staff-only (ADR-010 sign-off point 3). Not a delivery confirmation |
 | In Transit, Delivered (unconfirmed) | **Confirm delivery** (condition, photo) | Delivered (confirmed) | `buyer.orders.confirm_delivery` (owner, manager) | From In Transit the shipment also → Delivered (actor `system`); `delivery_confirmed_at`; payment `Awaiting Payment` or `Payment Received` → `Pending Clearance` (M4 CTO D1); `clearance_eligible_at` = +3 d; notify supplier + Finance. Still allowed after the 7-day window if the job has not run (`auto_confirmed = false`, M4 CTO D12); already confirmed → 409 |
 | Delivered (unconfirmed) | 7 d elapsed (`auto_confirm_due_at` ≤ now), no open dispute | Delivered (confirmed) | `system` | As confirm delivery, `auto_confirmed = true` (BR-ORD-16, CRON-05) |
-| Delivered (confirmed) | **Clear payment** (eligible, no open dispute) | Payment Cleared | `admin.finance.clear` | Payment `Cleared`; notify buyer + supplier + Finance |
-| Payment Cleared | System close | Completed | `system` | Immediately, or on settlement `Paid` *(proposed, B-12)* |
+| Delivered (confirmed) | **Clear payment** (PAY-05; eligibility predicate below, no open dispute) | Payment Cleared | `admin.finance.clear` | Payment `Cleared` and order `Payment Cleared` in one transaction (lock order → payment, ADR-010); notify buyer + supplier + Finance (BR-NOT-09). The only path into this state: AORD-04 force status keeps refusing `payment_cleared` / `completed` (M5 CTO D4, C5-4) |
+| Payment Cleared | System close | Completed | `system` | In the same transaction as the clear while FF_COMPLETE_ON_SETTLEMENT is off (M5 CTO D4); on settlement `Paid` only with it on *(proposed, BR-ORD-20, B-12)* |
 | Any non-terminal except Draft | Put on hold (reason) | On Hold | `admin.orders.hold` | Prior status stored; ops flag |
 | On Hold | Release (reason) | prior status | `admin.orders.hold` | Always the stored prior status; another target → 409 (ADR-010 item 2) |
-| Any | Force status change (reason) | any lifecycle/side state | `admin.orders.intervene` | Audit with before/after; parties notified of the new status |
-| Any non-terminal | Dispute opened / resolved | (unchanged) | see Dispute | Sets/clears `has_open_dispute`; holds/releases clearance; blocks auto-confirm |
+| Any | Force status change (reason) | any lifecycle/side state except `Payment Cleared` and `Completed` (M5 CTO D4) | `admin.orders.intervene` | Audit with before/after; parties notified of the new status |
+| Any non-terminal | Dispute opened / resolved | (unchanged) | see Dispute | Sets/clears `has_open_dispute` (any dispute in Open / Investigating / Waiting for Information, M5 CTO D7); holds/releases clearance (Payment table); blocks auto-confirm |
 
 Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order shows "Remind buyer" from day 3 (BR-ORD-17).
 
@@ -285,53 +286,71 @@ Order payment: `Awaiting Payment → Payment Received → Pending Clearance → 
 | — | Order accepted | Awaiting Payment | system | One tracking record per order, amount = order total, order currency (M4 CTO D1: the implemented proposed default of B-13, without a flag, like BR-QT-13 / B-77). Instalment rows only with FF_PAYMENT_INSTALMENTS *(proposed, B-13)* |
 | Awaiting Payment | Record receipt (reference, date) | Payment Received | `admin.finance.clear` | Audit |
 | Awaiting Payment, Payment Received | Delivery confirmed (buyer or auto) | Pending Clearance | system | `clearance_eligible_at` = confirmation + 3 d (BR-PAY-03, M4 CTO D1). From Awaiting Payment only while FF_PAYMENT_INSTALMENTS is off; with it on, full receipt comes first *(proposed, B-13)* |
-| Pending Clearance | Clear (eligible, no open dispute) | Cleared | `admin.finance.clear` | Order → Payment Cleared; notify buyer + supplier + Finance |
-| Pending Clearance, Payment Received | Hold (reason) / dispute opened | On Hold | `admin.finance.clear` / system | Clearance blocked |
-| On Hold | Release / dispute resolved | prior status | `admin.finance.clear` / system | Eligibility recomputed |
+| Pending Clearance | Clear (PAY-05; eligible per the predicate below) | Cleared | `admin.finance.clear` | Order → Payment Cleared → Completed in the same transaction (Order table, M5 CTO D4); `cleared_by`; notify buyer + supplier + Finance (BR-NOT-09). Allowed without a recorded receipt; the UI shows "No receipt recorded" (D-24, M5 CTO D2). Not eligible → 409 |
+| Payment Received, Pending Clearance | Finance hold (PAY-06, reason required) | On Hold | `admin.finance.clear` | `hold_source = finance`, prior status, reason, holder and time stored (M5 CTO D3) |
+| Payment Received, Pending Clearance | Dispute opened on the order | On Hold | `system` | `hold_source = dispute`, prior status stored (M5 CTO D3, BR-PAY-04). An `Awaiting Payment` record keeps its status; the predicate still blocks clearance |
+| On Hold (`hold_source = finance`) | Release (PAY-07) | stored prior status | `admin.finance.clear` | Only Finance releases a Finance hold; another target → 409 (as ADR-010 item 2 for orders) |
+| On Hold (`hold_source = dispute`) | Last open dispute on the order resolved or closed | stored prior status | `system` | Releases dispute holds only (M5 CTO D3); eligibility is re-read by the predicate |
 | Cleared | Included settlement Paid | Settled | system | — |
-| Any post-receipt | Record refund from dispute decision | Refunded / Partially Refunded | `admin.finance.refund_record` | Links dispute; notify parties |
+| Any post-receipt | Record refund from dispute decision (PAY-08) | Refunded / Partially Refunded | `admin.finance.refund_record` | Links dispute; notify parties. What happens to the order and to the remainder afterwards: *(proposed, BR-PAY-12, B-97, FF_REFUND_OUTCOMES)*; off: the record stays as is and is listed in Finance Exceptions with no action (M5 CTO D3) |
+
+**Clearance eligibility (M5 CTO D2; spec 08 §B, BR-PAY-03/04/05)** is a query predicate, not a state and not a job: payment `Pending Clearance`, `clearance_eligible_at ≤ now`, the order has no open dispute, the payment is not on hold. The clearance queue (WF-071) reads it. Automatic clearance (CRON-06) runs only with FF_AUTO_CLEAR *(proposed, BR-PAY-09, B-14)*.
+
+Payment records of orders cancelled after acceptance stay `Awaiting Payment` and appear in Finance Exceptions (C5-1); their closing is *(proposed, BR-PAY-12, B-97)*.
 
 Settlement batch: `Scheduled → Processing → Paid | Failed (→ Retry)`.
 
 | From | Event / action | To | Actor / permission | Side effects |
 |---|---|---|---|---|
-| — | Create batch (one supplier, Cleared payments) | Scheduled | `admin.finance.settle` | gross, fees, net; STL- ID |
-| Scheduled | Approve (≤ $50,000: one approval; > $50,000: second distinct Finance approval) | Processing | `admin.finance.settle` | Approver IDs recorded (BR-FIN-04/05) |
-| Processing | Mark paid (bank reference) | Paid | `admin.finance.settle` | Payments → Settled; notify supplier + buyer + Finance |
-| Processing | Mark failed (reason) | Failed | `admin.finance.settle` | System alert to Super Admin |
-| Failed | Retry | Processing | `admin.finance.settle` | — |
+| — | Create batch (STL-02: one supplier, one currency, selected `Cleared` payments in no other non-failed settlement) | Scheduled | `admin.finance.settle` | gross, fees (0 while FF_PLATFORM_FEE is off, B-17), net; `net_usd_minor` at the current FX-03 rate; `bank_last4` snapshot; STL- ID (M5 CTO D5). Refused without a bank account on file and excluding payments of disputed orders only with FF_SETTLEMENT_GUARDS *(proposed, BR-FIN-24, B-99)* |
+| Scheduled (net ≤ $50,000) | Approve (STL-04) | Processing | `admin.finance.settle` | Approver recorded (BR-FIN-04) |
+| Scheduled (net > $50,000, no approval yet) | First approval (STL-04) | Scheduled (unchanged) | `admin.finance.settle` | Guarded non-status update: `first_approved_by_id`, audit `settlement.first_approved` (M5 CTO D5; scope §5 M7) |
+| Scheduled (net > $50,000, first approval recorded) | Second approval by a different user (STL-04) | Processing | `admin.finance.settle` | `second_approved_by_id`; the same user again → 409 `second_approver_required` (BR-FIN-04/05; strictest reading of B-15: net in USD, distinct users, the creator may give the first approval, Super Admin counts) |
+| Processing | Mark paid (STL-05, bank reference required) | Paid | `admin.finance.settle` | Payments → Settled; notify supplier + buyers of the included orders + Finance (BR-FIN-03/06, BR-NOT-09) |
+| Processing | Mark failed (STL-06, reason required) | Failed | `admin.finance.settle` | `failed_at`; system alert to Super Admin (BR-NOT-14) |
+| Failed | Retry (STL-07) | Processing | `admin.finance.settle` | `retry_count` + 1 |
+
+Reconciliation (STL-08), adjustments and bank-statement import run only with FF_BANK_RECONCILIATION *(proposed, BR-FIN-19, B-18)*. Payout requests are not built (D-03, BR-FIN-17 rejected).
 
 ## Dispute (spec 08 §J; 06 §12)
 `Open → Investigating → Waiting for Information → Resolved → Closed`.
 
 | From | Event / action | To | Actor / permission | Side effects |
 |---|---|---|---|---|
-| — | Open (category, description, amount, evidence) within the window (BR-DSP-04/05) | Open | `buyer.disputes.manage` / `supplier.disputes.open` | Order `has_open_dispute`; clearance held; auto-confirm blocked; notify buyer + supplier + Disputes |
-| Open | Assign owner / start investigation | Investigating | `admin.disputes.manage` | Notify parties (updated) |
-| Investigating | Request info (from buyer/supplier) | Waiting for Information | `admin.disputes.manage` | Notify the party |
-| Waiting for Information | Party responds / staff resumes | Investigating | party reply *(auto, proposed B-31)* or `admin.disputes.manage` | Notify Disputes |
-| Investigating, Waiting for Information | Record decision (type, notes, refund amount) | Resolved | `admin.disputes.manage` | Clearance hold released; refund recorded by Finance (`admin.finance.refund_record`); notify all (WF-109) |
-| Resolved | 7 d with no appeal | Closed | `system` | — |
-| Resolved | Appeal within 7 d | Investigating | party *(proposed, B-31)* | Notify Disputes |
-| Any open | Escalate (reason) | (unchanged, escalated) | `admin.disputes.manage` | Senior/Super Admin assigned |
-| Any open | Evidence / message | (unchanged) | parties (`*.disputes.*`), `admin.disputes.manage` | Notify (updated) |
+| — | Open (DSP-01 / DSP-02: category BR-DSP-06, description, amount claimed optional, evidence `dispute_evidence`) within the window (BR-DSP-04; extended window *proposed*, BR-DSP-05, B-11) | Open | `buyer.disputes.manage` (owner, manager) / `supplier.disputes.open` (owner, manager) | Order `has_open_dispute`; payment dispute hold (Payment table); auto-confirm blocked; notify buyer + supplier + Disputes (BR-NOT-12). Several open disputes per order are allowed while BR-DSP-05 is off (M5 CTO D7). Outside the window → 409 |
+| Open, Investigating, Waiting for Information | Assign owner (ADSP-03) | (unchanged) | `admin.disputes.manage` | Guarded non-status update: owner, `assigned_at`; audit (06 §12 "Assign owner") |
+| Open | Start investigation (ADSP-04) | Investigating | `admin.disputes.manage` | `investigation_started_at`; notify parties (updated) |
+| Investigating | Request info (ADSP-05, names the buyer or the supplier) | Waiting for Information | `admin.disputes.manage` | `info_requested_from`; notify the named party (06 §12) |
+| Waiting for Information | Staff resumes (ADSP-06) | Investigating | `admin.disputes.manage` | Notify parties (updated) |
+| Waiting for Information | Party replies | Investigating | `buyer.disputes.manage` / `supplier.disputes.respond` *(proposed, BR-DSP-14, B-31, FF_DISPUTE_PARTY_RESUME; scope §5 M1)* | Off: the reply is stored and Disputes staff resume by hand |
+| Investigating, Waiting for Information | Record decision (ADSP-08: decision ∈ BR-DSP-09, notes; refund amount required for full / partial refund and ≤ order total) | Resolved | `admin.disputes.manage` | `decided_by_id`; releases dispute holds when no other dispute on the order is open (M5 CTO D3); refund recorded by Finance (PAY-08, `admin.finance.refund_record`); notify buyer + supplier (in-app + email) and Disputes (in-app) (BR-NOT-12, WF-109) |
+| Resolved | 7 d with no appeal (CRON-08) | Closed | `system` | — |
+| Resolved | Close (ADSP-09) | Closed | `admin.disputes.manage` | Kept from the machine (scope §5 M3); CRON-08 is the 7-day path |
+| Resolved | Appeal within 7 d (DSP-09 / DSP-10) | Investigating | party *(proposed, BR-DSP-14, B-31, FF_DISPUTE_APPEAL; scope §5 M2)* | Notify Disputes |
+| Open, Investigating, Waiting for Information | Escalate (ADSP-07, reason) | (unchanged, escalated) | `admin.disputes.manage` | Guarded non-status update: `escalated_at`, `escalated_by_id`, reason; audit `dispute.escalated` (scope §5 M4). Assigning a picked Super Admin and notifying every Super Admin only with FF_ESCALATION_ROUTING *(proposed, BR-DSP-16, B-96)* |
+| Any open | Evidence / message / internal note (DSP-05…08, ADSP-11, ADSP-12) | (unchanged) | parties (`buyer.disputes.manage`, `supplier.disputes.respond`), `admin.disputes.manage` | One 3-way thread (buyer, supplier, Tenzen) + staff-only internal notes (BR-DSP-07); notify (updated) except for internal notes (M5 CTO D7). Per-party channels and proposals only with FF_DISPUTE_MEDIATION *(proposed, B-31)* |
+
+Every dispute change also writes a `dispute_events` row in the same transaction as its audit row (M5 CTO D9). "Updated" notices (BR-NOT-12) = status change, info request, non-internal message or evidence (M5 CTO D7). Disputes are opened by the parties only; support escalates to Disputes (BR-DSP-03, BR-TKT-07).
 
 ## Support ticket (spec 07; 08 §K)
 `Open → Assigned → Pending → Resolved → Closed`, plus `Reopened → Assigned`.
 
 | From | Event / action | To | Actor / permission | Side effects |
 |---|---|---|---|---|
-| — | Create (customer or staff on behalf) | Open | `support.tickets.own` / `support.tickets.manage` | SLA due times from priority (BR-TKT-02) |
-| Open | Assign | Assigned | `support.tickets.manage` | Notify assignee |
-| Assigned | Waiting on customer/third party | Pending | `support.tickets.work` | SLA paused |
-| Pending | Customer reply / agent resumes | Assigned | system *(on reply, proposed B-30)* / `support.tickets.work` | SLA resumes |
-| Assigned, Pending | Resolve (type + summary) | Resolved | `support.tickets.work` | Notify requester |
+| — | Create (customer RTKT-01, channel `web`; or staff on behalf TKT-03, channel Email / Phone / Chat / `internal`) | Open | `support.tickets.own` / `support.tickets.manage` | SLA due times from priority (BR-TKT-02, business-day calendar *proposed* B-30, BR-TKT-13); `internal` channel per BR-TKT-12 (M5 CTO D8) |
+| Open | Assign (TKT-06, manual) | Assigned | `support.tickets.manage` | Notify assignee. Automatic routing only with FF_TICKET_AUTO_ROUTING *(proposed, BR-TKT-16, B-30)* |
+| Assigned | Waiting on customer/third party (TKT-07) | Pending | `support.tickets.work` | SLA paused |
+| Pending | Customer reply / agent resumes | Assigned | `system` (on reply; BR-TKT-13 implemented as proposed, B-30, scope §5 M8) / `support.tickets.work` | SLA resumes |
+| Assigned, Pending | Resolve (TKT-07, resolution type + summary required) | Resolved | `support.tickets.work` | BR-TKT-04; notify requester (BR-NOT-13) |
 | Resolved | Customer reply | Assigned | system | Notify assignee |
-| Resolved | 5 d no reply | Closed | `system` | — |
-| Resolved, Closed (≤ 30 d) | Reopen | Assigned | requester (`support.tickets.own`) / `support.tickets.manage` | Notify assignee |
-| Closed (> 30 d) | Reopen request | new linked ticket `Open` | requester / `support.tickets.manage` | Link to original |
-| Any open | Escalate to Ops/Finance/Verification/Disputes | (unchanged) | `support.tickets.work` | Linked case created |
-| Any open | Merge into another ticket | Closed (merged) | `support.tickets.manage` | Messages linked |
-| Any open | Close | Closed | `support.tickets.manage` | — |
+| Resolved | 5 d no reply (CRON-07) | Closed | `system` | — |
+| Resolved, Closed (≤ 30 d) | Reopen (TKT-12; requester RTKT) | Assigned | requester (`support.tickets.own`) / `support.tickets.manage` | Notify assignee (BR-TKT-06). A customer *reply* reopening a Closed ticket only with FF_TICKET_CUSTOMER_REOPEN *(proposed, BR-TKT-18, B-64)* |
+| Closed (> 30 d) | Reopen request | new linked ticket `Open` | requester / `support.tickets.manage` | `linked_ticket_id` to the original (BR-TKT-06) |
+| Open, Assigned, Pending | Escalate to Ops / Finance / Verification / Disputes (TKT-10, reason) | (unchanged) | `support.tickets.work` | Non-status update: a `ticket_escalations` row (linked case, status open) visible to the target role through TKT-15; audit + timeline (BR-TKT-07, M5 CTO D8). In-app notice to the target role only with FF_ESCALATION_ROUTING *(proposed, BR-TKT-19, B-96)* |
+| — (escalation open) | Close the linked case (TKT-16, note required) | escalation closed (ticket unchanged) | holder of the target team's permission | Audit + ticket timeline (BR-TKT-07) |
+| Open, Assigned, Pending | Merge into another ticket (TKT-11) | Closed (merged) | `support.tickets.manage` | Uses `close` with resolution type `Duplicate` (BR-TKT-04) and `merged_into_id`; messages linked to the target (scope §5 M9) |
+| Open, Assigned, Pending | Close (TKT-07) | Closed | `support.tickets.manage` | — |
 
-SLA events (at risk at ≤ 25 % time left, breached) are logged on the ticket timeline (07).
+Replies and internal notes (TKT-09) do not change the status; internal notes are never visible to the requester (BR-TKT-08). Bulk assign / priority / merge / close (TKT-13) apply the single-ticket rows per ticket (BR-TKT-15). Every ticket change also writes a `ticket_events` row in the same transaction as its audit row (M5 CTO D9).
+
+SLA events (at risk at ≤ 25 % time left, breached) are logged on the ticket timeline by CRON-07 (07, BR-TKT-03).
