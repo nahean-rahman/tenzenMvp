@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";
+import { expectTableFitsBox } from "../design-system/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   BUYER_OWNER,
@@ -205,8 +206,12 @@ test.describe("@WF-051 supplier shipping dashboard (T4-30)", () => {
       await expect(view).toContainText("Maersk");
       await expect(view).toContainText("Sea freight (FCL)");
       await expect(view).toContainText(/\d{2} [A-Z][a-z]{2} \d{4}/); // dates as 24 Nov 2026
+      // UX-3 (T4-43): the table fits at 1440 with every column and the row action, no sideways scroll.
+      await expectTableFitsBox(page.getByTestId("table-view"));
     }
     await checkPage(page);
+    await page.goto("/supplier/shipments?tab=shipped");
+    if (await page.getByTestId("table-view").isVisible()) await expectTableFitsBox(page.getByTestId("table-view"));
 
     await page.goto("/supplier/shipments?tab=delayed");
     await expect(actions(page, delayed.publicId)).toBeVisible();

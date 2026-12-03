@@ -170,7 +170,7 @@ export function ShipmentDashboard({
       mobile: "field",
       cell: (r) => (
         <span className="flex flex-col items-start gap-1">
-          <Link href={orderHref(r.order.id)} className={`t-body ${linkClass}`}>
+          <Link href={orderHref(r.order.id)} className={`t-body ${linkClass} max-md:inline-flex max-md:min-h-11 max-md:items-center`}>
             <RecordId id={r.order.id} />
           </Link>
           <OrderStatusBadge
@@ -182,38 +182,38 @@ export function ShipmentDashboard({
       ),
     },
     {
+      // UX-3 (T4-43): related values share a column (buyer and destination, method and carrier, the three dates,
+      // status and clearance), so the Shipping table fits at 1440 without scrolling sideways.
       id: "buyer",
-      header: "Buyer",
+      header: "Buyer / Destination",
       mobile: "field",
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="t-body text-ink [overflow-wrap:anywhere]">
-            {r.order.buyer.companyName}
+          <span className="t-body text-ink [overflow-wrap:anywhere]">{r.order.buyer.companyName}</span>
+          <span className="t-small text-ink-muted [overflow-wrap:anywhere]">
+            {[r.order.buyer.country ? countryLabel(r.order.buyer.country) : null, r.order.destination]
+              .filter(Boolean)
+              .join(" · ") || "—"}
           </span>
-          {r.order.buyer.country ? (
-            <span className="t-small text-ink-muted">{countryLabel(r.order.buyer.country)}</span>
-          ) : null}
         </span>
       ),
     },
     {
-      id: "destination",
-      header: "Destination",
-      cell: (r) => <span className="[overflow-wrap:anywhere]">{r.order.destination ?? "—"}</span>,
-    },
-    {
       id: "method",
-      header: "Method",
-      cell: (r) => (r.shipment ? SHIPMENT_METHOD_LABELS[r.shipment.method] : "—"),
-    },
-    {
-      id: "carrier",
-      header: "Carrier",
-      cell: (r) => r.shipment?.carrierName ?? "—",
+      header: "Method / Carrier",
+      cell: (r) =>
+        r.shipment ? (
+          <span className="flex flex-col">
+            <span className="whitespace-nowrap">{SHIPMENT_METHOD_LABELS[r.shipment.method]}</span>
+            <span className="t-small text-ink-muted">{r.shipment.carrierName ?? "No carrier yet"}</span>
+          </span>
+        ) : (
+          "—"
+        ),
     },
     {
       id: "tracking",
-      header: "Tracking number",
+      header: "Tracking",
       mobile: "field",
       cell: (r) =>
         !r.shipment ? (
@@ -229,42 +229,43 @@ export function ShipmentDashboard({
         ),
     },
     {
-      id: "pickup",
-      header: "Pickup",
-      cell: (r) =>
-        r.shipment?.pickupDate ? <DateText value={dayValue(r.shipment.pickupDate)} /> : "—",
-    },
-    {
-      id: "dispatch",
-      header: "Dispatched",
-      cell: (r) => (r.shipment?.shippedAt ? <DateText value={r.shipment.shippedAt} /> : "—"),
-    },
-    {
-      id: "eta",
-      header: "ETA",
+      id: "dates",
+      header: "Dates",
       cell: (r) => {
-        const eta = r.shipment ? effectiveEta(r.shipment) : null;
-        return eta ? <DateText value={dayValue(eta)} /> : "—";
+        const s = r.shipment;
+        if (!s) return "—";
+        const eta = effectiveEta(s);
+        return (
+          <dl className="t-small grid grid-cols-[auto_auto] gap-x-2 whitespace-nowrap" data-testid="shipment-row-dates">
+            <dt className="text-ink-muted">Pickup</dt>
+            <dd>{s.pickupDate ? <DateText value={dayValue(s.pickupDate)} /> : "—"}</dd>
+            <dt className="text-ink-muted">Dispatched</dt>
+            <dd>{s.shippedAt ? <DateText value={s.shippedAt} /> : "—"}</dd>
+            <dt className="text-ink-muted">ETA</dt>
+            <dd>{eta ? <DateText value={dayValue(eta)} /> : "—"}</dd>
+          </dl>
+        );
       },
     },
     {
       id: "status",
-      header: "Status",
+      header: "Status / Clearance",
       mobile: "status",
       cell: (r) =>
         r.shipment ? (
           <span className="flex flex-col items-start gap-1">
             <ShipmentStatusBadge status={r.shipment.status} data-testid="shipment-row-status" />
             {r.shipment.delayed ? <ExceptionChip signal="shipment_delayed" /> : null}
+            {r.shipment.paymentStatus ? (
+              <span data-testid="shipment-row-clearance">
+                <span className="sr-only">Clearance: </span>
+                <PaymentStatusBadge status={r.shipment.paymentStatus} />
+              </span>
+            ) : null}
           </span>
         ) : (
           <span className="t-small text-ink-muted">No shipment</span>
         ),
-    },
-    {
-      id: "clearance",
-      header: "Clearance",
-      cell: (r) => <PaymentStatusBadge status={r.shipment?.paymentStatus ?? null} />,
     },
   ];
 

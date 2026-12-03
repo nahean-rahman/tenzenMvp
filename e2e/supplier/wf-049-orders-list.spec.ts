@@ -49,6 +49,11 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     });
     const completed = await makeOrder(w, "completed", { createdAt: new Date(now - 30 * DAY) });
     const cancelled = await makeOrder(w, "cancelled", { createdAt: new Date(now - 40 * DAY) });
+    // UX-5 (T4-43, D12): past its deadline before CRON-04 runs, a Pending order counts and lists as cancelled.
+    const late = await makeOrder(w, "pending_supplier_acceptance", {
+      deadline: new Date(now - HOUR),
+      createdAt: new Date(now - 6 * DAY),
+    });
     // A buyer's cart Draft (D6) is private to the buyer: never listed for the supplier.
     const cart = await makeOrder(w, "draft", { createdAt: new Date(now - 1 * DAY) });
     // Another supplier's order for the same buyer is never listed.
@@ -60,14 +65,14 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     await expect(page).toHaveTitle(/^Orders/);
     await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible();
     await expect(page.getByText("Accept new orders within 5 days")).toBeVisible();
-    await expect(count(page, "all")).toContainText("7");
+    await expect(count(page, "all")).toContainText("8");
     await expect(count(page, "to_accept")).toContainText("1");
     await expect(count(page, "in_production")).toContainText("1");
     await expect(count(page, "to_ship")).toContainText("1");
     await expect(count(page, "shipped")).toContainText("2");
     await expect(count(page, "completed")).toContainText("1");
-    await expect(count(page, "closed")).toContainText("1");
-    for (const o of [pending, processing, ready, shipped, delivered, completed, cancelled])
+    await expect(count(page, "closed")).toContainText("2");
+    for (const o of [pending, processing, ready, shipped, delivered, completed, cancelled, late])
       await expect(rowActions(page, o.publicId)).toBeVisible();
     await expect(rowActions(page, foreign.publicId)).toHaveCount(0);
     await expect(rowActions(page, cart.publicId)).toHaveCount(0);
@@ -77,6 +82,13 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     await expect(p.getByTestId("order-row-due")).toContainText("Auto-cancel in 4 days");
     await expect(p.getByTestId("order-row-buyer")).toContainText(w.buyer.companyName);
     await expect(p.getByTestId("order-row-status")).toContainText("Pending Supplier Acceptance");
+    await expect(rowOf(page, late.publicId).getByTestId("order-row-status")).toContainText("Cancelled — not accepted in time");
+    // UX-4 (T4-43): on cards the status sits under the title, so the title keeps the card's width.
+    if (page.viewportSize()!.width < 1280) {
+      const title = (await p.getByText(pending.publicId).first().boundingBox())!;
+      const status = (await p.getByTestId("order-row-status").boundingBox())!;
+      expect(status.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+    }
     await expect(
       rowActions(page, pending.publicId).getByRole("link", { name: "Review" }),
     ).toBeVisible();
@@ -93,6 +105,7 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     await expect(page.getByTestId("order-tab-to_accept")).toHaveAttribute("aria-current", "page");
     await expect(rowActions(page, pending.publicId)).toBeVisible();
     await expect(rowActions(page, processing.publicId)).toHaveCount(0);
+    await expect(rowActions(page, late.publicId)).toHaveCount(0);
 
     // To Ship: Create Shipment → WF-050 with the dialog open (SSHP-02 form).
     await page.getByTestId("order-tab-to_ship").click();
@@ -103,7 +116,7 @@ test.describe("@WF-049 supplier orders list (T4-28)", () => {
     await page.waitForURL(`**/supplier/orders/${ready.publicId}?ship=1`);
     const dlg = page.getByRole("dialog", { name: `Create shipment for ${ready.publicId}` });
     await expect(dlg).toBeVisible();
-    await dlg.getByRole("button", { name: "Cancel" }).click();
+    await dlg.getByRole("button", { name: "Go Back" }).click();
     await expect(dlg).toBeHidden();
 
     // Search by item text, then a search that matches nothing.

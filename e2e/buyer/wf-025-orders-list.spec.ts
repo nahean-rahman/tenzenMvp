@@ -7,6 +7,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { db, isolateClient } from "../auth/helpers";
 import { signInOn } from "../journeys/m3-helpers";
+import { expectTableFitsBox } from "../design-system/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { SUPPLIER_OWNER, expectNoAxeViolations, expectNoHorizontalOverflow, signIn } from "../supplier/helpers";
 import { buyerCompany, placeOrder, supplierWithProduct, token } from "./m4-order-fixtures";
@@ -76,8 +77,18 @@ test.describe("@WF-025 buyer orders list", () => {
 
     await page.goto("/buyer/orders");
     await expect(visibleLinks(page)).toHaveCount(2);
+    // UX-1 (T4-43): the placed date sits under the ID and payment under the status; from 1440 (beside the sidebar)
+    // the table shows every 04 §11 column and the View action without scrolling sideways, narrower the cards do.
+    await expect(rowOf(page, transit.orderId).getByTestId("order-date")).toContainText(/^Placed \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+    if (page.viewportSize()!.width >= 1440) await expectTableFitsBox(page.getByTestId("table-view"));
+    else await expect(page.getByTestId("table-view")).toBeHidden();
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
+
+    // UX-12 (T4-43): a Draft has not been placed; its row shows when it was created.
+    const draft = await placeOrder(b, s, "draft", { quantity: 700 });
+    await page.reload();
+    await expect(rowOf(page, draft.orderId).getByTestId("order-date")).toContainText(/^Created /);
   });
 
   test("@WF-025 filters by status, supplier, placed date and search live in the URL; filtered-zero and Clear", async ({ page }) => {

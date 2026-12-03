@@ -285,7 +285,8 @@ export function ShipmentMonitorScreen({
       ) : (
         <>
           <DataTable<ShipmentSummary>
-            tableFrom="4xl"
+            // UX-2 (T4-43): about 990 px with the Open action, so the table shows from 5xl (1440); below, cards.
+            tableFrom="5xl"
             label="Shipments"
             columns={columns}
             rows={res.data.items}

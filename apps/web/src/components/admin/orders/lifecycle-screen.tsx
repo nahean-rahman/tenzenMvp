@@ -85,10 +85,11 @@ function CountLink({ status, count }: { status: OrderStatus; count: number }) {
     <Link
       href={monitorHref(status)}
       className={cn(
-        "t-h3 shrink-0 tabular-nums text-ink underline-offset-2 hover:underline",
+        // A11Y-04 (T4-43): a 44 px target even for a one-digit count; singular for 1.
+        "t-h3 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end tabular-nums text-ink underline-offset-2 hover:underline",
         focusRing,
       )}
-      aria-label={`${count.toLocaleString("en-US")} orders, open in the monitor`}
+      aria-label={`${count.toLocaleString("en-US")} ${count === 1 ? "order" : "orders"}, open in the monitor`}
       data-testid={`count-${status}`}
     >
       {count.toLocaleString("en-US")}

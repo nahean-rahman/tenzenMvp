@@ -8,7 +8,7 @@
 // is denied, a visitor is sent to the staff sign-in). Every fixture is new and fictional in the run's throwaway
 // database. Reached directly: the sidebar entry arrives with T4-36 (FF_RELEASE_M4_ORDERS).
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
+import { expectNoAxeViolations, expectNoHorizontalOverflow, expectTableFitsBox } from "../design-system/helpers";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { apiPost, auditRows, loaded, ready, shown, staffPage } from "./fixtures";
@@ -150,6 +150,37 @@ test.describe("@WF-068 order operations monitor", () => {
 
     await page.getByTestId("lifecycle-link").click();
     await expect(page).toHaveURL(/\/admin\/orders\/lifecycle$/);
+  });
+
+  test("@WF-068 an order past its acceptance deadline filters as cancelled (D12, UX-5); cards keep the title (UX-4); the table fits at 1440 (UX-2)", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const p = await parties();
+    const live = await makeOrder(p, "pending_supplier_acceptance");
+    const overdue = await makeOrder(p, "pending_supplier_acceptance", {
+      acceptanceDeadline: new Date(Date.now() - 3_600_000),
+    });
+    await staffPage(page, ["operations"]);
+    await open(page, `/admin/orders?q=${p.tok}&status=pending_supplier_acceptance`);
+    await expect.poll(() => listedIds(page)).toEqual([live.publicId]);
+    await open(page, `/admin/orders?q=${p.tok}&status=cancelled`);
+    await expect.poll(() => listedIds(page)).toEqual([overdue.publicId]);
+
+    await open(page, `/admin/orders?q=${p.tok}`);
+    await expect.poll(() => listedIds(page).then((x) => new Set(x))).toEqual(new Set([live.publicId, overdue.publicId]));
+    if (page.viewportSize()!.width >= 1440) {
+      // UX-2 (T4-43): Open and Flag are inside the table box, no sideways scroll.
+      await expectTableFitsBox(page.getByTestId("table-view"));
+    } else {
+      // UX-4 (T4-43): the long status badge sits under the title on cards.
+      const card = shown(page.locator("li").filter({ has: page.getByTestId(`order-link-${overdue.publicId}`) }));
+      const title = (await card.getByTestId(`order-link-${overdue.publicId}`).boundingBox())!;
+      const badge = (await card.locator('[data-effective]').first().boundingBox())!;
+      expect(badge.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+      expect(title.width).toBeGreaterThan(60);
+    }
+    await checkPage(page);
   });
 
   test("@WF-068 Flag and Clear Flag from the row (Operations), with audit rows", async ({
@@ -340,6 +371,16 @@ test.describe("@WF-091 order lifecycle map", () => {
     const held = Number((await page.getByTestId("count-on_hold").textContent())!.replace(/,/g, ""));
     expect(held).toBeGreaterThanOrEqual(1);
     await expect(page.getByTestId("count-disputed")).toHaveText(/^\d[\d,]*$/);
+    // A11Y-04 (T4-43): every count link is a 44 px target and its name uses the singular for 1.
+    const counts = page.locator('a[data-testid^="count-"]:visible');
+    for (const link of await counts.all()) {
+      const box = (await link.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      const n = (await link.textContent())!.trim();
+      const label = await link.getAttribute("aria-label");
+      if (label) expect(label).toBe(`${n} ${n === "1" ? "order" : "orders"}, open in the monitor`);
+    }
 
     const rules = page.getByTestId("automation-rules");
     await expect(rules).toContainText("Not accepted within 5 days");

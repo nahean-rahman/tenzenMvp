@@ -327,6 +327,8 @@ export function OrderList({ tab, q, canShip }: { tab: OrderTab; q: string; canSh
               manualSort
               columnToggle={false}
               tableFrom="5xl"
+              // UX-4 (T4-43): long statuses ("Cancelled — not accepted in time") sit under the title on cards.
+              mobileStatus="below"
               rowActions={rowActions}
             />
             {page > 0 || res.page.nextCursor ? (

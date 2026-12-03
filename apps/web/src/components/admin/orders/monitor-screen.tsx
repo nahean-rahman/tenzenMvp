@@ -430,7 +430,10 @@ export function OrderMonitorScreen({
           ) : (
             <>
               <DataTable<AdminOrderSummary>
-                tableFrom="4xl"
+                // UX-2 (T4-43): the monitor needs about 1050 px with its row actions, so it shows from 5xl (1440 beside
+                // the console sidebar); below, cards. UX-4: the status sits under the title on cards.
+                tableFrom="5xl"
+                mobileStatus="below"
                 label="Orders"
                 columns={columns}
                 rows={res.data.items}

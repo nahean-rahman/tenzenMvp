@@ -124,28 +124,35 @@ export function OrderList({ filters }: { filters: OrderListFilters }) {
       header: "Order",
       mobile: "title",
       hideable: false,
+      // UX-1 (T4-43): the placed date sits under the ID, so the table fits beside the sidebar.
       cell: (o) => (
-        <Link href={`/buyer/orders/${o.id}`} className={`t-body-strong ${orderLinkClass}`} data-testid="order-link">
-          <RecordId id={o.id} />
-        </Link>
+        <span className="flex flex-col items-start">
+          <Link
+            href={`/buyer/orders/${o.id}`}
+            className={`t-body-strong whitespace-nowrap ${orderLinkClass}`}
+            data-testid="order-link"
+          >
+            <RecordId id={o.id} />
+          </Link>
+          <span className="t-small whitespace-nowrap text-ink-muted" data-testid="order-date">
+            {/* UX-12: a Draft has not been placed; it shows its creation date. */}
+            {o.status === "draft" ? "Created " : "Placed "}
+            <DateText value={o.submittedAt ?? o.createdAt} />
+          </span>
+        </span>
       ),
     },
     {
+      // UX-1 (T4-43): the supplier sits under the items (one column).
       id: "items",
-      header: "Items",
+      header: "Items / Supplier",
       mobile: "field",
-      cell: (o) => <span className="block max-w-56 truncate" title={itemsText(o)}>{itemsText(o)}</span>,
-    },
-    {
-      id: "supplier",
-      header: "Supplier",
-      mobile: "field",
-      cell: (o) => o.supplier.name,
-    },
-    {
-      id: "placed",
-      header: "Placed",
-      cell: (o) => <DateText value={o.submittedAt ?? o.createdAt} />,
+      cell: (o) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="block max-w-48 truncate" title={itemsText(o)}>{itemsText(o)}</span>
+          <span className="t-small text-ink-muted" data-testid="order-supplier">{o.supplier.name}</span>
+        </span>
+      ),
     },
     {
       id: "total",
@@ -156,21 +163,18 @@ export function OrderList({ filters }: { filters: OrderListFilters }) {
     },
     {
       id: "status",
-      header: "Status",
+      header: "Status / Payment",
       mobile: "status",
+      // UX-1 (T4-43): payment status sits under the order status (one column, as M3 UX-1 merged Unit / Total), so
+      // the 04 §11 columns fit beside the sidebar; cards show both under the title (mobileStatus below).
       cell: (o) => (
-        <span data-testid="order-status">
-          <OrderStatusBadge status={o.status} effectiveStatus={o.effectiveStatus} hasOpenDispute={o.hasOpenDispute} />
-        </span>
-      ),
-    },
-    {
-      id: "payment",
-      header: "Payment",
-      mobile: "field",
-      cell: (o) => (
-        <span data-testid="order-payment-status">
-          <PaymentStatusBadge status={o.paymentStatus ?? null} />
+        <span className="flex flex-col items-start gap-1">
+          <span data-testid="order-status">
+            <OrderStatusBadge status={o.status} effectiveStatus={o.effectiveStatus} hasOpenDispute={o.hasOpenDispute} />
+          </span>
+          <span className="t-small inline-flex items-center gap-1 whitespace-nowrap text-ink-muted" data-testid="order-payment-status">
+            Payment: <PaymentStatusBadge status={o.paymentStatus ?? null} />
+          </span>
         </span>
       ),
     },
@@ -309,9 +313,12 @@ export function OrderList({ filters }: { filters: OrderListFilters }) {
               getRowLabel={(o) => `${o.id} ${o.supplier.name}`}
               manualSort
               columnToggle={false}
-              tableFrom="4xl"
-              // 04 §11: payment status and shipment ETA stay visible on phone cards too (all short values).
-              mobileFieldLimit={5}
+              // UX-1 (T4-43): with the merged columns the table needs about 1000 px (the longest status, "Cancelled —
+              // not accepted in time"), so it shows from 5xl (1440 beside the sidebar); below, cards carry every field.
+              tableFrom="5xl"
+              mobileStatus="below"
+              // 04 §11: total and shipment ETA stay visible on phone cards too (payment sits under the status).
+              mobileFieldLimit={3}
               rowActions={(o) => (
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/buyer/orders/${o.id}`} aria-label={`View order ${o.id}`}>
