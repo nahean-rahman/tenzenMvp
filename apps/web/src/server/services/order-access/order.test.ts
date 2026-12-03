@@ -13,6 +13,7 @@ import {
   assertSupplierOrderWriteAllowed,
   buyerOrdersWhere,
   orderReadVia,
+  staffOrderScopeSql,
   staffOrdersWhere,
   supplierOrderWriteAllowed,
   supplierOrdersWhere,
@@ -60,6 +61,11 @@ describe("orderReadVia", () => {
     expect(orderReadVia(supplier("sup-A", "owner"), cart)).toBeNull();
     const converted = order({ status: "draft", inquiryId: "inq-1" });
     expect(orderReadVia(supplier("sup-A", "sales"), converted)).toBe("supplier");
+    // R-3 (CTO ruling): staff never see a buyer's cart Draft (a private cart); a converted Draft stays visible.
+    for (const role of ["super_admin", "operations", "support"]) {
+      expect(orderReadVia(staff(role), cart), role).toBeNull();
+      expect(orderReadVia(staff(role), converted), role).toBe("staff");
+    }
   });
 
   it("a soft-deleted order is unreadable for everyone", () => {
@@ -84,7 +90,10 @@ describe("orderReadVia", () => {
       deletedAt: null,
       OR: [{ status: { not: "draft" } }, { inquiryId: { not: null } }],
     });
-    expect(staffOrdersWhere()).toEqual({ deletedAt: null });
+    expect(staffOrdersWhere()).toEqual({ deletedAt: null, OR: [{ status: { not: "draft" } }, { inquiryId: { not: null } }] });
+    // The raw-SQL form used by the AORD-01 monitor and AORD-03 lifecycle counts is the same rule.
+    expect(staffOrderScopeSql("o").sql).toBe("o.deleted_at IS NULL AND NOT (o.status = 'draft' AND o.inquiry_id IS NULL)");
+    expect(staffOrderScopeSql(null).sql).toBe("deleted_at IS NULL AND NOT (status = 'draft' AND inquiry_id IS NULL)");
   });
 });
 

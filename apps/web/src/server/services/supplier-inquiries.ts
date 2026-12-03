@@ -48,6 +48,7 @@ import {
   toThreadRow,
   tradeAttachments,
 } from "./inquiry-threads";
+import { supplierOrdersWhere } from "./order-access";
 import { offsetCursor, readOffset } from "./paging";
 import { inquiryQuoteLock } from "./supplier-quotations";
 import {
@@ -287,7 +288,9 @@ async function supplierInquiryDto(ctx: SessionContext, inquiryId: string) {
         orders: { select: { publicId: true, status: true }, orderBy: { createdAt: "desc" }, take: 1 },
       },
     }),
-    tx.order.count({ where: { buyerCompanyId: r.buyerCompanyId, supplierId: r.supplierId } }),
+    // Review M4 R-1: the supplier's own order scope (order-access), so a buyer's private cart Draft (D6) and soft-deleted
+    // Drafts are never counted.
+    tx.order.count({ where: { AND: [supplierOrdersWhere(r.supplierId), { buyerCompanyId: r.buyerCompanyId }] } }),
     responseRateOf(r.supplierId, flags.FF_SUPPLIER_METRICS),
   ]);
   const fileIds = files.flatMap((f) => f.files);

@@ -8,10 +8,12 @@
 // - Buyer: `buyer.orders.view` for `order.buyer_company_id` (owner, manager, viewer), every status including Draft.
 // - Supplier: `supplier.orders.view` for `order.supplier_id` (all six supplier roles). A Draft only when the supplier
 //   created it by Convert to order (SINQ-08, D7: `inquiry_id` set); a buyer's cart Draft (D6) is buyer-only.
-// - Staff: `admin.orders.view` (all seven staff roles; 2FA is part of `can` for staff keys).
+// - Staff: `admin.orders.view` (all seven staff roles; 2FA is part of `can` for staff keys). Never a buyer's cart Draft,
+//   which is a private cart (CTO ruling 2 Dec 2026, review M4 R-3, ADR-010 item 9 amendment); a Convert-to-order Draft is
+//   visible.
 // Anyone else gets 404 from the endpoint, with the same body as an unknown ID (ADR-010 item 9). During a "view as"
 // overlay no staff key holds, so the viewed user's rights apply.
-import type { Prisma } from "@tenzen/db";
+import { Prisma } from "@tenzen/db";
 import { can, type FlagKey, type Principal } from "@tenzen/shared";
 import { conflict, forbidden } from "../../http/errors";
 
@@ -57,9 +59,9 @@ export function supplierCanReadOrder(ctx: Caller, o: OrderAccessRow): boolean {
   );
 }
 
-/** Staff path: `admin.orders.view`. */
+/** Staff path: `admin.orders.view`, never a buyer's cart Draft (R-3). */
 export function staffCanReadOrder(ctx: Caller, o: OrderAccessRow): boolean {
-  return !o.deletedAt && can(ctx.principal, "admin.orders.view");
+  return !o.deletedAt && !isBuyerCartDraft(o) && can(ctx.principal, "admin.orders.view");
 }
 
 /** orderReadVia (ADR-010 item 9): how the caller may read this order, or null (the caller answers 404). */
@@ -82,14 +84,26 @@ export function buyerOrdersWhere(buyerCompanyId: string): Prisma.OrderWhereInput
   return { buyerCompanyId, deletedAt: null };
 }
 
+/** Not a buyer's cart Draft (D6): any status but Draft, or a Convert-to-order Draft (D7). */
+const notCartDraft = (): Prisma.OrderWhereInput["OR"] => [{ status: { not: "draft" } }, { inquiryId: { not: null } }];
+
 /** SORD-01: the supplier's orders, never a buyer's cart Draft (D6); Convert-to-order Drafts are included (D7). */
 export function supplierOrdersWhere(supplierId: string): Prisma.OrderWhereInput {
-  return { supplierId, deletedAt: null, OR: [{ status: { not: "draft" } }, { inquiryId: { not: null } }] };
+  return { supplierId, deletedAt: null, OR: notCartDraft() };
 }
 
-/** AORD-01: every live order. */
+/** AORD-01, ASHP-01: every live order except buyers' cart Drafts (R-3). */
 export function staffOrdersWhere(): Prisma.OrderWhereInput {
-  return { deletedAt: null };
+  return { deletedAt: null, OR: notCartDraft() };
+}
+
+/**
+ * The SQL form of `staffOrdersWhere` for raw queries over `orders` (the AORD-01 monitor CTE, AORD-03 lifecycle counts):
+ * `alias` is the table alias the query uses, or null for an unaliased `orders`.
+ */
+export function staffOrderScopeSql(alias: "o" | null): Prisma.Sql {
+  const c = (col: string) => Prisma.raw(alias ? `${alias}.${col}` : col);
+  return Prisma.sql`${c("deleted_at")} IS NULL AND NOT (${c("status")} = 'draft' AND ${c("inquiry_id")} IS NULL)`;
 }
 
 // ---- Write gates --------------------------------------------------------------------------------------------------

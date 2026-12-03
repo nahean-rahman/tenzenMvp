@@ -9,6 +9,7 @@ import { can, type Principal } from "@tenzen/shared";
 import {
   buyerCanReadOrder,
   buyerOrdersWhere,
+  isBuyerCartDraft,
   orderReadVia,
   staffOrdersWhere,
   supplierCanReadOrder,
@@ -31,7 +32,7 @@ export function shipmentReadVia(ctx: Caller, order: OrderAccessRow): OrderReadVi
   if (supplierCanReadOrder(ctx, order) && can(p, "supplier.shipments.view", { supplierCompanyId: order.supplierId })) {
     return "supplier";
   }
-  if (!order.deletedAt && can(p, "admin.shipments.view")) return "staff";
+  if (!order.deletedAt && !isBuyerCartDraft(order) && can(p, "admin.shipments.view")) return "staff";
   return null;
 }
 

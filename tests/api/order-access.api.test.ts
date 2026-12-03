@@ -287,6 +287,16 @@ describe("ADR-010 item 9: role × order / shipment / document / message readers 
     const converted = await order({ supplierId: SC.id, status: "draft", inquiryId: inq.id });
     expect(orderReadVia(await ctxOf(owner.jar), converted)).toBe("supplier");
     const placed = await order({ supplierId: SC.id, status: "pending_supplier_acceptance" });
+    // R-3 (CTO ruling, T4-43): staff never read a buyer's cart Draft (order, standalone shipment path, staff list);
+    // a converted Draft stays visible to staff.
+    for (const role of STAFF) {
+      const ctx = await ctxOf(staff[role].jar);
+      expect(orderReadVia(ctx, cart), `staff ${role} cart`).toBeNull();
+      expect(shipmentReadVia(ctx, cart), `staff ${role} cart shipment path`).toBeNull();
+      expect(orderReadVia(ctx, converted), `staff ${role} converted`).toBe("staff");
+    }
+    const staffList = (await db.order.findMany({ where: { ...staffOrdersWhere(), supplierId: SC.id }, select: { id: true } })).map((r) => r.id);
+    expect(staffList.sort()).toEqual([converted.id, placed.id].sort());
 
     const supplierList = (await db.order.findMany({ where: supplierOrdersWhere(SC.id), select: { id: true } })).map((r) => r.id);
     expect(supplierList.sort()).toEqual([converted.id, placed.id].sort());

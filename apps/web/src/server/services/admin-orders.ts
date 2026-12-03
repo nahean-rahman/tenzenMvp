@@ -3,8 +3,8 @@
 // `admin.orders.hold` Super Admin, Operations and Disputes), the staff 2FA + 30-minute idle window and impersonation
 // (read-only → 403) before any of this runs.
 //
-// - Reads go through order-access (ADR-010 item 9): `staffCanReadOrder`, a buyer's direct-request Draft is 404
-//   (`isBuyerCartDraft`), payment amounts are masked without `admin.finance.amounts.view` (BR-FIN-11; order totals stay
+// - Reads go through order-access (ADR-010 item 9): `staffCanReadOrder` / `staffOrderScopeSql` (a buyer's cart Draft is
+//   404 and never listed, R-3), payment amounts are masked without `admin.finance.amounts.view` (BR-FIN-11; order totals stay
 //   visible, BR-FIN-12, B-28). The order detail is composed from the party-neutral pieces of order-views.ts with the
 //   staff audience (staff-only timeline rows included, staff shown by name).
 // - Every status change (force status, hold, release, cancel) and the deadline extension run in the order state
@@ -47,12 +47,12 @@ import { tradeAttachments } from "./inquiry-threads";
 import {
   assertOrderWriteAllowed,
   currentDocumentIds,
-  isBuyerCartDraft,
   orderAccessSelect,
   orderBuyerIdentity,
   orderDocumentsWhere,
   orderMessageSideSql,
   staffCanReadOrder,
+  staffOrderScopeSql,
 } from "./order-access";
 import {
   cancelOrder,
@@ -127,10 +127,10 @@ export function adminOrderParam(value: string | undefined): string {
 
 export const staffCaller = (ctx: Ctx, by: string, meta: RequestMeta): OrderCaller => orderCaller(ctx, "staff", by, null, meta);
 
-/** The order as staff may read it, else 404 (unknown, soft-deleted, a buyer's cart Draft, or no `admin.orders.view`). */
+/** The order as staff may read it (order-access `staffCanReadOrder`), else 404. */
 export async function findAdminOrder(ctx: Ctx, publicId: string, client: DbOrTx = db()) {
   const row = await client.order.findFirst({ where: { publicId }, select: orderAccessSelect });
-  if (!row || isBuyerCartDraft(row) || !staffCanReadOrder(ctx, row)) throw notFound("Order");
+  if (!row || !staffCanReadOrder(ctx, row)) throw notFound("Order");
   return row;
 }
 
@@ -206,7 +206,7 @@ function signalBase(flags: Flags, at: Date, extra: Prisma.Sql[]): Prisma.Sql {
                COALESCE(bool_or(x.exception_type IS NOT NULL), false) AS exception,
                COALESCE(bool_or(x.eta < ${today}::date AND x.status <> 'delivered'), false) AS eta_passed
           FROM shipments x WHERE x.order_id = o.id) sh ON true
-     WHERE o.deleted_at IS NULL AND NOT (o.status = 'draft' AND o.inquiry_id IS NULL) ${where}`;
+     WHERE ${staffOrderScopeSql("o")} ${where}`;
 }
 
 /** Signals of one order (AORD-02, write results). */
@@ -368,7 +368,7 @@ export async function getAdminOrderLifecycle(ctx: Ctx) {
   const flags = await getFlags();
   const rows = await db().$queryRaw<{ status: string; n: number; disputed: number }[]>`
     SELECT status::text AS status, count(*)::int AS n, count(*) FILTER (WHERE has_open_dispute)::int AS disputed
-      FROM orders WHERE deleted_at IS NULL AND NOT (status = 'draft' AND inquiry_id IS NULL) GROUP BY status`;
+      FROM orders WHERE ${staffOrderScopeSql(null)} GROUP BY status`;
   const statusCounts: Record<string, number> = Object.fromEntries(
     ORDER_STATUSES.map((s) => [s, 0]),
   );
@@ -928,7 +928,7 @@ export async function adminReassignShipment(
     where: { publicId: input.targetOrderId },
     select: orderAccessSelect,
   });
-  if (!target || isBuyerCartDraft(target) || !staffCanReadOrder(ctx, target)) {
+  if (!target || !staffCanReadOrder(ctx, target)) {
     throw validationFailed([
       { path: "targetOrderId", code: "unknown_order", message: "Choose an existing order." },
     ]);
