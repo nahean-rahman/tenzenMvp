@@ -13,7 +13,7 @@
 //   (then null: `orders_one_live_per_quotation`). `placed_by_user_id` stays null until the buyer submits (ORD-03).
 // - The optional `message` becomes the first message of the order thread, in the same transaction.
 import type { InquiryConvertToOrderInput } from "@tenzen/shared";
-import { can } from "@tenzen/shared";
+import { MONEY_MINOR_MAX, can } from "@tenzen/shared";
 import type { RequestMeta } from "../audit";
 import { db } from "../db";
 import { getFlags } from "../flags";
@@ -61,6 +61,9 @@ async function draftLines(supplierId: string, input: InquiryConvertToOrderInput)
     }
     if (l.unitPrice.amountMinor < 1n) {
       issues.push({ path: `lines.${i}.unitPrice.amountMinor`, code: "too_small", message: "Enter a unit price above zero." });
+    } else if (l.unitPrice.amountMinor > MONEY_MINOR_MAX) {
+      // Security M4 L-5: the same bound as quotation prices (M3 L-2); line and order totals are checked by order-state.
+      issues.push({ path: `lines.${i}.unitPrice.amountMinor`, code: "too_big", message: "Enter a smaller unit price." });
     }
     return {
       productId,

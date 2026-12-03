@@ -292,6 +292,41 @@ describe("ORD-01 Request order (D6 cart Draft, BR-ORD-37 price)", () => {
   });
 });
 
+describe("ORD-01 / ORD-02 bounds (security M4 L-5, T4-43)", () => {
+  it("a repeated product whose summed quantity passes 100,000,000 is 422 too_big (new Draft and existing cart line); nothing written", async () => {
+    const b = await buyer();
+    const fifty = Array.from({ length: 50 }, () => ({ productId: P.fixed.publicId, quantity: 100_000_000 }));
+    const r = await addLines(b.owner, fifty);
+    expect(r.status).toBe(422);
+    expect(r.body.error.details.issues[0]).toMatchObject({ path: "lines.0.quantity", code: "too_big" });
+    expect(await db.order.count({ where: { buyerCompanyId: b.company.id } })).toBe(0);
+    // Existing cart line + new quantity.
+    expect((await addLines(b.owner, [{ productId: P.fixed.publicId, quantity: 60_000_000 }])).status).toBe(201);
+    const more = await addLines(b.owner, [{ productId: P.fixed.publicId, quantity: 60_000_000 }]);
+    expect(more.status).toBe(422);
+    expect(more.body.error.details.issues[0]).toMatchObject({ path: "lines.0.quantity", code: "too_big" });
+    const [draft] = await db.order.findMany({ where: { buyerCompanyId: b.company.id }, include: { items: true } });
+    expect(draft!.items.map((i) => i.quantity)).toEqual([60_000_000]);
+  });
+
+  it("a line or order total past MONEY_MINOR_MAX is 422 too_big (never a 500 from the int64 columns)", async () => {
+    const pricey = await product(S.id, categoryId, { priceType: "fixed", priceMin: 9_007_199_254_740_991n, priceMax: null, moq: 1 } as never);
+    const b = await buyer();
+    const r = await addLines(b.owner, [{ productId: pricey.publicId, quantity: 2 }]);
+    expect(r.status).toBe(422);
+    expect(r.body.error.details.issues[0]).toMatchObject({ path: "lines.0", code: "too_big" });
+    // ORD-02: raising a line's quantity past the bound is refused too.
+    const ok = await addLines(b.owner, [{ productId: pricey.publicId, quantity: 1 }]);
+    expect(ok.status).toBe(201);
+    const id = ok.body.order.id as string;
+    const lineId = ok.body.order.lines[0].id as string;
+    const patched = await req(patchOrder, ordPath(id), { method: "PATCH", jar: b.owner.jar, params: { orderId: id }, body: { version: ok.body.order.version, lines: [{ lineId, quantity: 3 }] } });
+    expect(patched.status).toBe(422);
+    expect(patched.body.error.details.issues[0]).toMatchObject({ code: "too_big" });
+    expect((await orderRow(id)).items.map((i) => i.quantity)).toEqual([1]);
+  });
+});
+
 // ---- ORD-02 / ORD-04 ------------------------------------------------------------------------------------------------
 describe("ORD-02 edit Draft (versioned) and ORD-04 delete Draft", () => {
   it("edits lines (re-priced on a direct Draft), ship-to snapshot, incoterm and payment terms; audit order.updated", async () => {

@@ -202,7 +202,9 @@ const uploadIds = (max: number, min = 0) =>
     .min(min)
     .max(max)
     .refine((a) => new Set(a).size === a.length, "Attach each file once");
-const quantity = z.number().int().min(1).max(100_000_000);
+/** The largest quantity of one order line (ORD-01/02, SINQ-08); ORD-01 re-checks it after summing repeated lines. */
+export const ORDER_LINE_QUANTITY_MAX = 100_000_000;
+const quantity = z.number().int().min(1).max(ORDER_LINE_QUANTITY_MAX);
 const unit = z.string().trim().min(1).max(30);
 const count = z.number().int().min(0);
 

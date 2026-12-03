@@ -16,6 +16,7 @@ import {
   ORDER_ACCEPTANCE_DAYS,
   ORDER_CLEARANCE_DAYS,
   InvalidTransitionError,
+  MONEY_MINOR_MAX,
   addOrderDays,
   assertForcedOrderStatus,
   assertTransitionBy,
@@ -32,7 +33,7 @@ import {
 import { audit } from "../../audit";
 import { loadFxTable } from "../../catalog/fx";
 import { staleVersion } from "../../concurrency";
-import { conflict, notFound, validationFailed } from "../../http/errors";
+import { conflict, notFound, validationFailed, type ValidationIssue } from "../../http/errors";
 import { applySideEffect, lockInquiry, move as moveTradeEntity, type SideEffectSpec, type TradeContext } from "../trade-state";
 import { systemCaller, writeOrderEvent, type OrderCaller } from "./events";
 import {
@@ -100,6 +101,25 @@ export interface DraftOrderInput {
 }
 
 /**
+ * Security M4 L-5: every line total and the order total stay within MONEY_MINOR_MAX (the M3 quotation bound, L-2), so
+ * nothing overflows the int64 money columns (a 500) or serialises as a different number than the one stored. `lines`
+ * is the COMPLETE line set the order will have; each carries the request path its 422 issue names.
+ */
+export function assertOrderMoney(lines: readonly { quantity: number; unitPriceMinor: bigint; path: string }[], shippingMinor = 0n): void {
+  const issues: ValidationIssue[] = [];
+  let total = shippingMinor;
+  for (const l of lines) {
+    const lineTotal = BigInt(l.quantity) * l.unitPriceMinor;
+    if (lineTotal > MONEY_MINOR_MAX) issues.push({ path: l.path, code: "too_big", message: "This line total is too large. Lower the quantity or the unit price." });
+    total += lineTotal;
+  }
+  if (!issues.length && total > MONEY_MINOR_MAX) {
+    issues.push({ path: "lines", code: "too_big", message: "The order total is too large. Lower the quantities or the unit prices." });
+  }
+  if (issues.length) throw validationFailed(issues);
+}
+
+/**
  * Inserts a Draft order with its lines and the `order.created` audit row (ADR-010 item 1: the only creator of orders
  * besides M3's accept path). Totals are computed here from the lines (BR-GEN-03, minor units, no conversion). The
  * partial unique indexes (one cart Draft per buyer and supplier, one live order per inquiry) answer 409.
@@ -107,6 +127,7 @@ export interface DraftOrderInput {
 export async function createDraftOrder(t: TradeContext, caller: OrderCaller, input: DraftOrderInput): Promise<{ id: string; publicId: string }> {
   assertWritable(caller);
   if (!input.lines.length) throw validationFailed([{ path: "lines", message: "Add at least one line." }]);
+  assertOrderMoney(input.lines.map((l, i) => ({ ...l, path: `lines.${i}` })), input.shippingCostMinor ?? 0n);
   const createdById = caller.party.userId;
   if (!createdById) throw new Error("order-state: a Draft order is created by a user");
   const lines = input.lines.map((l, i) => ({ ...l, position: i, lineTotalMinor: BigInt(l.quantity) * l.unitPriceMinor }));

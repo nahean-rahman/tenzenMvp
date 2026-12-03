@@ -16,6 +16,7 @@ import {
   can,
   effectiveOrderStatus,
   InvalidTransitionError,
+  ORDER_LINE_QUANTITY_MAX,
   type Currency,
   type FlagKey,
   type OrderStatus,
@@ -38,6 +39,7 @@ import { ApiError, conflict, forbidden, notFound, validationFailed, type Validat
 import type { SessionContext } from "../session";
 import { assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect } from "./order-access";
 import {
+  assertOrderMoney,
   cancelOrder,
   confirmDelivery,
   createDraftOrder,
@@ -357,6 +359,14 @@ export async function getBuyerOrder(ctx: SessionContext, publicId: string) {
 }
 
 // ---- ORD-01 Request order: add lines to the supplier's cart Draft (D6) -----------------------------------------------
+/** Security M4 L-5: 422 `too_big` when a summed line quantity passes ORDER_LINE_QUANTITY_MAX. */
+function assertLineQuantities(lines: readonly { quantity: number; index: number }[]): void {
+  const issues: ValidationIssue[] = lines
+    .filter((l) => l.quantity > ORDER_LINE_QUANTITY_MAX)
+    .map((l) => ({ path: `lines.${l.index}.quantity`, code: "too_big", message: `A line holds at most ${ORDER_LINE_QUANTITY_MAX.toLocaleString("en-US")} units.` }));
+  if (issues.length) throw validationFailed(issues);
+}
+
 /** The direct-request cart Draft (D6) of a buyer company and supplier: not converted, not from a quotation, not a reorder. */
 const cartWhere = (buyerCompanyId: string, supplierId: string): Prisma.OrderWhereInput => ({
   buyerCompanyId,
@@ -384,6 +394,9 @@ export async function addToDraft(ctx: SessionContext, input: OrderDraftCreateInp
     const prev = added.get(l.productId);
     added.set(l.productId, { quantity: (prev?.quantity ?? 0) + l.quantity, unit: prev?.unit ?? l.unit, index: prev?.index ?? index });
   });
+  // Security M4 L-5: the summed quantity of a repeated product stays within the per-line maximum (else the Int column
+  // overflows into a 500).
+  assertLineQuantities([...added.values()].map((a) => ({ quantity: a.quantity, index: a.index })));
 
   // D6 race: two concurrent first requests for the same supplier both see no Draft; the loser's insert hits the
   // one-cart-Draft unique index (`order_exists`, P2002) and its transaction rolls back. Retry once: the second attempt
@@ -408,6 +421,7 @@ export async function addToDraft(ctx: SessionContext, input: OrderDraftCreateInp
           const odd = priced.find((p) => p.line.currency !== currency);
           if (odd) throw currencyMismatch(`lines.${odd.index}.productId`, currency);
           const lines = priced.map((p) => p.line);
+          assertOrderMoney(priced.map((p) => ({ ...p.line, path: `lines.${p.index}` })));
           if (lines.length > MAX_ORDER_LINES) throw validationFailed([{ path: "lines", code: "too_big", message: `A Draft holds at most ${MAX_ORDER_LINES} lines.` }]);
           const order = await createDraftOrder(t, caller, {
             buyerCompanyId,
@@ -429,6 +443,10 @@ export async function addToDraft(ctx: SessionContext, input: OrderDraftCreateInp
           const p = byPublic.get(pid);
           const current = p ? items.find((i) => i.productId === p.id) : undefined;
           const quantity = (current?.quantity ?? 0) + a.quantity;
+          if (quantity > ORDER_LINE_QUANTITY_MAX) {
+            issues.push({ path: `lines.${a.index}.quantity`, code: "too_big", message: `A line holds at most ${ORDER_LINE_QUANTITY_MAX.toLocaleString("en-US")} units.` });
+            continue;
+          }
           const l = priceLine(p, supplier.id, quantity, current?.unit ?? a.unit, `lines.${a.index}.productId`, issues);
           if (!l) continue;
           if (l.currency !== locked.currency) throw currencyMismatch(`lines.${a.index}.productId`, locked.currency);
@@ -436,6 +454,11 @@ export async function addToDraft(ctx: SessionContext, input: OrderDraftCreateInp
           else creates.push(l);
         }
         throwLineIssues(issues);
+        const updated = new Map(updates.map((u) => [u.id, u]));
+        assertOrderMoney([
+          ...items.map((i, n) => ({ quantity: updated.get(i.id)?.quantity ?? i.quantity, unitPriceMinor: updated.get(i.id)?.unitPriceMinor ?? i.unitPriceMinor, path: `lines.${n}` })),
+          ...creates.map((c, n) => ({ ...c, path: `lines.${items.length + n}` })),
+        ], (await t.tx.order.findUniqueOrThrow({ where: { id: locked.id }, select: { shippingCostMinor: true } })).shippingCostMinor);
         if (items.length + creates.length > MAX_ORDER_LINES) {
           throw validationFailed([{ path: "lines", code: "too_big", message: `A Draft holds at most ${MAX_ORDER_LINES} lines.` }]);
         }
@@ -499,7 +522,7 @@ export async function updateDraft(ctx: SessionContext, publicId: string, input: 
       if (locked.version !== input.version) throw staleVersion(locked.version, "order");
       const source = await t.tx.order.findUniqueOrThrow({
         where: { id: locked.id },
-        select: { reorderedFromId: true, incoterm: true, paymentTerms: true, shipTo: true, buyerPoNumber: true, forwarderNote: true },
+        select: { reorderedFromId: true, incoterm: true, paymentTerms: true, shipTo: true, buyerPoNumber: true, forwarderNote: true, shippingCostMinor: true },
       });
       const direct = locked.inquiryId === null && locked.quotationId === null && source.reorderedFromId === null;
       const converted = locked.inquiryId !== null || locked.quotationId !== null;
@@ -555,6 +578,7 @@ export async function updateDraft(ctx: SessionContext, publicId: string, input: 
           const reason = issues.find((x) => x.code === "product_unavailable" || x.code === "currency_mismatch" || x.code === "price_unavailable")?.code ?? "validation_failed";
           throw unprocessable(reason, "Some lines can't be ordered as they are.", issues);
         }
+        assertOrderMoney(next.map((n, i) => ({ ...n, path: `lines.${i}` })), source.shippingCostMinor);
         const keep = new Set(next.map((n) => n.keepId).filter(Boolean));
         const removed = items.filter((i) => !keep.has(i.id)).map((i) => i.id);
         if (removed.length) await t.tx.orderItem.deleteMany({ where: { id: { in: removed } } });

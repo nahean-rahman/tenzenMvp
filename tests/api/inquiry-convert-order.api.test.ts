@@ -194,6 +194,11 @@ describe("SINQ-08 Convert to order (D7)", () => {
       [body({ lines: [line({ productId: otherProduct.publicId })] }), "lines.0.productId"],
       [body({ lines: [line({ unitPrice: { amountMinor: 100, currency: "BDT" } })] }), "lines.0.unitPrice.currency"],
       [body({ lines: [line({ unitPrice: { amountMinor: 0, currency: "USD" } })] }), "lines.0.unitPrice.amountMinor"],
+      // Security M4 L-5: unit prices stop at MONEY_MINOR_MAX (the quotation bound; the schema's safe-integer rule) and
+      // a line total past it is 422 too_big, never a 500 from the int64 columns.
+      [body({ lines: [line({ unitPrice: { amountMinor: 9_007_199_254_740_992, currency: "USD" } })] }), "lines.0.unitPrice.amountMinor"],
+      [body({ lines: [line({ quantity: 2, unitPrice: { amountMinor: 9_007_199_254_740_991, currency: "USD" } })] }), "lines.0"],
+      [body({ lines: [line({ quantity: 1, unitPrice: { amountMinor: 5_000_000_000_000_000, currency: "USD" } }), line({ quantity: 1, unitPrice: { amountMinor: 5_000_000_000_000_000, currency: "USD" } })] }), "lines"],
       [body({ lines: [] }), "lines"],
     ] as const) {
       const res = await convert(s.owner.jar, inq.publicId, b);
