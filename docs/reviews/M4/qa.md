@@ -82,3 +82,16 @@ No TRACEABILITY change in this pass (docs-sync is T4-44). The new specs add evid
 QA: BLOCKING=0 SHOULD_FIX=3 TESTS_ADDED=9
 
 BLOCKING=0
+
+## Fixes (T4-43)
+Backend fix loop, 2 Dec 2026 (backend-engineer).
+
+| # | Fix | Commit | Covered by |
+|---|---|---|---|
+| S3 | ORD-07 re-checks the buyer-cancellable statuses (Draft, Pending) on the locked row (`cancelOrder(…, { allowedFrom })`), so a cancel that loses the race with SORD-03 accept is 409 `invalid_state_transition`, not 403. The temporary 403 allowance in `e2e/security/m4-concurrency.spec.ts` is removed: the race must answer exactly {200, 409}, and a losing cancel must carry `invalid_state_transition`. | `229a8e6` | `e2e/security/m4-concurrency.spec.ts` "ORD-07 buyer cancel racing SORD-03 accept…" (strict); `tests/api/order-state.api.test.ts` "QA S3: a buyer cancel whose status changed before the lock… is 409" |
+| S1, S2, N1–N3 | Not in the backend list (S1 waits on B-54; S2, N1 and N3 are frontend / qa; N2 is devops). | — | — |
+
+**Runs in this session** (throwaway DBs via `scripts/with-db.mjs`, local cluster 54329):
+- `pnpm lint` exit 0; `pnpm typecheck` exit 0; `pnpm test:unit` **1528/1528**.
+- Full API suite (`pnpm test:api`) at `05a7b81`: **101 files, 1146/1146 passed**. (The run before `05a7b81` had one failure, a pool connect timeout at suite start, fixed by `05a7b81`.)
+- e2e in a throwaway worktree at `05a7b81`, `E2E_PORT=3291`, 5 widths: `m4-concurrency`, `wf-045-convert-to-order`, `wf-044-045-inquiries`, `wf-044-048-roles-tabs`, `wf-069-order-detail`, `wf-068-091-orders`, `wf-026-095-order-detail`, `request-order`, `wf-020-023-checkout`, `m4-permission-matrix`, `journeys/m4-fulfilment`: **248 passed, 0 failed, 72 skipped** (width and once-only guards). Then `m4-concurrency` at chromium-1280 with `--repeat-each=5`: **35 passed, 0 failed**. The worktree was removed afterwards.
