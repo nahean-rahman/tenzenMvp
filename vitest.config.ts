@@ -5,6 +5,10 @@ const web = fileURLToPath(new URL("./apps/web/src", import.meta.url));
 const pkg = (name: string) =>
   fileURLToPath(new URL(`./packages/${name}/src/index.ts`, import.meta.url));
 const alias = {
+  // Subpath exports of @tenzen/ui used by server code (first: the alias list is matched in order).
+  "@tenzen/ui/responsive-image": fileURLToPath(
+    new URL("./packages/ui/src/lib/responsive-image.ts", import.meta.url),
+  ),
   "@": web,
   "@tenzen/db": pkg("db"),
   "@tenzen/shared": pkg("shared"),

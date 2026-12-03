@@ -18,6 +18,7 @@ import {
   pageRobots,
   privateMetadata,
   publicMetadata,
+  shareImageUrl,
   sectionTitle,
 } from "./metadata";
 
@@ -128,6 +129,29 @@ describe("Open Graph image (SEO-06, ADR-007 §3)", () => {
     const images = (m.openGraph as { images: { url: string }[] }).images;
     expect(images).toHaveLength(1);
     expect(images[0]!.url).toBe("https://staging.example.test/api/v1/files/logo");
+  });
+});
+
+describe("share image rendition (SEO-M4-01)", () => {
+  const file = "/api/v1/files/0b6c3f6e-6a51-4c2e-9d0f-6f4b1a2c3d4e";
+  it("uses the 1200 px rendition of a UPL-09 file for og:image, not the original", () => {
+    const m = publicMetadata({
+      title: "Bag",
+      description: "Bag.",
+      canonicalPath: "/p/bag-PRD-5201",
+      image: { url: file, alt: "Bag" },
+    });
+    expect(m.openGraph).toMatchObject({
+      images: [{ url: `https://staging.example.test${file}?w=1200`, alt: "Bag" }],
+    });
+  });
+  it("leaves other URLs unchanged", () => {
+    expect(shareImageUrl(`https://staging.example.test${file}`)).toBe(
+      `https://staging.example.test${file}?w=1200`,
+    );
+    expect(shareImageUrl("https://cdn.example.test/i.png")).toBe("https://cdn.example.test/i.png");
+    expect(shareImageUrl(`${file}?w=640`)).toBe(`${file}?w=640`);
+    expect(shareImageUrl("/og-image.png")).toBe("/og-image.png");
   });
 });
 

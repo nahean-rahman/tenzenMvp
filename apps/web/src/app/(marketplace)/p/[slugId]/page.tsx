@@ -89,6 +89,7 @@ import {
   loadErrorMetadata,
   notFoundMetadata,
   publicMetadata,
+  shareImageUrl,
 } from "@/server/seo/metadata";
 import { breadcrumbJsonLd, productJsonLd } from "@/server/seo/structured-data";
 
@@ -433,7 +434,7 @@ async function ProductView({
               data={productJsonLd(
                 p,
                 url,
-                p.images.map((i) => absolute(i.url)),
+                p.images.map((i) => absolute(shareImageUrl(i.url))),
               )}
             />
             <JsonLd

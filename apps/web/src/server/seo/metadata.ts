@@ -5,6 +5,7 @@
 // the per-page rule; in production the per-page rule applies (filtered / sorted listings and notice pages are
 // `noindex, follow`; private workspaces are always `noindex, nofollow`).
 import type { Metadata } from "next";
+import { isPublicFileUrl, renditionUrl } from "@tenzen/ui/responsive-image";
 import { isNoindex } from "@/robots-noindex";
 import { primaryBaseUrl } from "../base-url";
 
@@ -77,6 +78,17 @@ export interface PublicPageMeta {
   page?: number;
 }
 
+/**
+ * SEO-M4-01: the image a page hands to social scrapers (`og:image`) and to structured data. For a UPL-09 public file
+ * that is its 1200 px WebP rendition (`?w=1200`, T4-F7), not the original, which can be several MB; UPL-09 answers
+ * with the original when the file has no rendition that wide. Any other URL is returned unchanged.
+ */
+export function shareImageUrl(url: string): string {
+  return isPublicFileUrl(url) ? renditionUrl(url, 1200) : url;
+}
+
+const absoluteImageUrl = (url: string) => (url.startsWith("/") ? absoluteUrl(url) : url);
+
 /** Title, description, canonical and Open Graph for a public page (ADR-007 §3). */
 export function publicMetadata({
   title,
@@ -102,7 +114,7 @@ export function publicMetadata({
       type: "website",
       images: [
         image
-          ? { url: image.url.startsWith("/") ? absoluteUrl(image.url) : image.url, alt: image.alt }
+          ? { url: absoluteImageUrl(shareImageUrl(image.url)), alt: image.alt }
           : {
               url: absoluteUrl(DEFAULT_OG_IMAGE.path),
               width: DEFAULT_OG_IMAGE.width,
