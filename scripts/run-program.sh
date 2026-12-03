@@ -22,6 +22,10 @@ cd "$(dirname "$0")/.." || exit 2
 MAX_ATTEMPTS="${MAX_ATTEMPTS:-3}"
 PERMISSION_MODE="${PERMISSION_MODE:-auto}"   # 'auto' if your plan has it; otherwise 'dontAsk' (allowlist only)
 export RUNNER=".tenzen/runner.json"
+# Headless sessions (claude -p) end when the coordinator's turn ends. A subagent launched in the background would be
+# stopped at that point (M5 attempt 1, 3 Dec 2026: T5-02 / T5-04 killed mid-work, session counted as an attempt).
+# Foreground subagents still run in parallel when launched together; the session waits for them.
+export CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1
 mkdir -p logs/program .tenzen
 for c in claude node git gh curl; do command -v $c >/dev/null || { echo "missing $c"; exit 2; }; done
 
