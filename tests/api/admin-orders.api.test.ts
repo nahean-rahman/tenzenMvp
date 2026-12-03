@@ -239,6 +239,24 @@ describe("AORD-01 monitor (CTO D3 signals)", () => {
       expect(on.rules.editable).toBe(true);
     });
   });
+
+  it("D12 (UX-5): a Pending order past its deadline counts and filters as Cancelled on the monitor and the lifecycle map", async () => {
+    const jar = S("operations").jar;
+    const life = async () => adminOrderLifecycleSchema.parse(await json(await call(lifecycleRoute, "/api/v1/admin/orders/lifecycle", { jar }))).statusCounts;
+    const monitor = async (q = "") => adminOrderPageSchema.parse(await json(await list(jar, q)));
+    const [lifeBefore, monBefore] = [await life(), (await monitor()).statusCounts];
+    const late = await makeOrder("pending_supplier_acceptance", { acceptanceDeadline: new Date(Date.now() - 60_000) });
+    const [lifeAfter, monAfter] = [await life(), (await monitor()).statusCounts];
+    expect(lifeAfter.pending_supplier_acceptance).toBe(lifeBefore.pending_supplier_acceptance);
+    expect(lifeAfter.cancelled).toBe(lifeBefore.cancelled! + 1);
+    expect(monAfter.pending_supplier_acceptance ?? 0).toBe(monBefore.pending_supplier_acceptance ?? 0);
+    expect(monAfter.cancelled ?? 0).toBe((monBefore.cancelled ?? 0) + 1);
+    expect((await monitor("&status=pending_supplier_acceptance")).items.map((i) => i.id)).not.toContain(late.publicId);
+    expect((await monitor("&status=cancelled")).items.find((i) => i.id === late.publicId)).toMatchObject({
+      status: "pending_supplier_acceptance",
+      effectiveStatus: "cancelled",
+    });
+  });
 });
 
 // ---- AORD-02 ------------------------------------------------------------------------------------------------------

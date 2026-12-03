@@ -66,7 +66,7 @@ import {
 } from "./order-state";
 import { addDocumentLocked } from "./order-documents";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
-import { partyOrderDocuments, trackingUrlOf } from "./order-views";
+import { effectiveStatusCounts, effectiveStatusWhere, overdueAcceptanceWhere, partyOrderDocuments, trackingUrlOf } from "./order-views";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
 
 type ListQuery = z.infer<typeof supplierOrdersQuerySchema>;
@@ -435,9 +435,9 @@ const summarySelect = {
   payments: { where: { createdReason: "order_accepted" }, take: 1, select: { status: true } },
 } as const satisfies Prisma.OrderSelect;
 
-function listWhere(supplierId: string, q: ListQuery, withStatus: boolean): Prisma.OrderWhereInput {
+function listWhere(supplierId: string, q: ListQuery, withStatus: boolean, at: Date): Prisma.OrderWhereInput {
   const and: Prisma.OrderWhereInput[] = [supplierOrdersWhere(supplierId)];
-  if (withStatus && q.status?.length) and.push({ status: { in: q.status } });
+  if (withStatus && q.status?.length) and.push(effectiveStatusWhere(q.status, at)); // D12 (UX-5)
   if (q.buyerId) and.push({ buyerCompany: { publicId: q.buyerId } });
   if (q.country) and.push({ buyerCompany: { country: q.country } });
   if (q.paymentStatus) and.push({ payments: { some: { status: q.paymentStatus, createdReason: "order_accepted" } } });
@@ -468,15 +468,16 @@ export async function listSupplierOrders(ctx: SessionContext, q: ListQuery) {
   if (!m || !can(ctx.principal, "supplier.orders.view", { supplierCompanyId: m.companyId })) throw forbidden("missing_permission");
   const offset = readOffset(q.cursor);
   const client = db();
-  const [rows, counts] = await Promise.all([
-    client.order.findMany({ where: listWhere(m.companyId, q, true), orderBy: ORDER_BY[q.sort], skip: offset, take: q.limit + 1, select: summarySelect }),
-    client.order.groupBy({ by: ["status"], where: listWhere(m.companyId, q, false), _count: { _all: true } }),
+  const at = now();
+  const countWhere = listWhere(m.companyId, q, false, at);
+  const [rows, counts, overdue] = await Promise.all([
+    client.order.findMany({ where: listWhere(m.companyId, q, true, at), orderBy: ORDER_BY[q.sort], skip: offset, take: q.limit + 1, select: summarySelect }),
+    client.order.groupBy({ by: ["status"], where: countWhere, _count: { _all: true } }),
+    client.order.count({ where: { AND: [countWhere, overdueAcceptanceWhere(at)] } }),
   ]);
   const page = rows.slice(0, q.limit);
   const images = await servedUrls(client, page.map((r) => r.items[0]?.product?.images[0]?.fileObjectId ?? null));
-  const at = now();
-  const statusCounts: Record<string, number> = {};
-  for (const c of counts) statusCounts[c.status] = c._count._all;
+  const statusCounts = effectiveStatusCounts(counts.map((c) => [c.status, c._count._all] as const), overdue); // D12 (UX-5)
   return {
     items: page.map((r) => {
       const imageId = r.items[0]?.product?.images[0]?.fileObjectId ?? null;

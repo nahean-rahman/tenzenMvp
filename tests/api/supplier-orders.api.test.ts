@@ -201,6 +201,20 @@ describe("SORD-01 list", () => {
     expect(second.items[0]!.id).not.toBe(first.items[0]!.id);
     expect((await call(listRoute, "/api/v1/supplier/orders?status=shipped_maybe", { jar: w.s.owner.jar })).status).toBe(422);
   });
+
+  it("D12 (UX-5): a Pending order past its deadline counts and filters as Cancelled, as its row shows", async () => {
+    const list = async (qs = "") => supplierOrderPageSchema.parse(await json(await call(listRoute, `/api/v1/supplier/orders${qs}`, { jar: w.s.owner.jar })));
+    const before = (await list()).statusCounts;
+    const late = await makeOrder(w, "pending_supplier_acceptance", { deadline: new Date(Date.now() - 60_000) });
+    const after = (await list()).statusCounts;
+    expect(after.pending_supplier_acceptance ?? 0).toBe(before.pending_supplier_acceptance ?? 0);
+    expect(after.cancelled ?? 0).toBe((before.cancelled ?? 0) + 1);
+    const toAccept = await list("?status=pending_supplier_acceptance");
+    expect(toAccept.items.map((i) => i.id)).not.toContain(late.publicId);
+    expect(toAccept.items.every((i) => i.effectiveStatus === "pending_supplier_acceptance")).toBe(true);
+    const closed = await list("?status=cancelled&status=rejected");
+    expect(closed.items.find((i) => i.id === late.publicId)).toMatchObject({ status: "pending_supplier_acceptance", effectiveStatus: "cancelled" });
+  });
 });
 
 // ---- SORD-02 --------------------------------------------------------------------------------------------------------

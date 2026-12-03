@@ -248,6 +248,37 @@ export function lifecycleStep(status: OrderStatus, onHoldFrom: OrderStatus | nul
   return i < 0 ? 1 : i + 1;
 }
 
+// ---- D12 effective status in list filters and counts (UX-5, T4-43) --------------------------------------------------
+/** A Pending Supplier Acceptance order past its deadline: effectively Cancelled until CRON-04 stores it (D12). */
+export const overdueAcceptanceWhere = (at: Date): Prisma.OrderWhereInput => ({
+  status: "pending_supplier_acceptance",
+  acceptanceDeadline: { lte: at },
+});
+
+/** Orders whose EFFECTIVE status (`effectiveOrderStatus`) is one of `statuses`: the list tab filter (D12). */
+export function effectiveStatusWhere(statuses: readonly OrderStatus[], at: Date): Prisma.OrderWhereInput {
+  const pending = "pending_supplier_acceptance";
+  const or: Prisma.OrderWhereInput[] = [{ status: { in: statuses.filter((s) => s !== pending) } }];
+  if (statuses.includes(pending)) {
+    or.push({ status: pending, OR: [{ acceptanceDeadline: null }, { acceptanceDeadline: { gt: at } }] });
+  }
+  if (statuses.includes("cancelled")) or.push(overdueAcceptanceWhere(at));
+  return { OR: or };
+}
+
+/** Stored-status counts moved to effective status: `overdue` pending orders count as Cancelled (D12). */
+export function effectiveStatusCounts(stored: Iterable<readonly [string, number]>, overdue: number): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const [s, n] of stored) counts[s] = n;
+  if (overdue > 0) {
+    const left = (counts.pending_supplier_acceptance ?? 0) - overdue;
+    if (left > 0) counts.pending_supplier_acceptance = left;
+    else delete counts.pending_supplier_acceptance;
+    counts.cancelled = (counts.cancelled ?? 0) + overdue;
+  }
+  return counts;
+}
+
 // ---- Actors and the D8 timeline ------------------------------------------------------------------------------------
 export interface ActorFacts {
   users: Map<string, { name: string | null }>;

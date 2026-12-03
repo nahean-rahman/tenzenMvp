@@ -52,11 +52,14 @@ import {
 } from "./order-state";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
 import {
+  effectiveStatusCounts,
+  effectiveStatusWhere,
   lineFacts,
   orderDetailCore,
   orderLineOf,
   orderSourceOf,
   orderViewSelect,
+  overdueAcceptanceWhere,
   shipmentRefOf,
   supplierRefOf,
   type OrderViewRow,
@@ -306,8 +309,10 @@ export async function listBuyerOrders(ctx: SessionContext, q: ListQuery) {
       ],
     });
   }
+  const at = now();
   const base: Prisma.OrderWhereInput = { AND: filters };
-  const where: Prisma.OrderWhereInput = q.status?.length ? { AND: [...filters, { status: { in: [...q.status] } }] } : base;
+  // D12 (UX-5): the status filter and the counts use the effective status the rows show.
+  const where: Prisma.OrderWhereInput = q.status?.length ? { AND: [...filters, effectiveStatusWhere(q.status, at)] } : base;
   const orderBy: Prisma.OrderOrderByWithRelationInput[] =
     q.sort === "updated_desc"
       ? [{ updatedAt: "desc" }, { id: "desc" }]
@@ -316,12 +321,12 @@ export async function listBuyerOrders(ctx: SessionContext, q: ListQuery) {
         : [{ createdAt: "desc" }, { id: "desc" }];
   const offset = readOffset(q.cursor);
   const client = db();
-  const [rows, grouped] = await Promise.all([
+  const [rows, grouped, overdue] = await Promise.all([
     client.order.findMany({ where, orderBy, skip: offset, take: q.limit + 1, select: orderViewSelect }),
     client.order.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
+    client.order.count({ where: { AND: [base, overdueAcceptanceWhere(at)] } }),
   ]);
   const page = rows.slice(0, q.limit);
-  const at = now();
   const { urls, publicProductIds } = await lineFacts(client, page);
   const items = page.map((o) => {
     const first = o.items[0];
@@ -347,8 +352,7 @@ export async function listBuyerOrders(ctx: SessionContext, q: ListQuery) {
       supplier: supplierRefOf(o.supplier, urls),
     };
   });
-  const statusCounts: Record<string, number> = {};
-  for (const g of grouped) statusCounts[g.status] = g._count._all;
+  const statusCounts = effectiveStatusCounts(grouped.map((g) => [g.status, g._count._all] as const), overdue);
   return { items, nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null, statusCounts };
 }
 

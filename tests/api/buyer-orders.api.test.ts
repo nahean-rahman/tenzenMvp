@@ -529,6 +529,20 @@ describe("ORD-05 list and ORD-06 detail", () => {
     expect((await req(listOrders, "/api/v1/buyer/orders", { jar: sOwner.jar })).status).toBe(403);
   });
 
+  it("D12 (UX-5): a Pending order past its deadline counts and filters as Cancelled, as its row shows", async () => {
+    const b = await buyer();
+    const live = await orderIn(b, "pending_supplier_acceptance");
+    const late = await orderIn(b, "pending_supplier_acceptance", { acceptanceDeadline: new Date(Date.now() - 60_000) });
+    await orderIn(b, "cancelled");
+    const page = buyerOrderPageSchema.parse((await req(listOrders, "/api/v1/buyer/orders", { jar: b.owner.jar })).body);
+    expect(page.statusCounts).toEqual({ pending_supplier_acceptance: 1, cancelled: 2 });
+    const pending = buyerOrderPageSchema.parse((await req(listOrders, "/api/v1/buyer/orders?status=pending_supplier_acceptance", { jar: b.owner.jar })).body);
+    expect(pending.items.map((i) => i.id)).toEqual([live.publicId]);
+    const cancelled = buyerOrderPageSchema.parse((await req(listOrders, "/api/v1/buyer/orders?status=cancelled", { jar: b.owner.jar })).body);
+    expect(cancelled.items.find((i) => i.id === late.publicId)).toMatchObject({ status: "pending_supplier_acceptance", effectiveStatus: "cancelled" });
+    expect(cancelled.items).toHaveLength(2);
+  });
+
   it("detail: viewer gets every action false; the party timeline hides staff-only rows; payment row (D1); malformed id 404", async () => {
     const b = await buyer();
     const o = await orderIn(b, "accepted", { acceptedAt: new Date() });

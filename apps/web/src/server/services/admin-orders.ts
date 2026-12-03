@@ -173,7 +173,11 @@ function signalBase(flags: Flags, at: Date, extra: Prisma.Sql[]): Prisma.Sql {
     : off;
   const where = extra.length ? Prisma.sql`AND ${Prisma.join(extra, " AND ")}` : Prisma.empty;
   return Prisma.sql`
-    SELECT o.id, o.status::text AS status, o.created_at, o.acceptance_deadline,
+    SELECT o.id,
+           -- D12 (UX-5): the effective status, so the tab filter and the counts match the rows.
+           CASE WHEN o.status = 'pending_supplier_acceptance' AND o.acceptance_deadline <= ${at} THEN 'cancelled'
+                ELSE o.status::text END AS status,
+           o.created_at, o.acceptance_deadline,
            (o.total_minor * o.fx_rate_to_usd) AS total_usd, COALESCE(fl.n, 0) AS open_flags,
            ARRAY_REMOVE(ARRAY[
              CASE WHEN s.status = 'suspended' THEN 'supplier_suspended' END,
@@ -366,9 +370,13 @@ export async function listAdminOrders(ctx: Ctx, q: AdminOrdersQuery) {
 export async function getAdminOrderLifecycle(ctx: Ctx) {
   void ctx;
   const flags = await getFlags();
+  // D12 (UX-5): a Pending Supplier Acceptance order past its deadline counts as Cancelled, as its rows show.
   const rows = await db().$queryRaw<{ status: string; n: number; disputed: number }[]>`
-    SELECT status::text AS status, count(*)::int AS n, count(*) FILTER (WHERE has_open_dispute)::int AS disputed
-      FROM orders WHERE ${staffOrderScopeSql(null)} GROUP BY status`;
+    SELECT s.status, count(*)::int AS n, count(*) FILTER (WHERE s.has_open_dispute)::int AS disputed
+      FROM (SELECT CASE WHEN status = 'pending_supplier_acceptance' AND acceptance_deadline <= ${now()} THEN 'cancelled'
+                        ELSE status::text END AS status, has_open_dispute
+              FROM orders WHERE ${staffOrderScopeSql(null)}) s
+     GROUP BY s.status`;
   const statusCounts: Record<string, number> = Object.fromEntries(
     ORDER_STATUSES.map((s) => [s, 0]),
   );

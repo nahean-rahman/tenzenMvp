@@ -30325,7 +30325,7 @@ components:
       additionalProperties:
         type: integer
         minimum: 0
-      description: "Count per OrderStatus (keys are OrderStatus values; missing = 0) for the current filters except `status`"
+      description: "Count per EFFECTIVE OrderStatus (keys are OrderStatus values; missing = 0) for the current filters except `status`. D12: a Pending Supplier Acceptance order past its acceptance deadline counts as `cancelled`, as its row's `effectiveStatus` shows; the list `status` filter matches the effective status too."
     BuyerOrderSummary:
       allOf:
         - $ref: "#/components/schemas/OrderSummary"
