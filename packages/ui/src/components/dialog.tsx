@@ -1,6 +1,7 @@
 "use client";
 import * as D from "@radix-ui/react-dialog";
 import { useReturnFocus } from "../lib/use-return-focus";
+import { guardBrowserBack } from "../lib/back-guard";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../cn";
@@ -295,6 +296,8 @@ export function UnsavedChangesDialog({
 /**
  * Guards a dirty form against accidental exit:
  *  - browser close/reload/back-to-another-site: native beforeunload prompt;
+ *  - browser Back/Forward between in-app pages (popstate): the entry is restored and the dialog opens;
+ *    Discard Changes completes the traversal (lib/back-guard.ts, T4-15);
  *  - clicks on same-origin links (including next/link): intercepted, the dialog opens;
  *  - programmatic exits: wrap them in `requestLeave(() => router.push(...))`.
  * Render <UnsavedChangesDialog {...dialogProps} formName=... /> next to the form.
@@ -302,6 +305,21 @@ export function UnsavedChangesDialog({
 export function useUnsavedChangesGuard(dirty: boolean) {
   const [pending, setPending] = useState<(() => void) | null>(null);
   const bypass = useRef(false);
+  const dirtyRef = useRef(dirty);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  // Back/Forward: registered for the guard's whole lifetime (not per dirty change), so a popstate that arrives while
+  // `dirty` flips is still handled consistently.
+  useEffect(
+    () =>
+      guardBrowserBack({
+        isDirty: () => dirtyRef.current && !bypass.current,
+        prompt: (leave) => setPending(() => leave),
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!dirty) return;

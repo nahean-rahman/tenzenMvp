@@ -2,8 +2,8 @@
 // spec-only received-quotations list (`/buyer/quotations`, BQT-01, F-QT-02) (T3-25). Covers: the inbox with tabs, the
 // server's counts, unread state, search and the empty state; the thread with read state, a message with an
 // `inquiry_attachment`, the supplier's internal note never shown (created through SINQ-04 and asserted absent,
-// BR-INQ-09); Request Quotation; a quotation the supplier sends (SQT-02/05) → card → Accept → the order as plain text
-// "ORD-… · Pending Supplier Acceptance" (CTO D2, no link: FF_RELEASE_M4_ORDERS off, so no "Request order" either);
+// BR-INQ-09); Request Quotation; a quotation the supplier sends (SQT-02/05) → card → Accept → the order
+// "ORD-… · Pending Supplier Acceptance" linking to WF-026 (FF_RELEASE_M4_ORDERS shipped in T4-36; plain text under D2);
 // Convert to RFQ opening the WF-014 wizard prefilled; Close and Report; another company's inquiry → not found;
 // supplier-only users denied; the error state; the split view at every width (list ↔ thread below 1200 px); axe and no
 // horizontal overflow. C9: the M2 InquiryModal success state links to the thread only when INQ-01 returns
@@ -466,7 +466,7 @@ test.describe("@WF-019 inquiry thread", () => {
     await s.api.dispose();
   });
 
-  test("@WF-019 the supplier's quotation appears as a card → accept → order as plain text (BQT-02/06, D2)", async ({
+  test("@WF-019 the supplier's quotation appears as a card → accept → order link (BQT-02/06, D2, D11)", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -522,8 +522,14 @@ test.describe("@WF-019 inquiry thread", () => {
     await expect(page.getByTestId("inquiry-notice")).toContainText(text);
     await expect(card.getByTestId("quotation-order")).toHaveText(`Order ${text}`);
     await expect(page.getByTestId("inquiry-order")).toHaveText(`Order ${text}`);
-    // CTO D2 / FF_RELEASE_M4_ORDERS off: no order link and no "Request order".
-    await expect(page.locator('a[href*="/orders"]')).toHaveCount(0);
+    // FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): both order mentions link to WF-026
+    // (plain text under D2 before), and "Request order" (D-01, ORD-01) shows for the inquiry's product.
+    for (const id of ["quotation-order-link", "inquiry-order-link"])
+      await expect(page.getByTestId(id).filter({ visible: true }).first()).toHaveAttribute(
+        "href",
+        `/buyer/orders/${order.publicId}`,
+      );
+    // This inquiry names no product, so there is nothing to request an order for (ORD-01 takes product lines).
     await expect(page.getByText("Request order")).toHaveCount(0);
     await expect(card.getByTestId("quotation-status").locator("[data-status]")).toHaveAttribute(
       "data-status",

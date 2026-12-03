@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import {
   D10_FLAGS,
   FLAG_KEYS,
+  ORDER_DOCUMENT_KINDS,
+  ORDER_STATUSES,
   productImageDimensionIssue,
   requiredDocumentKinds,
   type VerificationLevelValue,
@@ -11,9 +13,9 @@ import {
 import type { PrismaClient } from "@tenzen/db";
 import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
 import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-rules";
-import { uid } from "../../../packages/db/seed/helpers";
+import { NOW, addDays, uid } from "../../../packages/db/seed/helpers";
 import { repairSeedBuyerContacts } from "../../../packages/db/seed/repair";
-import { M3_FEATURE_FLAGS, RELEASE_FEATURE_FLAGS } from "../../../packages/db/seed/ops";
+import { M3_FEATURE_FLAGS, M4_FEATURE_FLAGS, RELEASE_FEATURE_FLAGS } from "../../../packages/db/seed/ops";
 
 // The seed runs in its own fresh database: other API tests insert users, companies and categories into the
 // shared run database, so exact counts there would depend on test file order.
@@ -22,11 +24,11 @@ let url: string;
 let drop: () => Promise<void>;
 
 const EXPECTED: Record<string, number> = {
-  users: 44, // 37 spec 11 accounts + 7 M1 supplier owners (SUP-1015..1021)
-  accounts: 44,
+  users: 45, // 37 spec 11 accounts + 7 M1 supplier owners (SUP-1015..1021) + M4: owner of suspended SUP-1022
+  accounts: 45,
   staff_role_assignments: 8,
-  supplier_companies: 21,
-  memberships: 36,
+  supplier_companies: 22, // + M4: SUP-1022, suspended after its order was accepted (BR-SUP-04)
+  memberships: 37, // + M4: SUP-1022 owner
   categories: 51,
   category_attributes: 41,
   hs_codes: 43,
@@ -36,27 +38,32 @@ const EXPECTED: Record<string, number> = {
   product_images: 133, // 42 sample rows + a 3rd stored image for 19 non-draft products (UX-25; PRD-6305 keeps 2) + 3 x 24 M2
   collections: 2,
   inquiries: 10, // + M3: INQ-3307 quoted, 3308 closed, 3309 converted to RFQ, 3310 sent (unanswered, flagged)
-  messages: 25, // + M3: 11 inquiry messages (INQ-3303 thread + the four new inquiries)
+  messages: 28, // + M3: 11 inquiry messages (INQ-3303 thread + the four new inquiries); + M4: 3 on ORD-24045
   rfqs: 8, // + M3: RFQ-8822..8828
   quotations: 24, // + M3: 9 head rows QT-1047..1055 and the revision snapshot QT-1047-v1
-  orders: 8, // + M3: ORD-24019 created on accepting QT-1050
-  order_items: 8,
-  shipments: 5,
-  shipment_events: 21,
-  payments: 7,
+  orders: 23, // + M3: ORD-24019 created on accepting QT-1050; + M4: ORD-24040..24054 (every status and side state)
+  order_items: 23,
+  shipments: 12, // + M4: SHP-7736..7740, 7742, 7743 (7741 is a wireframe-only id)
+  // - SHP-7731 `preparing` (shipments start in `ready`, D4) + 11 machine steps added to SHP-7732..7735 + 36 M4 events
+  shipment_events: 67,
+  payments: 17, // D1: one record per accepted order; - ORD-24002 (still pending, no record) + 11 M4 orders
+  order_events: 230, // M4 timeline (D8) of all 23 orders
+  carriers: 10, // spec 11 reference list (CARR-01)
   settlements: 2,
   invoices: 6,
   verification_cases: 21,
-  documents: 103, // + ownership proof and factory evidence for the 13 verified spec-11 suppliers (UX-33)
+  documents: 119, // + ownership proof and factory evidence for the 13 verified spec-11 suppliers (UX-33)
+  // + M4: 16 order and shipment documents covering every OrderDocumentKind
   // + M2: 4 public product documents, 1 brochure, 3 certificates (valid / expiring / expired)
-  disputes: 1,
+  disputes: 2, // + M4: DSP-0108 open on ORD-24047 (delivered 8 days ago)
   evidence: 2,
   tickets: 3,
   ticket_messages: 6,
   kb_articles: 13, // KB-0101..0105 + 8 WF-030 Help Center articles (M2 scope §6.7)
-  feature_flags: 82, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
-  // 11 M2 proposed flags, 2 M2 release switches and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags and the
-  // M3 release switch FF_RELEASE_M5_MONEY_SUPPORT (all off)
+  feature_flags: 93, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
+  // 11 M2 proposed flags, 2 M2 release switches and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags, the
+  // M3 release switch FF_RELEASE_M5_MONEY_SUPPORT and 11 M4 proposed flags (B-84..B-92, T4-08; B-94, B-95, T4-43)
+  // (all off)
   system_settings: 10,
   fx_rates: 2,
   flag_rules: 6,
@@ -65,10 +72,10 @@ const EXPECTED: Record<string, number> = {
   supplier_consents: 60,
   internal_notes: 4,
   moderation_appeals: 1,
-  flag_hits: 4, // + M3: the open manual trade flag on INQ-3310
+  flag_hits: 8, // + M3: the open manual trade flag on INQ-3310; + M4: 4 open Ops order flags (BR-ORD-23)
   product_imports: 0,
   // M2 discovery
-  addresses: 6,
+  addresses: 7, // + M4 review (UX-16): BUY-2004's ship-to for the seeded cart Draft ORD-24040
   search_synonyms: 28,
   saved_items: 17,
   saved_searches: 7,
@@ -77,7 +84,7 @@ const EXPECTED: Record<string, number> = {
   rfq_invites: 2,
   rfq_dismissals: 0,
   trade_cases: 1,
-  trade_notes: 1,
+  trade_notes: 3, // + M4: one order note, one shipment note
   quotation_templates: 0,
   saved_replies: 0,
 };
@@ -137,9 +144,9 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
       orderBy: { publicId: "asc" },
       select: { publicId: true },
     });
-    // Spec 11 SUP-1001..1014 plus the M1 verification-state suppliers SUP-1015..1021.
+    // Spec 11 SUP-1001..1014 plus the M1 verification-state suppliers SUP-1015..1021 and the M4 suspended SUP-1022.
     expect(sup.map((s) => s.publicId)).toEqual(
-      Array.from({ length: 21 }, (_, i) => `SUP-${1001 + i}`),
+      Array.from({ length: 22 }, (_, i) => `SUP-${1001 + i}`),
     );
     const buy = await db.buyerCompany.findMany({
       where: { publicId: { lte: "BUY-2008" } },
@@ -269,7 +276,9 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     const flags = await db.featureFlag.findMany({ select: { key: true, enabled: true } });
     // Every registered flag has a row; only the D-10 proposed-screen flags are on (BR-GEN-19). The M3 flags are seeded
     // (off) before T3-08 registers them in @tenzen/shared; the union keeps this exact once they are registered.
-    const m3 = [...M3_FEATURE_FLAGS, "FF_RELEASE_M5_MONEY_SUPPORT"];
+    // The M4 proposed flags (B-84..B-92) are registered by T4-08 and seeded off in the same change.
+    const m3 = [...M3_FEATURE_FLAGS, ...M4_FEATURE_FLAGS, "FF_RELEASE_M5_MONEY_SUPPORT"];
+    expect(M4_FEATURE_FLAGS).toHaveLength(11);
     expect(RELEASE_FEATURE_FLAGS).toContain("FF_RELEASE_M5_MONEY_SUPPORT");
     expect(flags.map((f) => f.key).sort()).toEqual([...new Set([...FLAG_KEYS, ...m3])].sort());
     for (const key of m3) expect(flags.find((f) => f.key === key)?.enabled, key).toBe(false);
@@ -481,6 +490,8 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     });
     expect([daniel.savedItems.length, daniel.savedSearches.length, daniel.recentViews.length]).toEqual([0, 0, 0]);
     expect(await db.address.count({ where: { buyerCompanyId: uid("BUY-2002") } })).toBe(0);
+    // UX-16 (M4): BUY-2004 (James Whitaker) has a default ship-to, so his seeded cart Draft ORD-24040 can be checked out.
+    expect(await db.address.count({ where: { buyerCompanyId: uid("BUY-2004"), type: "ship_to", isDefault: true, deletedAt: null } })).toBe(1);
     const kinds = new Set((await db.savedSearch.findMany({ select: { kind: true } })).map((s) => s.kind));
     expect([...kinds].sort()).toEqual(["filter_set", "search"]);
   });
@@ -701,5 +712,77 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     for (const i of inq.filter((x) => x.publicId >= "INQ-3307" && x.status !== "sent"))
       expect(last.get(i.id)?.status, i.publicId).toBe(i.status);
     expect(last.get(order.id)?.status).toBe("pending_supplier_acceptance");
+  });
+
+  it("M4 (scope §6, T4-05): orders in every status, timelines and audit rows that match, D1 payments, D4 shipments", async () => {
+    const orders = await db.order.findMany({
+      include: { shipments: { include: { events: true, carrierRef: true } }, payments: true, events: true, supplier: true },
+      orderBy: { publicId: "asc" },
+    });
+    const by = (id: string) => orders.find((o) => o.publicId === id)!;
+    // Every order status, lifecycle and side state.
+    expect(new Set(orders.map((o) => o.status))).toEqual(new Set(ORDER_STATUSES));
+
+    const audits = await db.auditLog.findMany({ where: { entityType: "Order" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    for (const o of orders) {
+      // Timeline (D8): status entries chain from creation to the current status, in time order.
+      const steps = o.events.filter((e) => e.kind === "status_changed").sort((a, b) => +a.occurredAt - +b.occurredAt);
+      expect(steps[0]?.fromStatus, o.publicId).toBeNull();
+      for (let i = 1; i < steps.length; i++) expect(steps[i]!.fromStatus, o.publicId).toBe(steps[i - 1]!.toStatus);
+      expect(steps.at(-1)?.toStatus, o.publicId).toBe(o.status);
+      // Audit: the latest order row with a status names the current status (CLAUDE.md: every state change audited).
+      const last = audits.filter((a) => a.entityId === o.id && (a.after as { status?: string } | null)?.status).at(-1);
+      expect((last?.after as { status: string }).status, o.publicId).toBe(o.status);
+      // D1: one tracking record from acceptance; none before.
+      const tracking = o.payments.filter((p) => p.createdReason === "order_accepted");
+      expect(tracking, o.publicId).toHaveLength(o.acceptedAt ? 1 : 0);
+      for (const p of tracking) expect([p.amountMinor, p.currency], o.publicId).toEqual([o.totalMinor, o.currency]);
+      if (o.publicId >= "ORD-24040" && tracking[0])
+        expect(tracking[0].status, o.publicId).toBe(o.deliveryConfirmedAt ? "pending_clearance" : "awaiting");
+      // ADR-010 item 6: auto-confirm due 7 days after delivery.
+      expect(o.autoConfirmDueAt?.getTime() ?? null, o.publicId).toBe(o.deliveredAt ? addDays(o.deliveredAt, 7).getTime() : null);
+      // D4: every shipment starts in `ready`; its status is its latest event.
+      for (const s of o.shipments) {
+        const evs = [...s.events].sort((a, b) => +a.occurredAt - +b.occurredAt);
+        expect(evs[0]?.status, s.publicId).toBe("ready");
+        expect(evs.at(-1)?.status, s.publicId).toBe(s.status);
+        expect(evs.some((e) => e.source === "carrier"), s.publicId).toBe(false); // no carrier feed (D-02)
+      }
+    }
+
+    // Carriers (CARR-01): spec 11 list, https templates with {tracking}; seeded shipments with a listed carrier are linked.
+    const carriers = await db.carrier.findMany({ orderBy: { position: "asc" } });
+    expect(carriers.map((c) => c.name)).toEqual(["Maersk", "MSC", "CMA CGM", "Hapag-Lloyd", "ONE", "Evergreen", "DHL", "FedEx", "UPS", "Emirates SkyCargo"]);
+    for (const c of carriers) expect(c.trackingUrlTemplate, c.code).toMatch(/^https:\/\/.*\{tracking\}/);
+    const ships = orders.flatMap((o) => o.shipments);
+    for (const s of ships) if (carriers.some((c) => c.name === s.carrier)) expect(s.carrierRef?.name, s.publicId).toBe(s.carrier);
+
+    // The T4-05 special cases.
+    const late = by("ORD-24041");
+    expect([late.status, late.submittedAt!.getTime()]).toEqual(["pending_supplier_acceptance", addDays(NOW, -4).getTime()]);
+    expect(ships.some((s) => s.status === "picked_up" && !s.trackingNumber && s.missingTracking)).toBe(true);
+    expect(ships.find((s) => s.delayed)).toMatchObject({ delayReason: expect.any(String), newEta: expect.any(Date), delayedAt: expect.any(Date) });
+    const six = by("ORD-24046");
+    expect([six.status, six.deliveredAt!.getTime(), six.deliveryConfirmedAt, six.hasOpenDispute]).toEqual(["delivered", addDays(NOW, -6).getTime(), null, false]);
+    const eight = by("ORD-24047");
+    expect([eight.status, eight.deliveredAt!.getTime(), eight.deliveryConfirmedAt, eight.hasOpenDispute]).toEqual(["delivered", addDays(NOW, -8).getTime(), null, true]);
+    expect(await db.dispute.count({ where: { orderId: eight.id, status: "open" } })).toBe(1);
+    expect(by("ORD-24053")).toMatchObject({ status: "on_hold", onHoldFromStatus: "processing", onHoldAt: expect.any(Date) });
+    expect(by("ORD-24040")).toMatchObject({ status: "draft", placedByUserId: null, submittedAt: null, quotationId: null, inquiryId: null });
+    expect(by("ORD-24054").supplier.status).toBe("suspended");
+    expect(by("ORD-24049")).toMatchObject({ autoConfirmed: true, deliveryConfirmedAt: expect.any(Date) });
+    expect(by("ORD-24048")).toMatchObject({ autoConfirmed: false, deliveryCondition: "good", deliveryPhotoFileId: expect.any(String) });
+    expect(by("ORD-24052")).toMatchObject({ status: "rejected", rejectReason: expect.any(String), rejectedAt: expect.any(Date) });
+    for (const o of orders.filter((x) => x.status !== "draft")) expect(o.placedByUserId, o.publicId).not.toBeNull();
+
+    // Documents of every order kind, each with its own private file; an order message thread; Ops order flags.
+    const docs = await db.document.findMany({ where: { ownerType: { in: ["order", "shipment"] } }, include: { fileObject: true } });
+    expect(new Set(docs.map((x) => x.kind))).toEqual(new Set(ORDER_DOCUMENT_KINDS));
+    for (const x of docs) expect(x.fileObject?.purpose, x.id).toMatch(/^(order|shipment)_document$/);
+    expect(docs.some((x) => x.version === 2 && x.supersedesId)).toBe(true);
+    expect(await db.message.count({ where: { threadType: "order", threadId: by("ORD-24045").id } })).toBe(3);
+    const flags = await db.flagHit.findMany({ where: { targetType: "order", status: "open" } });
+    expect(new Set(flags.map((f) => f.orderFlagType))).toEqual(new Set(["late_acceptance", "shipment_delayed", "delivery_issue", "supplier_suspended"]));
+    for (const f of flags) expect(f.orderId).toBe(f.targetId);
   });
 });

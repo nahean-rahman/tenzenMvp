@@ -254,6 +254,7 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
               {p.coverUrl ? (
                 <PublicImage
                   src={p.coverUrl}
+                  sizes="(min-width: 1280px) 1232px, 100vw"
                   alt=""
                   loading="eager"
                   fetchPriority="high"
@@ -267,6 +268,7 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                   {p.logoUrl ? (
                     <PublicImage
                       src={p.logoUrl}
+                      sizes="(min-width: 768px) 96px, 80px"
                       alt={`${p.name} logo`}
                       loading="eager"
                       className="size-full bg-surface object-contain"
@@ -1009,6 +1011,7 @@ function PhotosTab({ p }: { p: SupplierProfileDto }) {
               <figure className="flex flex-col gap-1">
                 <PublicImage
                   src={ph.url}
+                  sizes="(min-width: 1280px) 400px, (min-width: 768px) 50vw, 100vw"
                   alt={ph.caption ?? `${p.name} ${ph.kind ?? "factory"} photo ${i + 1}`}
                   loading="lazy"
                   className="aspect-[4/3] w-full rounded-md border border-line bg-slate-teal-50 object-cover"

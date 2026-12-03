@@ -46,7 +46,7 @@ Conventions:
 | 6 | Buyer | **Request revision** on A | compare | WF-018 | QT-A `Revision Requested`; A notified |
 | 7 | Supplier A | Revise (v2 with diff) | `/supplier/quotations/:id` | WF-048, WF-047 | QT-A v2 `Revised`; buyer notified |
 | 8 | Buyer | **Accept** A (confirm) | compare | WF-018, WF-118 | QT-A `Accepted`; RFQ `Awarded`; QT-B `Not Selected`; ORD `Pending Supplier Acceptance`; notifications |
-| 9 | Buyer | See order (**M4**) | `/buyer/orders/:id` | WF-023, WF-025 | Continue J1 step 10. Order screens are M4 (`FF_RELEASE_M4_ORDERS` off). The M3 `@J2` run ends at step 8: it asserts the created order through the API or database (status `pending_supplier_acceptance`, buyer, supplier, quotation link, money in minor units) and the UI shows "ORD-… · Pending Supplier Acceptance" as plain text; order notifications link to the quotation until M4 (CTO D2, 1 Dec 2026; ADR-008 §4) |
+| 9 | Buyer | See order: "Order ORD-… created" links to the order (**M4**) | `/buyer/orders/:id` | WF-023, WF-025, WF-026 | Continue J1 step 10. From M4 the link is real: `FF_RELEASE_M4_ORDERS` is in `SHIPPED_RELEASES` on `m4-fulfilment` (M4 CTO D11, ADR-007 §8 amendment), new order notifications link to the order pages (ADR-010 item 8), and `@J2` step 9 follows the link (T4-37). In M3 the run ended at step 8 with the order asserted through the API or database and shown as plain text (M3 CTO D2, ADR-008 §4) |
 | 10 | Operations | Monitor | `/admin/rfqs` | WF-067 | Read-only view; flags |
 
 ### J3: supplier lifecycle (spec 08 §A Flow 3)
@@ -87,38 +87,45 @@ Conventions:
 | From | Event / action | To | Actor / permission | Side effects |
 |---|---|---|---|---|
 | — | Accept quotation (RFQ or inquiry) | Pending Supplier Acceptance | `buyer.quotations.accept` | Quotation `Accepted`; RFQ `Awarded`, others `Not Selected` (BR-RFQ-08); acceptance deadline = now + 5 d; `fx_rate_to_usd` stored; notify buyer + supplier (order created) |
-| — | Place direct order request (D-01, one order per supplier) | Pending Supplier Acceptance | `buyer.orders.place` | Payment terms recorded; deadline now + 5 d; notify buyer + supplier |
-| — | Supplier Convert inquiry to order | Draft | `supplier.inquiries.write` | Inquiry `Converted to Order`; notify buyer |
-| — | Reorder (from Completed) | Draft | `buyer.orders.place` | Items copied |
+| — | Request order (D-01, ORD-01): adds a line to the buyer company's Draft for that supplier, creating it if none exists; one order per supplier (BR-ORD-04) | Draft | `buyer.orders.place` | The Draft is the "cart" (M4 CTO D6); visible to the buyer company only; line price = catalog price *(proposed default, BR-ORD-37, B-93)* |
+| — | Supplier Convert inquiry to order (lines, currency, incoterm, payment terms prefilled from the latest non-draft quotation) | Draft | `supplier.inquiries.write` (owner, manager, sales) | Inquiry `Converted to Order` (one audit row each); Draft visible to both companies; a second conversion → 409; notify buyer (M4 CTO D7, BR-INQ-07) |
+| — | Reorder (from Completed, ORD-13) | Draft | `buyer.orders.place` | Items copied (BR-ORD-19) |
 | Draft | Edit | Draft | `buyer.orders.place` | — |
-| Draft | Submit | Pending Supplier Acceptance | `buyer.orders.place` | As direct order request |
+| Draft | Submit (Place order, WF-022; ORD-03) | Pending Supplier Acceptance | `buyer.orders.place` | Payment terms recorded (BR-PAY-10); `acceptance_deadline` = submit + 5 d; `fx_rate_to_usd` stored; notify buyer + supplier (BR-NOT-06) |
 | Draft | Delete | (soft-deleted) | `buyer.orders.place` | — |
 | Draft | Cancel (reason) | Cancelled | `buyer.orders.place` | — |
-| Pending Supplier Acceptance | **Accept order** | Accepted | `supplier.orders.decide` | `accepted_at`; timer cleared; payment record (B-13); notify buyer + supplier |
+| Pending Supplier Acceptance | **Accept order** | Accepted | `supplier.orders.decide` | `accepted_at`; timer cleared; one `Awaiting Payment` tracking record created (M4 CTO D1; see Payment); with FF_RFQ_CLOSE_RULES on the RFQ `Awarded` → `Closed` *(proposed, B-07; M4 CTO D11)*; notify buyer + supplier |
 | Pending Supplier Acceptance | Reject (reason) | Rejected | `supplier.orders.decide` | Notify buyer + supplier + Ops |
-| Pending Supplier Acceptance | Request changes | Pending Supplier Acceptance | `supplier.orders.update` | Message to buyer *(semantics proposed, B-10)* |
+| Pending Supplier Acceptance | Request changes | Pending Supplier Acceptance | `supplier.orders.update` (owner, manager, sales) | Message to buyer *(semantics proposed, B-10)* |
 | Pending Supplier Acceptance | Cancel (reason) | Cancelled | `buyer.orders.place` | Notify supplier |
-| Pending Supplier Acceptance | Extend deadline (reason) | Pending Supplier Acceptance | `admin.orders.intervene` | New deadline *(≤ 14 d proposed, B-10)* |
+| Pending Supplier Acceptance | Extend deadline (reason) | Pending Supplier Acceptance | `admin.orders.intervene` | New deadline in the future *(≤ 14 d proposed, B-10)*; a deadline that has already passed → 409, force status is the only rescue (ADR-010 sign-off point 2) |
 | Pending Supplier Acceptance | Cancel (reason) | Cancelled | `admin.orders.intervene` | Notify both |
 | Pending Supplier Acceptance | Deadline passed (5 d) | Cancelled | `system` | `cancel_reason = auto`; notify both (BR-ORD-05, BR-NOT-15) |
-| Accepted | Start processing (optional PI upload) | Processing | `supplier.orders.update` | — |
+| Accepted | Start processing (optional PI upload) | Processing | `supplier.orders.update` (owner, manager, sales) | — |
 | Accepted | Cancel (reason) | Cancelled | `admin.orders.intervene` | Notify both |
 | Processing | Update progress / upload documents | Processing | `supplier.orders.update` | Timeline event |
-| Processing | **Mark ready for shipment** | Ready for Shipment | `supplier.orders.update` or `supplier.shipments.write` | Shipment created/`Ready` |
-| Ready for Shipment | Create shipment + mark shipped (shipment → Picked Up / At Origin Port / Departed) | Shipped | `supplier.shipments.write` | Notify buyer (shipment status; tracking added if given) |
-| Shipped | Shipment → In Transit / Arrived / Customs Cleared / Out for Delivery | In Transit | `supplier.shipments.write`, `admin.shipments.manage` | Notify buyer |
-| In Transit | Shipment → Delivered | Delivered | `supplier.shipments.write` | `delivered_at`; 7-day auto-confirm timer; notify buyer |
-| In Transit | Mark delivered (evidence) | Delivered | `admin.shipments.manage` | As above |
-| In Transit, Delivered | **Confirm delivery** (condition, photo) | Delivered (confirmed) | `buyer.orders.confirm_delivery` | `delivery_confirmed_at`; payment `Pending Clearance`; `clearance_eligible_at` = +3 d; notify supplier + Finance |
-| Delivered (unconfirmed) | 7 d elapsed, no open dispute | Delivered (confirmed) | `system` | As confirm delivery (BR-ORD-16) |
+| Processing | **Mark ready for shipment** | Ready for Shipment | `supplier.orders.update` or `supplier.shipments.write` (owner, manager, sales, logistics) | No shipment is created; the supplier then creates it in `Ready` (Shipment, M4 CTO D4) |
+| Ready for Shipment | Shipment event Picked Up / At Origin Port / Departed (supplier "Mark shipped" records Picked Up) | Shipped | `supplier.shipments.write`; `admin.shipments.manage` only as a step of Mark delivered (ADR-010 sign-off point 1) | Notify buyer (shipment status; tracking added if given). No document required (B-32); no tracking number → Missing Tracking |
+| Shipped | Shipment → In Transit / Arrived / Customs Cleared / Out for Delivery | In Transit | `supplier.shipments.write`, `admin.shipments.manage` (no carrier actor in V1, D-02) | Notify buyer |
+| In Transit | Shipment → Delivered (supplier event) | Delivered (unconfirmed) | `supplier.shipments.write` | `delivered_at`; `auto_confirm_due_at` = +7 d; notify buyer, who confirms or (M5) reports a problem |
+| Ready for Shipment, Shipped, In Transit | Mark delivered (reason + evidence required, ASHP-05) | Delivered (unconfirmed) | `admin.shipments.manage` | Steps through each intermediate status; as above. Evidence files are staff-only (ADR-010 sign-off point 3). Not a delivery confirmation |
+| In Transit, Delivered (unconfirmed) | **Confirm delivery** (condition, photo) | Delivered (confirmed) | `buyer.orders.confirm_delivery` (owner, manager) | From In Transit the shipment also → Delivered (actor `system`); `delivery_confirmed_at`; payment `Awaiting Payment` or `Payment Received` → `Pending Clearance` (M4 CTO D1); `clearance_eligible_at` = +3 d; notify supplier + Finance. Still allowed after the 7-day window if the job has not run (`auto_confirmed = false`, M4 CTO D12); already confirmed → 409 |
+| Delivered (unconfirmed) | 7 d elapsed (`auto_confirm_due_at` ≤ now), no open dispute | Delivered (confirmed) | `system` | As confirm delivery, `auto_confirmed = true` (BR-ORD-16, CRON-05) |
 | Delivered (confirmed) | **Clear payment** (eligible, no open dispute) | Payment Cleared | `admin.finance.clear` | Payment `Cleared`; notify buyer + supplier + Finance |
 | Payment Cleared | System close | Completed | `system` | Immediately, or on settlement `Paid` *(proposed, B-12)* |
 | Any non-terminal except Draft | Put on hold (reason) | On Hold | `admin.orders.hold` | Prior status stored; ops flag |
-| On Hold | Release (force status, reason) | prior status | `admin.orders.intervene`, `admin.orders.hold` | — |
+| On Hold | Release (reason) | prior status | `admin.orders.hold` | Always the stored prior status; another target → 409 (ADR-010 item 2) |
 | Any | Force status change (reason) | any lifecycle/side state | `admin.orders.intervene` | Audit with before/after; parties notified of the new status |
 | Any non-terminal | Dispute opened / resolved | (unchanged) | see Dispute | Sets/clears `has_open_dispute`; holds/releases clearance; blocks auto-confirm |
 
 Terminal states are `Completed`, `Cancelled` and `Rejected`. A Delivered order shows "Remind buyer" from day 3 (BR-ORD-17).
+
+M4 rulings on this table (CTO decisions of 2 Dec 2026, `docs/reviews/M4/scope.md`; ADR-010 with its CTO sign-off):
+- **Actors (D2).** Supplier owner, manager and logistics (`supplier.shipments.write`) record shipment events up to Delivered. Operations (`admin.shipments.manage`) record events and Mark delivered with evidence. The buyer (`buyer.orders.confirm_delivery`) confirms from In Transit or Delivered. No carrier feed exists (D-02). The server checks that the actor is listed on the machine row (ADR-010 item 2).
+- **Order follows its shipment (BR-ORD-13, D4).** When a shipment event skips statuses (for example `ready → picked_up`, `departed → delivered`), the order steps through every intermediate lifecycle status in the same transaction, with one audit row and one timeline row per step.
+- **Effective deadline (D12).** A Pending Supplier Acceptance order past its `acceptance_deadline` counts as Cancelled before CRON-04 writes it: accept, reject, cancel, extend and hold answer 409 (`effectiveStatus: cancelled`); only force status may still move it.
+- **Timeline (D8).** Every status change also writes an `order_events` row in the same transaction as its audit row.
+- An Accepted order cancelled by Operations keeps its `Awaiting Payment` record until M5 defines refund records (ADR-010 sign-off point 5).
 
 ## Inquiry (spec 08 §C)
 `Sent → Awaiting Supplier → Replied → Quoted → Closed`, plus `Converted to RFQ` and `Converted to Order`.
@@ -255,29 +262,29 @@ Supplier account (user status): `Pending Email → Active → Suspended ↔ Acti
 
 | From | Event / action | To | Actor / permission | Order mapping / side effects |
 |---|---|---|---|---|
-| — | Create shipment (method, carrier, pickup date) | Preparing | `supplier.shipments.write` | — |
-| Preparing | Mark ready | Ready | `supplier.shipments.write` | Order → Ready for Shipment |
+| — | Create shipment (method, carrier, pickup date); order must be Ready for Shipment; one per order while FF_MULTI_SHIPMENT is off (409 `shipment_exists`, B-87) | Ready | `supplier.shipments.write` | Order stays Ready for Shipment (M4 CTO D4) |
+| Preparing | Mark ready | Ready | `supplier.shipments.write` | Not reached in V1: shipments are created in `Ready`; `Preparing` stays in the machine for later use (M4 CTO D4) |
 | Ready | Booked | Booked | `supplier.shipments.write` | — |
-| Booked, Ready | Picked up | Picked Up | `supplier.shipments.write` | Order → Shipped; notify buyer |
+| Booked, Ready | Picked up (supplier "Mark shipped") | Picked Up | `supplier.shipments.write` | Order → Shipped; notify buyer |
 | Picked Up | At origin port / Departed | At Origin Port / Departed | `supplier.shipments.write` | Order stays Shipped |
 | Departed | In transit | In Transit | `supplier.shipments.write`, `admin.shipments.manage` | Order → In Transit; notify buyer |
 | In Transit | Arrived / Customs cleared / Out for delivery | next status | same | Order stays In Transit |
-| Any pre-Delivered | Delivered | Delivered | `supplier.shipments.write`; `admin.shipments.manage` (evidence) | Order → Delivered; notify buyer |
+| Any pre-Delivered | Delivered | Delivered | `supplier.shipments.write`; `admin.shipments.manage` (Mark delivered, evidence required, staff-only); `system` (buyer confirms from In Transit) | Order → Delivered, stepping through intermediate statuses; notify buyer |
 | Any | Add/update tracking number, carrier link | (unchanged) | `supplier.shipments.write` | Clears Missing Tracking; notify buyer "tracking added" |
 | Any | Report delay (reason + new ETA) | (flag Delayed) | `supplier.shipments.write` | Notify buyer + Ops |
-| Any | Report exception (customs hold, lost, damaged) | (flag Exception) | `supplier.shipments.write`, `admin.shipments.manage` | Ops queue; incident record *(proposed, B-32)* |
+| Any | Set exception (customs hold, lost, damaged) | (flag Exception) | `admin.shipments.manage` | Ops queue *(proposed, B-84)*; incident record *(proposed, B-32)*; ASHP-06/07 answer 404 while both flags are off. The supplier's "Report exception" on WF-052 is Report delay (05 §11) |
 | Picked Up or later, no tracking | — | (flag Missing Tracking) | system | Buyer "Remind supplier"; Ops tab |
 
-Every update writes a ShipmentEvent (BR-SHP-07).
+Every update writes a ShipmentEvent (BR-SHP-07). The event source `carrier` is unused in V1 (D-02); `system` marks the move made by a buyer confirmation (ADR-010).
 
 ## Payment and settlement (spec 08 §I; D-24 tracking only)
 Order payment: `Awaiting Payment → Payment Received → Pending Clearance → Cleared → Settled`, plus `On Hold`, `Refunded` and `Partially Refunded`.
 
 | From | Event / action | To | Actor / permission | Side effects |
 |---|---|---|---|---|
-| — | Order accepted | Awaiting Payment | system | *(timing proposed, B-13)* |
+| — | Order accepted | Awaiting Payment | system | One tracking record per order, amount = order total, order currency (M4 CTO D1: the implemented proposed default of B-13, without a flag, like BR-QT-13 / B-77). Instalment rows only with FF_PAYMENT_INSTALMENTS *(proposed, B-13)* |
 | Awaiting Payment | Record receipt (reference, date) | Payment Received | `admin.finance.clear` | Audit |
-| Payment Received | Delivery confirmed (buyer or auto) | Pending Clearance | system | `clearance_eligible_at` = confirmation + 3 d |
+| Awaiting Payment, Payment Received | Delivery confirmed (buyer or auto) | Pending Clearance | system | `clearance_eligible_at` = confirmation + 3 d (BR-PAY-03, M4 CTO D1). From Awaiting Payment only while FF_PAYMENT_INSTALMENTS is off; with it on, full receipt comes first *(proposed, B-13)* |
 | Pending Clearance | Clear (eligible, no open dispute) | Cleared | `admin.finance.clear` | Order → Payment Cleared; notify buyer + supplier + Finance |
 | Pending Clearance, Payment Received | Hold (reason) / dispute opened | On Hold | `admin.finance.clear` / system | Clearance blocked |
 | On Hold | Release / dispute resolved | prior status | `admin.finance.clear` / system | Eligibility recomputed |

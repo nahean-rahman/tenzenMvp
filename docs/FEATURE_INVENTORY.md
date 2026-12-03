@@ -10,6 +10,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
   - `done`: the feature's screens are `Done` in `docs/TRACEABILITY.md` (route on the real API and database, Playwright test tagged `@WF-xxx`, evidence recorded). M1 statuses were set on 30 Nov 2026 from TRACEABILITY and the M1 run `./scripts/verify.sh M1` PASS at `c6be7c3` (`docs/TEST_RESULTS.md`).
   - `in_progress (pending T2-34 gate)`: M2 features whose screens are `in_progress` in TRACEABILITY (WF-001, 002, 006, 008, 009, 010): built and tested, but the last recorded run of their tagged tests was not green. M2 statuses were set on 30 Nov 2026 (T2-33) from TRACEABILITY and docs/reviews/M2/qa.md. Spec-only M2 features (F-DISC-15 recently viewed, F-CONT-04 info pages, F-CONT-05 legal pages) are `done` on their API tests and the e2e specs that cover their routes in the same QA gate.
   - `done (gate T3-39 pending)`: M3 features whose screens are `Done` in `docs/TRACEABILITY.md` (80/80 M3-and-earlier screens, `node scripts/trace-check.mjs M3` PASS, 1 Dec 2026, T3-38); the milestone gate `./scripts/verify.sh M3` has not run yet. Spec-only F-RFQ-06 (`/supplier/rfqs/saved`) and F-QT-02 (`/buyer/quotations`) are covered by the WF-046 and WF-019 rows. F-MISC-01 stays `todo`: Export is not built (FF_EXTRA_EXPORTS off, B-38).
+  - `done (gate T4-45 pending)`: M4 features whose screens are `Done` in `docs/TRACEABILITY.md` (98/98 M4-and-earlier screens, `node scripts/trace-check.mjs M4` PASS, 3 Dec 2026, T4-44). `./scripts/verify.sh M4` passed at `2f4e4cf` (T4-37); the T4-43 fix loop changed code after it, so the T4-45 gate re-runs it. F-ORD-15 / F-ORD-16 (CRON-04/05) are `done (API)`. F-ORD-17 (ORD-14, FF_SUPPLIER_REVIEWS, B-23) and F-ADM-21 (ASHP-06/07, FF_SHIPMENT_INCIDENTS, B-32) are `built, flag off`. F-DEF-01…05 stay `todo` (deferred).
   - `done (API)`: the server behaviour is built and API-tested behind its flag, but there is no separate screen evidence.
   - `built, flag off`: the code exists behind a proposed flag that stays off until the founder approves the rule. It is not reachable in staging and has no screen evidence.
   - M0 rows were not back-filled; their screens are `Done` in TRACEABILITY.
@@ -153,32 +154,32 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-INQ-04 | Supplier inquiry detail (reply, send quotation, internal notes, assign, close, saved replies) | supplier | M3 | WF-045, WF-121 | 05 §7, 04 §8 quick replies | in | — | done (gate T3-39 pending) |
 | F-ADM-15 | Inquiry / RFQ / quotation monitoring (signals, flag, escalate, assign, notes, remove RFQ) | admin | M3 | WF-067 | 06 §8 | in | — | done (gate T3-39 pending) |
 | F-ADM-37 | Hold for review on trade content (inquiry, RFQ, message rules): held items listed first in monitoring, staff Release or Close | admin | M3 | WF-067, WF-090 | BR-PRD-12, D-09; outcome undefined (B-70, review M2 R-4) | proposed | FF_TRADE_HOLD | built, flag off |
-| F-ORD-01 | Direct order request ("cart"): items grouped per supplier, one order per supplier | buyer | M4 | WF-020 | D-01 | in | — | todo |
-| F-ORD-02 | Order request review: ship-to/consignee, incoterm/shipping option | buyer | M4 | WF-021 | D-01 | in | — | todo |
-| F-ORD-03 | Payment terms selection + place order (instructions only, no capture) | buyer | M4 | WF-022 | D-01, D-24 | in | — | todo |
-| F-ORD-04 | Order confirmation (Pending Supplier Acceptance, next steps) | buyer | M4 | WF-023 | D-01, 04 §10 | in | — | todo |
-| F-ORD-05 | Buyer dashboard (KPIs, needs attention, active orders, RFQs, saved, activity, onboarding checklist) | buyer | M4 | WF-024 | 04 §7 | in | — | todo |
-| F-ORD-06 | Buyer orders list | buyer | M4 | WF-025 | 04 §11 | in | — | todo |
-| F-ORD-07 | Buyer order detail (lifecycle, timeline, items, payment/clearance, documents, messages, actions) | buyer | M4 | WF-026 | 04 §11 | in | — | todo |
-| F-ORD-08 | Delivery confirmation (condition Good/Damaged/Short, photo, auto-confirm date) | buyer | M4 | WF-095 | 04 §12, 08 §B | in | — | todo |
-| F-ORD-09 | Supplier orders list (auto-cancel countdown) | supplier | M4 | WF-049 | 05 §10 | in | — | todo |
-| F-ORD-10 | Supplier order detail (accept/reject/request changes, processing, PI, mark ready, remind buyer) | supplier | M4 | WF-050 | 05 §10 | in | — | todo |
-| F-ORD-11 | Order-scoped message thread | shared | M4 | WF-026, WF-050 | 04 §11, 09 Message | in | — | todo |
-| F-ORD-12 | Order documents (PI, CI, packing list, B/L/AWB, CoO, inspection; download all zip) | shared | M4 | WF-026, WF-052 | 04 §11, 05 §11 | in | — | todo |
-| F-ORD-13 | Supplier "Convert inquiry to order" (order Draft for buyer to confirm) | supplier | M4 | WF-045 | 05 §7 | in | — | todo |
-| F-ORD-14 | Reorder from a Completed order | buyer | M4 | WF-026 | 08 §B Completed | in | — | todo |
-| F-ORD-15 | Auto-cancel job (Pending Supplier Acceptance > 5 days) | platform | M4 | — | 08 §B, CLAUDE.md | in | — | todo |
-| F-ORD-16 | Auto-confirm job (Delivered, no confirmation in 7 days, no dispute) | platform | M4 | — | 08 §B, CLAUDE.md | in | — | todo |
-| F-ORD-17 | Supplier review on Completed order | buyer | M4 | WF-006 | 08 §B "Review supplier" (details B-23) | proposed | FF_SUPPLIER_REVIEWS | todo |
-| F-SHP-01 | Buyer shipment tracking (overview, route, timeline, documents, confirm delivery, delayed/missing/exception states) | buyer | M4 | WF-027 | 04 §12 | in | — | todo |
-| F-SHP-02 | Supplier shipping dashboard (tabs, missing tracking warning) | supplier | M4 | WF-051 | 05 §11 | in | — | todo |
-| F-SHP-03 | Supplier shipment detail: manual tracking entry, events, carrier tracking links, documents, delay + new ETA | supplier | M4 | WF-052 | 05 §11, D-02 | in | — | todo |
-| F-ADM-16 | Order operations monitor (all orders, exceptions first, flags) | admin | M4 | WF-068 | 06 §9 | in | — | todo |
-| F-ADM-17 | Admin order detail + manual intervention controls | admin | M4 | WF-069 | 06 §9 | in | — | todo |
-| F-ADM-18 | Order lifecycle map (fixed statuses, automation rules, live counts) | admin | M4 | WF-091 | 08 §B | in | — | todo |
-| F-ADM-19 | Shipment monitoring & exceptions dashboard (delayed, missing tracking, awaiting confirmation) | admin | M4 | WF-070 | 06 §10 | in | — | todo |
-| F-ADM-20 | Shipment exception detail (nudge, ops note, mark delivered with evidence, hold order) | admin | M4 | WF-098 | 06 §10, 08 §H | in | — | todo |
-| F-ADM-21 | Shipment incident records with EXC- IDs | admin | M4 | WF-098 | WF only (B-32) | proposed | FF_SHIPMENT_INCIDENTS | todo |
+| F-ORD-01 | Direct order request ("cart"): "Request order" adds a line to the company's Draft order for that supplier (one Draft per supplier = the cart); items grouped per supplier, one order per supplier | buyer | M4 | WF-020 | D-01, M4 CTO D6; unit price BR-ORD-37 (proposed, B-93) | in | — | done (gate T4-45 pending) |
+| F-ORD-02 | Order request review: ship-to/consignee, incoterm/shipping option | buyer | M4 | WF-021 | D-01, M4 CTO D6 (incoterm only, shipping 0) | in | — | done (gate T4-45 pending) |
+| F-ORD-03 | Payment terms selection + place order (instructions only, no capture; submit → Pending Supplier Acceptance, 5-day deadline) | buyer | M4 | WF-022 | D-01, D-24, M4 CTO D6 | in | — | done (gate T4-45 pending) |
+| F-ORD-04 | Order confirmation (Pending Supplier Acceptance, next steps) | buyer | M4 | WF-023 | D-01, 04 §10 | in | — | done (gate T4-45 pending) |
+| F-ORD-05 | Buyer dashboard (KPIs, needs attention, active orders, RFQs, saved, activity, onboarding checklist) | buyer | M4 | WF-024 | 04 §7 (replaces the M2 placeholder) | in | — | done (gate T4-45 pending) |
+| F-ORD-06 | Buyer orders list | buyer | M4 | WF-025 | 04 §11 | in | — | done (gate T4-45 pending) |
+| F-ORD-07 | Buyer order detail (lifecycle, timeline, items, payment status (one tracking record), documents, messages, actions) | buyer | M4 | WF-026 | 04 §11, M4 CTO D1 (payment record), D8 (timeline) | in | — | done (gate T4-45 pending) |
+| F-ORD-08 | Delivery confirmation from In Transit or Delivered (condition Good/Damaged/Short, photo, auto-confirm date; payment → Pending Clearance) | buyer | M4 | WF-095 | 04 §12, 08 §B, M4 CTO D1, D2, D12 | in | — | done (gate T4-45 pending) |
+| F-ORD-09 | Supplier orders list (auto-cancel countdown; buyer company shown; Convert-to-order Drafts) | supplier | M4 | WF-049 | 05 §10, M4 CTO D5, D7 | in | — | done (gate T4-45 pending) |
+| F-ORD-10 | Supplier order detail (accept/reject/request changes, processing, PI, mark ready, create shipment, remind buyer; buyer company and contact) | supplier | M4 | WF-050 | 05 §10, M4 CTO D4, D5 | in | — | done (gate T4-45 pending) |
+| F-ORD-11 | Order-scoped message thread | shared | M4 | WF-026, WF-050 | 04 §11, 09 Message | in | — | done (gate T4-45 pending) |
+| F-ORD-12 | Order documents (PI, CI, packing list, B/L/AWB, CoO, inspection; download all zip) | shared | M4 | WF-026, WF-052 | 04 §11, 05 §11 | in | — | done (gate T4-45 pending) |
+| F-ORD-13 | Supplier "Convert inquiry to order" (Draft prefilled from the latest quotation, for the buyer to edit and submit) | supplier | M4 | WF-045 | 05 §7, M4 CTO D7 | in | — | done (gate T4-45 pending) |
+| F-ORD-14 | Reorder from a Completed order | buyer | M4 | WF-026 | 08 §B Completed (ORD-13) | in | — | done (gate T4-45 pending) |
+| F-ORD-15 | Auto-cancel job (Pending Supplier Acceptance > 5 days) | platform | M4 | — | 08 §B, CLAUDE.md, M4 CTO D12 (CRON-04) | in | — | done (API) |
+| F-ORD-16 | Auto-confirm job (Delivered, no confirmation in 7 days, no dispute) | platform | M4 | — | 08 §B, CLAUDE.md, M4 CTO D12 (CRON-05) | in | — | done (API) |
+| F-ORD-17 | Supplier review on Completed order | buyer | M4 | WF-006 | 08 §B "Review supplier" (details B-23) | proposed | FF_SUPPLIER_REVIEWS | built, flag off |
+| F-SHP-01 | Buyer shipments list (`/buyer/shipments`, spec-only) and shipment tracking (overview, route, timeline, documents, confirm delivery, remind supplier, delayed/missing/exception states) | buyer | M4 | WF-027, spec-only | 04 §12, M4 CTO D9 (list, BSHP-03) | in | — | done (gate T4-45 pending) |
+| F-SHP-02 | Supplier shipping dashboard (tabs, missing tracking warning) | supplier | M4 | WF-051 | 05 §11, M4 CTO D4 (To prepare = Accepted / Processing orders without a shipment) | in | — | done (gate T4-45 pending) |
+| F-SHP-03 | Supplier shipment detail: manual tracking entry, events up to Delivered, carrier tracking links, documents, delay + new ETA (shipment created in Ready) | supplier | M4 | WF-052 | 05 §11, D-02, M4 CTO D2, D4 | in | — | done (gate T4-45 pending) |
+| F-ADM-16 | Order operations monitor (all orders, exceptions first, flags) | admin | M4 | WF-068 | 06 §9, M4 CTO D3 (approved exceptions and manual flags first; derived triggers B-84) | in | — | done (gate T4-45 pending) |
+| F-ADM-17 | Admin order detail + manual intervention controls | admin | M4 | WF-069 | 06 §9 | in | — | done (gate T4-45 pending) |
+| F-ADM-18 | Order lifecycle map (fixed statuses, automation rules, live counts) | admin | M4 | WF-091 | 08 §B | in | — | done (gate T4-45 pending) |
+| F-ADM-19 | Shipment monitoring & exceptions dashboard (delayed, missing tracking, awaiting confirmation) | admin | M4 | WF-070 | 06 §10, M4 CTO D3 | in | — | done (gate T4-45 pending) |
+| F-ADM-20 | Shipment exception detail (nudge, ops note, mark delivered with evidence (staff-only), hold order) | admin | M4 | WF-098 | 06 §10, 08 §H, M4 CTO D2; ADR-010 sign-off points 1 and 3 | in | — | done (gate T4-45 pending) |
+| F-ADM-21 | Shipment incident records with EXC- IDs | admin | M4 | WF-098 | WF only (B-32) | proposed | FF_SHIPMENT_INCIDENTS | built, flag off |
 | F-DEF-01 | Warehouse pick & pack dashboard | admin | M4 | WF-092 | D-05 | deferred | — | todo |
 | F-DEF-02 | Carrier integration / shipping partners | admin | M4 | WF-093 | D-02 | deferred | — | todo |
 | F-DEF-03 | AWB creation & label printing | admin | M4 | WF-094 | D-02 | deferred | — | todo |
@@ -253,4 +254,8 @@ Re-verify at each milestone start: `grep -cE '^\| F-[A-Z]+-[0-9]' docs/FEATURE_I
   - Added proposed **F-RFQ-08** (FF_RFQ_MESSAGES, B-71) and **F-ADM-37** (FF_TRADE_HOLD, B-70). M3 now has 20 features: 16 in, 4 proposed.
   - New flags that change existing M3 features without adding rows: F-RFQ-05 (FF_RFQ_FEED_RULES, B-72), F-INQ-04 saved replies (FF_SAVED_REPLIES, B-73), F-QT-01 / F-RFQ-04 reject reasons, revision fields, un-shortlist (FF_QUOTATION_REASON_CODES, B-74), F-ADM-15 Escalate (FF_TRADE_ESCALATION, B-75), F-QT-01 order ship-to on accept (FF_ACCEPT_SHIP_TO, B-69), trade notices (FF_NOTIFY_TRADE_EVENTS, B-68).
   - Release switch FF_RELEASE_M3_QUOTING flips on in M3 (entry points on F-SHELL-01/02, F-DISC-01…04, 06, 07, 09, 12); FF_RELEASE_M4_ORDERS stays off.
+- **M4 CTO decisions (2 Dec 2026, `docs/reviews/M4/scope.md` "CTO decisions", cited as "M4 CTO D<n>"; synced in T4-01 with ADR-010 and the T4-02 / T4-03 contract):**
+  - No feature row is added or removed. M4 keeps 31 features: 24 in, 2 proposed (F-ORD-17, F-ADM-21), 5 deferred (F-DEF-01…05). The nine proposed rules of the M4 scope (B-84…B-92) and BR-ORD-37 (B-93) refine existing rows behind their own flags.
+  - D1 payment tracking record on accept (F-ORD-07, F-ORD-08, F-ORD-09); D2 actors (F-ORD-08, F-SHP-03, F-ADM-20); D3 ops exceptions (F-ADM-16, F-ADM-19); D4 shipment created in Ready (F-ORD-10, F-SHP-02, F-SHP-03); D5 buyer identity on order surfaces (F-ORD-09, F-ORD-10); D6 Draft per supplier as the cart (F-ORD-01…03); D7 Convert to order (F-ORD-13 on WF-045); D8 order timeline (F-ORD-07, F-ADM-17); D9 `/buyer/shipments` list (F-SHP-01, spec-only route); D10 API additions ORD-13 (F-ORD-14), BSHP-03 (F-SHP-01), AORD-13 (F-ADM-16/17), ORD-14 and AORD-12 proposed (F-ORD-17, F-ADM-17); D11 `FF_RELEASE_M4_ORDERS` flips on in M4, so the M2/M3 entry points of F-DISC-04/06/07, F-INQ-02, F-INQ-04, F-QT-01, F-QT-05, F-RFQ-04 and F-SHELL-01/02 appear; D12 effective deadlines (F-ORD-15, F-ORD-16).
+  - T4-F3 adds SINQ-13 (assignable members) to F-INQ-03/04 (WF-044/045); no new feature.
 - The "Buy Now / Add to Cart" labels on WF-004, 006, 007, 019 and 132 become "Request order / Send inquiry" (D-01). "Request Return / Refund" buttons (WF-026, WF-095, WF-105) are hidden (D-06). "Request Payout" (WF-053, WF-054) is removed (D-03). "Create AWB" (WF-050, WF-051) becomes "Create shipment" with manual tracking (D-02).

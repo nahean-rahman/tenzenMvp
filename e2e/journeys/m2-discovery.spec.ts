@@ -124,7 +124,12 @@ test.describe("@J1 M2 discovery journey", () => {
         page,
         `q=${encodeURIComponent(TERM)}&availability=made_to_order`,
       );
-      expect(filtered.total).toBeLessThanOrEqual(all.total);
+      // A filter never widens the result. Compare with the unfiltered total read AFTER the filtered one: other
+      // workers create approved made-to-order jute products in the same leaf while this runs (M3/M4 fixtures, e.g.
+      // the T4-40 permission matrix), so a total read before the filter can be smaller than a later filtered one.
+      // Rows are only added meanwhile, so filtered(t1) <= filtered(t2) <= all(t2) holds.
+      const allAfter = await catl02(page, `q=${encodeURIComponent(TERM)}`);
+      expect(filtered.total).toBeLessThanOrEqual(allAfter.total);
       expect(filtered.items.map((i) => i.id)).toContain(PRODUCT);
       list = await results(page);
       await expect(list.locator("article")).toHaveCount(Math.min(filtered.total, 24));

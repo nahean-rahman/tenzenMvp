@@ -375,6 +375,11 @@ export interface MessageComposerProps {
   disabledReason?: string;
   placeholder?: string;
   className?: string;
+  /**
+   * `secondary` when the page already has its one orange action (spec 02 orange budget, M4 UX-9: e.g. Accept Order on
+   * WF-050). Default `primary`.
+   */
+  sendVariant?: "primary" | "secondary";
 }
 
 /**
@@ -386,6 +391,7 @@ export interface MessageComposerProps {
 export function MessageComposer({
   onSend,
   recipientName,
+  sendVariant = "primary",
   onUpload,
   fileRules,
   allowInternal,
@@ -593,7 +599,7 @@ export function MessageComposer({
         )}
         <Button
           type="submit"
-          variant="primary"
+          variant={sendVariant}
           loading={busy}
           iconLeft={
             note ? (

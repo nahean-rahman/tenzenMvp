@@ -9,8 +9,9 @@
 //   57014) and a Prisma transaction timeout answer 409 `concurrent_update`, never 500. In-app notification rows are
 //   written inside the transaction; queued e-mails go out only after commit (BR-NOT-18), and a failed send never undoes
 //   the change.
-// - Lock order (item 5): `SELECT … FOR UPDATE` in one global order, RFQ → quotations (ascending id) → inquiry, enforced
-//   per transaction by TradeLocks; a call out of order throws before it locks anything (a programming error, so a
+// - Lock order (item 5; ADR-010 item 3): `SELECT … FOR UPDATE` in one global order, RFQ → quotations (ascending id) →
+//   inquiry → order → shipment → payment, enforced per transaction by TradeLocks (the order state service in
+//   services/order-state/ locks the last three through the same object); a call out of order throws before it locks anything (a programming error, so a
 //   deadlock can never be written by accident). `skipLocked` gives the jobs `FOR UPDATE SKIP LOCKED`.
 // - Moves (items 2, 6, 7): `move()` only works on a row locked in this transaction, refuses revision snapshots, checks
 //   the machine from the row's EFFECTIVE status (an open quotation past `valid_until` (BR-QT-13) or a live RFQ past its
@@ -21,10 +22,11 @@
 // - Side effects (item 3): `applySideEffect()` with a TRADE_SIDE_EFFECTS row is idempotent (target already reached, or a
 //   status where WORKFLOWS keeps it unchanged → nothing written), applies a legal move with its own audit row, and
 //   otherwise fails the WHOLE operation with 409 `invalid_state_transition` naming the refusing record (`details.entity`).
-import { Prisma, type PrismaClient } from "@tenzen/db";
+import { Prisma, SESSION_TIME_ZONE, type PrismaClient } from "@tenzen/db";
 import {
   InvalidTransitionError,
   MACHINES,
+  ORDER_ACCEPTANCE_DAYS as SHARED_ORDER_ACCEPTANCE_DAYS,
   TRADE_AUDIT_ENTITY_TYPES,
   type Currency,
   effectiveQuotationStatus,
@@ -43,6 +45,7 @@ import { now } from "../clock";
 import { db } from "../db";
 import { conflict } from "../http/errors";
 import { flushNotificationEmails, type PendingNotificationEmail } from "../notify/registry";
+import { NoticeBatch } from "./trade-notify";
 
 /** ADR-008 item 5 / carry-over C3: per-transaction limits. */
 export const TRADE_LOCK_TIMEOUT = "5s";
@@ -54,6 +57,8 @@ const TX_MAX_WAIT_MS = 5_000;
 export const TRADE_LOCK_BATCH = 100;
 
 export type TradeEntity = "rfq" | "quotation" | "inquiry";
+/** Every entity TradeLocks orders (ADR-010 item 3): the trade entities plus the order-state ones. */
+export type LockEntity = TradeEntity | "order" | "shipment" | "payment";
 
 export interface LockedRfq {
   id: string;
@@ -87,8 +92,8 @@ export interface LockedInquiry {
 type LockedRow = { rfq: LockedRfq; quotation: LockedQuotation; inquiry: LockedInquiry };
 type StatusOf<E extends TradeEntity> = LockedRow[E]["status"];
 
-/** Lock rank per entity: RFQ → quotations → inquiry (ADR-008 item 5). */
-const RANK: Record<TradeEntity, number> = { rfq: 1, quotation: 2, inquiry: 3 };
+/** Lock rank per entity: RFQ → quotations → inquiry (ADR-008 item 5) → order → shipment → payment (ADR-010 item 3). */
+const RANK: Record<LockEntity, number> = { rfq: 1, quotation: 2, inquiry: 3, order: 4, shipment: 5, payment: 6 };
 
 /**
  * Per-transaction lock bookkeeping. Locks must be taken in ascending rank, and within one entity in ascending id
@@ -96,18 +101,23 @@ const RANK: Record<TradeEntity, number> = { rfq: 1, quotation: 2, inquiry: 3 };
  */
 export class TradeLocks {
   private rank = 0;
-  private lastId: Partial<Record<TradeEntity, string>> = {};
-  private readonly held: { [E in TradeEntity]: Map<string, LockedRow[E]> } = {
+  private lastId: Partial<Record<LockEntity, string>> = {};
+  private readonly held: Record<LockEntity, Map<string, { id: string }>> = {
     rfq: new Map(),
     quotation: new Map(),
     inquiry: new Map(),
+    order: new Map(),
+    shipment: new Map(),
+    payment: new Map(),
   };
 
   /** Throws when locking `ids` of `entity` now would break the global order. Returns the ids sorted. */
-  plan(entity: TradeEntity, ids: readonly string[]): string[] {
+  plan(entity: LockEntity, ids: readonly string[]): string[] {
     const sorted = [...new Set(ids)].sort();
     if (RANK[entity] < this.rank) {
-      throw new Error(`trade-state: lock order violation (${entity} after a higher-ranked lock; order is RFQ → quotations → inquiry)`);
+      throw new Error(
+        `trade-state: lock order violation (${entity} after a higher-ranked lock; order is RFQ → quotations → inquiry → order → shipment → payment)`,
+      );
     }
     const last = RANK[entity] === this.rank ? this.lastId[entity] : undefined;
     if (last !== undefined && sorted.length && sorted[0]! <= last) {
@@ -116,16 +126,20 @@ export class TradeLocks {
     return sorted;
   }
 
-  record<E extends TradeEntity>(entity: E, rows: readonly LockedRow[E][], requested: readonly string[]): void {
+  record<E extends TradeEntity>(entity: E, rows: readonly LockedRow[E][], requested: readonly string[]): void;
+  record(entity: LockEntity, rows: readonly { id: string }[], requested: readonly string[]): void;
+  record(entity: LockEntity, rows: readonly { id: string }[], requested: readonly string[]): void {
     if (requested.length) {
       this.rank = RANK[entity];
       this.lastId[entity] = requested[requested.length - 1];
     }
-    for (const r of rows) (this.held[entity] as Map<string, LockedRow[E]>).set(r.id, r);
+    for (const r of rows) (this.held[entity] as Map<string, { id: string }>).set(r.id, r);
   }
 
-  get<E extends TradeEntity>(entity: E, id: string): LockedRow[E] | undefined {
-    return (this.held[entity] as Map<string, LockedRow[E]>).get(id);
+  get<E extends TradeEntity>(entity: E, id: string): LockedRow[E] | undefined;
+  get(entity: LockEntity, id: string): { id: string } | undefined;
+  get(entity: LockEntity, id: string): { id: string } | undefined {
+    return (this.held[entity] as Map<string, { id: string }>).get(id);
   }
 }
 
@@ -138,9 +152,17 @@ export interface TradeContext {
   locks: TradeLocks;
   /** E-mails to send after commit (dispatchNotification results). */
   queueEmails(emails: readonly PendingNotificationEmail[]): void;
+  /**
+   * ADR-010 item 8 (T4-11, T4-F1): notices collected during the transaction. runTradeTransaction flushes the batch once,
+   * at the end of the transaction (recipients, users and preferences read once; one `createMany` for the in-app rows),
+   * and sends its e-mails after commit as one outbox `createMany`.
+   */
+  notices: NoticeBatch;
 }
 
-const LOCK_ERROR_CODES = new Set(["55P03", "57014", "P2028"]);
+// 40P01 (deadlock detected) too, defensively (security M4 L-4): the lock order makes it unexpected, but it is a retryable
+// concurrency failure, never a 500.
+const LOCK_ERROR_CODES = new Set(["55P03", "57014", "P2028", "40P01"]);
 const LOCK_ERROR_TEXT = /lock timeout|canceling statement due to (lock|statement) timeout|Transaction already closed|expired transaction/i;
 
 /** A unique violation of `orders_one_live_per_quotation` (P2002 / SQLSTATE 23505 on orders.quotation_id). */
@@ -196,15 +218,21 @@ export async function runTradeTransaction<T>(
   try {
     result = await (opts.client ?? db()).$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT set_config('lock_timeout', ${TRADE_LOCK_TIMEOUT}, true), set_config('statement_timeout', ${TRADE_STATEMENT_TIMEOUT}, true)`;
+        // Transaction-local, so they hold through Neon's pooled (transaction-mode) endpoint whatever the session has
+        // (ADR-010 item 3; security M4 L-6 / review M4 N-1: the UTC pin the deadline comparisons depend on).
+        await tx.$queryRaw`SELECT set_config('lock_timeout', ${TRADE_LOCK_TIMEOUT}, true), set_config('statement_timeout', ${TRADE_STATEMENT_TIMEOUT}, true), set_config('TimeZone', ${SESSION_TIME_ZONE}, true)`;
         const t: TradeContext = {
           tx,
           flags: opts.flags,
           at,
           locks: new TradeLocks(),
           queueEmails: (e) => void emails.push(...e),
+          notices: new NoticeBatch(),
         };
-        return fn(t);
+        const out = await fn(t);
+        // One flush per transaction: the in-app rows commit (or roll back) with the change they announce.
+        t.queueEmails(await t.notices.flush(tx, t.flags));
+        return out;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: TX_TIMEOUT_MS, maxWait: TX_MAX_WAIT_MS },
     );
@@ -640,7 +668,7 @@ export async function applySideEffect<E extends TradeEntity>(
 // quotation, RFQ, siblings, inquiry, order, audit rows and in-app notifications together).
 
 /** BR-ORD-05 / CLAUDE.md: an unaccepted order auto-cancels after 5 days (constant while FF_EDITABLE_ORDER_RULES is off). */
-export const ORDER_ACCEPTANCE_DAYS = 5;
+export const ORDER_ACCEPTANCE_DAYS = SHARED_ORDER_ACCEPTANCE_DAYS;
 const DAY_MS = 86_400_000;
 
 /** The rows accept works on, all locked in the global order. */

@@ -296,7 +296,7 @@ const QUOTES: QuoteDef[] = [
   },
 ];
 
-interface OrderDef {
+export interface OrderDef {
   id: string;
   buyer: string;
   supplier: string;
@@ -324,7 +324,7 @@ interface OrderDef {
   po?: string;
 }
 
-const ORDERS: OrderDef[] = [
+export const ORDERS: OrderDef[] = [
   {
     id: "ORD-24018",
     buyer: "BUY-2001",
@@ -493,8 +493,189 @@ const emailOfSupplier: Record<string, string> = {
   "SUP-1013": "monir.uddin",
   "SUP-1014": "hasina.begum",
 };
+// ---- shipments + events -------------------------------------------------------------------------
+// Every shipment starts in `ready` (CTO D4, ADR-010 item 1: SSHP-02 creates it when the order is Ready for Shipment) and
+// moves only along shipmentMachine rows. Events are recorded by the supplier (or Operations for an evidenced delivery,
+// ASHP-05); there is no carrier feed in V1 (D-02, CTO D2). Event ids are `evt:<SHP>:<index>`, so events added later are
+// appended (never inserted in the middle) and the old SHP-7731 `preparing` row is skipped below and removed by the M4
+// seed (packages/db/seed/fulfilment.ts) on databases seeded before.
+export type SeedShipmentEvent = [
+  Prisma.ShipmentEventCreateManyInput["status"],
+  string,
+  string,
+  "supplier" | "admin" | "carrier" | "system",
+  string?,
+];
+export const SEED_SHIPS: {
+  id: string;
+  order: string;
+  method: Prisma.ShipmentCreateManyInput["method"];
+  carrier: string;
+  tracking: string | null;
+  container: string | null;
+  origin: string;
+  dest: string;
+  etd: string;
+  eta: string;
+  status: Prisma.ShipmentCreateManyInput["status"];
+  delivered?: string;
+  cond?: "good" | "short";
+  events: SeedShipmentEvent[];
+}[] = [
+  {
+    id: "SHP-7731",
+    order: "ORD-24018",
+    method: "sea_fcl",
+    carrier: "Maersk",
+    tracking: "MSKU7731902",
+    container: "MSKU 7731902 (1x40'HC)",
+    origin: "Chattogram (CTG)",
+    dest: "Hamburg",
+    etd: "2026-11-18",
+    eta: "2026-12-12",
+    status: "in_transit",
+    events: [
+      ["preparing", "Khulna factory", "2026-10-20T08:00:00Z", "supplier"],
+      [
+        "ready",
+        "Khulna factory",
+        "2026-11-08T08:00:00Z",
+        "supplier",
+        "Cartons sealed, ready for pickup",
+      ],
+      ["booked", "Chattogram", "2026-11-10T08:00:00Z", "supplier", "Maersk booking confirmed"],
+      ["picked_up", "Khulna", "2026-11-14T08:00:00Z", "supplier"],
+      ["at_origin_port", "Chattogram (CTG)", "2026-11-16T08:00:00Z", "supplier"],
+      ["departed", "Chattogram (CTG)", "2026-11-18T10:00:00Z", "supplier", "Vessel departed"],
+      ["in_transit", "At sea", "2026-11-25T06:00:00Z", "supplier", "Transshipment at Colombo"],
+    ],
+  },
+  {
+    id: "SHP-7732",
+    order: "ORD-23987",
+    method: "sea_lcl",
+    carrier: "MSC",
+    tracking: "MSCU4410872",
+    container: null,
+    origin: "Chattogram (CTG)",
+    dest: "Genoa",
+    etd: "2026-10-20",
+    eta: "2026-11-26",
+    status: "delivered",
+    delivered: "2026-11-27T10:00:00Z",
+    cond: "good",
+    events: [
+      ["ready", "Chattogram", "2026-10-15T08:00:00Z", "supplier"],
+      ["departed", "Chattogram (CTG)", "2026-10-20T10:00:00Z", "supplier"],
+      ["arrived", "Genoa", "2026-11-24T10:00:00Z", "supplier"],
+      ["customs_cleared", "Genoa", "2026-11-25T10:00:00Z", "supplier"],
+      [
+        "delivered",
+        "Genoa",
+        "2026-11-27T10:00:00Z",
+        "admin", // Operations marked it delivered with evidence (ASHP-05, BR-ORD-15)
+        "Delivered to consignee warehouse",
+      ],
+      // M4 (T4-05): the steps the machine requires between the recorded ones (ready -> picked_up -> departed ->
+      // in_transit -> arrived), appended so the existing event ids stay put.
+      ["picked_up", "Chattogram EPZ", "2026-10-18T08:00:00Z", "supplier"],
+      ["in_transit", "At sea", "2026-10-22T08:00:00Z", "supplier"],
+    ],
+  },
+  {
+    id: "SHP-7733",
+    order: "ORD-23950",
+    method: "sea_fcl",
+    carrier: "Hapag-Lloyd",
+    tracking: "HLCU2208731",
+    container: "HLXU 2208731 (1x40'HC)",
+    origin: "Chattogram (CTG)",
+    dest: "Rotterdam",
+    etd: "2026-09-18",
+    eta: "2026-10-22",
+    status: "delivered",
+    delivered: "2026-10-24T09:00:00Z",
+    cond: "good",
+    events: [
+      ["departed", "Chattogram (CTG)", "2026-09-18T10:00:00Z", "supplier"],
+      ["arrived", "Rotterdam", "2026-10-21T10:00:00Z", "supplier"],
+      ["delivered", "Aarhus", "2026-10-24T09:00:00Z", "supplier"],
+      // M4 (T4-05): created in `ready` (D4) and the machine steps before departure / after it, appended.
+      ["ready", "Narsingdi factory", "2026-09-12T08:00:00Z", "supplier"],
+      ["picked_up", "Narsingdi", "2026-09-15T08:00:00Z", "supplier"],
+      ["in_transit", "At sea", "2026-09-20T08:00:00Z", "supplier"],
+    ],
+  },
+  {
+    id: "SHP-7734",
+    order: "ORD-23902",
+    method: "sea_fcl",
+    carrier: "CMA CGM",
+    tracking: "CMAU6601554",
+    container: "CMAU 6601554 (1x20' reefer)",
+    origin: "Mongla",
+    dest: "Yokohama",
+    etd: "2026-09-02",
+    eta: "2026-09-27",
+    status: "delivered",
+    delivered: "2026-09-28T09:00:00Z",
+    cond: "good",
+    events: [
+      ["departed", "Mongla", "2026-09-02T10:00:00Z", "supplier"],
+      ["arrived", "Yokohama", "2026-09-26T10:00:00Z", "supplier"],
+      ["delivered", "Yokohama", "2026-09-28T09:00:00Z", "supplier"],
+      // M4 (T4-05): created in `ready` (D4) and the machine steps before departure / after it, appended.
+      ["ready", "Khulna processing plant", "2026-08-28T08:00:00Z", "supplier"],
+      ["picked_up", "Khulna", "2026-08-30T08:00:00Z", "supplier"],
+      ["in_transit", "At sea", "2026-09-04T08:00:00Z", "supplier"],
+    ],
+  },
+  {
+    id: "SHP-7735",
+    order: "ORD-23871",
+    method: "sea_lcl",
+    carrier: "MSC",
+    tracking: "MSCU9915046",
+    container: null,
+    origin: "Chattogram (CTG)",
+    dest: "Antwerp",
+    etd: "2026-10-12",
+    eta: "2026-11-10",
+    status: "delivered",
+    delivered: "2026-11-12T09:00:00Z",
+    cond: "short",
+    events: [
+      ["departed", "Chattogram (CTG)", "2026-10-12T10:00:00Z", "supplier"],
+      ["arrived", "Antwerp", "2026-11-09T10:00:00Z", "supplier"],
+      [
+        "delivered",
+        "Lyon",
+        "2026-11-12T09:00:00Z",
+        "supplier",
+        "Delivered; consignee reports shortage",
+      ],
+      // M4 (T4-05): created in `ready` (D4) and the machine steps before departure / after it, appended.
+      ["ready", "Dhaka (Mirpur) warehouse", "2026-10-08T08:00:00Z", "supplier"],
+      ["picked_up", "Dhaka (Mirpur)", "2026-10-10T08:00:00Z", "supplier"],
+      ["in_transit", "At sea", "2026-10-14T08:00:00Z", "supplier"],
+    ],
+  },
+];
+
 export const buyerUser = (b: string): string => u(emailOfBuyer[b]!);
 export const supplierUser = (s: string): string => u(emailOfSupplier[s]!);
+
+/** A seed shipment's events in time order without the pre-M4 `preparing` step (shipments start in `ready`, D4). */
+export const liveEvents = (s: (typeof SEED_SHIPS)[number]): SeedShipmentEvent[] =>
+  s.events.filter((e) => e[0] !== "preparing").sort((a, b) => a[2].localeCompare(b[2]));
+
+/** Who recorded a seed shipment event: SUP-1001's logistics user, another supplier's owner, Operations, or nobody. */
+export function seedEventAuthor(s: (typeof SEED_SHIPS)[number], e: SeedShipmentEvent): string | null {
+  if (e[3] === "admin") return u("rafiq.islam");
+  if (e[3] !== "supplier") return null;
+  const supplier = ORDERS.find((o) => o.id === s.order)!.supplier;
+  return supplier === "SUP-1001" ? u("shafiq.ullah") : supplierUser(supplier);
+}
 
 export async function seedTrade(db: Db): Promise<void> {
   // ---- inquiries + messages -----------------------------------------------------------------
@@ -838,6 +1019,7 @@ export async function seedTrade(db: Db): Promise<void> {
           supplierId: uid(o.supplier),
           quotationId: uid(o.quote),
           createdById: buyerUser(o.buyer),
+          placedByUserId: buyerUser(o.buyer), // M4 T4-02 contract: the buyer user who placed it (SORD-02, D5)
           status: o.status,
           subtotalMinor: total,
           shippingCostMinor: 0n,
@@ -882,153 +1064,8 @@ export async function seedTrade(db: Db): Promise<void> {
     }),
   );
 
-  // ---- shipments + events -----------------------------------------------------------------------
-  type Ev = [
-    Prisma.ShipmentEventCreateManyInput["status"],
-    string,
-    string,
-    "supplier" | "admin" | "carrier",
-    string?,
-  ];
-  const ships: {
-    id: string;
-    order: string;
-    method: Prisma.ShipmentCreateManyInput["method"];
-    carrier: string;
-    tracking: string | null;
-    container: string | null;
-    origin: string;
-    dest: string;
-    etd: string;
-    eta: string;
-    status: Prisma.ShipmentCreateManyInput["status"];
-    delivered?: string;
-    cond?: "good" | "short";
-    events: Ev[];
-  }[] = [
-    {
-      id: "SHP-7731",
-      order: "ORD-24018",
-      method: "sea_fcl",
-      carrier: "Maersk",
-      tracking: "MSKU7731902",
-      container: "MSKU 7731902 (1x40'HC)",
-      origin: "Chattogram (CTG)",
-      dest: "Hamburg",
-      etd: "2026-11-18",
-      eta: "2026-12-12",
-      status: "in_transit",
-      events: [
-        ["preparing", "Khulna factory", "2026-10-20T08:00:00Z", "supplier"],
-        [
-          "ready",
-          "Khulna factory",
-          "2026-11-08T08:00:00Z",
-          "supplier",
-          "Cartons sealed, ready for pickup",
-        ],
-        ["booked", "Chattogram", "2026-11-10T08:00:00Z", "supplier", "Maersk booking confirmed"],
-        ["picked_up", "Khulna", "2026-11-14T08:00:00Z", "supplier"],
-        ["at_origin_port", "Chattogram (CTG)", "2026-11-16T08:00:00Z", "carrier"],
-        ["departed", "Chattogram (CTG)", "2026-11-18T10:00:00Z", "carrier", "Vessel departed"],
-        ["in_transit", "At sea", "2026-11-25T06:00:00Z", "carrier", "Transshipment at Colombo"],
-      ],
-    },
-    {
-      id: "SHP-7732",
-      order: "ORD-23987",
-      method: "sea_lcl",
-      carrier: "MSC",
-      tracking: "MSCU4410872",
-      container: null,
-      origin: "Chattogram (CTG)",
-      dest: "Genoa",
-      etd: "2026-10-20",
-      eta: "2026-11-26",
-      status: "delivered",
-      delivered: "2026-11-27T10:00:00Z",
-      cond: "good",
-      events: [
-        ["ready", "Chattogram", "2026-10-15T08:00:00Z", "supplier"],
-        ["departed", "Chattogram (CTG)", "2026-10-20T10:00:00Z", "carrier"],
-        ["arrived", "Genoa", "2026-11-24T10:00:00Z", "carrier"],
-        ["customs_cleared", "Genoa", "2026-11-25T10:00:00Z", "carrier"],
-        [
-          "delivered",
-          "Genoa",
-          "2026-11-27T10:00:00Z",
-          "carrier",
-          "Delivered to consignee warehouse",
-        ],
-      ],
-    },
-    {
-      id: "SHP-7733",
-      order: "ORD-23950",
-      method: "sea_fcl",
-      carrier: "Hapag-Lloyd",
-      tracking: "HLCU2208731",
-      container: "HLXU 2208731 (1x40'HC)",
-      origin: "Chattogram (CTG)",
-      dest: "Rotterdam",
-      etd: "2026-09-18",
-      eta: "2026-10-22",
-      status: "delivered",
-      delivered: "2026-10-24T09:00:00Z",
-      cond: "good",
-      events: [
-        ["departed", "Chattogram (CTG)", "2026-09-18T10:00:00Z", "carrier"],
-        ["arrived", "Rotterdam", "2026-10-21T10:00:00Z", "carrier"],
-        ["delivered", "Aarhus", "2026-10-24T09:00:00Z", "carrier"],
-      ],
-    },
-    {
-      id: "SHP-7734",
-      order: "ORD-23902",
-      method: "sea_fcl",
-      carrier: "CMA CGM",
-      tracking: "CMAU6601554",
-      container: "CMAU 6601554 (1x20' reefer)",
-      origin: "Mongla",
-      dest: "Yokohama",
-      etd: "2026-09-02",
-      eta: "2026-09-27",
-      status: "delivered",
-      delivered: "2026-09-28T09:00:00Z",
-      cond: "good",
-      events: [
-        ["departed", "Mongla", "2026-09-02T10:00:00Z", "carrier"],
-        ["arrived", "Yokohama", "2026-09-26T10:00:00Z", "carrier"],
-        ["delivered", "Yokohama", "2026-09-28T09:00:00Z", "carrier"],
-      ],
-    },
-    {
-      id: "SHP-7735",
-      order: "ORD-23871",
-      method: "sea_lcl",
-      carrier: "MSC",
-      tracking: "MSCU9915046",
-      container: null,
-      origin: "Chattogram (CTG)",
-      dest: "Antwerp",
-      etd: "2026-10-12",
-      eta: "2026-11-10",
-      status: "delivered",
-      delivered: "2026-11-12T09:00:00Z",
-      cond: "short",
-      events: [
-        ["departed", "Chattogram (CTG)", "2026-10-12T10:00:00Z", "carrier"],
-        ["arrived", "Antwerp", "2026-11-09T10:00:00Z", "carrier"],
-        [
-          "delivered",
-          "Lyon",
-          "2026-11-12T09:00:00Z",
-          "carrier",
-          "Delivered; consignee reports shortage",
-        ],
-      ],
-    },
-  ];
+  // ---- shipments + events (SEED_SHIPS, module scope: the M4 seed builds their order timeline) ----------------
+  const ships = SEED_SHIPS;
   await insertMany("shipments", ships, (rows) =>
     db.shipment.createMany({
       skipDuplicates: true,
@@ -1048,23 +1085,26 @@ export async function seedTrade(db: Db): Promise<void> {
         status: s.status,
         deliveredAt: s.delivered ? d(s.delivered) : null,
         deliveryCondition: s.cond ?? null,
-        createdAt: d(s.events[0]![2]),
-        updatedAt: d(s.events[s.events.length - 1]![2]),
+        createdAt: d(liveEvents(s)[0]![2]),
+        updatedAt: d(liveEvents(s).at(-1)![2]),
       })),
     }),
   );
   const events = ships.flatMap((s) =>
-    s.events.map((e, i) => ({
-      id: uid(`evt:${s.id}:${i}`),
-      shipmentId: uid(s.id),
-      status: e[0],
-      location: e[1],
-      occurredAt: d(e[2]),
-      source: e[3],
-      note: e[4] ?? null,
-      createdAt: d(e[2]),
-      updatedAt: d(e[2]),
-    })),
+    s.events
+      .map((e, i) => ({
+        id: uid(`evt:${s.id}:${i}`),
+        shipmentId: uid(s.id),
+        status: e[0],
+        location: e[1],
+        occurredAt: d(e[2]),
+        source: e[3],
+        note: e[4] ?? null,
+        createdById: seedEventAuthor(s, e),
+        createdAt: d(e[2]),
+        updatedAt: d(e[2]),
+      }))
+      .filter((e) => e.status !== "preparing"), // shipments start in `ready` (D4)
   );
   await insertMany("shipment events", events, (rows) =>
     db.shipmentEvent.createMany({ skipDuplicates: true, data: rows }),
@@ -1118,9 +1158,8 @@ export async function seedTrade(db: Db): Promise<void> {
       methodNote: "T/T in advance; clearance held by open dispute DSP-0107",
       receivedAt: d("2026-09-27T09:00:00Z"),
     }),
-    pay("ORD-24002", "awaiting", 0n, {
-      methodNote: "Online payment attempt failed (see TKT-8612)",
-    }),
+    // ORD-24002 is Pending Supplier Acceptance: no payment record until the supplier accepts (CTO D1). The row earlier
+    // seeds wrote is removed by the M4 seed (fulfilment.ts) while it is still the untouched seed row.
   ];
   await insertMany("payments", payments, (rows) =>
     db.payment.createMany({ skipDuplicates: true, data: rows }),

@@ -15,8 +15,10 @@ import {
 import {
   PRODUCT_CARD_INQUIRY_LABEL,
   useInquiryAction,
+  type ActionViewer,
   type InquiryTarget,
 } from "@/components/inquiry";
+import { useRequestOrder } from "@/components/buyer/orders/request-order";
 import {
   productCardProps,
   supplierCardProps,
@@ -24,14 +26,8 @@ import {
   type ProductCardDto,
   type SupplierCardDto,
 } from "./catalog-view";
+import { PRIORITY_CARDS, PRIORITY_SUPPLIER_CARDS } from "./priority";
 import { SaveButton } from "./save-actions";
-
-/**
- * PERF B1/B2: the first row of cards is above the fold (2 product cards at 375, 4 on desktop; 1–3 supplier cards):
- * their images load eagerly with high fetch priority, the rest stay lazy.
- */
-export const PRIORITY_CARDS = 4;
-export const PRIORITY_SUPPLIER_CARDS = 3;
 
 /** Inquiry target of a product card (INQ-01 modal, shared with the product page). */
 function productTarget(p: ProductCardDto, priceText: string | null): InquiryTarget {
@@ -51,12 +47,13 @@ function productTarget(p: ProductCardDto, priceText: string | null): InquiryTarg
 function SearchProductCard({
   p,
   view,
-  orders,
+  orderViewer,
   priority,
 }: {
   p: ProductCardDto;
   view: "grid" | "list";
-  orders: boolean;
+  /** Who may use "Request order"; null while FF_RELEASE_M4_ORDERS is off (no action). */
+  orderViewer: ActionViewer | null;
   priority: boolean;
 }) {
   const props = productCardProps(p);
@@ -65,6 +62,10 @@ function SearchProductCard({
     : null;
   const target = useMemo(() => productTarget(p, priceText), [p, priceText]);
   const contact = useInquiryAction(target, { label: PRODUCT_CARD_INQUIRY_LABEL });
+  const order = useRequestOrder(
+    { supplierId: p.supplier.id, productId: p.id, quantity: p.moq ?? null },
+    orderViewer ?? { kind: "denied", reason: "" },
+  );
   return (
     <ProductCard
       {...props}
@@ -73,14 +74,7 @@ function SearchProductCard({
       linkComponent={Link}
       saveSlot={<SaveButton type="product" id={p.id} name={p.name} />}
       primaryAction={contact}
-      {...(orders
-        ? {
-            secondaryAction: {
-              label: "Request order",
-              href: `/buyer/orders/new?${new URLSearchParams({ product: p.id }).toString()}`,
-            },
-          }
-        : {})}
+      {...(orderViewer ? { secondaryAction: order } : {})}
     />
   );
 }
@@ -88,18 +82,20 @@ function SearchProductCard({
 /**
  * WF-003 grid / WF-004 list of product cards (WF-005): the save heart (SAVE-01..03 through SavedItemsProvider),
  * "Contact Supplier" (the shared INQ-01 inquiry modal; guests sign in and come back to it, BR-AUTH-16) and
- * "Request order" only while FF_RELEASE_M4_ORDERS is on (D2; its target ships in M4).
+ * "Request order" (ORD-01, adds the product to the supplier's Draft and opens the cart, CTO D6) only while
+ * FF_RELEASE_M4_ORDERS is on (D2; shipped in T4-36).
  */
 export function ProductResults({
   items,
   view,
   label,
-  orders,
+  orderViewer,
 }: {
   items: readonly ProductCardDto[];
   view: "grid" | "list";
   label: string;
-  orders: boolean;
+  /** Null while FF_RELEASE_M4_ORDERS is off. */
+  orderViewer: ActionViewer | null;
 }) {
   return (
     <div data-testid="search-results" data-view={view}>
@@ -109,7 +105,7 @@ export function ProductResults({
             key={p.id}
             p={p}
             view={view}
-            orders={orders}
+            orderViewer={orderViewer}
             priority={i < PRIORITY_CARDS}
           />
         ))}

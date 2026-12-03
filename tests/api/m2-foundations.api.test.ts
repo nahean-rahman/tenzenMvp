@@ -600,17 +600,22 @@ describe("UPL-09 follows BR-DISC-05 (CTO decision D11a)", () => {
 // ---- 3. release switches are code-only (ADR-007 §8) -----------------------------------------------------------
 
 describe("release switches (CTO decision D2, ADR-007 §8)", () => {
-  it("a feature_flags row cannot change FF_RELEASE_M3_QUOTING (shipped, on) or switch FF_RELEASE_M4_ORDERS on (CFG-01)", async () => {
-    // T3-30 flipped the M3 code default to on (ADR-007 §8 amendment); a row of either value still never changes it.
+  it("a feature_flags row cannot change FF_RELEASE_M3_QUOTING / FF_RELEASE_M4_ORDERS (shipped, on) or switch FF_RELEASE_M5_MONEY_SUPPORT on (CFG-01)", async () => {
+    // T3-30 flipped the M3 code default to on and T4-36 the M4 one (ADR-007 §8 amendments); a row of either value
+    // still never changes them, and a row cannot switch the M5 switch (off) on.
     await withFlag("FF_RELEASE_M3_QUOTING", false, async () => {
-      expect((await json(await call(config, "/api/v1/config"))).features.FF_RELEASE_M3_QUOTING).toBe(true);
+      await withFlag("FF_RELEASE_M4_ORDERS", false, async () => {
+        const body = await json(await call(config, "/api/v1/config"));
+        expect(body.features.FF_RELEASE_M3_QUOTING).toBe(true);
+        expect(body.features.FF_RELEASE_M4_ORDERS).toBe(true);
+      });
     });
     await withFlag("FF_RELEASE_M3_QUOTING", true, async () => {
-      await withFlag("FF_RELEASE_M4_ORDERS", true, async () => {
+      await withFlag("FF_RELEASE_M5_MONEY_SUPPORT", true, async () => {
         await withFlag("FF_SEARCH_RANKING_BOOSTS", true, async () => {
           const body = await json(await call(config, "/api/v1/config"));
           expect(body.features.FF_RELEASE_M3_QUOTING).toBe(true);
-          expect(body.features.FF_RELEASE_M4_ORDERS).toBe(false);
+          expect(body.features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(false);
           // Proposed flags stay overridable (tests and the founder's later approval use rows).
           expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(true);
         });

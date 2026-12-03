@@ -8,9 +8,39 @@
 // - BR-NOT-20 notices (proposed, B-68) are sent only while FF_NOTIFY_TRADE_EVENTS is on; off → nothing.
 // - BR-NOT-21 buyer follow-up notice (proposed, B-78) only while FF_NOTIFY_INQUIRY_MESSAGES is on; off → nothing.
 // - Held items (FF_TRADE_HOLD, B-70) are not notified until staff release them (ADR-008 item 8): pass `held`.
+// - M4 (T4-11, scope §8): BR-NOT-19 (FF_NOTIFY_EXTRA), BR-NOT-23 (FF_NOTIFY_ORDER_EVENTS) and BR-ORD-36
+//   (FF_DELIVERY_CONDITION_ALERTS) order notices are sent only while their flag is on.
+//
+// Batched fan-out (ADR-010 item 8, T4-11 / T4-F1, performance M3 S8): every TradeContext carries a NoticeBatch. Actions
+// and jobs `add()` entries; runTradeTransaction flushes the batch ONCE at the end of the transaction:
+//   1. one membership read for every (company kind, company id) in the batch; the role → permission check runs in
+//      memory, so each (company, permission) pair is resolved once;
+//   2. one user read for every staff role audience (Operations, Finance, Super Admin) and one for named users;
+//   3. one NPREF read for the whole recipient set and every event key involved (BR-NOT-17; no stored row = on);
+//   4. one `createMany` for every in-app row;
+//   5. the e-mails go out after commit as one outbox `createMany` (flushNotificationEmails, BR-NOT-18).
+// So a batch costs a constant number of statements however many orders, companies or recipients it covers.
+// `notifyTrade` (M3 user actions) runs the same flush on a batch of one, immediately, so it can report its count.
 import type { DbOrTx } from "@tenzen/db";
-import { roleGrants, type FlagKey, type PermissionKey, type RoleCode } from "@tenzen/shared";
-import { dispatchNotification, type NOTIFICATION_TEMPLATES, type Recipient, type TradeEscalatedParams } from "../notify/registry";
+import {
+  roleGrants,
+  type FlagKey,
+  type NotificationCategory,
+  type PermissionKey,
+  type RoleCode,
+  type StaffRole,
+  type WorkspaceKind,
+} from "@tenzen/shared";
+import {
+  dispatchNotification,
+  eventKeyFor,
+  NOTIFICATION_TEMPLATES,
+  type NotificationType,
+  type PendingNotificationEmail,
+  type Recipient,
+  type TradeEscalatedParams,
+} from "../notify/registry";
+import { primaryBaseUrl } from "../base-url";
 import type { TradeContext } from "./trade-state";
 
 type Templates = typeof NOTIFICATION_TEMPLATES;
@@ -46,6 +76,240 @@ export const TRADE_NOTIFICATION_FLAGS = {
   "rfq.held_closed": "FF_TRADE_HOLD",
 } as const satisfies Partial<Record<keyof Templates, FlagKey | null>>;
 export type TradeNotificationType = keyof typeof TRADE_NOTIFICATION_FLAGS;
+
+/** The M4 order and shipment notices (scope §8, T4-11) and the flag that gates the proposed ones. */
+export const ORDER_NOTIFICATION_FLAGS = {
+  "order.submitted_buyer": null,
+  "order.submitted_supplier": null,
+  "order.draft_created_buyer": null,
+  "order.accepted_buyer": null,
+  "order.accepted_supplier": null,
+  "order.rejected_buyer": null,
+  "order.rejected_supplier": null,
+  "order.rejected_staff": null,
+  "shipment.status": null,
+  "shipment.tracking_added": null,
+  "shipment.delayed_buyer": null,
+  "shipment.delayed_staff": null,
+  "order.delivery_confirmed_supplier": null,
+  "order.delivery_confirmed_finance": null,
+  "order.auto_cancelled_buyer": null,
+  "order.auto_cancelled_supplier": null,
+  "order.auto_confirmed_buyer": null,
+  "order.auto_confirmed_supplier": null,
+  "order.reminder_buyer": null,
+  "shipment.reminder_supplier": null,
+  "shipment.nudge_supplier": null,
+  "shipment.nudge_buyer": null,
+  "system.job_failed": null,
+  // BR-NOT-23 (proposed, B-92).
+  "order.status_changed_buyer": "FF_NOTIFY_ORDER_EVENTS",
+  "order.status_changed_supplier": "FF_NOTIFY_ORDER_EVENTS",
+  // BR-NOT-19 (proposed, B-36).
+  "order.acceptance_warning": "FF_NOTIFY_EXTRA",
+  // BR-ORD-36 (proposed, B-91).
+  "order.delivery_issue_staff": "FF_DELIVERY_CONDITION_ALERTS",
+  // BR-INQ-18 (proposed, B-94).
+  "order.draft_ended_supplier": "FF_INQUIRY_REOPEN_ON_DRAFT_END",
+} as const satisfies Partial<Record<keyof Templates, FlagKey | null>>;
+export type OrderNotificationType = keyof typeof ORDER_NOTIFICATION_FLAGS;
+
+/** Gate of every batched notice type: trade (M3) and order (M4); a registry type in neither is never gated. */
+const NOTICE_FLAGS: Partial<Record<NotificationType, FlagKey | null>> = { ...TRADE_NOTIFICATION_FLAGS, ...ORDER_NOTIFICATION_FLAGS };
+
+/** True when `type` may be sent with these flags. */
+export function noticeEnabled(type: NotificationType, flags: Partial<Record<FlagKey, boolean>>): boolean {
+  const flag = NOTICE_FLAGS[type];
+  return !flag || flags[flag] === true;
+}
+
+/** Staff by role (scope §8: Operations, Finance, Super Admin), in-app and e-mail. */
+export interface StaffAudience {
+  kind: "staff";
+  roles: readonly StaffRole[];
+}
+/** Named users (active accounts only). */
+export interface UsersAudience {
+  kind: "users";
+  userIds: readonly string[];
+}
+export type NoticeAudience = TradeAudience | StaffAudience | UsersAudience;
+
+interface NoticeEntry {
+  type: NotificationType;
+  audience: NoticeAudience;
+  params: unknown;
+  data: Record<string, unknown>;
+}
+
+/** What a flush wrote: the e-mails to send after commit and the recipients considered (before NPREF). */
+export interface FlushResult {
+  emails: PendingNotificationEmail[];
+  recipients: number;
+}
+
+/**
+ * Notices collected during one transaction (ADR-010 item 8). `add()` is synchronous and writes nothing; `flush()` writes
+ * every in-app row with a constant number of statements and returns the e-mails for after commit.
+ */
+export class NoticeBatch {
+  private entries: NoticeEntry[] = [];
+
+  get size(): number {
+    return this.entries.length;
+  }
+
+  /** Adds one notice for an audience. Gated (flag off) and held items are dropped at flush time. */
+  add<T extends NotificationType>(
+    type: T,
+    audience: NoticeAudience,
+    params: ParamsOf<T>,
+    o: { held?: boolean; data?: Record<string, unknown> } = {},
+  ): void {
+    if (o.held) return;
+    this.entries.push({ type, audience, params, data: o.data ?? {} });
+  }
+
+  /** Writes the batch in `tx` and empties it; returns the e-mails to send after commit. */
+  async flush(tx: DbOrTx, flags: Partial<Record<FlagKey, boolean>>): Promise<PendingNotificationEmail[]> {
+    return (await this.flushCounted(tx, flags)).emails;
+  }
+
+  async flushCounted(tx: DbOrTx, flags: Partial<Record<FlagKey, boolean>>): Promise<FlushResult> {
+    const entries = this.entries.filter((e) => noticeEnabled(e.type, flags));
+    this.entries = [];
+    if (!entries.length) return { emails: [], recipients: 0 };
+    const resolve = await loadRecipients(tx, entries.map((e) => e.audience));
+
+    interface Out {
+      entry: NoticeEntry;
+      recipients: Recipient[];
+      event: ReturnType<typeof eventKeyFor>;
+      title: string;
+      body: string | null;
+      link: string;
+      category: NotificationCategory;
+      workspace: WorkspaceKind;
+    }
+    const outs: Out[] = [];
+    let count = 0;
+    for (const entry of entries) {
+      const recipients = resolve(entry.audience);
+      if (!recipients.length) continue;
+      count += recipients.length;
+      const def = NOTIFICATION_TEMPLATES[entry.type];
+      const r = (def.render as (p: unknown) => { title: string; body: string | null; link: string })(entry.params);
+      outs.push({ entry, recipients, event: eventKeyFor(entry.type), ...r, category: def.category, workspace: def.workspace });
+    }
+    if (!outs.length) return { emails: [], recipients: 0 };
+
+    // BR-NOT-17: one preference read for every recipient and event of the batch.
+    const userIds = [...new Set(outs.flatMap((o) => o.recipients.map((r) => r.userId)))];
+    const events = [...new Set(outs.map((o) => o.event).filter((e): e is NonNullable<typeof e> => e !== null))];
+    const prefs = events.length
+      ? await tx.notificationPreference.findMany({
+          where: { userId: { in: userIds }, eventKey: { in: events } },
+          select: { userId: true, eventKey: true, inAppEnabled: true, emailEnabled: true },
+        })
+      : [];
+    const pref = new Map(prefs.map((p) => [`${p.userId}|${p.eventKey}`, p]));
+
+    const rows: { userId: string; type: string; title: string; body: string | null; link: string; data: object }[] = [];
+    const emails: PendingNotificationEmail[] = [];
+    const base = primaryBaseUrl();
+    for (const o of outs) {
+      for (const r of o.recipients) {
+        const p = o.event ? pref.get(`${r.userId}|${o.event}`) : undefined;
+        if (p?.inAppEnabled !== false) {
+          rows.push({
+            userId: r.userId,
+            type: o.entry.type,
+            title: o.title,
+            body: o.body,
+            link: o.link,
+            data: { workspace: o.workspace, category: o.category, ...(o.event ? { event: o.event } : {}), ...o.entry.data },
+          });
+        }
+        if (p?.emailEnabled !== false) emails.push({ to: r.email, title: o.title, body: o.body, url: `${base}${o.link}` });
+      }
+    }
+    if (rows.length) await tx.notification.createMany({ data: rows });
+    return { emails, recipients: count };
+  }
+}
+
+/**
+ * Reads every recipient a set of audiences needs with at most three statements (company members, staff by role, named
+ * users) and returns a resolver. Company audiences are cached per (kind, company, permission).
+ */
+async function loadRecipients(tx: DbOrTx, audiences: readonly NoticeAudience[]): Promise<(a: NoticeAudience) => Recipient[]> {
+  const buyerIds = new Set<string>();
+  const supplierIds = new Set<string>();
+  const roles = new Set<StaffRole>();
+  const named = new Set<string>();
+  for (const a of audiences) {
+    if (a.kind === "buyer") buyerIds.add(a.companyId);
+    else if (a.kind === "supplier") supplierIds.add(a.companyId);
+    else if (a.kind === "staff") a.roles.forEach((r) => roles.add(r));
+    else if (a.kind === "users") a.userIds.forEach((u) => named.add(u));
+  }
+  const or = [
+    ...(buyerIds.size ? [{ companyKind: "buyer" as const, buyerCompanyId: { in: [...buyerIds] } }] : []),
+    ...(supplierIds.size ? [{ companyKind: "supplier" as const, supplierCompanyId: { in: [...supplierIds] } }] : []),
+  ];
+  const members = or.length
+    ? await tx.membership.findMany({
+        where: { OR: or, user: { status: "active", deletedAt: null } },
+        select: { companyKind: true, buyerCompanyId: true, supplierCompanyId: true, role: true, user: { select: { id: true, email: true } } },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
+  const staff = roles.size
+    ? await tx.user.findMany({
+        where: { status: "active", deletedAt: null, staffRoles: { some: { role: { in: [...roles] } } } },
+        select: { id: true, email: true, staffRoles: { select: { role: true } } },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
+  const users = named.size
+    ? await tx.user.findMany({
+        where: { id: { in: [...named] }, status: "active", deletedAt: null },
+        select: { id: true, email: true },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
+  const cache = new Map<string, Recipient[]>();
+  return (a) => {
+    const key =
+      a.kind === "staff"
+        ? `staff|${[...a.roles].sort().join(",")}`
+        : a.kind === "users"
+          ? `users|${[...a.userIds].sort().join(",")}`
+          : `${a.kind}|${a.companyId}|${a.permission}`;
+    const hit = cache.get(key);
+    if (hit) return hit;
+    let out: Recipient[];
+    if (a.kind === "staff") {
+      out = staff.filter((u) => u.staffRoles.some((r) => a.roles.includes(r.role))).map((u) => ({ userId: u.id, email: u.email }));
+    } else if (a.kind === "users") {
+      const want = new Set(a.userIds);
+      out = users.filter((u) => want.has(u.id)).map((u) => ({ userId: u.id, email: u.email }));
+    } else {
+      out = members
+        .filter(
+          (m) =>
+            m.companyKind === a.kind &&
+            (a.kind === "buyer" ? m.buyerCompanyId : m.supplierCompanyId) === a.companyId &&
+            roleGrants(`${a.kind}.${m.role}` as RoleCode, a.permission),
+        )
+        .map((m) => ({ userId: m.user.id, email: m.user.email }));
+    }
+    // One user is notified once per notice even if several memberships match.
+    out = [...new Map(out.map((r) => [r.userId, r])).values()];
+    cache.set(key, out);
+    return out;
+  };
+}
 
 /** Which company's members hear about it, and the view key they must hold (scope §7). */
 export interface TradeAudience {
@@ -95,11 +359,12 @@ export async function notifyTrade<T extends TradeNotificationType>(
   o: NotifyTradeOptions = {},
 ): Promise<number> {
   if (o.held || !tradeNoticeEnabled(type, t.flags)) return 0;
-  const recipients = await tradeRecipients(t.tx, audience);
-  if (!recipients.length) return 0;
-  const emails = await dispatchNotification(t.tx, type, recipients, params as never, o.data ?? {});
+  // The batched path on a batch of one, flushed now so the caller gets its count (ADR-010 item 8: one code path).
+  const one = new NoticeBatch();
+  one.add(type, audience, params, { data: o.data });
+  const { emails, recipients } = await one.flushCounted(t.tx, t.flags);
   t.queueEmails(emails);
-  return recipients.length;
+  return recipients;
 }
 
 /**

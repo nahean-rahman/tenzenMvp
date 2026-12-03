@@ -367,9 +367,10 @@ test.describe("@WF-017 RFQ detail", () => {
     const text = `${order.publicId} · Pending Supplier Acceptance`;
     await expect(page.getByTestId("rfq-notice")).toContainText(text);
     await expect(page.getByTestId("rfq-order")).toHaveText(`Order ${text}`);
-    // CTO D2: no order link while FF_RELEASE_M4_ORDERS is off.
-    await expect(page.locator('a[href*="/orders"]')).toHaveCount(0);
-    await expect(page.getByTestId("rfq-order").locator("a")).toHaveCount(0);
+    // FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): the order id is the one link in the
+    // order line and opens WF-026 (plain text under D2 before); the target is checked at the end of this test.
+    await expect(page.getByTestId("rfq-order").locator("a")).toHaveCount(1);
+    await expect(page.getByTestId("rfq-order-link")).toHaveAttribute("href", `/buyer/orders/${order.publicId}`);
     await expect(page.getByTestId("rfq-status").locator("[data-status]")).toHaveAttribute("data-status", "awarded");
     await expect(statusOf(page, a.id)).toContainText("Accepted");
     await expect(statusOf(page, b.id)).toContainText("Not Selected");
@@ -388,6 +389,10 @@ test.describe("@WF-017 RFQ detail", () => {
     await expect(page.getByTestId("rfq-status").locator("[data-status]")).toHaveAttribute("data-status", "closed");
     await expect(page.getByTestId("rfq-order")).toHaveText(`Order ${text}`);
     await expect(page.getByTestId("rfq-actions")).toHaveCount(0);
+    // The order link opens WF-026 (FF_RELEASE_M4_ORDERS, T4-36).
+    await page.getByTestId("rfq-order-link").click();
+    await expect(page).toHaveURL(new RegExp(`/buyer/orders/${order.publicId}$`));
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(order.publicId);
   });
 
   test("@WF-017 stale data: a 409 says what changed and reloads (BQT-03)", async ({ page }) => {

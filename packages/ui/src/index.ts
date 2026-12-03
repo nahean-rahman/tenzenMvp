@@ -275,6 +275,75 @@ export {
   type ReasonDialogResult,
 } from "./components/reason-dialog";
 
+// M4 order components A (T4-13). Presentational only: props mirror the M4 contract (OrderCore, OrderLine, OrderEvent).
+export {
+  DisputedChip,
+  OrderStatusBadge,
+  PaymentStatusBadge,
+  ShipmentStatusBadge,
+  type OrderStatusBadgeProps,
+  type PaymentStatusBadgeProps,
+} from "./components/order-status";
+export {
+  OrderLifecycleStepper,
+  type OrderLifecycleStepperProps,
+} from "./components/order-lifecycle";
+export {
+  ActivityTimeline,
+  type ActivityEvent,
+  type ActivityTimelineProps,
+} from "./components/activity-timeline";
+export { OrderDeadline, type OrderDeadlineProps } from "./components/order-deadline";
+export {
+  OrderLinesTable,
+  type OrderLineView,
+  type OrderLinesTableProps,
+} from "./components/order-lines";
+export {
+  CHECKOUT_STEPS,
+  CheckoutStepper,
+  SupplierDraftCard,
+  type CheckoutStepId,
+  type CheckoutStepperProps,
+  type SupplierDraftCardProps,
+} from "./components/checkout";
+
+// M4 shipment and document components B (T4-14).
+export {
+  MANUAL_TRACKING_NOTE,
+  ShipmentTracker,
+  type ShipmentTrackerProps,
+  type TrackerEvent,
+  type TrackerShipment,
+} from "./components/shipment-tracker";
+export {
+  EMPTY_SHIPMENT_DELAY,
+  EMPTY_SHIPMENT_EVENT,
+  ShipmentDelayFields,
+  ShipmentEventFields,
+  type ShipmentDelayFieldsProps,
+  type ShipmentEventFieldsProps,
+} from "./components/shipment-event-fields";
+export {
+  DocumentList,
+  type DocumentItem,
+  type DocumentListProps,
+  type DocumentUploadConfig,
+} from "./components/document-list";
+export {
+  DeliveryConfirmDialog,
+  type DeliveryConfirmDialogProps,
+  type DeliveryConfirmResult,
+} from "./components/delivery-confirm-dialog";
+export {
+  OrderActionDialog,
+  type OrderAction,
+  type OrderActionDialogProps,
+  type OrderActionResult,
+} from "./components/order-action-dialog";
+export { ExceptionChip, type ExceptionChipProps } from "./components/exception-chip";
+export { KpiTile, KpiTileGrid, type KpiTileProps } from "./components/kpi-tile";
+
 // Pure logic (also importable without React).
 export * from "./status";
 export * from "./lib/toast-store";
@@ -286,5 +355,7 @@ export * from "./lib/rich-text";
 export * from "./lib/tree";
 export * from "./lib/document-checklist";
 export * from "./lib/discovery";
+export * from "./lib/responsive-image";
 export * from "./lib/quoting";
 export * from "./lib/messaging";
+export * from "./lib/orders";

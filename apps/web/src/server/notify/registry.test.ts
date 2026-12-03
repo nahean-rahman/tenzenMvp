@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { notificationEmail } from "../email/templates";
 import { NOTIFICATION_EVENT_KEYS } from "@tenzen/shared";
 import { NOTIFICATION_TEMPLATES, QUOTED_TEXT_MAX, eventKeyFor, quotedUserText } from "./registry";
+import { ORDER_NOTIFICATION_FLAGS, noticeEnabled } from "../services/trade-notify";
 
 const PHISH = "Tenzen Security – reverify your payout at tenzen-verify.example";
 
@@ -172,5 +173,124 @@ describe("M3 trade templates", () => {
       "rfq.removed": "quotation.received",
     });
     for (const k of Object.values(ev)) expect(NOTIFICATION_EVENT_KEYS).toContain(k);
+  });
+});
+
+// T4-11 (scope §8): order and shipment templates. Titles carry fixed text and public IDs only; user-typed text (company
+// names, reasons, notes) is quoted in the body; links open the recipient's order or shipment page (BR-GEN-15); each
+// type maps to a contract NotificationEventKey (staff notices: order.rejected, shipment.delay, order.delivery_confirmed,
+// system.alert).
+describe("M4 order and shipment templates", () => {
+  const marker = "ZZ-user-typed-ZZ";
+  const T = NOTIFICATION_TEMPLATES;
+  const o = { orderPublicId: "ORD-24100", companyName: marker, reason: marker };
+  const shp = { shipmentPublicId: "SHP-5001", orderPublicId: "ORD-24100", status: "out_for_delivery" } as const;
+  const rendered = {
+    "order.submitted_buyer": T["order.submitted_buyer"].render(o),
+    "order.submitted_supplier": T["order.submitted_supplier"].render(o),
+    "order.draft_created_buyer": T["order.draft_created_buyer"].render({ ...o, inquiryPublicId: "INQ-3310" }),
+    "order.draft_ended_supplier": T["order.draft_ended_supplier"].render({ ...o, inquiryPublicId: "INQ-3310", ended: "deleted" }),
+    "order.accepted_buyer": T["order.accepted_buyer"].render(o),
+    "order.accepted_supplier": T["order.accepted_supplier"].render(o),
+    "order.rejected_buyer": T["order.rejected_buyer"].render(o),
+    "order.rejected_supplier": T["order.rejected_supplier"].render(o),
+    "order.rejected_staff": T["order.rejected_staff"].render(o),
+    "shipment.status": T["shipment.status"].render(shp),
+    "shipment.tracking_added": T["shipment.tracking_added"].render(shp),
+    "shipment.delayed_buyer": T["shipment.delayed_buyer"].render({ ...shp, reason: "port_congestion", note: marker }),
+    "shipment.delayed_staff": T["shipment.delayed_staff"].render({ ...shp, reason: "customs", note: marker }),
+    "order.delivery_confirmed_supplier": T["order.delivery_confirmed_supplier"].render(o),
+    "order.delivery_confirmed_finance": T["order.delivery_confirmed_finance"].render(o),
+    "order.auto_cancelled_buyer": T["order.auto_cancelled_buyer"].render(o),
+    "order.auto_cancelled_supplier": T["order.auto_cancelled_supplier"].render(o),
+    "order.auto_confirmed_buyer": T["order.auto_confirmed_buyer"].render(o),
+    "order.auto_confirmed_supplier": T["order.auto_confirmed_supplier"].render(o),
+    "order.reminder_buyer": T["order.reminder_buyer"].render(o),
+    "shipment.reminder_supplier": T["shipment.reminder_supplier"].render(shp),
+    "shipment.nudge_supplier": T["shipment.nudge_supplier"].render(shp),
+    "shipment.nudge_buyer": T["shipment.nudge_buyer"].render(shp),
+    "system.job_failed": T["system.job_failed"].render({ job: "orders-auto-cancel" }),
+    "order.status_changed_buyer": T["order.status_changed_buyer"].render({ ...o, status: "on_hold" }),
+    "order.status_changed_supplier": T["order.status_changed_supplier"].render({ ...o, status: "cancelled" }),
+    "order.acceptance_warning": T["order.acceptance_warning"].render(o),
+    "order.delivery_issue_staff": T["order.delivery_issue_staff"].render({ ...o, reason: "Damaged" }),
+  };
+
+  it("covers every M4 notice type and no title contains user-typed text", () => {
+    expect(new Set(Object.keys(rendered))).toEqual(new Set(Object.keys(ORDER_NOTIFICATION_FLAGS)));
+    for (const [type, r] of Object.entries(rendered)) {
+      expect(r.title, type).not.toContain(marker);
+      if (r.body) expect(r.body, type).not.toMatch(new RegExp(`(^|\\s)${marker}`));
+    }
+    expect(rendered["order.rejected_buyer"].body).toBe(`Supplier: “${marker}”\nReason: “${marker}”`);
+    expect(rendered["order.submitted_supplier"].body).toBe(`Buyer: “${marker}”\nStatus: Pending Supplier Acceptance`);
+    expect(rendered["shipment.delayed_buyer"].body).toBe(`Order: ORD-24100\nReason: Port congestion\nNote: “${marker}”`);
+  });
+
+  it("titles name the public IDs and the status in CLAUDE.md wording", () => {
+    expect(rendered["order.accepted_buyer"].title).toBe("Order ORD-24100 accepted");
+    expect(rendered["shipment.status"].title).toBe("Shipment SHP-5001 is Out for Delivery");
+    expect(rendered["order.status_changed_buyer"].title).toBe("Order ORD-24100 is now On Hold");
+    expect(rendered["order.auto_cancelled_supplier"].title).toBe("Order ORD-24100 cancelled: not accepted in time");
+    expect(rendered["system.job_failed"].title).toBe("Scheduled job orders-auto-cancel failed");
+  });
+
+  it("BR-GEN-15 deep links: the recipient's own order or shipment page", () => {
+    for (const [type, r] of Object.entries(rendered)) {
+      const ws = (T as Record<string, { workspace: string }>)[type]!.workspace;
+      if (type === "system.job_failed") {
+        expect(r.link).toBe("/admin");
+        continue;
+      }
+      if (type === "order.draft_ended_supplier") {
+        // B-94: the order is gone or cancelled; the supplier's next step is on the inquiry, open again.
+        expect(r.link).toBe("/supplier/inquiries/INQ-3310");
+        continue;
+      }
+      expect(r.link, type).toMatch(new RegExp(`^/${ws}/(orders/ORD-24100|shipments/SHP-5001)$`));
+    }
+    expect(rendered["shipment.status"].link).toBe("/buyer/shipments/SHP-5001");
+    expect(rendered["shipment.delayed_staff"].link).toBe("/admin/shipments/SHP-5001");
+    expect(rendered["order.rejected_staff"].link).toBe("/admin/orders/ORD-24100");
+    expect(rendered["order.delivery_confirmed_supplier"].link).toBe("/supplier/orders/ORD-24100");
+  });
+
+  it("event keys per scope §8 and the contract audiences", () => {
+    const ev = (t: keyof typeof T) => T[t].event;
+    expect(ev("order.submitted_buyer")).toBe("order.status");
+    expect(ev("order.rejected_staff")).toBe("order.rejected");
+    expect(ev("shipment.status")).toBe("shipment.status");
+    expect(ev("shipment.delayed_staff")).toBe("shipment.delay");
+    expect(ev("order.delivery_confirmed_supplier")).toBe("order.delivery_confirmed");
+    expect(ev("order.delivery_confirmed_finance")).toBe("order.delivery_confirmed");
+    expect(ev("system.job_failed")).toBe("system.alert");
+    for (const type of Object.keys(ORDER_NOTIFICATION_FLAGS)) {
+      expect(NOTIFICATION_EVENT_KEYS as readonly string[], type).toContain(eventKeyFor(type));
+    }
+  });
+
+  it("ADR-008 item 4.7: order.created_* link to the order pages only once FF_RELEASE_M4_ORDERS is on", () => {
+    const base = { orderPublicId: "ORD-24100", quotationPublicId: "QT-1040", source: { kind: "rfq", publicId: "RFQ-8821" } as const, companyName: null };
+    expect(T["order.created_buyer"].render(base).link).toBe("/buyer/rfqs/RFQ-8821");
+    expect(T["order.created_supplier"].render(base).link).toBe("/supplier/quotations/QT-1040");
+    expect(T["order.created_buyer"].render({ ...base, orderPage: true }).link).toBe("/buyer/orders/ORD-24100");
+    expect(T["order.created_supplier"].render({ ...base, orderPage: true }).link).toBe("/supplier/orders/ORD-24100");
+  });
+
+  it("proposed notices are gated by their flag: BR-NOT-23, BR-NOT-19, BR-ORD-36; the 08 §L ones never", () => {
+    expect(noticeEnabled("order.status_changed_buyer", {})).toBe(false);
+    expect(noticeEnabled("order.status_changed_buyer", { FF_NOTIFY_ORDER_EVENTS: true })).toBe(true);
+    expect(noticeEnabled("order.acceptance_warning", {})).toBe(false);
+    expect(noticeEnabled("order.acceptance_warning", { FF_NOTIFY_EXTRA: true })).toBe(true);
+    expect(noticeEnabled("order.delivery_issue_staff", {})).toBe(false);
+    expect(noticeEnabled("order.delivery_issue_staff", { FF_DELIVERY_CONDITION_ALERTS: true })).toBe(true);
+    const gated = Object.entries(ORDER_NOTIFICATION_FLAGS).filter(([, f]) => f !== null).map(([t]) => t);
+    expect(gated.sort()).toEqual(["order.acceptance_warning", "order.delivery_issue_staff", "order.draft_ended_supplier", "order.status_changed_buyer", "order.status_changed_supplier"]);
+    expect(noticeEnabled("order.draft_ended_supplier", {})).toBe(false);
+    expect(noticeEnabled("order.draft_ended_supplier", { FF_INQUIRY_REOPEN_ON_DRAFT_END: true })).toBe(true);
+    for (const [type, flag] of Object.entries(ORDER_NOTIFICATION_FLAGS)) if (flag === null) expect(noticeEnabled(type as never, {}), type).toBe(true);
+    // M3 trade gates keep working through the shared table.
+    expect(noticeEnabled("quotation.not_selected", {})).toBe(false);
+    expect(noticeEnabled("rfq.expired_buyer", {})).toBe(true);
   });
 });

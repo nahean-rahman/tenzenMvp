@@ -8,6 +8,13 @@
 // row counts as absent while its flag is off: findTransition/assertTransition/canTransition/nextStatuses take the
 // resolved flags and skip such rows, so a move that only matches an off row is 409 `invalid_state_transition`.
 // Callers that pass no flags see every flagged row as off.
+//
+// ADR-010 item 2: a row may instead carry an `unlessFlag` (the mirror image): the row counts as absent while that flag
+// is ON. Used where a proposed rule REMOVES an approved move (B-13: with FF_PAYMENT_INSTALMENTS on, delivery
+// confirmation no longer moves an `awaiting` payment).
+//
+// Actors (ADR-010 item 2, CTO D2): `assertTransitionBy()` also checks that the caller's permission key (or `system`) is
+// listed on the matched row; a mismatch throws TransitionActorError, which the HTTP layer maps to 403 `forbidden`.
 import type { FlagKey } from "./feature-flags";
 
 /** Resolved feature flags as the machine helpers read them (a missing key counts as off). */
@@ -21,7 +28,12 @@ export interface Transition<S extends string> {
   actors: readonly string[];
   /** Proposed row (ADR-008 item 2): legal only while this flag is on. */
   flag?: FlagKey;
+  /** ADR-010 item 2: legal only while this flag is OFF (a proposed rule that removes an approved move). */
+  unlessFlag?: FlagKey;
 }
+
+/** The optional fifth element of a machine row: a flag name (ADR-008) or both gates (ADR-010). */
+export type RowGate = FlagKey | { flag?: FlagKey; unlessFlag?: FlagKey };
 
 export interface StatusMachine<S extends string> {
   name: string;
@@ -38,14 +50,22 @@ function machine<S extends string>(
   terminal: readonly S[],
   rows: readonly (
     | readonly [S | readonly S[], S, string, readonly string[]]
-    | readonly [S | readonly S[], S, string, readonly string[], FlagKey]
+    | readonly [S | readonly S[], S, string, readonly string[], RowGate]
   )[],
 ): StatusMachine<S> {
   const transitions: Transition<S>[] = [];
-  for (const [from, to, action, actors, flag] of rows) {
+  for (const [from, to, action, actors, gate] of rows) {
+    const g = typeof gate === "string" ? { flag: gate } : (gate ?? {});
     for (const f of (Array.isArray(from) ? from : [from]) as S[]) {
       if (f === to) throw new Error(`${name}: self transition ${f} (${action}) is not a status change`);
-      transitions.push(flag ? { from: f, to, action, actors, flag } : { from: f, to, action, actors });
+      transitions.push({
+        from: f,
+        to,
+        action,
+        actors,
+        ...(g.flag ? { flag: g.flag } : {}),
+        ...(g.unlessFlag ? { unlessFlag: g.unlessFlag } : {}),
+      });
     }
   }
   return { name, states, initial, terminal, transitions };
@@ -103,7 +123,10 @@ export const orderMachine = machine<OrderStatus>(
       "mark_ready",
       ["supplier.orders.update", "supplier.shipments.write"],
     ],
-    ["ready_for_shipment", "shipped", "ship", ["supplier.shipments.write"]],
+    // ADR-010 item 2 / CTO sign-off point 1: Operations may step the order through Shipped on the way to an evidenced
+    // "mark delivered" (ASHP-05 from a `ready` or `booked` shipment).
+    ["ready_for_shipment", "shipped", "ship", ["supplier.shipments.write", "admin.shipments.manage"]],
+    // CTO D2: no carrier actor in V1 (D-02); supplier logistics and Operations record the events.
     ["shipped", "in_transit", "in_transit", ["supplier.shipments.write", "admin.shipments.manage"]],
     ["in_transit", "delivered", "deliver", ["supplier.shipments.write", "admin.shipments.manage"]],
     ["in_transit", "delivered", "confirm_delivery", ["buyer.orders.confirm_delivery"]],
@@ -135,7 +158,20 @@ export const orderMachine = machine<OrderStatus>(
 export function assertForcedOrderStatus(from: OrderStatus, to: OrderStatus): void {
   if (from === to) throw new InvalidTransitionError("order", from, to, "force_status");
   if (!ORDER_STATUSES.includes(to)) throw new InvalidTransitionError("order", from, to, "force_status");
+  // Security M4 L-3 (T4-43, ADR-010 item 4 amendment): Payment Cleared and Completed belong to M5 Finance clearance
+  // (`admin.finance.clear`, BR-DSP-02 dispute hold). Until M5 ships them, force status may not reach them (409).
+  if (FORCE_STATUS_REFUSED_TARGETS.includes(to)) throw new InvalidTransitionError("order", from, to, "force_status");
 }
+
+/**
+ * Targets force status refuses: `on_hold` (use AORD-06 so `on_hold_from_status` is set) and, in M4, the M5 clearance
+ * statuses `payment_cleared` / `completed` (security M4 L-3).
+ */
+export const FORCE_STATUS_REFUSED_TARGETS: readonly OrderStatus[] = ["on_hold", "payment_cleared", "completed"];
+
+/** The statuses Operations may choose for force status (AORD-04) from `from`. */
+export const forceStatusTargets = (from: OrderStatus): OrderStatus[] =>
+  ORDER_STATUSES.filter((s) => s !== from && !FORCE_STATUS_REFUSED_TARGETS.includes(s));
 
 // ---- Inquiry --------------------------------------------------------------------------------------------
 export const INQUIRY_STATUSES = [
@@ -171,6 +207,10 @@ export const inquiryMachine = machine<InquiryStatus>(
     [INQUIRY_OPEN, "closed", "close", ["buyer.inquiries.write", "supplier.inquiries.write"]],
     // BR-ADM-16 (proposed, B-70): staff Close of a held inquiry (ATRD-14).
     [INQUIRY_OPEN, "closed", "close_held", ["admin.trade.manage"], "FF_TRADE_HOLD"],
+    // BR-INQ-18 (proposed, B-94; T4-43): the Draft a Convert to order (SINQ-08) created was deleted (ORD-04) or
+    // cancelled (ORD-07 / AORD-08) → the inquiry returns to the open status it had before the conversion. One row per
+    // open status; the service picks the one the conversion's audit row names. Off → `converted_order` stays terminal.
+    ...INQUIRY_OPEN.map((to) => ["converted_order", to, "draft_ended", ["system"], "FF_INQUIRY_REOPEN_ON_DRAFT_END"] as const),
   ],
 );
 
@@ -555,10 +595,13 @@ export const SHIPMENT_STATUSES = [
 export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
 const SHP_W = ["supplier.shipments.write"];
 const SHP_WA = ["supplier.shipments.write", "admin.shipments.manage"];
+// ADR-010 item 2 (S1, CTO D4): SSHP-02 creates every M4 shipment in `ready`; `preparing` and `preparing → ready` stay
+// for later use and no M4 endpoint reaches them. `deliver` also lists `system`: the buyer's confirmation from In
+// Transit (ORD-08) delivers the shipment with the system actor (CTO D2).
 export const shipmentMachine = machine<ShipmentStatus>(
   "shipment",
   SHIPMENT_STATUSES,
-  ["preparing"],
+  ["preparing", "ready"],
   ["delivered"],
   [
     ["preparing", "ready", "mark_ready", SHP_W],
@@ -585,7 +628,7 @@ export const shipmentMachine = machine<ShipmentStatus>(
       ],
       "delivered",
       "deliver",
-      SHP_WA,
+      [...SHP_WA, "system"],
     ],
   ],
 );
@@ -610,6 +653,9 @@ export const paymentMachine = machine<PaymentStatus>(
   ["refunded"],
   [
     ["awaiting", "received", "record_receipt", ["admin.finance.clear"]],
+    // BR-PAY-03 / CTO D1 (P1): delivery confirmation moves the tracking record to Pending Clearance from Awaiting or
+    // Received. B-13 (FF_PAYMENT_INSTALMENTS, proposed) requires full receipt first: with it on, only Received moves.
+    ["awaiting", "pending_clearance", "delivery_confirmed", ["system"], { unlessFlag: "FF_PAYMENT_INSTALMENTS" }],
     ["received", "pending_clearance", "delivery_confirmed", ["system"]],
     ["pending_clearance", "cleared", "clear", ["admin.finance.clear"]],
     [["pending_clearance", "received"], "on_hold", "hold", ["admin.finance.clear", "system"]],
@@ -721,9 +767,9 @@ export class InvalidTransitionError extends Error {
   }
 }
 
-/** True when the row is usable with these flags (an unflagged row always is). */
+/** True when the row is usable with these flags (an unflagged row always is; `unlessFlag` rows only while it is off). */
 export function rowEnabled(t: Transition<string>, flags?: MachineFlags): boolean {
-  return !t.flag || flags?.[t.flag] === true;
+  return (!t.flag || flags?.[t.flag] === true) && (!t.unlessFlag || flags?.[t.unlessFlag] !== true);
 }
 
 export function findTransition<S extends string>(
@@ -768,4 +814,140 @@ export function assertTransition<S extends string>(
 /** Statuses reachable in one step (for "available actions" UIs); flagged rows only with their flag on. */
 export function nextStatuses<S extends string>(m: StatusMachine<S>, from: S, flags?: MachineFlags): S[] {
   return [...new Set(m.transitions.filter((t) => t.from === from && rowEnabled(t, flags)).map((t) => t.to))];
+}
+
+/**
+ * Thrown when a legal move is attempted by an actor its machine row does not list (ADR-010 item 2, CTO D2). The HTTP
+ * layer maps it to 403 `forbidden`; nothing is written.
+ */
+export class TransitionActorError extends Error {
+  readonly reason = "forbidden";
+  constructor(
+    readonly machine: string,
+    readonly from: string,
+    readonly to: string,
+    readonly attemptedAction: string,
+    readonly actor: string,
+  ) {
+    super(`${machine}: ${actor} may not ${attemptedAction} (${from} → ${to})`);
+    this.name = "TransitionActorError";
+  }
+}
+
+/**
+ * `assertTransition` plus the actor check: the row (from, to, action) must exist and be enabled with these flags
+ * (else InvalidTransitionError → 409), and `actor` (the permission key the endpoint checked, or `system`) must be one of
+ * its actors (else TransitionActorError → 403).
+ */
+export function assertTransitionBy<S extends string>(
+  m: StatusMachine<S>,
+  from: S,
+  to: S,
+  action: string,
+  actor: string,
+  flags?: MachineFlags,
+): Transition<S> {
+  const t = assertTransition(m, from, to, action, flags);
+  if (!t.actors.includes(actor)) throw new TransitionActorError(m.name, from, to, action, actor);
+  return t;
+}
+
+// ---- Orders and shipments: lifecycle, BR-ORD-13 mapping and deadlines (ADR-010 items 2, 4 and 6) ---------------------
+/** The ten lifecycle statuses in CLAUDE.md order (side states `cancelled`, `rejected`, `on_hold` excluded). */
+export const ORDER_LIFECYCLE = [
+  "draft",
+  "pending_supplier_acceptance",
+  "accepted",
+  "processing",
+  "ready_for_shipment",
+  "shipped",
+  "in_transit",
+  "delivered",
+  "payment_cleared",
+  "completed",
+] as const satisfies readonly OrderStatus[];
+export type OrderLifecycleStatus = (typeof ORDER_LIFECYCLE)[number];
+export const ORDER_SIDE_STATES = ["cancelled", "rejected", "on_hold"] as const satisfies readonly OrderStatus[];
+
+/** Position of a status in ORDER_LIFECYCLE; -1 for a side state. */
+export function orderLifecycleIndex(s: OrderStatus): number {
+  return (ORDER_LIFECYCLE as readonly string[]).indexOf(s);
+}
+
+/**
+ * BR-ORD-13 (scope §5 S2): the order status a shipment status implies. Ready ↔ Ready for Shipment; Picked Up / At
+ * Origin Port / Departed ↔ Shipped; In Transit / Arrived / Customs Cleared / Out for Delivery ↔ In Transit; Delivered ↔
+ * Delivered. `preparing` and `booked` have no order counterpart (null: the order stays where it is).
+ */
+export function orderStatusForShipment(s: ShipmentStatus): OrderStatus | null {
+  switch (s) {
+    case "preparing":
+    case "booked":
+      return null;
+    case "ready":
+      return "ready_for_shipment";
+    case "picked_up":
+    case "at_origin_port":
+    case "departed":
+      return "shipped";
+    case "in_transit":
+    case "arrived":
+    case "customs_cleared":
+    case "out_for_delivery":
+      return "in_transit";
+    case "delivered":
+      return "delivered";
+  }
+}
+
+/** The order machine action that steps the order INTO each status a shipment can drive it to (ADR-010 item 4). */
+export const ORDER_STEP_ACTIONS: Partial<Record<OrderStatus, string>> = {
+  ready_for_shipment: "mark_ready",
+  shipped: "ship",
+  in_transit: "in_transit",
+  delivered: "deliver",
+};
+
+/**
+ * ADR-010 item 4 (S3, CTO D4): the statuses an order passes through to follow its shipment to `target`, in order and
+ * including `target`. Empty when the target is null, equal, or behind the order (after a force status); null when the
+ * order is in a side state (the caller answers 409 for the whole request).
+ */
+export function orderStepsTo(current: OrderStatus, target: OrderStatus | null): OrderStatus[] | null {
+  if ((ORDER_SIDE_STATES as readonly string[]).includes(current)) return null;
+  if (target === null) return [];
+  const from = orderLifecycleIndex(current);
+  const to = orderLifecycleIndex(target);
+  if (to <= from) return [];
+  return ORDER_LIFECYCLE.slice(from + 1, to + 1) as OrderStatus[];
+}
+
+/** CLAUDE.md automatic rules; constants while FF_EDITABLE_ORDER_RULES is off (B-16). */
+export const ORDER_ACCEPTANCE_DAYS = 5;
+export const ORDER_AUTO_CONFIRM_DAYS = 7;
+export const ORDER_CLEARANCE_DAYS = 3;
+const ORDER_DAY_MS = 86_400_000;
+/** `at` plus whole days (timestamps; no day rounding, ADR-010 item 6). */
+export const addOrderDays = (at: Date, days: number): Date => new Date(at.getTime() + days * ORDER_DAY_MS);
+
+/**
+ * ADR-010 item 6 (CTO D12): `cancelled` when the order waits for the supplier and its acceptance deadline is at or
+ * before `at`; otherwise the stored status. Writes judge against this, so a late accept is 409 before CRON-04 runs.
+ */
+export function effectiveOrderStatus(status: OrderStatus, acceptanceDeadline: Date | null, at: Date): OrderStatus {
+  return status === "pending_supplier_acceptance" && acceptanceDeadline !== null && acceptanceDeadline.getTime() <= at.getTime()
+    ? "cancelled"
+    : status;
+}
+
+/**
+ * ADR-010 item 6: when CRON-05 may auto-confirm the order: the stored `auto_confirm_due_at` (set to `delivered_at` +
+ * 7 d on entering Delivered; B-88 may move it later). Null when the order is not waiting for confirmation.
+ */
+export function autoConfirmDueAt(order: {
+  status: OrderStatus;
+  deliveryConfirmedAt: Date | null;
+  autoConfirmDueAt: Date | null;
+}): Date | null {
+  return order.status === "delivered" && order.deliveryConfirmedAt === null ? order.autoConfirmDueAt : null;
 }

@@ -279,6 +279,8 @@ enum ShipmentEventSource {
   supplier
   admin
   carrier
+  // M4 (ADR-010 item 1): automatic moves, e.g. the shipment delivered by the buyer's confirmation (ORD-08).
+  system
 
   @@map("shipment_event_source")
 }
@@ -302,6 +304,92 @@ enum PaymentStatus {
   partially_refunded
 
   @@map("payment_status")
+}
+
+// M4 S3 (CTO D1, BR-PAY-01, B-13): why a payment tracking record exists. `order_accepted` is the one record per
+// order created when the supplier accepts (partial unique index payments_one_per_order_uq). `instalment` rows are
+// written only with FF_PAYMENT_INSTALMENTS on (B-13); `finance_manual` is the M5 Finance path.
+enum PaymentCreatedReason {
+  order_accepted
+  instalment
+  finance_manual
+
+  @@map("payment_created_reason")
+}
+
+// M4 T4-16b (contract OrderMessage `kind`, ORD-09 / SORD-11): the kind of an order-thread message. Null = a plain
+// message; `change_request` = posted by SORD-05 Request changes. Other threads leave it null.
+enum MessageKind {
+  message
+  change_request
+
+  @@map("message_kind")
+}
+
+// M4 S2 (CTO D8, ADR-010 item 5): order timeline entry kinds.
+enum OrderEventKind {
+  status_changed
+  delivery_confirmed
+  auto_confirmed
+  shipment_created
+  shipment_status
+  shipment_delayed
+  tracking_added
+  document_uploaded
+  progress_note
+  deadline_extended
+  deadline_warning
+  reminder_sent
+  payment_status
+  // staff-only kinds (visibility = staff)
+  flag_set
+  flag_cleared
+  staff_note
+  nudge
+  // staff-only, flag-on only (T4-02 contract): FF_ORDER_DOCUMENT_LOCKS (B-85), FF_SHIPMENT_REASSIGN (B-86)
+  documents_unlocked
+  shipment_reassigned
+
+  @@map("order_event_kind")
+}
+
+// ADR-010 item 5: who may read a timeline entry. `staff` entries are never returned to buyers or suppliers.
+enum OrderEventVisibility {
+  parties
+  staff
+
+  @@map("order_event_visibility")
+}
+
+// Who caused an order timeline entry. `system` = jobs (CRON-04/05) and automatic moves; actor_id is then NULL.
+enum OrderEventActor {
+  buyer
+  supplier
+  staff
+  system
+
+  @@map("order_event_actor")
+}
+
+// M4 S4 (BR-ORD-23, BR-SUP-04, B-84, B-91): type of an Ops order flag stored in flag_hits (target `order`).
+enum OrderFlagType {
+  late_acceptance
+  production_delay
+  shipment_delayed
+  document_missing
+  payment_exception
+  supplier_suspended
+  delivery_issue
+
+  @@map("order_flag_type")
+}
+
+// M4 S9 (B-32, BR-SHP-09 proposed, FF_SHIPMENT_INCIDENTS): incident record status.
+enum ShipmentExceptionStatus {
+  open
+  resolved
+
+  @@map("shipment_exception_status")
 }
 
 enum SettlementStatus {
@@ -688,6 +776,15 @@ model User {
   tradeCasesAssigned           TradeCase[]              @relation("TradeCase_assignedTo")
   tradeCasesEscalated          TradeCase[]              @relation("TradeCase_escalatedBy")
   tradeNotes                   TradeNote[]              @relation("TradeNote_author")
+  ordersRejected               Order[]                  @relation("Order_rejectedBy")
+  ordersPlaced                 Order[]                  @relation("Order_placedByUser")
+  ordersCancelled              Order[]                  @relation("Order_cancelledBy")
+  ordersDeadlineExtended       Order[]                  @relation("Order_deadlineExtendedBy")
+  orderEvents                  OrderEvent[]             @relation("OrderEvent_actor")
+  shipmentExceptionsSet        Shipment[]               @relation("Shipment_exceptionSetBy")
+  documentsUnlocked            Document[]               @relation("Document_unlockedBy")
+  shipmentIncidentsOpened      ShipmentException[]      @relation("ShipmentException_openedBy")
+  shipmentIncidentsResolved    ShipmentException[]      @relation("ShipmentException_resolvedBy")
 
   @@index([status])
   @@index([createdAt])
@@ -1279,6 +1376,7 @@ model Inquiry {
   rfqs       Rfq[]       @relation("Rfq_sourceInquiry")
   tradeCase  TradeCase?  @relation("TradeCase_inquiry")
   tradeNotes TradeNote[] @relation("TradeNote_inquiry")
+  orders     Order[]     @relation("Order_inquiry")
 
   @@index([buyerCompanyId, status])
   @@index([supplierId, status])
@@ -1300,6 +1398,8 @@ model Message {
   body              String
   attachmentFileIds String[]   @map("attachment_file_ids") @db.Uuid
   isInternal        Boolean    @default(false) @map("is_internal")
+  // Order threads only (contract OrderMessage `kind`): SORD-05 sets `change_request`; null reads as `message`.
+  kind              MessageKind?
   readAt            DateTime?  @map("read_at") @db.Timestamptz(3)
   // ADR-008 §8 / D3 / B-70 hold mark (FF_TRADE_HOLD only).
   heldAt            DateTime?  @map("held_at") @db.Timestamptz(3)
@@ -1478,44 +1578,82 @@ model Quotation {
 }
 
 model Order {
-  id                  String          @id @default(uuid(7)) @db.Uuid
-  publicId            String          @unique @default(dbgenerated("next_public_id('ORD'::text)")) @map("public_id")
-  buyerCompanyId      String          @map("buyer_company_id") @db.Uuid
-  buyerCompany        BuyerCompany    @relation("Order_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Restrict)
-  supplierId          String          @map("supplier_id") @db.Uuid
-  supplier            SupplierCompany @relation("Order_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
-  quotationId         String?         @map("quotation_id") @db.Uuid
-  quotation           Quotation?      @relation("Order_quotation", fields: [quotationId], references: [id], onDelete: SetNull)
-  createdById         String          @map("created_by_id") @db.Uuid
-  createdBy           User            @relation("Order_createdBy", fields: [createdById], references: [id], onDelete: Restrict)
-  status              OrderStatus     @default(draft)
-  subtotalMinor       BigInt          @map("subtotal_minor")
-  shippingCostMinor   BigInt          @default(0) @map("shipping_cost_minor")
-  totalMinor          BigInt          @map("total_minor")
-  currency            String          @default("USD") @db.Char(3)
-  fxRateToUsd         Decimal         @default(1) @map("fx_rate_to_usd") @db.Decimal(18, 8)
-  incoterm            String?
-  paymentTerms        String?         @map("payment_terms")
-  shipTo              Json?           @map("ship_to")
-  buyerPoNumber       String?         @map("buyer_po_number")
-  forwarderNote       String?         @map("forwarder_note")
-  hasOpenDispute      Boolean         @default(false) @map("has_open_dispute")
-  statusChangedAt     DateTime        @default(now()) @map("status_changed_at") @db.Timestamptz(3)
-  submittedAt         DateTime?       @map("submitted_at") @db.Timestamptz(3)
-  acceptanceDeadline  DateTime?       @map("acceptance_deadline") @db.Timestamptz(3)
-  acceptedAt          DateTime?       @map("accepted_at") @db.Timestamptz(3)
-  deliveredAt         DateTime?       @map("delivered_at") @db.Timestamptz(3)
-  deliveryConfirmedAt DateTime?       @map("delivery_confirmed_at") @db.Timestamptz(3)
-  autoConfirmed       Boolean         @default(false) @map("auto_confirmed")
-  clearanceEligibleAt DateTime?       @map("clearance_eligible_at") @db.Timestamptz(3)
-  clearedAt           DateTime?       @map("cleared_at") @db.Timestamptz(3)
-  completedAt         DateTime?       @map("completed_at") @db.Timestamptz(3)
-  cancelledAt         DateTime?       @map("cancelled_at") @db.Timestamptz(3)
-  cancelReason        String?         @map("cancel_reason")
-  onHoldFromStatus    OrderStatus?    @map("on_hold_from_status")
-  onHoldReason        String?         @map("on_hold_reason")
-  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                     String             @id @default(uuid(7)) @db.Uuid
+  publicId               String             @unique @default(dbgenerated("next_public_id('ORD'::text)")) @map("public_id")
+  buyerCompanyId         String             @map("buyer_company_id") @db.Uuid
+  buyerCompany           BuyerCompany       @relation("Order_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Restrict)
+  supplierId             String             @map("supplier_id") @db.Uuid
+  supplier               SupplierCompany    @relation("Order_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  quotationId            String?            @map("quotation_id") @db.Uuid
+  quotation              Quotation?         @relation("Order_quotation", fields: [quotationId], references: [id], onDelete: SetNull)
+  createdById            String             @map("created_by_id") @db.Uuid
+  createdBy              User               @relation("Order_createdBy", fields: [createdById], references: [id], onDelete: Restrict)
+  status                 OrderStatus        @default(draft)
+  subtotalMinor          BigInt             @map("subtotal_minor")
+  shippingCostMinor      BigInt             @default(0) @map("shipping_cost_minor")
+  totalMinor             BigInt             @map("total_minor")
+  currency               String             @default("USD") @db.Char(3)
+  fxRateToUsd            Decimal            @default(1) @map("fx_rate_to_usd") @db.Decimal(18, 8)
+  incoterm               String?
+  paymentTerms           String?            @map("payment_terms")
+  shipTo                 Json?              @map("ship_to")
+  buyerPoNumber          String?            @map("buyer_po_number")
+  forwarderNote          String?            @map("forwarder_note")
+  hasOpenDispute         Boolean            @default(false) @map("has_open_dispute")
+  statusChangedAt        DateTime           @default(now()) @map("status_changed_at") @db.Timestamptz(3)
+  submittedAt            DateTime?          @map("submitted_at") @db.Timestamptz(3)
+  acceptanceDeadline     DateTime?          @map("acceptance_deadline") @db.Timestamptz(3)
+  acceptedAt             DateTime?          @map("accepted_at") @db.Timestamptz(3)
+  deliveredAt            DateTime?          @map("delivered_at") @db.Timestamptz(3)
+  deliveryConfirmedAt    DateTime?          @map("delivery_confirmed_at") @db.Timestamptz(3)
+  autoConfirmed          Boolean            @default(false) @map("auto_confirmed")
+  clearanceEligibleAt    DateTime?          @map("clearance_eligible_at") @db.Timestamptz(3)
+  clearedAt              DateTime?          @map("cleared_at") @db.Timestamptz(3)
+  completedAt            DateTime?          @map("completed_at") @db.Timestamptz(3)
+  cancelledAt            DateTime?          @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason           String?            @map("cancel_reason")
+  onHoldFromStatus       OrderStatus?       @map("on_hold_from_status")
+  onHoldReason           String?            @map("on_hold_reason")
+  // ---- M4 S1 (scope §6; BR-INQ-07, BR-GEN-12, BR-ORD-06/07/09/10/12/14/25) ----
+  // Convert inquiry to order (SINQ-08, CTO D7): the Draft remembers its inquiry. One live order per inquiry.
+  inquiryId              String?            @map("inquiry_id") @db.Uuid
+  inquiry                Inquiry?           @relation("Order_inquiry", fields: [inquiryId], references: [id], onDelete: SetNull)
+  // ORD-13 reorder (BR-ORD-19, CTO ruling 2 Dec 2026): a reorder Draft remembers the Completed order it copies and is
+  // never the buyer's direct-request cart (excluded from orders_one_draft_per_supplier_uq).
+  reorderedFromId        String?            @map("reordered_from_id") @db.Uuid
+  reorderedFrom          Order?             @relation("Order_reorderedFrom", fields: [reorderedFromId], references: [id], onDelete: SetNull)
+  // T4-02 contract (SORD-02 buyer contact, CTO D5): the buyer user who placed / submitted the order.
+  placedByUserId         String?            @map("placed_by_user_id") @db.Uuid
+  placedByUser           User?              @relation("Order_placedByUser", fields: [placedByUserId], references: [id], onDelete: SetNull)
+  // ADR-005 token for Draft edits (ORD-02); every status change bumps it too.
+  version                Int                @default(1)
+  rejectReason           String?            @map("reject_reason")
+  rejectedAt             DateTime?          @map("rejected_at") @db.Timestamptz(3)
+  rejectedById           String?            @map("rejected_by_id") @db.Uuid
+  rejectedBy             User?              @relation("Order_rejectedBy", fields: [rejectedById], references: [id], onDelete: SetNull)
+  cancelledById          String?            @map("cancelled_by_id") @db.Uuid
+  cancelledBy            User?              @relation("Order_cancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  processingStartedAt    DateTime?          @map("processing_started_at") @db.Timestamptz(3)
+  readyAt                DateTime?          @map("ready_at") @db.Timestamptz(3)
+  shippedAt              DateTime?          @map("shipped_at") @db.Timestamptz(3)
+  // BR-ORD-09 Ops extend deadline (acceptance_deadline holds the new value).
+  deadlineExtendedAt     DateTime?          @map("deadline_extended_at") @db.Timestamptz(3)
+  deadlineExtendedById   String?            @map("deadline_extended_by_id") @db.Uuid
+  deadlineExtendedBy     User?              @relation("Order_deadlineExtendedBy", fields: [deadlineExtendedById], references: [id], onDelete: SetNull)
+  deadlineExtendedReason String?            @map("deadline_extended_reason")
+  // ADR-010 item 6: CRON-05 due date, set to delivered_at + 7 d on entering Delivered; B-88 (FF_HOLD_PAUSES_TIMERS)
+  // moves it on release without rewriting delivered_at.
+  autoConfirmDueAt       DateTime?          @map("auto_confirm_due_at") @db.Timestamptz(3)
+  // BR-ORD-10 hold time (B-88 timer pause reads it with FF_HOLD_PAUSES_TIMERS on).
+  onHoldAt               DateTime?          @map("on_hold_at") @db.Timestamptz(3)
+  // BR-ORD-14 buyer confirmation: condition and optional photo (upload purpose delivery_photo).
+  deliveryCondition      DeliveryCondition? @map("delivery_condition")
+  deliveryPhotoFileId    String?            @map("delivery_photo_file_id") @db.Uuid
+  deliveryPhotoFile      FileObject?        @relation("Order_deliveryPhotoFile", fields: [deliveryPhotoFileId], references: [id], onDelete: SetNull)
+  // BR-ORD-25 Draft delete (soft; CHECK: only Drafts).
+  deletedAt              DateTime?          @map("deleted_at") @db.Timestamptz(3)
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   items           OrderItem[]      @relation("OrderItem_order")
   shipments       Shipment[]       @relation("Shipment_order")
@@ -1523,15 +1661,32 @@ model Order {
   settlementItems SettlementItem[] @relation("SettlementItem_order")
   invoices        Invoice[]        @relation("Invoice_order")
   disputes        Dispute[]        @relation("Dispute_order")
+  events          OrderEvent[]     @relation("OrderEvent_order")
+  flagHits        FlagHit[]        @relation("FlagHit_order")
+  tradeNotes      TradeNote[]      @relation("TradeNote_order")
+  reorders        Order[]          @relation("Order_reorderedFrom")
 
   @@index([buyerCompanyId, status])
   @@index([supplierId, status])
   @@index([status])
   @@index([status, acceptanceDeadline])
   @@index([status, deliveredAt])
+  @@index([status, autoConfirmDueAt])
   @@index([status, clearanceEligibleAt])
   @@index([quotationId])
   @@index([createdById])
+  // M4 list sorts (ORD-05, SORD-01, AORD-01: newest first; admin "last updated").
+  @@index([buyerCompanyId, createdAt(sort: Desc)])
+  @@index([supplierId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@index([statusChangedAt(sort: Desc)])
+  @@index([inquiryId])
+  @@index([rejectedById])
+  @@index([placedByUserId])
+  @@index([cancelledById])
+  @@index([deadlineExtendedById])
+  @@index([deliveryPhotoFileId])
+  @@index([reorderedFromId])
   @@map("orders")
 }
 
@@ -1551,43 +1706,74 @@ model OrderItem {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@index([orderId])
+  @@index([orderId, position])
   @@index([productId])
   @@map("order_items")
 }
 
 model Shipment {
-  id                String             @id @default(uuid(7)) @db.Uuid
-  publicId          String             @unique @default(dbgenerated("next_public_id('SHP'::text)")) @map("public_id")
-  orderId           String             @map("order_id") @db.Uuid
-  order             Order              @relation("Shipment_order", fields: [orderId], references: [id], onDelete: Cascade)
-  method            ShipmentMethod
-  carrier           String?
-  trackingNumber    String?            @map("tracking_number")
-  containerNo       String?            @map("container_no")
-  origin            String?
-  destination       String?
-  pickupDate        DateTime?          @map("pickup_date") @db.Date
-  dispatchDate      DateTime?          @map("dispatch_date") @db.Date
-  etd               DateTime?          @db.Date
-  eta               DateTime?          @db.Date
-  status            ShipmentStatus     @default(preparing)
-  delayed           Boolean            @default(false)
-  delayReason       String?            @map("delay_reason")
-  newEta            DateTime?          @map("new_eta") @db.Date
-  missingTracking   Boolean            @default(false) @map("missing_tracking")
-  exceptionType     String?            @map("exception_type")
-  deliveredAt       DateTime?          @map("delivered_at") @db.Timestamptz(3)
-  deliveryCondition DeliveryCondition? @map("delivery_condition")
-  notes             String?
-  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                      String             @id @default(uuid(7)) @db.Uuid
+  publicId                String             @unique @default(dbgenerated("next_public_id('SHP'::text)")) @map("public_id")
+  orderId                 String             @map("order_id") @db.Uuid
+  order                   Order              @relation("Shipment_order", fields: [orderId], references: [id], onDelete: Cascade)
+  method                  ShipmentMethod
+  // Free-text carrier name (D-02); carrier_id links the reference list for the tracking link (CARR-01, S6).
+  carrier                 String?
+  carrierId               String?            @map("carrier_id") @db.Uuid
+  carrierRef              Carrier?           @relation("Shipment_carrier", fields: [carrierId], references: [id], onDelete: SetNull)
+  trackingNumber          String?            @map("tracking_number")
+  containerNo             String?            @map("container_no")
+  origin                  String?
+  destination             String?
+  pickupDate              DateTime?          @map("pickup_date") @db.Date
+  dispatchDate            DateTime?          @map("dispatch_date") @db.Date
+  etd                     DateTime?          @db.Date
+  eta                     DateTime?          @db.Date
+  status                  ShipmentStatus     @default(preparing)
+  delayed                 Boolean            @default(false)
+  delayReason             String?            @map("delay_reason")
+  newEta                  DateTime?          @map("new_eta") @db.Date
+  missingTracking         Boolean            @default(false) @map("missing_tracking")
+  exceptionType           String?            @map("exception_type")
+  deliveredAt             DateTime?          @map("delivered_at") @db.Timestamptz(3)
+  deliveryCondition       DeliveryCondition? @map("delivery_condition")
+  notes                   String?
+  // ---- M4 S7 (BR-SHP-02/05/07/08, BR-ORD-15, BR-NOT-07, B-84, B-89) ----
+  vessel                  String?
+  // ADR-005 token for shipment edits (SSHP-03); every status change bumps it too.
+  version                 Int                @default(1)
+  delayedAt               DateTime?          @map("delayed_at") @db.Timestamptz(3)
+  trackingAddedAt         DateTime?          @map("tracking_added_at") @db.Timestamptz(3)
+  // Ops-set Exception flag (B-84, FF_ORDER_EXCEPTION_RULES); exception_type already exists.
+  exceptionReason         String?            @map("exception_reason")
+  exceptionSetAt          DateTime?          @map("exception_set_at") @db.Timestamptz(3)
+  exceptionSetById        String?            @map("exception_set_by_id") @db.Uuid
+  exceptionSetBy          User?              @relation("Shipment_exceptionSetBy", fields: [exceptionSetById], references: [id], onDelete: SetNull)
+  // BR-ORD-15 Ops mark delivered: evidence uploads (purpose delivery_evidence). Polymorphic, no FK.
+  deliveryEvidenceFileIds String[]           @default([]) @map("delivery_evidence_file_ids") @db.Uuid
+  // B-89 reminder limits, one column per sending side: buyer "Remind supplier" (BR-SHP-05), supplier
+  // "Remind buyer" (BR-ORD-17), Ops nudge (BR-SHP-08).
+  lastBuyerReminderAt     DateTime?          @map("last_buyer_reminder_at") @db.Timestamptz(3)
+  lastSupplierReminderAt  DateTime?          @map("last_supplier_reminder_at") @db.Timestamptz(3)
+  lastStaffNudgeAt        DateTime?          @map("last_staff_nudge_at") @db.Timestamptz(3)
+  createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  events ShipmentEvent[] @relation("ShipmentEvent_shipment")
+  events      ShipmentEvent[]     @relation("ShipmentEvent_shipment")
+  orderEvents OrderEvent[]        @relation("OrderEvent_shipment")
+  tradeNotes  TradeNote[]         @relation("TradeNote_shipment")
+  incidents   ShipmentException[] @relation("ShipmentException_shipment")
 
   @@index([orderId])
   @@index([status, eta])
   @@index([trackingNumber])
+  // M4 lists (SSHP-01 tabs, BSHP-03, ASHP-01 tabs): by status, newest first.
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  // ASHP-01 (WF-070): newest activity first (performance review M4 P3, T4-43).
+  @@index([updatedAt(sort: Desc), id(sort: Desc)])
+  @@index([carrierId])
+  @@index([exceptionSetById])
   @@map("shipments")
 }
 
@@ -1611,25 +1797,27 @@ model ShipmentEvent {
 }
 
 model Payment {
-  id                  String        @id @default(uuid(7)) @db.Uuid
-  orderId             String        @map("order_id") @db.Uuid
-  order               Order         @relation("Payment_order", fields: [orderId], references: [id], onDelete: Cascade)
-  amountMinor         BigInt        @map("amount_minor")
-  receivedAmountMinor BigInt        @default(0) @map("received_amount_minor")
-  refundedAmountMinor BigInt        @default(0) @map("refunded_amount_minor")
-  currency            String        @default("USD") @db.Char(3)
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  orderId             String               @map("order_id") @db.Uuid
+  order               Order                @relation("Payment_order", fields: [orderId], references: [id], onDelete: Cascade)
+  amountMinor         BigInt               @map("amount_minor")
+  receivedAmountMinor BigInt               @default(0) @map("received_amount_minor")
+  refundedAmountMinor BigInt               @default(0) @map("refunded_amount_minor")
+  currency            String               @default("USD") @db.Char(3)
   label               String?
-  methodNote          String?       @map("method_note")
-  status              PaymentStatus @default(awaiting)
-  receivedAt          DateTime?     @map("received_at") @db.Timestamptz(3)
-  clearanceEligibleAt DateTime?     @map("clearance_eligible_at") @db.Timestamptz(3)
-  clearedAt           DateTime?     @map("cleared_at") @db.Timestamptz(3)
-  clearedById         String?       @map("cleared_by_id") @db.Uuid
-  clearedBy           User?         @relation("Payment_clearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
-  recordedById        String?       @map("recorded_by_id") @db.Uuid
-  recordedBy          User?         @relation("Payment_recordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
-  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  methodNote          String?              @map("method_note")
+  status              PaymentStatus        @default(awaiting)
+  receivedAt          DateTime?            @map("received_at") @db.Timestamptz(3)
+  clearanceEligibleAt DateTime?            @map("clearance_eligible_at") @db.Timestamptz(3)
+  clearedAt           DateTime?            @map("cleared_at") @db.Timestamptz(3)
+  clearedById         String?              @map("cleared_by_id") @db.Uuid
+  clearedBy           User?                @relation("Payment_clearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
+  recordedById        String?              @map("recorded_by_id") @db.Uuid
+  recordedBy          User?                @relation("Payment_recordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  // M4 S3 (CTO D1): why the record exists. Tracking only (D-24): no money moves.
+  createdReason       PaymentCreatedReason @default(order_accepted) @map("created_reason")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   settlementItems SettlementItem[] @relation("SettlementItem_payment")
 
@@ -1795,6 +1983,20 @@ model Document {
   reviewData         Json?              @map("review_data")
   uploadedById       String?            @map("uploaded_by_id") @db.Uuid
   uploadedBy         User?              @relation("Document_uploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  // ---- M4 S8 (BR-ORD-21, BR-ORD-34 / B-85) ----
+  // Display label for kind `other` (spec 11 Phytosanitary / Health certificate).
+  label              String?
+  // Replacement chain: a new upload of the same document has version = old + 1 and supersedes the old row.
+  version            Int                @default(1)
+  supersedesId       String?            @unique @map("supersedes_id") @db.Uuid
+  supersedes         Document?          @relation("Document_supersedes", fields: [supersedesId], references: [id], onDelete: SetNull)
+  supersededBy       Document?          @relation("Document_supersedes")
+  // Lock on upload, Ops unlock (FF_ORDER_DOCUMENT_LOCKS, B-85). With the flag off nothing is locked.
+  locked             Boolean            @default(false)
+  unlockedAt         DateTime?          @map("unlocked_at") @db.Timestamptz(3)
+  unlockedById       String?            @map("unlocked_by_id") @db.Uuid
+  unlockedBy         User?              @relation("Document_unlockedBy", fields: [unlockedById], references: [id], onDelete: SetNull)
+  unlockReason       String?            @map("unlock_reason")
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt          DateTime?          @map("deleted_at") @db.Timestamptz(3)
@@ -1807,6 +2009,7 @@ model Document {
   @@index([fileObjectId])
   @@index([reviewerId])
   @@index([uploadedById])
+  @@index([unlockedById])
   @@map("documents")
 }
 
@@ -2221,6 +2424,11 @@ model FlagHit {
   reasonCode        TradeFlagReason? @map("reason_code")
   createdById       String?          @map("created_by_id") @db.Uuid
   createdBy         User?            @relation("FlagHit_createdBy", fields: [createdById], references: [id], onDelete: SetNull)
+  // M4 S4: Ops order flag (AORD-10/13, BR-ORD-23): target `order`, order_id = target_id, a type; cleared via
+  // status dismissed + resolved_*. One open flag per (order, type).
+  orderId           String?          @map("order_id") @db.Uuid
+  order             Order?           @relation("FlagHit_order", fields: [orderId], references: [id], onDelete: Cascade)
+  orderFlagType     OrderFlagType?   @map("order_flag_type")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -2236,6 +2444,7 @@ model FlagHit {
   @@index([resolvedById])
   @@index([status, createdAt])
   @@index([createdById])
+  @@index([orderId, status])
   @@map("flag_hits")
 }
 
@@ -2357,6 +2566,11 @@ model TradeNote {
   rfq         Rfq?       @relation("TradeNote_rfq", fields: [rfqId], references: [id], onDelete: Cascade)
   quotationId String?    @map("quotation_id") @db.Uuid
   quotation   Quotation? @relation("TradeNote_quotation", fields: [quotationId], references: [id], onDelete: Cascade)
+  // M4 S5: staff notes on orders (AORD-11) and shipments (ASHP-04).
+  orderId     String?    @map("order_id") @db.Uuid
+  order       Order?     @relation("TradeNote_order", fields: [orderId], references: [id], onDelete: Cascade)
+  shipmentId  String?    @map("shipment_id") @db.Uuid
+  shipment    Shipment?  @relation("TradeNote_shipment", fields: [shipmentId], references: [id], onDelete: Cascade)
   authorId    String?    @map("author_id") @db.Uuid
   author      User?      @relation("TradeNote_author", fields: [authorId], references: [id], onDelete: SetNull)
   authorRole  String?    @map("author_role")
@@ -2367,6 +2581,8 @@ model TradeNote {
   @@index([inquiryId, createdAt])
   @@index([rfqId, createdAt])
   @@index([quotationId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([shipmentId, createdAt])
   @@index([authorId])
   @@map("trade_notes")
 }
@@ -2525,6 +2741,7 @@ model FileObject {
   evidence       Evidence[]      @relation("Evidence_fileObject")
   productImports ProductImport[] @relation("ProductImport_fileObject")
   categoryImages Category[]      @relation("Category_imageUpload")
+  deliveryPhotos Order[]         @relation("Order_deliveryPhotoFile")
 
   @@index([sha256])
   @@index([ownerId])
@@ -2575,6 +2792,83 @@ model ImpersonationSession {
   @@index([staffId, startedAt])
   @@index([targetId, startedAt])
   @@map("impersonation_sessions")
+}
+
+// M4 S2 (CTO D8, ADR-010 item 5): order timeline. Only writeOrderEvent writes it, in the same transaction as the
+// audit_logs row (audit_logs stays the staff trail with IP / user agent). visibility = staff rows are never returned
+// to buyers or suppliers. metadata holds public IDs and shipment statuses only (never IP, user agent, amounts, e-mail).
+model OrderEvent {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  orderId        String               @map("order_id") @db.Uuid
+  order          Order                @relation("OrderEvent_order", fields: [orderId], references: [id], onDelete: Cascade)
+  shipmentId     String?              @map("shipment_id") @db.Uuid
+  shipment       Shipment?            @relation("OrderEvent_shipment", fields: [shipmentId], references: [id], onDelete: SetNull)
+  kind           OrderEventKind
+  fromStatus     OrderStatus?         @map("from_status")
+  toStatus       OrderStatus?         @map("to_status")
+  actorKind      OrderEventActor      @map("actor_kind")
+  actorId        String?              @map("actor_id") @db.Uuid
+  actor          User?                @relation("OrderEvent_actor", fields: [actorId], references: [id], onDelete: SetNull)
+  // Buyer or supplier company the actor acted for (polymorphic by actor_kind, no FK); NULL for staff and system.
+  actorCompanyId String?              @map("actor_company_id") @db.Uuid
+  visibility     OrderEventVisibility @default(parties)
+  note           String?
+  metadata       Json                 @default("{}")
+  occurredAt     DateTime             @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([orderId, occurredAt, id])
+  @@index([shipmentId, occurredAt])
+  @@index([actorId])
+  @@index([kind, occurredAt])
+  @@map("order_events")
+}
+
+// M4 S6 (CARR-01, D-02, spec 11 Reference lists): carrier reference list for the tracking link. The URL template
+// is configuration: `{tracking}` is replaced by the URL-encoded tracking number. Unknown carrier = free text, no link.
+model Carrier {
+  id                  String           @id @default(uuid(7)) @db.Uuid
+  code                String           @unique
+  name                String
+  modes               ShipmentMethod[] @default([])
+  trackingUrlTemplate String?          @map("tracking_url_template")
+  active              Boolean          @default(true)
+  position            Int              @default(0)
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  shipments Shipment[] @relation("Shipment_carrier")
+
+  @@index([active, position])
+  @@map("carriers")
+}
+
+// M4 S9 (B-32, BR-SHP-09 / BR-GEN-20 proposed, FF_SHIPMENT_INCIDENTS): shipment incident records, EXC- ids.
+// Written only with the flag on; ships empty.
+model ShipmentException {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  publicId        String                  @unique @default(dbgenerated("next_public_id('EXC'::text)")) @map("public_id")
+  shipmentId      String                  @map("shipment_id") @db.Uuid
+  shipment        Shipment                @relation("ShipmentException_shipment", fields: [shipmentId], references: [id], onDelete: Cascade)
+  type            String
+  severity        FlagSeverity            @default(medium)
+  description     String
+  status          ShipmentExceptionStatus @default(open)
+  evidenceFileIds String[]                @default([]) @map("evidence_file_ids") @db.Uuid
+  openedById      String?                 @map("opened_by_id") @db.Uuid
+  openedBy        User?                   @relation("ShipmentException_openedBy", fields: [openedById], references: [id], onDelete: SetNull)
+  resolvedAt      DateTime?               @map("resolved_at") @db.Timestamptz(3)
+  resolvedById    String?                 @map("resolved_by_id") @db.Uuid
+  resolvedBy      User?                   @relation("ShipmentException_resolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote  String?                 @map("resolution_note")
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([shipmentId, createdAt])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([openedById])
+  @@index([resolvedById])
+  @@map("shipment_exceptions")
 }
 
 model IdCounter {

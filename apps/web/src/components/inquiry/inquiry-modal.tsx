@@ -16,6 +16,7 @@ import {
   RecordId,
   Switch,
   Textarea,
+  responsiveImage,
   type FileRule,
   type UploadItem,
 } from "@tenzen/ui";
@@ -441,7 +442,7 @@ function InquiryForm({
           {product.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- served by UPL-09, sizes vary
             <img
-              src={product.imageUrl}
+              {...responsiveImage(product.imageUrl, "64px")}
               alt=""
               className="size-16 shrink-0 rounded-sm border border-line object-cover"
             />

@@ -28,6 +28,7 @@ import { db } from "../db";
 import { conflict, notFound, validationFailed } from "../http/errors";
 import { hashPassword } from "../password";
 import { driverByName, selectStorage, type DriverName, type StorageDriver, type StoredObjectRef } from "../storage";
+import { hasRenditions, removeRenditions, renderRenditions, renditionRef, storeRenditions, type Rendition } from "../images/renditions";
 
 const TEST_ACTOR = { id: null, role: "test-support" } as const;
 export const MIN_TEST_SUPPORT_SECRET_LENGTH = 32;
@@ -192,6 +193,8 @@ interface FixtureImage {
   height: number;
   bytes: Buffer;
   sha256: string;
+  /** T4-F7: the WebP renditions UPL-02 would write for this public product image (UPL-09 `?w=`). */
+  renditions: Rendition[];
 }
 let imageCache: Promise<FixtureImage[]> | null = null;
 
@@ -201,7 +204,8 @@ export function fixtureProductImages(): Promise<FixtureImage[]> {
     IMAGE_SIZES.map(async ([width, height], i) => {
       if (productImageDimensionIssue(width, height)) throw new Error(`fixture image ${width}x${height} breaks BR-PRD-04`);
       const bytes = await sharp({ create: { width, height, channels: 3, background: IMAGE_COLOURS[i]! } }).png().toBuffer();
-      return { width, height, bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+      const renditions = await renderRenditions(bytes);
+      return { width, height, bytes, sha256: createHash("sha256").update(bytes).digest("hex"), renditions };
     }),
   );
   return imageCache;
@@ -318,6 +322,8 @@ export async function createFixture(
         const ref: StoredObjectRef = { id: f.id, storageKey: f.storageKey, access: "public" };
         await storage!.overwrite(ref, f.image.bytes, "image/png");
         written.push(ref);
+        await storeRenditions(storage!, ref, f.image.renditions);
+        written.push(...f.image.renditions.map((r) => renditionRef(ref, r.width)));
       }
     }
     await db().$transaction(
@@ -536,7 +542,7 @@ export async function resetNamespace(namespace: string, meta: RequestMeta) {
   const suffix = `.${namespace}@${TEST_FIXTURE_EMAIL_DOMAIN}`;
   const deleted: Record<string, number> = {};
   // Security L-6b: stored objects of deleted uploads are removed after the commit.
-  const blobs: { driver: string; id: string; storageKey: string; visibility: string }[] = [];
+  const blobs: { driver: string; id: string; storageKey: string; visibility: string; purpose: string | null; mime: string }[] = [];
   // Security M-4: anything but a reserved `ns-…` namespace matches nothing (the schema refuses it too).
   if (!TEST_FIXTURE_NAMESPACE_RE.test(namespace)) return { namespace, deleted };
   await db().$transaction(
@@ -605,7 +611,7 @@ export async function resetNamespace(namespace: string, meta: RequestMeta) {
           { attachedType: "Product", attachedId: { in: productIds } },
         ],
       };
-      blobs.push(...(await tx.fileObject.findMany({ where: uploadWhere, select: { driver: true, id: true, storageKey: true, visibility: true } })));
+      blobs.push(...(await tx.fileObject.findMany({ where: uploadWhere, select: { driver: true, id: true, storageKey: true, visibility: true, purpose: true, mime: true } })));
       await count("Upload", tx.fileObject.deleteMany({ where: uploadWhere }));
       await count("Membership", tx.membership.deleteMany({ where: { userId: { in: userIds } } }));
       await count("SupplierCompany", tx.supplierCompany.deleteMany({ where: { id: { in: ownSuppliers } } }));
@@ -626,7 +632,10 @@ export async function resetNamespace(namespace: string, meta: RequestMeta) {
   );
   for (const b of blobs) {
     try {
-      await driverByName(b.driver as DriverName).remove({ id: b.id, storageKey: b.storageKey, access: b.visibility as never });
+      const driver = driverByName(b.driver as DriverName);
+      const ref: StoredObjectRef = { id: b.id, storageKey: b.storageKey, access: b.visibility as never };
+      await driver.remove(ref);
+      if (hasRenditions(b)) await removeRenditions(driver, ref);
     } catch {
       // Best effort: an object that is already gone, or a driver not available here, leaves only an orphan blob.
     }

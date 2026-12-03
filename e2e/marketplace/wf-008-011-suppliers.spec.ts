@@ -19,7 +19,7 @@ import {
   siteAbs as abs,
   TEST_PASSWORD,
 } from "../auth/helpers";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, getPacingRateLimit } from "../remote";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -87,7 +87,7 @@ test.beforeEach(async ({ page }) => {
 const profilePath = (s: { slug: string; id: string }) => `/s/${s.slug}-${s.id}`;
 
 async function getJson<T>(page: Page, path: string): Promise<T> {
-  const res = await page.request.get(path);
+  const res = await getPacingRateLimit(page.request, path);
   expect(res.status(), path).toBe(200);
   return (await res.json()) as T;
 }
@@ -190,7 +190,11 @@ test.describe("@WF-008 supplier directory", () => {
     const root = page.getByTestId("suppliers-page");
     await expect(page.getByRole("heading", { level: 1, name: "Find Suppliers" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-    await expect(root.getByTestId("suppliers-count")).toContainText(`${api.total} verified`);
+    // The page groups thousands ("1,020", formatCount); fixture suppliers created by other specs during a full
+    // run take the total past 1,000, so the API count is formatted the same way before comparing.
+    await expect(root.getByTestId("suppliers-count")).toContainText(
+      `${api.total.toLocaleString("en-US")} verified`,
+    );
     const cards = root.getByTestId("supplier-results").getByRole("article");
     await expect(cards).toHaveCount(api.items.length);
     for (const s of api.items)
@@ -284,7 +288,7 @@ test.describe("@WF-008 supplier directory", () => {
       `/api/v1/catalog/suppliers?verification=${value}&pageSize=24&facets=false`,
     );
     await expect(root.getByRole("status").filter({ hasText: "Showing" })).toContainText(
-      `of ${filtered.total}`,
+      `of ${filtered.total.toLocaleString("en-US")}`,
     );
     await expect(root.getByTestId("supplier-results").getByRole("article")).toHaveCount(
       filtered.items.length,

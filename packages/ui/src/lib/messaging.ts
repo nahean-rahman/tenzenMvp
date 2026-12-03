@@ -259,8 +259,20 @@ export function buyerSummaryParts(b: RfqBuyerSummaryLike): string[] {
 }
 
 /* ------------------------------------------------------------ Reason dialog */
-export type ReasonAction = "accept" | "reject" | "withdraw" | "close" | "cancel" | "remove";
-export type ReasonEntity = "quotation" | "rfq" | "inquiry";
+export type ReasonAction =
+  | "accept"
+  | "reject"
+  | "withdraw"
+  | "close"
+  | "cancel"
+  | "remove"
+  // M4 order interventions (T4-14, BR-GEN-14 / BR-ORD-06…11, BR-ORD-15)
+  | "hold"
+  | "release"
+  | "force_status"
+  | "mark_delivered"
+  | "extend_deadline";
+export type ReasonEntity = "quotation" | "rfq" | "inquiry" | "order";
 export type ReasonMode = "required" | "optional" | "none";
 
 export interface ReasonPreset {
@@ -274,6 +286,11 @@ export interface ReasonPreset {
   minLength: number;
   maxLength: number;
   tone: "default" | "danger";
+  /**
+   * Title with `{id}` for the record id when the verb does not lead ("Put order {id} on hold"). Without it the
+   * title is "{verb} {id}". A "?" is appended either way.
+   */
+  title?: string;
 }
 
 const preset = (
@@ -336,14 +353,95 @@ export const REASON_PRESETS: Partial<Record<`${ReasonEntity}.${ReasonAction}`, R
     "The inquiry moves to Closed. Quotations already sent are not changed.",
     "none",
   ),
+  // M4 orders (T4-14). Bodies: SORD-02 accept none; SORD-03 reject, ORD-07 / AORD-07 cancel, AORD-05 hold,
+  // AORD-06 release, AORD-03 force status, AORD-04 extend deadline and ASHP mark delivered all need a 3–1000 reason.
+  "order.accept": preset(
+    "Accept order",
+    "Accept Order",
+    "The order moves to Accepted and the buyer is notified. Payment tracking starts as Awaiting Payment.",
+    "none",
+    1000,
+    "default",
+  ),
+  "order.reject": preset(
+    "Reject order",
+    "Reject Order",
+    "The order moves to Rejected. The buyer and Tenzen Operations see your reason. This can't be undone.",
+    "required",
+  ),
+  "order.cancel": preset(
+    "Cancel order",
+    "Cancel Order",
+    "The order moves to Cancelled and the other party sees your reason. This can't be undone.",
+    "required",
+  ),
+  "order.hold": {
+    ...preset(
+      "Put on hold",
+      "Put On Hold",
+      "The order stops at its current status until it is released. Your reason is stored in the audit log.",
+      "required",
+      1000,
+      "default",
+    ),
+    title: "Put order {id} on hold",
+  },
+  "order.release": {
+    ...preset(
+      "Release",
+      "Release Hold",
+      "The order returns to the status it had before the hold. Your reason is stored in the audit log.",
+      "required",
+      1000,
+      "default",
+    ),
+    title: "Release order {id} from hold",
+  },
+  "order.force_status": {
+    ...preset(
+      "Force status",
+      "Force Status",
+      "The order moves to the status you choose, outside the normal flow. Both parties see the new status; your reason and the before and after status are stored in the audit log.",
+      "required",
+    ),
+    title: "Force the status of order {id}",
+  },
+  "order.mark_delivered": {
+    ...preset(
+      "Mark delivered",
+      "Mark Delivered",
+      "The order and its shipment move to Delivered. The buyer can confirm delivery, or it confirms automatically after 7 days. Your evidence and reason are stored in the audit log.",
+      "required",
+      1000,
+      "default",
+    ),
+    title: "Mark order {id} delivered",
+  },
+  "order.extend_deadline": {
+    ...preset(
+      "Extend deadline",
+      "Extend Deadline",
+      "The supplier gets more time to accept. Both parties see the new deadline; your reason is stored in the audit log.",
+      "required",
+      1000,
+      "default",
+    ),
+    title: "Extend the acceptance deadline of order {id}",
+  },
 };
+
+/** Dialog title for a preset: "Reject order ORD-24031?", "Put order ORD-24031 on hold?" (BR-GEN-14 names the record). */
+export function reasonTitle(p: ReasonPreset, recordId: string, objectName?: string): string {
+  const ref = `${recordId}${objectName ? ` (${objectName})` : ""}`;
+  return `${p.title ? p.title.replace("{id}", ref) : `${p.verb} ${ref}`}?`;
+}
 
 /** Preset for an entity + action, or a generic one ("Withdraw quotation", reason required) when none is defined. */
 export function reasonPreset(entity: ReasonEntity, action: ReasonAction): ReasonPreset {
   const p = REASON_PRESETS[`${entity}.${action}`];
   if (p) return p;
   const noun = entity === "rfq" ? "RFQ" : entity;
-  const verb = action.charAt(0).toUpperCase() + action.slice(1);
+  const verb = (action.charAt(0).toUpperCase() + action.slice(1)).replace(/_/g, " ");
   return preset(
     `${verb} ${noun}`,
     `${verb} ${entity === "rfq" ? "RFQ" : noun.charAt(0).toUpperCase() + noun.slice(1)}`,

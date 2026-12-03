@@ -93,7 +93,7 @@ export const qtyText = (n: number | null | undefined, unit: string | null | unde
 export const orderText = (o: { id: string } | null | undefined) =>
   o ? `${o.id} · Pending Supplier Acceptance` : null;
 
-export type InquiryAction = "reply" | "note" | "assign" | "close" | "load";
+export type InquiryAction = "reply" | "note" | "assign" | "close" | "load" | "convert";
 
 const ACTION_VERB: Record<InquiryAction, string> = {
   reply: "send your reply",
@@ -101,6 +101,7 @@ const ACTION_VERB: Record<InquiryAction, string> = {
   assign: "change the assignee",
   close: "close this inquiry",
   load: "load this",
+  convert: "create the order",
 };
 
 /** A failed inquiry action in words that say what happened and what to do next (spec 10). */
@@ -118,7 +119,9 @@ export function describeInquiryFailure(f: ApiFailure, action: InquiryAction): st
   if (f.status === 429) return "Too many requests in a short time. Wait a moment and try again.";
   if (f.status === 409) {
     if (f.reason === "invalid_state_transition")
-      return "This inquiry changed meanwhile (it may be closed). We've reloaded it.";
+      return action === "convert"
+        ? "This inquiry was already converted to an order or closed meanwhile. We've reloaded it."
+        : "This inquiry changed meanwhile (it may be closed). We've reloaded it.";
     if (f.reason === "upload_in_use")
       return "One of the files is already attached elsewhere. Remove it and attach it again.";
     return f.message ?? "This inquiry changed meanwhile. We've reloaded it.";

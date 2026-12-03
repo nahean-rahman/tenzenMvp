@@ -14,7 +14,7 @@ Owner: qa (kept in sync by tech-writer). Results of actual runs live in `docs/TE
 | API / contract | Vitest project `api` | `tests/api/**/*.api.test.ts` | route handlers called in-process against a fresh migrated database (`scripts/with-db.mjs`). Files run serially, 30 s timeout | `pnpm test:api` |
 | DB / migration | Vitest (`tests/api/db/`) + `migrate-check.mjs` | `tests/api/db/*`, `scripts/migrate-check.mjs` | schema, constraints, append-only audit trigger, ID counters, seed. All migrations applied to an empty database, then a drift check against `schema.prisma` | `pnpm db:migrate:check` |
 | Component | Playwright on the style guide (`/__styleguide`) | `e2e/design-system/*` | design-system components in a real browser. No jsdom: component logic is unit-tested as pure functions, behaviour in Playwright | via `pnpm e2e` |
-| E2E | Playwright 1.65, chromium | `e2e/**/*.spec.ts` | production build (`next build && next start`, `APP_ENV=test`, port 3100) on a fresh seeded database, or a deployed URL | `pnpm e2e` |
+| E2E | Playwright 1.65, chromium | `e2e/**/*.spec.ts` | production build (`next build && next start`, `APP_ENV=test`, port 3100 or `E2E_PORT`) on a fresh seeded database, or a deployed URL | `pnpm e2e` |
 | Accessibility | `@axe-core/playwright` inside the e2e specs | `e2e/*/helpers.ts` | WCAG 2.1 A/AA, all rules, no exclusions, on each screen or open overlay | via `pnpm e2e` |
 | Permission boundaries | Vitest + Playwright | `tests/api/permission-boundaries.api.test.ts`, `e2e/security/console-boundaries.spec.ts` | every role × endpoint and console matrix (see below) | via `pnpm test:api`, `pnpm e2e` |
 | Performance | Lighthouse CI (**planned, M6**) | — | homepage, search, product detail, buyer dashboard on staging | — |

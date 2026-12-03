@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   reasonPreset,
+  reasonTitle,
   validateReason,
   type ReasonAction,
   type ReasonEntity,
@@ -47,8 +48,19 @@ export interface ReasonDialogProps {
   /** Adds an optional note field (max 2000) next to the codes. */
   withNote?: boolean;
   confirmLabel?: string;
-  /** Extra content above the reason field (e.g. the accept summary: supplier, total, order text). */
-  children?: ReactNode;
+  /**
+   * Extra content above the reason field (e.g. the accept summary, or extra fields such as a new status). A function
+   * receives `attempted` (the person pressed confirm at least once, so extra fields may show their errors) and `busy`.
+   */
+  children?: ReactNode | ((state: { attempted: boolean; busy: boolean }) => ReactNode);
+  /**
+   * Error of the extra fields rendered in `children` (null when valid). While set, confirm does not run: `extraFocus`
+   * is called instead so the first invalid extra field gets focus (it comes before the reason field).
+   */
+  extraError?: string | null;
+  extraFocus?: () => void;
+  /** Element to focus on open (e.g. the first extra field); default: codes, else the reason, else Go Back / confirm. */
+  initialFocus?: () => HTMLElement | null;
   /** Runs the action. Throw to keep the dialog open and show the message. */
   onConfirm: (result: ReasonDialogResult) => void | Promise<void>;
 }
@@ -77,6 +89,9 @@ export function ReasonDialog({
   withNote,
   confirmLabel,
   children,
+  extraError,
+  extraFocus,
+  initialFocus,
   onConfirm,
 }: ReasonDialogProps) {
   const p = reasonPreset(entity, action);
@@ -91,6 +106,7 @@ export function ReasonDialog({
   const [codeTouched, setCodeTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -105,17 +121,23 @@ export function ReasonDialog({
       setCodeTouched(false);
       setBusy(false);
       setFailure(null);
+      setAttempted(false);
     }
   }, [open]);
 
   const reasonError = validateReason(text, { mode, minLength: min, maxLength: max });
   const codeError = reasonCodes?.length && !code ? "Choose a reason." : null;
-  const title = `${p.verb} ${recordId}${objectName ? ` (${objectName})` : ""}?`;
+  const title = reasonTitle(p, recordId, objectName);
   const label = reasonLabel ?? (reasonCodes?.length ? "Details" : "Reason");
 
   const submit = async () => {
     setTouched(true);
     setCodeTouched(true);
+    setAttempted(true);
+    if (extraError) {
+      extraFocus?.();
+      return;
+    }
     if (codeError) {
       codeWrap.current?.querySelector<HTMLElement>("button,select")?.focus();
       return;
@@ -144,6 +166,7 @@ export function ReasonDialog({
 
   const showReasonError = touched && reasonError;
   const hasForm = mode !== "none" || Boolean(reasonCodes?.length) || withNote;
+  const extra = typeof children === "function" ? children({ attempted, busy }) : children;
 
   return (
     <Dialog
@@ -156,13 +179,14 @@ export function ReasonDialog({
       alert
       dismissible={!busy}
       initialFocus={() =>
-        reasonCodes?.length
+        initialFocus?.() ??
+        (reasonCodes?.length
           ? (codeWrap.current?.querySelector<HTMLElement>("button,select") ?? null)
           : mode !== "none"
             ? textRef.current
             : p.tone === "danger"
               ? cancelRef.current
-              : confirmRef.current
+              : confirmRef.current)
       }
       footer={
         <>
@@ -186,7 +210,7 @@ export function ReasonDialog({
         </>
       }
     >
-      {children || hasForm || failure ? (
+      {extra || hasForm || failure ? (
         <form
           noValidate
           aria-label={title}
@@ -196,7 +220,7 @@ export function ReasonDialog({
             void submit();
           }}
         >
-          {children}
+          {extra}
           {reasonCodes?.length ? (
             <div ref={codeWrap}>
               <FormField

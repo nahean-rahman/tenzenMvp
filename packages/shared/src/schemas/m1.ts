@@ -2,6 +2,8 @@
 // (validation at the API boundary, BR-GEN-11) and the frontend forms. Keep in sync with the OpenAPI components:
 // each schema names the component it mirrors. Business preconditions (status machines, BR-VER-04, flags) are
 // enforced by the services, not here.
+// Zod is configured (jitless in the browser) before this module creates a schema; see zod-config.ts.
+import "../zod-config";
 import { z } from "zod";
 import { moneySchema, currencySchema, CURRENCIES } from "../money";
 import { publicIdSchema } from "../ids";

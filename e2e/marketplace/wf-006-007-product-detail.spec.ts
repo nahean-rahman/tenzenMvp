@@ -10,7 +10,7 @@ import { crc32 } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { baseUrl, createUser, isolateClient, siteUrl, TEST_PASSWORD } from "../auth/helpers";
 import { staffPage } from "../admin/fixtures";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, getPacingRateLimit, gotoPacingRateLimit } from "../remote";
 import {
   BUYER_OWNER,
   PDF_BYTES,
@@ -59,11 +59,14 @@ function detail(page: Page, id: string, currency?: string): Promise<Detail> {
   if (!memo.has(key)) {
     memo.set(
       key,
-      page.request
-        .get(`/api/v1/catalog/products/${id}${currency ? `?currency=${currency}` : ""}`)
+      getPacingRateLimit(page.request, `/api/v1/catalog/products/${id}${currency ? `?currency=${currency}` : ""}`)
         .then(async (r) => {
           expect(r.status(), `CATL-03 ${id}`).toBe(200);
           return (await r.json()) as Detail;
+        })
+        .catch((e: unknown) => {
+          memo.delete(key); // a failed read must not fail every later test that asks for the same product
+          throw e;
         }),
     );
   }
@@ -192,7 +195,7 @@ test.describe("@WF-006 product detail", () => {
   }) => {
     const d = await detail(page, TIERED);
     const p = d.product;
-    const res = await page.goto(pathOf(p));
+    const res = await gotoPacingRateLimit(page, pathOf(p));
     expect(res?.status()).toBe(200);
     expect(res?.headers()["x-robots-tag"]).toContain("noindex");
     const box = page.getByTestId("pdp-buy-box");
@@ -297,7 +300,7 @@ test.describe("@WF-006 product detail", () => {
     const r = await page.request.get(`/p/old-name-${p.id}?currency=BDT`, { maxRedirects: 0 });
     expect(r.status()).toBe(308);
     expect(r.headers().location).toBe(`${pathOf(p)}?currency=BDT`);
-    await page.goto(`/p/${p.id}`);
+    await gotoPacingRateLimit(page, `/p/${p.id}`);
     await expect(page).toHaveURL(new RegExp(`${pathOf(p)}$`));
     await expect(page.getByRole("heading", { level: 1, name: p.name })).toBeVisible();
   });
@@ -306,7 +309,7 @@ test.describe("@WF-006 product detail", () => {
     page,
   }) => {
     for (const path of ["/p/no-such-product-PRD-99999999", "/p/no-id-here"]) {
-      const r = await page.goto(path);
+      const r = await gotoPacingRateLimit(page, path);
       expect(r?.status(), path).toBe(404);
       const nf = page.getByTestId("pdp-not-found");
       await expect(
@@ -318,7 +321,7 @@ test.describe("@WF-006 product detail", () => {
     }
     test.skip(REMOTE, NEEDS_DB);
     const draft = await fixtureProduct({ productStatus: "draft" });
-    const r = await page.goto(draft.path);
+    const r = await gotoPacingRateLimit(page, draft.path);
     expect(r?.status()).toBe(404);
     await expect(page.getByTestId("pdp-not-found")).toBeVisible();
     // The 404 search works.
@@ -332,7 +335,7 @@ test.describe("@WF-006 product detail", () => {
   }) => {
     test.skip(REMOTE, NEEDS_DB);
     const f = await fixtureProduct({ supplierStatus: "suspended" });
-    const r = await page.goto(f.path);
+    const r = await gotoPacingRateLimit(page, f.path);
     expect(r?.status()).toBe(200);
     await expect(page.getByTestId("pdp-suspended-notice")).toContainText(
       "isn't available right now",
@@ -355,7 +358,7 @@ test.describe("@WF-006 product detail", () => {
     const usd = (await detail(page, BDT_PRODUCT)).product;
     expect(usd.priceMin!.currency).toBe("BDT");
     expect(usd.displayPrice).toMatchObject({ currency: "USD", converted: true });
-    await page.goto(pathOf(usd));
+    await gotoPacingRateLimit(page, pathOf(usd));
     const price = page.getByTestId("pdp-price");
     await expect(price).toContainText(`≈ $${(usd.displayPrice.min!.amountMinor / 100).toFixed(2)}`);
     await expect(page.getByTestId("pdp-price-original")).toContainText("BDT ");
@@ -385,7 +388,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     test.skip(REMOTE, NEEDS_DB);
     const buyer = await createUser({ tag: "pdp-guest", buyerCompany: true });
     const p = (await detail(page, TIERED)).product;
-    await page.goto(pathOf(p));
+    await gotoPacingRateLimit(page, pathOf(p));
     await hydrated(page);
     await inquiryTrigger(page).click();
     const prompt = page.getByRole("dialog", { name: "Sign in to send an inquiry" });
@@ -507,7 +510,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
   }) => {
     await signIn(page, BUYER_MANAGER);
     const p = (await detail(page, TIERED)).product;
-    await page.goto(pathOf(p));
+    await gotoPacingRateLimit(page, pathOf(p));
     await hydrated(page);
     const trigger = inquiryTrigger(page);
     await expect(trigger).not.toHaveAttribute("aria-disabled", "true");
@@ -547,7 +550,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     for (const [who, reason, login] of cases) {
       await page.context().clearCookies();
       await login(page);
-      await page.goto(pathOf(p));
+      await gotoPacingRateLimit(page, pathOf(p));
       await hydrated(page);
       const trigger = inquiryTrigger(page);
       await expect(trigger, who).toHaveAttribute("aria-disabled", "true");
@@ -578,7 +581,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
       data: { email: u.email, password: TEST_PASSWORD },
     });
     expect(login.status()).toBe(200);
-    await page.goto(f.path);
+    await gotoPacingRateLimit(page, f.path);
     await hydrated(page);
     const trigger = inquiryTrigger(page);
     await expect(trigger).toHaveAttribute("aria-disabled", "true");
@@ -616,7 +619,7 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
       where: { publicId: p.id },
       select: { id: true },
     });
-    await page.goto(pathOf(p));
+    await gotoPacingRateLimit(page, pathOf(p));
     await hydrated(page);
     await expect
       .poll(() => db.recentView.count({ where: { userId: u.id, productId: prod.id } }))
@@ -649,7 +652,7 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     page,
   }) => {
     const p = (await detail(page, TIERED)).product;
-    await page.goto(pathOf(p));
+    await gotoPacingRateLimit(page, pathOf(p));
     await hydrated(page);
     const heart = isMobile(page)
       ? page.getByTestId("sticky-action-bar").getByRole("button", { name: `Save ${p.name}` })
@@ -667,12 +670,12 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     await expect(heart).toBeFocused();
   });
 
-  test("@WF-007 below 768 px the sticky bar holds [Save] [Send Inquiry] [Request Quote] above the bottom nav; from 768 px it is hidden", async ({
+  test("@WF-007 below 768 px the sticky bar holds [Save] [Send Inquiry] [Request Quote] [Request order] above the bottom nav; from 768 px it is hidden", async ({
     page,
   }) => {
     await signIn(page, BUYER_OWNER);
     const p = (await detail(page, TIERED)).product;
-    await page.goto(pathOf(p));
+    await gotoPacingRateLimit(page, pathOf(p));
     await hydrated(page);
     const bar = page.getByTestId("sticky-action-bar");
     if (!isMobile(page)) {
@@ -682,13 +685,17 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     }
     await expect(bar).toBeVisible();
     await expect(page.getByTestId("pdp-actions")).toBeHidden();
-    // CTO D3: FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so the bar holds all three actions.
+    // CTO D3: FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so the bar holds Request Quote; WF-007
+    // adds Request order in M4 (D-01), shown since FF_RELEASE_M4_ORDERS shipped in T4-36 (CTO D11; three actions
+    // before). Request order is an outline action: the bar keeps one orange button (spec 02 §8).
     const buttons = bar.getByRole("button");
-    await expect(buttons).toHaveCount(3);
+    await expect(buttons).toHaveCount(4);
     await expect(buttons.nth(0)).toHaveAccessibleName(`Save ${p.name}`);
     await expect(buttons.nth(1)).toHaveAccessibleName("Send Inquiry");
     await expect(buttons.nth(2)).toHaveAccessibleName("Request Quote");
-    for (let i = 0; i < 3; i++)
+    await expect(buttons.nth(3)).toHaveAccessibleName("Request order");
+    await expect(bar.locator('[data-variant="primary"]')).toHaveCount(1);
+    for (let i = 0; i < 4; i++)
       expect((await buttons.nth(i).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(bar).toContainText(/MOQ/);
     // The bar never covers the bottom navigation.
@@ -712,7 +719,7 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     // WCAG 2.4.7 / 2.4.11: Tab forward through the page from the top; every focused control in the page body that
     // the browser scrolls into view stays above the sticky action bar and the bottom nav, and below the header.
     const p = (await detail(page, TIERED)).product;
-    await page.goto(pathOf(p));
+    await gotoPacingRateLimit(page, pathOf(p));
     await hydrated(page);
     const hidden: string[] = [];
     // Tab until the last footer link has had focus (not a fixed count): the end of the page is where fixed chrome can

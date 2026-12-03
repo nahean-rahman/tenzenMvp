@@ -22,6 +22,9 @@
 //            `buyer.rfqs.view` and `rfq.expired_supplier` to the members holding `supplier.rfqs.view` of every
 //            supplier with a non-draft head quotation on the RFQ. Event keys as the CRON-03 contract / scope §7 list
 //            them; the buyer key `quotation.decision` has no buyer preference switch (open question B-80).
+// Notices (T4-F1, performance M3 S8, ADR-010 item 8): both jobs add their notices to the transaction's NoticeBatch,
+// which runTradeTransaction flushes once per batch: recipients, users and NPREF preferences are read once for the whole
+// batch and the in-app rows and outbox e-mails are written with one `createMany` each, instead of a fan-out per RFQ.
 import { QUOTATION_OPEN, RFQ_LIVE, type MachineFlags } from "@tenzen/shared";
 import { SYSTEM_ACTOR } from "../audit";
 import { db } from "../db";
@@ -29,7 +32,6 @@ import { getFlags } from "../flags";
 import { ApiError } from "../http/errors";
 import type { QuotationSource } from "../notify/registry";
 import type { CronResult } from "./document-expiry";
-import { notifyTrade } from "./trade-notify";
 import {
   TRADE_LOCK_BATCH,
   TRADE_SIDE_EFFECTS,
@@ -138,15 +140,13 @@ export async function runQuotationsExpire(at: Date): Promise<CronResult> {
         const held = !!(parents.rfq?.heldAt ?? parents.inquiry?.heldAt);
         const data = { quotationId: q.publicId };
         // BR-NOT-20 (proposed, B-68): both parties, only with FF_NOTIFY_TRADE_EVENTS on (notifyTrade gates it).
-        await notifyTrade(
-          t,
+        t.notices.add(
           "quotation.expired_buyer",
           { kind: "buyer", companyId: q.buyerCompanyId, permission: "buyer.quotations.view" },
           { quotationPublicId: q.publicId, source },
           { held, data },
         );
-        await notifyTrade(
-          t,
+        t.notices.add(
           "quotation.expired_supplier",
           { kind: "supplier", companyId: q.supplierId, permission: "supplier.quotations.view" },
           { quotationPublicId: q.publicId, source },
@@ -215,7 +215,8 @@ export async function runRfqsExpire(at: Date): Promise<CronResult> {
         }
       }
 
-      // BR-NOT-15: buyer and every quoting supplier (non-draft head quotation), in-app now, e-mail after commit.
+      // BR-NOT-15: buyer and every quoting supplier (non-draft head quotation); in-app rows when the batch flushes at the
+      // end of this transaction, e-mail after commit.
       const details = await t.tx.rfq.findMany({
         where: { id: { in: locked.map((r) => r.id) } },
         select: { id: true, publicId: true, title: true, heldAt: true, buyerCompanyId: true },
@@ -230,12 +231,11 @@ export async function runRfqsExpire(at: Date): Promise<CronResult> {
       for (const d of details) {
         const params = { rfqPublicId: d.publicId, rfqTitle: d.title };
         const data = { rfqId: d.publicId };
-        await notifyTrade(t, "rfq.expired_buyer", { kind: "buyer", companyId: d.buyerCompanyId, permission: "buyer.rfqs.view" }, params, {
+        t.notices.add("rfq.expired_buyer", { kind: "buyer", companyId: d.buyerCompanyId, permission: "buyer.rfqs.view" }, params, {
           data,
         });
         for (const q of quoting.filter((x) => x.rfqId === d.id)) {
-          await notifyTrade(
-            t,
+          t.notices.add(
             "rfq.expired_supplier",
             { kind: "supplier", companyId: q.supplierId, permission: "supplier.rfqs.view" },
             params,

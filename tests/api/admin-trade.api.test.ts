@@ -33,6 +33,7 @@ import { category, product, supplier } from "./_catalog";
 import { withFlag } from "./_products";
 import { memberOf } from "./_supplier";
 import { auditActions, staffWith2fa, staffWithout2fa } from "./_staff";
+import { uid } from "../../packages/db/seed/helpers";
 import { runSeed } from "./db/_helpers";
 
 afterEach(() => resetFlagCache());
@@ -234,18 +235,23 @@ describe("ATRD role matrix and staff session rules", () => {
 describe("ATRD-01 / 03 / 05 lists, signals and filters", () => {
   it("seeded rows: INQ-3310 is unanswered_48h + flagged (assigned, with a note); RFQ-8828 is zero_quotes_72h", async () => {
     const jar = S("support").jar;
-    const inq = await json(await list(listInq, "/api/v1/admin/inquiries", jar, "q=INQ-3310"));
-    const row = (inq.items as Json[]).find((i) => i.id === "INQ-3310")!;
+    // Find the seeded rows by their stable uuid, not their public id: the API test run shares one database, and
+    // when files that create inquiries / RFQs run before the first runSeed(), the database issues INQ-3310 /
+    // RFQ-8828 to those test rows (the counters start below them) and the seed correctly renumbers its own rows.
+    const INQ = (await db.inquiry.findUniqueOrThrow({ where: { id: uid("INQ-3310") }, select: { publicId: true } })).publicId;
+    const RFQ = (await db.rfq.findUniqueOrThrow({ where: { id: uid("RFQ-8828") }, select: { publicId: true } })).publicId;
+    const inq = await json(await list(listInq, "/api/v1/admin/inquiries", jar, `q=${INQ}`));
+    const row = (inq.items as Json[]).find((i) => i.id === INQ)!;
     expect(row.signals).toEqual(expect.arrayContaining(["unanswered_48h", "flagged"]));
     expect(row.openFlagCount).toBeGreaterThanOrEqual(1);
     expect(row.case.assignee).not.toBeNull();
     expect(row.heldAt).toBeNull();
-    const d = await json(await call(getInq, "/api/v1/admin/inquiries/INQ-3310", { jar, params: { inquiryId: "INQ-3310" } }));
+    const d = await json(await call(getInq, `/api/v1/admin/inquiries/${INQ}`, { jar, params: { inquiryId: INQ } }));
     expect(d.flags.some((f: Json) => f.source === "staff" && f.reason === "off_platform_payment" && f.status === "open")).toBe(true);
     expect(d.notes.length).toBeGreaterThanOrEqual(1);
-    const rfq = await json(await list(listRfq, "/api/v1/admin/rfqs", jar, "q=RFQ-8828"));
-    expect((rfq.items as Json[]).find((i) => i.id === "RFQ-8828")!.signals).toContain("zero_quotes_72h");
-    expect(ids(await json(await list(listRfq, "/api/v1/admin/rfqs", jar, "signal=zero_quotes_72h&limit=100&q=RFQ-8828")))).toContain("RFQ-8828");
+    const rfq = await json(await list(listRfq, "/api/v1/admin/rfqs", jar, `q=${RFQ}`));
+    expect((rfq.items as Json[]).find((i) => i.id === RFQ)!.signals).toContain("zero_quotes_72h");
+    expect(ids(await json(await list(listRfq, "/api/v1/admin/rfqs", jar, `signal=zero_quotes_72h&limit=100&q=${RFQ}`)))).toContain(RFQ);
   });
 
   it("inquiries: unanswered_48h only past 48 h without a supplier reply; flagged by staff flag or a message hit; filters, sort, paging", async () => {
@@ -484,8 +490,11 @@ describe("ATRD-09 assign and ATRD-10 notes", () => {
     const note = await json(r);
     expect(note).toMatchObject({ body: `Price looks off ${w.T}`, author: { id: ops.id, kind: "staff", role: "operations" } });
     expect(await auditActions(note.id)).toEqual(["trade_note.created"]);
+    await db.quotation.update({ where: { id: qt.id }, data: { notes: `Ships in 30 days ${w.T}` } });
     const d = await json(await call(getQt, `/api/v1/admin/quotations/${qt.publicId}`, { jar: S("verification").jar, params: { quotationId: qt.publicId } }));
-    expect(d.notes.map((n: Json) => n.id)).toEqual([note.id]);
+    // T4-F2: staff notes are `staffNotes`; `notes` is the quotation's notes to the buyer (QuotationTerms).
+    expect(d.staffNotes.map((n: Json) => n.id)).toEqual([note.id]);
+    expect(d.notes).toBe(`Ships in 30 days ${w.T}`);
   });
 });
 

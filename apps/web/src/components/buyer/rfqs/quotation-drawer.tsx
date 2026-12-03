@@ -17,8 +17,9 @@ import {
   type VersionDiffField,
 } from "@tenzen/ui";
 import { getQuotation, type ApiFailure, type BuyerQuotation, type QuotationTerms } from "./api";
-import { describeActionFailure, orderText } from "./labels";
+import { describeActionFailure } from "./labels";
 import type { QuotationDialog } from "./quotation-actions";
+import { OrderRef } from "@/components/buyer/orders/order-ref";
 
 type State =
   | { state: "loading" }
@@ -210,7 +211,7 @@ export function QuotationDrawer({
             </div>
             {res.q.order ? (
               <p className="t-body-strong text-ink" data-testid="quotation-order">
-                Order {orderText(res.q.order)}
+                <OrderRef order={res.q.order} testId="quotation-order" />
               </p>
             ) : null}
             {res.q.revisionRequest ? (

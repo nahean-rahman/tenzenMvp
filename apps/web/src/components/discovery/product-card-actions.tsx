@@ -9,7 +9,7 @@ import {
 } from "@/components/inquiry";
 import { productCardProps, supplierHref, type ProductCardDto } from "./catalog-view";
 import { SaveButton } from "./save-actions";
-import { PRIORITY_CARDS } from "./search-results";
+import { PRIORITY_CARDS } from "./priority";
 
 // Product cards (WF-005) for the homepage (WF-001), category (WF-002) and collection (WF-010) pages: the save heart
 // (SAVE-01..03 through SavedItemsProvider) and "Contact Supplier" (UX-10, the product-card label) to the product's

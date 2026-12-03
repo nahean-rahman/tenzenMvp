@@ -1,42 +1,47 @@
 {
-  "$comment": "First-load JS budgets (gzip KB) for key public routes; scripts/bundle-budget.mjs. Set in T3-19 (1 Dec 2026) from a production build of 3b0d77f (APP_ENV=test, `node scripts/with-db.mjs pnpm build`): measured / + ~12 KB margin rounded up to 5 KB. Perf M2 S1, docs/KNOWN_ISSUES.md. Lower after size wins (T3-22/T3-28 lazy islands); raise only with a reason in the commit.",
+  "$comment": "First-load JS budgets (gzip KB) for key public routes; scripts/bundle-budget.mjs. Set in T3-19 (1 Dec 2026); lowered in T4-F5 / perf M4 P1 (2 Dec 2026) after `@tenzen/ui` and `@tenzen/shared` became side-effect free (no Zod on public pages) and the public islands stopped pulling in the order clients: measured on a production build (APP_ENV=test, `node scripts/with-db.mjs pnpm build`) + ~12 KB margin rounded up to 5 KB. Perf M2 S1, docs/KNOWN_ISSUES.md. Lower after size wins; raise only with a reason in the commit.",
   "routes": [
-    { "label": "/", "entry": "/(marketplace)/page", "measuredGzipKB": 343.1, "maxGzipKB": 355 },
+    {
+      "label": "/",
+      "entry": "/(marketplace)/page",
+      "measuredGzipKB": 279.7,
+      "maxGzipKB": 295
+    },
     {
       "label": "/search",
       "entry": "/(marketplace)/search/page",
-      "measuredGzipKB": 344.4,
-      "maxGzipKB": 360
+      "measuredGzipKB": 283.9,
+      "maxGzipKB": 300
     },
     {
       "label": "/suppliers",
       "entry": "/(marketplace)/suppliers/page",
-      "measuredGzipKB": 344.0,
-      "maxGzipKB": 360
+      "measuredGzipKB": 279.2,
+      "maxGzipKB": 295
     },
     {
       "label": "/c/:category",
       "entry": "/(marketplace)/c/[category]/[[...sub]]/page",
-      "measuredGzipKB": 343.8,
-      "maxGzipKB": 360
+      "measuredGzipKB": 281.7,
+      "maxGzipKB": 295
     },
     {
       "label": "/p/:slugId (PDP)",
       "entry": "/(marketplace)/p/[slugId]/page",
-      "measuredGzipKB": 350.6,
-      "maxGzipKB": 365
+      "measuredGzipKB": 288.6,
+      "maxGzipKB": 305
     },
     {
       "label": "/s/:slugId (profile)",
       "entry": "/(marketplace)/s/[slugId]/page",
-      "measuredGzipKB": 341.7,
-      "maxGzipKB": 355
+      "measuredGzipKB": 282.2,
+      "maxGzipKB": 295
     },
     {
       "label": "/collections/:slug",
       "entry": "/(marketplace)/collections/[slug]/page",
-      "measuredGzipKB": 341.5,
-      "maxGzipKB": 355
+      "measuredGzipKB": 278.9,
+      "maxGzipKB": 295
     }
   ]
 }

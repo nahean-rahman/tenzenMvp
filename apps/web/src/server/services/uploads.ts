@@ -23,7 +23,7 @@ import {
   type UploadPurpose,
   type UploadWorkspaceKind,
   VIEW_KEYED_PURPOSES,
-  uploadPermissionFor,
+  uploadPermissionsFor,
   uploadViewPermissionFor,
 } from "@tenzen/shared";
 import { primaryBaseUrl } from "../base-url";
@@ -41,7 +41,9 @@ import { ApiError, conflict, forbidden, notFound, validationFailed } from "../ht
 import type { SessionContext } from "../session";
 import { auditMetadata, requestActor } from "../audit";
 import { canReadQuotation, canReadRfq, inquiryMessageReadVia, messageSideOf, rfqAccessSelect } from "./trade-access";
+import { isOrderFilePurpose, orderFileReadVia } from "./order-access";
 import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
+import { generateRenditions, hasRenditions, removeRenditions } from "../images/renditions";
 import {
   DOWNLOAD_URL_TTL_MS,
   dispositionFor,
@@ -124,9 +126,9 @@ function holdsUploadKey(
 function assertMayChange(ctx: SessionContext, f: FileRow): void {
   if (f.ownerId === ctx.user.id) return;
   const kind = f.companyKind as UploadWorkspaceKind | null;
-  const key = kind && f.purpose ? uploadPermissionFor(f.purpose as UploadPurpose, kind) : null;
+  const keys = kind && f.purpose ? uploadPermissionsFor(f.purpose as UploadPurpose, kind).filter((k) => k !== "support.tickets.own") : [];
   const company = kind && f.companyId ? { kind: kind as "buyer" | "supplier", id: f.companyId } : null;
-  if (!key || !company || key === "support.tickets.own" || !holdsUploadKey(ctx, key, company)) {
+  if (!company || !keys.some((k) => holdsUploadKey(ctx, k, company))) {
     throw forbidden("missing_permission");
   }
 }
@@ -146,8 +148,8 @@ function companyBlockedPurposes(ctx: SessionContext, company: { kind: "buyer" | 
 /**
  * The uploader, or a member of the upload's company for company-scoped purposes only: personal purposes
  * (`ticket_attachment`, BR-TKT-13; security review M2 L-3) are never reachable through a shared company membership, and
- * a purpose with a view key (ADR-009 item 3: `rfq_attachment`, `quotation_attachment`, `inquiry_attachment`) only while
- * the caller holds that key for the company.
+ * a purpose with a view key (ADR-009 item 3: `rfq_attachment`, `quotation_attachment`, `inquiry_attachment`; the five
+ * M4 order purposes as amended by T4-07) only while the caller holds that key for the company.
  */
 function ownershipWhere(ctx: SessionContext): Prisma.FileObjectWhereInput {
   const company = activeCompany(ctx);
@@ -183,14 +185,17 @@ export type UploadReadVia = "owner" | "company" | "entity" | "staff";
  * `attached_type` never passes the attached-entity path (404).
  */
 const ATTACHED_PURPOSES: Readonly<Record<string, readonly UploadPurpose[]>> = {
-  Document: ["verification_document", "certification"],
+  Document: ["verification_document", "certification", "order_document", "shipment_document"],
   Product: ["product_image", "product_document"],
   ProductRevision: ["product_image", "product_document"],
   ModerationAppeal: ["product_image", "product_document"],
   SupplierCompany: ["company_logo", "company_cover", "company_photo", "company_catalog", "certification"],
   Rfq: ["rfq_attachment"],
   Quotation: ["quotation_attachment"],
-  Message: ["inquiry_attachment"],
+  Message: ["inquiry_attachment", "order_message_attachment"],
+  // M4 order purposes (ADR-010 item 9): decided only by order-access/files.ts.
+  Order: ["delivery_photo"],
+  Shipment: ["delivery_evidence"],
 };
 
 const viaOf = (party: string | null): "entity" | "staff" | null => (party === null ? null : party === "staff" ? "staff" : "entity");
@@ -205,6 +210,10 @@ export async function attachedEntityReadVia(ctx: SessionContext, f: FileRow): Pr
   if (!f.attachedId || !f.attachedType) return null;
   if (!f.purpose || !(ATTACHED_PURPOSES[f.attachedType] ?? []).includes(f.purpose as UploadPurpose)) return null;
   const p = ctx.principal;
+  // ADR-010 item 9: the five M4 order purposes (order and shipment documents, delivery photos, order message files,
+  // delivery evidence) are decided only by order-access (purpose ↔ type binding, file listed on the entity, readers of
+  // the order; delivery evidence staff-only). They never reach the M1–M3 cases below.
+  if (isOrderFilePurpose(f.purpose)) return orderFileReadVia(db(), ctx, f);
   const productReader = (supplierId: string) =>
     can(p, "supplier.products.view", { supplierCompanyId: supplierId }) ? "entity" : can(p, "admin.moderation.view") ? "staff" : null;
   switch (f.attachedType) {
@@ -341,9 +350,9 @@ export async function createUploadIntent(ctx: SessionContext, input: UploadInten
       throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
     }
   } else {
-    const key = uploadPermissionFor(input.purpose, ws.kind);
-    if (!key) throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
-    if (!holdsUploadKey(ctx, key, company)) throw forbidden("missing_permission");
+    const keys = uploadPermissionsFor(input.purpose, ws.kind);
+    if (!keys.length) throw forbidden("purpose_not_allowed", "This upload type isn't available in your current workspace.");
+    if (!keys.some((k) => holdsUploadKey(ctx, k, company))) throw forbidden("missing_permission");
   }
 
   const storage = selectStorage();
@@ -490,6 +499,9 @@ export async function completeUpload(ctx: SessionContext, id: string, meta: Meta
     return tx.fileObject.findUniqueOrThrow({ where: { id: f.id } });
   });
   if (!updated) throw alreadyDone();
+  // T4-F7: WebP renditions (320/640/1200) of public images for UPL-09 `?w=`. Only the request that made the file
+  // `ready` writes them; a failure is logged and leaves the original as the served file (never fails the upload).
+  if (reencoded && hasRenditions(updated)) await generateRenditions(storage, refOf(updated), bytes);
   return uploadDto(updated);
 }
 
@@ -580,9 +592,10 @@ export async function deleteUpload(ctx: SessionContext, id: string, meta: Meta):
       userAgent: meta.userAgent,
     });
   });
-  await driverByName(f.driver)
-    .remove(refOf(f))
-    .catch((e: unknown) => console.error("upload storage delete failed", f.id, e));
+  const storage = driverByName(f.driver);
+  await storage.remove(refOf(f)).catch((e: unknown) => console.error("upload storage delete failed", f.id, e));
+  // T4-F7: the renditions go with the original (UPL-06 delete; a replaced image is detached, then deleted here).
+  if (hasRenditions(f)) await removeRenditions(storage, refOf(f));
 }
 
 /**

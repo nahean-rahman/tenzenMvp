@@ -38,8 +38,12 @@
       "pr": "10"
     },
     "M4": {
-      "status": "pending",
-      "attempts": 0
+      "status": "verified",
+      "attempts": 1,
+      "updated": "2026-12-03T13:15:15.309Z",
+      "note": "merged PR #25 into develop",
+      "branch": "m4-fulfilment",
+      "pr": "25"
     },
     "M5": {
       "status": "pending",

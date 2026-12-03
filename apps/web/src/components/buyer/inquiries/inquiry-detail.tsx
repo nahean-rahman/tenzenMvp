@@ -28,6 +28,9 @@ import {
   type MessageSendPayload,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { OrderRef } from "@/components/buyer/orders/order-ref";
+import { RequestOrderButton } from "@/components/buyer/orders/request-order-button";
+import type { ActionViewer } from "@/components/inquiry/viewer";
 import { useRecordArrival } from "@/lib/record-arrival";
 import { INQUIRY_FILE_RULES } from "@/components/inquiry/inquiry-modal";
 import { LoadFailure } from "@/components/supplier/states";
@@ -87,18 +90,24 @@ function mergeThread(prev: Thread | null, page: Thread): Thread {
  * DS MessageThread (never internal notes: INQ-04 filters them, BR-INQ-09) with the read state, the DS MessageComposer
  * with `inquiry_attachment` uploads (one Idempotency-Key per message attempt, so a retried send never posts twice,
  * BR-INQ-15), and the context panel (product, supplier, quantity and requirements, attachments). Opening the thread
- * marks the supplier's messages read (INQ-06). "Request order" stays hidden: FF_RELEASE_M4_ORDERS is off (D-01).
+ * marks the supplier's messages read (INQ-06). "Request order" (D-01, ORD-01) shows for a public product while FF_RELEASE_M4_ORDERS is on (T4-36).
  */
 export function InquiryDetail({
   inquiryId,
   readOnly,
   workspaceKey,
   onInboxChange,
+  orderViewer = null,
 }: {
   inquiryId: string;
   /** Support "view as" (impersonation): every write is refused, so no action is offered. */
   readOnly: boolean;
   workspaceKey: string | null;
+  /**
+   * D-01 "Request order" (ORD-01, CTO D6) for the inquiry's product: who may use it, null while FF_RELEASE_M4_ORDERS
+   * is off (the button is hidden).
+   */
+  orderViewer?: ActionViewer | null;
   /** The inbox pane refetches (unread counts, last message, status). */
   onInboxChange?: () => void;
 }) {
@@ -336,10 +345,24 @@ export function InquiryDetail({
     reload();
   };
 
+  // "Request order" needs a product that is still public (ORD-01 refuses others, BR-DISC-05) and an open inquiry.
+  const orderable =
+    !readOnly && orderViewer && product?.public && r.status !== "closed" ? product : null;
   const headerActions =
-    act && (act.requestQuotation || act.convertToRfq || act.close || act.report) ? (
+    orderable || (act && (act.requestQuotation || act.convertToRfq || act.close || act.report)) ? (
       <div className="flex flex-wrap items-center gap-2" data-testid="inquiry-actions">
-        {act.requestQuotation ? (
+        {orderable && orderViewer ? (
+          <RequestOrderButton
+            target={{
+              supplierId: r.supplier.id,
+              productId: orderable.id,
+              quantity: r.quantity ?? null,
+            }}
+            viewer={orderViewer}
+            testId="inquiry-request-order"
+          />
+        ) : null}
+        {act?.requestQuotation ? (
           <Button
             variant="secondary"
             loading={busy === "request"}
@@ -349,7 +372,7 @@ export function InquiryDetail({
             Request Quotation
           </Button>
         ) : null}
-        {act.convertToRfq ? (
+        {act?.convertToRfq ? (
           <Button
             variant="outline"
             onClick={() => setDialog("convert")}
@@ -358,7 +381,7 @@ export function InquiryDetail({
             Convert to RFQ
           </Button>
         ) : null}
-        {act.close || act.report ? (
+        {act && (act.close || act.report) ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconButton
@@ -421,7 +444,7 @@ export function InquiryDetail({
           ) : null}
           {r.order ? (
             <p className="t-body-strong text-ink" data-testid="inquiry-order">
-              Order {orderText(r.order)}
+              <OrderRef order={r.order} testId="inquiry-order" />
             </p>
           ) : null}
           {r.rfq ? (
@@ -753,7 +776,7 @@ function QuotationCard({
         </dl>
         {card.order ? (
           <p className="t-body-strong text-ink" data-testid="quotation-order">
-            Order {orderText(card.order)}
+            <OrderRef order={card.order} testId="quotation-order" />
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2" data-testid={`quotation-actions-${card.id}`}>

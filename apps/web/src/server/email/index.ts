@@ -135,3 +135,30 @@ export function selectEmailDriver(env: Env = getEnv()): EmailDriver {
 export async function sendEmail(msg: OutgoingEmail): Promise<EmailResult> {
   return selectEmailDriver().send(msg);
 }
+
+/**
+ * Sends several messages (T4-F1, ADR-010 item 8). The outbox driver stores them with ONE `createMany`; the Resend driver
+ * sends them one by one. A failed message is reported to `onError` and does not stop the others (a failed outbox write
+ * fails the whole batch, reported once).
+ */
+export async function sendEmails(msgs: readonly OutgoingEmail[], onError: (err: unknown) => void): Promise<void> {
+  if (!msgs.length) return;
+  const driver = selectEmailDriver();
+  if (driver.name === "outbox") {
+    try {
+      await db().emailOutbox.createMany({
+        data: msgs.map((m) => ({ toEmail: m.to, subject: m.subject, html: m.html, text: m.text, template: m.template, status: "queued" as const })),
+      });
+    } catch (err) {
+      onError(err);
+    }
+    return;
+  }
+  for (const m of msgs) {
+    try {
+      await driver.send(m);
+    } catch (err) {
+      onError(err);
+    }
+  }
+}

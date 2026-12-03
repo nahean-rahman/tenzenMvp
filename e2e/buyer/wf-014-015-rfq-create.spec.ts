@@ -541,6 +541,73 @@ test.describe("@WF-014 @WF-015 RFQ create wizard (T3-22)", () => {
     expect(await ownDrafts()).toBe(1);
   });
 
+  test("@WF-014 @WF-015 browser Back with unsaved changes asks first; Keep Editing stays, Discard leaves; nothing unsaved leaves quietly (BR-RFQ-16, T4-15)", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const tok = token();
+    await freshBuyer(page, "rfq-back");
+    const dlg = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+    const path = () => new URL(page.url()).pathname;
+    // In-app Back never raises the browser's own beforeunload prompt on top of the dialog.
+    const native: string[] = [];
+    page.on("dialog", (d) => {
+      native.push(d.type());
+      void d.dismiss();
+    });
+    // RFQ-01 never reaches the server, so the edit stays unsaved (autosave cannot clear the guard).
+    await page.route("**/api/v1/buyer/rfqs", (route) =>
+      route.request().method() === "POST" ? route.abort("failed") : route.continue(),
+    );
+
+    // 1) Nothing unsaved: Back after in-app navigation leaves with no prompt.
+    await page.goto("/buyer/rfqs");
+    await page.getByTestId("rfq-new").first().click();
+    await page.waitForURL((url) => url.pathname === "/buyer/rfqs/new");
+    await ready(page);
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === "/buyer/rfqs");
+    await expect(page.getByTestId("rfq-new").first()).toBeVisible();
+    await expect(dlg).toHaveCount(0);
+
+    // 2) Unsaved edit: Back opens the WF-119 dialog; the URL is restored and focus starts on Keep Editing.
+    await page.getByTestId("rfq-new").first().click();
+    await page.waitForURL((url) => url.pathname === "/buyer/rfqs/new");
+    await ready(page);
+    await title(page).fill(`${tok} jute sacks`);
+    await title(page).press("Tab");
+    await expect(page.getByTestId("rfq-save-error")).toBeVisible({ timeout: 15_000 });
+    await page.goBack();
+    await expect(dlg).toBeVisible();
+    await expect(dlg).toContainText("You changed 1 field on “Create RFQ”.");
+    await expect(dlg.getByRole("button", { name: "Keep Editing" })).toBeFocused();
+    await expect.poll(path).toBe("/buyer/rfqs/new");
+    await checkPage(page);
+
+    // Keep Editing stays, with the edit and the same history (a second Back asks again).
+    await dlg.getByRole("button", { name: "Keep Editing" }).click();
+    await expect(dlg).toBeHidden();
+    await expect(title(page)).toHaveValue(`${tok} jute sacks`);
+    expect(path()).toBe("/buyer/rfqs/new");
+    await page.goBack();
+    await expect(dlg).toBeVisible();
+    expect(await dlg.count()).toBe(1);
+    await expect.poll(path).toBe("/buyer/rfqs/new");
+
+    // Discard Changes completes the Back: one entry back, to the RFQ list.
+    await dlg.getByRole("button", { name: "Discard Changes" }).click();
+    await page.waitForURL((url) => url.pathname === "/buyer/rfqs");
+    await expect(page.getByTestId("rfq-new").first()).toBeVisible();
+    await expect(dlg).toHaveCount(0);
+    // No guard entries were left behind: Forward returns to the wizard's entry, Back again reaches the list.
+    await page.goForward();
+    await page.waitForURL((url) => url.pathname === "/buyer/rfqs/new");
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === "/buyer/rfqs");
+    await expect(dlg).toHaveCount(0);
+    expect(native).toEqual([]);
+  });
+
   test("@WF-014 permission denied: supplier-only user and buyer viewer (page and API)", async ({
     page,
   }) => {

@@ -8,11 +8,15 @@ import {
   assertTransition,
   categoryMachine,
   inquiryMachine,
+  orderMachine,
+  paymentMachine,
   quotationMachine,
+  shipmentMachine,
   rfqMachine,
   TRADE_AUDIT_ENTITY_TYPES,
   type INQUIRY_TRANSITION_AUDIT_EVENTS,
   type MachineFlags,
+  type OrderAuditEvent,
   type QUOTATION_TRANSITION_AUDIT_EVENTS,
   type RFQ_TRANSITION_AUDIT_EVENTS,
   documentMachine,
@@ -33,6 +37,11 @@ import type { SessionContext } from "./session";
 type InquiryEvent = (typeof INQUIRY_TRANSITION_AUDIT_EVENTS)[number];
 type RfqEvent = (typeof RFQ_TRANSITION_AUDIT_EVENTS)[number];
 type QuotationEvent = (typeof QUOTATION_TRANSITION_AUDIT_EVENTS)[number];
+/**
+ * ADR-010 item 2 (O7): the contract's M4 names (schemas/m4.ts ORDER_AUDIT_EVENTS) plus the M5 order moves the order
+ * machine already lists (clear_payment, complete) and the unreached `preparing → ready` shipment row.
+ */
+type OrderMachineEvent = OrderAuditEvent | "order.payment_cleared" | "order.completed" | "shipment.ready";
 
 /** Transition action → AuditLog action (docs/api/openapi.yaml x-audit-event). */
 export const TRANSITION_AUDIT_EVENTS = {
@@ -51,6 +60,7 @@ export const TRANSITION_AUDIT_EVENTS = {
       quotation_accepted: "inquiry.converted_to_order",
       close: "inquiry.closed",
       close_held: "inquiry.closed",
+      draft_ended: "inquiry.reopened",
     } satisfies Record<string, InquiryEvent>,
   },
   rfq: {
@@ -85,6 +95,51 @@ export const TRANSITION_AUDIT_EVENTS = {
       supplier_suspended: "quotation.withdrawn",
       expire: "quotation.expired",
     } satisfies Record<string, QuotationEvent>,
+  },
+  // M4 order machines (ADR-010 item 2, O7). Only services/order-state/ calls transition() for these three.
+  order: {
+    machine: orderMachine,
+    entityType: TRADE_AUDIT_ENTITY_TYPES.order,
+    events: {
+      submit: "order.submitted",
+      cancel: "order.cancelled",
+      accept: "order.accepted",
+      reject: "order.rejected",
+      start_processing: "order.processing_started",
+      mark_ready: "order.ready_for_shipment",
+      ship: "order.shipped",
+      in_transit: "order.in_transit",
+      deliver: "order.delivered",
+      confirm_delivery: "order.delivered",
+      clear_payment: "order.payment_cleared",
+      complete: "order.completed",
+      hold: "order.on_hold",
+      release: "order.released",
+    } satisfies Record<string, OrderMachineEvent>,
+  },
+  shipment: {
+    machine: shipmentMachine,
+    entityType: "Shipment",
+    events: {
+      mark_ready: "shipment.ready",
+      book: "shipment.booked",
+      pick_up: "shipment.picked_up",
+      at_origin_port: "shipment.at_origin_port",
+      depart: "shipment.departed",
+      in_transit: "shipment.in_transit",
+      arrive: "shipment.arrived",
+      customs_cleared: "shipment.customs_cleared",
+      out_for_delivery: "shipment.out_for_delivery",
+      deliver: "shipment.delivered",
+    } satisfies Record<string, OrderMachineEvent>,
+  },
+  // M4 writes only the delivery-confirmation move (CTO D1); M5 (PAY-03…08) adds the Finance actions.
+  payment: {
+    machine: paymentMachine,
+    entityType: "Payment",
+    events: {
+      delivery_confirmed: "payment.pending_clearance",
+    } satisfies Record<string, OrderMachineEvent>,
   },
   verification_case: {
     machine: verificationCaseMachine,

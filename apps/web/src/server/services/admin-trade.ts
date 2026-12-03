@@ -53,6 +53,7 @@ import {
   canReadRfq,
   inquiryAccessSelect,
   messageSideSql,
+  quotationMessageSideSql,
   rfqAccessSelect,
   staffCanReadInquiry,
   visibleInquiryMessageSql,
@@ -992,19 +993,15 @@ export async function listAdminQuotations(ctx: SessionContext, q: QuotationsQuer
 }
 
 /** B-71 quotation thread for staff (FF_RFQ_MESSAGES on), oldest first; null while off. */
-async function quotationThread(client: DbOrTx, q: { id: string; supplierId: string; buyerCompanyId: string }, flags: Flags) {
+async function quotationThread(client: DbOrTx, q: { id: string }, flags: Flags) {
   if (!flags.FF_RFQ_MESSAGES) return null;
   const rows = await client.$queryRaw<StaffMessageRow[]>`
-    SELECT m.id::text AS id, m.body,
-           (CASE WHEN m.sender_id IS NULL THEN 'system'
-                 WHEN EXISTS (SELECT 1 FROM memberships mb WHERE mb.user_id = m.sender_id AND mb.company_kind = 'supplier'
-                                 AND mb.supplier_company_id = ${q.supplierId}::uuid) THEN 'supplier'
-                 WHEN EXISTS (SELECT 1 FROM memberships mb WHERE mb.user_id = m.sender_id AND mb.company_kind = 'buyer'
-                                 AND mb.buyer_company_id = ${q.buyerCompanyId}::uuid) THEN 'buyer'
-                 ELSE 'unknown' END) AS side,
+    SELECT m.id::text AS id, m.body, ${quotationMessageSideSql("m", "q")} AS side,
            m.sender_id::text AS sender_id, u.name AS sender_name, m.attachment_file_ids::text[] AS files, m.read_at,
            m.held_at, m.created_at
-      FROM messages m LEFT JOIN users u ON u.id = m.sender_id
+      FROM messages m
+      JOIN quotations q ON q.id = m.thread_id
+      LEFT JOIN users u ON u.id = m.sender_id
      WHERE m.thread_type = 'quotation' AND m.thread_id = ${q.id}::uuid AND m.deleted_at IS NULL AND m.is_internal = false
      ORDER BY m.created_at ASC, m.id ASC`;
   const files = await tradeAttachments(client, rows.flatMap((m) => m.files));
@@ -1037,7 +1034,8 @@ export async function getAdminQuotation(ctx: SessionContext, publicId: string) {
     createdBy: userRef(r.createdBy),
     messages: await quotationThread(client, r, flags),
     flags: flagDtos,
-    notes,
+    // T4-F2: staff notes are `staffNotes`; `notes` stays the current version's notes to the buyer (QuotationTerms).
+    staffNotes: notes,
     actions: tradeActions(ctx, flags, {
       clearable: flagDtos.some((f) => f.status === "open"),
       escalated: !!s.row.tradeCase?.escalatedAt,

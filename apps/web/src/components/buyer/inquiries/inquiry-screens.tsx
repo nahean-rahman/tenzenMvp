@@ -1,4 +1,5 @@
 "use client";
+import type { ActionViewer } from "@/components/inquiry/viewer";
 import { MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Breadcrumbs } from "@tenzen/ui";
@@ -63,12 +64,15 @@ export function InquiryThreadScreen({
   q,
   readOnly,
   workspaceKey,
+  orderViewer = null,
 }: {
   inquiryId: string;
   tab: BuyerInquiryTab;
   q: string;
   readOnly: boolean;
   workspaceKey: string | null;
+  /** "Request order" (ORD-01); null while FF_RELEASE_M4_ORDERS is off. */
+  orderViewer?: ActionViewer | null;
 }) {
   const [inboxKey, setInboxKey] = useState(0);
   const refreshInbox = useCallback(() => setInboxKey((k) => k + 1), []);
@@ -96,6 +100,7 @@ export function InquiryThreadScreen({
             readOnly={readOnly}
             workspaceKey={workspaceKey}
             onInboxChange={refreshInbox}
+            orderViewer={orderViewer}
           />
         </div>
       </div>

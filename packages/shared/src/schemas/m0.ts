@@ -1,6 +1,9 @@
 // Zod schemas for the M0 API bodies and queries (docs/api/openapi.yaml, x-milestone M0). Shared by the server
 // (validation at the API boundary, BR-GEN-11) and the frontend forms.
+// Zod is configured (jitless in the browser) before this module creates a schema; see zod-config.ts.
+import "../zod-config";
 import { z } from "zod";
+import { IMAGE_RENDITION_WIDTHS, type ImageRenditionWidth } from "../image-renditions";
 import { UPLOAD_CONTENT_TYPES, UPLOAD_PURPOSES } from "../uploads";
 import { WORKSPACE_KINDS } from "../workspaces";
 
@@ -192,6 +195,18 @@ export const listUploadsQuerySchema = z.object({
   cursor: cursorSchema.optional(),
   limit: limitSchema,
 });
+
+// ---- Public files (UPL-09) -------------------------------------------------------------------------------
+export { IMAGE_RENDITION_WIDTHS, type ImageRenditionWidth } from "../image-renditions";
+
+/** UPL-09 query: `w` is one of the rendition widths; anything else (another number, text, repeated) is 422. */
+export const publicFileQuerySchema = z.object({
+  w: z
+    .enum(IMAGE_RENDITION_WIDTHS.map(String) as ["320", "640", "1200"])
+    .transform((v) => Number(v) as ImageRenditionWidth)
+    .optional(),
+});
+export type PublicFileQuery = z.infer<typeof publicFileQuerySchema>;
 
 // ---- Notifications (NTF-01 … NTF-04) ---------------------------------------------------------------------
 export const listNotificationsQuerySchema = z.object({

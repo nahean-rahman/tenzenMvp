@@ -34,6 +34,8 @@ export const UPLOAD_PURPOSES = [
   "order_document",
   "shipment_document",
   "delivery_photo",
+  "order_message_attachment",
+  "delivery_evidence",
   "dispute_evidence",
   "ticket_attachment",
   "kb_attachment",
@@ -52,9 +54,11 @@ export interface PurposeRule {
    * Workspaces whose active context may upload this purpose ("purpose must be allowed for caller workspace"), each
    * with the permission key the caller must hold there (docs/ROLES_AND_PERMISSIONS.md "Upload purposes"). Buyer and
    * supplier keys are checked against the active company (OWN_BUYER / OWN_SUPPLIER); staff keys are STAFF_GLOBAL.
-   * The same key lets a teammate who is not the uploader complete or delete the upload (UPL-02, UPL-06).
+   * A list means any one of the keys (`order_document` in the supplier workspace: the SORD-08 kind → key rule decides
+   * per kind at attach time, T4-35b). The same key(s) let a teammate who is not the uploader complete or delete the
+   * upload (UPL-02, UPL-06).
    */
-  permissions: Readonly<Partial<Record<UploadWorkspaceKind, PermissionKey>>>;
+  permissions: Readonly<Partial<Record<UploadWorkspaceKind, PermissionKey | readonly PermissionKey[]>>>;
   /** Uploads allowed before the caller has any workspace (support ticket attachments; SELF ownership). */
   allowWithoutWorkspace?: boolean;
   /**
@@ -120,20 +124,48 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
     permissions: { supplier: "supplier.quotations.write" },
     view: { supplier: "supplier.quotations.view" },
   },
+  // M4 order purposes (scope §6 S10; ADR-009 item 3 as amended by T4-07; entity path ADR-010 item 9, T4-10).
   order_document: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
-    permissions: { buyer: "buyer.orders.place", supplier: "supplier.orders.update", admin: "admin.orders.intervene" },
+    // Supplier: order papers (PI, CI, inspection) need supplier.orders.update, shipping papers (packing list, B/L, AWB,
+    // CoO) supplier.shipments.write (SORD-08 kind → key rule, re-checked per kind when the file is attached), so
+    // either key may upload (T4-35b: Logistics uploads shipping documents on WF-050).
+    permissions: {
+      buyer: "buyer.orders.place",
+      supplier: ["supplier.orders.update", "supplier.shipments.write"],
+      admin: "admin.orders.intervene",
+    },
+    view: { buyer: "buyer.orders.view", supplier: "supplier.orders.view" },
   },
   shipment_document: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
     permissions: { supplier: "supplier.shipments.write", admin: "admin.shipments.manage" },
+    // Supplier uploads only; the buyer reads shipment documents through the entity path (the shipment's order).
+    view: { supplier: "supplier.shipments.view" },
   },
   delivery_photo: {
     contentTypes: IMG,
     visibility: "private",
     permissions: { buyer: "buyer.orders.confirm_delivery", admin: "admin.shipments.manage" },
+    view: { buyer: "buyer.orders.view" },
+  },
+  // BR-FILE-03 (approved): order message attachments are PDF, JPG or XLSX, as inquiry attachments (ORD-10, SORD-05/12).
+  order_message_attachment: {
+    contentTypes: [...DOC_OR_IMG, ...SPREADSHEET_TYPES],
+    visibility: "private",
+    permissions: { buyer: "buyer.orders.place", supplier: "supplier.orders.update" },
+    view: { buyer: "buyer.orders.view", supplier: "supplier.orders.view" },
+  },
+  // BR-ORD-15 Ops delivery evidence (ASHP-05; ASHP-06/07 while their flags are on). Staff uploads carry no company:
+  // an empty `view` means no company path at all, so only the uploader and staff with admin.shipments.view through
+  // the shipment read it (ADR-010 sign-off point 3).
+  delivery_evidence: {
+    contentTypes: DOC_OR_IMG,
+    visibility: "private",
+    permissions: { admin: "admin.shipments.manage" },
+    view: {},
   },
   dispute_evidence: {
     contentTypes: DOC_OR_IMG,
@@ -166,9 +198,13 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
   },
 };
 
-/** The permission key an upload of `purpose` needs in a workspace of `kind`, or null when not allowed there. */
-export function uploadPermissionFor(purpose: UploadPurpose, kind: UploadWorkspaceKind): PermissionKey | null {
-  return PURPOSE_RULES[purpose].permissions[kind] ?? null;
+/**
+ * The permission keys an upload of `purpose` accepts in a workspace of `kind` (the caller needs any one of them); empty
+ * when the purpose is not allowed there.
+ */
+export function uploadPermissionsFor(purpose: UploadPurpose, kind: UploadWorkspaceKind): readonly PermissionKey[] {
+  const k = PURPOSE_RULES[purpose].permissions[kind];
+  return k === undefined ? [] : typeof k === "string" ? [k] : k;
 }
 
 /** Purposes that declare a view key (ADR-009 item 3). */
@@ -188,11 +224,14 @@ export function uploadViewPermissionFor(purpose: UploadPurpose, kind: "buyer" | 
 /** Purposes whose files only their uploader reaches by ownership (security review M2 L-3). */
 export const OWNER_ONLY_PURPOSES: readonly UploadPurpose[] = UPLOAD_PURPOSES.filter((p) => PURPOSE_RULES[p].ownerOnly === true);
 
-/** Private purposes whose downloads are audit-logged (UPL-05 description). */
+/** Private purposes whose downloads are audit-logged (UPL-05 description; the five M4 order purposes, ADR-009 item 3). */
 export const AUDITED_DOWNLOAD_PURPOSES: readonly UploadPurpose[] = [
   "verification_document",
   "order_document",
   "shipment_document",
+  "delivery_photo",
+  "order_message_attachment",
+  "delivery_evidence",
   "dispute_evidence",
   "ticket_attachment",
 ];

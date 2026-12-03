@@ -286,10 +286,11 @@ export interface AdminQuotationSummary extends TradeRow {
 }
 
 /**
- * components/schemas/AdminQuotation. Contract collision: QuotationTerms.notes (notes to buyer) and the staff `notes`
- * share one key and the staff notes win, so the terms' notes are read from the current entry of `versions`.
+ * components/schemas/AdminQuotation. `notes` is QuotationTerms.notes (the supplier's notes to the buyer); the staff
+ * notes (ATRD-10) are `staffNotes` (T4-F2).
  */
-export interface AdminQuotation extends AdminQuotationSummary, Omit<QuotationTerms, "notes">, Omit<TradeDetail, "postedBy"> {
+export interface AdminQuotation extends AdminQuotationSummary, QuotationTerms, Omit<TradeDetail, "postedBy" | "notes"> {
+  staffNotes: TradeNote[];
   total: QuotationTerms["total"];
   revisionRequest: RevisionRequest | null;
   decision: {

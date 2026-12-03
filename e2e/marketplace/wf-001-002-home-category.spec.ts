@@ -279,7 +279,7 @@ test.describe("@WF-002 category landing", () => {
       list.items.length,
     );
     await expect(root.getByRole("status").filter({ hasText: "Showing" })).toContainText(
-      `of ${list.total}`,
+      `of ${list.total.toLocaleString("en-US")}`,
     );
     await expect(root.getByTestId("category-suppliers").getByRole("article").first()).toBeVisible();
     // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so "Post RFQ in …" shows with the category
@@ -401,7 +401,7 @@ test.describe("@WF-002 category landing", () => {
       `/api/v1/catalog/products?category=${cat.slug}&verification=${value}&pageSize=1&facets=false`,
     );
     await expect(root.getByRole("status").filter({ hasText: "Showing" })).toContainText(
-      `of ${filtered.total}`,
+      `of ${filtered.total.toLocaleString("en-US")}`,
     );
     await expect(root.getByRole("list", { name: "Active filters" })).toBeVisible();
     // ADR-007 §4.

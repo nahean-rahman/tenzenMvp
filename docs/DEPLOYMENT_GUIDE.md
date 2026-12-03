@@ -31,6 +31,20 @@ The seed is insert-only (`ON CONFLICT DO NOTHING`), so a staging database seeded
 
 The repairs log their counts in the build output (`seed repairs (…)`).
 
+### Image renditions backfill (T4-F7)
+Since T4-F7, UPL-02 writes WebP renditions 320 / 640 / 1200 px wide next to every public image it completes (purposes `product_image`, `company_logo`, `company_cover`, `company_photo`, `category_image`), and UPL-09 serves them at `?w=` (`docs/api/openapi.yaml`). Images stored earlier (the seed's placeholders, which the seed writes straight to storage, and any image uploaded before the deploy) have none: UPL-09 then answers the original for `?w=`, so pages still work, only heavier. The backfill creates the missing renditions:
+
+```sh
+cd apps/web
+pnpm exec tsx src/server/images/backfill-cli.ts --dry-run   # lists what it would write
+pnpm exec tsx src/server/images/backfill-cli.ts             # writes them; exit 1 if any image failed
+```
+
+- It reads `DATABASE_URL` and the storage settings from the environment like the app: `BLOB_READ_WRITE_TOKEN` for the private Blob store, or the local driver under `APP_ENV` development / test. Run it in a shell where those are set from the platform secret store (for example `vercel env run`); never paste them.
+- It is idempotent and re-runnable: it scans live public images (`ready` or `attached`, not deleted) by id in batches (`--batch-size=`, default 100) and renders only the widths that are missing and narrower than the original. A second run writes nothing.
+- It never changes an original, a database row or an audit row. It only adds `<storage key without extension>.w<width>.webp` objects next to originals, which UPL-06 removes together with the original.
+- Run it after a deploy that includes T4-F7, and again after a seed that adds images. Locally: `node scripts/with-db.mjs sh -c 'pnpm --filter @tenzen/db db:seed && cd apps/web && pnpm exec tsx src/server/images/backfill-cli.ts'`.
+
 ## Environment variable names per environment
 Preview (staging): `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and the other `PG*`/`POSTGRES_*` names (Neon integration), `BLOB_READ_WRITE_TOKEN` (private Blob store `tenzen-staging-files`), `APP_ENV=staging`, `ROBOTS_NOINDEX=true`, `MARKETING_MODE=off`, `EMAIL_FROM`, `AUTH_SECRET`, `CRON_SECRET`, `BANK_DETAILS_ENCRYPTION_KEY`, `SEED_USER_PASSWORD` (set by the founder with `scripts/ops/staging-secrets.sh`, which never prints values). Not yet set (non-blocking): `EMAIL_PROVIDER_API_KEY` (staging uses the email outbox), `SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_*`.
 

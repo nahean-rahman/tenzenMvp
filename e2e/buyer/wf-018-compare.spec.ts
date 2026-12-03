@@ -381,8 +381,12 @@ test.describe("@WF-018 quotation comparison", () => {
     await expect(page.getByTestId("compare-notice")).toContainText(`Quotation ${a.id} accepted.`);
     await expect(page.getByTestId("compare-notice")).toContainText(text);
     await expect(page.getByTestId("compare-order")).toHaveText(`Order ${text}`);
-    // CTO D2: no order link while FF_RELEASE_M4_ORDERS is off.
-    await expect(page.locator('a[href*="/orders"]')).toHaveCount(0);
+    // FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): the order id links to its WF-026
+    // page (plain text under D2 before); the target is checked below.
+    await expect(page.getByTestId("compare-order-link")).toHaveAttribute(
+      "href",
+      `/buyer/orders/${order.publicId}`,
+    );
     await expect(statusOf(page, a.id)).toHaveAttribute("data-status", "accepted");
     await expect(statusOf(page, b.id)).toHaveAttribute("data-status", "not_selected");
     await expect(statusOf(page, c.id)).toHaveAttribute("data-status", "rejected");
@@ -391,9 +395,12 @@ test.describe("@WF-018 quotation comparison", () => {
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
 
-    // The order text survives a reload (RFQ-05 `order`).
+    // The order text survives a reload (RFQ-05 `order`), and its link opens the order (WF-026).
     await page.reload();
     await expect(page.getByTestId("compare-order")).toHaveText(`Order ${text}`);
+    await page.getByTestId("compare-order-link").click();
+    await expect(page).toHaveURL(new RegExp(`/buyer/orders/${order.publicId}$`));
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(order.publicId);
   });
 
   test("@WF-018 stale data: a 409 says what changed and reloads the column (BQT-05)", async ({

@@ -16,6 +16,7 @@ import type { VerificationLevel } from "../status";
 import { Badge, VerificationBadge } from "./badge";
 import { Button, IconButton } from "./button";
 import { DefaultLink, type LinkComponent } from "./link";
+import { IMAGE_SIZES, responsiveImage } from "../lib/responsive-image";
 import { Avatar, RecordId } from "./misc";
 import { LoadingRegion, Skeleton, SkeletonProductCard } from "./skeleton";
 import { focusRing } from "./ui-classes";
@@ -25,6 +26,11 @@ export interface CardImage {
   src: string;
   /** Describe the product/photo. Pass "" only when the image is purely decorative. */
   alt: string;
+  /**
+   * CSS `sizes` for the UPL-09 renditions (T4-F7) when the image is laid out narrower or wider than the component's
+   * default (`IMAGE_SIZES`). Ignored for sources other than UPL-09.
+   */
+  sizes?: string;
 }
 
 /** A card action. `href` renders a link styled as a button; otherwise `onClick`. */
@@ -182,6 +188,11 @@ export interface ProductCardProps {
   saveSlot?: ReactNode;
   /** The one orange action (Contact Supplier / Send Inquiry). */
   primaryAction?: CardAction;
+  /**
+   * `outline-brand` where several cards share one view region (spec 02 orange budget: one solid orange button per
+   * region, M3 UX-2 / M4 UX-9), e.g. the saved products on the buyer dashboard. Default `primary`.
+   */
+  primaryVariant?: "primary" | "outline-brand";
   /** Outline action (e.g. Request order, behind its release switch). */
   secondaryAction?: CardAction;
   headingLevel?: 2 | 3 | 4;
@@ -262,6 +273,7 @@ function ProductGridCard({
   unavailableLabel = "No longer available",
   saveSlot,
   primaryAction,
+  primaryVariant = "primary",
   secondaryAction,
   headingLevel = 3,
   linkComponent: Link = DefaultLink,
@@ -284,7 +296,7 @@ function ProductGridCard({
       >
         {image ? (
           <img
-            src={image.src}
+            {...responsiveImage(image.src, image.sizes ?? IMAGE_SIZES.productCard)}
             alt={image.alt}
             {...imgLoading(priority)}
             decoding="async"
@@ -355,7 +367,7 @@ function ProductGridCard({
                 {primaryAction ? (
                   <ActionButton
                     action={primaryAction}
-                    variant="primary"
+                    variant={primaryVariant}
                     describedBy={titleId}
                     Link={Link}
                   />
@@ -397,6 +409,7 @@ function ProductListRow({
   unavailableLabel = "No longer available",
   saveSlot,
   primaryAction,
+  primaryVariant = "primary",
   secondaryAction,
   headingLevel = 3,
   linkComponent: Link = DefaultLink,
@@ -415,7 +428,7 @@ function ProductListRow({
         <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-slate-teal-50 @xl:aspect-auto @xl:w-44 @3xl:w-56">
           {image ? (
             <img
-              src={image.src}
+              {...responsiveImage(image.src, image.sizes ?? IMAGE_SIZES.productListCard)}
               alt={image.alt}
               {...imgLoading(priority)}
               decoding="async"
@@ -509,7 +522,7 @@ function ProductListRow({
                 {primaryAction ? (
                   <ActionButton
                     action={primaryAction}
-                    variant="primary"
+                    variant={primaryVariant}
                     describedBy={titleId}
                     Link={Link}
                   />
@@ -600,7 +613,7 @@ export function SupplierCard({
       <div className="relative h-16 w-full overflow-hidden bg-slate-teal-100">
         {cover ? (
           <img
-            src={cover.src}
+            {...responsiveImage(cover.src, cover.sizes ?? IMAGE_SIZES.supplierCover)}
             alt={cover.alt}
             data-testid="supplier-card-cover"
             {...imgLoading(priority)}
@@ -665,7 +678,13 @@ export function SupplierCard({
                 key={`${p.src}-${i}`}
                 className="aspect-square overflow-hidden rounded-md bg-slate-teal-50"
               >
-                <img src={p.src} alt={p.alt} loading="lazy" className="size-full object-cover" />
+                <img
+                  {...responsiveImage(p.src, p.sizes ?? IMAGE_SIZES.supplierThumb)}
+                  alt={p.alt}
+                  loading="lazy"
+                  decoding="async"
+                  className="size-full object-cover"
+                />
               </li>
             ))}
           </ul>
@@ -758,7 +777,13 @@ export function CategoryTile({
     >
       <span className="block aspect-[4/3] w-full overflow-hidden bg-slate-teal-50">
         {image ? (
-          <img src={image.src} alt="" loading="lazy" className="size-full object-cover" />
+          <img
+            {...responsiveImage(image.src, image.sizes ?? IMAGE_SIZES.categoryTile)}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+          />
         ) : (
           <span
             className="flex size-full items-center justify-center text-ink-muted"

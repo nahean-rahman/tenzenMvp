@@ -148,6 +148,7 @@ export default async function CollectionPage(props: Props) {
               <div className="min-h-40 bg-slate-teal-50">
                 <PublicImage
                   src={c.bannerUrl}
+                  sizes="(min-width: 1280px) 1232px, 100vw"
                   alt=""
                   loading="eager"
                   fetchPriority="high"
@@ -228,6 +229,7 @@ function MoreCollections({ more }: { more: CollectionDto["more"] }) {
                 {m.bannerUrl ? (
                   <PublicImage
                     src={m.bannerUrl}
+                    sizes="(min-width: 1280px) 300px, (min-width: 768px) 50vw, 100vw"
                     alt=""
                     loading="lazy"
                     className="size-full object-cover"

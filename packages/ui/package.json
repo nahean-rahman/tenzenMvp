@@ -5,11 +5,16 @@
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./styles.css": "./src/styles/theme.css",
     "./tokens.css": "./src/styles/tokens.css",
     "./status": "./src/status.ts",
+    "./back-guard": "./src/lib/back-guard.ts",
+    "./responsive-image": "./src/lib/responsive-image.ts",
     "./tokens": "./src/tokens.generated.ts"
   },
   "scripts": {

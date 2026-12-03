@@ -11,6 +11,8 @@
 //
 // Also the shared names the M3 services use: the contract's `x-audit-event` values (ADR-008 item 2, BR-GEN-06/07) and
 // the error `details` of components/schemas/Error (reasons, `entity`, `effectiveStatus`).
+// Zod is configured (jitless in the browser) before this module creates a schema; see zod-config.ts.
+import "../zod-config";
 import { z } from "zod";
 import { currencySchema } from "../money";
 import { publicIdSchema } from "../ids";
@@ -235,6 +237,20 @@ export const inquiryReportCreateSchema = z.strictObject({
 });
 /** components/schemas/InquiryAssignRequest (SINQ-06, ATRD-09); null unassigns. */
 export const inquiryAssignRequestSchema = z.strictObject({ assigneeUserId: uuidSchema.nullable() });
+/**
+ * components/schemas/SupplierInquiryAssigneeList (SINQ-13, T4-F3): the active members of the caller's supplier company
+ * that SINQ-06 accepts as assignee, id and name only (BR-INQ-10). The WF-044 filter and WF-045 picker parse it.
+ */
+export const supplierInquiryAssigneeSchema = z.strictObject({
+  id: uuidSchema,
+  name: z.string(),
+  isCaller: z.boolean(),
+});
+export type SupplierInquiryAssignee = z.infer<typeof supplierInquiryAssigneeSchema>;
+export const supplierInquiryAssigneeListSchema = z.strictObject({
+  items: z.array(supplierInquiryAssigneeSchema),
+});
+export type SupplierInquiryAssigneeList = z.infer<typeof supplierInquiryAssigneeListSchema>;
 /** components/schemas/SavedReplyCreate (SINQ-10, FF_SAVED_REPLIES). */
 export const savedReplyCreateSchema = z.strictObject({ body: z.string().trim().min(1).max(1000) });
 /** components/schemas/SavedReplyUpdate (SINQ-11, ADR-005 version). */
@@ -505,6 +521,8 @@ export const INQUIRY_TRANSITION_AUDIT_EVENTS = [
   "inquiry.closed",
   "inquiry.converted_to_rfq",
   "inquiry.converted_to_order",
+  // BR-INQ-18 (proposed, B-94; FF_INQUIRY_REOPEN_ON_DRAFT_END): the converted Draft ended, the inquiry is open again.
+  "inquiry.reopened",
 ] as const;
 /** RFQ status changes (ADR-008 item 2). */
 export const RFQ_TRANSITION_AUDIT_EVENTS = [
@@ -671,6 +689,10 @@ export const API_ERROR_REASONS = [
   "upload_in_use",
   "supplier_suspended",
   "limit_reached",
+  // M4 (T4-02 contract): SSHP-02 / AORD-12, BR-NOT-22 (FF_REMINDER_LIMITS), BR-ORD-35 (FF_HOLD_PAUSES_TIMERS).
+  "shipment_exists",
+  "reminder_too_soon",
+  "order_on_hold",
 ] as const;
 export type ApiErrorReason = (typeof API_ERROR_REASONS)[number];
 /** `details.entity` with `invalid_state_transition` (ADR-008 item 9): which record refused the move. */
@@ -682,6 +704,8 @@ export const TRANSITION_ERROR_ENTITIES = [
   "flag",
   "trade_case",
   "message",
+  "shipment",
+  "payment",
 ] as const;
 export type TransitionErrorEntity = (typeof TRANSITION_ERROR_ENTITIES)[number];
 /** components/schemas/Error `error.details` as the frontend reads it (unknown keys pass through). */

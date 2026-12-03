@@ -38,6 +38,7 @@ import {
   formatQuantity,
   metricText,
   priceRangeSpoken,
+  responsiveImage,
   type PriceRange,
   type UnitLabel,
   type VerificationLevel,
@@ -56,6 +57,7 @@ import {
   InquiryProvider,
   SendInquiryButton,
   inquiryViewerOf,
+  orderViewerOf,
   saveViewerOf,
   type InquiryTarget,
 } from "@/components/inquiry";
@@ -87,6 +89,7 @@ import {
   loadErrorMetadata,
   notFoundMetadata,
   publicMetadata,
+  shareImageUrl,
 } from "@/server/seo/metadata";
 import { breadcrumbJsonLd, productJsonLd } from "@/server/seo/structured-data";
 
@@ -431,7 +434,7 @@ async function ProductView({
               data={productJsonLd(
                 p,
                 url,
-                p.images.map((i) => absolute(i.url)),
+                p.images.map((i) => absolute(shareImageUrl(i.url))),
               )}
             />
             <JsonLd
@@ -599,6 +602,7 @@ async function ProductView({
               saveViewer={saveViewer}
               initialSavedId={savedId}
               requestQuote={detail.actions.requestQuote}
+              orderViewer={detail.actions.requestOrder ? orderViewerOf(session) : null}
               summary={`${priceLine}${p.moq ? ` · MOQ ${formatQuantity(p.moq, unit)}` : ""}`}
               recordRecentView={saveViewer.kind === "allowed" && detail.state === "available"}
             />
@@ -695,7 +699,7 @@ function SupplierRail({
         >
           {s.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- served by UPL-09
-            <img src={s.logoUrl} alt="" className="size-full object-cover" />
+            <img {...responsiveImage(s.logoUrl, "48px")} alt="" className="size-full object-cover" />
           ) : (
             <span className="t-body-strong">{s.name.slice(0, 1)}</span>
           )}

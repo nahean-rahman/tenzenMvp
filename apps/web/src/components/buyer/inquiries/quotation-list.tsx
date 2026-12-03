@@ -21,8 +21,8 @@ import {
   type Column,
 } from "@tenzen/ui";
 import Link from "@/components/link";
+import { OrderRef } from "@/components/buyer/orders/order-ref";
 import { PanelLoadFailure, PanelSkeleton } from "@/components/buyer/states";
-import { orderText } from "@/components/buyer/rfqs/labels";
 import { QuotationDrawer } from "@/components/buyer/rfqs/quotation-drawer";
 import {
   listQuotations,
@@ -178,7 +178,7 @@ export function QuotationList({
           </span>
           {r.order ? (
             <span className="t-small text-ink" data-testid="quotation-order">
-              Order {orderText(r.order)}
+              <OrderRef order={r.order} testId="quotation-order" />
             </span>
           ) : null}
         </span>

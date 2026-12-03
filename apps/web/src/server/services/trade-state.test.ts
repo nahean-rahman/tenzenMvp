@@ -38,6 +38,31 @@ describe("TradeLocks: RFQ → quotations (ascending id) → inquiry", () => {
   });
 });
 
+describe("TradeLocks: the six-entity order of ADR-010 item 3 (… → inquiry → order → shipment → payment)", () => {
+  it("accepts RFQ → order → shipment → payment in one transaction", () => {
+    const l = new TradeLocks();
+    l.record("rfq", [], l.plan("rfq", [C]));
+    l.record("order", [], l.plan("order", [B]));
+    l.record("shipment", [], l.plan("shipment", [A]));
+    expect(l.plan("payment", [C, A])).toEqual([A, C]);
+  });
+  it("refuses an order lock after a shipment or payment lock, and a trade lock after an order lock", () => {
+    const l = new TradeLocks();
+    l.record("payment", [], l.plan("payment", [A]));
+    expect(() => l.plan("order", [B])).toThrow(/lock order violation.*order → shipment → payment/);
+    const m = new TradeLocks();
+    m.record("order", [], m.plan("order", [A]));
+    expect(() => m.plan("rfq", [B])).toThrow(/lock order violation/);
+    expect(() => m.plan("inquiry", [B])).toThrow(/lock order violation/);
+  });
+  it("order-state rows are held and returned by id", () => {
+    const l = new TradeLocks();
+    l.record("order", [{ id: A }], l.plan("order", [A]));
+    expect(l.get("order", A)).toEqual({ id: A });
+    expect(l.get("shipment", A)).toBeUndefined();
+  });
+});
+
 describe("isConcurrencyTimeout", () => {
   it("recognises lock / statement timeouts and Prisma transaction timeouts anywhere in the cause chain", () => {
     expect(isConcurrencyTimeout({ code: "55P03" })).toBe(true);

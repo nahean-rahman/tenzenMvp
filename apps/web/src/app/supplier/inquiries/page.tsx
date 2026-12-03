@@ -3,7 +3,6 @@ import { SupplierPageDenied, guardSupplierPage } from "@/components/supplier/pag
 import { InquiryListScreen } from "@/components/supplier/inquiries/inquiry-screens";
 import { assigneeFilter, inquiryTab, searchText } from "@/components/supplier/inquiries/labels";
 import { privateMetadata } from "@/server/seo/metadata";
-import { inquiryTeamMembers } from "./team-members";
 
 export const metadata: Metadata = privateMetadata("Inquiries");
 export const dynamic = "force-dynamic";
@@ -28,12 +27,10 @@ export default async function Page({
     q: searchText(sp.q),
     assignee: assigneeFilter(sp.assignee),
   };
-  const members = await inquiryTeamMembers(r.ctx);
   return (
     <InquiryListScreen
       key={`${view.tab}|${view.q}|${view.assignee ?? ""}`}
       view={view}
-      members={members}
       meId={r.ctx.user.id}
     />
   );

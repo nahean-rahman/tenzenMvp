@@ -1,5 +1,10 @@
 // The /api/v1 error model (OpenAPI components/schemas/Error, docs/API_REFERENCE.md "Errors").
-import { InvalidTransitionError, TRANSITION_ERROR_ENTITIES, type TransitionErrorEntity } from "@tenzen/shared";
+import {
+  InvalidTransitionError,
+  TRANSITION_ERROR_ENTITIES,
+  TransitionActorError,
+  type TransitionErrorEntity,
+} from "@tenzen/shared";
 import { ZodError } from "zod";
 
 export type ErrorCode =
@@ -83,6 +88,8 @@ export function zodIssues(err: ZodError): ValidationIssue[] {
 export function toApiError(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
   if (err instanceof ZodError) return validationFailed(zodIssues(err));
+  // ADR-010 item 2 (CTO D2): a legal move by an actor its machine row does not list is 403 `forbidden`, nothing written.
+  if (err instanceof TransitionActorError) return forbidden("forbidden");
   if (err instanceof InvalidTransitionError) {
     // ADR-008 item 9: trade machines name the refusing record (`details.entity`) and, when time already ended it,
     // `details.effectiveStatus` (item 6).

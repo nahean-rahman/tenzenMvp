@@ -5,6 +5,7 @@ import { getDb } from "../src/index";
 import { seedCatalog } from "./catalog";
 import { seedDiscovery } from "./discovery";
 import { seedDocumentFiles } from "./files";
+import { seedFulfilment } from "./fulfilment";
 import { log, type Db } from "./helpers";
 import { resolveSeedPassword, seedIdentity } from "./identity";
 import { seedProductImageFiles } from "./product-images";
@@ -60,6 +61,7 @@ async function main(): Promise<void> {
     await seedDocumentFiles(db); // stored bytes for every seeded verification document (UPL-05, WF-086)
     await seedProductImageFiles(db); // stored images for every non-draft seeded product (UX-25, BR-PRD-04)
     await seedQuoting(db); // M3 quoting: inquiries, RFQs and quotations in every status, order on accept, trade flag
+    await seedFulfilment(db); // M4 fulfilment: carriers, orders in every status, shipments, payments (D1), timeline
     await repairSeedCompanies(db);
     await repairSeedFlagHits(db);
     await repairSeedBuyerContacts(db);

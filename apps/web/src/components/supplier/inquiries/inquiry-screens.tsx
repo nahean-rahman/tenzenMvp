@@ -3,6 +3,7 @@ import { MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Breadcrumbs } from "@tenzen/ui";
 import { focusAfter } from "@/lib/focus-after";
+import { listAssignees } from "./api";
 import { InquiryDetail } from "./inquiry-detail";
 import { InquiryInbox } from "./inquiry-inbox";
 import { inboxHref, type InboxView } from "./labels";
@@ -11,15 +12,36 @@ const frame =
   "grid min-w-0 overflow-hidden rounded-lg border border-line bg-surface-raised lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]";
 
 interface TeamProps {
-  members: readonly { id: string; name: string }[];
   meId: string;
+}
+
+type Member = { id: string; name: string };
+
+/**
+ * WF-044 assignee filter and WF-045 picker (BR-INQ-10): the assignable members from SINQ-13 (T4-F3), read once per
+ * screen. Empty while loading or when the read fails: the filter and picker then offer "me" / "Unassigned" and the
+ * current assignee only, and SINQ-06 still validates every assignment on the server.
+ */
+function useAssignees(): readonly Member[] {
+  const [members, setMembers] = useState<readonly Member[]>([]);
+  useEffect(() => {
+    let live = true;
+    void listAssignees().then((r) => {
+      if (live && r.ok) setMembers(r.data.items.map(({ id, name }) => ({ id, name })));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return members;
 }
 
 /**
  * `/supplier/inquiries` (WF-044, spec 05 §7: the buyer's split layout): the inbox full width below 1200 px; from
  * 1200 px the split view with an empty reading pane until a thread is chosen (selecting one opens the thread).
  */
-export function InquiryListScreen({ view, members, meId }: { view: InboxView } & TeamProps) {
+export function InquiryListScreen({ view, meId }: { view: InboxView } & TeamProps) {
+  const members = useAssignees();
   // A11Y-03: back from a thread (breadcrumb at 375 px) focus would stay on <body>; start at the inbox heading.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => focusAfter(() => heading.current, 10), []);
@@ -62,7 +84,6 @@ export function InquiryListScreen({ view, members, meId }: { view: InboxView } &
 export function InquiryThreadScreen({
   inquiryId,
   view,
-  members,
   meId,
   readOnly,
   canWrite,
@@ -78,6 +99,7 @@ export function InquiryThreadScreen({
   workspaceKey: string | null;
   ordersLive: boolean;
 } & TeamProps) {
+  const members = useAssignees();
   const [inboxKey, setInboxKey] = useState(0);
   const refreshInbox = useCallback(() => setInboxKey((k) => k + 1), []);
   return (

@@ -2,7 +2,7 @@
 // supplier.inquiries/rfqs/quotations keys). The T3-26..T3-28 specs cover the main journeys; this file adds what they
 // left untested:
 //   1. CTO D5 tabs end to end: Not Selected and Rejected rows both under Rejected with their exact badges, Accepted with
-//      the created order as plain text "ORD-… · Pending Supplier Acceptance" (D2, no order link), an open quotation
+//      "View Order" to the created order (FF_RELEASE_M4_ORDERS, T4-36; plain text under D2 before), an open quotation
 //      whose validity passed listed under Expired (effective status, ADR-008 item 6) and not under Submitted, the
 //      server's tab counts, search by quotation id, and the Draft row's Edit link and Delete Draft (SQT-08).
 //   2. Per-role buttons (T3-27 follow-up, fixed in 2db627a: no button that ends in a denial): Owner, Manager and Sales
@@ -158,7 +158,7 @@ const rowStatus = (page: Page, id: string) => rowOf(page, id).getByTestId("quota
 const feedItem = (page: Page, id: string) => page.locator(`li[data-rfq-id="${id}"]`);
 
 test.describe("@WF-048 supplier quotation tabs (CTO D5) and row actions (T3-33)", () => {
-  test("@WF-048 Not Selected and Rejected under Rejected, Accepted with the order as text, effective Expired, search, delete draft", async ({
+  test("@WF-048 Not Selected and Rejected under Rejected, Accepted with View Order, effective Expired, search, delete draft", async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -250,16 +250,15 @@ test.describe("@WF-048 supplier quotation tabs (CTO D5) and row actions (T3-33)"
     }
     await checkPage(page);
 
-    // Accepted tab: the order as plain text, never a link while FF_RELEASE_M4_ORDERS is off (D2).
+    // Accepted tab: FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11), so the row offers
+    // "View Order" to the order page (WF-050) instead of the D2 plain text "ORD-… · Pending Supplier Acceptance".
     await page.getByTestId("quotation-tab-accepted").click();
     await expect(rowStatus(page, qAcc)).toHaveText("Accepted");
-    await expect(rowOf(page, qAcc).getByTestId("quotation-order-text")).toHaveText(
-      `${order.publicId} · Pending Supplier Acceptance`,
+    await expect(rowOf(page, qAcc).getByTestId("quotation-order-text")).toHaveCount(0);
+    await expect(rowActions(page, qAcc).getByRole("link", { name: "View Order" })).toHaveAttribute(
+      "href",
+      `/supplier/orders/${order.publicId}`,
     );
-    await expect(
-      page.getByTestId("quotation-list").locator('a[href*="/supplier/orders"]'),
-    ).toHaveCount(0);
-    await expect(rowActions(page, qAcc).getByRole("link", { name: "View Order" })).toHaveCount(0);
 
     // Expired tab: the open quotation whose validity passed; it is no longer under Submitted.
     await page.getByTestId("quotation-tab-expired").click();

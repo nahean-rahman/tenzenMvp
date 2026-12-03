@@ -22,6 +22,7 @@ import {
   VerificationBadge,
   cn,
   formatCount,
+  responsiveImage,
   type VerificationLevel,
 } from "@tenzen/ui";
 import {
@@ -435,7 +436,7 @@ function OverlayResults({
                   <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-slate-teal-50 text-ink-muted">
                     {p.thumbnailUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- served by UPL-09, sizes vary
-                      <img src={p.thumbnailUrl} alt="" className="size-full object-cover" />
+                      <img {...responsiveImage(p.thumbnailUrl, "40px")} alt="" className="size-full object-cover" />
                     ) : (
                       <ImageOff aria-hidden="true" size={16} />
                     )}
@@ -462,7 +463,7 @@ function OverlayResults({
                   <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-slate-teal-50 text-ink-muted">
                     {s.logoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- served by UPL-09, sizes vary
-                      <img src={s.logoUrl} alt="" className="size-full object-cover" />
+                      <img {...responsiveImage(s.logoUrl, "40px")} alt="" className="size-full object-cover" />
                     ) : (
                       <Building2 aria-hidden="true" size={16} />
                     )}

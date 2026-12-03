@@ -241,7 +241,7 @@ describe("SINQ-02 detail", () => {
     expect(v.attachments.map((a: { uploadId: string }) => a.uploadId)).toEqual([noteFile.id]);
     expect(v.actions).toEqual({ reply: false, note: false, sendQuotation: false, assign: false, close: false, convertToOrder: false });
     const o = await json(await get(detail, w.supSales.jar, inq.publicId));
-    expect(o.actions).toEqual({ reply: true, note: true, sendQuotation: true, assign: true, close: true, convertToOrder: false });
+    expect(o.actions).toEqual({ reply: true, note: true, sendQuotation: true, assign: true, close: true, convertToOrder: true });
 
     await db.inquiry.update({ where: { id: inq.id }, data: { shareBusinessCard: true } });
     expect((await json(await get(detail, w.supOwner.jar, inq.publicId))).buyerInfo.contact).toMatchObject({ name: "Buyer owner", email: w.owner.email });
@@ -252,6 +252,23 @@ describe("SINQ-02 detail", () => {
     expect((await json(await get(detail, w.supOwner.jar, inq.publicId))).actions).toEqual({
       reply: false, note: false, sendQuotation: false, assign: false, close: false, convertToOrder: false,
     });
+  });
+
+  it("review M4 R-1: pastOrdersWithYou counts only orders the supplier may see (no buyer cart Draft, no deleted Draft)", async () => {
+    const w = await world();
+    const inq = await makeInquiry(w);
+    const past = async () => (await json(await get(detail, w.supOwner.jar, inq.publicId))).buyerInfo.pastOrdersWithYou;
+    const base = { buyerCompanyId: w.company.id, supplierId: w.sup.id, createdById: w.owner.id, subtotalMinor: 100n, shippingCostMinor: 0n, totalMinor: 100n, currency: "USD" };
+    expect(await past()).toBe(0);
+    // The buyer's private cart Draft (D6) and a soft-deleted Draft are not the supplier's business.
+    const cart = await db.order.create({ data: { id: randomUUID(), ...base, status: "draft" } });
+    await db.order.create({ data: { id: randomUUID(), ...base, status: "draft", deletedAt: new Date(), reorderedFromId: cart.id } });
+    expect(await past()).toBe(0);
+    // A placed order counts; a Convert-to-order Draft is the supplier's own (D7) and counts too.
+    await db.order.create({ data: { id: randomUUID(), ...base, status: "accepted", submittedAt: new Date() } });
+    const conv = await makeInquiry(w);
+    await db.order.create({ data: { id: randomUUID(), ...base, status: "draft", inquiryId: conv.id } });
+    expect(await past()).toBe(2);
   });
 
   it("IDOR: another supplier, held, soft-deleted, unknown and malformed ids are 404; buyer and Finance 403", async () => {

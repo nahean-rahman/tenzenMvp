@@ -27,19 +27,25 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await expectNoHorizontalOverflow(page);
 
     // ADR-007 §8 amendment (T3-30, f6f68ad, 43eb8a7): the sidebar follows the release switches. FF_RELEASE_M3_QUOTING
-    // is on, so Sell holds Inquiries / RFQ Marketplace / Quotations; Fulfil (Orders, Shipping: FF_RELEASE_M4_ORDERS),
-    // Money (Finance) and Help (Support, F-SUP-08) wait for M4 / M5 (FF_RELEASE_M5_MONEY_SUPPORT), so those groups are
-    // gone (D4: no link to an unbuilt page).
-    const groups = ["Overview", "Sell", "Company"];
+    // is on, so Sell holds Inquiries / RFQ Marketplace / Quotations. FF_RELEASE_M4_ORDERS ships on too (T4-36, CTO
+    // D11), so Fulfil (Orders, Shipping) is shown (it was hidden before); Money (Finance) and Help (Support, F-SUP-08)
+    // wait for M5 (FF_RELEASE_M5_MONEY_SUPPORT), so those groups are gone (D4: no link to an unbuilt page).
+    const groups = ["Overview", "Sell", "Fulfil", "Company"];
     const sell = ["Products", "Inquiries", "RFQ Marketplace", "Quotations"];
+    const fulfil = [
+      ["Orders", "/supplier/orders"],
+      ["Shipping", "/supplier/shipments"],
+    ] as const;
     if (isMobile(page)) {
       await expect(page.getByTestId("portal-sidebar")).toBeHidden();
       await page.getByTestId("portal-menu-open").click();
       const drawer = page.getByRole("dialog", { name: "Supplier menu" });
       await expect(drawer.getByRole("heading", { level: 3 })).toHaveText(groups);
       for (const name of sell) await expect(drawer.getByRole("link", { name })).toBeVisible();
+      for (const [name, href] of fulfil)
+        await expect(drawer.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
       await expect(
-        drawer.locator('a[href^="/supplier/orders"], a[href^="/supplier/shipments"], a[href^="/supplier/finance"], a[href^="/supplier/support"]'),
+        drawer.locator('a[href^="/supplier/finance"], a[href^="/supplier/support"]'),
       ).toHaveCount(0);
       await expect(drawer.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
         "aria-current",
@@ -60,8 +66,11 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     for (const [i, g] of groups.entries())
       await expect(lists.nth(i)).toHaveAccessibleName(new RegExp(`^${g}$`, "i"));
     await expect(lists.nth(1).getByRole("link")).toHaveText(sell);
+    await expect(lists.nth(2).getByRole("link")).toHaveText(fulfil.map(([name]) => name));
+    for (const [name, href] of fulfil)
+      await expect(side.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
     await expect(
-      side.locator('a[href^="/supplier/orders"], a[href^="/supplier/shipments"], a[href^="/supplier/finance"], a[href^="/supplier/support"]'),
+      side.locator('a[href^="/supplier/finance"], a[href^="/supplier/support"]'),
     ).toHaveCount(0);
     const active = side.getByRole("link", { name: "Dashboard" });
     await expect(active).toHaveAttribute("aria-current", "page");
@@ -96,10 +105,10 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await page.goto("/buyer");
     await hydrated(page);
     await expect(page.getByTestId("app-chip")).toHaveText("Buyer");
+    // T4-24: the WF-024 dashboard replaced the M2 placeholder (its own spec: e2e/buyer/wf-024-dashboard.spec.ts).
     await expect(
-      page.getByRole("heading", { name: "Your dashboard is coming soon" }),
+      page.getByTestId("buyer-dashboard").getByRole("heading", { level: 1, name: /^Welcome back/ }),
     ).toBeVisible();
-    await expect(page.getByTestId("placeholder-action")).toHaveText("Browse the Marketplace");
     if (isMobile(page)) {
       await expect(page.getByTestId("bottom-nav")).toBeVisible();
       await expect(page.getByTestId("portal-sidebar")).toBeHidden();
@@ -107,13 +116,13 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       await expect(page.getByTestId("bottom-nav")).toBeHidden();
       await expect(page.getByTestId("portal-sidebar")).toBeVisible();
     }
-    // D2 (review UX-6): no sidebar, drawer, bottom-nav or avatar-menu link to a page that ships in M4 / M5.
-    const unbuilt = ["/buyer/orders", "/buyer/shipments", "/buyer/notifications"];
-    const selector = unbuilt.map((h) => `a[href^="${h}"]`).join(", ");
-    await expect(page.locator(selector)).toHaveCount(0);
-    // ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so the M3 pages are linked: the sidebar's
+    // D2 (review UX-6): no sidebar, drawer, bottom-nav or avatar-menu link to a page that ships in M5.
+    await expect(page.locator('a[href^="/buyer/notifications"]')).toHaveCount(0);
+    // ADR-007 §8 amendments: FF_RELEASE_M3_QUOTING ships on (T3-30), so the M3 pages are linked: the sidebar's
     // Sourcing group (Inquiries, RFQs, Quotations) from 768 px, the bottom nav's RFQs slot below it, and the avatar
-    // menu's RFQs everywhere. Each target is opened below.
+    // menu's RFQs everywhere. FF_RELEASE_M4_ORDERS ships on (T4-36, CTO D11; hidden before), so the sidebar's Orders
+    // group (Orders, Shipments), the bottom nav's Orders slot and the avatar menu's Orders appear as well. Each target
+    // is opened below.
     if (!isMobile(page)) {
       const side = page.getByTestId("portal-sidebar");
       await expect(side.getByRole("link")).toHaveText([
@@ -121,6 +130,8 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
         "Inquiries",
         "RFQs",
         "Quotations",
+        "Orders",
+        "Shipments",
         "Saved",
         "Recently viewed",
         "Settings",
@@ -130,17 +141,22 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
         ["Inquiries", "/buyer/inquiries"],
         ["RFQs", "/buyer/rfqs"],
         ["Quotations", "/buyer/quotations"],
+        ["Orders", "/buyer/orders"],
+        ["Shipments", "/buyer/shipments"],
       ] as const)
         await expect(side.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
     } else {
       await expect(
         page.getByTestId("bottom-nav").getByRole("link", { name: "RFQs" }),
       ).toHaveAttribute("href", "/buyer/rfqs");
+      await expect(
+        page.getByTestId("bottom-nav").getByRole("link", { name: "Orders" }),
+      ).toHaveAttribute("href", "/buyer/orders");
     }
     await page.getByTestId("account-menu-trigger").click();
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem", { name: "Saved" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "Orders" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Orders" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "RFQs" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expectNoHorizontalOverflow(page);
@@ -149,10 +165,14 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       ["/buyer/inquiries", "inquiry-list", "Inquiries"],
       ["/buyer/rfqs", "rfq-list", "My RFQs"],
       ["/buyer/quotations", "quotation-list", "Quotations"],
+      ["/buyer/orders", "order-list", "Orders"],
+      ["/buyer/shipments", "shipment-list", "Shipments"],
     ] as const) {
       const res = await page.goto(href);
       expect(res?.status(), href).toBe(200);
-      await expect(page.getByTestId(testId).getByRole("heading", { level: 1, name: h1 })).toBeVisible();
+      await expect(
+        page.getByTestId(testId).getByRole("heading", { level: 1, name: h1 }),
+      ).toBeVisible();
     }
   });
 
