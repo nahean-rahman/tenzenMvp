@@ -5,8 +5,8 @@
 // BR-NOT-06/07/08/14/15, BR-ORD-17, BR-SHP-05/08 and the proposed BR-NOT-19 (FF_NOTIFY_EXTRA), BR-NOT-23
 // (FF_NOTIFY_ORDER_EVENTS) and BR-ORD-36 (FF_DELIVERY_CONDITION_ALERTS), gated in trade-notify.ts. Order and shipment
 // notices deep-link to the order and shipment pages of the recipient's workspace (BR-GEN-15). The M3 `order.created_*`
-// notices link to the order pages once FF_RELEASE_M4_ORDERS is on (ADR-008 item 4.7, CTO D11), else to the quotation's
-// page as in M3 (CTO M3 D2). Each notification `type` names the NPREF event key whose in-app and
+// notices link to the order pages (ADR-008 item 4.7, CTO D11; unconditional since the M4 orders release switch was
+// removed in T5-00, M5 D1). Each notification `type` names the NPREF event key whose in-app and
 // email switches it obeys (BR-NOT-17, NotificationEventKey in the OpenAPI contract), its NTF category and workspace,
 // and a renderer for title, body and deep link. Text is plain English (BR-GEN-16) and dates are never rendered here.
 // Titles (also the email subject) carry fixed text and public IDs only (security review M2 L-2): text a user typed
@@ -153,8 +153,6 @@ export interface OrderCreatedParams {
    * never rendered (BR-RFQ-13, security review M3 M-1).
    */
   companyName: string | null;
-  /** FF_RELEASE_M4_ORDERS on: link to the order page (ADR-008 item 4.7); off/absent: the M3 quotation links. */
-  orderPage?: boolean;
 }
 
 // ---- M4 orders and shipments (scope §8) ----------------------------------------------------------------------------
@@ -415,8 +413,8 @@ export const NOTIFICATION_TEMPLATES = {
       link: `/supplier/quotations/${p.quotationPublicId}`,
     }),
   } satisfies TemplateDef<QuotationSupplierParams>,
-  // BR-NOT-06: order created on accept (BQT-06) → buyer and supplier members. CTO D2: no order page until M4, so the
-  // buyer link opens the RFQ or inquiry and the supplier link opens the quotation.
+  // BR-NOT-06: order created on accept (BQT-06) → buyer and supplier members. Both link to the order page of the
+  // recipient's workspace (ADR-008 item 4.7, CTO D11).
   "order.created_buyer": {
     event: "order.status",
     category: "orders",
@@ -424,7 +422,7 @@ export const NOTIFICATION_TEMPLATES = {
     render: (p: OrderCreatedParams) => ({
       title: `Order ${p.orderPublicId} created from ${p.quotationPublicId}`,
       body: [labelledLines([["Supplier", p.companyName]]), "Status: Pending Supplier Acceptance"].filter(Boolean).join("\n"),
-      link: p.orderPage ? orderLink("buyer", p.orderPublicId) : buyerSourceLink(p.source),
+      link: orderLink("buyer", p.orderPublicId),
     }),
   } satisfies TemplateDef<OrderCreatedParams>,
   "order.created_supplier": {
@@ -434,7 +432,7 @@ export const NOTIFICATION_TEMPLATES = {
     render: (p: OrderCreatedParams) => ({
       title: `New order ${p.orderPublicId} from ${p.quotationPublicId}`,
       body: [labelledLines([["Buyer", buyerNameForSupplier(p.source, p.companyName)]]), "Status: Pending Supplier Acceptance"].filter(Boolean).join("\n"),
-      link: p.orderPage ? orderLink("supplier", p.orderPublicId) : `/supplier/quotations/${p.quotationPublicId}`,
+      link: orderLink("supplier", p.orderPublicId),
     }),
   } satisfies TemplateDef<OrderCreatedParams>,
   // BR-NOT-15: RFQ expired (CRON-03) → buyer members (event `quotation.decision`) and every supplier with a non-draft

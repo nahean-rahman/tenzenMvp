@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 /**
  * WF-025 `/buyer/orders` (ORD-05; spec 04 §11). Server guard: `buyer.orders.view` (buyer Owner, Manager, Viewer;
  * supplier-only and staff users see the layout's denial). Filters live in the URL (`status`, `supplier`, `from`, `to`,
- * `q`). Reached directly until T4-36 turns FF_RELEASE_M4_ORDERS on and adds the nav links (ADR-007 §8).
+ * `q`).
  */
 export default async function Page({
   searchParams,

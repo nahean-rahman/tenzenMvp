@@ -1,5 +1,5 @@
 // T4-41: the M4 fulfilment journey (docs/reviews/M4/scope.md §10, docs/WORKFLOWS.md) end to end through the real UI,
-// with FF_RELEASE_M4_ORDERS on (T4-36): every workspace page is reached through its real navigation (sidebar, or the
+// with the M4 switch on (T4-36): every workspace page is reached through its real navigation (sidebar, or the
 // drawer below 768 px) and the order and shipment pages through their list links; only the product page is opened by
 // URL (the marketplace journey to it is M2's). CTO decision: WF tags only — `@J1`, `@J3` and `@J4` stay reserved for the
 // full M5 journeys (M3 precedent), so this spec carries the WF-IDs it walks.

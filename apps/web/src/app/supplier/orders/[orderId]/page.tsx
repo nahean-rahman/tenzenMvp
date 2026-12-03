@@ -25,8 +25,7 @@ export const dynamic = "force-dynamic";
  * WF-050 `/supplier/orders/:id`, served by the `ORD-…` public id (SORD-02…12, SSHP-02). Server guard:
  * `supplier.orders.view` (all six supplier roles). Every action follows the server's `actions` (decide: Owner,
  * Manager; update: Owner, Manager, Sales; ship: Owner, Manager, Logistics); view-as sessions are read-only. The API
- * checks the key and the company on every call: another company's order is 404. Reachable directly while
- * FF_RELEASE_M4_ORDERS is off (the switch only hides entry points, T4-36).
+ * checks the key and the company on every call: another company's order is 404.
  */
 export default async function Page({
   params,

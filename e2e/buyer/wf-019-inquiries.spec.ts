@@ -3,11 +3,11 @@
 // server's counts, unread state, search and the empty state; the thread with read state, a message with an
 // `inquiry_attachment`, the supplier's internal note never shown (created through SINQ-04 and asserted absent,
 // BR-INQ-09); Request Quotation; a quotation the supplier sends (SQT-02/05) → card → Accept → the order
-// "ORD-… · Pending Supplier Acceptance" linking to WF-026 (FF_RELEASE_M4_ORDERS shipped in T4-36; plain text under D2);
+// "ORD-… · Pending Supplier Acceptance" linking to WF-026 (the M4 switch shipped in T4-36; plain text under D2);
 // Convert to RFQ opening the WF-014 wizard prefilled; Close and Report; another company's inquiry → not found;
 // supplier-only users denied; the error state; the split view at every width (list ↔ thread below 1200 px); axe and no
 // horizontal overflow. C9: the M2 InquiryModal success state links to the thread only when INQ-01 returns
-// `threadPath` (FF_RELEASE_M3_QUOTING on); the switch is code-only (ADR-007 §8), so the real "off" response is tested
+// `threadPath` (the M3 switch on); the switch is code-only (ADR-007 §8), so the real "off" response is tested
 // and the "on" rendering is tested by giving the modal the response shape INQ-01 has with the switch on.
 // Every fixture is new and fictional (16-letter tokens) and created through the API; seed rows are only read.
 import { randomInt, randomUUID } from "node:crypto";
@@ -522,7 +522,7 @@ test.describe("@WF-019 inquiry thread", () => {
     await expect(page.getByTestId("inquiry-notice")).toContainText(text);
     await expect(card.getByTestId("quotation-order")).toHaveText(`Order ${text}`);
     await expect(page.getByTestId("inquiry-order")).toHaveText(`Order ${text}`);
-    // FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): both order mentions link to WF-026
+    // the M4 switch shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): both order mentions link to WF-026
     // (plain text under D2 before), and "Request order" (D-01, ORD-01) shows for the inquiry's product.
     for (const id of ["quotation-order-link", "inquiry-order-link"])
       await expect(page.getByTestId(id).filter({ visible: true }).first()).toHaveAttribute(
@@ -695,7 +695,7 @@ test.describe("@WF-019 C9 inquiry modal link", () => {
       return page.getByRole("dialog", { name: "Inquiry sent" });
     };
 
-    // Switch off: FF_RELEASE_M3_QUOTING is a code-only release switch (ADR-007 §8) that tests cannot turn off, so the
+    // Switch off: the M3 switch is a code-only release switch (ADR-007 §8) that tests cannot turn off, so the
     // real INQ-01 response is given the `threadPath: null` it carries with the switch off (services/inquiries.ts).
     await page.route("**/api/v1/buyer/inquiries", async (route) => {
       if (route.request().method() !== "POST") return route.continue();

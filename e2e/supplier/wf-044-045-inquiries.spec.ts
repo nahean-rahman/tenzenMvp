@@ -8,7 +8,7 @@
 // when shared; Finance denied (no inquiry access), Logistics read-only, buyer-only user denied, another supplier's
 // inquiry → not found (pages and API); the error and empty states; list ↔ detail on phones; axe and no horizontal
 // overflow. Every fixture (buyer, supplier, teammates, inquiry, quotation) is new and fictional (16-letter tokens) in
-// the run's throwaway database; seed rows are only read. Reached directly: FF_RELEASE_M3_QUOTING only hides entry
+// the run's throwaway database; seed rows are only read. Reached directly: the M3 switch only hides entry
 // points (ADR-007 §8), so no switch is turned on here.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
@@ -244,7 +244,7 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
     await expect(page.getByTestId("inquiry-contact")).toContainText(buyer.email);
     await expect(page.getByTestId("inquiry-request")).toContainText("5,000 pcs");
     // Saved replies (FF_SAVED_REPLIES off) are not offered. Convert to order (SINQ-08, D7) is offered on this open
-    // inquiry since FF_RELEASE_M4_ORDERS shipped (T4-36, ADR-007 §8 M4 amendment, CTO D11; hidden before); its drawer
+    // inquiry since the M4 switch shipped (T4-36, ADR-007 §8 M4 amendment, CTO D11; hidden before); its drawer
     // and the Draft it creates are covered in e2e/supplier/wf-045-convert-to-order.spec.ts.
     await expect(page.getByText(/Saved Replies/i)).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Convert to order/i })).toHaveCount(1);

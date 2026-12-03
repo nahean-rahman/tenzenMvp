@@ -90,7 +90,7 @@ function mergeThread(prev: Thread | null, page: Thread): Thread {
  * DS MessageThread (never internal notes: INQ-04 filters them, BR-INQ-09) with the read state, the DS MessageComposer
  * with `inquiry_attachment` uploads (one Idempotency-Key per message attempt, so a retried send never posts twice,
  * BR-INQ-15), and the context panel (product, supplier, quantity and requirements, attachments). Opening the thread
- * marks the supplier's messages read (INQ-06). "Request order" (D-01, ORD-01) shows for a public product while FF_RELEASE_M4_ORDERS is on (T4-36).
+ * marks the supplier's messages read (INQ-06). "Request order" (D-01, ORD-01) shows for a public product.
  */
 export function InquiryDetail({
   inquiryId,
@@ -104,8 +104,7 @@ export function InquiryDetail({
   readOnly: boolean;
   workspaceKey: string | null;
   /**
-   * D-01 "Request order" (ORD-01, CTO D6) for the inquiry's product: who may use it, null while FF_RELEASE_M4_ORDERS
-   * is off (the button is hidden).
+   * D-01 "Request order" (ORD-01, CTO D6) for the inquiry's product: who may use it; null hides the button.
    */
   orderViewer?: ActionViewer | null;
   /** The inbox pane refetches (unread counts, last message, status). */

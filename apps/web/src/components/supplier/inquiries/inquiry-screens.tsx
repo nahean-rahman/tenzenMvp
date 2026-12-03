@@ -89,7 +89,6 @@ export function InquiryThreadScreen({
   canWrite,
   canViewQuotations,
   workspaceKey,
-  ordersLive,
 }: {
   inquiryId: string;
   view: InboxView;
@@ -97,7 +96,6 @@ export function InquiryThreadScreen({
   canWrite: boolean;
   canViewQuotations: boolean;
   workspaceKey: string | null;
-  ordersLive: boolean;
 } & TeamProps) {
   const members = useAssignees();
   const [inboxKey, setInboxKey] = useState(0);
@@ -130,7 +128,6 @@ export function InquiryThreadScreen({
             workspaceKey={workspaceKey}
             members={members}
             meId={meId}
-            ordersLive={ordersLive}
             onInboxChange={refreshInbox}
           />
         </div>

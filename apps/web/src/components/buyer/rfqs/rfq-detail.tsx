@@ -87,8 +87,8 @@ const refOf = (q: RfqQuotationRow): QuotationRef => ({
  * WF-017 `/buyer/rfqs/:id` (RFQ-05, RFQ-06; spec 04 §9): summary, status timeline, the supplier responses table with
  * View / Shortlist / Request revision / Reject / Accept (BQT-02..06), and Edit / Extend deadline / Close / Cancel /
  * Delete draft (RFQ-02, RFQ-08, RFQ-09, RFQ-10). Every button is shown only when the server's `actions` (RFQ) or row
- * `actions` (quotation) say so; the UI re-derives no rule. After accept the order is plain text
- * "ORD-… · Pending Supplier Acceptance" with no link (CTO D2, FF_RELEASE_M4_ORDERS off). A 409 reloads the page data
+ * `actions` (quotation) say so; the UI re-derives no rule. After accept the order shows as
+ * "Order ORD-… · Pending Supplier Acceptance" with the id linking to WF-026 (OrderRef). A 409 reloads the page data
  * and says what changed. The Messages panel is not shown (FF_RFQ_MESSAGES off, B-71). "Compare Quotes" (T3-24) opens
  * WF-018 with the 2–4 selected rows (BR-RFQ-15) when the server's `actions.compare` allows it (a read, so viewers too).
  */

@@ -1,7 +1,7 @@
 // WF-110 console variant of the portal shell (Admin and Support consoles) and the D-13 switcher for staff. (QA)
 // The admin sidebar groups come from spec 03 section E: Overview · Trust · Marketplace · Trade · Operations ·
-// Finance · System, filtered by the release switches (ADR-007 §8 amendments, T3-30, T4-36): with FF_RELEASE_M3_QUOTING
-// and FF_RELEASE_M4_ORDERS on and M5 off, Finance and System (Audit logs, Settings) are hidden, so a super admin sees
+// Finance · System, filtered by the release switches (ADR-007 §8 amendments, T3-30, T4-36): with the M3 switch
+// and the M4 switch on and M5 off, Finance and System (Audit logs, Settings) are hidden, so a super admin sees
 // Overview · Trust · Marketplace · Trade · Operations (Orders, Shipments; hidden before T4-36, CTO D11). The switcher never offers a Buyer Portal inside the Admin console
 // (spec 03, D-13).
 import { expect, test, type Page } from "@playwright/test";

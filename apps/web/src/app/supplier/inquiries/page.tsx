@@ -10,8 +10,7 @@ export const dynamic = "force-dynamic";
 /**
  * WF-044 `/supplier/inquiries` (SINQ-01; spec 05 §7). Server guard: `supplier.inquiries.view` (Owner, Manager, Sales,
  * Logistics, Viewer; Finance sees this page's denial, buyer-only and staff users the layout's). The API checks the
- * same key and the company on every call. Reachable directly while FF_RELEASE_M3_QUOTING is off: the switch only
- * hides entry points (ADR-007 §8), and no M2 screen links here until T3-30.
+ * same key and the company on every call.
  */
 export default async function Page({
   searchParams,

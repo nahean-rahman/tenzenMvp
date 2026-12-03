@@ -1,7 +1,7 @@
 // WF-020 cart, WF-021 review & shipping, WF-022 payment & confirm (`/buyer/orders/new`, one step shell) and WF-023
 // order confirmation (`/buyer/orders/:id/confirmation`) — direct order request, tracking only (D-01, CTO D6; T4-23).
 // Drafts are created through ORD-01 on the page's session (the "Request order" entry points stay hidden until
-// FF_RELEASE_M4_ORDERS flips in T4-36), then every step runs in the UI against the real API and database: quantity
+// the M4 switch flips in T4-36), then every step runs in the UI against the real API and database: quantity
 // edits (ORD-02, 409 → ConflictBanner), remove line, delete Draft (ORD-04), the MOQ warning with "Move to RFQ" (B-40
 // off), ship-to from BUY-03 and the incoterm (shipping 0 per agreed incoterm), BR-PAY-10 payment terms, Place order
 // (ORD-03 → Pending Supplier Acceptance, deadline + 5 days) and the confirmation (no receipt, B-19). Unsaved choices

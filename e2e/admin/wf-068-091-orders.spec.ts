@@ -6,7 +6,7 @@
 // spec 08 §B captions (not the wireframe captions the rulings rejected) and the fixed 5 / 7 / 3-day rules; the spec 10
 // states (loading skeleton, error with Try Again, session expired); roles (Finance reads without flag actions, a buyer
 // is denied, a visitor is sent to the staff sign-in). Every fixture is new and fictional in the run's throwaway
-// database. Reached directly: the sidebar entry arrives with T4-36 (FF_RELEASE_M4_ORDERS).
+// database. Reached directly: the sidebar entry arrives with T4-36 (the M4 switch).
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, expectTableFitsBox } from "../design-system/helpers";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";

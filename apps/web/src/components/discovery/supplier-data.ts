@@ -270,12 +270,11 @@ export const loadDiscoveryViewers = cache(
   },
 );
 
-/** Flags the supplier screens read (D2 release switch, D-10, B-23, B-04); off when the flag read fails. */
+/** Flags the supplier screens read (D-10, B-23, B-04); off when the flag read fails. */
 export const loadSupplierFlags = cache(async () => {
   try {
     const f = await getFlags();
     return {
-      rfq: f.FF_RELEASE_M3_QUOTING,
       metrics: f.FF_SUPPLIER_METRICS,
       featuredHub: f.FF_FEATURED_SUPPLIERS_HUB,
       collections: f.FF_COLLECTIONS,
@@ -283,7 +282,6 @@ export const loadSupplierFlags = cache(async () => {
     };
   } catch {
     return {
-      rfq: false,
       metrics: false,
       featuredHub: false,
       collections: false,

@@ -1,7 +1,6 @@
 // ADR-006 §3-§5 query parsing and synonym expansion (BR-GEN-17), and the CATL-03 / CATL-06 server-computed actions
 // with the D2 release switches (code-only flags, so their on-state is tested here rather than through the API).
 import { describe, expect, it } from "vitest";
-import { FLAG_KEYS, type FlagKey } from "@tenzen/shared";
 import { productActions, supplierActions } from "../catalog/detail";
 import { buildSynonymIndex, normaliseQuery, parseQuery, synonymVocabulary } from "./query";
 
@@ -52,21 +51,14 @@ describe("parseQuery", () => {
   });
 });
 
-describe("server-computed actions (D2 / D3 release switches)", () => {
-  const flags = (on: FlagKey[] = []) => Object.fromEntries(FLAG_KEYS.map((k) => [k, on.includes(k)])) as Record<FlagKey, boolean>;
-  it("available: inquiry and save; quote / order only with their release switch", () => {
-    expect(productActions(true, flags())).toEqual({ sendInquiry: true, requestQuote: false, requestOrder: false, save: true });
-    expect(productActions(true, flags(["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"]))).toEqual({
-      sendInquiry: true,
-      requestQuote: true,
-      requestOrder: true,
-      save: true,
-    });
-    expect(supplierActions(true, flags(["FF_RELEASE_M3_QUOTING"]))).toEqual({ sendInquiry: true, requestQuote: true, save: true });
+describe("server-computed actions (T5-00, M5 D1: M3 / M4 release switches removed)", () => {
+  // Was: quote / order only with their release switch. The switches are gone, so availability alone decides.
+  it("available: inquiry, quote, order and save, with no flag involved", () => {
+    expect(productActions(true)).toEqual({ sendInquiry: true, requestQuote: true, requestOrder: true, save: true });
+    expect(supplierActions(true)).toEqual({ sendInquiry: true, requestQuote: true, save: true });
   });
-  it("notice states hide every action, whatever the switches", () => {
-    const all = flags(["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"]);
-    expect(Object.values(productActions(false, all)).every((v) => v === false)).toBe(true);
-    expect(Object.values(supplierActions(false, all)).every((v) => v === false)).toBe(true);
+  it("notice states hide every action", () => {
+    expect(Object.values(productActions(false)).every((v) => v === false)).toBe(true);
+    expect(Object.values(supplierActions(false)).every((v) => v === false)).toBe(true);
   });
 });

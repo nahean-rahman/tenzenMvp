@@ -164,7 +164,7 @@ describe("INQ-01 send", () => {
       status: "sent",
       supplier: { id: target.publicId, slug: target.slug, name: `Target ${T}` },
       product: { id: targetProduct.publicId, slug: targetProduct.slug, name: `Target tote ${T}`, category: { id: cat.id } },
-      // FF_RELEASE_M3_QUOTING shipped (T3-30): the success state links to the buyer's thread (scope C9).
+      // The success state links to the buyer's thread (scope C9; unconditional since T5-00 removed the M3 switch).
       threadPath: `/buyer/inquiries/${out.id}`,
     });
     const inq = await db.inquiry.findUniqueOrThrow({ where: { publicId: out.id } });

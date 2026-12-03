@@ -17,8 +17,8 @@ const iconLink =
 /**
  * WF-110 (desktop) + WF-111 (mobile) marketplace header. Pure view: data comes from the marketplace layout
  * (ME-01 for the signed-in variant, CAT-01 for the mega menu, CFG-01 for currencies and flags, CATL-10 for the
- * Collections menu). "Post RFQ" only shows while FF_RELEASE_M3_QUOTING is on (D2) and the caller may post one
- * (visitors, buyers with buyer.rfqs.write; M3 D4), "Messages" only for buyers with buyer.inquiries.view; "Collections" only when
+ * Collections menu). "Post RFQ" shows when the caller may post one (visitors, buyers with buyer.rfqs.write; M3 D4; no
+ * release switch since T5-00, M5 D1), "Messages" only for buyers with buyer.inquiries.view; "Collections" only when
  * FF_COLLECTIONS is on and at least one collection is live (the layout passes an empty list otherwise).
  */
 export function MarketplaceHeader({
@@ -79,7 +79,7 @@ export function MarketplaceHeader({
               <CollectionsMenu collections={collections} />
             </span>
           ) : null}
-          {gates.rfq && viewer.postRfq ? (
+          {viewer.postRfq ? (
             <Link
               href="/rfq/new"
               data-testid="header-post-rfq"
@@ -94,8 +94,7 @@ export function MarketplaceHeader({
           {me ? (
             <>
               <NotificationsButton signInHref={signInHref} gates={gates} />
-              {/* D2: the buyer inquiry inbox ships with M3 (FF_RELEASE_M3_QUOTING); no link to it before then. */}
-              {gates.rfq && viewer.messages ? (
+              {viewer.messages ? (
                 <Link
                   href="/buyer/inquiries"
                   aria-label="Messages"

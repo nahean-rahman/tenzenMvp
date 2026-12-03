@@ -78,9 +78,16 @@ describe("nav", () => {
   });
 });
 
-describe("release gates on shell links (D2, review UX-6)", () => {
-  const BUILT_BUYER = [
+describe("M3 / M4 entry points are unconditional (T5-00, M5 scope §9 D1; was: release gates D2, review UX-6)", () => {
+  // The M3 quoting and M4 orders release switches were removed (C5-5). These assertions replace the "hidden while the
+  // switch is off" checks: with no gate passed at all, every M3 and M4 shell link is present.
+  const BUYER = [
     "/buyer",
+    "/buyer/inquiries",
+    "/buyer/rfqs",
+    "/buyer/quotations",
+    "/buyer/orders",
+    "/buyer/shipments",
     "/buyer/saved",
     "/buyer/recent",
     "/buyer/settings/profile",
@@ -88,28 +95,19 @@ describe("release gates on shell links (D2, review UX-6)", () => {
   ];
   const hrefsOf = (g: Parameters<typeof gatedNav>[1]) =>
     gatedNav(SIDEBARS.buyer, g).flatMap((x) => x.items.map((i) => i.href));
-  it("the buyer sidebar links only to built pages while both switches are off", () => {
-    expect(hrefsOf({})).toEqual(BUILT_BUYER);
-    expect(gatedNav(SIDEBARS.buyer).map((g) => g.label)).toEqual(["Overview", "Saved", "Account"]);
-  });
-  it("M3 adds inquiries, RFQs and quotations; M4 adds orders and shipments", () => {
-    expect(hrefsOf({ rfq: true })).toEqual(
-      expect.arrayContaining(["/buyer/inquiries", "/buyer/rfqs", "/buyer/quotations"]),
-    );
-    expect(hrefsOf({ rfq: true })).not.toContain("/buyer/orders");
-    expect(hrefsOf({ orders: true })).toEqual(
-      expect.arrayContaining(["/buyer/orders", "/buyer/shipments"]),
-    );
-    expect(hrefsOf({ orders: true })).not.toContain("/buyer/rfqs");
-  });
-  it("the bottom nav fills RFQs / Orders slots with Saved / Support until they ship", () => {
-    expect(bottomNav().map((i) => i.label)).toEqual([
-      "Home",
-      "Search",
+  it("the buyer sidebar links to inquiries, RFQs, quotations, orders and shipments with no gate on", () => {
+    expect(hrefsOf({})).toEqual(BUYER);
+    expect(hrefsOf({ money: false })).toEqual(BUYER);
+    expect(gatedNav(SIDEBARS.buyer).map((g) => g.label)).toEqual([
+      "Overview",
+      "Sourcing",
+      "Orders",
       "Saved",
-      "Support",
       "Account",
     ]);
+  });
+  it("the bottom nav always holds RFQs and Orders (spec 03 Mobile)", () => {
+    expect(bottomNav().map((i) => i.label)).toEqual(["Home", "Search", "RFQs", "Orders", "Account"]);
     // A signed-in buyer owner opens the buyer pages; a visitor's buyer slots go to sign-in first (M3 D4).
     const owner = marketplaceViewer({
       userId: "u",
@@ -117,53 +115,38 @@ describe("release gates on shell links (D2, review UX-6)", () => {
       memberships: [{ companyKind: "buyer", companyId: "b1", role: "owner" }],
       twoFactorVerified: false,
     });
-    expect(bottomNav({}, owner).map((i) => i.href)).toEqual([
+    expect(bottomNav(owner).map((i) => i.href)).toEqual([
       "/",
       "/search",
-      "/buyer/saved",
-      "/buyer/support",
+      "/buyer/rfqs",
+      "/buyer/orders",
       "/buyer/settings/profile",
     ]);
     expect(bottomNav().map((i) => i.href)).toEqual([
       "/",
       "/search",
-      "/auth/sign-in?next=%2Fbuyer%2Fsaved",
-      "/auth/sign-in?next=%2Fbuyer%2Fsupport",
+      "/auth/sign-in?next=%2Fbuyer%2Frfqs",
+      "/auth/sign-in?next=%2Fbuyer%2Forders",
       "/auth/sign-in?next=%2Fbuyer%2Fsettings%2Fprofile",
     ]);
-    expect(bottomNav({ rfq: true, orders: true }).map((i) => i.label)).toEqual([
-      "Home",
-      "Search",
-      "RFQs",
-      "Orders",
-      "Account",
-    ]);
   });
-  it("the avatar menu hides Orders and RFQs while off", () => {
+  it("the avatar menu always lists Orders and RFQs", () => {
     expect(accountLinks("buyer").map((l) => l.label)).toEqual([
       "Buyer dashboard",
-      "Saved",
-      "Settings",
-    ]);
-    expect(accountLinks("buyer", { rfq: true, orders: true }).map((l) => l.label)).toEqual([
-      "Buyer dashboard",
       "Orders",
       "RFQs",
       "Saved",
       "Settings",
     ]);
-    expect(accountLinks("supplier").map((l) => l.href)).not.toContain("/supplier/orders");
-    expect(accountLinks("supplier", { orders: true }).map((l) => l.href)).toContain(
-      "/supplier/orders",
-    );
+    expect(accountLinks("supplier").map((l) => l.href)).toContain("/supplier/orders");
   });
 });
 
-describe("supplier, admin and support release gates (ADR-007 §8 amendment, M3 D4)", () => {
+describe("supplier, admin and support release gates (ADR-007 §8 amendment, M3 D4; M3/M4 removed in T5-00)", () => {
   const hrefs = (kind: "supplier" | "admin" | "support", g: Parameters<typeof gatedNav>[1]) =>
     gatedNav(SIDEBARS[kind], g).flatMap((x) => x.items.map((i) => i.href));
-  // The code defaults after T3-30: M3 on, M4 off, M5 off.
-  const shipped = { rfq: true, orders: false, money: false };
+  // The code defaults in M5 before T5-19: M5 off (the only remaining release switch).
+  const shipped = { money: false };
   const M3 = {
     supplier: ["/supplier/inquiries", "/supplier/rfqs", "/supplier/quotations"],
     admin: ["/admin/inquiries", "/admin/rfqs", "/admin/quotations"],
@@ -181,23 +164,29 @@ describe("supplier, admin and support release gates (ADR-007 §8 amendment, M3 D
   } as const;
 
   it.each(["supplier", "admin", "support"] as const)(
-    "%s: each switch shows only its own entry points",
+    "%s: M3 and M4 entry points always show; the M5 switch shows only its own",
     (kind) => {
       const off = hrefs(kind, {});
-      for (const h of [...M3[kind], ...M4[kind], ...M5[kind]]) expect(off, h).not.toContain(h);
-      expect(hrefs(kind, { rfq: true })).toEqual(expect.arrayContaining([...M3[kind]]));
-      expect(hrefs(kind, { orders: true })).toEqual(expect.arrayContaining([...M4[kind]]));
-      expect(hrefs(kind, { money: true })).toEqual(expect.arrayContaining([...M5[kind]]));
+      expect(off).toEqual(expect.arrayContaining([...M3[kind], ...M4[kind]]));
+      for (const h of M5[kind]) expect(off, h).not.toContain(h);
+      expect(hrefs(kind, { money: true })).toEqual(
+        expect.arrayContaining([...M3[kind], ...M4[kind], ...M5[kind]]),
+      );
       const now = hrefs(kind, shipped);
-      expect(now).toEqual(expect.arrayContaining([...M3[kind]]));
-      for (const h of [...M4[kind], ...M5[kind]]) expect(now, h).not.toContain(h);
+      expect(now).toEqual(expect.arrayContaining([...M3[kind], ...M4[kind]]));
+      for (const h of M5[kind]) expect(now, h).not.toContain(h);
     },
   );
 
-  it("keeps the built supplier, admin and support links ungated", () => {
+  it("keeps every built supplier, admin and support link ungated", () => {
     expect(hrefs("supplier", {})).toEqual([
       "/supplier",
       "/supplier/products",
+      "/supplier/inquiries",
+      "/supplier/rfqs",
+      "/supplier/quotations",
+      "/supplier/orders",
+      "/supplier/shipments",
       "/supplier/company",
       "/supplier/verification",
       "/supplier/settings/team",
@@ -211,6 +200,11 @@ describe("supplier, admin and support release gates (ADR-007 §8 amendment, M3 D
       "/admin/suppliers",
       "/admin/categories",
       "/admin/categories/hs-codes",
+      "/admin/inquiries",
+      "/admin/rfqs",
+      "/admin/quotations",
+      "/admin/orders",
+      "/admin/shipments",
     ]);
     // The support console keeps only its dashboard until M5; empty groups disappear.
     expect(gatedNav(SIDEBARS.support, shipped).map((g) => g.label)).toEqual(["Overview"]);
@@ -219,34 +213,31 @@ describe("supplier, admin and support release gates (ADR-007 §8 amendment, M3 D
       "Trust",
       "Marketplace",
       "Trade",
+      "Operations",
     ]);
   });
 });
 
-describe("footer gates (D2, D-10)", () => {
+describe("footer gates (D-10; Post an RFQ ungated since T5-00, M5 D1)", () => {
   const hrefs = (g?: Parameters<typeof footerColumns>[0]) =>
     footerColumns(g).flatMap((c) => c.links.map((l) => l.href));
-  it("hides Post an RFQ and Featured suppliers unless their gate is on", () => {
-    expect(hrefs()).not.toContain("/rfq/new");
+  it("always offers Post an RFQ to visitors; hides Featured suppliers unless its gate is on", () => {
+    expect(hrefs()).toContain("/rfq/new");
     expect(hrefs()).not.toContain("/suppliers/featured");
-    expect(hrefs({ rfq: true })).toContain("/rfq/new");
     expect(hrefs({ featuredHub: true })).toContain("/suppliers/featured");
   });
   it("links Contact to /contact (WF-130)", () => {
     const company = footerColumns().find((c) => c.title === "Company")!;
     expect(company.links.find((l) => l.label === "Contact")?.href).toBe("/contact");
   });
-  it("reads the gates from CFG-01 features, off when missing", () => {
-    expect(marketplaceGates(null)).toEqual({
-      rfq: false,
-      orders: false,
+  it("reads the gates from CFG-01 features, off when missing; removed switches are not gates", () => {
+    expect(marketplaceGates(null)).toEqual({ money: false, featuredHub: false });
+    // Leftover keys of the removed M3 quoting / M4 orders switches are not gates any more.
+    const removed = Object.fromEntries(["M3_QUOTING", "M4_ORDERS"].map((k) => [`FF_RELEASE_${k}`, true]));
+    expect(marketplaceGates({ ...removed, FF_FEATURED_SUPPLIERS_HUB: false })).toEqual({
       money: false,
       featuredHub: false,
     });
-    expect(
-      marketplaceGates({ FF_RELEASE_M3_QUOTING: true, FF_FEATURED_SUPPLIERS_HUB: false }),
-    ).toEqual({ rfq: true, orders: false, money: false, featuredHub: false });
-    expect(marketplaceGates({ FF_RELEASE_M4_ORDERS: true }).orders).toBe(true);
     expect(marketplaceGates({ FF_RELEASE_M5_MONEY_SUPPORT: true }).money).toBe(true);
   });
 });
@@ -276,13 +267,13 @@ describe("M5 links outside the sidebars (ADR-007 §8 amendment, M3 D4)", () => {
   it("the notification panel's View all (M5 notification centre) shows only while money is on", () => {
     for (const kind of ["buyer", "supplier", null] as const) {
       expect(notificationsHref(kind), String(kind)).toBeNull();
-      expect(notificationsHref(kind, { rfq: true, orders: true, money: false })).toBeNull();
+      expect(notificationsHref(kind, { money: false })).toBeNull();
     }
     expect(notificationsHref("supplier", { money: true })).toBe("/supplier/notifications");
   });
   it("the Support dashboard denial exits to /help while money is off, else to the ticket queue", () => {
     expect(supportDeniedExit()).toEqual({ href: "/help", label: "Open the Help Center" });
-    expect(supportDeniedExit({ rfq: true, money: false }).href).toBe("/help");
+    expect(supportDeniedExit({ money: false }).href).toBe("/help");
     expect(supportDeniedExit({ money: true })).toEqual({
       href: "/support/tickets",
       label: "Go to the ticket queue",
@@ -301,8 +292,9 @@ describe("supplier sidebar per role (docs/ROLES_AND_PERMISSIONS.md, M3 D4: no it
     navFor(gatedNav(SIDEBARS.supplier, gates), member(role)).flatMap((g) =>
       g.items.map((i) => i.label),
     );
-  const all = { rfq: true, orders: true, money: true };
-  const shipped = { rfq: true, orders: false, money: false };
+  // T5-00 (M5 D1): M3 and M4 entry points are ungated; `money` (M5) is the only release gate left.
+  const all = { money: true };
+  const shipped = { money: false };
 
   it.each([
     [
@@ -401,11 +393,14 @@ describe("supplier sidebar per role (docs/ROLES_AND_PERMISSIONS.md, M3 D4: no it
   });
 
   it("with the shipped switches, Logistics has no Quotations and Finance no Inquiries / RFQ Marketplace", () => {
+    // T5-00 (M5 D1): Orders and Shipping are ungated; only the M5 items (Finance, Support) wait for `money`.
     expect(labels("logistics", shipped)).toEqual([
       "Dashboard",
       "Products",
       "Inquiries",
       "RFQ Marketplace",
+      "Orders",
+      "Shipping",
       "Profile",
       "Verification",
     ]);
@@ -413,13 +408,15 @@ describe("supplier sidebar per role (docs/ROLES_AND_PERMISSIONS.md, M3 D4: no it
       "Dashboard",
       "Products",
       "Quotations",
+      "Orders",
+      "Shipping",
       "Profile",
       "Verification",
     ]);
-    // Groups left empty disappear (Finance role: no Fulfil / Money while M4 / M5 are off).
+    // Groups left empty disappear (Finance role: no Money or Help group while M5 is off).
     expect(
       navFor(gatedNav(SIDEBARS.supplier, shipped), member("finance")).map((g) => g.label),
-    ).toEqual(["Overview", "Sell", "Company"]);
+    ).toEqual(["Overview", "Sell", "Fulfil", "Company"]);
   });
 
   it("every supplier item names the permission key its page guards with", () => {
@@ -449,15 +446,15 @@ describe("supplier sidebar per role (docs/ROLES_AND_PERMISSIONS.md, M3 D4: no it
 });
 
 describe("supplier account menu (M3 D4: no visible link returns 404)", () => {
-  it("has no Settings link to the unbuilt /supplier/settings/profile, under any switches", () => {
-    for (const g of [{}, { rfq: true, orders: true, money: true }]) {
-      const hrefs = accountLinks("supplier", g).map((l) => l.href);
-      expect(hrefs).not.toContain("/supplier/settings/profile");
-      expect(hrefs.every((h) => !h.startsWith("/supplier/settings/"))).toBe(true);
-      expect(accountLinks("supplier", g).map((l) => l.label)).not.toContain("Settings");
-    }
+  it("has no Settings link to the unbuilt /supplier/settings/profile", () => {
+    // T5-00 (M5 D1): accountLinks takes no switches any more; Orders is always listed.
+    const hrefs = accountLinks("supplier").map((l) => l.href);
+    expect(hrefs).not.toContain("/supplier/settings/profile");
+    expect(hrefs.every((h) => !h.startsWith("/supplier/settings/"))).toBe(true);
+    expect(accountLinks("supplier").map((l) => l.label)).not.toContain("Settings");
     expect(accountLinks("supplier").map((l) => l.href)).toEqual([
       "/supplier",
+      "/supplier/orders",
       "/supplier/products",
     ]);
   });
@@ -487,7 +484,7 @@ describe("marketplace chrome per caller (M3 D4: no visible entry ends in a 404 o
     { kind: "admin" as const, homePath: "/admin", key: "admin" },
     { kind: "support" as const, homePath: "/help", key: "support" },
   ];
-  const shipped = { rfq: true, orders: false, money: false, featuredHub: false };
+  const shipped = { money: false, featuredHub: false };
   const footerHrefs = (v: ReturnType<typeof marketplaceViewer>) =>
     footerColumns(shipped, v).flatMap((c) => c.links.map((l) => l.href));
 
@@ -532,35 +529,32 @@ describe("marketplace chrome per caller (M3 D4: no visible entry ends in a 404 o
   });
 
   it("bottom nav: non-buyers get no buyer slot; Account opens their own workspace", () => {
-    const all = { rfq: true, orders: true };
-    for (const gates of [shipped, all, {}]) {
-      const s = bottomNav(gates, marketplaceViewer(supplier("logistics"), SUPPLIER_WS));
-      expect(s.map((i) => i.href)).toEqual(["/", "/search", "/supplier"]);
-      const t = bottomNav(gates, marketplaceViewer(staff, STAFF_WS));
-      expect(t.map((i) => i.href)).toEqual(["/", "/search", "/admin"]);
-      for (const i of [...s, ...t]) expect(i.href.startsWith("/buyer"), i.href).toBe(false);
-    }
+    const s = bottomNav(marketplaceViewer(supplier("logistics"), SUPPLIER_WS));
+    expect(s.map((i) => i.href)).toEqual(["/", "/search", "/supplier"]);
+    const t = bottomNav(marketplaceViewer(staff, STAFF_WS));
+    expect(t.map((i) => i.href)).toEqual(["/", "/search", "/admin"]);
+    for (const i of [...s, ...t]) expect(i.href.startsWith("/buyer"), i.href).toBe(false);
     // The active workspace wins when it is not a buyer one.
     expect(
-      bottomNav(shipped, marketplaceViewer(staff, STAFF_WS, "support")).map((i) => i.href),
+      bottomNav(marketplaceViewer(staff, STAFF_WS, "support")).map((i) => i.href),
     ).toContain("/help");
     // Staff before 2FA hold no usable workspace: no Account slot at all.
-    expect(bottomNav(shipped, marketplaceViewer(staff, [])).map((i) => i.key)).toEqual([
+    expect(bottomNav(marketplaceViewer(staff, [])).map((i) => i.key)).toEqual([
       "home",
       "search",
     ]);
   });
 
-  it("bottom nav: buyers see RFQs / Support / Account per their keys", () => {
-    expect(bottomNav(shipped, marketplaceViewer(buyer("owner"))).map((i) => i.href)).toEqual([
+  it("bottom nav: buyers see RFQs / Orders / Account per their keys", () => {
+    expect(bottomNav(marketplaceViewer(buyer("owner"))).map((i) => i.href)).toEqual([
       "/",
       "/search",
       "/buyer/rfqs",
-      "/buyer/support",
+      "/buyer/orders",
       "/buyer/settings/profile",
     ]);
     // Viewer reads RFQs (buyer.rfqs.view) but never sees a create entry.
-    expect(bottomNav(shipped, marketplaceViewer(buyer("viewer"))).map((i) => i.key)).toContain(
+    expect(bottomNav(marketplaceViewer(buyer("viewer"))).map((i) => i.key)).toContain(
       "rfqs",
     );
   });

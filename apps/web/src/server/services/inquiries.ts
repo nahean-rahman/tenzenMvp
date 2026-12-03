@@ -170,9 +170,8 @@ export async function createInquiry(ctx: SessionContext, input: InquiryCreateInp
     status: inquiry.status,
     supplier: { id: supplier.publicId, slug: supplier.slug, name: supplierName },
     product: product ? { id: product.publicId, slug: product.slug, name: product.name, category: product.category } : null,
-    // The buyer inquiry thread (WF-019) ships with the M3 release switch (D1, scope C9); off, the UI links to the
-    // supplier profile.
-    threadPath: flags.FF_RELEASE_M3_QUOTING ? `/buyer/inquiries/${inquiry.publicId}` : null,
+    // The buyer inquiry thread (WF-019, D1, scope C9); unconditional since the M3 release switch was removed (T5-00).
+    threadPath: `/buyer/inquiries/${inquiry.publicId}`,
     createdAt: inquiry.createdAt.toISOString(),
   };
 }

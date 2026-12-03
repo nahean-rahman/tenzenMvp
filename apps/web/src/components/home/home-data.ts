@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { assertPublicPageRead, loaderErrorRef } from "@/server/http/page-rate-limit";
-import { getFlags } from "@/server/flags";
 import { getCurrentUser } from "@/server/guards";
 import { catalogDeps } from "@/server/services/catalog/deps";
 import { catalogHome } from "@/server/services/catalog/home";
@@ -25,12 +24,3 @@ export const loadHome = cache(async (): Promise<HomeLoad> => {
   }
 });
 
-/** Release switches and flags the homepage reads (D2: RFQ band behind FF_RELEASE_M3_QUOTING). Off on failure. */
-export const loadHomeFlags = cache(async () => {
-  try {
-    const f = await getFlags();
-    return { rfq: f.FF_RELEASE_M3_QUOTING, testimonials: f.FF_HOME_TESTIMONIALS };
-  } catch {
-    return { rfq: false, testimonials: false };
-  }
-});

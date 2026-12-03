@@ -7,7 +7,7 @@
 // only; Verification / Disputes / Support: read only; Finance: denied on pages and API) with the buttons a role can't
 // use absent; Escalate and Release / Close held absent while FF_TRADE_ESCALATION / FF_TRADE_HOLD are off; the error
 // state with Try Again; axe and no horizontal overflow. Every other fixture (buyer, supplier, RFQ, inquiry, quotation,
-// staff) is new and fictional (16-letter tokens) in the run's throwaway database. Reached directly: FF_RELEASE_M3_QUOTING
+// staff) is new and fictional (16-letter tokens) in the run's throwaway database. Reached directly: the M3 switch
 // only hides entry points (ADR-007 §8), so no switch is turned on here.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";

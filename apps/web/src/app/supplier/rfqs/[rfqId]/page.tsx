@@ -22,8 +22,7 @@ export const dynamic = "force-dynamic";
  * (Finance sees this page's denial, buyer-only and staff users the layout's). Save / Not interested need
  * `supplier.rfqs.write` and are not offered in view-as sessions. Quote Now needs `supplier.quotations.write` (not in
  * view-as) and the link to an existing quotation `supplier.quotations.view`: no button leads to a denial. SRFQ-02
- * applies RFQ_VISIBLE (404 otherwise) and never returns buyer name or contact (BR-RFQ-13). The sidebar entry shows
- * while FF_RELEASE_M3_QUOTING is on (ADR-007 §8).
+ * applies RFQ_VISIBLE (404 otherwise) and never returns buyer name or contact (BR-RFQ-13).
  */
 export default async function Page({ params }: { params: Promise<{ rfqId: string }> }) {
   const r = await guardSupplierPage("supplier.rfqs.view");

@@ -155,11 +155,11 @@ export interface ProductActionsProps {
   target: InquiryTarget & { product: NonNullable<InquiryTarget["product"]> };
   saveViewer: ActionViewer;
   initialSavedId: string | null;
-  /** D3: "Request quote" only while FF_RELEASE_M3_QUOTING is on (server-computed `actions.requestQuote`). */
+  /** D3: "Request quote" per the server-computed `actions.requestQuote`. */
   requestQuote: boolean;
   /**
-   * D-01 / D6 "Request order" (ORD-01): who may request it, or null while FF_RELEASE_M4_ORDERS is off (server-computed
-   * `actions.requestOrder`, ADR-007 §8).
+   * D-01 / D6 "Request order" (ORD-01): who may request it, or null when the server-computed `actions.requestOrder` is
+   * false.
    */
   orderViewer: ActionViewer | null;
   /** Price and MOQ line above the mobile bar. */

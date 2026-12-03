@@ -779,7 +779,7 @@ export interface NoResultsStateProps {
   onClearFilters?: () => void;
   /** Related searches or spelling suggestions (links). */
   suggestions?: readonly { label: string; href: string }[];
-  /** The alternative route, e.g. a "Post an RFQ" link once FF_RELEASE_M3_QUOTING is on. */
+  /** The alternative route, e.g. a "Post an RFQ" link. */
   alternative?: ReactNode;
   headingLevel?: 2 | 3;
   linkComponent?: LinkComponent;

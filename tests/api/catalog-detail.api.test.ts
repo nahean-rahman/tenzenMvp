@@ -80,8 +80,8 @@ describe("CATL-03 product detail", () => {
     expect(body).toMatchObject({
       state: "available",
       notice: null,
-      // FF_RELEASE_M3_QUOTING shipped (T3-30) and FF_RELEASE_M4_ORDERS (T4-36, ADR-007 §8 amendments): Request quote
-      // and Request order (ORD-01, D-01) show on an available product.
+      // Request quote and Request order (ORD-01, D-01) show on an available product (unconditional since the M3 / M4
+      // release switches were removed in T5-00, M5 D1).
       actions: { sendInquiry: true, save: true, requestQuote: true, requestOrder: true },
       trust: { orderCount: null },
       faq: [],

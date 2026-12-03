@@ -122,16 +122,19 @@ describe("M3 trade templates", () => {
     expect(rendered["order.created_supplier"].body).toBe(`Buyer: “${marker}”\nStatus: Pending Supplier Acceptance`);
   });
 
-  it("links: buyer pages per source, supplier pages by public ID, order links to the quotation until M4 (CTO D2)", () => {
+  it("links: buyer pages per source, supplier pages by public ID, order notices to the order pages (T5-00, M5 D1)", () => {
     expect(rendered["inquiry.replied"].link).toBe("/buyer/inquiries/INQ-3310");
     expect(rendered["inquiry.quotation_requested"].link).toBe("/supplier/inquiries/INQ-3310");
     expect(rendered["rfq.matching"].link).toBe("/supplier/rfqs/RFQ-8821");
     expect(rendered["quotation.received"].link).toBe("/buyer/rfqs/RFQ-8821");
     expect(rendered["quotation.withdrawn"].link).toBe("/buyer/inquiries/INQ-3310");
     expect(rendered["quotation.accepted"].link).toBe("/supplier/quotations/QT-1040");
-    expect(rendered["order.created_buyer"].link).toBe("/buyer/rfqs/RFQ-8821");
-    expect(rendered["order.created_supplier"].link).toBe("/supplier/quotations/QT-1040");
-    for (const r of Object.values(rendered)) expect(r.link).not.toMatch(/\/orders\b|ORD-/);
+    // Was: the quotation / source links under CTO D2 while the M4 orders switch was off. The switch is removed, so the
+    // order notices open the order page of each workspace (ADR-008 item 4.7); every other M3 notice stays order-free.
+    expect(rendered["order.created_buyer"].link).toBe("/buyer/orders/ORD-24100");
+    expect(rendered["order.created_supplier"].link).toBe("/supplier/orders/ORD-24100");
+    for (const [type, r] of Object.entries(rendered))
+      if (!type.startsWith("order.created_")) expect(r.link, type).not.toMatch(/\/orders\b|ORD-/);
     expect(rendered["rfq.expired_buyer"].link).toBe("/buyer/rfqs/RFQ-8821");
     expect(rendered["rfq.expired_supplier"].link).toBe("/supplier/rfqs/RFQ-8821");
   });
@@ -269,12 +272,14 @@ describe("M4 order and shipment templates", () => {
     }
   });
 
-  it("ADR-008 item 4.7: order.created_* link to the order pages only once FF_RELEASE_M4_ORDERS is on", () => {
-    const base = { orderPublicId: "ORD-24100", quotationPublicId: "QT-1040", source: { kind: "rfq", publicId: "RFQ-8821" } as const, companyName: null };
-    expect(T["order.created_buyer"].render(base).link).toBe("/buyer/rfqs/RFQ-8821");
-    expect(T["order.created_supplier"].render(base).link).toBe("/supplier/quotations/QT-1040");
-    expect(T["order.created_buyer"].render({ ...base, orderPage: true }).link).toBe("/buyer/orders/ORD-24100");
-    expect(T["order.created_supplier"].render({ ...base, orderPage: true }).link).toBe("/supplier/orders/ORD-24100");
+  it("ADR-008 item 4.7: order.created_* always link to the order pages (M4 switch removed in T5-00, M5 D1)", () => {
+    // Was: quotation / source links while the M4 orders release switch was off. With the switch gone every source
+    // (RFQ or inquiry) links to the recipient's order page.
+    for (const source of [{ kind: "rfq", publicId: "RFQ-8821" }, { kind: "inquiry", publicId: "INQ-3301" }] as const) {
+      const base = { orderPublicId: "ORD-24100", quotationPublicId: "QT-1040", source, companyName: null };
+      expect(T["order.created_buyer"].render(base).link, source.kind).toBe("/buyer/orders/ORD-24100");
+      expect(T["order.created_supplier"].render(base).link, source.kind).toBe("/supplier/orders/ORD-24100");
+    }
   });
 
   it("proposed notices are gated by their flag: BR-NOT-23, BR-NOT-19, BR-ORD-36; the 08 §L ones never", () => {

@@ -4,7 +4,6 @@ import { Breadcrumbs } from "@tenzen/ui";
 import { SupplierPageDenied, guardSupplierPage } from "@/components/supplier/page-guard";
 import { quotationTab } from "@/components/supplier/quotations/labels";
 import { QuotationList } from "@/components/supplier/quotations/quotation-list";
-import { isEnabled } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
 
 export const metadata: Metadata = privateMetadata("Quotations");
@@ -14,8 +13,7 @@ export const dynamic = "force-dynamic";
  * WF-048 `/supplier/quotations` (SQT-01, SQT-06, SQT-08). Server guard: `supplier.quotations.view` (Owner, Manager,
  * Sales, Finance, Viewer; Logistics sees this page's denial, buyer-only and staff users the layout's). Withdraw,
  * delete, edit and revise need `supplier.quotations.write` (Owner, Manager, Sales) and are not offered in view-as
- * sessions; the API enforces the same keys and the company on every call. Reachable directly while
- * FF_RELEASE_M3_QUOTING is off: the switch only hides entry points (ADR-007 §8, T3-30).
+ * sessions; the API enforces the same keys and the company on every call.
  */
 export default async function Page({
   searchParams,
@@ -36,7 +34,6 @@ export default async function Page({
         tab={tab}
         q={q}
         canWrite={can(r.ctx.principal, "supplier.quotations.write") && !r.ctx.impersonation}
-        ordersLive={await isEnabled("FF_RELEASE_M4_ORDERS")}
       />
     </div>
   );

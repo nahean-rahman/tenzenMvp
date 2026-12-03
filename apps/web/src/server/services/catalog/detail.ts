@@ -52,19 +52,16 @@ const COUNTED_ORDER_STATUSES = [
   "completed",
 ] as const;
 
-// ---- actions (server-computed availability, not the caller's permission; D2 / D3 release switches) ---------------
+// ---- actions (server-computed availability, not the caller's permission) ----------------------------------------
+// Request quote (D3) and Request order (D-01) are unconditional since the M3 / M4 release switches were removed
+// (T5-00, M5 scope §9 D1); only the page state decides.
 
-export function productActions(available: boolean, flags: Flags) {
-  return {
-    sendInquiry: available,
-    requestQuote: available && flags.FF_RELEASE_M3_QUOTING,
-    requestOrder: available && flags.FF_RELEASE_M4_ORDERS,
-    save: available,
-  };
+export function productActions(available: boolean) {
+  return { sendInquiry: available, requestQuote: available, requestOrder: available, save: available };
 }
 
-export function supplierActions(active: boolean, flags: Flags) {
-  return { sendInquiry: active, requestQuote: active && flags.FF_RELEASE_M3_QUOTING, save: active };
+export function supplierActions(active: boolean) {
+  return { sendInquiry: active, requestQuote: active, save: active };
 }
 
 // ---- CATL-03 ------------------------------------------------------------------------------------------------------
@@ -244,7 +241,7 @@ export async function productDetail(publicId: string, deps: ProductSearchDeps, c
       notice: "supplier_suspended" as const,
       product: { id: p.publicId, slug: p.slug, name: p.name, category: categoryRef(cat) },
       supplier: null,
-      actions: productActions(false, flags),
+      actions: productActions(false),
       trust: { orderCount: null },
       faq: [],
       alternatives: await productCards(client, altIds.map((a) => a.id), deps.fx, deps.display, flags, deps.ctx),
@@ -270,7 +267,7 @@ export async function productDetail(publicId: string, deps: ProductSearchDeps, c
     notice: available ? null : ("supplier_unverified" as const),
     product,
     supplier: { ...product.supplier, area: s.area, exportMarkets: s.exportMarkets, orderCount: supplierOrders },
-    actions: productActions(available, flags),
+    actions: productActions(available),
     trust: { orderCount: productOrders },
     faq: faq.map((a) => ({ id: a.publicId, slug: a.slug, title: a.title })),
     alternatives: [],
@@ -462,7 +459,7 @@ export async function supplierProfile(publicId: string, deps: ProductSearchDeps,
     ].map((kind) => ({ kind, label: COMPANY_DOCUMENT_LABELS[kind]! })),
     verificationTimeline: timeline,
     contact: contactBlock(s, active, session),
-    actions: supplierActions(active, flags),
+    actions: supplierActions(active),
     trust: { orderCount: supplierOrders },
   };
 }

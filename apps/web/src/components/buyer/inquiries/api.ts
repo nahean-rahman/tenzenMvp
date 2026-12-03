@@ -150,7 +150,7 @@ export interface InquiryQuotationCard {
   total: MoneyValue;
   validUntil: string | null;
   createdAt: string;
-  /** CTO D2: plain text while FF_RELEASE_M4_ORDERS is off. */
+  /** The order created on accept; linked to WF-026 by OrderRef. */
   order: QuotationOrderRef | null;
 }
 /** components/schemas/BuyerInquiryActions (BR-GEN-10: the server decides). */

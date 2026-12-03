@@ -79,7 +79,7 @@ export function ProfileActions({
   canAct,
 }: {
   target: InquiryTarget;
-  /** D2 / D3: "Request Quote" only while FF_RELEASE_M3_QUOTING is on (server `actions.requestQuote`). */
+  /** D3: "Request Quote" per the server's `actions.requestQuote`. */
   requestQuote: boolean;
   /** CATL-06 `actions.sendInquiry` / `actions.save`: false for an unverified profile (BR-VER-15 notice). */
   canAct: boolean;

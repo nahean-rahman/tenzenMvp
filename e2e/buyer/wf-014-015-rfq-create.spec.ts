@@ -5,7 +5,7 @@
 // horizontal overflow on every step, blur-first validation and the error summary, the 409 stale_version reload /
 // keep-my-changes choice, permission-denied for supplier-only users and buyer viewers (page and API), the error state
 // when CAT-01 fails, and a missing draft. Every test makes its own fictional buyer, supplier (16-letter token) and
-// RFQ in the run's throwaway database (NEEDS_DB). The pages are reached directly: FF_RELEASE_M3_QUOTING only hides
+// RFQ in the run's throwaway database (NEEDS_DB). The pages are reached directly: the M3 switch only hides
 // the entry points (ADR-007 §8), so no switch is turned on here.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";

@@ -3,8 +3,8 @@
 // is listed under Submitted, Not Selected under Rejected, and every row keeps its exact status badge), with the
 // server's badge counts, search by quotation id, RFQ title, product or buyer (`?q=`), cursor pages. Row actions follow
 // the status: Draft → Edit / Delete Draft (SQT-08), Revision Requested → Revise, Submitted / Revised → Withdraw
-// (SQT-06, reason required), Accepted → the order as plain text "ORD-… · Pending Supplier Acceptance" while
-// FF_RELEASE_M4_ORDERS is off (CTO D2), "View Order" when it is on. Write actions need supplier.quotations.write.
+// (SQT-06, reason required), Accepted → "View Order" (unconditional since the M4 orders release switch was removed,
+// T5-00, M5 D1). Write actions need supplier.quotations.write.
 import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -34,7 +34,7 @@ import {
   type QuotationSummary,
   type SupplierQuotationTab,
 } from "./api";
-import { LIST_PATH, QUOTATION_TABS, buyerText, orderText, sourceText } from "./labels";
+import { LIST_PATH, QUOTATION_TABS, buyerText, sourceText } from "./labels";
 import { DeleteDraftAction, WithdrawAction } from "./quotation-dialogs";
 
 const PAGE = 20;
@@ -62,12 +62,10 @@ export function QuotationList({
   tab,
   q,
   canWrite,
-  ordersLive,
 }: {
   tab: SupplierQuotationTab | "all";
   q: string;
   canWrite: boolean;
-  ordersLive: boolean;
 }) {
   const router = useRouter();
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
@@ -170,11 +168,6 @@ export function QuotationList({
       cell: (r) => (
         <span className="flex flex-col items-start gap-1">
           <QuotationStatusBadge status={r.status} data-testid="quotation-row-status" />
-          {r.order && !ordersLive ? (
-            <span className="t-small text-ink" data-testid="quotation-order-text">
-              {orderText(r.order)}
-            </span>
-          ) : null}
         </span>
       ),
     },
@@ -204,7 +197,7 @@ export function QuotationList({
       {(r.status === "submitted" || r.status === "revised") && canWrite ? (
         <WithdrawAction quotationId={r.id} onWithdrawn={() => refresh(`${r.id} was withdrawn.`)} />
       ) : null}
-      {r.order && ordersLive ? (
+      {r.order ? (
         <Button asChild variant="outline" size="sm">
           <Link href={`/supplier/orders/${encodeURIComponent(r.order.id)}`}>View Order</Link>
         </Button>

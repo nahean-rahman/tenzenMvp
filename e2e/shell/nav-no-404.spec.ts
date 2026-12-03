@@ -9,7 +9,7 @@
 // account per role with the same single staff role, enrolled in 2FA through the real endpoints (the seeded staff
 // accounts have no TOTP secret, and enrolling them would change the seed other suites sign in with).
 //
-// M4 (T4-37, ADR-007 §8 M4 amendment, CTO D11): FF_RELEASE_M4_ORDERS ships on (T4-36), so each role must also SEE the
+// M4 (T4-37, ADR-007 §8 M4 amendment, CTO D11): the M4 switch ships on (T4-36), so each role must also SEE the
 // six M4 nav targets its permissions allow (buyer Orders + Shipments, supplier Orders + Shipping, admin Orders +
 // Shipments) and they must render; FF_RELEASE_M5_MONEY_SUPPORT stays off, so no visible link may lead to an M5 page.
 import { expect, test, type Locator, type Page } from "@playwright/test";

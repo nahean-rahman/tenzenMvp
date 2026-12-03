@@ -3,7 +3,7 @@
 // `/admin/inquiries/:id` (ATRD-02), `/admin/rfqs/:id` (ATRD-04) and `/admin/quotations/:id` (ATRD-06). The inquiry
 // thread is read-only (MessageThread); supplier-team internal notes never reach staff (BR-INQ-09, the API excludes
 // them). Remove RFQ (ATRD-11) confirms with the DS ReasonDialog (reason required, BR-GEN-14). "Suspend Buyer" links to
-// the posting user's WF-060 page. Orders are plain text while FF_RELEASE_M4_ORDERS is off (CTO D2). The side column
+// the posting user's WF-060 page. Orders are plain text (CTO D2 wording; trade staff may not hold admin.orders.view). The side column
 // holds the case, flags and staff notes (detail-parts.tsx); every control follows the server's `actions`.
 import Link from "next/link";
 import { useState, type ReactNode } from "react";

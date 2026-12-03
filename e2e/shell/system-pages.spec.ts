@@ -19,7 +19,7 @@ test.describe("@WF-116 footer", () => {
     for (const col of ["Marketplace", "For Suppliers", "Company", "Support", "Policies"]) {
       await expect(footer.getByRole("navigation", { name: col })).toBeVisible();
     }
-    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so Marketplace › Post an RFQ → /rfq/new
+    // D2 / ADR-007 §8 amendment: the M3 switch ships on (T3-30), so Marketplace › Post an RFQ → /rfq/new
     // shows, once, and its target renders.
     const postRfq = footer.getByRole("navigation", { name: "Marketplace" }).getByRole("link", {
       name: "Post an RFQ",

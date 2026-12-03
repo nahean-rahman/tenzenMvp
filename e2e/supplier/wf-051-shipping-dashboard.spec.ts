@@ -5,7 +5,7 @@
 // the empty, loading, error (Try Again) and permission-denied (API 403, buyer-only user) states; role gating (Owner,
 // Manager and Logistics write, Sales may only Mark ready, Viewer and Finance read; the API refuses the same); no
 // Pick & Pack (D-05); axe and no horizontal overflow. Fixtures are new and fictional in the run's throwaway database
-// (NEEDS_DB). Reached directly: FF_RELEASE_M4_ORDERS and the nav links are T4-36.
+// (NEEDS_DB). Reached directly: the M4 switch and the nav links are T4-36.
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";

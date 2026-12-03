@@ -179,7 +179,7 @@ export interface QuotationSummary {
   submittedAt: string | null;
   createdAt: string;
   updatedAt: string;
-  /** Plain text "ORD-… · Pending Supplier Acceptance" while FF_RELEASE_M4_ORDERS is off (CTO D2). */
+  /** The order created on accept; screens link it to `/supplier/orders/:id` ("View Order"). */
   order: { id: string; status: string } | null;
 }
 

@@ -2,10 +2,10 @@
 // BQT-02..06) (T3-23). The list is the buyer's own (BR-RFQ-20 rejected: no public feed): tabs with the server's counts,
 // search, empty and error states. The detail shows only what the server's `actions` allow: shortlist → request
 // revision → reject → accept on a fixture RFQ whose quotations are created through the supplier API (SQT-02/05), then
-// siblings Not Selected and the order as plain text "ORD-… · Pending Supplier Acceptance" without a link (CTO D2,
-// FF_RELEASE_M4_ORDERS off). Stale data → 409 → a clear message and a reload. Supplier-only users are denied, another
+// siblings Not Selected and the order "ORD-… · Pending Supplier Acceptance" whose id links to WF-026 (CTO D11; the
+// M3 / M4 release switches were removed in T5-00, M5 D1). Stale data → 409 → a clear message and a reload. Supplier-only users are denied, another
 // company's RFQ is not found, a viewer sees no actions. Every fixture is new and fictional (16-letter tokens); seed
-// rows are only read. Reached directly: FF_RELEASE_M3_QUOTING is still off (ADR-007 §8), so no entry link is used.
+// rows are only read. Pages are reached directly, so no entry link is used.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
@@ -367,7 +367,7 @@ test.describe("@WF-017 RFQ detail", () => {
     const text = `${order.publicId} · Pending Supplier Acceptance`;
     await expect(page.getByTestId("rfq-notice")).toContainText(text);
     await expect(page.getByTestId("rfq-order")).toHaveText(`Order ${text}`);
-    // FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): the order id is the one link in the
+    // the M4 switch shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): the order id is the one link in the
     // order line and opens WF-026 (plain text under D2 before); the target is checked at the end of this test.
     await expect(page.getByTestId("rfq-order").locator("a")).toHaveCount(1);
     await expect(page.getByTestId("rfq-order-link")).toHaveAttribute("href", `/buyer/orders/${order.publicId}`);
@@ -389,7 +389,7 @@ test.describe("@WF-017 RFQ detail", () => {
     await expect(page.getByTestId("rfq-status").locator("[data-status]")).toHaveAttribute("data-status", "closed");
     await expect(page.getByTestId("rfq-order")).toHaveText(`Order ${text}`);
     await expect(page.getByTestId("rfq-actions")).toHaveCount(0);
-    // The order link opens WF-026 (FF_RELEASE_M4_ORDERS, T4-36).
+    // The order link opens WF-026 (the M4 switch, T4-36).
     await page.getByTestId("rfq-order-link").click();
     await expect(page).toHaveURL(new RegExp(`/buyer/orders/${order.publicId}$`));
     await expect(page.getByRole("heading", { level: 1 })).toContainText(order.publicId);

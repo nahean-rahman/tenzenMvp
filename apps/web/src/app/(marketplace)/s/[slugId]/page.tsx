@@ -133,7 +133,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
  * Products via CATL-07, Factory & Capabilities, Certifications, Documents, Photos), trust panel with the verification
  * timeline from decided cases (no trust score, B-23), contact block only for signed-in buyers when the supplier
  * allows it (BR-ACC-10, decided by the service), Send inquiry (INQ-01, D1), Save (SAVE-02/03), Share, and
- * "Request Quote" / "Request Custom RFQ" only while FF_RELEASE_M3_QUOTING is on (D2). Suspended or unknown → 404 with
+ * "Request Quote" / "Request Custom RFQ" (server `actions.requestQuote`, D3). Suspended or unknown → 404 with
  * search (BR-SUP-02); unverified → grey notice, noindex, no JSON-LD, no actions (BR-VER-15). The SUP- id is
  * authoritative; another slug answers 308 to the canonical URL (ADR-007 §4).
  */

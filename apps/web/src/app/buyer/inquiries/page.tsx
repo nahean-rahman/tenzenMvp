@@ -8,8 +8,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * WF-019 `/buyer/inquiries` (INQ-02; spec 04 §8, label "Inquiries"). Server guard: `buyer.inquiries.view` (buyer Owner,
- * Manager, Viewer; supplier-only and staff users see the layout's denial). Not linked from any M2 screen while
- * FF_RELEASE_M3_QUOTING is off (ADR-007 §8: the route keeps its own permission check; T3-30 adds the entry points).
+ * Manager, Viewer; supplier-only and staff users see the layout's denial).
  */
 export default async function Page({
   searchParams,

@@ -26,8 +26,8 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await expect(page.getByTestId("portal-main")).not.toContainText(/\bM\d\b/);
     await expectNoHorizontalOverflow(page);
 
-    // ADR-007 §8 amendment (T3-30, f6f68ad, 43eb8a7): the sidebar follows the release switches. FF_RELEASE_M3_QUOTING
-    // is on, so Sell holds Inquiries / RFQ Marketplace / Quotations. FF_RELEASE_M4_ORDERS ships on too (T4-36, CTO
+    // ADR-007 §8 amendment (T3-30, f6f68ad, 43eb8a7): the sidebar follows the release switches. the M3 switch
+    // is on, so Sell holds Inquiries / RFQ Marketplace / Quotations. the M4 switch ships on too (T4-36, CTO
     // D11), so Fulfil (Orders, Shipping) is shown (it was hidden before); Money (Finance) and Help (Support, F-SUP-08)
     // wait for M5 (FF_RELEASE_M5_MONEY_SUPPORT), so those groups are gone (D4: no link to an unbuilt page).
     const groups = ["Overview", "Sell", "Fulfil", "Company"];
@@ -118,9 +118,9 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     }
     // D2 (review UX-6): no sidebar, drawer, bottom-nav or avatar-menu link to a page that ships in M5.
     await expect(page.locator('a[href^="/buyer/notifications"]')).toHaveCount(0);
-    // ADR-007 §8 amendments: FF_RELEASE_M3_QUOTING ships on (T3-30), so the M3 pages are linked: the sidebar's
+    // ADR-007 §8 amendments: the M3 switch ships on (T3-30), so the M3 pages are linked: the sidebar's
     // Sourcing group (Inquiries, RFQs, Quotations) from 768 px, the bottom nav's RFQs slot below it, and the avatar
-    // menu's RFQs everywhere. FF_RELEASE_M4_ORDERS ships on (T4-36, CTO D11; hidden before), so the sidebar's Orders
+    // menu's RFQs everywhere. the M4 switch ships on (T4-36, CTO D11; hidden before), so the sidebar's Orders
     // group (Orders, Shipments), the bottom nav's Orders slot and the avatar menu's Orders appear as well. Each target
     // is opened below.
     if (!isMobile(page)) {

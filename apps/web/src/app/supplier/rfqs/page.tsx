@@ -7,8 +7,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * WF-046 `/supplier/rfqs` (SRFQ-01 feed, SRFQ-03…06 save / not interested; spec 05 §8). Guard and gating:
- * components/supplier/rfqs/feed-page.tsx (`supplier.rfqs.view`; reachable directly while FF_RELEASE_M3_QUOTING is
- * off, ADR-007 §8).
+ * components/supplier/rfqs/feed-page.tsx (`supplier.rfqs.view`).
  */
 export default function Page() {
   return <RfqFeedPage mode="feed" />;

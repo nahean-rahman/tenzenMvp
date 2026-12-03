@@ -42,7 +42,7 @@ export function AccountMenu({
 }: {
   me: Me;
   signInHref: string;
-  /** D2 release switches (Orders / RFQs links hidden while off). */
+  /** Release switches (M5 `money`: the support knowledge base link). */
   gates?: Partial<MarketplaceGates>;
 }) {
   const router = useRouter();
@@ -54,7 +54,7 @@ export function AccountMenu({
   const linkKind = current?.kind ?? me.workspaces[0]?.kind ?? "buyer";
   // T1-00: a staff console's dashboard link becomes its role-specific home when the role can't see the dashboard.
   const home = me.workspaces.find((w) => w.kind === linkKind)?.homePath;
-  const links = accountLinks(linkKind, gates).map((l) =>
+  const links = accountLinks(linkKind).map((l) =>
     (linkKind === "admin" || linkKind === "support") &&
     l.href === `/${linkKind}` &&
     home &&

@@ -905,7 +905,7 @@ function StickyBarDemo() {
     <DemoSection
       id="ds-sticky"
       title="Mobile Sticky Action Bar (WF-007)"
-      intro="[Save] [Send Inquiry] [Request Quote] (CTO D3; Request Quote sits behind FF_RELEASE_M3_QUOTING on the PDP). 48px buttons, at most one orange button (extra primaries render as outline), safe-area padding. Pinned to the bottom below 768px only."
+      intro="[Save] [Send Inquiry] [Request Quote] (CTO D3; Request Quote follows the server-computed actions on the PDP). 48px buttons, at most one orange button (extra primaries render as outline), safe-area padding. Pinned to the bottom below 768px only."
     >
       <StickyActionBar
         position="static"

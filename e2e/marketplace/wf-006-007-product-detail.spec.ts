@@ -278,7 +278,7 @@ test.describe("@WF-006 product detail", () => {
       /Buy Now|Add to Cart|Shipping & Returns|reviews\)|Sourcing Insights/,
     );
     await expect(body).not.toContainText(/★|\d reviews|Sourcing Insights/);
-    // D3 release switch: FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so Request Quote shows (the
+    // D3 release switch: the M3 switch ships on (T3-30, ADR-007 §8 amendment), so Request Quote shows (the
     // buy box from 768 px, the sticky bar below) as the one orange button, and for a guest it opens the sign-in prompt.
     const quote = isMobile(page)
       ? page.getByTestId("sticky-action-bar").getByRole("button", { name: "Request Quote" })
@@ -451,7 +451,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     await expect(ok).toBeFocused();
     await expect(ok).toContainText(new RegExp(`Inquiry INQ-\\d+ sent to ${p.supplier.name}`));
     const inqId = (await ok.textContent())!.match(/INQ-\d+/)![0];
-    // C9 / FF_RELEASE_M3_QUOTING on (T3-30, ADR-007 §8 amendment): INQ-01 returns the thread path, so the success
+    // C9 / the M3 switch on (T3-30, ADR-007 §8 amendment): INQ-01 returns the thread path, so the success
     // state links to the buyer's inquiry thread (WF-019) instead of the supplier profile; the thread renders below.
     await expect(done.getByTestId("inquiry-success-supplier")).toHaveCount(0);
     await expect(done.getByTestId("inquiry-success-thread")).toHaveAttribute(
@@ -685,8 +685,8 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     }
     await expect(bar).toBeVisible();
     await expect(page.getByTestId("pdp-actions")).toBeHidden();
-    // CTO D3: FF_RELEASE_M3_QUOTING ships on (T3-30, ADR-007 §8 amendment), so the bar holds Request Quote; WF-007
-    // adds Request order in M4 (D-01), shown since FF_RELEASE_M4_ORDERS shipped in T4-36 (CTO D11; three actions
+    // CTO D3: the M3 switch ships on (T3-30, ADR-007 §8 amendment), so the bar holds Request Quote; WF-007
+    // adds Request order in M4 (D-01), shown since the M4 switch shipped in T4-36 (CTO D11; three actions
     // before). Request order is an outline action: the bar keeps one orange button (spec 02 §8).
     const buttons = bar.getByRole("button");
     await expect(buttons).toHaveCount(4);

@@ -67,6 +67,8 @@ import {
 } from "@/components/discovery/search-results";
 
 type SearchPageFlags = Awaited<ReturnType<typeof loadSearchFlags>> & {
+  /** "Post an RFQ": the caller may post one (M3 D4). */
+  rfq: boolean;
   orderViewer: ActionViewer | null;
 };
 
@@ -114,8 +116,8 @@ async function selectedCategory(raw: Record<string, string | string[]>) {
  * overlay's "See all N results". Server-rendered from CATL-02 (products) or CATL-05 (suppliers) in-process (ADR-007),
  * so only public records appear (BR-DISC-05: no suspended, unverified or hidden-category items). Filters, sort, view
  * and page live in the URL; facets carry disjunctive counts. Save hearts (SAVE-01..03), Save This Search (SAVE-05,
- * FF_SAVED_SEARCHES) and the recently viewed strip (RECV-01) for buyers; "Post an RFQ" needs FF_RELEASE_M3_QUOTING and
- * "Request order" FF_RELEASE_M4_ORDERS (D2).
+ * FF_SAVED_SEARCHES) and the recently viewed strip (RECV-01) for buyers; "Post an RFQ" and "Request order" are
+ * unconditional since the M3 / M4 release switches were removed (T5-00, M5 D1).
  */
 export default async function SearchPage({ searchParams }: Props) {
   const sp = await searchParams;
@@ -138,13 +140,13 @@ export default async function SearchPage({ searchParams }: Props) {
     getCurrentUser(),
     getMarketplaceViewer(),
   ]);
-  // "Post an RFQ" entry points need the M3 switch and a caller who may post one: visitors (sign-in prompt) and buyers
-  // with buyer.rfqs.write (M3 D4: no button that ends in a denial).
+  // "Post an RFQ" entry points need a caller who may post one: visitors (sign-in prompt) and buyers with
+  // buyer.rfqs.write (M3 D4: no button that ends in a denial). No release switch since T5-00 (M5 D1).
   const flags: SearchPageFlags = {
     ...rawFlags,
-    rfq: rawFlags.rfq && chrome.postRfq,
-    // ORD-01 "Request order" on the cards (CTO D6): who may use it, null while FF_RELEASE_M4_ORDERS is off.
-    orderViewer: rawFlags.orders ? orderViewerOf(session) : null,
+    rfq: chrome.postRfq,
+    // ORD-01 "Request order" on the cards (CTO D6): who may use it (unconditional since T5-00, M5 D1).
+    orderViewer: orderViewerOf(session),
   };
   const tabHref = (t: SearchType, withCategory = true) =>
     searchHref(t, {

@@ -29,7 +29,6 @@ function forwarded(sp: Record<string, string | string[] | undefined>): string {
  * `/rfq/new` (03 §A; BR-RFQ-17): creating an RFQ needs sign-in. Signed-in users go straight to the wizard
  * (`/buyer/rfqs/new`, whose layout handles users without a buyer workspace). A guest gets the sign-in prompt; signing
  * in returns to the wizard with the same pre-selection (BR-AUTH-16 resume: `next` carries the query).
- * Reachable directly while FF_RELEASE_M3_QUOTING is off; the switch only hides the links to it (ADR-007 §8).
  */
 export default async function PostRfqPage({
   searchParams,

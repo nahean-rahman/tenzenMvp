@@ -92,11 +92,10 @@ export const FEATURE_FLAGS = [
 
 /**
  * Release switches (M2 scope, CTO decision D2): entry points to later milestones' screens, off until that milestone
- * ships and re-tests the M2 screens. Release toggles, not business-rule flags; mirrored in @tenzen/shared RELEASE_FLAGS.
+ * ships and re-tests the earlier screens. Release toggles, not business-rule flags; mirrored in @tenzen/shared
+ * RELEASE_FLAGS. The shipped M3 quoting and M4 orders switches were removed in T5-00 (M5 scope §9 D1).
  */
 export const RELEASE_FEATURE_FLAGS = [
-  "FF_RELEASE_M3_QUOTING",
-  "FF_RELEASE_M4_ORDERS",
   "FF_RELEASE_M5_MONEY_SUPPORT", // M3 CTO decision D4 (ADR-007 §8 amendment): M5 sidebar links
 ];
 

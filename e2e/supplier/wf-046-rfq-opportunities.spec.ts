@@ -8,7 +8,7 @@
 // quotation, permission denied (Finance member and buyer-only user; Logistics views without Save / Not interested),
 // the error state with Try Again, axe and no horizontal overflow. Every fixture (buyer, supplier, RFQ, quotation) is
 // new and fictional (16-letter tokens) in the run's throwaway database; seed rows are only read. Reached directly:
-// FF_RELEASE_M3_QUOTING only hides entry points (ADR-007 §8), so no switch is turned on here.
+// the M3 switch only hides entry points (ADR-007 §8), so no switch is turned on here.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";

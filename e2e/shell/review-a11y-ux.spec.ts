@@ -86,7 +86,7 @@ test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
     const side = page.getByTestId("portal-sidebar");
     // ADR-007 §8 amendment (T3-30): /admin/finance ships in M5, so while FF_RELEASE_M5_MONEY_SUPPORT is off Finance
     // staff have no Finance link (D4: no link to an unbuilt page); they keep the areas their role holds that are
-    // built (spec 12): Dashboard, Users, Suppliers, and since FF_RELEASE_M4_ORDERS shipped (T4-36, ADR-007 §8 M4
+    // built (spec 12): Dashboard, Users, Suppliers, and since the M4 switch shipped (T4-36, ADR-007 §8 M4
     // amendment, CTO D11) Orders and Shipments (admin.orders.view / admin.shipments.view; hidden before). Each of those
     // renders for them (no denial, no 404).
     await expect(side.getByRole("link")).toHaveText([

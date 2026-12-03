@@ -136,15 +136,15 @@ export const PROPOSED_FLAGS = [
 ] as const;
 
 /**
- * Release switches (M2 scope, CTO decision D2): hide entry points to screens of a later milestone (Post RFQ, Request
- * quote, Request order) until that milestone ships and re-tests the M2 screens. Off until listed in SHIPPED_RELEASES.
+ * Release switches (M2 scope, CTO decision D2): hide entry points to screens of a later milestone until that milestone
+ * ships and re-tests the earlier screens. Off until listed in SHIPPED_RELEASES.
  * ADR-007 §8: the value is code-only. `feature_flags` rows for these keys are ignored, so no database toggle can expose
- * a call to action whose target screen does not exist; the milestone that ships the target flips the code default.
+ * a call to action whose target screen does not exist; the milestone that ships the target flips the code default, and
+ * the first task of the next milestone removes the switch so the entry points become unconditional. The M3 quoting and
+ * M4 orders switches were removed that way in T5-00 (M5 scope §9 D1, carry-over C5-5).
  * M3 CTO decision D4 adds FF_RELEASE_M5_MONEY_SUPPORT (supplier, admin and support links to M5 pages), off.
  */
 export const RELEASE_FLAGS = [
-  { key: "FF_RELEASE_M3_QUOTING", kind: "release", source: "M2 scope D2/D3 (RFQ and quote entry points, M3)" },
-  { key: "FF_RELEASE_M4_ORDERS", kind: "release", source: "M2 scope D2 (Request order, M4)" },
   {
     key: "FF_RELEASE_M5_MONEY_SUPPORT",
     kind: "release",
@@ -175,11 +175,10 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
 }
 
 /**
- * Release switches whose target milestone has shipped (code default on). M3 (T3-30) ships FF_RELEASE_M3_QUOTING: every
- * M3 screen exists, so its entry points link to built pages (ADR-007 §8 amendment). M4 (T4-36, CTO D11) ships
- * FF_RELEASE_M4_ORDERS: every M4 order and shipment screen exists (ADR-007 §8 M4 amendment). M5 stays off.
+ * Release switches whose target milestone has shipped (code default on). Empty in M5: the shipped M3 and M4 switches
+ * were removed in T5-00 (D1); T5-19 adds FF_RELEASE_M5_MONEY_SUPPORT once every M5 screen exists.
  */
-const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = ["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"];
+const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = [];
 
 /** The value a flag has when no `feature_flags` row overrides it. */
 export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {

@@ -3,7 +3,7 @@
 // and shipment ETA; filters status / supplier / placed date and search in the URL; empty and filtered-zero states; the
 // error state with Try Again; supplier-only users denied. Export CSV is not built (FF_EXTRA_EXPORTS off, B-38). Every
 // order is driven through the real API on new fictional companies (e2e/buyer/m4-order-fixtures.ts). Reached directly:
-// the nav link arrives with FF_RELEASE_M4_ORDERS in T4-36.
+// the nav link arrives with the M4 switch in T4-36.
 import { expect, test, type Page } from "@playwright/test";
 import { db, isolateClient } from "../auth/helpers";
 import { signInOn } from "../journeys/m3-helpers";

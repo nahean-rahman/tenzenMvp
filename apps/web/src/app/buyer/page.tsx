@@ -12,9 +12,9 @@ export const dynamic = "force-dynamic";
 async function flagsOrOff() {
   try {
     const f = await getFlags();
-    return { quote: f.FF_PDP_REQUEST_QUOTE, orders: f.FF_RELEASE_M4_ORDERS };
+    return { quote: f.FF_PDP_REQUEST_QUOTE };
   } catch {
-    return { quote: false, orders: false };
+    return { quote: false };
   }
 }
 
@@ -36,7 +36,6 @@ export default async function BuyerDashboardPage() {
       inquiryViewer={inquiryViewerOf(r.ctx)}
       quoteRequestEnabled={flags.quote}
       currency={r.ctx.user.currency || null}
-      ordersLive={flags.orders}
     />
   );
 }

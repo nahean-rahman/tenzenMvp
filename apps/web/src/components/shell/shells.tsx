@@ -105,7 +105,7 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
         <SiteFooter gates={gates} viewer={viewer} />
         {/* Room for the fixed bottom nav on phones (taller under the PDP sticky action bar: theme.css, A11Y-02). */}
         <div aria-hidden="true" data-bottom-spacer className="h-16 bg-night-deep md:hidden" />
-        <BottomNav viewer={viewer} gates={gates} />
+        <BottomNav viewer={viewer} />
       </SearchProvider>
     </ToastProvider>
   );
@@ -287,7 +287,7 @@ export async function PortalShell({
         {kind === "buyer" && allowed ? (
           <>
             <div aria-hidden="true" className="h-16 md:hidden" />
-            <BottomNav viewer={viewer} gates={gates} />
+            <BottomNav viewer={viewer} />
           </>
         ) : null}
       </SearchProvider>

@@ -52,7 +52,7 @@ function SearchProductCard({
 }: {
   p: ProductCardDto;
   view: "grid" | "list";
-  /** Who may use "Request order"; null while FF_RELEASE_M4_ORDERS is off (no action). */
+  /** Who may use "Request order"; null = no action. */
   orderViewer: ActionViewer | null;
   priority: boolean;
 }) {
@@ -82,8 +82,7 @@ function SearchProductCard({
 /**
  * WF-003 grid / WF-004 list of product cards (WF-005): the save heart (SAVE-01..03 through SavedItemsProvider),
  * "Contact Supplier" (the shared INQ-01 inquiry modal; guests sign in and come back to it, BR-AUTH-16) and
- * "Request order" (ORD-01, adds the product to the supplier's Draft and opens the cart, CTO D6) only while
- * FF_RELEASE_M4_ORDERS is on (D2; shipped in T4-36).
+ * "Request order" (ORD-01, adds the product to the supplier's Draft and opens the cart, CTO D6).
  */
 export function ProductResults({
   items,
@@ -94,7 +93,7 @@ export function ProductResults({
   items: readonly ProductCardDto[];
   view: "grid" | "list";
   label: string;
-  /** Null while FF_RELEASE_M4_ORDERS is off. */
+  /** Null = no "Request order" action. */
   orderViewer: ActionViewer | null;
 }) {
   return (

@@ -60,9 +60,10 @@ const EXPECTED: Record<string, number> = {
   tickets: 3,
   ticket_messages: 6,
   kb_articles: 13, // KB-0101..0105 + 8 WF-030 Help Center articles (M2 scope §6.7)
-  feature_flags: 93, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
-  // 11 M2 proposed flags, 2 M2 release switches and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags, the
-  // M3 release switch FF_RELEASE_M5_MONEY_SUPPORT and 11 M4 proposed flags (B-84..B-92, T4-08; B-94, B-95, T4-43)
+  feature_flags: 91, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
+  // 11 M2 proposed flags and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags, the M3 release switch
+  // FF_RELEASE_M5_MONEY_SUPPORT and 11 M4 proposed flags (B-84..B-92, T4-08; B-94, B-95, T4-43). The 2 M2 release
+  // switches (M3 quoting, M4 orders) were removed in T5-00 (M5 scope §9 D1), so the seed no longer writes them.
   // (all off)
   system_settings: 10,
   fx_rates: 2,
@@ -279,7 +280,7 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     // The M4 proposed flags (B-84..B-92) are registered by T4-08 and seeded off in the same change.
     const m3 = [...M3_FEATURE_FLAGS, ...M4_FEATURE_FLAGS, "FF_RELEASE_M5_MONEY_SUPPORT"];
     expect(M4_FEATURE_FLAGS).toHaveLength(11);
-    expect(RELEASE_FEATURE_FLAGS).toContain("FF_RELEASE_M5_MONEY_SUPPORT");
+    expect(RELEASE_FEATURE_FLAGS).toEqual(["FF_RELEASE_M5_MONEY_SUPPORT"]);
     expect(flags.map((f) => f.key).sort()).toEqual([...new Set([...FLAG_KEYS, ...m3])].sort());
     for (const key of m3) expect(flags.find((f) => f.key === key)?.enabled, key).toBe(false);
     expect(flags.filter((f) => f.enabled).map((f) => f.key).sort()).toEqual(
