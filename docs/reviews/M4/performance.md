@@ -278,8 +278,7 @@ The M2/M3 carry-overs are tracked in `docs/KNOWN_ISSUES.md`. S1 is now P1 (block
 - AORD-01 / ASHP-01 above 30,000 orders. The 100k figure in P2 is a linear extrapolation from the plan, not a measurement.
 - Commits after `f3b4352`.
 
-PERF: BLOCKING=1 SHOULD_FIX=3
-BLOCKING=1
+Initial verdict (superseded by "Re-review (T4-45)" at the end): 1 blocking (P1), 3 should-fix (P2, P3, S7).
 
 ## Fixes (T4-43)
 Design-system / frontend fix loop, 2 Dec 2026 (T4-F5). The full before/after, method and runs are in `docs/PERFORMANCE_REPORT.md` ("Public first-load JS and Lighthouse").
@@ -328,3 +327,45 @@ Design-system / frontend fix loop, 2 Dec 2026 (T4-F5). The full before/after, me
 - `scripts/migrate-check.mjs` on an empty throwaway DB: OK.
 - e2e `wf-068-091-orders` and `wf-070-098-shipments`, 5 widths, worktree at `6a05569`, `E2E_PORT=4519`: **65 passed, 0 failed**.
 - Worktrees removed; throwaway DBs dropped by with-db. The scripts and logs are in my scratchpad folder `perf-t443/`.
+
+## Re-review (T4-45), 3 Dec 2026
+I checked the T4-43 fix claims myself and did not take the fix notes on trust. Branch `m4-fulfilment` at `5484d30`, `develop` at `a5c064b`.
+
+**P1 (public first-load JS): verified fixed.**
+- Method: two throwaway detached worktrees in my scratchpad (`5484d30` and `a5c064b`). In each, `APP_ENV=test MARKETING_MODE=off ROBOTS_NOINDEX=true node scripts/with-db.mjs pnpm build` ran against the local cluster, then `node scripts/bundle-budget.mjs`, the same command the CI `bundle-budget` job runs. Both builds exited 0, and both worktrees were removed afterwards. The main tree was not built.
+- At HEAD, `bundle-budget: PASS`: all 7 routes are under the lowered budgets.
+- The budgets went down, not up. `git diff 670cae1~1 HEAD -- scripts/bundle-budget.json` lowers every `maxGzipKB`, for example `/` 355 → 295 and the PDP 365 → 305, and no later commit touches the file.
+- First-load JS, gzip KB:
+
+  | Route | `develop` | HEAD (`5484d30`) | Δ | Budget at HEAD |
+  |---|---|---|---|---|
+  | `/` | 345.8 | **279.9** | −65.9 | 295 |
+  | `/search` | 347.0 | **284.1** | −62.9 | 300 |
+  | `/suppliers` | 346.7 | **279.4** | −67.3 | 295 |
+  | `/c/:category` | 346.5 | **281.9** | −64.6 | 295 |
+  | `/p/:slugId` (PDP) | 344.9 | **288.8** | −56.1 | 305 |
+  | `/s/:slugId` | 344.4 | **282.4** | −62.0 | 295 |
+  | `/collections/:slug` | 344.2 | **279.1** | −65.1 | 295 |
+
+  The largest shared chunk went from 161.3 KB gzip on `develop` to 71.8 KB at HEAD. My numbers match the T4-43 figures in `docs/PERFORMANCE_REPORT.md` to within 0.2 KB.
+- I did not re-run Lighthouse. The PDP shipped 51.8 KB more JS than `develop` and now ships 56 KB less, and `develop` scored 85 on the same machine. The T4-43 runs report 88 on all 5 PDP runs. I accept those runs as consistent with the bundle evidence, but they are not my own measurement.
+
+**P2 (AORD-01): verified fixed** (code spot-check of `6a05569`, `admin-orders.ts`).
+- One statement over `WITH base AS MATERIALIZED (...)` now returns the page, the status counts and the signal counts. Before, three statements each recomputed the CTE.
+- The two per-order `LATERAL` subqueries are now grouped `LEFT JOIN`s on `order_id`.
+- The semantics hold. When an order has no match, the joined columns are NULL. `open_flags` and `flagged` still use `COALESCE(fl.n, 0)`. The `sh.*` booleans are read only in `CASE WHEN` and `LEAST`, where NULL acts like false or like the "no value" the old `COALESCE(bool_or(...), false)` produced. The row order inside the page is kept by `row_number() OVER (ORDER BY …)` and `json_agg(... ORDER BY p.rn)`.
+- I did not re-run the latency benchmark. The T4-43 re-measure used my `gen.sql` and `bench.mjs`, and its "before" column reproduces my figures (`attention` 152/176 against my 160/193). It reports 55/74 ms after the fix.
+- What remains is a design limit, not a defect: signals are still computed for every readable order on each call, so the cost is still linear, but in one hash-joined pass. That is acceptable for V1.
+
+**P3 (ASHP-01): verified fixed** (`admin-shipments.ts`, migration `20261203000000_m4_shipments_updated_at_idx`).
+- The page, the 6 tab counts and the `exceptionCauses` `groupBy` now run under one `Promise.all` on the non-transaction `db()` client, so they run concurrently on the pool.
+- The new index `shipments_updated_at_id_idx (updated_at DESC, id DESC)` matches the list order exactly. It is in `schema.prisma` and in the schema test (`f221c7d`).
+
+**N13 (SORD-01): verified fixed** (`supplier-orders.ts`). `_count: { items }` is gone. Item counts now come from an `orderItem.groupBy` limited to the page's order ids, which runs in parallel with the image lookup. A page with no orders skips the query.
+
+**Still open:**
+- **S7** (should-fix, unchanged): pooler `statement_timeout` for reads outside a transaction, which includes these monitors.
+- **Nits** (not counted): N14, N15 (not done, frontend lane), N16 and N5/N9–N12.
+
+PERF: BLOCKING=0 SHOULD_FIX=1
+BLOCKING=0
