@@ -301,6 +301,42 @@ describe("PAY-03 record receipt (D-24)", () => {
 });
 
 describe("PAY-08 record refund (BR-PAY-07, D-06)", () => {
+  it("T5-28 R3: a payment in a Scheduled or Processing settlement → 409 entity settlement; after the batch is Paid the refund is recorded", async () => {
+    const order = await makeOrder(w, "completed");
+    const p = await makePayment(order.id, "cleared", { receivedAt: new Date(Date.now() - 6 * DAY) });
+    const d = await resolvedDispute(w, order.id, { decision: "partial_refund", refund: 200_000n });
+    const s = await db.settlement.create({
+      data: {
+        supplierId: w.s1.id,
+        periodStart: new Date(Date.now() - 7 * DAY),
+        periodEnd: new Date(),
+        grossMinor: 1_050_000n,
+        feesMinor: 0n,
+        netMinor: 1_050_000n,
+        currency: "USD",
+        netUsdMinor: 1_050_000n,
+        createdById: w.staff.finance.id,
+        items: { create: [{ orderId: order.id, paymentId: p.id, grossMinor: 1_050_000n, feeMinor: 0n, netMinor: 1_050_000n }] },
+      },
+    });
+    const body = { disputeId: d.publicId, amountMinor: 150_000, reference: "RF-0901" };
+    for (const status of ["scheduled", "processing"] as const) {
+      await db.settlement.update({
+        where: { id: s.id },
+        data: status === "processing" ? { status, firstApprovedById: w.staff.finance.id, firstApprovedAt: new Date() } : { status },
+      });
+      const r = await send(refundRoute, w.staff.finance.jar, P(p.id, "record-refund"), pp(p.id), body);
+      expect(r.status, status).toBe(409);
+      expect((await json(r)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "settlement", currentStatus: status, attemptedAction: "record_refund", settlementId: s.publicId });
+    }
+    expect(await db.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: "cleared", refundDisputeId: null });
+    await db.payment.update({ where: { id: p.id }, data: { status: "settled" } });
+    await db.settlement.update({ where: { id: s.id }, data: { status: "paid", paidAt: new Date(), payoutReference: "BANK-0901" } });
+    const ok = await send(refundRoute, w.staff.finance.jar, P(p.id, "record-refund"), pp(p.id), body);
+    expect(ok.status).toBe(200);
+    expect(adminPaymentSchema.parse(await json(ok))).toMatchObject({ status: "partially_refunded" });
+  });
+
   it("needs Idempotency-Key; dispute of the same order with a refund decision; amount ≤ decision; partial → partially_refunded; second 409", async () => {
     const order = await makeOrder(w, "delivered");
     const p = await makePayment(order.id, "pending_clearance", { receivedAt: new Date(Date.now() - 6 * DAY) });

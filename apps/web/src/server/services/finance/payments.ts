@@ -19,6 +19,7 @@ import {
   holdPayment,
   lockDisputes,
   lockOrderGraph,
+  lockSettlements,
   orderCaller,
   recordReceipt,
   recordRefund,
@@ -295,6 +296,8 @@ export async function releaseAdminPayment(ctx: Ctx, paymentId: string, input: { 
   return paymentView(ctx, paymentId);
 }
 
+const UNPAID_SETTLEMENT: readonly string[] = ["scheduled", "processing"];
+
 /** PAY-08 (BR-PAY-07, D-06): the refund record of a resolved dispute's refund decision. */
 export async function recordAdminRefund(
   ctx: Ctx,
@@ -322,6 +325,20 @@ export async function recordAdminRefund(
     });
     if (!["resolved", "closed"].includes(d.status) || !d.decision || !["full_refund", "partial_refund"].includes(d.decision))
       throw refusal(d.status);
+    // T5-28 (review R3): a payment inside a Scheduled / Processing settlement batch cannot be refunded: STL-05 would then
+    // refuse the whole batch and it could never be paid. Lock rank: order → payment → dispute → settlement; the status is
+    // re-read under the lock.
+    const item = await t.tx.settlementItem.findFirst({ where: { paymentId: g.payment.id }, select: { settlementId: true } });
+    if (item) {
+      const [s] = await lockSettlements(t, [item.settlementId]);
+      if (s && UNPAID_SETTLEMENT.includes(s.status))
+        throw conflict("invalid_state_transition", `This payment is in settlement ${s.publicId}, which is not paid yet. Mark that batch paid or failed first.`, {
+          entity: "settlement",
+          currentStatus: s.status,
+          attemptedAction: "record_refund",
+          settlementId: s.publicId,
+        });
+    }
     const amount = BigInt(input.amountMinor);
     const issues = [];
     if (d.refundAmountMinor !== null && amount > d.refundAmountMinor)
