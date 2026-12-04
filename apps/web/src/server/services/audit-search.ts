@@ -223,12 +223,45 @@ export const AUDIT_EXPORT_COLUMNS = [
   "after",
 ] as const;
 
-/** AUD-03: CSV of the filtered rows (own area, amounts masked as AUD-02), itself audited as `audit_log.exported`. */
+/** AUD-03: rows read per statement while streaming the CSV (keyset pages, performance review M5 P2-5). */
+export const AUDIT_EXPORT_BATCH_ROWS = 2_000;
+
+const ORDER_NEWEST: Prisma.AuditLogOrderByWithRelationInput[] = [{ createdAt: "desc" }, { id: "desc" }];
+
+function csvLine(ctx: SessionContext, r: AuditRow, names: ReadonlyMap<string, string>): string {
+  const actor = actorRefOf(r, names);
+  const imp = impersonatorRef(r, names);
+  return [
+    r.createdAt.toISOString(),
+    actor.name,
+    r.actorRole,
+    imp?.name ?? null,
+    r.action,
+    r.entityType,
+    r.entityId,
+    r.entityPublicId,
+    r.ip,
+    r.userAgent,
+    maskBlob(ctx, "before", r.before).value,
+    maskBlob(ctx, "after", r.after).value,
+  ]
+    .map(csvCell)
+    .join(",");
+}
+
+/**
+ * AUD-03: CSV of the filtered rows (own area, amounts masked as AUD-02), itself audited as `audit_log.exported`.
+ * Validation (range, 366 days, 50,000 rows) and the audit row happen before the response starts, so every refusal is
+ * still a JSON error. The body is then streamed newest first in keyset pages of `AUDIT_EXPORT_BATCH_ROWS` (performance
+ * review M5 P2-5: the whole CSV was built in memory). The first page is read before the audit row is written and later
+ * pages continue strictly below it, so the export's own row (newer) is never part of it.
+ */
 export async function exportAuditLogs(
   ctx: SessionContext,
   f: AuditFilters & { from: string; to: string },
   meta: RequestMeta,
-): Promise<{ csv: string; rows: number }> {
+  opts: { batchRows?: number } = {},
+): Promise<{ stream: ReadableStream<Uint8Array>; rows: number }> {
   assertRange(f);
   const days = (new Date(f.to).getTime() - new Date(f.from).getTime()) / DAY_MS;
   if (days > AUDIT_EXPORT_MAX_DAYS) {
@@ -245,37 +278,49 @@ export async function exportAuditLogs(
       rows: total,
     });
   }
-  const rows = await db().auditLog.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: AUDIT_EXPORT_MAX_ROWS });
-  const names = await actorNames(rows);
-  const lines = [AUDIT_EXPORT_COLUMNS.join(",")];
-  for (const r of rows) {
-    const actor = actorRefOf(r, names);
-    const imp = impersonatorRef(r, names);
-    lines.push(
-      [
-        r.createdAt.toISOString(),
-        actor.name,
-        r.actorRole,
-        imp?.name ?? null,
-        r.action,
-        r.entityType,
-        r.entityId,
-        r.entityPublicId,
-        r.ip,
-        r.userAgent,
-        maskBlob(ctx, "before", r.before).value,
-        maskBlob(ctx, "after", r.after).value,
-      ]
-        .map(csvCell)
-        .join(","),
-    );
-  }
+  const batch = Math.max(1, Math.min(opts.batchRows ?? AUDIT_EXPORT_BATCH_ROWS, AUDIT_EXPORT_BATCH_ROWS));
+  const page = (after: AuditRow | null, take: number) =>
+    db().auditLog.findMany({
+      where: after
+        ? { AND: [where, { OR: [{ createdAt: { lt: after.createdAt } }, { createdAt: after.createdAt, id: { lt: after.id } }] }] }
+        : where,
+      orderBy: ORDER_NEWEST,
+      take,
+    });
+  const first = await page(null, Math.min(batch, total));
   await audit(db(), {
     actor: actorOf(ctx),
     action: "audit_log.exported",
     entityType: "AuditLog",
-    metadata: { filters: f, rows: rows.length },
+    metadata: { filters: f, rows: total },
     meta,
   });
-  return { csv: `${lines.join("\r\n")}\r\n`, rows: rows.length };
+
+  const encoder = new TextEncoder();
+  let pending: AuditRow[] | null = total > 0 ? first : [];
+  let last: AuditRow | null = null;
+  let sent = 0;
+  let headerSent = false;
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (!headerSent) {
+        headerSent = true;
+        controller.enqueue(encoder.encode(`${AUDIT_EXPORT_COLUMNS.join(",")}\r\n`));
+        return;
+      }
+      const left = Math.min(total, AUDIT_EXPORT_MAX_ROWS) - sent;
+      const rows = pending ?? (left > 0 && last ? await page(last, Math.min(batch, left)) : []);
+      pending = null;
+      const take = rows.slice(0, Math.max(left, 0));
+      if (!take.length) {
+        controller.close();
+        return;
+      }
+      const names = await actorNames(take);
+      controller.enqueue(encoder.encode(take.map((r) => `${csvLine(ctx, r, names)}\r\n`).join("")));
+      sent += take.length;
+      last = take[take.length - 1]!;
+    },
+  });
+  return { stream, rows: total };
 }
