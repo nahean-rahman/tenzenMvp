@@ -12,6 +12,7 @@ import type { SessionContext } from "../../session";
 import { callerTeams, staffTicketCategoryScope } from "../ticket-state";
 import { OPEN_STATUSES } from "./common";
 import { slaBucketSql } from "./sla-sql";
+import { likePattern } from "../like";
 
 const DAY_MS = 86_400_000;
 const TRUE = Prisma.sql`TRUE`;
@@ -50,12 +51,7 @@ export function viewSql(ctx: SessionContext, view: TicketView, at: Date): Prisma
   }
 }
 
-/**
- * ILIKE pattern of the Prisma `contains` + `mode: "insensitive"` filter this replaces, kept as it was: Prisma 7 does not
- * escape `%` / `_` in the term (checked against the test database), so neither does this (no behaviour change, T5-28).
- */
-const likePattern = (text: string) => `%${text}%`;
-
+/** `q` is matched literally: `%`, `_` and `\` are escaped (T6-07, shared helper `../like`). */
 export function searchSql(q: string): Prisma.Sql {
   const text = q.trim();
   const pat = likePattern(text);

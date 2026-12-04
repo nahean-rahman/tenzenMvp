@@ -26,6 +26,7 @@ import { conflict, forbidden, notFound, toApiError, validationFailed } from "../
 import type { SessionContext } from "../session";
 import { decodeCursor, encodeCursor } from "./uploads";
 import { INVITATION_TTL_DAYS, invitationDto, newInvitationToken, staffInviteUrl, staffRolesOf } from "./team";
+import { containsText } from "./like";
 
 const DAY_MS = 86_400_000;
 export const USER_EXPORT_MAX_ROWS = 50_000;
@@ -145,7 +146,7 @@ function userWhere(f: UserFilters): Prisma.UserWhereInput {
   if (f.verificationLevel) and.push({ memberships: { some: { supplierCompany: { verificationLevel: f.verificationLevel } } } });
   if (f.joinedFrom) and.push({ createdAt: { gte: new Date(`${f.joinedFrom}T00:00:00.000Z`) } });
   if (f.joinedTo) and.push({ createdAt: { lt: new Date(new Date(`${f.joinedTo}T00:00:00.000Z`).getTime() + DAY_MS) } });
-  if (f.q) and.push({ OR: [{ name: { contains: f.q, mode: "insensitive" } }, { email: { contains: f.q, mode: "insensitive" } }] });
+  if (f.q) and.push({ OR: [{ name: containsText(f.q) }, { email: containsText(f.q) }] });
   return { AND: and };
 }
 
@@ -652,7 +653,7 @@ export async function listStaffInvitations(q: { status: "pending" | "accepted" |
         ? { OR: [{ status: "expired" }, { status: "pending", expiresAt: { lte: at } }] }
         : { status: q.status };
   const and: Prisma.TeamInviteWhereInput[] = [{ companyKind: null }, statusWhere];
-  if (q.q) and.push({ email: { contains: q.q, mode: "insensitive" } });
+  if (q.q) and.push({ email: containsText(q.q) });
   const cursor = decodeCursor(q.cursor);
   if (cursor) and.push({ OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }] });
   const rows = await db().teamInvite.findMany({

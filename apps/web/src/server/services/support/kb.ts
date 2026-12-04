@@ -24,11 +24,11 @@ import type { SessionContext } from "../../session";
 import { offsetCursor, readOffset } from "../paging";
 import { ticketCategoryOf } from "../tickets";
 import { readableTicket } from "./common";
+import { containsText, likePattern } from "../like";
 
 const articleInclude = { author: { select: { id: true, name: true } } } as const;
 type ArticleRow = Prisma.KbArticleGetPayload<{ include: typeof articleInclude }>;
 
-const likeEscape = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 function summaryDto(a: ArticleRow): KbArticleSummary {
   return {
@@ -53,7 +53,7 @@ function articleDto(a: ArticleRow): KbArticle {
 
 /** Article ids whose title, tags or body match `q` (case-insensitive, literal). */
 async function idsMatching(q: string, published = false): Promise<string[]> {
-  const like = `%${likeEscape(q)}%`;
+  const like = likePattern(q);
   const rows = await db().$queryRaw<{ id: string }[]>`
     SELECT id::text AS id FROM kb_articles
      WHERE deleted_at IS NULL ${published ? Prisma.sql`AND status = 'published'` : Prisma.empty}
@@ -261,7 +261,7 @@ export async function listCannedResponses(ctx: SessionContext, q: { status?: ("d
       deletedAt: null,
       status: { in: statuses },
       ...(q.category ? { category: q.category } : {}),
-      ...(q.q ? { OR: [{ title: { contains: q.q, mode: "insensitive" } }, { body: { contains: q.q, mode: "insensitive" } }] } : {}),
+      ...(q.q ? { OR: [{ title: containsText(q.q) }, { body: containsText(q.q) }] } : {}),
     },
     include: cannedInclude,
     orderBy: [{ title: "asc" }, { id: "asc" }],

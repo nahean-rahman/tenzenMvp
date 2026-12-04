@@ -82,6 +82,7 @@ import { raiseOrderFlag } from "./order-flags";
 import { offsetCursor, readOffset } from "./paging";
 import { concurrentUpdate, runTradeTransaction, type TradeContext } from "./trade-state";
 import { uploadContentPath } from "./uploads";
+import { likePattern } from "./like";
 
 type Flags = Record<FlagKey, boolean>;
 type Ctx = SessionContext;
@@ -238,8 +239,6 @@ const listSelect = {
 } as const satisfies Prisma.OrderSelect;
 type ListRow = Prisma.OrderGetPayload<{ select: typeof listSelect }>;
 
-const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-
 function totalUsdOf(o: Pick<OrderViewRow, "status" | "totalMinor" | "fxRateToUsd">) {
   if (o.status === "draft") return null;
   return {
@@ -313,7 +312,7 @@ export async function listAdminOrders(ctx: Ctx, q: AdminOrdersQuery) {
                                      AND f.order_flag_type = ${q.flagType}::order_flag_type)`);
   }
   if (q.q) {
-    const p = like(q.q.trim());
+    const p = likePattern(q.q.trim());
     where.push(
       Prisma.sql`(o.public_id ILIKE ${p} OR b.name ILIKE ${p} OR s.legal_name ILIKE ${p} OR s.brand_name ILIKE ${p})`,
     );

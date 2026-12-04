@@ -50,6 +50,7 @@ import {
 } from "./products";
 import { flushEmails, notifySupplier, type PendingEmail } from "./supplier-notify";
 import { servingUrls } from "./uploads";
+import { containsText } from "./like";
 
 const HOUR_MS = 3_600_000;
 const APPEAL_ATTACH_TYPE = "ModerationAppeal";
@@ -106,7 +107,7 @@ export async function listModerationQueue(q: z.infer<typeof moderationQueueQuery
     deletedAt: null,
     ...(q.categoryId ? { categoryId: q.categoryId } : {}),
     ...(q.supplierId ? { supplier: { publicId: q.supplierId } } : {}),
-    ...(q.q ? { OR: [{ name: { contains: q.q, mode: "insensitive" } }, { publicId: q.q.toUpperCase() }] } : {}),
+    ...(q.q ? { OR: [{ name: containsText(q.q) }, { publicId: q.q.toUpperCase() }] } : {}),
     ...(q.flagged === true ? { flagHits: { some: { status: "open" } } } : q.flagged === false ? { flagHits: { none: { status: "open" } } } : {}),
   };
   const [pending, edits] = await Promise.all([

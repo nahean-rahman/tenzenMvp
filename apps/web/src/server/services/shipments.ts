@@ -63,6 +63,7 @@ import {
 import { offsetCursor, readOffset } from "./paging";
 import { runTradeTransaction } from "./trade-state";
 import { STAFF_ACTOR_NAME, orderDeliveryOf, orderDocumentDtos, orderDocumentSelect, orderTimeline, trackingUrlOf } from "./order-views";
+import { containsText } from "./like";
 
 type Flags = Record<FlagKey, boolean>;
 type View = "buyer" | "supplier";
@@ -104,7 +105,6 @@ export function orderParam(value: string | undefined): string {
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const isoDay = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 const dayOf = (s: string) => new Date(`${s}T00:00:00.000Z`);
-const insensitive = (q: string) => ({ contains: q, mode: "insensitive" as const });
 
 const destinationOf = (shipTo: unknown): string | null => {
   if (!shipTo || typeof shipTo !== "object") return null;
@@ -407,10 +407,10 @@ export async function listBuyerShipments(ctx: SessionContext, query: { tab: Buye
       query.q
         ? {
             OR: [
-              { publicId: insensitive(query.q) },
-              { trackingNumber: insensitive(query.q) },
-              { order: { publicId: insensitive(query.q) } },
-              { order: { supplier: { OR: [{ legalName: insensitive(query.q) }, { brandName: insensitive(query.q) }] } } },
+              { publicId: containsText(query.q) },
+              { trackingNumber: containsText(query.q) },
+              { order: { publicId: containsText(query.q) } },
+              { order: { supplier: { OR: [{ legalName: containsText(query.q) }, { brandName: containsText(query.q) }] } } },
             ],
           }
         : {},
@@ -477,9 +477,9 @@ export async function listSupplierShipments(
       q
         ? {
             OR: [
-              { publicId: insensitive(q) },
-              { buyerCompany: { name: insensitive(q) } },
-              { shipments: { some: { OR: [{ publicId: insensitive(q) }, { trackingNumber: insensitive(q) }] } } },
+              { publicId: containsText(q) },
+              { buyerCompany: { name: containsText(q) } },
+              { shipments: { some: { OR: [{ publicId: containsText(q) }, { trackingNumber: containsText(q) }] } } },
             ],
           }
         : {},
@@ -491,10 +491,10 @@ export async function listSupplierShipments(
       q
         ? {
             OR: [
-              { publicId: insensitive(q) },
-              { trackingNumber: insensitive(q) },
-              { order: { publicId: insensitive(q) } },
-              { order: { buyerCompany: { name: insensitive(q) } } },
+              { publicId: containsText(q) },
+              { trackingNumber: containsText(q) },
+              { order: { publicId: containsText(q) } },
+              { order: { buyerCompany: { name: containsText(q) } } },
             ],
           }
         : {},

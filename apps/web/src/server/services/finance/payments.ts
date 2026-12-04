@@ -40,6 +40,7 @@ import {
   type Ctx,
 } from "./common";
 import { invoiceSummaries } from "./invoices";
+import { containsText } from "../like";
 
 
 // ---- PAY-02 ----------------------------------------------------------------------------------------------------------
@@ -61,7 +62,7 @@ export interface AdminPaymentsQuery {
 /** `q`: order id, buyer or supplier name (case-insensitive substring). */
 function searchWhere(q: string | undefined): Prisma.PaymentWhereInput {
   if (!q) return {};
-  const s = { contains: q.trim(), mode: "insensitive" as const };
+  const s = containsText(q.trim());
   return {
     OR: [
       { order: { publicId: s } },

@@ -38,6 +38,7 @@ import {
   supplierRefSelect,
   type Ctx,
 } from "./common";
+import { containsText } from "../like";
 
 type Flags = Record<FlagKey, boolean>;
 
@@ -150,7 +151,7 @@ function listWhere(q: InvoiceListQuery, view: InvoiceView): Prisma.InvoiceWhereI
   const issued = dayRange(q.issuedFrom, q.issuedTo, ["issuedFrom", "issuedTo"]);
   if (issued) and.push({ issuedAt: issued });
   if (q.q) {
-    const s = { contains: q.q.trim(), mode: "insensitive" as const };
+    const s = containsText(q.q.trim());
     and.push({
       OR: [
         { publicId: s },

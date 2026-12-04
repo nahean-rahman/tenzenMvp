@@ -7,6 +7,7 @@ import { db } from "../db";
 import { notFound } from "../http/errors";
 import { timed } from "./catalog/timed";
 import { offsetCursor, readOffset } from "./paging";
+import { likePattern } from "./like";
 
 const PUBLISHED = { status: "published", deletedAt: null, publishedAt: { not: null } } as const satisfies Prisma.KbArticleWhereInput;
 const EXCERPT_MAX = 240;
@@ -31,15 +32,12 @@ function summaryDto(a: ArticleRow) {
   };
 }
 
-/** Escapes LIKE wildcards so `q` is matched literally. */
-const likeEscape = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
-
 /**
  * `q` matches title and body case-insensitively; the title is also matched trigram-tolerantly (pg_trgm
  * word_similarity), so a small typo still finds the article.
  */
 async function idsMatching(q: string): Promise<string[]> {
-  const like = `%${likeEscape(q)}%`;
+  const like = likePattern(q);
   // Security review M2 L-1: a public, unauthenticated scan of article bodies runs under the 2 s statement timeout.
   const rows = await timed<{ id: string }[]>(Prisma.sql`
     SELECT id FROM kb_articles

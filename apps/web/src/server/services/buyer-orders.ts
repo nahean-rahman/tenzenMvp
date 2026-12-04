@@ -70,6 +70,7 @@ import {
 import { raiseOrderFlag } from "./order-flags";
 import { offsetCursor, readOffset } from "./paging";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
+import { containsText } from "./like";
 
 type Flags = Record<FlagKey, boolean>;
 export const MAX_ORDER_LINES = 50;
@@ -310,9 +311,9 @@ export async function listBuyerOrders(ctx: SessionContext, q: ListQuery) {
     filters.push({
       OR: [
         { publicId: { equals: text.toUpperCase() } },
-        { supplier: { legalName: { contains: text, mode: "insensitive" } } },
-        { supplier: { brandName: { contains: text, mode: "insensitive" } } },
-        { items: { some: { name: { contains: text, mode: "insensitive" } } } },
+        { supplier: { legalName: containsText(text) } },
+        { supplier: { brandName: containsText(text) } },
+        { items: { some: { name: containsText(text) } } },
       ],
     });
   }

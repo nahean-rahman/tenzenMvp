@@ -60,6 +60,7 @@ import {
   type LockedRfq,
   type TradeContext,
 } from "./trade-state";
+import { containsText } from "./like";
 
 type Flags = Record<FlagKey, boolean>;
 /** BR-RFQ-11 (proposed, FF_RFQ_LIMITS, B-06): at most 3 shortlisted quotations per RFQ. */
@@ -286,7 +287,7 @@ export async function listBuyerQuotations(ctx: SessionContext, q: BuyerQuotation
   if (q.supplierId) filters.push({ supplier: { publicId: q.supplierId } });
   if (q.shortlisted !== undefined) filters.push({ shortlisted: q.shortlisted });
   if (q.q) {
-    const contains = { contains: q.q, mode: "insensitive" as const };
+    const contains = containsText(q.q);
     filters.push({
       OR: [
         { publicId: contains },

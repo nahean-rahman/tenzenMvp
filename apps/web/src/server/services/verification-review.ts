@@ -46,6 +46,7 @@ import {
   verificationDocs,
 } from "./verification";
 import { notifyStaff, notifySupplierMembers, sendQueuedEmails, type QueuedEmail } from "./verification-notify";
+import { containsText } from "./like";
 
 type CaseRow = Prisma.VerificationCaseGetPayload<object>;
 type Q<T extends z.ZodType> = z.infer<T>;
@@ -266,8 +267,8 @@ export async function listVerificationCases(ctx: SessionContext, q: Q<typeof ver
     where.supplier = {
       deletedAt: null,
       OR: [
-        { legalName: { contains: q.q, mode: "insensitive" } },
-        { brandName: { contains: q.q, mode: "insensitive" } },
+        { legalName: containsText(q.q) },
+        { brandName: containsText(q.q) },
         { publicId: q.q.toUpperCase() },
       ],
     };
@@ -853,7 +854,7 @@ async function auditWhere(tx: DbOrTx, q: AuditQuery): Promise<Prisma.AuditLogWhe
   if (q.q) {
     const found = await tx.supplierCompany.findMany({
       where: {
-        OR: [{ legalName: { contains: q.q, mode: "insensitive" } }, { brandName: { contains: q.q, mode: "insensitive" } }, { publicId: q.q.toUpperCase() }],
+        OR: [{ legalName: containsText(q.q) }, { brandName: containsText(q.q) }, { publicId: q.q.toUpperCase() }],
         ...(supplierIds ? { id: { in: supplierIds } } : {}),
       },
       select: { id: true },

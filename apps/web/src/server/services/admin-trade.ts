@@ -44,7 +44,7 @@ import { getFlags } from "../flags";
 import { notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { servedUrls, uploadIdOfPath } from "./catalog/cards";
-import { likePattern, tradeAttachments } from "./inquiry-threads";
+import { tradeAttachments } from "./inquiry-threads";
 import { offsetCursor, readOffset } from "./paging";
 import { loadRfqDto } from "./rfqs";
 import { dtoSelect as quotationDtoSelect, quotationVersionView } from "./supplier-quotations";
@@ -59,6 +59,7 @@ import {
   visibleInquiryMessageSql,
   type MessageSide,
 } from "./trade-access";
+import { likePattern } from "./like";
 
 type Flags = Record<FlagKey, boolean>;
 export type TradeSignal = (typeof TRADE_SIGNALS)[number];

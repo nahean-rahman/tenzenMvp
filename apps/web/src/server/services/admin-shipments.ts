@@ -52,6 +52,7 @@ import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
 import { adminOrderHoldAllowed } from "./admin-orders";
 import { trackingUrlOf } from "./order-views";
 import { uploadContentPath } from "./uploads";
+import { containsText } from "./like";
 
 type Flags = Record<FlagKey, boolean>;
 type Ctx = SessionContext;
@@ -76,7 +77,6 @@ const TENZEN_OPERATIONS = "Tenzen Operations";
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const isoDay = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
-const insensitive = (q: string) => ({ contains: q, mode: "insensitive" as const });
 const missingTracking = (status: ShipmentStatus, tracking: string | null) =>
   TRACKED.includes(status) && !tracking?.trim();
 const delayReasonOf = (v: string | null): ShipmentDelayReason | null =>
@@ -290,12 +290,12 @@ export async function listAdminShipments(
     const t = q.q.trim();
     filters.push({
       OR: [
-        { publicId: insensitive(t) },
-        { trackingNumber: insensitive(t) },
-        { order: { publicId: insensitive(t) } },
-        { order: { buyerCompany: { name: insensitive(t) } } },
-        { order: { supplier: { legalName: insensitive(t) } } },
-        { order: { supplier: { brandName: insensitive(t) } } },
+        { publicId: containsText(t) },
+        { trackingNumber: containsText(t) },
+        { order: { publicId: containsText(t) } },
+        { order: { buyerCompany: { name: containsText(t) } } },
+        { order: { supplier: { legalName: containsText(t) } } },
+        { order: { supplier: { brandName: containsText(t) } } },
       ],
     });
   }

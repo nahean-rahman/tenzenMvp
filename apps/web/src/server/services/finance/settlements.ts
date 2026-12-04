@@ -22,6 +22,7 @@ import { offsetCursor, readOffset } from "../paging";
 import { approveSettlement, moveSettlement, notifySettlementFailed, notifySettlementPaid } from "../settlement-state";
 import { runTradeTransaction } from "../trade-state";
 import { auditHistory, countsOf, dayRange, iso, shown, staffRef, supplierRef, supplierRefSelect, utcDay, type Ctx } from "./common";
+import { containsText } from "../like";
 
 const SETTLEMENT_STATUS_LIST: readonly SettlementStatus[] = ["scheduled", "processing", "paid", "failed"];
 
@@ -116,7 +117,7 @@ export async function listAdminSettlements(ctx: Ctx, q: SettlementListQuery) {
   const created = dayRange(q.createdFrom, q.createdTo, ["createdFrom", "createdTo"]);
   if (created) and.push({ createdAt: created });
   if (q.q) {
-    const s = { contains: q.q.trim(), mode: "insensitive" as const };
+    const s = containsText(q.q.trim());
     and.push({ OR: [{ publicId: s }, { payoutReference: s }, { supplier: { legalName: s } }, { supplier: { brandName: s } }] });
   }
   const where = { AND: [...and, ...(q.status?.length ? [{ status: { in: q.status } }] : [])] };

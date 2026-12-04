@@ -40,6 +40,7 @@ import type { MembershipInfo, SessionContext } from "../session";
 import { recordProductHits } from "./flag-rules";
 import { servingUrls } from "./uploads";
 import { offsetCursor, readOffset } from "./paging";
+import { containsText } from "./like";
 
 // ---- types --------------------------------------------------------------------------------------------------------
 
@@ -890,7 +891,7 @@ export async function listSupplierProducts(ctx: SessionContext, q: z.infer<typeo
     ...(q.categoryId ? { categoryId: q.categoryId } : {}),
     ...(q.certification ? { certifications: { has: q.certification } } : {}),
     ...(q.q
-      ? { OR: [{ name: { contains: q.q, mode: "insensitive" } }, { sku: { contains: q.q, mode: "insensitive" } }, { publicId: { equals: q.q.toUpperCase() } }] }
+      ? { OR: [{ name: containsText(q.q) }, { sku: containsText(q.q) }, { publicId: { equals: q.q.toUpperCase() } }] }
       : {}),
   };
   const orderBy: Prisma.ProductOrderByWithRelationInput[] =

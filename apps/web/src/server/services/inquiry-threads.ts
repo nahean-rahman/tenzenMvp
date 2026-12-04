@@ -199,9 +199,6 @@ export function messagePreview(body: string): string {
   return flat.length <= 140 ? flat : `${flat.slice(0, 139)}…`;
 }
 
-/** ILIKE pattern for a search term with `\\`, `%` and `_` taken literally (INQ-02, SINQ-01 `q`). */
-export const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-
 // ---- Thread pages (INQ-04, SINQ-03) -------------------------------------------------------------------------------
 
 const MSG_CURSOR = /^m:(\d{13}):([0-9a-f-]{36})$/;
