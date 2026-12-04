@@ -329,6 +329,9 @@ These are notes for the M6 plan, with sources in brackets. None of them blocks t
 | C6-4 | Non-blocking M5 review findings still open (KNOWN_ISSUES "M5"): UX-7 / UX-10 / UX-11 / UX-13, A11Y-6, finance and user exports still buffered, `%` / `_` unescaped in substring search, Lighthouse not run, Turbopack `minChunkSize` experimental setting. | `docs/reviews/M5/*.md` |
 | C6-5 | Decisions still open: what happens to a refund of a payment whose settlement is Failed (PAY-08 refuses only while the settlement is Scheduled or Processing, `afe768c`); B-30 update: whether an escalation rule's "reassign" returns the ticket to the queue (today it notifies and keeps the assignee, `26338d4`). | reviewer R3, R4; BLOCKERS B-30 |
 | C6-6 | Founder items B-96…B-106 (issues #28…#33, #36…#40): their defaults stay behind off flags, or are logged only (B-104…B-106). | BLOCKERS |
+| C6-7 | 2FA attempt-limit session end: if the DELETE-and-audit statement fails, retry once and log the request id (security M5 re-check L-1, reviewer N2). | backend |
+| C6-8 | Scheduled purge of stale `rate_limits` rows, including `tz:2fa-session:*` (security L-2, reviewer N1). | backend |
+| C6-9 | API tests: exactly one `auth.two_factor_attempts_exceeded` row per ended session under 12 parallel attempts; early 401 `INVALID_TWO_FACTOR_COOKIE` with no session and no challenge cookie, never 429 (reviewer SF-1). | backend |
 
 ## M5 parallel batches
 At most 4 agents run at once on `m5-money-trust-support` (same branch, no worktrees). Tasks in one wave touch non-overlapping files. Lanes as in M4: contracts = `docs/api/openapi.yaml`, `docs/API_INVENTORY.md`; schema = `packages/db/prisma/`, `packages/db/seed/`, `docs/DATABASE_SCHEMA.md`; ADR = `docs/DECISIONS.md`; backend = `apps/web/src/server/**`, `apps/web/src/app/api/**`, `packages/shared/**`; frontend = `apps/web/src/app/{buyer,supplier,admin,support}/**`, `apps/web/src/components/**`; DS = `packages/ui/**`; qa = `e2e/**`.

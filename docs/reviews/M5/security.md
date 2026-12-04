@@ -35,3 +35,11 @@ Re-checked 4 Dec 2026 at 7d256c2 (via the reviewer re-check; targeted API suites
 New: LOW — order `fx_rate_to_usd` is frozen from the FX-03 rate at submit, so a pre-planned extreme rate could still lower future orders' frozen USD value (audited `fx_rate.updated`; closed by B-102 if approved). LOW/info — AUD-01 lower-case ids (= reviewer N1), fixed in 85ee3be.
 
 CRITICAL=0 HIGH=0
+
+## Re-check after the T5-30 gate fixes (af69260, 3794051, 9a2b630)
+
+The 2FA parallel-attempt fix (`af69260`) was reviewed read-only. The raw SQL is a Prisma tagged template, so every value is a bound parameter. Each session ended by the limit writes exactly one audit row: the DELETE and the INSERT are one statement (`... FROM ended`). The early `INVALID_TWO_FACTOR_COOKIE` answer cannot bypass the attempt limit and leaves the sign-in 2FA flow unchanged. The counter rows are keyed by UUIDv7 session ids, which are never reused, so a legitimate user cannot be locked out. The two frontend commits change nothing security-relevant.
+- L-1 (low): if the single DELETE-and-audit statement fails, the answer is still 401, but the session row is kept and no audit row is written. Carried over to M6 as C6-7 (retry once and log the request id).
+- L-2 (low): `rate_limits` rows are never purged. Carried over to M6 as C6-8 (scheduled purge).
+
+CRITICAL=0 HIGH=0

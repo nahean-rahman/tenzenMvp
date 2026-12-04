@@ -37,3 +37,18 @@ Re-checked 4 Dec 2026 at 7d256c2 by the `reviewer` subagent (targeted API suites
 Regression checks: `support/ticket-list-sql.ts` fully parameterised and scope-equivalent; streamed AUD-03 keeps auth, scope, masking and caps; focus fallback and DataTable `showFrom` sound.
 
 BLOCKING=0
+
+## Re-check after the T5-30 gate fixes (`32c5902..13c66ff`)
+
+The four test changes (`8b46e4d`, `9ea4da1`, `62fd8f8`, `13c66ff`) weaken no assertion and hide no product bug. The product fixes are correct:
+- `af69260`: the 2FA session end and its audit row are one atomic statement.
+- `9a2b630`: the sticky bar's cover height is a CSS variable, safe under SSR and cleaned up on unmount. The `h-16` spacer bug is fixed.
+- `3794051`: the ConflictBanner is focused in an effect after it is committed.
+
+Open items:
+- SF-1 (should-fix, non-blocking): there are no API tests yet for the one-audit-row-per-ended-session guarantee or for the early 401 when there is no session and no challenge cookie. Carried over to M6 as C6-9.
+- N1/N2 are the same as security L-2/L-1 (C6-8, C6-7).
+- N3 (two fixed sticky bars at once) is theoretical.
+- N4 and N5 are accepted.
+
+BLOCKING=0
