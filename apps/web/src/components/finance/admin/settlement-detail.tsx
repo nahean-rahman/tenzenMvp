@@ -27,6 +27,16 @@ import { SettlementActionDialog, approvalOf, type SettlementAction } from "./set
 
 type Item = AdminSettlement["items"][number];
 
+/**
+ * The snapshot rate as people quote it (UX-12): "1 USD = 122.20 BDT" from the stored 1 BDT → USD factor. USD needs none.
+ */
+function fxRateText(currency: string, toUsd: string): string {
+  const r = Number(toUsd);
+  if (currency === "USD") return "Not needed (USD)";
+  if (!Number.isFinite(r) || r <= 0) return toUsd;
+  return `1 USD = ${(1 / r).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+}
+
 export function SettlementDetailScreen({
   settlementId,
   viewerId,
@@ -126,11 +136,11 @@ export function SettlementDetailScreen({
       <PageHeader
         breadcrumb={crumbs}
         title={
-          <span className="inline-flex flex-wrap items-center gap-3">
-            <RecordId id={s.id} className="t-h1" />
-            <SettlementStatusBadge status={s.status} />
-          </span>
+          <>
+            Settlement <RecordId id={s.id} className="t-h1" />
+          </>
         }
+        meta={<SettlementStatusBadge status={s.status} />}
         subtitle={`${s.supplier.name} · ${periodText(s.periodStart, s.periodEnd)}`}
         actions={
           anyAction ? (
@@ -219,8 +229,10 @@ export function SettlementDetailScreen({
               <Field label="Net in USD">
                 <Amount value={s.netUsd} masked={s.masked} />
               </Field>
-              <Field label="FX rate to USD">
-                <span className="tabular-nums">{s.fxRateToUsd}</span>
+              <Field label="Exchange rate">
+                <span className="tabular-nums" data-testid="settlement-fx">
+                  {fxRateText(s.currency, s.fxRateToUsd)}
+                </span>
                 {s.fxRateEffectiveAt ? (
                   <span className="t-small block text-ink-muted">
                     Rate of <DateText value={s.fxRateEffectiveAt} />

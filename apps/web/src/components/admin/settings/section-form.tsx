@@ -159,7 +159,7 @@ function SectionForm({
             </InlineAlert>
           </div>
         ) : null}
-        <dl className="m-0 flex flex-col divide-y divide-line">
+        <dl className={`m-0 flex flex-col divide-y divide-line${anyEditable ? " mb-4" : ""}`}>
           {values.map((v) => {
             const d = drafts[v.key];
             const meta = SETTING_META[v.key];
@@ -196,20 +196,21 @@ function SectionForm({
             );
           })}
         </dl>
+        {/* UX-8: Save sits inside the card it saves. */}
+          {anyEditable ? (
+            <UnsavedBar
+              dirty={dirty}
+              busy={busy}
+              testId={`settings-${section}`}
+              saveLabel="Save Settings"
+              onDiscard={() => {
+                setDrafts(initial);
+                setErrors({});
+                setFormError(null);
+              }}
+            />
+          ) : null}
       </Card>
-      {anyEditable ? (
-        <UnsavedBar
-          dirty={dirty}
-          busy={busy}
-          testId={`settings-${section}`}
-          saveLabel="Save Settings"
-          onDiscard={() => {
-            setDrafts(initial);
-            setErrors({});
-            setFormError(null);
-          }}
-        />
-      ) : null}
       <ConfirmDialog
         open={confirmMaintenance}
         onOpenChange={setConfirmMaintenance}

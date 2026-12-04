@@ -40,7 +40,15 @@ export const SETTING_META: Record<string, SettingMeta> = {
 export const settingLabel = (key: string) => SETTING_META[key]?.label ?? key;
 
 const CURRENCY_NAME: Record<string, string> = { USD: "US Dollar", BDT: "Bangladeshi Taka" };
-const PURPOSE_LABEL = (p: string) => p.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+// Acronyms keep their capitals ("RFQ attachment", "KB image", "CSV import"; UX-8).
+const ACRONYMS = new Set(["rfq", "kb", "csv", "pdf", "id", "api", "ip", "otp", "fx", "sla", "xlsx"]);
+const PURPOSE_LABEL = (p: string) =>
+  p
+    .split("_")
+    .map((w, i) =>
+      ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w,
+    )
+    .join(" ");
 const mb = (bytes: number) => `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -129,9 +137,23 @@ export function SettingValueView({ k, value }: { k: string; value: Json }): Reac
   }
 }
 
-/** Where a fixed value comes from, in words ("Fixed by BR-ADM-01"). */
+/**
+ * The source as staff should read it (UX-8): approved business rules by ID (BR-…); internal blocker / decision log and
+ * API document references (B-…, D-…, API_REFERENCE) in words.
+ */
+export function publicSource(source: string): string {
+  const parts = source.split(",").map((p) => p.trim());
+  const rules = parts.filter((p) => /^BR-[A-Z]+-\d+/.test(p));
+  if (rules.length) return `Business rule ${rules.join(", ")}`;
+  if (parts.some((p) => /^D-\d+/.test(p))) return "V1 scope ruling";
+  if (parts.some((p) => /\bB-\d+/.test(p))) return "Proposed default, pending approval";
+  return "Platform default";
+}
+
+/** Where a fixed value comes from, in words ("Fixed · Business rule BR-ADM-01"). */
 export function sourceText(source: string, flag: string | null | undefined, editable: boolean): string {
-  if (editable) return flag ? `Editable (${flag} on) · ${source}` : `Editable · ${source}`;
-  if (flag) return `Fixed until ${flag} is approved · ${source}`;
-  return `Fixed · ${source}`;
+  const from = publicSource(source);
+  if (editable) return flag ? `Editable (${flag} on) · ${from}` : `Editable · ${from}`;
+  if (flag) return `Fixed until ${flag} is approved · ${from}`;
+  return `Fixed · ${from}`;
 }

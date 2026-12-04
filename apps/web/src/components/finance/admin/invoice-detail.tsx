@@ -76,7 +76,11 @@ export function InvoiceDetailScreen({
     >
       <PageHeader
         breadcrumb={crumbs}
-        title={<RecordId id={inv.id} className="t-h1" />}
+        title={
+          <>
+            Invoice <RecordId id={inv.id} className="t-h1" />
+          </>
+        }
         subtitle={`${invoiceTypeLabel(inv.type)} ${inv.number} · ${inv.order.id}`}
         actions={
           <>
@@ -162,7 +166,10 @@ export function InvoiceDetailScreen({
                   </span>
                 ) : null}
               </Field>
-              <Field label="Due">{inv.dueAt ? <DateText value={inv.dueAt} /> : "—"}</Field>
+              {/* UX-12: with FF_INVOICE_STATUS off (status null, B-98) there is no due date to show unless one was entered. */}
+              {inv.status !== null || inv.dueAt ? (
+                <Field label="Due">{inv.dueAt ? <DateText value={inv.dueAt} /> : "—"}</Field>
+              ) : null}
               <Field label="Order">
                 <TextLink href={`/admin/orders/${encodeURIComponent(inv.order.id)}`}>
                   {inv.order.id}

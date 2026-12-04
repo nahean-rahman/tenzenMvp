@@ -30,6 +30,8 @@ test.describe("@WF-081 SLA dashboard and escalation rules", () => {
     await expect(targets).toContainText("5 business days"); // Low
     await expect(targets).toContainText("8 hours"); // Urgent resolution
     await expect(targets).toContainText("1 hour"); // Urgent first response
+    await expect(targets).toContainText("24 hours"); // High resolution, Low first response as BR-TKT-02 states them (UX-9)
+    await expect(targets).not.toContainText("1 day");
     await expect(targets).not.toContainText("48 hours");
     await expect(targets).toContainText("can't be edited here");
     await expect(page.getByRole("button", { name: /Edit Targets/i })).toHaveCount(0);

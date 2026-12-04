@@ -8,10 +8,10 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Badge, Card, CardHeader, Skeleton } from "@tenzen/ui";
 import { formatDate } from "@tenzen/shared";
-import { PageHeader, useResource } from "@/components/admin/common/ui";
+import { LoadFailure, PageHeader, useResource } from "@/components/admin/common/ui";
 import { getSettingsSection, type SettingValue, type SettingsSection, type SettingsSectionView } from "./api";
 import { SettingsSectionCard } from "./section-form";
-import { SettingValueView } from "./setting-values";
+import { SettingValueView, publicSource } from "./setting-values";
 
 export interface SystemCaps {
   marketplace: boolean;
@@ -96,6 +96,7 @@ export function SystemSettingsScreen({ caps }: { caps: SystemCaps }) {
     { section: "security", res: security, keys: ["security.staff_idle_timeout_minutes", "security.staff_2fa_required"] },
   ];
   const rulesLoading = ruleSources.some((s) => s.res.res.state === "loading");
+  const rulesFailed = ruleSources.flatMap((s) => (s.res.res.state === "error" ? [s.res.res] : []))[0] ?? null;
   const ruleRows = ruleSources.flatMap((s) => {
     const data = ready(s.res);
     return s.keys.map((k) => valueOf(data?.values, k)).filter((v): v is SettingValue => Boolean(v));
@@ -136,7 +137,7 @@ export function SystemSettingsScreen({ caps }: { caps: SystemCaps }) {
           <CardHeader
             headingLevel="h2"
             title="Currencies"
-            subtitle="USD and BDT only in V1 (D-07)."
+            subtitle="USD and BDT only in V1."
             actions={
               caps.currency ? (
                 <Link href="/admin/settings/currency" className="t-small font-semibold">
@@ -147,6 +148,13 @@ export function SystemSettingsScreen({ caps }: { caps: SystemCaps }) {
           />
           {marketplace.res.state === "loading" ? (
             <Skeleton className="h-24 w-full" />
+          ) : marketplace.res.state === "error" ? (
+            <LoadFailure
+              failure={marketplace.res.failure}
+              onRetry={() => void marketplace.reload()}
+              resource="the currencies"
+              next={next}
+            />
           ) : (
             <SimpleTable
               caption="Currencies"
@@ -171,6 +179,13 @@ export function SystemSettingsScreen({ caps }: { caps: SystemCaps }) {
           <CardHeader headingLevel="h2" title="Languages" />
           {system.res.state === "loading" ? (
             <Skeleton className="h-24 w-full" />
+          ) : system.res.state === "error" ? (
+            <LoadFailure
+              failure={system.res.failure}
+              onRetry={() => void system.reload()}
+              resource="the languages"
+              next={next}
+            />
           ) : (
             <>
               <SimpleTable
@@ -182,7 +197,7 @@ export function SystemSettingsScreen({ caps }: { caps: SystemCaps }) {
                   l.enabled ? <Badge key="s" tone="success">Enabled</Badge> : <Badge key="s" tone="neutral">Not in V1</Badge>,
                 ])}
               />
-              <p className="t-small mt-3 text-ink-muted">Multi-language UI is out of scope for V1; only English is enabled (D-04).</p>
+              <p className="t-small mt-3 text-ink-muted">Multi-language UI is out of scope for V1; only English is enabled.</p>
             </>
           )}
         </Card>
@@ -206,6 +221,15 @@ export function SystemSettingsScreen({ caps }: { caps: SystemCaps }) {
           <CardHeader headingLevel="h2" title="Business rules (read-only)" subtitle="Fixed by the approved rules; the platform enforces these values." />
           {rulesLoading ? (
             <Skeleton className="h-32 w-full" />
+          ) : rulesFailed ? (
+            <LoadFailure
+              failure={rulesFailed.failure}
+              onRetry={() => {
+                for (const src of ruleSources) if (src.res.res.state === "error") void src.res.reload();
+              }}
+              resource="the business rules"
+              next={next}
+            />
           ) : (
             <SimpleTable
               caption="Business rules"
@@ -217,7 +241,7 @@ export function SystemSettingsScreen({ caps }: { caps: SystemCaps }) {
                   <SettingValueView k={v.key} value={v.value} />
                 </span>,
                 <span key="s" className="t-small text-ink-muted">
-                  {v.source}
+                  {publicSource(v.source)}
                 </span>,
               ])}
             />

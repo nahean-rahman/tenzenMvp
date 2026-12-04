@@ -45,7 +45,8 @@ describe("support console labels (WF-077…084)", () => {
   it("formats targets, durations, percentages and dates", () => {
     expect(targetText(60)).toBe("1 hour");
     expect(targetText(480)).toBe("8 hours");
-    expect(targetText(1440)).toBe("1 day");
+    expect(targetText(1440)).toBe("24 hours");
+    expect(targetText(2880)).toBe("2 days");
     expect(targetText(90)).toBe("90 min");
     expect(targetText(null, 3)).toBe("3 business days");
     expect(targetText(null)).toBe("—");

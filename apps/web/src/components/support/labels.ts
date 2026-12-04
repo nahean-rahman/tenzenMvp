@@ -120,7 +120,8 @@ export function slaDue(sla: SupportTicketSummary["sla"]): {
 export function targetText(minutes: number | null, businessDays?: number | null): string {
   if (businessDays) return `${businessDays} business day${businessDays === 1 ? "" : "s"}`;
   if (minutes === null) return "—";
-  if (minutes % 1440 === 0) {
+  // Up to a day the target reads in hours, as BR-TKT-02 states it ("24 h" → "24 hours", UX-9); longer whole days in days.
+  if (minutes > 1440 && minutes % 1440 === 0) {
     const d = minutes / 1440;
     return `${d} day${d === 1 ? "" : "s"}`;
   }
