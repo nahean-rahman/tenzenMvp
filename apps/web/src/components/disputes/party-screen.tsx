@@ -10,7 +10,7 @@
 // (D-06). Amounts follow the API's `masked`. View-as sessions are read-only (writes also 403 on the server).
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type ReactNode } from "react";
-import type { Currency, DisputeCategory, OrderStatus } from "@tenzen/shared";
+import type { Currency, DisputeCategory, DisputeStatus, OrderStatus } from "@tenzen/shared";
 import {
   Breadcrumbs,
   Button,
@@ -135,6 +135,8 @@ interface OrderBrief {
   currency: Currency;
   total: { amountMinor: number; currency: string };
   counterparty: string;
+  /** ORD-06 / SORD-02 `disputes`: the order's cases the caller may read, oldest first (T5-19). */
+  disputes: { id: string; status: DisputeStatus }[];
 }
 
 async function loadOrder(side: DisputeSide, id: string): Promise<ApiResult<OrderBrief>> {
@@ -152,6 +154,7 @@ async function loadOrder(side: DisputeSide, id: string): Promise<ApiResult<Order
         currency: o.currency as Currency,
         total: o.total,
         counterparty: o.supplier.name,
+        disputes: o.disputes,
       },
     };
   }
@@ -168,6 +171,7 @@ async function loadOrder(side: DisputeSide, id: string): Promise<ApiResult<Order
       currency: o.currency as Currency,
       total: o.total,
       counterparty: o.buyer.company.name,
+      disputes: o.disputes,
     },
   };
 }
@@ -301,10 +305,38 @@ function Intake({
           {o.hasOpenDispute ? (
             <div data-testid="existing-dispute">
               <InlineAlert tone="info" title="This order already has an open dispute">
-                Open it from the link in your dispute notification to reply or add evidence. Raise a
-                new dispute only for a different problem.
+                {o.disputes.length > 0
+                  ? "Open the case below to reply or add evidence. Raise a new dispute only for a different problem."
+                  : "Open it from the link in your dispute notification to reply or add evidence. Raise a new dispute only for a different problem."}
               </InlineAlert>
             </div>
+          ) : null}
+          {o.disputes.length > 0 ? (
+            <Card
+              as="section"
+              aria-labelledby="order-cases-h"
+              className="flex flex-col gap-3"
+              data-testid="order-cases"
+            >
+              <h2 id="order-cases-h" className="t-h3 text-ink">
+                Disputes on this order
+              </h2>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {o.disputes.map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center gap-2">
+                    <RecordId id={d.id} />
+                    <DisputeStatusBadge status={d.status} />
+                    <Link
+                      href={pageHref(side, o.id, d.id)}
+                      className="t-body ms-auto text-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                      data-testid="order-case-link"
+                    >
+                      Open case<span className="sr-only"> {d.id}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           ) : null}
           {blocked ? (
             <div data-testid="intake-blocked">{blocked}</div>

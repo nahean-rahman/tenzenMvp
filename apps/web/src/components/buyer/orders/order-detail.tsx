@@ -9,6 +9,7 @@ import {
   Card,
   DateText,
   DeliveryConfirmDialog,
+  DisputeStatusBadge,
   DocumentList,
   EmptyState,
   ExceptionChip,
@@ -96,18 +97,26 @@ const toDocument = (d: OrderDocumentList["items"][number]): DocumentItem => ({
  * with a link to tracking, one payment tracking row (CTO D1: status read-only, no instalments, no bank details), the
  * 10-step lifecycle, the party timeline (D8), documents with "Download all" (ORD-11/12) and the order thread with
  * attachments (ORD-09/10, BR-ORD-22). Actions follow the API's `actions` (BR-GEN-10): cancel with reason (Draft /
- * Pending), confirm delivery (In Transit / Delivered, owner and manager), reorder (Completed). Not built while their
- * switches are off: review (FF_SUPPLIER_REVIEWS), Raise a Dispute / Report a problem / invoices (M5), Request Return /
- * Refund (D-06), Download PO. Impersonation is read-only.
+ * Pending), confirm delivery (In Transit / Delivered, owner and manager), reorder (Completed), and "Report a problem"
+ * (`actions.reportProblem`, DSP-01 window, T5-19) → `/buyer/orders/:id/dispute`. The order's disputes (ORD-06
+ * `disputes`) link to their case (`?case=`), and the payment card links to Invoices & Payments (WF-028) for callers
+ * with `buyer.finance.view`; both are M5 entry points (FF_RELEASE_M5_MONEY_SUPPORT, shipped in T5-19). Not built: review
+ * (FF_SUPPLIER_REVIEWS off), Request Return / Refund (D-06), Download PO. Impersonation is read-only.
  */
 export function OrderDetail({
   orderId,
   readOnly,
   workspaceKey,
+  disputeLinks = false,
+  invoicesHref = null,
 }: {
   orderId: string;
   readOnly: boolean;
   workspaceKey: string | null;
+  /** M5 release switch (`money`): "Report a problem" and the dispute case links. */
+  disputeLinks?: boolean;
+  /** `/buyer/invoices` when the switch is on and the caller holds `buyer.finance.view`, else null. */
+  invoicesHref?: string | null;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -224,7 +233,7 @@ export function OrderDetail({
 
   const o = order.data;
   const act = readOnly
-    ? { cancel: false, confirmDelivery: false, reorder: false, message: false, submit: false }
+    ? { cancel: false, confirmDelivery: false, reorder: false, message: false, submit: false, reportProblem: false }
     : o.actions;
   const lateCancel = o.effectiveStatus === "cancelled" && o.status !== "cancelled";
   const shipment = o.shipments[0] ?? null;
@@ -365,6 +374,13 @@ export function OrderDetail({
         <Button asChild variant="outline">
           <Link href="/buyer/orders/new" data-testid="order-checkout">
             Continue to Checkout
+          </Link>
+        </Button>
+      ) : null}
+      {disputeLinks && act.reportProblem ? (
+        <Button asChild variant="outline">
+          <Link href={`/buyer/orders/${encodeURIComponent(o.id)}/dispute`} data-testid="order-report-problem">
+            Report a problem
           </Link>
         </Button>
       ) : null}
@@ -746,7 +762,35 @@ export function OrderDetail({
             <p className="t-small text-ink-muted">
               Payment clearance becomes eligible 3 days after you confirm delivery. An open dispute holds clearance.
             </p>
+            {invoicesHref ? (
+              <Link href={invoicesHref} className={`t-body self-start ${linkClass}`} data-testid="order-invoices-link">
+                View invoices &amp; payments
+              </Link>
+            ) : null}
           </Card>
+
+          {disputeLinks && o.disputes.length > 0 ? (
+            <Card as="section" aria-labelledby="order-disputes-h" className="flex flex-col gap-3" data-testid="order-disputes">
+              <h2 id="order-disputes-h" className="t-h3 text-ink">
+                Disputes
+              </h2>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {o.disputes.map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center gap-2">
+                    <RecordId id={d.id} />
+                    <DisputeStatusBadge status={d.status} />
+                    <Link
+                      href={`/buyer/orders/${encodeURIComponent(o.id)}/dispute?case=${encodeURIComponent(d.id)}`}
+                      className={`t-body ms-auto ${linkClass} max-md:inline-flex max-md:min-h-11 max-md:items-center`}
+                      data-testid="order-dispute-link"
+                    >
+                      View dispute<span className="sr-only"> {d.id}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
 
           <Card className="flex flex-col gap-3" data-testid="order-supplier">
             <h2 className="t-h3 text-ink">Supplier</h2>
