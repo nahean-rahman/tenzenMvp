@@ -540,6 +540,7 @@ test.describe("@WF-079 ticket detail states", () => {
       "href",
       new RegExp(`^/support/sign-in\\?next=%2Fsupport%2Ftickets%2F${t.id}&reason=timeout$`),
     );
+    await expect(page).toHaveURL(new RegExp(`/support/tickets/${t.id}$`));
     releaseSignOut();
     await expect(page).toHaveURL(new RegExp(`/support/sign-in\\?next=%2Fsupport%2Ftickets%2F${t.id}&reason=timeout$`));
     await page.unroute(url);
