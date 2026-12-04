@@ -18,3 +18,18 @@ Reviewer: `ux-reviewer` subagent, 4 Dec 2026, at 24af895. 241 screenshots at 375
 13. Non-blocking — Admin sidebar needs a scroll hint at 1280×900.
 
 BLOCKING=2
+
+## Fixes (T5-28) — UX re-check
+
+Re-checked 4 Dec 2026 at 7d256c2 (worktree build; specs console-wide, wf-071-099-finance, wf-072-073-106-109-disputes, wf-077-078-080, wf-079: 136 passed, 0 failed; throwaway probe at 375/768/1280/1440, screenshots in /tmp/m5-recheck/).
+
+| Finding | Status |
+|---|---|
+| UX-1 (BLOCKING) dispute rail at 1280 | fixed in bd6151c — Case Actions at top right at 1280 and 1440 |
+| UX-2 (BLOCKING) queues as cards at 1280 | fixed in bd6151c, 0389a5e — real tables at 1280/1440, no sideways scroll, page overflow 0 at all widths; console-wide spec checks ~1150/1280/1440 |
+| UX-3, UX-5, UX-12 | fixed in bd6151c |
+| UX-4 | fixed in 0101572 |
+| UX-6, UX-8, UX-9 | fixed in b834043 |
+| UX-7, UX-10, UX-11, UX-13 | open, non-blocking — backlog (KNOWN_ISSUES) |
+
+BLOCKING=0

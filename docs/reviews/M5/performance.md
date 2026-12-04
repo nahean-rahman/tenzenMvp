@@ -18,3 +18,31 @@ Public first-load JS +8.2–8.3 KB gzip on every public route; PDP 305.8 KB vs 3
 10. Non-blocking — large M5 route bundles (zod chunk, `@tenzen/ui` barrel).
 
 BLOCKING=1
+
+## Fixes (T5-28) — performance re-check
+
+Re-checked 4 Dec 2026 at 7d256c2 (worktree build + `node scripts/bundle-budget.mjs`):
+
+```
+route                        scripts    raw KB   gzip KB   budget
+/                                 39     821.3     263.5      295
+/search                           42     847.4     274.4      300
+/suppliers                        40     829.6     267.0      295
+/c/:category                      41     837.4     269.9      295
+/p/:slugId (PDP)                  42     851.4     274.6      305
+/s/:slugId (profile)              40     833.8     267.4      295
+/collections/:slug                40     829.6     267.1      295
+bundle-budget: PASS
+```
+
+| Finding | Status |
+|---|---|
+| 1 (P1, BLOCKING) public first-load JS | fixed in 409e694 (`experimental.turbopackChunking.minChunkSize: 10_000`); every public route below develop, PDP 274.6 KB |
+| 2, 3, 8 TKT-02 | fixed in fe75b2b, c95a0e1 |
+| 4 SLA-01 | fixed in 5af95c3 |
+| 5 AUD-03 export | fixed in eae6cc7 (streamed); finance / user exports still buffered — KNOWN_ISSUES |
+| 6 AUD-01 | fixed in 1b3273c (+ 85ee3be for lower-case pseudo-ids) |
+| 7 ADASH-01 | fixed in c4f0349 + c95a0e1 indexes |
+| 9, 10 | open, non-blocking |
+
+BLOCKING=0

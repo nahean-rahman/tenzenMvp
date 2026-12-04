@@ -16,3 +16,22 @@ route() wrapper (origin/CSRF, staff 2FA, 30-min idle, permission, rate limit) on
 8. **LOW (info)** — Second approver need not hold the Finance system role (B-15 default).
 
 CRITICAL=0 HIGH=1
+
+## Fixes (T5-28) — security re-check
+
+Re-checked 4 Dec 2026 at 7d256c2 (via the reviewer re-check; targeted API suites 121/121).
+
+| # | Status |
+|---|---|
+| S1 (HIGH) FX change avoids second approval | fixed in a71c817 — threshold at each order's frozen `fx_rate_to_usd` OR live rate (can only add approvals); tested with an absurd FX rate. Extra: B-102 `FF_FX_RATE_SANITY_BAND` (off) |
+| S2 (MEDIUM) batch splitting | logged B-103; `FF_SETTLEMENT_AGGREGATE_THRESHOLD` (off), tested on/off |
+| S3 (MEDIUM) custom roles grant access-granting keys | fixed in 0c814fc (+ DB CHECK migration 20261204100000) |
+| S4 (LOW) view-as layer-3 write gate | fixed in d165d4d, 51a45a7 |
+| S5 (LOW) merged messages cross category | fixed in 357645c |
+| S6 (LOW) invoice currency mismatch | fixed in 9fe0282 |
+| S7 (LOW) receipt upload purpose | open, accepted — behind off `FF_PAYMENT_RECEIPTS` (B-19); in KNOWN_ISSUES / SECURITY_AUDIT |
+| S8 (LOW) second approver role | logged B-106 (BR-FIN-27 proposed) |
+
+New: LOW — order `fx_rate_to_usd` is frozen from the FX-03 rate at submit, so a pre-planned extreme rate could still lower future orders' frozen USD value (audited `fx_rate.updated`; closed by B-102 if approved). LOW/info — AUD-01 lower-case ids (= reviewer N1), fixed in 85ee3be.
+
+CRITICAL=0 HIGH=0
