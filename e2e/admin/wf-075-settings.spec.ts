@@ -106,6 +106,15 @@ test.describe("@WF-075 system settings", () => {
 
     await expectNoHorizontalOverflow(page);
     if (info.project.name === "chromium-1280") await expectNoAxeViolations(page);
+
+    // A11Y-M6-05: the other Super Admin sections pass axe and fit the viewport too.
+    for (const path of ["/admin/settings/marketplace", "/admin/settings/security"]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 }), path).toBeVisible();
+      await settled(page);
+      await expectNoHorizontalOverflow(page);
+      if (info.project.name === "chromium-1280") await expectNoAxeViolations(page);
+    }
   });
 
   test("@WF-075 @WF-124 maintenance mode: turning it on asks first, saves through SET-02, shows on CFG-01 and the public banner, is audited; turning it off needs no confirmation", async ({
