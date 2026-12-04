@@ -5,8 +5,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { BUYER_OWNER, SUPPLIER_OWNER, signIn } from "../shell/helpers";
 
 /** Loads `path` and returns why it is broken, or null. */
@@ -51,6 +51,7 @@ const staffSession = (page: Page, role: StaffRole, tag: string) =>
   enrolledStaffSession(page, [role], `m5smoke-${tag}`);
 
 test.describe("@WF-028 @WF-053 @WF-054 @WF-055 @WF-058 @WF-071 @WF-072 @WF-073 @WF-074 @WF-075 @WF-077 @WF-078 @WF-079 @WF-081 @WF-082 @WF-083 @WF-084 @WF-099 @WF-100 @WF-101 @WF-102 @WF-103 @WF-105 @WF-106 M5 routes render for their roles (T5-19)", () => {
+  test.afterAll(async () => releaseStaffFixtures());
   test.beforeEach(async ({ page }, info) => {
     // Rendering, not layout: the five widths are each screen's own spec; one width keeps the smoke fast.
     test.skip(info.project.name !== "chromium-1280", "Runs once (chromium-1280)");
@@ -115,7 +116,7 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-055 @WF-058 @WF-071 @WF-072 @WF-073 @
   test("@WF-058 @WF-071 @WF-072 @WF-073 @WF-074 @WF-075 @WF-099 @WF-100 @WF-101 @WF-102 @WF-103 @WF-106 super admin: admin console M5 pages", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.setTimeout(240_000);
     await staffSession(page, "super_admin", "sa");
     const dispute = await first<{ id: string; order: { id: string } }>(page, "/api/v1/admin/disputes?limit=1");
@@ -157,7 +158,7 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-055 @WF-058 @WF-071 @WF-072 @WF-073 @
   test("@WF-077 @WF-078 @WF-079 @WF-081 @WF-082 @WF-083 @WF-084 super admin: support console M5 pages", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.setTimeout(180_000);
     await staffSession(page, "super_admin", "sas");
     const ticket = await first<{ id: string }>(page, "/api/v1/support/tickets?limit=1");
@@ -178,7 +179,7 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-055 @WF-058 @WF-071 @WF-072 @WF-073 @
   test("@WF-072 @WF-078 @WF-099 other staff roles reach their M5 pages (support agent, finance, disputes)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.setTimeout(180_000);
     await staffSession(page, "support", "sup");
     await expectAllRender(page, ["/support", "/support/tickets", "/support/search", "/support/kb", "/admin/disputes"]);

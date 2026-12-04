@@ -5,9 +5,9 @@
 // behaviour changed by D1).
 import { expect, test } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
 import { hydrated } from "./helpers";
 
 /**
@@ -26,7 +26,8 @@ const HOMES: Record<StaffRole, { admin: string; support: string }> = {
 };
 
 test.describe("@WF-115 role-specific console home (T1-00)", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
+  test.afterAll(async () => releaseStaffFixtures());
   test.beforeEach(async ({ page }, info) => {
     test.skip(info.project.name !== "chromium-1280", "Runs once (chromium-1280)");
     await isolateClient(page);

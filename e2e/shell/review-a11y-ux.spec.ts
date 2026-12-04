@@ -3,9 +3,11 @@
 // focus (A11Y-04), staff enrolment wrong-code copy (A11Y-02), idle dialog wording/focus (A11Y-09),
 // verify-email heading (UX WF-132 nit). (Frontend, extending QA's suites.)
 import { expect, test } from "@playwright/test";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
-import { TEST_PASSWORD, createUser, isolateClient, ready, totp } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { TEST_PASSWORD, isolateClient, ready, totp } from "../auth/helpers";
+import { enrolledStaffSession, newStaffAccount, releaseStaffFixtures } from "../auth/staff-api";
+
+test.afterAll(async () => releaseStaffFixtures());
 import {
   BUYER_OWNER,
   expectNoAxeViolations,
@@ -74,7 +76,7 @@ test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
   test("@WF-110 finance sees its areas (Finance, Disputes, Audit, Settings since M5 D1), not Verification or Moderation; verification the reverse", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.skip(
       isMobile(page),
       "Same groups in the drawer; the role matrix is unit tested (shell-a11y.test.ts)",
@@ -176,10 +178,10 @@ test.describe("@WF-131 @WF-056 error summary and focus", () => {
   test("@WF-057 enrolment: a wrong code says it didn't match and keeps it; Back to Sign In focuses the heading", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.skip(isMobile(page), "Keyboard/focus journey; runs on desktop widths");
     await isolateClient(page);
-    const u = await createUser({ tag: "enrolwrong", staffRoles: ["operations"] });
+    const u = await newStaffAccount(page, "operations", "enrolwrong");
     await page.goto("/admin/sign-in");
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
@@ -220,7 +222,7 @@ test.describe("@WF-057 idle warning", () => {
   test("@WF-057 the dialog states the time left in its description and focuses Stay Signed In (A11Y-09)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     await isolateClient(page);
     await enrolledStaffSession(page, ["operations"], "idle-a11y");
     // Same test hook as staff-idle-timeout.spec.ts: a 1799 s warning lead opens the warning almost at once.

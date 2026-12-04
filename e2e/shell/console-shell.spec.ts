@@ -5,8 +5,9 @@
 // Overview · Trust · Marketplace · Trade · Operations (Orders, Shipments; hidden before T4-36, CTO D11). The switcher never offers a Buyer Portal inside the Admin console
 // (spec 03, D-13).
 import { expect, test, type Page } from "@playwright/test";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
-import { createUser, enrolStaffViaUi, isolateClient } from "../auth/helpers";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { enrolStaffViaUi, isolateClient } from "../auth/helpers";
+import { newStaffAccount, releaseStaffFixtures } from "../auth/staff-api";
 import {
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
@@ -56,7 +57,8 @@ async function sidebarGroups(page: Page, appLabel: string): Promise<string[]> {
 }
 
 test.describe("@WF-110 @WF-115 staff console shells", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
+  test.afterAll(async () => releaseStaffFixtures());
   test.beforeEach(async ({ page }) => {
     await isolateClient(page);
   });
@@ -64,11 +66,7 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
   test("@WF-110 @WF-115 super admin: admin shell with spec 03 groups, switcher lists only the two consoles, switch to Support", async ({
     page,
   }) => {
-    const u = await createUser({
-      tag: "superadm",
-      name: "Ayesha QA (fictional)",
-      staffRoles: ["super_admin"],
-    });
+    const u = await newStaffAccount(page, "super_admin", "superadm");
     await enrolStaffViaUi(page, "admin", u.email);
     await page.getByRole("checkbox", { name: "I have saved my backup codes" }).click();
     await page.getByTestId("enrol-continue").click();

@@ -22,8 +22,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { roleGrants, type PermissionKey, type RoleCode, type StaffRole } from "@tenzen/shared";
 import { isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { BUYER_OWNER, SUPPLIER_OWNER, getMe, hydrated, isMobile, signIn } from "./helpers";
 
 type Who =
@@ -296,12 +296,13 @@ async function deadEnd(page: Page, path: string): Promise<string | null> {
 }
 
 test.describe("@WF-110 @WF-111 @WF-114 @WF-115 @WF-116 no visible nav link is a dead end (M3 D4, M4 D11, M5 D1)", () => {
+  test.afterAll(async () => releaseStaffFixtures());
   for (const who of PEOPLE) {
     test(`@WF-110 ${who.label}: every visible nav target renders (no 404, no denial)`, async ({
       page,
     }) => {
       test.setTimeout(300_000);
-      if ("staff" in who) test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+      if ("staff" in who) test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
       await isolateClient(page);
       if ("seed" in who) await signIn(page, who.seed);
       if ("staff" in who) await enrolledStaffSession(page, [who.staff], `nav404-${who.staff}`);

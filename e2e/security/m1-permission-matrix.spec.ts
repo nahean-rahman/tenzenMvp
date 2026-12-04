@@ -6,9 +6,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { TEST_PASSWORD, createUser, isolateClient, ready as authReady } from "../auth/helpers";
+import { TEST_PASSWORD, isolateClient, ready as authReady } from "../auth/helpers";
+import { newStaffAccount, releaseStaffFixtures } from "../auth/staff-api";
 import { BUYER_OWNER, SUPPLIER_OWNER, signIn } from "../shell/helpers";
-import { NEEDS_STAFF_FIXTURE, NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, NEEDS_DB, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import {
   makeBuyer,
   makeCategory,
@@ -322,14 +323,15 @@ test.describe("@WF-059 @WF-060 @WF-061 @WF-062 @WF-063 @WF-064 @WF-065 @WF-066 @
 });
 
 test.describe("@WF-057 @WF-059 @WF-061 @WF-063 @WF-065 @WF-066 @WF-085 @WF-088 @WF-090 staff without 2FA", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
+  test.afterAll(async () => releaseStaffFixtures());
 
   test("@WF-057 @WF-059 @WF-061 @WF-063 @WF-065 @WF-066 @WF-085 @WF-088 @WF-090 a password-only Super Admin session is held at 2FA on every M1 page and refused by every M1 API", async ({
     page,
   }, info) => {
     test.skip(info.project.name !== ONCE, "authorization matrix runs once");
     await isolateClient(page);
-    const u = await createUser({ tag: "mx-no2fa", staffRoles: ["super_admin"] });
+    const u = await newStaffAccount(page, "super_admin", "mx-no2fa");
     await page.goto("/admin/sign-in");
     await authReady(page);
     await page.getByLabel("Work email").fill(u.email);

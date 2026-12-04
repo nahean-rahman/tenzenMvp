@@ -2,12 +2,14 @@
 // `/supplier/support`. Every journey that changes a ticket creates its own fictional requester and ticket in the run's
 // throwaway database, so the viewport projects and parallel workers never race on the seeded tickets (TKT-8821…8831),
 // which are only read. Staff are created per test with a unique display name (the assignee picker lists every active
-// staff user by name) and a real sign-in + TOTP enrolment (as e2e/auth/staff-api.ts). Remote runs skip these tests
-// (NEEDS_DB / NEEDS_STAFF_FIXTURE from ../remote.ts): staff TOTP is never enrolled on staging seeds.
+// staff user by name) and a real sign-in + TOTP step (e2e/auth/staff-api.ts: database fixture locally, TSUP staff
+// fixture when TEST_SUPPORT_SECRET is set). Remote runs skip the tests that use the database (NEEDS_DB from
+// ../remote.ts); staff TOTP is never enrolled on staging seeds.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { TEST_PASSWORD, createUser, db, isolateClient, totp } from "../auth/helpers";
+import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
+import { enrolledStaffSession } from "../auth/staff-api";
 import { createSupplier } from "../supplier/helpers";
 
 export { db };
@@ -41,20 +43,13 @@ export interface Person {
 export async function staffSession(page: Page, roles: StaffRole[], tag: string): Promise<Person> {
   await isolateClient(page);
   const name = `QA ${tag} ${randomUUID().slice(0, 6)} (fictional)`;
-  const u = await createUser({ tag: `qac-${tag}`, name, staffRoles: roles });
-  const headers = { origin: originOf(), "x-forwarded-for": ip() };
-  const signIn = await page.request.post("/api/auth/sign-in/email", {
-    headers,
-    data: { email: u.email, password: TEST_PASSWORD, rememberMe: false, portal: "staff" },
-  });
-  expect(signIn.status(), "staff sign-in").toBe(200);
-  const enable = await page.request.post("/api/auth/two-factor/enable", { headers, data: { password: TEST_PASSWORD } });
-  expect(enable.status(), "two-factor enable").toBe(200);
-  const { totpURI } = (await enable.json()) as { totpURI: string };
-  const secret = new URL(totpURI).searchParams.get("secret")!;
-  const verify = await page.request.post("/api/auth/two-factor/verify-totp", { headers, data: { code: totp(secret) } });
-  expect(verify.status(), "two-factor verify").toBe(200);
-  return { id: u.id, email: u.email, name };
+  // Database fixture locally; TSUP-03/05 staff fixture when the test-support API is available (e2e/auth/staff-api.ts).
+  const u = await enrolledStaffSession(page, roles, `qac-${tag}`, { name });
+  if (!u.namespace) return { id: u.id, email: u.email, name };
+  // A TSUP staff member carries its own unique name (`[TEST] Staff <role> <namespace>`): ME-01 tells it.
+  const me = await page.request.get("/api/v1/me");
+  expect(me.status(), "ME-01").toBe(200);
+  return { id: u.id, email: u.email, name: ((await me.json()) as { user: { name: string } }).user.name };
 }
 
 /** A fresh active buyer (owner of a fictional buyer company). */

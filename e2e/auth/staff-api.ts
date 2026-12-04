@@ -14,6 +14,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIResponse, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { REMOTE, TSUP_AVAILABLE } from "../remote";
+export { STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { TEST_PASSWORD, createUser, totp } from "./helpers";
 
 const tsupHeaders = () => ({ "x-test-support-secret": process.env.TEST_SUPPORT_SECRET ?? "" });
@@ -43,18 +44,36 @@ async function authPost(page: Page, path: string, headers: Record<string, string
   }
 }
 
-/** TSUP-03 staff fixture + TSUP-05 TOTP, then the real staff sign-in and TOTP verification in the page. */
-async function tsupStaffSession(page: Page, roles: StaffRole[], tag: string) {
-  // TSUP-03 creates one user per listed role; a multi-role staff member exists only as a database fixture.
-  if (roles.length !== 1) throw new Error(`TSUP staff fixtures hold exactly one role (asked for ${roles.join(", ")})`);
+/** TSUP-03 `staff` fixture in a namespace of its own (tracked for releaseStaffFixtures). */
+async function tsupStaffUser(page: Page, role: StaffRole, tag: string) {
   const namespace = staffNamespace(tag);
   created.push(namespace);
   const fx = await page.request.post("/api/test-support/fixtures", {
     headers: tsupHeaders(),
-    data: { fixture: "staff", namespace, password: TEST_PASSWORD, staffRoles: roles },
+    data: { fixture: "staff", namespace, password: TEST_PASSWORD, staffRoles: [role] },
   });
   expect(fx.status(), "TSUP-03 staff fixture").toBe(201);
-  const user = ((await fx.json()) as { users: { id: string; email: string }[] }).users[0]!;
+  return { ...((await fx.json()) as { users: { id: string; email: string }[] }).users[0]!, namespace };
+}
+
+/**
+ * A staff member with a password and NO TOTP yet (the first sign-in enrols, WF-057): created in the run's database
+ * locally, through the TSUP-03 `staff` fixture (without TSUP-05) when the test-support API is available.
+ */
+export async function newStaffAccount(page: Page, role: StaffRole, tag: string) {
+  if (!TSUP_AVAILABLE) {
+    const u = await createUser({ tag, staffRoles: [role] });
+    return { id: u.id, email: u.email, password: TEST_PASSWORD };
+  }
+  const u = await tsupStaffUser(page, role, tag);
+  return { id: u.id, email: u.email, password: TEST_PASSWORD };
+}
+
+/** TSUP-03 staff fixture + TSUP-05 TOTP, then the real staff sign-in and TOTP verification in the page. */
+async function tsupStaffSession(page: Page, roles: StaffRole[], tag: string) {
+  // TSUP-03 creates one user per listed role; a multi-role staff member exists only as a database fixture.
+  if (roles.length !== 1) throw new Error(`TSUP staff fixtures hold exactly one role (asked for ${roles.join(", ")})`);
+  const user = await tsupStaffUser(page, roles[0]!, tag);
   const enrol = await page.request.post("/api/test-support/staff-totp", { headers: tsupHeaders(), data: { email: user.email } });
   expect(enrol.status(), "TSUP-05 staff TOTP").toBe(200);
   const { secret } = (await enrol.json()) as { secret: string };
@@ -69,12 +88,16 @@ async function tsupStaffSession(page: Page, roles: StaffRole[], tag: string) {
   expect((await signIn.json()).twoFactorRedirect, "TOTP challenge for an enrolled staff member").toBe(true);
   const verify = await authPost(page, "/api/auth/two-factor/verify-totp", headers, { code: totp(secret) });
   expect(verify.status(), "two-factor verify").toBe(200);
-  return { id: user.id, email: user.email, password: TEST_PASSWORD, namespace };
+  return { id: user.id, email: user.email, password: TEST_PASSWORD, namespace: user.namespace as string | null };
 }
 
-export async function enrolledStaffSession(page: Page, roles: StaffRole[], tag = "staff") {
+/**
+ * `name` applies to the database fixture only; a TSUP staff member is named `[TEST] Staff <role> <namespace>`, unique
+ * per call as well (read it from ME-01 when a test needs it).
+ */
+export async function enrolledStaffSession(page: Page, roles: StaffRole[], tag = "staff", opts: { name?: string } = {}) {
   if (TSUP_AVAILABLE) return tsupStaffSession(page, roles, tag);
-  const u = await createUser({ tag, staffRoles: roles });
+  const u = await createUser({ tag, staffRoles: roles, ...(opts.name ? { name: opts.name } : {}) });
   // Auth endpoints are rate limited per client IP: every staff member gets its own.
   // Better Auth checks the Origin of cookie-bearing POSTs (CSRF), as a browser would send it.
   const origin = new URL(test.info().project.use.baseURL!).origin;
@@ -115,6 +138,3 @@ export async function releaseStaffFixtures(): Promise<void> {
     await ctx.dispose();
   }
 }
-
-/** Remote runs can sign staff in only through the test-support API; locally the database fixture always works. */
-export const STAFF_FIXTURE_AVAILABLE = !REMOTE || TSUP_AVAILABLE;

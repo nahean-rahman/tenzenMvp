@@ -18,7 +18,7 @@ export const NEEDS_DB =
 
 /** Staff TOTP must never be enrolled on staging seed accounts (first-come enrolment binds a secret we don't own). */
 export const NEEDS_STAFF_FIXTURE =
-  "needs a 2FA-enrolled staff account created in the DB; staff TOTP is never enrolled on staging seeds — covered locally and by tests/api — remote harness planned (T1-01)";
+  "needs a 2FA-enrolled staff account: created in the DB locally, through the test-support API remotely (TEST_SUPPORT_SECRET in the runner environment); staff TOTP is never enrolled on staging seeds — covered locally and by tests/api";
 
 /** Tests that change shared seed state that a later remote run would rely on (not idempotent). */
 export const NEEDS_FIXTURE_RESET =
@@ -30,6 +30,12 @@ export const NEEDS_FIXTURE_RESET =
  * inherits the runner's environment). Specs built only on TSUP fixtures (no direct DB access) run in both places.
  */
 export const TSUP_AVAILABLE = (process.env.TEST_SUPPORT_SECRET ?? "").length >= 32;
+
+/**
+ * Staff sessions (e2e/auth/staff-api.ts enrolledStaffSession): locally from the run's database; remotely only through
+ * the test-support API (TSUP-03 `staff` fixture + TSUP-05 TOTP, T6-17), never on staging seed staff.
+ */
+export const STAFF_FIXTURE_AVAILABLE = !REMOTE || TSUP_AVAILABLE;
 
 export const NEEDS_TSUP =
   "needs the test-support API (TEST_SUPPORT_SECRET in the runner environment, TSUP-03/04); the same rules run locally in the DB-fixture specs (e2e/marketplace/m2-visibility.spec.ts, e2e/security/m2-permission-matrix.spec.ts)";
