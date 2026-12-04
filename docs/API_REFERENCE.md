@@ -243,9 +243,9 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
 - M2 behaviour flags (all off, B-60…B-64, B-66): `FF_DISCOVERY_PERSONALIZATION`, `FF_PRODUCT_ORDER_COUNT`, `FF_PRODUCT_FAQ`, `FF_UNVERIFIED_PRODUCT_PAGE`, `FF_UNVERIFIED_PROFILE_MEDIA`, `FF_PUBLIC_CERTIFICATE_DOWNLOAD`, `FF_SUPPLIER_TYPE_BUCKETS`, `FF_GUEST_RECENTLY_VIEWED`, `FF_UNIT_PREFERENCE`, `FF_TICKET_CUSTOMER_REOPEN` and `FF_SEARCH_RANKING_BOOSTS`, plus the existing `FF_SUPPLIER_METRICS` and `FF_PDP_REQUEST_QUOTE`. `FF_HOME_TESTIMONIALS` is UI-only (no data source). Each operation lists the flags it reads in `x-behaviour-flags`.
 
 ## Release switches (CTO decision D2)
-- `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` are release toggles, not business rules. They stay off until the target milestone ships and re-tests the M2 screens.
-- They change responses only through server-computed action flags: CATL-03 `actions.requestQuote` / `actions.requestOrder` and CATL-06 `actions.requestQuote`. No M2 screen links to a route that does not exist yet.
-- They are exposed in `CFG-01` / `ME-01` `features`. The RFQ, quotation and order endpoints check their own permission keys when they ship.
+- Release switches are release toggles, not business rules. `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` were removed in M5 (T5-00, `c028b01`), so their entry points are always on. `FF_RELEASE_M5_MONEY_SUPPORT` is in `SHIPPED_RELEASES` (on, T5-19, `7d6a5fe`). It is removed in the first M6 task (ADR-007 §8 M5 amendment).
+- While they existed, the M3 / M4 switches changed responses only through server-computed action flags: CATL-03 `actions.requestQuote` / `actions.requestOrder` and CATL-06 `actions.requestQuote`. These flags are now always computed from permissions and state.
+- The remaining switch is exposed in `CFG-01` / `ME-01` `features`. Every endpoint checks its own permission key.
 - When a flag is off, its endpoints return 404. Flags are exposed to clients in `GET /api/v1/config` and `GET /api/v1/me`. Flags that only change behaviour are listed per operation in `x-behaviour-flags` (see above).
 
 ## Domain index
