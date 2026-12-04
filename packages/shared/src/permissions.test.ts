@@ -216,6 +216,13 @@ describe("can(): ownership", () => {
     expect(can(m, "admin.audit.view", { auditEntityType: "Settlement" })).toBe(false);
     const ops = principal({ staffRoles: ["operations"], twoFactorVerified: true });
     expect(can(ops, "admin.audit.view", { auditEntityType: "Settlement" })).toBe(true);
+    // Contract AUD-01/02 own-area lists (T5-13): FlagRule / FlagHit for Verification, ModerationAppeal for Moderator.
+    for (const t of ["VerificationCase", "Document", "SupplierCompany", "FlagRule", "FlagHit"])
+      expect(can(v, "admin.audit.view", { auditEntityType: t }), t).toBe(true);
+    expect(can(v, "admin.audit.view", { auditEntityType: "ModerationAppeal" })).toBe(false);
+    for (const t of ["Product", "ProductRevision", "ModerationAppeal", "Category", "CategoryAttribute"])
+      expect(can(m, "admin.audit.view", { auditEntityType: t }), t).toBe(true);
+    expect(can(m, "admin.audit.view", { auditEntityType: "FlagHit" })).toBe(false);
   });
 });
 

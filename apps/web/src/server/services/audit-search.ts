@@ -8,7 +8,7 @@
 // - BR-GEN-08 / BR-ADM-05 (B-34): this module only reads `audit_logs`. No update or delete path exists; the table also
 //   refuses UPDATE / DELETE / TRUNCATE with a trigger (migration 20261129020000_v1_rules).
 import type { Prisma } from "@tenzen/db";
-import { can, type StaffRole } from "@tenzen/shared";
+import { AUDIT_AREA_ENTITY_TYPES, can } from "@tenzen/shared";
 import { actorOf, audit, type RequestMeta } from "../audit";
 import { db } from "../db";
 import { ApiError, notFound, validationFailed } from "../http/errors";
@@ -22,16 +22,6 @@ export const AUDIT_EXPORT_MAX_ROWS = 50_000;
 export const AUDIT_EXPORT_MAX_DAYS = 366;
 const DAY_MS = 86_400_000;
 
-/**
- * Own-area entity types (contract AUD-01/02 "Own-area rule", spec 12, scope §7). The contract lists FlagRule / FlagHit
- * for Verification and ModerationAppeal for Moderator on top of the `admin.audit.view` scope in permissions.ts; this
- * map is the one the endpoints apply (the shared scope is a request for T5-13, see the package report).
- */
-export const AUDIT_AREA_ENTITY_TYPES: Partial<Record<StaffRole, readonly string[]>> = {
-  verification: ["VerificationCase", "Document", "SupplierCompany", "FlagRule", "FlagHit"],
-  moderator: ["Product", "ProductRevision", "ModerationAppeal", "Category", "CategoryAttribute"],
-};
-
 export type AuditScope = { full: true } | { full: false; entityTypes: string[] };
 
 /**
@@ -42,7 +32,9 @@ export function auditScope(ctx: Pick<SessionContext, "principal" | "staffRoles">
   if (can(ctx.principal, "admin.audit.view", { auditEntityType: "\u0000unscoped-probe" })) return { full: true };
   const types = new Set<string>();
   if (can(ctx.principal, "admin.audit.view")) {
-    for (const role of ctx.staffRoles) for (const t of AUDIT_AREA_ENTITY_TYPES[role] ?? []) types.add(t);
+    // Own-area entity types: the shared list permissions.ts scopes `admin.audit.view` with (one copy, T5-13).
+    const areas: Partial<Record<string, readonly string[]>> = AUDIT_AREA_ENTITY_TYPES;
+    for (const role of ctx.staffRoles) for (const t of areas[role] ?? []) types.add(t);
   }
   return { full: false, entityTypes: [...types].sort() };
 }

@@ -20296,7 +20296,7 @@ paths:
       operationId: supportSetSlaPolicy
       summary: "Edit SLA target (B-101)"
       tags: [Support]
-      description: "Proposed (BR-ADM-18, B-101; scope §3: stays 404 even with FF_SLA_ESCALATION_RULES on because the BR-TKT-02 values are approved and fixed): served only while feature flag `FF_EDITABLE_PLATFORM_SETTINGS` is on; otherwise 404 NOT_FOUND.\n\nChanges the targets of one priority (minutes for first response; minutes or business days for resolution, exactly one of them, 422 otherwise). New tickets use the new values; existing due times are not recomputed. Audit `sla_policy.updated` (before / after). During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `support.settings.manage`. Audit: `sla_policy.updated`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "**Not served in V1: always 404 NOT_FOUND** (scope §3 and T5-11: the BR-TKT-02 targets are approved and fixed; BR-ADM-18 / B-101 are open), whatever `FF_EDITABLE_PLATFORM_SETTINGS` or `FF_SLA_ESCALATION_RULES` say; no route exists. WF-081 shows the targets read-only (SLA-02) and hides \"Edit Targets\". The shape below is the proposal held for a founder decision on B-101 and is not implemented.\n\nProposed behaviour: changes the targets of one priority (minutes for first response; minutes or business days for resolution, exactly one of them, 422 otherwise). New tickets use the new values; existing due times are not recomputed. Audit `sla_policy.updated` (before / after). During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `support.settings.manage`. Audit: `sla_policy.updated`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: priority
           in: path
@@ -20339,7 +20339,7 @@ paths:
       x-rate-limit: write
       x-permission: support.settings.manage
       x-audit-event: [sla_policy.updated]
-      x-feature-flag: FF_EDITABLE_PLATFORM_SETTINGS
+      x-not-served: "always 404 in V1 (scope §3, B-101); no route"
   /api/v1/support/sla/escalation-rules:
     get:
       operationId: supportListEscalationRules
@@ -35193,8 +35193,8 @@ components:
           $ref: "#/components/schemas/Uuid"
         key:
           type: string
-          description: "Notification type from `apps/web/src/server/notify/registry.ts` (`notification_templates.event_key`), e.g. dispute.resolved_buyer"
-          examples: [order.accepted_buyer]
+          description: "The template's event key (`notification_templates.event_key`; ADR-011 item 7: one row per NotificationEventKey and channel), always equal to `eventKey`. Kept for list keys and links; templates are not per notification type (e.g. not dispute.resolved_buyer)"
+          examples: [dispute.status]
         eventKey:
           $ref: "#/components/schemas/NotificationEventKey"
         channel:

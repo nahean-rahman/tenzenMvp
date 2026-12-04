@@ -138,6 +138,17 @@ export function isStaff(p: Pick<Principal, "staffRoles"> | null | undefined): bo
 /** "Product listing" / "product-listing" / "product_listing" all compare equal. */
 const norm = (v: string | null | undefined) => (v ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
 
+/**
+ * `admin.audit.view` own-area entity types (spec 12 `Y*`, scope §7; contract AUD-01/02 "Own-area rule"). Every other
+ * staff role holding the key sees every entity type. AUD-01/02 (`audit-search.ts`) filter with this list (T5-13).
+ */
+export const AUDIT_AREA_ENTITY_TYPES: Readonly<
+  Record<"verification" | "moderator", readonly string[]>
+> = {
+  verification: ["VerificationCase", "Document", "SupplierCompany", "FlagRule", "FlagHit"],
+  moderator: ["Product", "ProductRevision", "ModerationAppeal", "Category", "CategoryAttribute"],
+};
+
 /** Scope for staff roles that hold a key only within an area (`Y*` cells). */
 const SCOPED_STAFF: Record<string, Partial<Record<StaffRole, (r: PermissionResource) => boolean>>> = {
   "support.tickets.view": {
@@ -149,12 +160,8 @@ const SCOPED_STAFF: Record<string, Partial<Record<StaffRole, (r: PermissionResou
     moderator: (r) => norm(r.ticketCategory) === "product_listing",
   },
   "admin.audit.view": {
-    verification: (r) =>
-      ["SupplierCompany", "VerificationCase", "Document"].includes(r.auditEntityType ?? ""),
-    moderator: (r) =>
-      ["Product", "ProductRevision", "Category", "CategoryAttribute"].includes(
-        r.auditEntityType ?? "",
-      ),
+    verification: (r) => AUDIT_AREA_ENTITY_TYPES.verification.includes(r.auditEntityType ?? ""),
+    moderator: (r) => AUDIT_AREA_ENTITY_TYPES.moderator.includes(r.auditEntityType ?? ""),
   },
 };
 
