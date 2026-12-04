@@ -414,7 +414,7 @@ function Loaded({
             </dl>
           </SidePanel>
 
-          <PropertiesPanel key={`${t.version}-${t.priority}-${t.category}`} t={t} canEdit={props.canWork && a.changePriority} next={next} onSaved={(u) => done("Ticket updated", u)} onConflict={refreshAll} />
+          <PropertiesPanel key={`${t.version}-${t.priority}-${t.category}`} t={t} canPriority={props.canWork && a.changePriority} canCategory={props.canWork && a.changeCategory} next={next} onSaved={(u) => done("Ticket updated", u)} onConflict={refreshAll} />
 
           <SidePanel title="Requester" testId="ticket-requester">
             <Stack
@@ -497,7 +497,7 @@ function Loaded({
             onInsert={(text) => {
               setMode("reply");
               setDraft((d) => appendToDraft(d, text));
-              document.getElementById("ticket-composer-body")?.focus();
+              document.querySelector<HTMLTextAreaElement>('[data-testid="composer-body"]')?.focus();
             }}
           />
         </aside>
@@ -553,10 +553,10 @@ function Loaded({
           t={t}
           next={next}
           onClose={() => setDialog(null)}
-          onDone={(target) => {
+          onDone={(targetId) => {
             setDialog(null);
-            toast.toast({ tone: "success", title: `${t.id} merged into ${target.id}` });
-            router.push(`/support/tickets/${target.id}`);
+            toast.toast({ tone: "success", title: `${t.id} merged into ${targetId}` });
+            router.push(`/support/tickets/${targetId}`);
           }}
         />
       ) : null}
@@ -715,7 +715,6 @@ function Composer({
       <form noValidate onSubmit={submit} className="flex flex-col gap-3">
         <FormField label={internal ? "Internal note" : "Reply"} error={error ?? undefined} required>
           <Textarea
-            id="ticket-composer-body"
             ref={ref}
             rows={5}
             value={draft}
@@ -841,13 +840,15 @@ function CannedDialog({
 
 function PropertiesPanel({
   t,
-  canEdit,
+  canPriority,
+  canCategory,
   next,
   onSaved,
   onConflict,
 }: {
   t: SupportTicket;
-  canEdit: boolean;
+  canPriority: boolean;
+  canCategory: boolean;
   next: string;
   onSaved: (t: SupportTicket) => void;
   onConflict: () => Promise<void>;
@@ -876,26 +877,42 @@ function PropertiesPanel({
 
   return (
     <SidePanel title="Properties" testId="ticket-properties">
-      {canEdit ? (
+      {canPriority || canCategory ? (
         <form noValidate onSubmit={save} className="flex flex-col gap-3">
-          <FormField label="Priority" hint="Changing it recalculates the SLA due times.">
-            <Select
-              name="priority"
-              value={priority}
-              onValueChange={(v) => setPriority(v as TicketPriority)}
-              options={TICKET_PRIORITY_VALUES.map((p) => ({ value: p, label: ticketPriorityLabel(p) }))}
-              data-testid="ticket-priority-select"
-            />
-          </FormField>
-          <FormField label="Category">
-            <Select
-              name="category"
-              value={category}
-              onValueChange={setCategory}
-              options={TICKET_CATEGORIES.map((c) => ({ value: c, label: ticketCategoryLabel(c) }))}
-              data-testid="ticket-category-select"
-            />
-          </FormField>
+          {canPriority ? (
+            <FormField label="Priority" hint="Changing it recalculates the SLA due times.">
+              <Select
+                name="priority"
+                value={priority}
+                onValueChange={(v) => setPriority(v as TicketPriority)}
+                options={TICKET_PRIORITY_VALUES.map((p) => ({ value: p, label: ticketPriorityLabel(p) }))}
+                data-testid="ticket-priority-select"
+              />
+            </FormField>
+          ) : (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              <dt className="t-small text-ink-muted">Priority</dt>
+              <dd className="t-small text-ink" data-testid="ticket-priority-value">
+                {ticketPriorityLabel(t.priority)}
+              </dd>
+            </dl>
+          )}
+          {canCategory ? (
+            <FormField label="Category">
+              <Select
+                name="category"
+                value={category}
+                onValueChange={setCategory}
+                options={TICKET_CATEGORIES.map((c) => ({ value: c, label: ticketCategoryLabel(c) }))}
+                data-testid="ticket-category-select"
+              />
+            </FormField>
+          ) : (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              <dt className="t-small text-ink-muted">Category</dt>
+              <dd className="t-small text-ink">{ticketCategoryLabel(t.category)}</dd>
+            </dl>
+          )}
           <FormError failure={failure} testId="properties-error" next={next} />
           <div>
             <Button type="submit" size="sm" variant="secondary" disabled={!dirty} loading={busy} data-testid="ticket-properties-save">
@@ -997,7 +1014,7 @@ function EscalationsPanel({
               {e.createdBy?.name ?? "Support"} · <DateText value={e.createdAt} />
             </p>
             {e.closeNote ? <p className="t-small break-words text-ink">Close note: {e.closeNote}</p> : null}
-            {e.status === "open" && canWork ? (
+            {e.status === "open" && canWork && e.canClose ? (
               <div>
                 <Button size="sm" variant="secondary" onClick={() => onClose(e.id)} data-testid={`ticket-escalation-close-${e.id}`}>
                   Close Escalation
@@ -1394,7 +1411,8 @@ function MergeDialog({
   t: SupportTicket;
   next: string;
   onClose: () => void;
-  onDone: (target: SupportTicket) => void;
+  /** TKT-11 answers with the merged (source) ticket; the caller moves to the target the user entered. */
+  onDone: (targetId: string) => void;
 }) {
   const [target, setTarget] = useState("");
   const [note, setNote] = useState("");
@@ -1411,7 +1429,7 @@ function MergeDialog({
     setFailure(null);
     const r = await mergeTicket(t.id, { targetTicketId: id, ...(note.trim() ? { note: note.trim() } : {}) });
     setBusy(false);
-    if (r.ok) return onDone(r.data);
+    if (r.ok) return onDone(r.data.mergedInto ?? id);
     const fe = fieldErrors(r);
     if (r.status === 422 && fe.targetTicketId) return setError(fe.targetTicketId);
     setFailure(r);

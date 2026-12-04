@@ -36450,7 +36450,7 @@ components:
             - type: "null"
     TicketEscalation:
       type: object
-      required: [id, ticket, targetTeam, reason, status, createdAt]
+      required: [id, ticket, targetTeam, reason, status, createdAt, canClose]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -36491,6 +36491,9 @@ components:
             - type: "null"
         closeNote:
           type: [string, "null"]
+        canClose:
+          type: boolean
+          description: "May the caller close this escalation now (TKT-16: open, and the caller is on the target team or a Super Admin)."
       description: "Linked case of a ticket escalation (BR-TKT-07, `ticket_escalations`, CTO D8)"
     TicketEscalationPage:
       type: object
@@ -36533,7 +36536,7 @@ components:
           format: date-time
     SupportTicketActions:
       type: object
-      required: [assign, setPending, resume, resolve, close, reopen, merge, escalate, reply, changePriority]
+      required: [assign, setPending, resume, resolve, close, reopen, merge, escalate, reply, changePriority, changeCategory]
       properties:
         assign:
           type: boolean
@@ -36555,6 +36558,9 @@ components:
           type: boolean
         changePriority:
           type: boolean
+        changeCategory:
+          type: boolean
+          description: TKT-05 category change (support.tickets.work in scope, scope §3 D14). Priority stays manage-only.
     SupportTicket:
       allOf:
         - $ref: "#/components/schemas/SupportTicketSummary"

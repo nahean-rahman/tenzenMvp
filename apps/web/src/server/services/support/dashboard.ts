@@ -79,7 +79,7 @@ export async function getSupportDashboard(ctx: SessionContext, q: { days: number
     myQueue: await summaryDtos(db(), mine.slice(0, 10), at),
     byCategory: [...byCategory].map(([category, n]) => ({ category: category as never, open: n })),
     trend,
-    escalationsAwaitingMe: esc.map(escalationDto),
+    escalationsAwaitingMe: esc.map((e) => escalationDto(ctx, e)),
   };
 }
 

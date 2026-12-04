@@ -563,7 +563,7 @@ export async function escalateSupportTicket(ctx: SessionContext, publicId: strin
     await writeTicketEvent(t, { ticketId: row.id, kind: "escalated", party: caller.party, note: input.reason, metadata: { target: input.targetTeam, escalationId: e.id } });
     // B-96 (BR-TKT-19 proposed): dropped at flush while FF_ESCALATION_ROUTING is off.
     notifyTicketEscalated(t, { publicId: row.publicId }, [input.targetTeam], input.reason, input.targetTeam);
-    return escalationDto(e);
+    return escalationDto(ctx, e);
   });
 }
 

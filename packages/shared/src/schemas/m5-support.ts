@@ -428,6 +428,8 @@ export const ticketEscalationSchema = z.strictObject({
   closedAt: isoDateTime.nullable().optional(),
   closedBy: actorRefSchema.nullable().optional(),
   closeNote: z.string().nullable().optional(),
+  /** May the caller close this escalation now (TKT-16: open, target team or Super Admin)? */
+  canClose: z.boolean(),
 });
 export type TicketEscalation = z.infer<typeof ticketEscalationSchema>;
 
@@ -578,6 +580,8 @@ export const supportTicketActionsSchema = z.strictObject({
   escalate: z.boolean(),
   reply: z.boolean(),
   changePriority: z.boolean(),
+  /** TKT-05: category needs `support.tickets.work` (scope §3 D14); priority stays manage-only. */
+  changeCategory: z.boolean(),
 });
 export type SupportTicketActions = z.infer<typeof supportTicketActionsSchema>;
 

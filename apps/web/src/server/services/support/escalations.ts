@@ -43,7 +43,7 @@ export async function listEscalations(
     skip: offset,
     take: q.limit + 1,
   });
-  return { items: rows.slice(0, q.limit).map(escalationDto), nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null };
+  return { items: rows.slice(0, q.limit).map((e) => escalationDto(ctx, e)), nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null };
 }
 
 export async function closeEscalation(ctx: SessionContext, escalationId: string, input: TicketEscalationCloseInput, meta: RequestMeta) {
@@ -79,6 +79,6 @@ export async function closeEscalation(ctx: SessionContext, escalationId: string,
     // B-96 (FF_ESCALATION_ROUTING, proposed): the ticket's assignee in-app; the batch drops it while the flag is off.
     notifyEscalationClosed(t, ticket, e.targetTeam, input.note, ctx.user.id);
     const row = await t.tx.ticketEscalation.findUniqueOrThrow({ where: { id: e.id }, select: escalationSelect });
-    return escalationDto(row);
+    return escalationDto(ctx, row);
   });
 }

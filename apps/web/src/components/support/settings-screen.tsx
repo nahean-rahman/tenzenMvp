@@ -119,16 +119,6 @@ function TeamSection({ autoRoutingOn }: { autoRoutingOn: boolean }) {
       mobile: "status",
       cell: (a) => <Badge tone={a.available ? "success" : "neutral"}>{a.available ? "Available" : "Away"}</Badge>,
     },
-    {
-      id: "actions",
-      header: "Actions",
-      hideable: false,
-      cell: (a) => (
-        <Button size="sm" variant="ghost" onClick={() => setEditing(a)} aria-label={`Edit ${a.user.name}`} data-testid={`agent-edit-${a.user.id}`}>
-          Edit
-        </Button>
-      ),
-    },
   ];
   return (
     <Card as="section" aria-labelledby="team-title" className="flex min-w-0 flex-col gap-4" data-testid="settings-team">
@@ -145,7 +135,21 @@ function TeamSection({ autoRoutingOn }: { autoRoutingOn: boolean }) {
       ) : res.data.items.length === 0 ? (
         <EmptyState headingLevel={3} title="No agents yet" description="Staff with a role that works tickets appear here." />
       ) : (
-        <DataTable label="Support team" columns={columns} rows={res.data.items} getRowId={(a) => a.user.id} getRowLabel={(a) => a.user.name} manualSort tableFrom="4xl" />
+        <DataTable
+          label="Support team"
+          columns={columns}
+          rows={res.data.items}
+          getRowId={(a) => a.user.id}
+          getRowLabel={(a) => a.user.name}
+          manualSort
+          tableFrom="4xl"
+          // Row actions render in both the table and the 375/768 card view (WF-084: Edit on every layout).
+          rowActions={(a) => (
+            <Button size="sm" variant="ghost" onClick={() => setEditing(a)} aria-label={`Edit ${a.user.name}`} data-testid={`agent-edit-${a.user.id}`}>
+              Edit
+            </Button>
+          )}
+        />
       )}
       {editing ? (
         <AgentDialog

@@ -3,18 +3,19 @@
 // settlement or invoice amount ever appears here; a related order shows only its total (order commercial value, B-28),
 // as the contract states for TKT-04.
 import type { DbOrTx } from "@tenzen/db";
-import type {
-  SupportTicket,
-  SupportTicketActions,
-  SupportTicketMessage,
-  SupportTicketSummary,
-  TicketEscalation,
-  TicketEvent,
-  TicketStatus,
+import {
+  can,
+  type SupportTicket,
+  type SupportTicketActions,
+  type SupportTicketMessage,
+  type SupportTicketSummary,
+  type TicketEscalation,
+  type TicketEvent,
+  type TicketStatus,
 } from "@tenzen/shared";
 import type { SessionContext } from "../../session";
 import { ticketCategoryOf } from "../tickets";
-import { canManageTicket, canWorkTicket, ticketSlaDto } from "../ticket-state";
+import { callerTeams, canManageTicket, canWorkTicket, ticketSlaDto } from "../ticket-state";
 import { uploadContentPath } from "../uploads";
 import { OPEN_STATUSES, type TicketRow } from "./common";
 
@@ -139,7 +140,14 @@ export const escalationSelect = {
   ticket: { select: { publicId: true, subject: true, status: true, priority: true, category: true } },
 } as const;
 
-export function escalationDto(e: EscalationRow): TicketEscalation {
+/**
+ * `canClose`: TKT-16 closes an open escalation for a caller with `support.tickets.work` who is on the target team or is
+ * a Super Admin (the same rule `closeEscalation` enforces), so the UI offers Close only when the call would succeed.
+ */
+export function escalationDto(ctx: SessionContext, e: EscalationRow): TicketEscalation {
+  const p = ctx.principal;
+  const canClose =
+    e.status === "open" && can(p, "support.tickets.work") && (p.staffRoles.includes("super_admin") || callerTeams(p).includes(e.targetTeam));
   return {
     id: e.id,
     ticket: { id: e.ticket.publicId, subject: e.ticket.subject, status: e.ticket.status, priority: e.ticket.priority, category: ticketCategoryOf(e.ticket.category) },
@@ -151,6 +159,7 @@ export function escalationDto(e: EscalationRow): TicketEscalation {
     closedAt: e.closedAt?.toISOString() ?? null,
     closedBy: staffRef(e.closedBy),
     closeNote: e.closeNote,
+    canClose,
   };
 }
 
@@ -171,6 +180,7 @@ export function ticketActions(ctx: SessionContext, t: TicketRow): SupportTicketA
     escalate: work && live,
     reply: work && t.status !== "closed",
     changePriority: manage && t.status !== "closed",
+    changeCategory: work && t.status !== "closed",
   };
 }
 
@@ -240,7 +250,7 @@ export async function ticketDetailDto(tx: DbOrTx, ctx: SessionContext, t: Ticket
     mergedTicketIds: merged.map((m) => m.publicId),
     linkedTicket: linked?.publicId ?? null,
     previousTickets: previous.map((p) => ({ id: p.publicId, subject: p.subject, status: p.status, createdAt: p.createdAt.toISOString() })),
-    escalations: escalations.map((e) => escalationDto(e as EscalationRow)),
+    escalations: escalations.map((e) => escalationDto(ctx, e as EscalationRow)),
     timeline,
     actions: ticketActions(ctx, t),
     version: t.version,

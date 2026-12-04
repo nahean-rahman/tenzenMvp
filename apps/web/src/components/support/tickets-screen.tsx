@@ -709,7 +709,7 @@ function EscalationsView({ canWork }: { canWork: boolean }) {
                   ) : null}
                 </p>
                 {e.closeNote ? <p className="t-small break-words text-ink">Close note: {e.closeNote}</p> : null}
-                {e.status === "open" && canWork ? (
+                {e.status === "open" && canWork && e.canClose ? (
                   <div>
                     <Button size="sm" variant="secondary" onClick={() => setClosing({ id: e.id, ticketId: e.ticket.id })} data-testid={`escalation-close-${e.id}`}>
                       Close Escalation
