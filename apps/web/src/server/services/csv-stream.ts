@@ -53,7 +53,7 @@ export async function pagedCsvStream<T>(p: PagedCsv<T>): Promise<ReadableStream<
   });
 }
 
-/** Every row of a paged export, for the formats that are still built whole (XLSX). */
+/** Every row of a paged export in one array (small callers and tests; STL-10 XLSX streams since T6-22). */
 export async function collectPages<T>(total: number, page: PagedCsv<T>["page"], batchRows = EXPORT_BATCH_ROWS): Promise<T[]> {
   const out: T[] = [];
   let last: T | null = null;

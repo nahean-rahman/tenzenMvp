@@ -3,6 +3,7 @@
 // page size, including rows that share the sort timestamp (id tie-breaker).
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inspectXlsx } from "@tenzen/shared";
 import { GET as exportUsersRoute } from "../../apps/web/src/app/api/v1/admin/users/export/route";
 import { GET as exportFinanceRoute } from "../../apps/web/src/app/api/v1/admin/finance/reports/export/route";
 import { resolveSession } from "../../apps/web/src/server/session";
@@ -12,6 +13,7 @@ import { makeBuyerCompany } from "./_buyer";
 import { makeOrder, makePayment, supplierCo, type World } from "./_finance";
 import { type Jar, call, createUser, db, uniqueEmail } from "./_helpers";
 import { staffWith2fa } from "./_staff";
+import { readZip } from "./_zip";
 
 afterAll(async () => db.$disconnect());
 
@@ -128,8 +130,95 @@ describe("STL-10 finance CSV export (streamed)", () => {
     const x = await call(exportFinanceRoute, `/api/v1/admin/finance/reports/export?${qs}&format=xlsx`, { jar: finance.jar });
     expect(x.status).toBe(200);
     expect(x.headers.get("content-type")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(x.body).toBeInstanceOf(ReadableStream);
     const zip = Buffer.from(await x.arrayBuffer());
     expect(zip.subarray(0, 2).toString()).toBe("PK");
-    for (const id of ids) expect(zip.includes(Buffer.from(id))).toBe(true);
+    // T6-22: the entries are deflated now, so the ids are read from the inflated sheet, not the raw bytes.
+    const sheet = readZip(zip).find((f) => f.name === "xl/worksheets/sheet1.xml")!.data.toString("utf8");
+    for (const id of ids) expect(sheet).toContain(`<t xml:space="preserve">${id}</t>`);
   });
+});
+
+describe("STL-10 finance XLSX export (streamed, T6-22 performance P1)", () => {
+  it("10,000 rows: a streamed, deflated workbook a zip reader parses, every row in keyset order, audited, far below 4.5 MB", async () => {
+    const tag = `t622x${randomUUID().slice(0, 6)}`;
+    const owner = await createUser({ email: uniqueEmail(`${tag}-own`) });
+    const supplier = await supplierCo(tag);
+    const buyer = await makeBuyerCompany(tag);
+    const w = { buyerA: { id: buyer.id }, s1: { id: supplier.id }, aOwner: { id: owner.id } } as unknown as World;
+    const o = await makeOrder(w, "payment_cleared");
+    const proto = await db.order.findUniqueOrThrow({ where: { id: o.id } });
+    // A day no other test uses; the rows share a few cleared_at values so the id tie-breaker crosses page boundaries.
+    const day = "2018-02-14";
+    const N = 10_000;
+    // One payment per order (payments_one_per_order_uq): N orders of the same parties, created in bulk.
+    const orderIds = Array.from({ length: N }, () => randomUUID());
+    const orderData: Record<string, unknown> = { ...proto, shipTo: undefined };
+    for (const k of ["id", "publicId", "createdAt", "updatedAt"]) delete orderData[k];
+    for (let i = 0; i < N; i += 2_000) {
+      await db.order.createMany({ data: orderIds.slice(i, i + 2_000).map((id) => ({ ...orderData, id })) as never });
+    }
+    const rows = Array.from({ length: N }, (_, i) => ({
+      id: randomUUID(),
+      orderId: orderIds[i]!,
+      amountMinor: BigInt(1000 + i),
+      receivedAmountMinor: BigInt(1000 + i),
+      currency: "USD",
+      status: "cleared" as const,
+      receivedAt: new Date(`${day}T00:00:00.000Z`),
+      clearanceEligibleAt: new Date(`${day}T01:00:00.000Z`),
+      clearedAt: new Date(Date.parse(`${day}T10:00:00.000Z`) + (i % 7) * 60_000),
+    }));
+    for (let i = 0; i < N; i += 2_000) await db.payment.createMany({ data: rows.slice(i, i + 2_000) });
+    const expected = [...rows].sort((a, b) => a.clearedAt.getTime() - b.clearedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((r) => r.id);
+
+    const auditsBefore = await db.auditLog.count({ where: { actorId: finance.id, action: "finance.exported" } });
+    const res = await call(exportFinanceRoute, `/api/v1/admin/finance/reports/export?report=clearances&from=${day}&to=${day}&format=xlsx`, { jar: finance.jar });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="tenzen-clearances-${day}-${day}.xlsx"`);
+    expect(res.body).toBeInstanceOf(ReadableStream);
+    // Read the body chunk by chunk, as the platform would send it.
+    const reader = res.body!.getReader();
+    const chunks: Buffer[] = [];
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(Buffer.from(value));
+    }
+    expect(chunks.length).toBeGreaterThan(5);
+    const zip = Buffer.concat(chunks);
+    expect(zip.length).toBeLessThan(4_500_000);
+
+    const files = readZip(zip);
+    expect(files.map((f) => [f.name, f.method, f.flags])).toEqual(
+      ["[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml"].map((n) => [n, 8, 0x0808]),
+    );
+    const sheet = files.at(-1)!.data.toString("utf8");
+    expect(sheet.length).toBeGreaterThan(zip.length * 5); // deflated
+    const sheetRows = sheet.match(/<row r="\d+">.*?<\/row>/g)!;
+    expect(sheetRows).toHaveLength(N + 1);
+    expect(sheetRows[0]).toContain('<c r="A1" t="inlineStr"><is><t xml:space="preserve">payment_id</t></is></c>');
+    expect(sheetRows.slice(1).map((r) => /<c r="A\d+" t="inlineStr"><is><t xml:space="preserve">([^<]+)<\/t>/.exec(r)![1])).toEqual(expected);
+    expect(sheetRows.at(-1)).toContain(`<row r="${N + 1}">`);
+    // The product's own OOXML check (BR-FILE-03, fflate) reads it as a plain workbook too.
+    expect(inspectXlsx(new Uint8Array(zip))).toMatchObject({ ok: true, refusal: null });
+
+    expect(await db.auditLog.count({ where: { actorId: finance.id, action: "finance.exported" } })).toBe(auditsBefore + 1);
+    const a = await db.auditLog.findFirstOrThrow({ where: { actorId: finance.id, action: "finance.exported" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+    expect(a.metadata).toMatchObject({ report: "clearances", format: "xlsx", rowCount: N, masked: false });
+    // Operations has no export permission: 403 before anything is read.
+    expect((await call(exportFinanceRoute, `/api/v1/admin/finance/reports/export?report=clearances&from=${day}&to=${day}&format=xlsx`, { jar: ops.jar })).status).toBe(403);
+
+    // Small pages give the identical workbook bytes (the page size only changes when the bytes are produced).
+    const ctx = await ctxOf(finance.jar);
+    const q = { report: "clearances" as const, from: day, to: day, format: "xlsx" as const };
+    const small = await exportFinanceReport(ctx, q, meta, { batchRows: 1_500 });
+    expect(Buffer.from(await new Response(small.body).arrayBuffer()).equals(zip)).toBe(false); // segment boundaries differ
+    const smallSheet = readZip(Buffer.from(await new Response((await exportFinanceReport(ctx, q, meta, { batchRows: 1_500 })).body).arrayBuffer())).at(-1)!.data.toString("utf8");
+    expect(smallSheet).toBe(sheet);
+
+    await db.payment.deleteMany({ where: { orderId: { in: orderIds } } });
+    await db.order.deleteMany({ where: { id: { in: [...orderIds, o.id] } } });
+  }, 120_000);
 });

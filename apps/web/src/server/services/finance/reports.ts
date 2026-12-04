@@ -6,11 +6,11 @@ import type { Prisma } from "@tenzen/db";
 import { audit, actorOf, type RequestMeta } from "../../audit";
 import { db } from "../../db";
 import { mayViewStaffFinanceAmounts } from "../finance-access";
-import { buildZip } from "../order-documents";
-import { collectPages, pagedCsvStream } from "../csv-stream";
+import { EXPORT_BATCH_ROWS, pagedCsvStream } from "../csv-stream";
 import { csvCell } from "../verification-review";
 import { iso, supplierName, utcDay, type Ctx } from "./common";
 import { EXPORT_MAX_ROWS, exportRange, limitReached } from "./supplier-finance";
+import { chunkStream, deflatedZipChunks, type StreamedZipEntry } from "../zip-stream";
 
 export interface FinanceReportQuery {
   report: "settlements" | "clearances" | "invoices";
@@ -171,16 +171,17 @@ function invoicesSpec(range: Range, amt: Amount): ReportSpec<Prisma.InvoiceGetPa
 }
 
 export interface FinanceReportFile {
-  /** CSV: streamed in keyset pages (M6 T6-07). XLSX: the whole workbook. */
-  body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer>;
+  /** Streamed in keyset pages: CSV (M6 T6-07) and XLSX (T6-22). */
+  body: ReadableStream<Uint8Array>;
   fileName: string;
   contentType: string;
 }
 
 /**
  * STL-10. The range (366 days) and row limit (50,000) are checked and the export is audited before the response
- * starts, so every refusal is a JSON error. CSV is streamed in keyset pages (KNOWN_ISSUES M5 "exports still
- * buffered", T6-07); XLSX is still built whole (a stored zip needs each entry's size and CRC up front).
+ * starts, so every refusal is a JSON error. Both formats are streamed in keyset pages: CSV since T6-07 (KNOWN_ISSUES
+ * M5 "exports still buffered"), XLSX since T6-22 (performance P1: a deflated zip with data descriptors, so no entry
+ * size or CRC is needed up front; the sheet XML is written page by page).
  */
 export async function exportFinanceReport(
   ctx: Ctx,
@@ -215,9 +216,24 @@ async function finish<T>(
       meta: r.meta,
     });
   if (q.format === "xlsx") {
-    const rows = await collectPages(total, spec.page);
+    // The first page is read before the response starts (a database error is still a JSON error), like the CSV.
+    const batch = Math.max(1, Math.min(r.batchRows ?? EXPORT_BATCH_ROWS, EXPORT_BATCH_ROWS));
+    const first = total > 0 ? await spec.page(null, Math.min(batch, total)) : [];
     await auditExport();
-    return { body: new Uint8Array(await xlsx([spec.header, ...rows.map(spec.cells)], q.report)) as Uint8Array<ArrayBuffer>, fileName: `${base}.xlsx`, contentType: XLSX_TYPE };
+    async function* batches(): AsyncGenerator<string[][]> {
+      yield [spec.header];
+      let rows = first;
+      let sent = 0;
+      while (sent < total) {
+        const take = rows.slice(0, total - sent);
+        if (!take.length) return;
+        yield take.map(spec.cells);
+        sent += take.length;
+        if (sent >= total) return;
+        rows = await spec.page(take[take.length - 1]!, Math.min(batch, total - sent));
+      }
+    }
+    return { body: chunkStream(xlsxChunks(batches(), q.report)), fileName: `${base}.xlsx`, contentType: XLSX_TYPE };
   }
   const body = await pagedCsvStream({
     header: spec.header,
@@ -230,7 +246,7 @@ async function finish<T>(
   return { body, fileName: `${base}.csv`, contentType: "text/csv; charset=utf-8" };
 }
 
-// ---- XLSX (one sheet, inline strings; stored zip via order-documents `buildZip`) ---------------------------------------
+// ---- XLSX (one sheet, inline strings; streamed deflated zip, zip-stream.ts) ----------------------------------------------
 export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 const xmlEscape = (s: string) =>
@@ -248,54 +264,62 @@ function columnName(i: number): string {
   return out;
 }
 
-/** A minimal Office Open XML workbook (one worksheet of inline strings). Values starting with = + - @ stay text. */
-export async function xlsx(rows: readonly (readonly string[])[], sheetName: string): Promise<Buffer> {
-  const at = new Date(Date.UTC(2026, 0, 1));
-  const sheetRows = rows
+const enc = (s: string) => new TextEncoder().encode(s);
+
+/** The XML of rows `from + 1 …` of the sheet (1-based row numbers, inline strings). */
+function sheetRowsXml(rows: readonly (readonly string[])[], from: number): string {
+  return rows
     .map(
-      (r, ri) =>
-        `<row r="${ri + 1}">${r
-          .map((v, ci) => `<c r="${columnName(ci)}${ri + 1}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(v)}</t></is></c>`)
+      (r, i) =>
+        `<row r="${from + i + 1}">${r
+          .map((v, ci) => `<c r="${columnName(ci)}${from + i + 1}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(v)}</t></is></c>`)
           .join("")}</row>`,
     )
     .join("");
-  const enc = (s: string) => new TextEncoder().encode(s);
+}
+
+/**
+ * A minimal Office Open XML workbook (one worksheet of inline strings), streamed: `batches` are the sheet's rows in
+ * order (the header first), read only as the consumer pulls. Values starting with = + - @ stay text (never a formula).
+ */
+export async function* xlsxChunks(batches: AsyncIterable<readonly (readonly string[])[]> | Iterable<readonly (readonly string[])[]>, sheetName: string): AsyncGenerator<Buffer> {
+  const at = new Date(Date.UTC(2026, 0, 1));
   const name = xmlEscape(sheetName.slice(0, 31));
-  return buildZip([
-    {
-      name: "[Content_Types].xml",
-      at,
-      data: enc(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
-      ),
-    },
-    {
-      name: "_rels/.rels",
-      at,
-      data: enc(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-      ),
-    },
-    {
-      name: "xl/workbook.xml",
-      at,
-      data: enc(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-      ),
-    },
-    {
-      name: "xl/_rels/workbook.xml.rels",
-      at,
-      data: enc(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
-      ),
-    },
-    {
-      name: "xl/worksheets/sheet1.xml",
-      at,
-      data: enc(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`,
-      ),
-    },
+  const part = (n: string, xml: string): StreamedZipEntry => ({ name: n, at, data: [enc(xml)] });
+  async function* sheet(): AsyncGenerator<Uint8Array> {
+    yield enc(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`);
+    let n = 0;
+    for await (const rows of batches) {
+      if (!rows.length) continue;
+      yield enc(sheetRowsXml(rows, n));
+      n += rows.length;
+    }
+    yield enc(`</sheetData></worksheet>`);
+  }
+  yield* deflatedZipChunks([
+    part(
+      "[Content_Types].xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+    ),
+    part(
+      "_rels/.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    ),
+    part(
+      "xl/workbook.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    ),
+    part(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    ),
+    { name: "xl/worksheets/sheet1.xml", at, data: sheet() },
   ]);
+}
+
+/** The whole workbook in one Buffer (unit tests and small callers); the export itself streams `xlsxChunks`. */
+export async function xlsx(rows: readonly (readonly string[])[], sheetName: string): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const c of xlsxChunks([rows], sheetName)) parts.push(c);
+  return Buffer.concat(parts);
 }
