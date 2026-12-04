@@ -1,4 +1,11 @@
-import { test, type APIRequestContext, type APIResponse, type Page, type Response } from "@playwright/test";
+import {
+  test,
+  type APIRequestContext,
+  type APIResponse,
+  type BrowserContext,
+  type Page,
+  type Response,
+} from "@playwright/test";
 
 // Remote runs (preview / staging): PLAYWRIGHT_BASE_URL points at a deployed app and there is NO DATABASE_URL (CI must
 // never touch the staging database). Tests that read or write the database directly skip themselves there with
@@ -62,4 +69,35 @@ export async function gotoPacingRateLimit(page: Page, url: string): Promise<Resp
     test.info().setTimeout(test.info().timeout + waitSec * 1000 + 15_000);
     await sleep(waitSec * 1000);
   }
+}
+
+/**
+ * Harness-only request headers: the Vercel protection bypass and toolbar skip (playwright.config.ts) and the per-test
+ * client IP (isolateClient). Playwright's extraHTTPHeaders go on EVERY request a page makes, cross-origin ones too.
+ */
+const HARNESS_HEADERS = ["x-vercel-protection-bypass", "x-vercel-skip-toolbar", "x-forwarded-for"] as const;
+const scoped = new WeakSet<BrowserContext>();
+
+/**
+ * Remote runs only: keep the harness headers on requests to the app under test and strip them from every other origin.
+ * A browser upload on a preview PUTs straight to the Vercel Blob API (vercel.com/api/blob, storage driver `blob`);
+ * with the harness headers attached, its CORS preflight fails ("x-vercel-skip-toolbar is not allowed by
+ * Access-Control-Allow-Headers") and the upload never starts (e2e-preview run 47350534726, J3 journey). A real
+ * browser never sends these headers, and the bypass secret must not leave the deployment's origin anyway. Idempotent
+ * per browser context; a no-op locally (the local storage driver uploads same-origin, nothing is intercepted).
+ */
+export async function harnessHeadersFirstPartyOnly(target: Page | BrowserContext): Promise<void> {
+  if (!REMOTE) return;
+  const context = "context" in target ? target.context() : target;
+  if (scoped.has(context)) return;
+  scoped.add(context);
+  const appOrigin = new URL(test.info().project.use.baseURL!).origin;
+  await context.route(
+    (url) => (url.protocol === "https:" || url.protocol === "http:") && url.origin !== appOrigin,
+    async (route) => {
+      const headers = await route.request().allHeaders();
+      for (const name of HARNESS_HEADERS) delete headers[name];
+      await route.fallback({ headers });
+    },
+  );
 }

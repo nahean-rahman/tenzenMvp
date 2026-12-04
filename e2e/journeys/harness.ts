@@ -9,7 +9,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser, isolateClient, latestOtp, totp } from "../auth/helpers";
 import { enrolledStaffSession } from "../auth/staff-api";
-import { REMOTE } from "../remote";
+import { REMOTE, harnessHeadersFirstPartyOnly } from "../remote";
 
 const SECRET = process.env.TEST_SUPPORT_SECRET ?? "";
 /** Remote runs use the test-support API; it answers 404 unless the secret matches (never in production). */
@@ -38,6 +38,8 @@ export async function rolePage(browser: Browser): Promise<Page> {
     viewport: use.viewport ?? null,
     ...(use.extraHTTPHeaders ? { extraHTTPHeaders: use.extraHTTPHeaders } : {}),
   });
+  // Remote: journey roles upload documents (Blob API, cross-origin); harness headers stay first-party (remote.ts).
+  await harnessHeadersFirstPartyOnly(ctx);
   const page = await ctx.newPage();
   await isolateClient(page);
   return page;
