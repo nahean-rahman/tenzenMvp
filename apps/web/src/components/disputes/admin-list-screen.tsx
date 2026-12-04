@@ -294,7 +294,9 @@ export function AdminDisputesScreen({
         ) : (
           <>
             <DataTable<AdminDisputeSummary>
-              tableFrom="5xl"
+              // Spec 06 §12 columns from 896 px of content width: a 1280 px viewport beside the console sidebar shows
+              // the table (5xl = 1024 px fell back to cards there); 375/768 keep the card list.
+              tableFrom="4xl"
               mobileStatus="below"
               label="Disputes"
               columns={columns(showPriority)}
