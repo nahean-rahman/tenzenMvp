@@ -514,6 +514,10 @@ test.describe("@J2 M3 expiry jobs (CRON-02, CRON-03)", () => {
     const sq = await supApi.post(`/api/v1/supplier/quotations/${qt}/submit`, { data: {} });
     expect(sq.status(), await sq.text()).toBe(200);
 
+    expect(await rfqStatus(rfqDeadline)).toBe("published");
+    // RFQ-05 derives Expired from a passed deadline at read time; whether the JOB ran shows in the audit trail.
+    const expiredByJob = async (id: string) => (await auditActions(reader, "Rfq", id)).includes("rfq.expired");
+
     // DB mode: move the fixtures into this test's own window (the clock the cron runs at below).
     const NOW = "1996-03-11T06:00:00.000Z";
     const clock = (at: string) => (VIA_TSUP ? undefined : new Date(at));
@@ -530,13 +534,13 @@ test.describe("@J2 M3 expiry jobs (CRON-02, CRON-03)", () => {
 
     // Without the secret: 401, nothing changes.
     await cronDenied(page.request, "rfqs-expire");
-    expect(await rfqStatus(rfqDeadline)).toBe("published");
+    expect(await expiredByJob(rfqDeadline)).toBe(false);
 
     // Before the deadline (DB mode: clock a day earlier; TSUP mode: real time, nothing aged yet) nothing of ours
     // expires.
     const early = await cron(page.request, "rfqs-expire", clock("1996-03-09T06:00:00.000Z"));
     expect(early.affectedIds).not.toContain(rfqDeadline);
-    expect(await rfqStatus(rfqDeadline)).toBe("published");
+    expect(await expiredByJob(rfqDeadline)).toBe(false);
 
     // TSUP mode: the deadline RFQ 30 days (+ an hour) older, so its deadline (publish + 30 d) has passed.
     if (VIA_TSUP) await age(w, "rfqs", rfqDeadline, 30 * 24 + 1);
@@ -550,7 +554,7 @@ test.describe("@J2 M3 expiry jobs (CRON-02, CRON-03)", () => {
     expect(rBody.affectedIds).toContain(rfqDeadline);
     expect(rBody.affectedIds).not.toContain(rfqValidity);
     expect(await rfqStatus(rfqDeadline)).toBe("expired");
-    expect(await auditActions(reader, "Rfq", rfqDeadline)).toContain("rfq.expired");
+    expect(await expiredByJob(rfqDeadline)).toBe(true);
     const buyerView = await buyerApi.get(`/api/v1/buyer/rfqs/${rfqDeadline}`);
     expect(buyerView.status()).toBe(200);
     expect(JSON.stringify(await buyerView.json())).toContain('"status":"expired"');
