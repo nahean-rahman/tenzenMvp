@@ -16,7 +16,7 @@ import { validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { actorNames, actorRefOf, auditScope, auditWhere, maskBlob } from "./audit-search";
 import { mayViewStaffFinanceAmounts } from "./finance-access";
-import { ticketSlaDto } from "./ticket-state";
+import { slaBucketSql } from "./support/sla-sql";
 import { CASE_OPEN } from "./verification";
 
 const DAY_MS = 86_400_000;
@@ -147,12 +147,50 @@ async function jobFailures(from: Date, to: Date): Promise<{ count: number; lates
   return { count: r?.n ?? 0, latestAt: r?.latest ?? null };
 }
 
+/** ADASH-01 runs at most this many statements at once (performance review M5 P2-7: it fired 24 in parallel). */
+export const DASHBOARD_MAX_CONCURRENT = 4;
+
+/** A queue that starts at most `n` of the submitted tasks at a time, in submission order. */
+function concurrencyLimit(n: number) {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const next = () => {
+    active -= 1;
+    waiting.shift()?.();
+  };
+  return <T>(task: () => PromiseLike<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const start = () => {
+        active += 1;
+        Promise.resolve()
+          .then(task)
+          .then(resolve, reject)
+          .finally(next);
+      };
+      if (active < n) start();
+      else waiting.push(start);
+    });
+}
+
+/**
+ * Open tickets (Open + Assigned + Pending) and those at risk now, counted in SQL (was every open ticket loaded and
+ * judged in JS). At risk is the `ticketSlaDto` indicator: a running clock (Open / Assigned) not yet breached and within
+ * the last 25 % of its window (`sla-sql.ts`); Pending tickets are paused, never at risk.
+ */
+async function ticketCounts(at: Date): Promise<{ open: number; atRisk: number }> {
+  const [r] = await db().$queryRaw<{ open: number; at_risk: number }[]>(Prisma.sql`
+    SELECT count(*)::int AS open, (count(*) FILTER (WHERE ${slaBucketSql("at_risk", at)}))::int AS at_risk
+    FROM tickets WHERE status = ANY(${[...OPEN_TICKET_STATUSES]}::ticket_status[])`);
+  return { open: r?.open ?? 0, atRisk: r?.at_risk ?? 0 };
+}
+
 export async function adminDashboard(ctx: SessionContext, q: DashboardQuery) {
   const at = now();
   const { from, to } = dashboardRange(q, at);
   const showAmounts = mayViewStaffFinanceAmounts(ctx);
   const client = db();
   const scope = auditScope(ctx);
+  const run = concurrencyLimit(DASHBOARD_MAX_CONCURRENT);
 
   const [
     totalBuyers,
@@ -166,7 +204,7 @@ export async function adminDashboard(ctx: SessionContext, q: DashboardQuery) {
     productEdits,
     shipmentsInTransit,
     shipmentsDelayed,
-    openTicketRows,
+    tickets,
     openDisputes,
     paymentsPendingClearance,
     ordersByStatus,
@@ -180,65 +218,53 @@ export async function adminDashboard(ctx: SessionContext, q: DashboardQuery) {
     companies,
     money,
   ] = await Promise.all([
-    client.buyerCompany.count({ where: { deletedAt: null } }),
-    client.supplierCompany.count({ where: { deletedAt: null } }),
-    client.supplierCompany.count({ where: { deletedAt: null, status: "active", verificationLevel: { in: [...VERIFIED_LEVELS] } } }),
-    client.product.count({ where: { deletedAt: null, status: "approved" } }),
-    client.rfq.count({ where: { deletedAt: null, status: { in: [...OPEN_RFQ_STATUSES] } } }),
-    client.order.count({ where: { deletedAt: null, status: { in: [...ACTIVE_ORDER_STATUSES] } } }),
-    client.verificationCase.count({ where: { status: { in: [...CASE_OPEN] } } }),
-    client.product.count({ where: { deletedAt: null, status: "pending_review" } }),
+    run(() => client.buyerCompany.count({ where: { deletedAt: null } })),
+    run(() => client.supplierCompany.count({ where: { deletedAt: null } })),
+    run(() => client.supplierCompany.count({ where: { deletedAt: null, status: "active", verificationLevel: { in: [...VERIFIED_LEVELS] } } })),
+    run(() => client.product.count({ where: { deletedAt: null, status: "approved" } })),
+    run(() => client.rfq.count({ where: { deletedAt: null, status: { in: [...OPEN_RFQ_STATUSES] } } })),
+    run(() => client.order.count({ where: { deletedAt: null, status: { in: [...ACTIVE_ORDER_STATUSES] } } })),
+    run(() => client.verificationCase.count({ where: { status: { in: [...CASE_OPEN] } } })),
+    run(() => client.product.count({ where: { deletedAt: null, status: "pending_review" } })),
     // An edit of an approved product waiting for review is in the moderation queue too (MOD queue `kind=edit`).
-    client.product.count({ where: { deletedAt: null, status: "approved", revisions: { some: { status: "pending_review" } } } }),
-    client.shipment.count({ where: { status: { in: [...IN_TRANSIT_SHIPMENT_STATUSES] } } }),
-    client.shipment.count({ where: { delayed: true, status: { not: "delivered" } } }),
-    client.ticket.findMany({
-      where: { status: { in: [...OPEN_TICKET_STATUSES] } },
-      select: {
-        status: true,
-        createdAt: true,
-        firstResponseDue: true,
-        resolutionDue: true,
-        firstRespondedAt: true,
-        firstResponseBreached: true,
-        slaPausedAt: true,
-      },
-    }),
-    client.dispute.count({ where: { status: { in: [...DISPUTE_OPEN_STATUSES] } } }),
-    client.payment.count({ where: { status: "pending_clearance", order: { deletedAt: null } } }),
-    client.order.groupBy({ by: ["status"], where: { deletedAt: null, status: { not: "draft" } }, _count: { _all: true } }),
-    client.rfq.groupBy({
+    run(() => client.product.count({ where: { deletedAt: null, status: "approved", revisions: { some: { status: "pending_review" } } } })),
+    run(() => client.shipment.count({ where: { status: { in: [...IN_TRANSIT_SHIPMENT_STATUSES] } } })),
+    run(() => client.shipment.count({ where: { delayed: true, status: { not: "delivered" } } })),
+    run(() => ticketCounts(at)),
+    run(() => client.dispute.count({ where: { status: { in: [...DISPUTE_OPEN_STATUSES] } } })),
+    run(() => client.payment.count({ where: { status: "pending_clearance", order: { deletedAt: null } } })),
+    run(() => client.order.groupBy({ by: ["status"], where: { deletedAt: null, status: { not: "draft" } }, _count: { _all: true } })),
+    run(() => client.rfq.groupBy({
       by: ["categoryId"],
       where: { deletedAt: null, categoryId: { not: null }, publishedAt: { gte: from, lte: to } },
       _count: { _all: true },
       orderBy: { _count: { categoryId: "desc" } },
       take: 10,
-    }),
-    client.buyerCompany.groupBy({
+    })),
+    run(() => client.buyerCompany.groupBy({
       by: ["country"],
       where: { deletedAt: null },
       _count: { _all: true },
       orderBy: { _count: { country: "desc" } },
       take: 20,
-    }),
-    client.auditLog.findMany({
+    })),
+    run(() => client.auditLog.findMany({
       where: { AND: [auditWhere(scope, {}), { entityId: { not: null } }] },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 10,
-    }),
-    client.settlement.aggregate({ where: { status: "failed" }, _count: { _all: true }, _max: { failedAt: true } }),
-    client.document.aggregate({
+    })),
+    run(() => client.settlement.aggregate({ where: { status: "failed" }, _count: { _all: true }, _max: { failedAt: true } })),
+    run(() => client.document.aggregate({
       where: { ownerType: "supplier_company", deletedAt: null, status: "expiring" },
       _count: { _all: true },
       _max: { updatedAt: true },
-    }),
-    client.flagHit.aggregate({ where: { status: "open" }, _count: { _all: true }, _max: { createdAt: true } }),
-    jobFailures(from, to),
-    monthlyCompanies(from, to),
-    showAmounts ? amounts(from, to) : Promise.resolve(null),
+    })),
+    run(() => client.flagHit.aggregate({ where: { status: "open" }, _count: { _all: true }, _max: { createdAt: true } })),
+    run(() => jobFailures(from, to)),
+    run(() => monthlyCompanies(from, to)),
+    run(() => (showAmounts ? amounts(from, to) : Promise.resolve(null))),
   ]);
 
-  const ticketsSlaAtRisk = openTicketRows.filter((t) => ticketSlaDto(t, at).indicator === "at_risk").length;
   const months = monthsOf(from, to);
   const categoryNames = new Map(
     (
@@ -270,8 +296,8 @@ export async function adminDashboard(ctx: SessionContext, q: DashboardQuery) {
       productsAwaitingModeration: productsPending + productEdits,
       shipmentsInTransit,
       shipmentsDelayed,
-      openTickets: openTicketRows.length,
-      ticketsSlaAtRisk,
+      openTickets: tickets.open,
+      ticketsSlaAtRisk: tickets.atRisk,
       openDisputes,
       paymentsPendingClearance,
     },
