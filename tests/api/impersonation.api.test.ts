@@ -7,6 +7,13 @@ import { GET as listUsers } from "../../apps/web/src/app/api/v1/admin/users/rout
 import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
 import { PUT as setWorkspace } from "../../apps/web/src/app/api/v1/me/active-workspace/route";
 import { GET as listNotifications } from "../../apps/web/src/app/api/v1/notifications/route";
+import { POST as markRead } from "../../apps/web/src/app/api/v1/notifications/[notificationId]/read/route";
+import { POST as readAll } from "../../apps/web/src/app/api/v1/notifications/read-all/route";
+import { GET as unreadCount } from "../../apps/web/src/app/api/v1/notifications/unread-count/route";
+import { GET as getPrefs, PUT as putPrefs } from "../../apps/web/src/app/api/v1/me/notification-preferences/route";
+import { GET as listMyTickets, POST as createTicket } from "../../apps/web/src/app/api/v1/me/tickets/route";
+import { GET as getMyTicket } from "../../apps/web/src/app/api/v1/me/tickets/[ticketId]/route";
+import { POST as replyTicket } from "../../apps/web/src/app/api/v1/me/tickets/[ticketId]/messages/route";
 import { GET as supplierTeam } from "../../apps/web/src/app/api/v1/supplier/team/route";
 import { GET as company, PATCH as patchCompany } from "../../apps/web/src/app/api/v1/supplier/company/route";
 import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
@@ -99,9 +106,10 @@ describe("the overlay is read-only (BR-IMP-02) and shows the target", () => {
     const c = await call(company, "/api/v1/supplier/company", { jar: sa.jar });
     expect(c.status).toBe(200);
     expect((await json(c)).id).toBe(s.company.publicId);
-    // Reads guarded by a manage key are refused (the overlay holds `*.view` keys only, IMP-01 contract).
+    // Reads guarded by a manage key are refused (the overlay holds `*.view` keys plus the named read set only, IMP-01).
     expect((await call(supplierTeam, "/api/v1/supplier/team", { jar: sa.jar })).status).toBe(403);
-    expect((await call(listNotifications, "/api/v1/notifications", { jar: sa.jar })).status).toBe(403);
+    // CTO D13 (T5-28): the target's notification centre is part of that read set.
+    expect((await call(listNotifications, "/api/v1/notifications", { jar: sa.jar })).status).toBe(200);
 
     // Every mutating /api/v1 call is refused, including the target's own writes and the workspace switch.
     for (const r of [
@@ -142,6 +150,72 @@ describe("the overlay is read-only (BR-IMP-02) and shows the target", () => {
     // Idempotent end: 204 and no extra audit row.
     expect((await call(endImp, "/x", { method: "DELETE", jar: sa.jar })).status).toBe(204);
     expect(await auditActions(started.id)).toHaveLength(4); // started, 2 × write_refused, ended
+  });
+
+  it("CTO D13: reads the target's notifications, preferences and own tickets; their writes are 403 impersonation_read_only, change nothing and are audited", async () => {
+    const b = await createBuyer("imp-read-set");
+    const created = await call(createTicket, "/api/v1/me/tickets", {
+      jar: b.jar,
+      body: { category: "shipment", subject: "Container booking question", description: "Fictional question about an FCL booking." },
+    });
+    expect(created.status).toBe(201);
+    const tk = await json(created);
+    const tkRow = await db.ticket.findUniqueOrThrow({ where: { publicId: tk.id } });
+    const messagesBefore = await db.ticketMessage.count({ where: { ticketId: tkRow.id } });
+    const n = await db.notification.create({
+      data: { userId: b.id, type: "payment.cleared", title: "Payment cleared (fictional)", link: "/buyer/orders" },
+    });
+    const prefsBefore = await db.notificationPreference.findMany({ where: { userId: b.id } });
+    const ticketsBefore = await db.ticket.count({ where: { requesterId: b.id } });
+
+    const sa = await staffWith2fa(["support"]);
+    const started = await json(await start(sa.jar, b.id));
+
+    // Reads answer as the target.
+    const list = await call(listNotifications, "/api/v1/notifications", { jar: sa.jar });
+    expect(list.status).toBe(200);
+    expect((await json(list)).items.map((i: { id: string }) => i.id)).toContain(n.id);
+    expect((await call(unreadCount, "/api/v1/notifications/unread-count", { jar: sa.jar })).status).toBe(200);
+    const prefs = await call(getPrefs, "/api/v1/me/notification-preferences", { jar: sa.jar });
+    expect(prefs.status).toBe(200);
+    const prefItems = (await json(prefs)).items as { event: string; inApp: boolean; email: boolean }[];
+    expect(prefItems.length).toBeGreaterThan(0);
+    const mine = await call(listMyTickets, "/api/v1/me/tickets", { jar: sa.jar });
+    expect(mine.status).toBe(200);
+    expect((await json(mine)).items.map((i: { id: string }) => i.id)).toContain(tk.id);
+    const detail = await call(getMyTicket, `/api/v1/me/tickets/${tk.id}`, { jar: sa.jar, params: { ticketId: tk.id } });
+    expect(detail.status).toBe(200);
+    expect((await json(detail)).id).toBe(tk.id);
+
+    // Writes are refused, change nothing and are audited.
+    const first = prefItems[0]!;
+    for (const res of [
+      await call(markRead, "/x", { jar: sa.jar, body: {}, params: { notificationId: n.id } }),
+      await call(readAll, "/api/v1/notifications/read-all", { jar: sa.jar, body: {} }),
+      await call(putPrefs, "/api/v1/me/notification-preferences", {
+        method: "PUT",
+        jar: sa.jar,
+        body: { items: [{ ...first, email: !first.email }] },
+      }),
+      await call(createTicket, "/api/v1/me/tickets", {
+        jar: sa.jar,
+        body: { category: "shipment", subject: "Should not exist", description: "Fictional write during a view-as." },
+      }),
+      await call(replyTicket, `/api/v1/me/tickets/${tk.id}/messages`, { jar: sa.jar, params: { ticketId: tk.id }, body: { body: "Should not post" } }),
+    ]) {
+      expect(res.status).toBe(403);
+      expect((await json(res)).error.details.reason).toBe("impersonation_read_only");
+    }
+    expect((await db.notification.findUniqueOrThrow({ where: { id: n.id } })).readAt).toBeNull();
+    expect(await db.notificationPreference.findMany({ where: { userId: b.id } })).toEqual(prefsBefore);
+    expect(await db.ticket.count({ where: { requesterId: b.id } })).toBe(ticketsBefore);
+    expect(await db.ticketMessage.count({ where: { ticketId: tkRow.id } })).toBe(messagesBefore);
+    expect((await call(endImp, "/x", { method: "DELETE", jar: sa.jar })).status).toBe(204);
+    expect(await auditActions(started.id)).toEqual([
+      "impersonation.started",
+      ...Array(5).fill("impersonation.write_refused"),
+      "impersonation.ended",
+    ]);
   });
 
   it("expires after 30 minutes (recorded as expired on the next request) and never carries over to a new sign-in", async () => {

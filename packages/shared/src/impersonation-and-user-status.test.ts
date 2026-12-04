@@ -16,7 +16,10 @@ describe("impersonation overlay grants reads only (BR-IMP-02)", () => {
     expect(can(supplierOwner, "supplier.company.edit")).toBe(true);
     expect(can(viewAs, "supplier.company.edit")).toBe(false);
     expect(can(viewAs, "supplier.team.manage")).toBe(false);
-    expect(can(viewAs, "account.notifications.manage")).toBe(false);
+    // CTO D13 (T5-28): the notification and own-ticket keys are READ keys during view-as (NTF-01, NPREF-01, RTKT-01/03);
+    // their writes are refused by route() for every mutating method.
+    expect(can(viewAs, "account.notifications.manage")).toBe(true);
+    expect(isReadOnlyKey("support.tickets.own")).toBe(true);
     expect(can(viewAs, "supplier.company.view")).toBe(true);
     expect(can(viewAs, "supplier.company.view", { supplierCompanyId: "c1" })).toBe(true);
     // Ownership still applies to reads: another company's resource is not visible.

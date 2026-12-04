@@ -121,10 +121,20 @@ export interface PermissionResource {
  * - `buyer.disputes.manage`: DSP-03/04 (and UPL-05 `dispute_evidence` buyer files) read with it; buyer viewers hold no
  *   dispute key (BR-DSP-03), so Support viewing as a buyer Owner / Manager must read their disputes through it, as the
  *   supplier side does through `supplier.disputes.view` (T5-13).
+ * - `account.notifications.manage`: NTF-01 list, NTF-02 unread count and NPREF-01 read, plus the notification settings
+ *   page (CTO D13: view-as is a read-only view of what the target sees). NTF-03/04 and NPREF-02 stay refused.
+ * - `support.tickets.own`: RTKT-01 list and RTKT-03 detail of the target's own tickets (CTO D13). RTKT-02 create and
+ *   RTKT-04 reply stay refused.
  * Writes stay refused during the overlay by the other two layers (ADR-011 item 10): `route()` refuses every mutating
- * method and every state service calls `assertWriteAllowed` first; `disputeWriteSide` answers null for an overlay.
+ * method (403 `impersonation_read_only`, audited as `impersonation.write_refused`) and every state service calls
+ * `assertWriteAllowed` first; `disputeWriteSide` answers null for an overlay.
  */
-export const IMPERSONATION_READ_KEYS: readonly PermissionKey[] = ["account.profile.manage", "buyer.disputes.manage"];
+export const IMPERSONATION_READ_KEYS: readonly PermissionKey[] = [
+  "account.profile.manage",
+  "buyer.disputes.manage",
+  "account.notifications.manage",
+  "support.tickets.own",
+];
 
 /** Keys an impersonation overlay may use (BR-IMP-02, IMP-01 "every read uses the target's `*.view` keys only"). */
 export function isReadOnlyKey(key: PermissionKey): boolean {
