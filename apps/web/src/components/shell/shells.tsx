@@ -126,11 +126,14 @@ function PortalTopBar({
   signInHref,
   nav,
   gates,
+  searchOn,
 }: {
   kind: WorkspaceKind;
   me: Me;
   config: PublicConfig | null;
   signInHref: string;
+  /** `portalSearchOn` for this caller: released and its results page open to the caller's role. */
+  searchOn: boolean;
   /** D2 release switches: the avatar menu hides Orders / RFQs while they are off. */
   gates: MarketplaceGates;
   /**
@@ -170,7 +173,7 @@ function PortalTopBar({
               {APP_LABEL[kind]}
             </span>
             <div className="flex min-w-0 flex-1 justify-end md:justify-start">
-              {portalSearchOn(kind, gates) ? (
+              {searchOn ? (
                 <PortalSearch {...s} slashFocus={kind !== "buyer"} />
               ) : null}
             </div>
@@ -244,6 +247,7 @@ export async function PortalShell({
           signInHref={signInHref}
           nav={nav}
           gates={gates}
+          searchOn={portalSearchOn(kind, gates, access.principal)}
         />
         <div className="flex min-h-[calc(100dvh-64px)]">
           {nav ? <Sidebar groups={nav} appLabel={APP_LABEL[kind]} /> : null}

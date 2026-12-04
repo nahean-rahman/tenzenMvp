@@ -397,6 +397,26 @@ describe("M5 links outside the sidebars (ADR-007 §8 amendment, M3 D4)", () => {
     }
     expect(notificationsHref("supplier", { money: true })).toBe("/supplier/notifications");
   });
+  it("on the marketplace the View all link opens the caller's own centre; staff get none (T5-19, no denial)", () => {
+    const on = { money: true };
+    expect(notificationsHref(null, on, { buyerAccount: true, supplierMember: true })).toBe("/buyer/notifications");
+    expect(notificationsHref(null, on, { buyerAccount: false, supplierMember: true })).toBe("/supplier/notifications");
+    expect(notificationsHref(null, on, { buyerAccount: false, supplierMember: false })).toBeNull();
+    expect(notificationsHref(null, {}, { buyerAccount: true, supplierMember: false })).toBeNull();
+  });
+  it("the support top-bar search needs support.lookup as well as the switch (T5-19, no denial)", () => {
+    const staff = (role: "support" | "finance" | "super_admin"): Principal => ({
+      userId: "s",
+      staffRoles: [role],
+      memberships: [],
+      twoFactorVerified: true,
+    });
+    expect(portalSearchOn("support", { money: true }, staff("support"))).toBe(true);
+    expect(portalSearchOn("support", { money: true }, staff("super_admin"))).toBe(true);
+    expect(portalSearchOn("support", { money: true }, staff("finance"))).toBe(false);
+    expect(portalSearchOn("support", { money: false }, staff("support"))).toBe(false);
+    expect(portalSearchOn("admin", { money: true }, staff("finance"))).toBe(true);
+  });
   it("the Support dashboard denial exits to /help while money is off, else to the ticket queue", () => {
     expect(supportDeniedExit()).toEqual({ href: "/help", label: "Open the Help Center" });
     expect(supportDeniedExit({ money: false }).href).toBe("/help");

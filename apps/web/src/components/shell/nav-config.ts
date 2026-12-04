@@ -573,6 +573,8 @@ export const PORTAL_SEARCH: Record<
     scope: string;
     /** Release switch of the results page; the search is hidden while it is off (M3 D4). */
     gate?: ReleaseGate;
+    /** Key the results page guards with; the search is hidden for callers without it (M3 D4: no denial). */
+    requires?: PermissionKey;
   }
 > = {
   buyer: {
@@ -598,18 +600,25 @@ export const PORTAL_SEARCH: Record<
     param: "q",
     placeholder: "Search customers, orders, RFQs, shipments",
     scope: "Search support records",
-    // F-SUPP-11 customer lookup `/support/search` is M5 (FF_RELEASE_M5_MONEY_SUPPORT).
+    // F-SUPP-11 customer lookup `/support/search` is M5 (FF_RELEASE_M5_MONEY_SUPPORT); the page guards with
+    // `support.lookup` (Super Admin, Support), so other ticket workers get no search that ends in a denial (T5-19).
     gate: "money",
+    requires: "support.lookup",
   },
 };
 
-/** Whether the portal top-bar search shows: its results page must be released (no search that submits to a 404). */
+/**
+ * Whether the portal top-bar search shows: its results page must be released (no search that submits to a 404) and,
+ * when a principal is given, open for it (no search that ends in a denial).
+ */
 export function portalSearchOn(
   kind: WorkspaceKind,
   gates: Partial<Record<ReleaseGate, boolean>> = {},
+  principal?: Principal | null,
 ): boolean {
-  const g = PORTAL_SEARCH[kind].gate;
-  return !g || gates[g] === true;
+  const { gate: g, requires } = PORTAL_SEARCH[kind];
+  if (g && gates[g] !== true) return false;
+  return !requires || !principal || can(principal, requires);
 }
 
 export interface BottomNavItem {
@@ -852,15 +861,22 @@ export const TRUST_BADGES = [
 /**
  * Notification centre route per workspace (NTF panel "View all" link); admin and support have none in spec 03. The
  * centres (F-NOT-01) ship with M5, so while FF_RELEASE_M5_MONEY_SUPPORT (`money`) is off there is none (null): the
- * panel stays, without the link (M3 D4: no visible link returns 404).
+ * panel stays, without the link (M3 D4: no visible link returns 404). On the marketplace (`kind` null) the link follows
+ * the caller (T5-19): a buyer member opens the buyer centre, a supplier-only member the supplier centre, anyone else
+ * (staff) none, because each centre needs its own workspace. Without `viewer` the buyer centre is assumed.
  */
 export function notificationsHref(
   kind: WorkspaceKind | null,
   gates: Partial<Record<ReleaseGate, boolean>> = {},
+  viewer?: Pick<MarketplaceViewer, "buyerAccount" | "supplierMember">,
 ): string | null {
   if (gates.money !== true) return null;
   if (kind === "supplier") return "/supplier/notifications";
   if (kind === "admin" || kind === "support") return null;
+  if (kind === null && viewer) {
+    if (viewer.buyerAccount) return "/buyer/notifications";
+    return viewer.supplierMember ? "/supplier/notifications" : null;
+  }
   return "/buyer/notifications";
 }
 
