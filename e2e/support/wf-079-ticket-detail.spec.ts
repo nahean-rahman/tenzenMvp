@@ -519,15 +519,31 @@ test.describe("@WF-079 ticket detail states", () => {
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
 
-    // Session expired: 401 → sign in again at /support/sign-in with next.
+    // Session expired: 401 → the screen shows the spec 10 session-expired state (Sign In Again with next), and the
+    // console (StaffIdleTimeout, SESSION_EXPIRED_EVENT) signs out and opens /support/sign-in?next=…&reason=timeout,
+    // as on every staff screen (spec 06 §1; WF-059, WF-068). The console's sign-out call is held so the in-screen
+    // state is checked before that redirect replaces the page (otherwise the two race), then released.
+    let releaseSignOut: () => void = () => undefined;
+    const signOutHeld = new Promise<void>((r) => (releaseSignOut = r));
+    await page.route("**/api/auth/sign-out", async (route) => {
+      await signOutHeld;
+      await route.continue();
+    });
     await page.route(url, (route) =>
       route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "UNAUTHENTICATED", message: "x" } }) }),
     );
     await page.goto(`/support/tickets/${t.id}`);
     const expired = page.getByTestId("session-expired");
     await expect(expired).toBeVisible();
-    await expect(expired.getByRole("link", { name: "Sign In Again" })).toHaveAttribute("href", /^\/support\/sign-in\?.*next=%2Fsupport%2Ftickets%2FTKT-/);
+    await expect(expired).toContainText("Your session has ended");
+    await expect(expired.getByRole("link", { name: "Sign In Again" })).toHaveAttribute(
+      "href",
+      new RegExp(`^/support/sign-in\\?next=%2Fsupport%2Ftickets%2F${t.id}&reason=timeout$`),
+    );
+    releaseSignOut();
+    await expect(page).toHaveURL(new RegExp(`/support/sign-in\\?next=%2Fsupport%2Ftickets%2F${t.id}&reason=timeout$`));
     await page.unroute(url);
+    await page.unroute("**/api/auth/sign-out");
   });
 
   test("@WF-079 seeded tickets: breached SLA with late first response, merged duplicate, internal channel (seed)", async ({
