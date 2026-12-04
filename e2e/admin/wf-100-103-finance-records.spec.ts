@@ -7,6 +7,7 @@
 // and its actions; the FX rate editor (validation, save, history). Spec 10 loading / error / not-found states and the
 // role matrix (only Super Admin and Finance; FX: Super Admin and Finance) in the UI and on the API. Every fixture is new
 // and fictional (finance-fixtures.ts); the shared USD/BDT rate is only written by one viewport project.
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
@@ -15,6 +16,7 @@ import {
   PDF_BYTES,
   api,
   apiRecordInvoice,
+  apiSession,
   auditActions,
   checkPage,
   cleared,
@@ -248,6 +250,72 @@ test.describe("@WF-100 @WF-101 invoices", () => {
     expect((await download).suggestedFilename()).toMatch(
       /^tenzen-invoices-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.xlsx$/,
     );
+  });
+
+  test("@WF-100 @WF-101 Record Invoice from the order's own PI document (no new upload) → the invoice record", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const w = await finWorld();
+    const o = await finOrder(w, "processing");
+    // The supplier Owner attaches a real PI to the order (UPL-01 → local PUT → UPL-02 → SORD-08).
+    const sup = await apiSession(w.supplier.members.owner.email);
+    const write = (path: string, data: unknown) =>
+      sup.post(path, { headers: { "idempotency-key": randomUUID() }, data });
+    const intent = await write("/api/v1/uploads", {
+      purpose: "order_document",
+      fileName: `PI-${w.tok.slice(0, 6)}.pdf`,
+      contentType: "application/pdf",
+      sizeBytes: PDF_BYTES.byteLength,
+    });
+    expect(intent.status(), await intent.text()).toBe(201);
+    const i = (await intent.json()) as { uploadId: string; clientToken: string; uploadUrl: string };
+    const put = await sup.put(i.uploadUrl, {
+      headers: { authorization: `Bearer ${i.clientToken}`, "content-type": "application/pdf" },
+      data: PDF_BYTES,
+    });
+    expect(put.status()).toBe(200);
+    expect((await write(`/api/v1/uploads/${i.uploadId}/complete`, {})).status()).toBe(200);
+    const doc = await write(`/api/v1/supplier/orders/${o.publicId}/documents`, {
+      uploadId: i.uploadId,
+      kind: "pi",
+    });
+    expect(doc.status(), await doc.text()).toBe(201);
+    await sup.dispose();
+
+    const me = await staffPage(page, ["finance"]);
+    await open(page, INVOICES);
+    await page.getByTestId("record-invoice").click();
+    const rec = page.getByTestId("record-invoice-dialog");
+    await page.getByTestId("record-invoice-order").fill(o.publicId);
+    await page.getByTestId("record-invoice-find").click();
+    await expect(rec).toContainText(`Order found: ${o.publicId}`);
+    await pickOption(page, "Type", "Proforma invoice");
+    const number = `PI-${w.tok.slice(0, 8).toUpperCase()}`;
+    await page.getByTestId("record-invoice-number").fill(number);
+    await page.getByTestId("record-invoice-amount").fill("10500.00");
+    await rec.getByRole("radio", { name: "Use an order document" }).click();
+    // Choosing no document is refused in the dialog.
+    await page.getByTestId("record-invoice-dialog-confirm").click();
+    await expect(rec).toContainText("Choose the order's PI or CI document.");
+    await pickOption(page, "Order document", /^PI · /);
+    await checkPage(page, "record invoice from an order document");
+    await page.getByTestId("record-invoice-dialog-confirm").click();
+    await expect(page).toHaveURL(/\/admin\/finance\/invoices\/INV-\d+$/);
+    await loaded(page);
+    const inv = await db.invoice.findFirstOrThrow({ where: { orderId: o.id, number } });
+    expect(inv.type).toBe("proforma");
+    expect(inv.amountMinor).toBe(1_050_000n);
+    expect(inv.issuedById).toBe(me.id);
+    expect(inv.fileObjectId).not.toBeNull();
+    expect(await auditActions({ entityPublicId: inv.publicId })).toContain("invoice.created");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(inv.publicId);
+    await expect(page.getByTestId("invoice-detail")).toContainText(
+      `Proforma invoice ${number} · ${o.publicId}`,
+    );
+    const pdf = await page.request.get(`/api/v1/admin/finance/invoices/${inv.publicId}/pdf`);
+    expect(pdf.status()).toBe(200);
+    expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
   });
 
   test("@WF-100 @WF-101 spec 10 states: list loading → error → Try Again; detail error", async ({
