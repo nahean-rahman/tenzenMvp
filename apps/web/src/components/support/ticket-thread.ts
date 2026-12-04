@@ -24,7 +24,13 @@ export function toCaseMessage(
     id: m.id,
     body: m.body,
     party,
-    sender: { name: m.author.name, role: m.author.kind === "agent" ? "Tenzen Support" : null },
+    sender: {
+      name: m.author.name,
+      role:
+        [m.author.kind === "agent" ? "Tenzen Support" : null, m.sourceTicketId ? `from merged ${m.sourceTicketId}` : null]
+          .filter(Boolean)
+          .join(" · ") || null,
+    },
     isInternal: m.internal,
     isMine: !!m.author.userId && m.author.userId === myUserId,
     attachments: m.attachments.map((a) => ({
