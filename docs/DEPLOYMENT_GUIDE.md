@@ -50,7 +50,7 @@ Preview (staging): `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and the other `PG*`/`
 
 `BANK_DETAILS_ENCRYPTION_KEY` must be at least 32 characters and must differ from `AUTH_SECRET`; staging refuses to start with a dev-only value (`apps/web/src/env.ts`).
 
-GitHub Actions secrets: `VERCEL_AUTOMATION_BYPASS_SECRET`, `STAGING_SEED_USER_PASSWORD`.
+GitHub Actions secrets (names checked with `gh secret list`, 5 Dec 2026): `VERCEL_AUTOMATION_BYPASS_SECRET`, `STAGING_SEED_USER_PASSWORD`, `STAGING_TEST_SUPPORT_SECRET`, `STAGING_CRON_SECRET`.
 
 ### M1 additions (pending founder action, B-54)
 `scripts/ops/staging-secrets.sh` was extended in M1. When the founder re-runs it, it adds:
@@ -89,6 +89,13 @@ Flags resolve from code defaults in `packages/shared/src/feature-flags.ts` (D-10
 
 ## CI bundle budget
 The `bundle-budget` job in `.github/workflows/ci.yml` builds the app (`node scripts/with-db.mjs pnpm build`, APP_ENV=test) and runs `node scripts/bundle-budget.mjs`. Per route it sums the gzip size of the first-load scripts from the Turbopack manifests (`rootMainFiles` + the route's `entryJSFiles`, polyfills excluded) and fails when a route exceeds `scripts/bundle-budget.json` or its manifest is missing. Budgets (gzip KB, set in T3-19 from 3b0d77f): `/` 355, `/search` 360, `/suppliers` 360, `/c/:category` 360, PDP 365, profile 355, collection 355 (measured 341.5–350.6). Perf M2 S1 in `docs/KNOWN_ISSUES.md`. Lower a budget after a size win; raise one only with a reason in the commit message.
+
+## Staging gate, Lighthouse and dependency scan (M6)
+All three run on `deployment_status` (a successful Vercel deployment of `develop` or an `m<N>-*` branch), never on `workflow_dispatch`: GitHub dispatches only workflows that exist on the default branch `main`, which agents never touch (M6 R1, B-83).
+
+- **`e2e-preview.yml`** runs `./scripts/verify.sh <M> --base-url <deployment>`. When the selected milestone is M6 (an `m6-*` branch, or `develop` once M6 is verified) it runs `./scripts/verify.sh all --base-url …` instead (M6 e2e scope plus `staging-noindex` and `staging-health`). The verify step gets `VERCEL_AUTOMATION_BYPASS_SECRET`, `SEED_USER_PASSWORD`, `TEST_SUPPORT_SECRET` and `CRON_SECRET` (from `STAGING_CRON_SECRET`; journeys call `/api/cron/*` with it, ADR-012 H6). The full verify output is in the log and in the `playwright-report` artifact (`verify-output.log`). The staging curls in `verify.sh` send `x-vercel-protection-bypass` (and `x-vercel-skip-toolbar: 1`) when `VERCEL_AUTOMATION_BYPASS_SECRET` is set; the assertions are unchanged and the value is never printed.
+- **`lighthouse-staging.yml`** runs `node scripts/lighthouse-staging.mjs` (Lighthouse 13.7.0 Node API, Playwright's Chromium on a remote-debugging port) on `/` (WF-001), `/search?q=jute` (WF-003), the canonical page of seeded `PRD-5203` (WF-006) and `/buyer` (WF-024, signed in as seeded buyer `emma.schneider@example.test` with `STAGING_SEED_USER_PASSWORD`). The **mobile** preset (Lighthouse default emulation and simulated throttling, median of 3 runs) is the gate: performance ≥ 85 and accessibility ≥ 95 on every page, and the page must not redirect (for example to sign-in). The **desktop** preset (`desktop-config.js`), best-practices and SEO are informational (staging is noindex). Lines `LIGHTHOUSE <page>:<preset> perf= a11y= bp= seo=` and a table go to the log and the job summary; JSON and HTML reports are uploaded as artifact `lighthouse-reports`. The bypass secret is exchanged for Vercel's bypass cookie (`x-vercel-set-bypass-cookie`), and request headers are scrubbed from the reports. Local run: `BASE_URL=http://localhost:3100 SEED_USER_PASSWORD=… LH_RUNS=1 node scripts/lighthouse-staging.mjs`.
+- **`security.yml`**, job `pnpm-audit`: `pnpm audit --prod --audit-level high` (gate), `pnpm audit --audit-level high` on the whole tree (gate, unchanged) and a full informational report (artifact `pnpm-audit`). Runs on PRs to `develop` and weekly.
 
 ## Monitoring and alerting
 `vercel logs <deployment-url>` and `vercel inspect`; `GET /api/health` (`{"db":"ok"}`). Sentry once `SENTRY_DSN` exists.
