@@ -36,6 +36,7 @@ import {
   type AuditLogDetail,
   type AuditLogEntry,
 } from "./api";
+import { auditMoneyText } from "./money";
 import { AUDIT_RANGES, RANGE_LABEL, rangeBounds, withMaskMarkers, type AuditRange, type AuditUrlState } from "./filters";
 
 /** Entity types written by the platform (06 §13 entity filter); free text is accepted as well. */
@@ -171,7 +172,8 @@ export function AuditScreen({ initial, canExport }: { initial: AuditUrlState; ca
   };
   const filterActor = (id: string, name: string) => {
     setOpenId(null);
-    apply({ ...applied, actorId: id, actorName: name });
+    // "All actions by …" means every action of this actor: drop the entity and action filters (T5-28).
+    apply({ ...applied, actorId: id, actorName: name, action: null, entityType: null, entityId: null });
   };
 
   const onExport = async () => {
@@ -559,7 +561,12 @@ function AuditDetailBody({
         </div>
       ) : null}
       {before || after ? (
-        <JsonDiff before={before} after={after} label={`Changes in ${entityRef ?? entityTypeLabel(d.entityType)}`} />
+        <JsonDiff
+          before={before}
+          after={after}
+          label={`Changes in ${entityRef ?? entityTypeLabel(d.entityType)}`}
+          formatValue={(path, v, side) => auditMoneyText(side === "before" ? before : after, path, v)}
+        />
       ) : (
         <p className="t-small text-ink-muted">This entry records an action without a before / after change.</p>
       )}

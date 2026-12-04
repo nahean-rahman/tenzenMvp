@@ -24,6 +24,11 @@ export interface JsonDiffProps {
   defaultShowUnchanged?: boolean;
   /** Show raw paths (`shippingAddress.city`) instead of readable names. */
   rawPaths?: boolean;
+  /**
+   * Optional readable text for a value (e.g. a minor-unit amount as money). Return null to show the raw value only.
+   * The raw value stays visible next to it, so the stored data is never hidden behind formatting.
+   */
+  formatValue?: (path: string, value: unknown, side: "before" | "after") => string | null | undefined;
   className?: string;
 }
 
@@ -41,7 +46,7 @@ const KIND_CLASS: Record<JsonDiffKind, string> = {
   unchanged: "bg-neutral-100 text-ink-muted",
 };
 
-function Value({ v, side }: { v: unknown; side: "before" | "after" }) {
+function Value({ v, side, formatted }: { v: unknown; side: "before" | "after"; formatted?: string | null | undefined }) {
   if (v === undefined) return <span className="text-ink-muted italic">Not present</span>;
   if (isMaskedValue(v))
     return (
@@ -53,6 +58,14 @@ function Value({ v, side }: { v: unknown; side: "before" | "after" }) {
     );
   const text = jsonValueText(v);
   const Tag = side === "before" ? "del" : "ins";
+  if (formatted) {
+    return (
+      <Tag className="text-[13px] leading-5 text-ink no-underline [overflow-wrap:anywhere]">
+        <span className="font-semibold">{formatted}</span>{" "}
+        <span className="font-mono text-ink-muted">(stored as {text})</span>
+      </Tag>
+    );
+  }
   return (
     <Tag className="font-mono text-[13px] leading-5 text-ink no-underline [overflow-wrap:anywhere]">
       {text}
@@ -72,6 +85,7 @@ export function JsonDiff({
   label,
   defaultShowUnchanged = false,
   rawPaths,
+  formatValue,
   className,
 }: JsonDiffProps) {
   const [showUnchanged, setShowUnchanged] = useState(defaultShowUnchanged);
@@ -80,6 +94,10 @@ export function JsonDiff({
   const unchanged = all.filter((r) => r.kind === "unchanged").length;
   const rows = showUnchanged ? all : all.filter((r) => r.kind !== "unchanged");
   const name = (r: JsonDiffRow) => (rawPaths ? r.path : jsonPathLabel(r.path));
+  const fmt = (r: JsonDiffRow, side: "before" | "after") => {
+    const v = side === "before" ? r.before : r.after;
+    return formatValue && v !== undefined && !isMaskedValue(v) ? formatValue(r.path, v, side) : null;
+  };
   const tag = (k: JsonDiffKind) => (
     <span className={cn("t-mono-caps rounded-sm px-1.5 uppercase", KIND_CLASS[k])}>
       {KIND_LABEL[k]}
@@ -126,10 +144,10 @@ export function JsonDiff({
                   </th>
                   <td className="border-b border-line py-2 pr-3">{tag(r.kind)}</td>
                   <td className="border-b border-line py-2 pr-3">
-                    <Value v={r.before} side="before" />
+                    <Value v={r.before} side="before" formatted={fmt(r, "before")} />
                   </td>
                   <td className="border-b border-line py-2">
-                    <Value v={r.after} side="after" />
+                    <Value v={r.after} side="after" formatted={fmt(r, "after")} />
                   </td>
                 </tr>
               ))}
@@ -150,11 +168,11 @@ export function JsonDiff({
                   <dl className="t-small m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
                     <dt className="text-ink-muted">Before</dt>
                     <dd className="m-0">
-                      <Value v={r.before} side="before" />
+                      <Value v={r.before} side="before" formatted={fmt(r, "before")} />
                     </dd>
                     <dt className="text-ink-muted">After</dt>
                     <dd className="m-0">
-                      <Value v={r.after} side="after" />
+                      <Value v={r.after} side="after" formatted={fmt(r, "after")} />
                     </dd>
                   </dl>
                 </li>
