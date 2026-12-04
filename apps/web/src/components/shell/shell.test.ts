@@ -238,24 +238,30 @@ describe("supplier, admin and support entry points (ADR-007 §8; M3/M4 switches 
       "/supplier/notifications",
       "/supplier/settings/profile",
     ]);
-    expect(hrefs("admin")).toEqual(
-      expect.arrayContaining([
-        "/admin",
-        "/admin/verification",
-        "/admin/moderation",
-        "/admin/settings/verification",
-        "/admin/users",
-        "/admin/suppliers",
-        "/admin/categories",
-        "/admin/categories/hs-codes",
-        "/admin/inquiries",
-        "/admin/rfqs",
-        "/admin/quotations",
-        "/admin/orders",
-        "/admin/shipments",
-        ...M5.admin,
-      ]),
-    );
+    // Exact and ordered (SF-1): every admin entry point, M5 ones included, in sidebar order.
+    expect(hrefs("admin")).toEqual([
+      "/admin",
+      "/admin/verification",
+      "/admin/moderation",
+      "/admin/settings/verification",
+      "/admin/disputes",
+      "/admin/users",
+      "/admin/suppliers",
+      "/admin/categories",
+      "/admin/categories/hs-codes",
+      "/admin/inquiries",
+      "/admin/rfqs",
+      "/admin/quotations",
+      "/admin/orders",
+      "/admin/shipments",
+      "/admin/finance",
+      "/admin/finance/invoices",
+      "/admin/finance/settlements",
+      "/admin/finance/exceptions",
+      "/admin/settings/currency",
+      "/admin/audit",
+      "/admin/settings",
+    ]);
     expect(hrefs("support")).toEqual(["/support", ...M5.support]);
   });
 
