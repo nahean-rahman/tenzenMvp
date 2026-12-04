@@ -1,8 +1,51 @@
 # Changelog
 All notable changes are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/), [SemVer](https://semver.org/)).
 
-## [Unreleased] — M4 Orders and fulfilment
-Branch `m4-fulfilment`, not yet merged into `develop`. Evidence: `docs/TRACEABILITY.md` (98/98 screens Done, 332/332 APIs done; `node scripts/trace-check.mjs M4` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M4/` with their "Fixes (T4-43)" sections (reviewer, qa, ux-reviewer, accessibility and seo `BLOCKING=0`; security `CRITICAL=0 HIGH=0`; the one performance blocking finding, P1, fixed in `670cae1`). `./scripts/verify.sh M4` passed at `2f4e4cf` (unit 1517, api 1126, e2e 3114 passed / 0 failed / 581 skipped); the gate re-runs after the T4-43 fix loop in T4-45.
+## [Unreleased] — M5 Money, trust, support
+Branch `m5-money-trust-support`, not yet merged into `develop`. The M5 gate (T5-30) has not run yet. Evidence: `docs/TRACEABILITY.md` (126/126 screens Done, 445/445 APIs done; `node scripts/trace-check.mjs M5` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M5/`.
+
+### Added
+- **Payments and clearance.** Finance dashboard and operations: a clearance queue on one eligibility predicate (Pending Clearance, eligible 3 days after confirmation, no open dispute, not held), Clear moving the order to Payment Cleared → Completed in one transaction, Finance holds with a reason and release to the stored prior status, dispute holds, and receipt and refund records (WF-099, WF-071; PAY-01…09; CTO D2–D4). Finance Exceptions list (STL-09).
+- **Settlements.** Batches per supplier and currency with a `bank_last4` snapshot. The two-person rule applies above $50,000: the first approval is a non-status update and a second, different Finance user moves the batch to Processing (409 `second_approver_required`). Mark paid with a bank reference moves the payments to Settled. Also mark failed (Super Admin alert) and retry, plus CSV / XLSX exports (WF-102; STL-01…07, STL-10; CTO D5).
+- **Invoices and FX.** Invoice records from an uploaded PDF or the order's PI / CI document (WF-100, WF-101; INV-01…08; CTO D6), buyer invoices (WF-028; INV-05/06), supplier finance with payments, settlement history, payouts history and invoices (WF-053, WF-054 tracking-only; SFIN-01…04), and the USD/BDT rate screen (WF-103; FX-02/03).
+- **Disputes.** Buyer and supplier intake within the BR-DSP-04 window, with category, claimed amount and evidence; the case view shares the intake route (WF-105; DSP-01…08; CTO D7). The admin list and board (WF-072 = WF-106) and the case detail (WF-073 = WF-107) support assign, investigate, request info from a named party, resume, escalate (non-status), a 3-way thread with internal notes (WF-108) and resolve with a decision and a refund cap (WF-109). Holds are released on the last open dispute; ADSP-01…12; `dispute_events` timeline.
+- **Support console.** Agent dashboard (WF-077), ticket list with saved views, SLA indicators and bulk actions (WF-078), queue view with manual assignment (WF-080), and ticket detail (WF-079). The detail has assign, reply / internal note, pending / resume, resolve with type and summary, reopen, merge, escalations with a target-team close (TKT-15/16), KB links and canned responses. Also: create on behalf (incl. the `internal` channel), customer lookup, the SLA dashboard with read-only BR-TKT-02 targets and escalation rules (WF-081, D-10), knowledge base and editor (WF-082, WF-083, D-10), support settings and team (WF-084, D-10), and supplier support tickets at `/supplier/support`.
+- **Admin platform.** Dashboard on live queries (WF-058; ADASH-01, metric definitions B-100). Audit log search with a JSON diff, entity timeline, own-area scope, masked finance values and an audited Super Admin export (WF-074; AUD-01…03). System settings with maintenance mode, the settings index and the sections roles (custom roles ROLE-01…04), notification templates (NTPL-01/02), marketplace, orders and security (WF-075; SET-01/02).
+- **Notifications.** Buyer and supplier notification centres with the 05 §13 type filter and preferences (WF-055, `/buyer/notifications`; NTF-01 `type`, NPREF; SMS "later"), plus supplier profile and security settings. ORD-15 buyer order facets replace the second ORD-05 call (C5-3).
+- **Jobs.** CRON-07 ticket SLA (at risk / breached / first response events, escalation rules, auto-close 5 days after resolution) and CRON-08 dispute auto-close 7 days after resolution, both in `staging-cron.yml` (pending until the merge). CRON-06 auto-clear is behind FF_AUTO_CLEAR (off).
+- **Schema.** Migration `20261203100000_m5_money_trust_support` adds hold state, settlement approvals, dispute and ticket events, escalations, canned responses, notification templates, custom roles and flag-only tables. Two T5-28 migrations add a refused-keys CHECK and three performance indexes. The seed covers every payment, settlement, dispute and ticket status.
+- **Design system.** Settlement, dispute and ticket badges, `SlaIndicator`, `MaskedAmount`, `TwoPersonApprovalBanner`, `EvidenceGallery`, `CaseThread`, `QueueBoard`, KPI tiles and charts, `JsonDiff`, with a `/__styleguide/money-trust` page.
+- **Proposed features behind off flags** (founder items B-96…B-106, issues #28–#33 and #36–#40): escalation routing, refund outcomes, invoice status, settlement guards, editable platform settings, dispute party resume, bank-change alerts, FX rate band and aggregate two-person bar. B-104…B-106 are logged only.
+- **Tests.** API tests for every M5 operation (full suite 1337/1337 at T5-29). Playwright specs tagged `@WF-xxx` for every M5 screen. The M5 permission matrix, concurrency and impersonation specs. The journeys `@J1`, `@J3`, `@J4`.
+
+### Changed
+- Release switches: `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` were removed (T5-00, C5-5). `FF_RELEASE_M5_MONEY_SUPPORT` ships on, so the buyer, supplier, admin and support navigation and the M4 entry points reach the M5 screens: WF-026 "Report a problem" and invoices, WF-050 "Report issue" and "View settlement", WF-069 linked tickets and disputes (T5-19, CTO D1). The M0–M4 specs now assert those entry points as visible.
+- AORD-04 force status still refuses `payment_cleared` / `completed`; clearing goes through PAY-05 (C5-4, CTO D4).
+- Performance fixes from the M5 review: public first-load JS is back under budget with Turbopack `minChunkSize` 10 KB (PDP 305.8 → 273.7 KB, `409e694`). TKT-02 views, sorting and counts run in SQL, SLA-01 uses one GROUP BY, AUD-01 uses an exact public-id match, AUD-03 streams its CSV, ADASH-01 counts tickets in SQL, and new ticket / job-failure / accepted-order indexes were added (`fe75b2b`, `5af95c3`, `1b3273c`, `eae6cc7`, `c4f0349`, `c95a0e1`).
+- UX and accessibility fixes from the M5 review: focus never drops to the body after an action, the approval chip reflows at 320 px, work queues are tables from about 1150 px, the dispute rail shows at 1280, long names wrap, and copy was improved (`dfb091a`, `ff5cdff`, `bd6151c`, `a6a34b1`, `0389a5e`, `b834043`).
+
+### Fixed
+- A payment held from Payment Received no longer gets stuck when delivery is confirmed during the hold (reviewer R1, `66108bf`).
+- PAY-08 refuses a refund while the payment is in an unpaid settlement (R3, `afe768c`). An escalation rule's reassign no longer leaves a ticket without an assignee (R4, `26338d4`). TKT-05 links only records of the ticket's company (R7, `9fed53e`). Staging cron no longer lists the M4 jobs as pending (`6dd2e91`).
+
+### Security
+- The two-person bar uses each order's frozen USD rate, so an FX-03 change cannot avoid the second approval (S1 HIGH, `a71c817`).
+- Custom roles cannot grant `admin.staff.manage`, `admin.settings.roles`, `admin.settings.security` or `admin.users.reset_access`; a DB CHECK backs this (S3, `0c814fc`).
+- View-as is read-only in the services too: notification and own-ticket writes and the Contact Support forms (S4, `d165d4d`, `51a45a7`). Merged-ticket messages follow the caller's ticket scope (S5, `357645c`). An invoice's currency must match its order (S6, `9fe0282`).
+
+### Known issues
+See `docs/KNOWN_ISSUES.md` (rows marked "(M5)"):
+- the review reports are not yet refreshed after T5-28;
+- UX-7 / 10 / 11 / 13 and A11Y-6;
+- buffered finance and user exports;
+- a refund in a Failed settlement needs a decision, as does the B-30 reassign;
+- unescaped `%` / `_` in substring search;
+- Lighthouse was not run;
+- the experimental Turbopack `minChunkSize` setting;
+- security S7 (receipt upload purpose, flag off).
+
+## M4 Orders and fulfilment — merged into `develop` as `5d49f0b`
+Branch `m4-fulfilment`, merged (PR #25). The notes below were written before the merge. Evidence: `docs/TRACEABILITY.md` (98/98 screens Done, 332/332 APIs done; `node scripts/trace-check.mjs M4` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M4/` with their "Fixes (T4-43)" sections (reviewer, qa, ux-reviewer, accessibility and seo `BLOCKING=0`; security `CRITICAL=0 HIGH=0`; the one performance blocking finding, P1, fixed in `670cae1`). `./scripts/verify.sh M4` passed at `2f4e4cf` (unit 1517, api 1126, e2e 3114 passed / 0 failed / 581 skipped); the gate re-runs after the T4-43 fix loop in T4-45.
 
 ### Added
 - **Buyer ordering.** "Request order" adds lines to one Draft per supplier (the cart; ORD-01, CTO D6, direct-order price BR-ORD-37 / B-93), checkout with review & shipping, payment terms and confirmation (WF-020…023; ORD-02…04), buyer dashboard (WF-024; BDASH-01), orders list and detail with lifecycle, timeline, items, payment status, documents, messages, cancel, reorder and confirm delivery (WF-025, WF-026, WF-095; ORD-05…13), shipments list and tracking (WF-027, `/buyer/shipments`; BSHP-01…03).
