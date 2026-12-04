@@ -4,27 +4,41 @@
 // the REAL M4 API (ORD-01…03, SORD-03/06/09, SSHP-02/05) by ../buyer/m4-order-fixtures.ts, then every M5 step goes
 // through the real UI or the real API. Seed rows are only read.
 //
-// The controllable clock. Clearance eligibility is a read-time predicate on the server clock (CTO D2:
-// `clearance_eligible_at <= now`), and the jobs (CRON-07, CRON-08) take a `now` only with APP_ENV test/development
-// (server/http/cron.ts). "+N days" is therefore done the way the M5 cron specs do it: the journey's OWN rows are moved
-// N days into the past (the confirmation and the eligibility instant together, the dispute's or the ticket's
-// resolution), and the jobs run at a `now` just before and just after the due instant. Both job instants are in the
-// past (the journeys move their dispute / ticket 30 days back, further than any other spec backdates its rows), so
-// no other test's rows become due; the job steps run in one project (ONCE) so two widths never close each other's.
+// Fixtures and time (T6-16, ./trade.ts): with TEST_SUPPORT_SECRET in the runner environment (remote, or a local run that
+// exports it) the world comes from the test-support API (TSUP-03 trade_world) and "+N days" ages the journey's OWN
+// namespaced rows (TSUP-07) before the real cron routes run at real time (ADR-012); otherwise (local `pnpm e2e`) the
+// world is written to the run's database and the rows are backdated, the jobs running at a `now` test clock just before
+// and just after the due instant (APP_ENV=test only). Every assertion reads the product API (AORD-02, PAY-09, AUD-01,
+// NTF-01, STL-01/03, ADSP-02, TKT-04) in both modes. The job steps run in one project (ONCE) so two widths never close
+// each other's records.
 import { randomInt, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { db, isolateClient } from "../auth/helpers";
 import { enrolledStaffSession } from "../auth/staff-api";
-import { buyerCompany, placeOrder, supplierWithProduct } from "../buyer/m4-order-fixtures";
-import { apiSession, baseOrigin, signInOn, token } from "./m3-helpers";
+import { harnessHeadersFirstPartyOnly } from "../remote";
+import { baseOrigin, signInOn, token } from "./m3-helpers";
+import {
+  DAY,
+  HOUR,
+  VIA_TSUP,
+  adminOrder,
+  adminPayment,
+  age,
+  apiAs,
+  auditActions,
+  cron,
+  getJson,
+  notices,
+  orderFor,
+  tradeWorld,
+  type World,
+} from "./trade";
 
-export { db, token };
+export { DAY, HOUR, VIA_TSUP, notices, token, tradeWorld };
+export type TradeWorld = World;
 
-export const DAY = 86_400_000;
-export const HOUR = 3_600_000;
 /** The QA widths (375 / 768 / 1280). */
 export const QA_WIDTHS = ["chromium-375", "chromium-768", "chromium-1280"];
 /** Jobs move shared database state: the job steps run in one project only. */
@@ -37,62 +51,36 @@ export function qaWidthsOnly() {
 
 // ---- world ---------------------------------------------------------------------------------------------------------
 
-/**
- * A buyer company (owner, manager, viewer, a ship-to address) and a Verified supplier with one approved product and a
- * payout bank account ending 4417, both named after a new token.
- */
-export async function tradeWorld(tag: string) {
-  const tok = token();
-  const b = await buyerCompany(`${tag}-${tok.slice(0, 6)}`);
-  const s = await supplierWithProduct(`${tag}-${tok.slice(6, 12)}`);
-  const buyerName = `Hamburg ${tok} Home GmbH (fictional)`;
-  const supplierName = `Rupsha ${tok} Jute Mills Ltd (fictional)`;
-  await db.buyerCompany.update({ where: { id: b.companyId }, data: { name: buyerName } });
-  await db.supplierCompany.update({
-    where: { id: s.companyId },
-    data: { legalName: supplierName, brandName: supplierName },
-  });
-  await db.supplierBankAccount.create({
-    data: {
-      supplierId: s.companyId,
-      bankName: "Fictional Bank",
-      accountNameEnc: Buffer.from("x"),
-      accountNumberEnc: Buffer.from("y"),
-      last4: "4417",
-      isPrimary: true,
-    },
-  });
-  return { tok, b, s, buyerName, supplierName };
-}
-export type TradeWorld = Awaited<ReturnType<typeof tradeWorld>>;
-
 /** An order of the world driven to In Transit through the real M4 API. */
-export async function inTransitOrder(w: TradeWorld, quantity = 600) {
-  const { orderId, shipmentId } = await placeOrder(w.b, w.s, "in_transit", { quantity });
+export async function inTransitOrder(w: World, quantity = 600) {
+  const { orderId, shipmentId } = await orderFor(w, "in_transit", { quantity });
   return { orderId, shipmentId: shipmentId! };
 }
 
 /** ORD-08 by the buyer owner through the real API (condition good). */
-export async function confirmDeliveryApi(w: TradeWorld, orderId: string) {
-  const api = await apiSession(w.b.owner.email);
-  try {
-    const r = await api.post(`/api/v1/buyer/orders/${orderId}/confirm-delivery`, {
-      headers: { "idempotency-key": randomUUID() },
-      data: { condition: "good" },
-    });
-    expect(r.status(), await r.text()).toBe(200);
-  } finally {
-    await api.dispose();
-  }
+export async function confirmDeliveryApi(w: World, orderId: string) {
+  const api = await apiAs(w.b.owner.email);
+  const r = await api.post(`/api/v1/buyer/orders/${orderId}/confirm-delivery`, {
+    headers: { "idempotency-key": randomUUID() },
+    data: { condition: "good" },
+  });
+  expect(r.status(), await r.text()).toBe(200);
 }
 
 // ---- the clock -----------------------------------------------------------------------------------------------------
 
 /**
  * "+`days`" for clearance: moves this order's delivery, confirmation and its payment's eligibility instant `days`
- * (plus `extraMs`) into the past, keeping `clearance_eligible_at = confirmed + 72 h` (BR-PAY-03).
+ * (plus a little) into the past, keeping `clearance_eligible_at = confirmed + 72 h` (BR-PAY-03). TSUP mode: TSUP-07 on
+ * the order and its payment (whole hours: `days` × 24 + 1); DB mode: the rows, `days` + `extraMs`.
  */
-export async function clearanceClock(orderPublicId: string, days: number, extraMs = 60_000) {
+export async function clearanceClock(w: World, orderPublicId: string, days: number, extraMs = 60_000) {
+  if (VIA_TSUP) {
+    const hours = days * 24 + Math.max(1, Math.ceil(extraMs / HOUR));
+    await age(w, "orders", orderPublicId, hours);
+    await age(w, "payments", orderPublicId, hours);
+    return;
+  }
   const o = await db.order.findUniqueOrThrow({
     where: { publicId: orderPublicId },
     select: { id: true, deliveredAt: true, deliveryConfirmedAt: true },
@@ -113,17 +101,9 @@ export async function clearanceClock(orderPublicId: string, days: number, extraM
   });
 }
 
-const cronAuth = () => ({
-  authorization: `Bearer ${process.env.CRON_SECRET || DEV_ONLY_CRON_SECRET}`,
-});
-
-/** Runs a cron route at `at` (test clock); returns its JSON body. */
+/** Runs a cron route: at `at` (test clock) in DB mode, at real time in TSUP mode; returns its JSON body. */
 export async function runJob(page: Page, job: string, at: Date) {
-  const r = await page.request.get(`/api/cron/${job}?now=${encodeURIComponent(at.toISOString())}`, {
-    headers: cronAuth(),
-  });
-  expect(r.status(), await r.text()).toBe(200);
-  return (await r.json()) as { job: string; affectedIds?: string[] };
+  return cron(page.request, job, VIA_TSUP ? undefined : at);
 }
 
 // ---- actors --------------------------------------------------------------------------------------------------------
@@ -136,6 +116,8 @@ export async function actorPage(browser: Browser) {
     viewport: use.viewport ?? null,
     extraHTTPHeaders: use.extraHTTPHeaders ?? {},
   });
+  // Remote: harness headers stay first-party (remote.ts; uploads go straight to the Blob API).
+  await harnessHeadersFirstPartyOnly(ctx);
   return ctx.newPage();
 }
 
@@ -151,6 +133,11 @@ export async function staffOn(browser: Browser, roles: StaffRole[], label: strin
   const page = await actorPage(browser);
   await isolateClient(page);
   const u = await enrolledStaffSession(page, roles, `j5-${roles.join("-")}`);
+  if (VIA_TSUP) {
+    // TSUP-03 names its staff `<Role> <namespace> (fictional)`, unique per call: read it from ME-01.
+    const me = await getJson<{ user: { name: string } }>(page.request, "/api/v1/me");
+    return { page, user: { id: u.id, email: u.email, name: me.user.name } };
+  }
   const name = `${label} ${randomUUID().slice(0, 6)} (fictional)`;
   await db.user.update({ where: { id: u.id }, data: { name } });
   return { page, user: { id: u.id, email: u.email, name } };
@@ -245,51 +232,36 @@ export async function openNotice(page: Page, centre: string, title: string, land
   });
 }
 
-// ---- database reads ------------------------------------------------------------------------------------------------
+// ---- reads through the product API ---------------------------------------------------------------------------------
 
-/** Audit actions of one entity, oldest first. */
-export const auditOf = async (entityId: string) =>
-  (
-    await db.auditLog.findMany({
-      where: { entityId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { action: true },
-    })
-  ).map((a) => a.action);
+/** Audit actions of one entity (AUD-01 by entity type and public id or UUID), oldest first. */
+export const auditOf = (reader: APIRequestContext, entityType: string, entityId: string) =>
+  auditActions(reader, entityType, entityId);
 
-/** The order, its payment row and its `order_events` (`kind[:toStatus]`). */
-export async function orderState(publicId: string) {
-  const o = await db.order.findUniqueOrThrow({
-    where: { publicId },
-    select: {
-      id: true,
-      status: true,
-      hasOpenDispute: true,
-      deliveryConfirmedAt: true,
-      payments: true,
+/**
+ * The order (AORD-02), its payment (PAY-09) and its timeline (`kind[:toStatus]`, oldest first), read by a Super Admin
+ * (amounts unmasked).
+ */
+export async function orderState(reader: APIRequestContext, publicId: string) {
+  const o = await adminOrder(reader, publicId);
+  expect(o.payment, `${publicId} has a payment record`).toBeTruthy();
+  const p = await adminPayment(reader, o.payment!.id);
+  const at = (s: string | null | undefined) => (s ? new Date(s) : null);
+  return {
+    id: o.id,
+    status: o.status,
+    hasOpenDispute: o.hasOpenDispute,
+    deliveryConfirmedAt: at(o.delivery.confirmedAt),
+    events: o.events,
+    payment: {
+      id: p.id,
+      status: p.status,
+      holdSource: p.hold?.source ?? null,
+      clearanceEligibleAt: at(o.payment!.clearanceEligibleAt),
+      clearedById: p.clearedBy?.id ?? null,
+      amountMinor: BigInt(p.amount!.amountMinor),
     },
-  });
-  const events = (
-    await db.orderEvent.findMany({
-      where: { orderId: o.id },
-      orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }],
-      select: { kind: true, toStatus: true },
-    })
-  ).map((e) => `${e.kind}${e.toStatus ? `:${e.toStatus}` : ""}`);
-  return { ...o, payment: o.payments[0]!, events };
-}
-
-/** Notifications of one type for a user whose title, body, link or data mention `needle`. */
-export async function notices(userId: string, type: string, needle: string) {
-  const rows = await db.notification.findMany({
-    where: { userId, type },
-    select: { title: true, body: true, link: true, data: true },
-  });
-  return rows.filter((n) =>
-    [n.title, n.body ?? "", n.link ?? "", JSON.stringify(n.data ?? {})].some((s) =>
-      s.includes(needle),
-    ),
-  );
+  };
 }
 
 /** Random suffix for references. */

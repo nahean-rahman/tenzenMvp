@@ -16,17 +16,19 @@
 //      Pending (the supplier's reply resumes it, BR-TKT-13), escalates to Operations, who close the escalation with a
 //      note; the agent resolves it with a type and a summary (WF-079); the supplier sees Resolved; +5 days CRON-07
 //      auto-closes it (job clock, once per run) and the supplier is told; the audit log holds every step.
-// Local only (trade fixtures, staff TOTP and the database). 375 / 768 / 1280.
-import { expect, test, type Page } from "@playwright/test";
-import { REMOTE } from "../remote";
-import { NEEDS_TRADE_FIXTURES } from "./m3-helpers";
+// Local and remote (T6-16): fixtures and time through the test-support API when TEST_SUPPORT_SECRET is set (TSUP-07
+// ages the journey's own dispute / ticket, the cron routes run at real time), the run's database and the job clock
+// otherwise (./trade.ts); every check reads the product API. 375 / 768 / 1280.
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { db } from "../auth/helpers";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import {
   DAY,
+  VIA_TSUP,
   auditOf,
   checkPage,
   clearanceClock,
   confirmDeliveryApi,
-  db,
   inTransitOrder,
   isOnce,
   notices,
@@ -43,11 +45,37 @@ import {
   visit,
   write,
 } from "./m5-helpers";
+import {
+  NEEDS_TRADE_HARNESS,
+  TRADE_RUNNABLE,
+  age,
+  apiAs,
+  auditRows,
+  getJson,
+  releaseTrade,
+  staffApi,
+} from "./trade";
 
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_TRADE_FIXTURES);
+  test.skip(!TRADE_RUNNABLE, NEEDS_TRADE_HARNESS);
   qaWidthsOnly();
 });
+// Trade namespaces first (their rows reference the staff fixtures), then the staff namespaces.
+test.afterEach(releaseTrade);
+test.afterAll(releaseStaffFixtures);
+
+/** ADSP-02 (staff). */
+const disputeOf = (reader: APIRequestContext, id: string) =>
+  getJson<{ status: string; decision: string | null }>(reader, `/api/v1/admin/disputes/${id}`);
+/** TKT-04 (staff). */
+const ticketOf = (reader: APIRequestContext, id: string) =>
+  getJson<{
+    status: string;
+    category: string;
+    channel: string;
+    requester: { kind: string };
+    escalations: { id: string; status: string }[];
+  }>(reader, `/api/v1/support/tickets/${id}`);
 
 const OPS = "/admin/finance?tab=operations";
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -92,11 +120,16 @@ test.describe("@J4 admin & operations journey", () => {
     browser,
   }) => {
     test.setTimeout(480_000);
+    const startedAt = new Date(Date.now() - 60_000).toISOString();
     const w = await tradeWorld("j4d");
+    // Reads through AORD-02 / PAY-09 / ADSP-02 / AUD-01 as a Super Admin (amounts unmasked).
+    const reader = (await staffApi("super_admin", "j4d-reader")).api;
+    const supApi = await apiAs(w.s.owner.email);
+    const buyerApi = await apiAs(w.b.owner.email);
     const { orderId } = await inTransitOrder(w);
     await confirmDeliveryApi(w, orderId);
-    await clearanceClock(orderId, 3);
-    let st = await orderState(orderId);
+    await clearanceClock(w, orderId, 3);
+    let st = await orderState(reader, orderId);
     expect([st.status, st.payment.status]).toEqual(["delivered", "pending_clearance"]);
     const fin = await staffOn(browser, ["finance"], `J4 Finance ${w.tok.slice(0, 4)}`);
     await queue(fin.page, "eligible", orderId);
@@ -123,10 +156,10 @@ test.describe("@J4 admin & operations journey", () => {
     const caseUrl = `/buyer/orders/${orderId}/dispute?case=${id}`;
     await expect(buyer.getByTestId("dispute-status")).toContainText("Open");
     await checkPage(buyer);
-    const dsp = await db.dispute.findUniqueOrThrow({ where: { publicId: id } });
+    expect((await disputeOf(reader, id)).status).toBe("open");
 
     // Clearance held: Blocked "Held: dispute", nothing offered, PAY-05 409 blockedBy dispute.
-    st = await orderState(orderId);
+    st = await orderState(reader, orderId);
     expect([st.payment.status, st.payment.holdSource, st.hasOpenDispute]).toEqual([
       "on_hold",
       "dispute",
@@ -151,7 +184,7 @@ test.describe("@J4 admin & operations journey", () => {
     );
     expect([held.status, held.details?.blockedBy]).toEqual([409, "dispute"]);
     // The supplier is told (BR-NOT-12).
-    await expect.poll(() => notices(w.s.owner.id, "dispute.opened_supplier", id)).toHaveLength(1);
+    await expect.poll(() => notices(supApi, "dispute.opened_supplier", id)).toHaveLength(1);
 
     // ---- Step 2: the Admin dashboard reads live data (WF-058) ----------------------------------------------------------
     const sa = await staffOn(browser, ["super_admin"], `J4 Admin ${w.tok.slice(0, 4)}`);
@@ -217,7 +250,7 @@ test.describe("@J4 admin & operations journey", () => {
     await checkPage(off.page);
 
     // The buyer opens the notice and answers on the case page.
-    await expect.poll(() => notices(w.b.owner.id, "dispute.updated_buyer", id)).not.toHaveLength(0);
+    await expect.poll(() => notices(buyerApi, "dispute.updated_buyer", id)).not.toHaveLength(0);
     await openNotice(buyer, "/buyer/notifications", `Dispute ${id} updated`, caseUrl);
     await settledPage(buyer);
     await expect(buyer.getByTestId("info-requested")).toContainText(
@@ -262,7 +295,7 @@ test.describe("@J4 admin & operations journey", () => {
     await checkPage(off.page);
 
     // Hold released: the payment is eligible again in the Finance queue.
-    st = await orderState(orderId);
+    st = await orderState(reader, orderId);
     expect([st.payment.status, st.payment.holdSource, st.hasOpenDispute]).toEqual([
       "pending_clearance",
       null,
@@ -274,8 +307,8 @@ test.describe("@J4 admin & operations journey", () => {
     await expect(fin.page.getByTestId(`details-${orderId}`)).toHaveCount(0);
 
     // Parties notified (BR-NOT-12); the buyer reads the decision from the notice; the supplier sees it too.
-    await expect.poll(() => notices(w.b.owner.id, "dispute.resolved_buyer", id)).toHaveLength(1);
-    expect(await notices(w.s.owner.id, "dispute.resolved_supplier", id)).toHaveLength(1);
+    await expect.poll(() => notices(buyerApi, "dispute.resolved_buyer", id)).toHaveLength(1);
+    expect(await notices(supApi, "dispute.resolved_supplier", id)).toHaveLength(1);
     await openNotice(buyer, "/buyer/notifications", `Dispute ${id} resolved`, caseUrl);
     await settledPage(buyer);
     await expect(buyer.getByTestId("dispute-outcome")).toContainText("Replacement");
@@ -297,35 +330,34 @@ test.describe("@J4 admin & operations journey", () => {
 
     // ---- +7 days: CRON-08 closes it (job clock; once per run, it moves shared state) ------------------------------------
     if (isOnce()) {
-      const shift = 30 * DAY;
-      const row = await db.dispute.findUniqueOrThrow({ where: { id: dsp.id } });
-      const resolvedAt = new Date(row.resolvedAt!.getTime() - shift);
-      await db.dispute.update({
-        where: { id: dsp.id },
-        data: {
-          createdAt: new Date(row.createdAt.getTime() - shift),
-          investigationStartedAt: row.investigationStartedAt
-            ? new Date(row.investigationStartedAt.getTime() - shift)
-            : null,
-          resolvedAt,
-        },
-      });
-      const early = await runJob(
-        page,
-        "disputes-auto-close",
-        new Date(resolvedAt.getTime() + 7 * DAY - 60_000),
-      );
+      // The due instant: TSUP mode ages the dispute (TSUP-07) to an hour before it and runs the job at real time;
+      // DB mode moves it 30 days back and runs the job at a clock a minute before and after.
+      let dueAt = new Date();
+      if (VIA_TSUP) {
+        await age(w, "disputes", id, 7 * 24 - 1);
+      } else {
+        const shift = 30 * DAY;
+        const row = await db.dispute.findUniqueOrThrow({ where: { publicId: id } });
+        const resolvedAt = new Date(row.resolvedAt!.getTime() - shift);
+        await db.dispute.update({
+          where: { id: row.id },
+          data: {
+            createdAt: new Date(row.createdAt.getTime() - shift),
+            investigationStartedAt: row.investigationStartedAt
+              ? new Date(row.investigationStartedAt.getTime() - shift)
+              : null,
+            resolvedAt,
+          },
+        });
+        dueAt = new Date(resolvedAt.getTime() + 7 * DAY);
+      }
+      const early = await runJob(page, "disputes-auto-close", new Date(dueAt.getTime() - 60_000));
       expect(early.affectedIds ?? []).not.toContain(id);
-      expect((await db.dispute.findUniqueOrThrow({ where: { id: dsp.id } })).status).toBe(
-        "resolved",
-      );
-      const due = await runJob(
-        page,
-        "disputes-auto-close",
-        new Date(resolvedAt.getTime() + 7 * DAY + 60_000),
-      );
+      expect((await disputeOf(reader, id)).status).toBe("resolved");
+      if (VIA_TSUP) await age(w, "disputes", id, 1);
+      const due = await runJob(page, "disputes-auto-close", new Date(dueAt.getTime() + 60_000));
       expect(due.affectedIds).toContain(id);
-      const closed = await db.dispute.findUniqueOrThrow({ where: { id: dsp.id } });
+      const closed = await disputeOf(reader, id);
       expect([closed.status, closed.decision]).toEqual(["closed", "replacement"]);
       await visit(buyer, caseUrl);
       await expect(buyer.getByTestId("dispute-status")).toContainText("Closed");
@@ -340,7 +372,7 @@ test.describe("@J4 admin & operations journey", () => {
     await buyer.context().close();
 
     // ---- Step 9: the audit trail shows every step (WF-074) --------------------------------------------------------------
-    const dispActions = await auditOf(dsp.id);
+    const dispActions = await auditOf(reader, "Dispute", id);
     expect(dispActions.slice(0, 7)).toEqual([
       "dispute.opened",
       "dispute.assigned",
@@ -352,7 +384,7 @@ test.describe("@J4 admin & operations journey", () => {
     ]);
     expect(dispActions[7]).toBe("dispute.resolved");
     if (isOnce()) expect(dispActions.slice(8)).toEqual(["dispute.closed"]);
-    expect(await auditOf(st.payment.id)).toEqual([
+    expect(await auditOf(reader, "Payment", st.payment.id)).toEqual([
       "payment.created",
       "payment.pending_clearance",
       "payment.on_hold",
@@ -374,9 +406,12 @@ test.describe("@J4 admin & operations journey", () => {
     await expect(sa.page.getByTestId("impersonation-banner")).toBeVisible();
     await expect(sa.page.getByTestId("dispute-outcome")).toContainText("Replacement");
     await checkPage(sa.page);
-    const before = await db.auditLog.count({
-      where: { action: "impersonation.write_refused", impersonatorId: sa.user.id },
-    });
+    // AUD-01: refused writes made under this Super Admin's view-as (impersonator), since the test started.
+    const refused = async () =>
+      (await auditRows(reader, { action: "impersonation.write_refused", from: startedAt })).filter(
+        (r) => r.impersonatorId === sa.user.id,
+      ).length;
+    const before = await refused();
     for (const [path, body] of [
       [`/api/v1/buyer/disputes/${id}/messages`, { body: "View-as write attempt (fictional)." }],
       [`/api/v1/buyer/orders/${orderId}/reorder`, {}],
@@ -384,18 +419,14 @@ test.describe("@J4 admin & operations journey", () => {
       const r = await write(sa.page, "POST", path, body);
       expect([r.status, r.reason], path).toEqual([403, "impersonation_read_only"]);
     }
+    expect(await refused()).toBe(before + 2);
     expect(
-      await db.auditLog.count({
-        where: { action: "impersonation.write_refused", impersonatorId: sa.user.id },
-      }),
-    ).toBe(before + 2);
-    expect(
-      await db.auditLog.count({ where: { action: "impersonation.started", actorId: sa.user.id } }),
-    ).toBe(1);
+      await auditRows(reader, { action: "impersonation.started", actorId: sa.user.id }),
+    ).toHaveLength(1);
     expect((await write(sa.page, "DELETE", "/api/v1/admin/impersonation")).status).toBe(204);
     expect(
-      await db.auditLog.count({ where: { action: "impersonation.ended", actorId: sa.user.id } }),
-    ).toBe(1);
+      await auditRows(reader, { action: "impersonation.ended", actorId: sa.user.id }),
+    ).toHaveLength(1);
     for (const p of [sa.page, fin.page, off.page]) await p.context().close();
   });
 
@@ -405,6 +436,9 @@ test.describe("@J4 admin & operations journey", () => {
   }) => {
     test.setTimeout(420_000);
     const w = await tradeWorld("j4t");
+    // Reads through TKT-04 / AUD-01 as a Super Admin.
+    const reader = (await staffApi("super_admin", "j4t-reader")).api;
+    const supApi = await apiAs(w.s.owner.email);
     const subject = `Settlement timing question ${w.tok}`;
 
     // ---- The supplier raises a ticket in its workspace ------------------------------------------------------------------
@@ -425,8 +459,8 @@ test.describe("@J4 admin & operations journey", () => {
     const detailUrl = `/supplier/support/${id}`;
     await expect(sup.getByTestId("ticket-detail")).toHaveAttribute("data-status", "open");
     await checkPage(sup);
-    const t0 = await db.ticket.findUniqueOrThrow({ where: { publicId: id } });
-    expect([t0.category, t0.companyKind, t0.channel]).toEqual([
+    const t0 = await ticketOf(reader, id);
+    expect([t0.category, t0.requester.kind, t0.channel]).toEqual([
       "payment_settlement",
       "supplier",
       "web",
@@ -462,7 +496,7 @@ test.describe("@J4 admin & operations journey", () => {
     await expect(ap.getByTestId("ticket-thread")).toContainText(reply);
     await checkPage(ap);
     await expect
-      .poll(() => notices(w.s.owner.id, "ticket.updated_supplier", id))
+      .poll(() => notices(supApi, "ticket.updated_supplier", id))
       .not.toHaveLength(0);
     await openNotice(sup, "/supplier/notifications", `New reply on ${id}`, detailUrl);
     await expect(sup.getByTestId("ticket-messages")).toContainText(reply);
@@ -483,7 +517,7 @@ test.describe("@J4 admin & operations journey", () => {
     await sup.getByTestId("ticket-reply-send").click();
     await expect(sup.getByTestId("ticket-detail").getByTestId("ticket-message")).toHaveCount(3);
     await expect
-      .poll(async () => (await db.ticket.findUniqueOrThrow({ where: { publicId: id } })).status)
+      .poll(async () => (await ticketOf(reader, id)).status)
       .toBe("assigned");
 
     // Escalate to Operations; Operations close it with a note.
@@ -498,7 +532,9 @@ test.describe("@J4 admin & operations journey", () => {
     await ap.getByTestId("escalate-form-confirm").click();
     await expect(toast(ap, "Escalated to Operations")).toBeVisible();
     await expect(ap.getByTestId("ticket-badges")).toContainText("1 open escalation");
-    const escalation = await db.ticketEscalation.findFirstOrThrow({ where: { ticketId: t0.id } });
+    const escalations = (await ticketOf(reader, id)).escalations;
+    expect(escalations).toHaveLength(1);
+    const escalation = escalations[0]!;
     const ops = await staffOn(browser, ["operations"], `J4 Ops ${w.tok.slice(0, 4)}`);
     await visit(ops.page, "/support/tickets?view=escalated");
     await expect(ops.page.getByTestId("escalations-list")).toContainText(id);
@@ -527,7 +563,7 @@ test.describe("@J4 admin & operations journey", () => {
     await checkPage(ap);
     await expect
       .poll(async () =>
-        (await notices(w.s.owner.id, "ticket.updated_supplier", id)).map((n) => n.title),
+        (await notices(supApi, "ticket.updated_supplier", id)).map((n) => n.title),
       )
       .toContain(`Ticket ${id} is now Resolved`);
     await visit(sup, detailUrl);
@@ -536,35 +572,36 @@ test.describe("@J4 admin & operations journey", () => {
 
     // ---- +5 days: CRON-07 auto-closes it (job clock; once per run) -----------------------------------------------------
     if (isOnce()) {
-      const shift = 30 * DAY;
-      const row = await db.ticket.findUniqueOrThrow({ where: { id: t0.id } });
-      const resolvedAt = new Date(row.resolvedAt!.getTime() - shift);
-      await db.ticket.update({
-        where: { id: t0.id },
-        data: { createdAt: new Date(row.createdAt.getTime() - shift), resolvedAt },
-      });
-      for (const m of await db.ticketMessage.findMany({ where: { ticketId: t0.id } }))
-        await db.ticketMessage.update({
-          where: { id: m.id },
-          data: { createdAt: new Date(m.createdAt.getTime() - shift) },
+      // The due instant: TSUP mode ages the ticket and its messages (TSUP-07) to an hour before it and runs the job at
+      // real time; DB mode moves them 30 days back and runs the job at a clock a minute before and after.
+      let dueAt = new Date();
+      if (VIA_TSUP) {
+        await age(w, "tickets", id, 5 * 24 - 1);
+      } else {
+        const shift = 30 * DAY;
+        const row = await db.ticket.findUniqueOrThrow({ where: { publicId: id } });
+        const resolvedAt = new Date(row.resolvedAt!.getTime() - shift);
+        await db.ticket.update({
+          where: { id: row.id },
+          data: { createdAt: new Date(row.createdAt.getTime() - shift), resolvedAt },
         });
-      const early = await runJob(
-        page,
-        "ticket-sla",
-        new Date(resolvedAt.getTime() + 5 * DAY - 60_000),
-      );
+        for (const m of await db.ticketMessage.findMany({ where: { ticketId: row.id } }))
+          await db.ticketMessage.update({
+            where: { id: m.id },
+            data: { createdAt: new Date(m.createdAt.getTime() - shift) },
+          });
+        dueAt = new Date(resolvedAt.getTime() + 5 * DAY);
+      }
+      const early = await runJob(page, "ticket-sla", new Date(dueAt.getTime() - 60_000));
       expect(early.affectedIds ?? []).not.toContain(id);
-      expect((await db.ticket.findUniqueOrThrow({ where: { id: t0.id } })).status).toBe("resolved");
-      const due = await runJob(
-        page,
-        "ticket-sla",
-        new Date(resolvedAt.getTime() + 5 * DAY + 60_000),
-      );
+      expect((await ticketOf(reader, id)).status).toBe("resolved");
+      if (VIA_TSUP) await age(w, "tickets", id, 1);
+      const due = await runJob(page, "ticket-sla", new Date(dueAt.getTime() + 60_000));
       expect(due.affectedIds).toContain(id);
-      expect((await db.ticket.findUniqueOrThrow({ where: { id: t0.id } })).status).toBe("closed");
+      expect((await ticketOf(reader, id)).status).toBe("closed");
       await expect
         .poll(async () =>
-          (await notices(w.s.owner.id, "ticket.updated_supplier", id)).map((n) => n.title),
+          (await notices(supApi, "ticket.updated_supplier", id)).map((n) => n.title),
         )
         .toContain(`Ticket ${id} is now Closed`);
       await openNotice(sup, "/supplier/notifications", `Ticket ${id} is now Closed`, detailUrl);
@@ -576,13 +613,7 @@ test.describe("@J4 admin & operations journey", () => {
     await sup.context().close();
 
     // ---- Audit trail (WF-074) -----------------------------------------------------------------------------------------
-    const actions = (
-      await db.auditLog.findMany({
-        where: { entityType: "Ticket", entityId: t0.id },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { action: true },
-      })
-    ).map((a) => a.action);
+    const actions = await auditOf(reader, "Ticket", id);
     const want = [
       "ticket.created",
       "ticket.assigned",
