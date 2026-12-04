@@ -67,7 +67,9 @@ export function auditWhere(scope: AuditScope, f: AuditFilters): Prisma.AuditLogW
     and.push(
       UUID_RE.test(f.entityId)
         ? { entityId: f.entityId.toLowerCase() }
-        : { entityPublicId: { equals: f.entityId, mode: "insensitive" } },
+        : // Public ids are issued upper case (`next_public_id`); plain equality uses audit_logs_entity_public_id_idx
+          // (performance review M5 P2-6), where a case-insensitive match could not.
+          { entityPublicId: f.entityId.toUpperCase() },
     );
   }
   if (f.from) and.push({ createdAt: { gte: new Date(f.from) } });
