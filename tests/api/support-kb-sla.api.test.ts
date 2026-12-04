@@ -394,4 +394,40 @@ describe("CRON-07 ticket SLA job (controllable clock)", () => {
       await db.escalationRule.updateMany({ where: { id: { in: othersEnabled.map((r) => r.id) } }, data: { enabled: true } });
     }
   });
+
+  it("T5-28 R4: a reassign rule keeps the assignee and status (no Assigned → Open move) and notifies the queue owners (B-30)", async () => {
+    const W = nextWindow();
+    const othersEnabled = await db.escalationRule.findMany({ where: { enabled: true }, select: { id: true } });
+    await db.escalationRule.updateMany({ where: { id: { in: othersEnabled.map((r) => r.id) } }, data: { enabled: false } });
+    const rules: string[] = [];
+    try {
+      await withFlag("FF_SLA_ESCALATION_RULES", true, async () => {
+        const R = "/api/v1/support/sla/escalation-rules";
+        const rule = await json(
+          await send(createRule, "POST", R, staff.super_admin.jar, {
+            name: `Reassign stale ${RUN}`,
+            trigger: "open_for_hours",
+            openForHours: 2,
+            priorities: ["low"],
+            action: "reassign",
+            position: 1,
+          }),
+        );
+        rules.push(rule.id);
+        const tk = await makeTicket({ requesterId: req.buyer.id, priority: "low", status: "assigned", assigneeId: staff.support.id, createdAt: new Date(W.getTime() - 3 * HOUR) });
+        const before = await db.notification.count({ where: { userId: staff.support.id, type: "ticket.sla_alert" } });
+        await run(W);
+        expect(await db.ticket.findUniqueOrThrow({ where: { id: tk.id } })).toMatchObject({ status: "assigned", assigneeId: staff.support.id });
+        expect(await auditOf(tk.id)).toEqual(["escalation_rule.applied"]);
+        const applied = await db.auditLog.findFirstOrThrow({ where: { entityId: tk.id, action: "escalation_rule.applied" } });
+        expect(applied.after).toMatchObject({ action: "reassign", notified: ["support"], reassignDeferred: "B-30" });
+        expect(await db.notification.count({ where: { userId: staff.support.id, type: "ticket.sla_alert" } })).toBe(before + 1);
+        await run(new Date(W.getTime() + HOUR));
+        expect(await auditOf(tk.id)).toEqual(["escalation_rule.applied"]);
+      });
+    } finally {
+      await db.escalationRule.deleteMany({ where: { id: { in: rules } } });
+      await db.escalationRule.updateMany({ where: { id: { in: othersEnabled.map((r) => r.id) } }, data: { enabled: true } });
+    }
+  });
 });

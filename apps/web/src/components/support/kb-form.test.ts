@@ -34,6 +34,8 @@ describe("WF-081 escalation rule wording", () => {
     expect(ruleThenText({ ...rule, action: "escalate", notifyRoles: [], targetTeam: "finance", raisePriority: true })).toBe(
       "Escalate to Finance, priority +1",
     );
-    expect(ruleThenText({ ...rule, action: "reassign", notifyRoles: [] })).toBe("Return to the queue");
+    // T5-28 (review R4, B-30): reassign notifies the queue owners; it no longer unassigns.
+    expect(ruleThenText({ ...rule, action: "reassign", notifyRoles: [] })).toBe("Ask Support to reassign");
+    expect(ruleThenText({ ...rule, action: "reassign", notifyRoles: ["super_admin"] })).toBe("Ask Super Admin to reassign");
   });
 });

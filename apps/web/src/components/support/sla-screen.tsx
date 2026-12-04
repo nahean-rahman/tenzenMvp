@@ -347,7 +347,7 @@ const TRIGGER_LABELS: Record<EscalationRuleTrigger, string> = {
 };
 const ACTION_LABELS: Record<EscalationRuleAction, string> = {
   notify: "Notify roles",
-  reassign: "Return to the queue (unassign)",
+  reassign: "Ask for a reassignment (notifies; the assignee stays)",
   escalate: "Escalate to a team",
 };
 

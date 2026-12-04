@@ -29,7 +29,7 @@ export function ruleThenText(r: RuleText): string {
     r.action === "notify"
       ? `Notify ${roles || "nobody"}`
       : r.action === "reassign"
-        ? "Return to the queue"
+        ? `Ask ${roles || "Support"} to reassign`
         : `Escalate to ${r.targetTeam ? ESCALATION_TEAM_LABELS[r.targetTeam] : "a team"}`;
   return r.raisePriority ? `${base}, priority +1` : base;
 }

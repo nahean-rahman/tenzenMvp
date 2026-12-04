@@ -207,15 +207,17 @@ function ruleBatch(rule: Rule, o: TicketJobOptions): Batch {
       if (!again.length) continue;
       await o.beforeRow?.(t, tk);
       const applied: Record<string, unknown> = { action: rule.action };
+      const kind = rule.trigger === "sla_breached" ? "breached" : rule.trigger === "sla_at_risk" ? "at_risk" : "open_for_hours";
       if (rule.action === "notify") {
-        const kind = rule.trigger === "sla_breached" ? "breached" : rule.trigger === "sla_at_risk" ? "at_risk" : "open_for_hours";
         notifySlaRule(t, tk, rule.notifyRoles as StaffRole[], kind, rule.name);
-      } else if (rule.action === "reassign" && tk.assigneeId) {
-        // Unassign so it returns to the queue (FF_TICKET_AUTO_ROUTING decides any automatic pick); no status change.
-        await t.tx.ticket.update({ where: { id: tk.id }, data: { assigneeId: null, version: { increment: 1 } } });
-        applied.previousAssigneeId = tk.assigneeId;
-        tk.assigneeId = null;
-        tk.version += 1;
+      } else if (rule.action === "reassign") {
+        // T5-28 (review R4): clearing the assignee would leave an Assigned ticket with no assignee and out of every queue;
+        // the ticket machine (CLAUDE.md) has no Assigned → Open move. Until the founder decides reassign-to-queue (B-30)
+        // the rule notifies the queue owners instead (its notify roles, else Support) and changes nothing on the ticket.
+        const roles = rule.notifyRoles.length ? (rule.notifyRoles as StaffRole[]) : (["support"] as StaffRole[]);
+        notifySlaRule(t, tk, roles, kind, rule.name);
+        applied.notified = roles;
+        applied.reassignDeferred = "B-30";
       } else if (rule.action === "escalate" && rule.targetTeam) {
         const team = rule.targetTeam as TicketEscalationTarget;
         const open = await t.tx.ticketEscalation.count({ where: { ticketId: tk.id, targetTeam: team, status: "open" } });
