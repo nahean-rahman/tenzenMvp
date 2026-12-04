@@ -45,14 +45,42 @@ export function pageHeading(): HTMLElement | null {
   return h && isRendered(h) ? focusable(h) : null;
 }
 
-/** Moves focus to `fallback()` or, when it returns nothing usable, to the page h1. */
-export function focusFallback(fallback?: FocusFallback): void {
-  const target = fallback?.() ?? null;
-  const el = target && isRendered(target) ? focusable(target) : pageHeading();
-  el?.focus();
+/** Focus is nowhere useful: on <body>, on a removed node, or on a dialog container (a focus-trap fallback). */
+function focusLost(): boolean {
+  const a = document.activeElement;
+  return (
+    a === null ||
+    a === document.body ||
+    !a.isConnected ||
+    a.matches('[role="dialog"],[role="alertdialog"]')
+  );
 }
 
-const focusLost = () => document.activeElement === null || document.activeElement === document.body;
+/** How long the page h1 default waits for a screen's own focus handling (e.g. apps' `focusAfter`) to act first. */
+const DEFAULT_GRACE_MS = 400;
+
+/**
+ * Moves focus to `fallback()` at once or, when it returns nothing usable, to the page h1 as a last resort: only if focus
+ * is still lost after a short grace period, so a screen that moves focus itself (to a status, the next row, an empty
+ * state) always wins.
+ */
+export function focusFallback(fallback?: FocusFallback): void {
+  const target = fallback?.() ?? null;
+  if (target && isRendered(target)) {
+    focusable(target).focus();
+    return;
+  }
+  const started = Date.now();
+  const tick = () => {
+    if (!focusLost()) return;
+    if (Date.now() - started < DEFAULT_GRACE_MS) {
+      setTimeout(tick, 50);
+      return;
+    }
+    pageHeading()?.focus();
+  };
+  setTimeout(tick, 50);
+}
 
 /**
  * Watches `el` (the control an action started from) for `ms`: when it leaves the DOM and focus fell to `<body>`, focus
@@ -159,7 +187,13 @@ export function useReturnFocus(open: boolean, fallback?: FocusFallback) {
     if (el && el.isConnected) {
       el.focus();
       guardFocus(el, fb);
-    } else {
+      return;
+    }
+    // The trigger is gone. If the screen already moved focus somewhere on the page (e.g. the next row after a delete),
+    // keep it; only focus that is lost or still inside the closing overlay moves to the fallback.
+    const content = event.target instanceof Node ? event.target : null;
+    const active = document.activeElement;
+    if (focusLost() || !active?.isConnected || (content !== null && content.contains(active))) {
       focusFallback(fb);
     }
   };
