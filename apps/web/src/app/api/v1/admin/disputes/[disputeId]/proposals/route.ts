@@ -16,6 +16,13 @@ export const POST = flagGate(
       disputeParam(params.disputeId);
       throw notFound("Dispute proposals");
     },
-    { auth: "staff", permission: "admin.disputes.manage", body: disputeProposalCreateSchema, rateLimit: "write" },
+    {
+      auth: "staff",
+      permission: "admin.disputes.manage",
+      body: disputeProposalCreateSchema,
+      rateLimit: "write",
+      operationId: "adminCreateDisputeProposal",
+      idempotency: "optional",
+    },
   ),
 );
