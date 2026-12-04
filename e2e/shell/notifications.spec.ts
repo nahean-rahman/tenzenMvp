@@ -33,10 +33,13 @@ test.describe("@WF-114 notifications panel", () => {
       await expect(rows).toHaveCount(feed.items.length);
       for (const n of feed.items) await expect(panel.getByText(n.title).first()).toBeVisible();
     }
-    // The notification centre (/buyer/notifications) ships with M5: while FF_RELEASE_M5_MONEY_SUPPORT is off (the
-    // shipped default) the panel has no "View all" link (M3 D4: no visible link returns 404).
-    await expect(panel.getByRole("link", { name: "View All Notifications" })).toHaveCount(0);
-    await expect(panel.locator('a[href="/buyer/notifications"]')).toHaveCount(0);
+    // The notification centre (/buyer/notifications) ships with M5. M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT ships
+    // on, so the panel links "View all" to it (before T5-19 this asserted the link absent; the expected behaviour
+    // changed by D1). e2e/shell/nav-no-404.spec.ts loads the target.
+    await expect(panel.getByRole("link", { name: "View All Notifications" })).toHaveAttribute(
+      "href",
+      "/buyer/notifications",
+    );
     await expectNoAxeViolations(page);
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();

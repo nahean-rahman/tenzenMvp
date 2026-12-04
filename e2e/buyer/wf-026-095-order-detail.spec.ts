@@ -3,8 +3,10 @@
 // one payment tracking row (CTO D1: no instalments, no bank details), shipment summary with a tracking link, the party
 // timeline (D8), documents with Download all, the order thread with an attachment, cancel with reason (Draft / Pending),
 // confirm delivery with condition and photo (In Transit / Delivered; owner and manager only — a viewer cannot), reorder
-// (Completed). Hidden while their switches are off: review, Raise a Dispute / Report a problem / invoices (M5), Request
-// Return / Refund (D-06), Download PO. Orders are driven through the real API on new fictional companies.
+// (Completed). Hidden: review (flag off), Request Return / Refund (D-06), Download PO. M5 D1 (T5-19): the M5 entry
+// points ship on, so "Report a problem" shows inside the BR-DSP-04 window (In Transit / Delivered, owner and manager)
+// and the payment card links to Invoices & Payments (WF-028); before T5-19 this spec asserted both hidden (the
+// expected behaviour changed by D1). Orders are driven through the real API on new fictional companies.
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { db, isolateClient } from "../auth/helpers";
@@ -37,14 +39,7 @@ async function openOrder(page: Page, orderId: string) {
   await expect(page.getByTestId("order-detail")).toBeVisible();
 }
 
-const HIDDEN_ACTIONS = [
-  /Raise a Dispute/i,
-  /Report a Problem/i,
-  /Request Return/i,
-  /Download PO/i,
-  /Review Supplier/i,
-  /Invoices?/i,
-];
+const HIDDEN_ACTIONS = [/Raise a Dispute/i, /Request Return/i, /Download PO/i, /Review Supplier/i];
 
 test.describe("@WF-026 buyer order detail", () => {
   test("@WF-026 pending order: header, items and totals, lifecycle, payment row, terms; the owner cancels with a reason (ORD-07)", async ({
@@ -78,6 +73,9 @@ test.describe("@WF-026 buyer order detail", () => {
     await expect(page.getByTestId("order-terms")).toContainText("Hamburg");
     await expect(page.getByTestId("order-supplier")).toContainText(s.publicId);
     for (const name of HIDDEN_ACTIONS) await expect(page.getByRole("button", { name })).toHaveCount(0);
+    // T5-19: Pending is outside the BR-DSP-04 window, so no "Report a problem"; Invoices (WF-028) is linked.
+    await expect(page.getByTestId("order-report-problem")).toHaveCount(0);
+    await expect(page.getByTestId("order-invoices-link")).toHaveAttribute("href", "/buyer/invoices");
     await expect(page.getByTestId("delivery-confirmation")).toHaveCount(0);
     // One orange primary at most in the header region (none here: cancel is outline).
     await expect(page.getByTestId("order-actions").locator('[data-variant="primary"]')).toHaveCount(0);
@@ -324,6 +322,8 @@ test.describe("@WF-095 confirm delivery", () => {
     // UX-13 (T4-43): before Delivered the documents are shipment documents, not proof of delivery.
     await expect(view.locator("#pod-h")).toHaveText("Shipment documents");
     await expect(page.getByTestId("order-confirm-delivery")).toHaveCount(0);
+    // A viewer holds no dispute key (BR-DSP-03): no "Report a problem" (T5-19).
+    await expect(page.getByTestId("order-report-problem")).toHaveCount(0);
     await expect(view.getByTestId("delivery-confirm-not-allowed")).toContainText("Owner or a Manager");
     const denied = await page.request.post(`/api/v1/buyer/orders/${orderId}/confirm-delivery`, {
       headers: { origin: new URL(page.url()).origin },
@@ -340,6 +340,8 @@ test.describe("@WF-095 confirm delivery", () => {
     await expect(page.getByTestId("order-track")).toHaveAttribute("href", `/buyer/shipments/${shipmentId}`);
     await expect(page.getByTestId("order-payment-status")).toContainText("Awaiting Payment");
     for (const name of HIDDEN_ACTIONS) await expect(page.getByRole("button", { name })).toHaveCount(0);
+    // T5-19 (M5 D1): In Transit is inside the BR-DSP-04 window, so the owner may report a problem (WF-105 intake).
+    await expect(page.getByTestId("order-report-problem")).toHaveAttribute("href", `/buyer/orders/${orderId}/dispute`);
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
 

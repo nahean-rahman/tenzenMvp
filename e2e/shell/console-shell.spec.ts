@@ -15,7 +15,8 @@ import {
   isMobile,
 } from "./helpers";
 
-const ADMIN_GROUPS = ["Overview", "Trust", "Marketplace", "Trade", "Operations"];
+// M5 D1 (T5-19): the Finance and System groups ship with the M5 switch on (super admin holds every key).
+const ADMIN_GROUPS = ["Overview", "Trust", "Marketplace", "Trade", "Operations", "Finance", "System"];
 /** The Operations group's M4 pages (WF-068, WF-070) and their headings. */
 const OPERATIONS_PAGES = [
   ["/admin/orders", "Orders"],
@@ -75,7 +76,8 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
     await hydrated(page);
 
     await expect(page.getByTestId("app-chip")).toHaveText("Admin");
-    await expect(page.getByRole("heading", { level: 1, name: "Admin dashboard" })).toBeVisible();
+    // WF-058 (T5-18): the admin dashboard's h1 is "Command Center" (it was "Admin dashboard" before M5).
+    await expect(page.getByRole("heading", { level: 1, name: "Command Center" })).toBeVisible();
     await expect(page.getByTestId("marketplace-header")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     expect(await sidebarGroups(page, "Admin")).toEqual(ADMIN_GROUPS);
@@ -89,12 +91,11 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
         await expect(side.locator(`a[href="${href}"]`)).toHaveCount(1);
       for (const [href] of OPERATIONS_PAGES)
         await expect(side.locator(`a[href="${href}"]`)).toHaveCount(1);
-      // M5 targets stay hidden while their switch is off (D4: no link to an unbuilt page).
-      await expect(
-        side.locator(
-          'a[href^="/admin/finance"], a[href^="/admin/disputes"], a[href^="/admin/audit"], a[href="/admin/settings/roles"]',
-        ),
-      ).toHaveCount(0);
+      // M5 D1 (T5-19): the M5 switch ships on, so the M5 targets are linked (before T5-19 this asserted them hidden;
+      // the expected behaviour changed by D1). Settings opens the /admin/settings index.
+      for (const href of ["/admin/finance", "/admin/disputes", "/admin/audit", "/admin/settings"])
+        await expect(side.locator(`a[href="${href}"]`), href).toHaveCount(1);
+      await expect(side.locator('a[href="/admin/settings/roles"]')).toHaveCount(0);
       await expectNoAxeViolations(page);
     }
     // The Trade links' targets render (not the in-shell 404).
@@ -133,13 +134,19 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
     await expect(page).toHaveURL(/\/support$/);
     await hydrated(page);
     await expect(page.getByTestId("app-chip")).toHaveText("Support");
-    await expect(page.getByRole("heading", { level: 1, name: "Support dashboard" })).toBeVisible();
+    // WF-077 (T5-17): the Support dashboard greets the agent ("Good morning, …") instead of the M0 title.
+    await expect(page.getByTestId("support-dashboard")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening), / })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     const supportGroups = await sidebarGroups(page, "Support");
     expect(supportGroups[0]).toBe("Overview");
-    // The support top-bar search submits to the customer lookup /support/search (F-SUPP-11, M5): while
-    // FF_RELEASE_M5_MONEY_SUPPORT is off (the shipped default) it is not offered (M3 D4: no search that ends in a 404).
-    await expect(page.getByRole("search", { name: "Search support records" })).toHaveCount(0);
-    await expect(page.locator('form[action="/support/search"]')).toHaveCount(0);
+    // The support top-bar search submits to the customer lookup /support/search (F-SUPP-11, M5). M5 D1 (T5-19):
+    // FF_RELEASE_M5_MONEY_SUPPORT ships on, so it is offered (before T5-19 this asserted it absent; the expected
+    // behaviour changed by D1).
+    await expect(page.getByTestId("portal-search")).toHaveCount(1);
+    if (!isMobile(page)) {
+      await expect(page.locator('form[action="/support/search"]')).toHaveCount(1);
+      await expect(page.getByRole("search", { name: "Search support records" })).toBeVisible();
+    }
   });
 });
