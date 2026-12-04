@@ -40,6 +40,7 @@ import {
   notifyTicketEscalated,
   notifyTicketRequester,
   staffTicketCategoryScope,
+  ticketReadVia,
   writeTicketEvent,
   type LockedTicket,
 } from "../ticket-state";
@@ -481,8 +482,11 @@ const messageInclude = { sender: { select: { id: true, name: true } } } as const
 
 export async function listSupportTicketMessages(ctx: SessionContext, publicId: string, q: { cursor?: string; limit: number }) {
   const tk = await readableTicket(db(), ctx, publicId);
-  // Scope §5 M9: a ticket merged into this one contributes its messages.
-  const merged = await db().ticket.findMany({ where: { mergedIntoId: tk.id }, select: { id: true, publicId: true, requesterId: true } });
+  // Scope §5 M9: a ticket merged into this one contributes its messages, but only the merged tickets the caller may
+  // read itself (T5-28 security S5: a scoped staff member never reads another category's thread through a merge).
+  const mergedRows = await db().ticket.findMany({ where: { mergedIntoId: tk.id }, select: { id: true, publicId: true, requesterId: true, category: true } });
+  const merged = [];
+  for (const m of mergedRows) if ((await ticketReadVia(db(), ctx, m)) === "staff") merged.push(m);
   const sources = new Map(merged.map((m) => [m.id, m.publicId] as [string, string]));
   const requesters = new Map<string, string>([[tk.id, tk.requesterId], ...merged.map((m) => [m.id, m.requesterId] as [string, string])]);
   const offset = readOffset(q.cursor);
@@ -571,8 +575,9 @@ export async function escalateSupportTicket(ctx: SessionContext, publicId: strin
 
 async function mergeIn(t: TradeContext, ctx: SessionContext, sourceId: string, targetPublicId: string, note: string | undefined, meta: RequestMeta) {
   const caller = staffCaller(ctx, "support.tickets.manage", meta);
-  const target = await t.tx.ticket.findUnique({ where: { publicId: targetPublicId }, select: { id: true } });
-  if (!target) throw notFound("Ticket");
+  const target = await t.tx.ticket.findUnique({ where: { publicId: targetPublicId }, select: { id: true, requesterId: true, category: true } });
+  // T5-28 (security S5): the merge target must be a ticket the caller may read (out of scope → 404, as TKT-03).
+  if (!target || (await ticketReadVia(t.tx, ctx, target)) !== "staff") throw notFound("Ticket");
   const locked = await lockTickets(t, [sourceId, target.id]);
   const source = locked.find((x) => x.id === sourceId);
   const into = locked.find((x) => x.id === target.id) ?? source;

@@ -414,6 +414,35 @@ describe("TKT-11 merge, TKT-12 reopen, TKT-13 bulk", () => {
     expect((await p(reopen, `${T}/${a.publicId}/reopen`, staff.support.jar, {}, tp(a.publicId))).status).toBe(409);
   });
 
+  it("T5-28 S5: a scoped reader never sees a merged-in ticket outside its scope; a merge target must be readable (404)", async () => {
+    // Support merges an Order ticket into a Product listing ticket: the moderator reads the target, not the source.
+    const src = await buyerTicket({ category: "order" });
+    const tgt = await buyerTicket({ category: "product_listing" });
+    const m = (jar: Jar, a: string, b: string) => p(merge, `${T}/${a}/merge`, jar, { targetTicketId: b }, tp(a));
+    expect((await m(staff.support.jar, src.publicId, tgt.publicId)).status).toBe(200);
+    const read = async (jar: Jar) =>
+      supportTicketMessagePageSchema.parse(await json(await g(listMsgs, `${T}/${tgt.publicId}/messages`, jar, tp(tgt.publicId)))).items;
+    expect((await read(staff.support.jar)).map((i) => i.sourceTicketId).sort()).toEqual([src.publicId, null].sort());
+    const mod = await read(staff.moderator.jar);
+    expect(mod).toHaveLength(1);
+    expect(mod[0]!.sourceTicketId).toBeNull();
+    // A moderator holding `support.tickets.manage` through a custom role cannot merge into a ticket it cannot read.
+    const role = await db.customRole.create({
+      data: { name: `Merge probe ${RUN} ${randomUUID().slice(0, 6)}`, createdById: staff.super_admin.id, permissions: { create: [{ permissionKey: "support.tickets.manage" }] } },
+    });
+    await db.customRoleAssignment.create({ data: { userId: staff.moderator.id, customRoleId: role.id, grantedById: staff.super_admin.id } });
+    try {
+      const mine = await buyerTicket({ category: "product_listing" });
+      const other = await buyerTicket({ category: "order" });
+      expect((await m(staff.moderator.jar, mine.publicId, other.publicId)).status).toBe(404);
+      expect((await db.ticket.findUniqueOrThrow({ where: { id: mine.id } })).mergedIntoId).toBeNull();
+      const inScope = await buyerTicket({ category: "product_listing" });
+      expect((await m(staff.moderator.jar, mine.publicId, inScope.publicId)).status).toBe(200);
+    } finally {
+      await db.customRoleAssignment.deleteMany({ where: { customRoleId: role.id } });
+    }
+  });
+
   it("reopen: Resolved and Closed ≤ 30 days → Assigned; Closed > 30 days → new linked ticket (201); Open 409; manage only", async () => {
     const resolved = await buyerTicket({ status: "resolved" });
     const recent = await buyerTicket({ status: "closed", closedAt: new Date(Date.now() - 5 * DAY), assigneeId: staff.operations.id });
