@@ -103,6 +103,10 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
       const overflows = await scroller.evaluate((el) => el.scrollHeight > el.clientHeight + 2);
       if (overflows) {
         await expect(page.getByTestId("sidebar-more")).toBeVisible();
+        // A11Y-M6-06: the hint sits below the scroll area (its own bottom strip), never over a label.
+        const hint = await page.getByTestId("sidebar-more").boundingBox();
+        const area = await scroller.boundingBox();
+        expect(hint!.y).toBeGreaterThanOrEqual(area!.y + area!.height - 1);
         await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
         await expect(page.getByTestId("sidebar-more")).toHaveCount(0);
       } else await expect(page.getByTestId("sidebar-more")).toHaveCount(0);

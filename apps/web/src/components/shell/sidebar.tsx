@@ -67,70 +67,77 @@ export function Sidebar({ groups, appLabel }: { groups: NavGroup[]; appLabel: st
         collapsed ? "w-[72px]" : "w-(--layout-sidebar-width)",
       )}
     >
-      <div className="relative min-h-0 flex-1">
+      {/*
+       * A11Y-M6-06: the bottom padding (pb-6) is a strip of its own below the scroll area; the "more below" hint sits
+       * in that strip only, so it never covers the last visible label.
+       */}
+      <div className="relative min-h-0 flex-1 pb-6">
         <div
           ref={scrollRef}
-          className="h-full scroll-pb-12 overflow-y-auto px-3 py-4"
+          className="h-full overflow-y-auto px-3 pt-4"
           data-testid="sidebar-scroll"
         >
-          {groups.map((g, gi) => (
-            <div key={g.label} className="mb-4">
-              {/*
-               * A11Y-09: group titles are list labels, not headings, so the page's h1 is the first heading (the
-               * sidebar precedes <main>). Each list is named by its title.
-               */}
-              <p
-                id={`${navId}-g${gi}`}
-                className={cn(
-                  "t-label-caps px-3 pb-1 text-on-night-muted uppercase",
-                  collapsed && "sr-only",
-                )}
-              >
-                {g.label}
-              </p>
-              <ul aria-labelledby={`${navId}-g${gi}`} className="flex flex-col gap-0.5">
-                {g.items.map((it) => {
-                  const active = current === it.href;
-                  const link = (
-                    <Link
-                      href={it.href}
-                      aria-current={active ? "page" : undefined}
-                      aria-label={collapsed ? it.label : undefined}
-                      className={cn(
-                        "relative flex min-h-10 items-center gap-3 rounded-md px-3 t-body",
-                        "focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent",
-                        collapsed && "justify-center px-0",
-                        active
-                          ? "bg-night-active font-semibold text-on-night"
-                          : "text-on-night hover:bg-night-raised",
-                      )}
-                    >
-                      {active ? (
-                        <span
-                          aria-hidden="true"
-                          data-testid="nav-active-indicator"
-                          className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-pill bg-brand-orange"
-                        />
-                      ) : null}
-                      <NavIconGlyph name={it.icon} />
-                      {collapsed ? null : <span className="truncate">{it.label}</span>}
-                    </Link>
-                  );
-                  return (
-                    <li key={it.href}>
-                      {collapsed ? (
-                        <Tooltip content={it.label} side="right">
-                          {link}
-                        </Tooltip>
-                      ) : (
-                        link
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+          {/* UX-M6-6: one wrapper around every group, so useMoreBelow sees the whole list grow or shrink. */}
+          <div data-testid="sidebar-groups">
+            {groups.map((g, gi) => (
+              <div key={g.label} className="mb-4">
+                {/*
+                 * A11Y-09: group titles are list labels, not headings, so the page's h1 is the first heading (the
+                 * sidebar precedes <main>). Each list is named by its title.
+                 */}
+                <p
+                  id={`${navId}-g${gi}`}
+                  className={cn(
+                    "t-label-caps px-3 pb-1 text-on-night-muted uppercase",
+                    collapsed && "sr-only",
+                  )}
+                >
+                  {g.label}
+                </p>
+                <ul aria-labelledby={`${navId}-g${gi}`} className="flex flex-col gap-0.5">
+                  {g.items.map((it) => {
+                    const active = current === it.href;
+                    const link = (
+                      <Link
+                        href={it.href}
+                        aria-current={active ? "page" : undefined}
+                        aria-label={collapsed ? it.label : undefined}
+                        className={cn(
+                          "relative flex min-h-10 items-center gap-3 rounded-md px-3 t-body",
+                          "focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent",
+                          collapsed && "justify-center px-0",
+                          active
+                            ? "bg-night-active font-semibold text-on-night"
+                            : "text-on-night hover:bg-night-raised",
+                        )}
+                      >
+                        {active ? (
+                          <span
+                            aria-hidden="true"
+                            data-testid="nav-active-indicator"
+                            className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-pill bg-brand-orange"
+                          />
+                        ) : null}
+                        <NavIconGlyph name={it.icon} />
+                        {collapsed ? null : <span className="truncate">{it.label}</span>}
+                      </Link>
+                    );
+                    return (
+                      <li key={it.href}>
+                        {collapsed ? (
+                          <Tooltip content={it.label} side="right">
+                            {link}
+                          </Tooltip>
+                        ) : (
+                          link
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         </div>
         {more ? (
           // UX-13: more items below the fold (the admin sidebar at 1280×900). Decorative: the links stay in the Tab order
@@ -138,7 +145,7 @@ export function Sidebar({ groups, appLabel }: { groups: NavGroup[]; appLabel: st
           <div
             aria-hidden="true"
             data-testid="sidebar-more"
-            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-12 items-end justify-center bg-linear-to-t from-night from-30% to-transparent pb-1 text-on-night-muted"
+            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-6 items-center justify-center border-t border-night-active bg-night text-on-night-muted"
           >
             <ChevronDown size={18} />
           </div>
@@ -353,6 +360,7 @@ function useMoreBelow(ref: { current: HTMLElement | null }, deps: readonly unkno
     el.addEventListener("scroll", measure, { passive: true });
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     ro?.observe(el);
+    // UX-M6-6: the scroll box's only child wraps every group, so this sees the whole list change height.
     if (el.firstElementChild) ro?.observe(el.firstElementChild);
     return () => {
       el.removeEventListener("scroll", measure);
