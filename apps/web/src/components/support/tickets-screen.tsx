@@ -230,6 +230,8 @@ function ListView({
     {
       id: "assignee",
       header: "Assignee",
+      // M5 UX-2: from 1270 px beside the sidebar; the narrower table (from about 1150) leaves it to the Columns menu views.
+      showFrom: "4xl",
       cell: (t) => t.assignee?.name ?? <span className="text-ink-muted">Unassigned</span>,
     },
     {

@@ -103,8 +103,10 @@ export const moneyText = (m: { amountMinor: number; currency: string } | null | 
 export function Stack({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="t-body-strong break-words text-ink">{title}</span>
-      {sub ? <span className="t-small break-words text-ink-muted">{sub}</span> : null}
+      {/* `anywhere` (not break-word) lowers the min-content width, so a long name wraps instead of widening a
+          table past its box (M5 UX-2). */}
+      <span className="t-body-strong text-ink [overflow-wrap:anywhere]">{title}</span>
+      {sub ? <span className="t-small text-ink-muted [overflow-wrap:anywhere]">{sub}</span> : null}
     </span>
   );
 }
