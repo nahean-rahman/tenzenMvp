@@ -49,6 +49,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   iconLeft?: ReactNode;
   iconRight?: ReactNode;
   fullWidth?: boolean;
+  /**
+   * Let a long label wrap onto several lines (e.g. "Checkout <supplier name>" in a narrow rail): the button grows with
+   * the text, keeps vertical padding so the wrapped lines never touch the border, and centres the lines.
+   */
+  wrap?: boolean;
   /** Render the child element (e.g. a Next.js Link) with button styling. */
   asChild?: boolean;
 }
@@ -63,6 +68,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     iconLeft,
     iconRight,
     fullWidth,
+    wrap,
     asChild,
     className,
     children,
@@ -82,6 +88,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     sizes[size],
     variant === "link" && "px-0",
     fullWidth && "w-full",
+    wrap && "h-auto py-2 text-center whitespace-normal",
     (isDisabled || disabledReason) &&
       "cursor-not-allowed border-line bg-neutral-100 text-ink-muted underline-offset-0 hover:border-line hover:bg-neutral-100 hover:text-ink-muted",
     loading && "cursor-progress",
