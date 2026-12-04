@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
+import { isPooledUrl } from "./connection-url";
 import { PrismaClient } from "./generated/client";
 
 export { PrismaClient };
@@ -24,17 +25,13 @@ export const SESSION_TIME_ZONE = "UTC";
  */
 export const POOL_CONNECTION_TIMEOUT_MS = 10_000;
 
-/** Neon's pooled endpoint (PgBouncer, transaction mode) has `-pooler` in its host name. */
-export function isPooledUrl(url: string): boolean {
-  try {
-    return new URL(url).hostname.includes("-pooler");
-  } catch {
-    return false;
-  }
-}
+export { ROLE_STATEMENT_TIMEOUT, isPooledUrl, migrationUrl } from "./connection-url";
 
 export interface SessionSettings {
-  /** Session `statement_timeout` (ms), the app's backstop; omitted for seed, tests and tools. */
+  /**
+   * Session `statement_timeout` (ms), the app's backstop. Omitted for seed, tests and tools: on a direct connection they
+   * then run with `statement_timeout=0` (startup option), overriding the role default (T6-08).
+   */
   statementTimeoutMs?: number;
 }
 
@@ -47,7 +44,13 @@ export interface SessionSettings {
  * - **Pooled endpoint** (PgBouncer, transaction mode): PgBouncer refuses unknown startup parameters, so the values are
  *   sent as `SET`s when a pool connection opens (`onConnect`, awaited). PgBouncer tracks `TimeZone` per client and
  *   restores it on whichever server connection runs the client's next transaction, so the UTC pin holds there too; a
- *   session `statement_timeout` is not tracked (KNOWN_ISSUES Perf S7: reads outside a transaction rely on a role default).
+ *   session `statement_timeout` is not tracked, so reads outside a transaction rely on the role default (next item).
+ * - **Role default** (T6-08, KNOWN_ISSUES Perf S7): migration `20261205000000_m6_role_statement_timeout` sets
+ *   `statement_timeout = 5s` for the migrating role in the database (`ALTER ROLE … IN DATABASE`). On Neon that is the
+ *   app's role, so every server connection PgBouncer opens starts with the backstop. Startup options and SETs override
+ *   it: seed, tests and tools on a direct connection send `-c statement_timeout=0` (no budget, as before), and the
+ *   Prisma CLI does the same (`migrationUrl`). Tools on the pooled URL keep the role default: a session `SET 0` there
+ *   would leak onto a server connection the app shares, so none is sent.
  * - **Per transaction** (both): `runTradeTransaction` (every order, trade and job write) sets `TimeZone`,
  *   `statement_timeout` and `lock_timeout`, and `timed()` (public reads) sets `statement_timeout`, with
  *   `set_config(…, true)`, which PgBouncer's transaction mode always keeps for that transaction.
@@ -61,7 +64,7 @@ export function poolConfig(url: string, settings: SessionSettings = {}): { confi
     const sets = [...(ms ? [`SET statement_timeout = ${ms}`] : []), `SET TIME ZONE '${SESSION_TIME_ZONE}'`];
     return { config: base, onConnectSql: sets.join("; ") };
   }
-  const options = [`-c TimeZone=${SESSION_TIME_ZONE}`, ...(ms ? [`-c statement_timeout=${ms}`] : [])].join(" ");
+  const options = `-c TimeZone=${SESSION_TIME_ZONE} -c statement_timeout=${ms ?? 0}`;
   return { config: { ...base, options }, onConnectSql: null };
 }
 

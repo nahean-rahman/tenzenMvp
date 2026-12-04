@@ -1,7 +1,7 @@
 // Performance review M2 S5 (connection-level statement_timeout backstop on the app's client) and N2 (`timed()` sets
 // its 2 s budget and the trigram threshold in one statement, transaction-locally).
 import { afterAll, describe, expect, it } from "vitest";
-import { Prisma } from "@tenzen/db";
+import { Prisma, ROLE_STATEMENT_TIMEOUT, createDb, migrationUrl } from "@tenzen/db";
 import { db as appDb, STATEMENT_TIMEOUT_BACKSTOP_MS } from "../../apps/web/src/server/db";
 import {
   TIMED_STATEMENT_TIMEOUT,
@@ -40,5 +40,44 @@ describe("N2 timed(): one set_config round trip, 2 s budget, nothing leaks", () 
     );
     expect(rows[0]).toEqual({ t: TIMED_STATEMENT_TIMEOUT, w: "0.5" });
     expect(await setting("statement_timeout")).toBe("5s");
+  });
+});
+
+// T6-08 (KNOWN_ISSUES Perf S7): the role-level default that covers connections the app does not configure itself, such
+// as the server connections Neon's PgBouncer opens for the pooled endpoint.
+describe("T6-08 role-level statement_timeout default", () => {
+  // `options` in a URL replace the pool's startup options (as in db-session-timezone.api.test.ts), so a URL that pins
+  // only the time zone gives a session with no statement_timeout of its own.
+  const show = async (url: string) => {
+    const c = createDb(url);
+    try {
+      return (await c.$queryRaw<{ v: string }[]>`SELECT current_setting('statement_timeout') AS v`)[0]!.v;
+    } finally {
+      await c.$disconnect();
+    }
+  };
+  const withOptions = (options: string) => {
+    const u = new URL(process.env.DATABASE_URL!);
+    u.searchParams.set("options", options);
+    return u.toString();
+  };
+
+  it("the migration set 5 s for the migrating role in this database, equal to the app's backstop", async () => {
+    const rows = await db.$queryRaw<{ setconfig: string[] }[]>`
+      SELECT s.setconfig FROM pg_db_role_setting s
+      JOIN pg_roles r ON r.oid = s.setrole JOIN pg_database d ON d.oid = s.setdatabase
+      WHERE r.rolname = current_user AND d.datname = current_database()`;
+    expect(rows.flatMap((r) => r.setconfig)).toContain(`statement_timeout=${ROLE_STATEMENT_TIMEOUT}`);
+    expect(ROLE_STATEMENT_TIMEOUT).toBe(`${STATEMENT_TIMEOUT_BACKSTOP_MS / 1000}s`);
+  });
+
+  it("a connection with no startup options and no SET (what PgBouncer opens) starts with the 5 s backstop", async () => {
+    expect(await show(withOptions("-c TimeZone=UTC"))).toBe(ROLE_STATEMENT_TIMEOUT);
+  });
+
+  it("the app client keeps 5 s; seed/test/tool clients and the Prisma CLI URL opt out (no budget)", async () => {
+    expect(await setting("statement_timeout")).toBe("5s");
+    expect(await show(process.env.DATABASE_URL!)).toBe("0");
+    expect(await show(migrationUrl(withOptions("-c TimeZone=UTC")))).toBe("0");
   });
 });
