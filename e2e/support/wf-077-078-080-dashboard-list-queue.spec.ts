@@ -314,6 +314,11 @@ test.describe("@WF-080 queue management", () => {
     await expect(board).toContainText(me.name);
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
+    // A11Y-6: below md the queue card's ticket link is at least 44 px tall.
+    if ((page.viewportSize()?.width ?? 1280) < 768) {
+      const box = await board.getByRole("link", { name: /Queue ticket for manual assignment/ }).boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
 
     await page.getByTestId(`queue-assign-${t.id}`).click();
     await expect(board.getByText("Choose an agent first.")).toBeVisible();

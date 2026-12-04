@@ -426,6 +426,14 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await kb.getByRole("button", { name: "Search" }).click();
     const list = page.getByTestId("ticket-kb-list");
     await expect(list).toBeVisible();
+    // A11Y-6: below md the article title link's hit area is at least 44 px tall (a ::after around the text).
+    if ((page.viewportSize()?.width ?? 1280) < 768) {
+      const hit = await list
+        .locator("[data-kb-article] :is(h2, h3, h4) a")
+        .first()
+        .evaluate((a) => parseFloat(getComputedStyle(a, "::after").height));
+      expect(hit).toBeGreaterThanOrEqual(44);
+    }
     const insert = list.getByRole("button", { name: /^Insert link to ".+" into the reply$/ }).first();
     const label = (await insert.getAttribute("aria-label"))!;
     const title = /^Insert link to "(.+)" into the reply$/.exec(label)![1]!;

@@ -1,4 +1,5 @@
 export { cn } from "./cn";
+export { tapTarget } from "./components/ui-classes";
 
 // Design-system components (see docs/DESIGN_SYSTEM.md).
 export {

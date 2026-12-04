@@ -6,7 +6,7 @@ import { Badge } from "./badge";
 import { Button } from "./button";
 import { DefaultLink, type LinkComponent } from "./link";
 import { DateText } from "./misc";
-import { focusRing } from "./ui-classes";
+import { focusRing, tapTarget } from "./ui-classes";
 
 /** KB-01 / KB-07 list row (KbArticle). */
 export interface KbArticleSummary {
@@ -73,7 +73,7 @@ export function KbArticleCard({
         >
           <Link
             href={a.href}
-            className={cn("rounded-sm [overflow-wrap:anywhere] hover:underline", focusRing)}
+            className={cn("rounded-sm [overflow-wrap:anywhere] hover:underline", tapTarget, focusRing)}
           >
             {a.title}
           </Link>

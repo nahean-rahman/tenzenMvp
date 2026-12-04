@@ -551,13 +551,17 @@ function RowCheck({
       className={cn("shrink-0 cursor-pointer rounded-sm accent-ink", card || text ? "size-6" : "size-5", focusRing)}
     />
   );
-  // A11Y-06: on cards the row checkbox gets a 44 px hit area (the label) without moving the layout.
+  // A11Y-06: on cards (and in a table below md, A11Y-6) the row checkbox gets a 44 px hit area (the label) without
+  // moving the layout.
   if (!text) {
     return (
       <label
         className={cn(
           "shrink-0 cursor-pointer",
-          card ? "-m-2.5 flex size-11 items-center justify-center" : "contents",
+          // A11Y-6: a table shown below md (a low `tableFrom`) gets the same 44 px hit area; from md the label adds no box.
+          card
+            ? "-m-2.5 flex size-11 items-center justify-center"
+            : "max-md:-m-2.5 max-md:flex max-md:size-11 max-md:items-center max-md:justify-center md:contents",
         )}
       >
         {input}

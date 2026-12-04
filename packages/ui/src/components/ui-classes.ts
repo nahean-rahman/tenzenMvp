@@ -30,3 +30,12 @@ export const CONTROL_SURFACE_TOKENS = ["surface", "surface-raised"] as const;
 export const controlBorderRest = "border-ink-subtle hover:border-ink-muted";
 
 export const controlBorder = (invalid?: boolean) => (invalid ? "border-error" : controlBorderRest);
+
+/**
+ * A11Y-6 (M5 accessibility review): below md a small link or control gets a hit area of at least 44 × 44 px
+ * (DESIGN_SYSTEM "44px on mobile") from a transparent ::after centred on it, so the layout does not move. Use on
+ * text links in cards and tables; a block-level control can take `max-md:min-h-11` instead.
+ */
+export const tapTarget =
+  "relative max-md:after:absolute max-md:after:top-1/2 max-md:after:left-1/2 max-md:after:h-[max(100%,44px)] " +
+  "max-md:after:w-[max(100%,44px)] max-md:after:-translate-x-1/2 max-md:after:-translate-y-1/2 max-md:after:content-['']";
