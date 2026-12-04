@@ -187,6 +187,8 @@ test.describe("@WF-072 @WF-106 dispute list and case board", () => {
       const crumb = p.getByTestId("dispute-support-breadcrumb");
       if (role === "support") {
         await expect(crumb.getByRole("link", { name: "Support console" })).toHaveAttribute("href", "/support");
+        // UX-M6-5: the crumb uses the sidebar's name for the list, the heading stays the wireframe's.
+        await expect(crumb.getByRole("listitem").last()).toHaveText("Disputes");
       } else await expect(crumb).toHaveCount(0);
       await open(p, `/admin/disputes?view=board&q=${w.tok}`);
       await expect(p.getByTestId(`board-card-${idA}`).locator("[data-masked]")).toBeVisible();
@@ -678,6 +680,10 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
       // UX-10: Support's detail breadcrumb starts at the Support console.
       const supportCrumb = p.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Support console" });
       await expect(supportCrumb).toHaveCount(role === "support" ? 1 : 0);
+      // UX-M6-5: the middle crumb is "Disputes" for every role.
+      await expect(
+        p.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Disputes", exact: true }),
+      ).toHaveAttribute("href", "/admin/disputes");
       await expect(p.getByTestId("no-actions")).toHaveText(
         "No case actions are available to your role at this stage.",
       );

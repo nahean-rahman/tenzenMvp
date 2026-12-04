@@ -475,7 +475,8 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
         },
         {
           // M5 scope §9 D8: Support reaches the dispute list in the Admin console (WF-072, `admin.disputes.view`).
-          label: "Dispute cases",
+          // UX-M6-5: the same name as the admin sidebar, the WF-072/073 breadcrumbs and the wireframes.
+          label: "Disputes",
           href: "/admin/disputes",
           icon: "scale",
           requires: "admin.disputes.view",

@@ -16,7 +16,7 @@
 // M5 (T5-19, ADR-007 §8 M5 amendment, CTO D1): the M5 release switch ships on (removed in T6-00), so each role must also SEE every M5
 // nav target its permissions allow (buyer Invoices + Notifications; supplier Finance, Payment history, Invoices,
 // Support, Notifications, Settings; admin Disputes, Finance and its sub-pages, Payments & FX, Audit logs, Settings;
-// support Tickets, New ticket, SLA, Customer lookup, Knowledge base, Team & settings, Dispute cases) and they must
+// support Tickets, New ticket, SLA, Customer lookup, Knowledge base, Team & settings, Disputes) and they must
 // render. This replaces the M4-era assertion "no visible link to an M5 page": the expected behaviour changed by D1, the
 // check was not loosened (every target is still loaded and must not 404 or deny).
 import { expect, test, type Locator, type Page } from "@playwright/test";

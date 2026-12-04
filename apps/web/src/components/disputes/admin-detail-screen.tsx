@@ -152,7 +152,7 @@ export function AdminDisputeScreen({
             linkComponent={Link}
             items={[
               ...(fromSupport ? [{ label: "Support console", href: "/support" }] : []),
-              { label: fromSupport ? "Dispute cases" : "Disputes", href: "/admin/disputes" },
+              { label: "Disputes", href: "/admin/disputes" },
               { label: d.id },
             ]}
           />

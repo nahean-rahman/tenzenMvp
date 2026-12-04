@@ -145,7 +145,7 @@ export function AdminDisputesScreen({
             <div data-testid="dispute-support-breadcrumb">
               <Breadcrumbs
                 linkComponent={Link}
-                items={[{ label: "Support console", href: "/support" }, { label: "Dispute cases" }]}
+                items={[{ label: "Support console", href: "/support" }, { label: "Disputes" }]}
               />
             </div>
           ) : undefined
