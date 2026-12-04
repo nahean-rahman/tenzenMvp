@@ -73,8 +73,12 @@ describe("AUD-01/02 own-area scope and filters", () => {
     expect(w({ action: "payment.cleared" })).toEqual([{ action: "payment.cleared" }]);
     expect(w({ entityId: "0193A1B2-0000-7000-8000-000000000001" })).toEqual([{ entityId: "0193a1b2-0000-7000-8000-000000000001" }]);
     // T5-28 (performance review M5 P2-6): upper-cased exact match, so audit_logs_entity_public_id_idx is used.
-    expect(w({ entityId: "ORD-1234" })).toEqual([{ entityPublicId: "ORD-1234" }]);
-    expect(w({ entityId: "ord-1234" })).toEqual([{ entityPublicId: "ORD-1234" }]);
+    expect(w({ entityId: "ORD-1234" })).toEqual([{ entityPublicId: { in: ["ORD-1234"] } }]);
+    expect(w({ entityId: "ord-1234" })).toEqual([{ entityPublicId: { in: ["ord-1234", "ORD-1234"] } }]);
+    // Lower-case pseudo-ids (support settings, finance report names) stay findable (M5 reviewer N1).
+    expect(w({ entityId: "support.settings" })).toEqual([
+      { entityPublicId: { in: ["support.settings", "SUPPORT.SETTINGS"] } },
+    ]);
     expect(auditWhere({ full: false, entityTypes: ["Product"] }, {}).AND).toEqual([{ entityType: { in: ["Product"] } }]);
   });
   it("masked paths for callers without admin.finance.amounts.view; unchanged otherwise", () => {
