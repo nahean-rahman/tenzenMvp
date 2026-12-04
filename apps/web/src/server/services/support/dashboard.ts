@@ -16,7 +16,7 @@ import { SLA_TARGETS } from "../ticket-sla";
 import { staffTicketCategoryScope } from "../ticket-state";
 import { dhakaDayStart, OPEN_STATUSES } from "./common";
 import { escalationDto, escalationSelect, summaryDtos } from "./dto";
-import { slaBucketCount, slaBucketIds, slaSortKey } from "./sla-sql";
+import { EFFECTIVE_DUE_SQL, slaBucketCount, slaBucketSql, slaSortKey } from "./sla-sql";
 
 const DAY_MS = 86_400_000;
 
@@ -29,9 +29,10 @@ async function avgFirstResponseMinutes(since: Date, extra: Prisma.Sql = Prisma.e
   const rows = await db().$queryRaw<{ m: number | null }[]>`
     SELECT avg(EXTRACT(EPOCH FROM (first_responded_at - created_at)) / 60)::float8 AS m
       FROM tickets WHERE first_responded_at IS NOT NULL AND created_at >= ${since}::timestamptz ${extra}`;
-  const m = rows[0]?.m;
-  return m === null || m === undefined ? null : Math.round(m * 10) / 10;
+  return roundMinutes(rows[0]?.m);
 }
+
+const roundMinutes = (m: number | null | undefined): number | null => (m === null || m === undefined ? null : Math.round(m * 10) / 10);
 
 export async function getSupportDashboard(ctx: SessionContext, q: { days: number }): Promise<SupportDashboard> {
   const at = now();
@@ -88,7 +89,10 @@ export async function getSupportDashboard(ctx: SessionContext, q: { days: number
 export async function getSlaDashboard(_ctx: SessionContext, q: { days: number }): Promise<SlaDashboard> {
   const at = now();
   const since = new Date(at.getTime() - q.days * DAY_MS);
-  const [fr, rs] = await Promise.all([
+  const due = EFFECTIVE_DUE_SQL;
+  // Performance review M5 P2-4: one GROUP BY for the per-priority row (was 16 sequential statements) and the ten most
+  // recent breaches straight from SQL (was every breached ticket loaded and sorted in memory).
+  const [fr, rs, groups, breachKeys] = await Promise.all([
     db().$queryRaw<{ met: bigint; total: bigint }[]>`
       SELECT count(*) FILTER (WHERE first_responded_at IS NOT NULL AND first_responded_at <= first_response_due) AS met,
              count(*) AS total
@@ -98,30 +102,44 @@ export async function getSlaDashboard(_ctx: SessionContext, q: { days: number })
     db().$queryRaw<{ met: bigint; total: bigint }[]>`
       SELECT count(*) FILTER (WHERE resolution_due IS NOT NULL AND resolved_at <= resolution_due) AS met, count(*) AS total
         FROM tickets WHERE resolved_at >= ${since}::timestamptz AND resolved_at <= ${at}::timestamptz`,
+    db().$queryRaw<{ priority: string; open: number; at_risk: number; breached: number; avg_first: number | null }[]>`
+      SELECT priority::text AS priority,
+             count(*) FILTER (WHERE status IN ('open', 'assigned', 'pending'))::int AS open,
+             count(*) FILTER (WHERE ${slaBucketSql("at_risk", at)})::int AS at_risk,
+             count(*) FILTER (WHERE ${slaBucketSql("breached", at)})::int AS breached,
+             (avg(EXTRACT(EPOCH FROM (first_responded_at - created_at)) / 60)
+               FILTER (WHERE first_responded_at IS NOT NULL AND created_at >= ${since}::timestamptz))::float8 AS avg_first
+        FROM tickets
+       WHERE status IN ('open', 'assigned', 'pending') OR created_at >= ${since}::timestamptz
+       GROUP BY priority`,
+    db().$queryRaw<{ id: string }[]>`
+      SELECT id::text AS id FROM tickets WHERE ${slaBucketSql("breached", at)} ORDER BY ${due} DESC, id DESC LIMIT 10`,
   ]);
   const pct = (r: { met: bigint; total: bigint } | undefined) =>
     r && Number(r.total) > 0 ? Math.round((Number(r.met) / Number(r.total)) * 1000) / 10 : null;
-  const byPriority = [];
-  for (const priority of [...TICKET_PRIORITY_VALUES].reverse()) {
-    byPriority.push({
+  const byKey = new Map(groups.map((g) => [g.priority, g]));
+  const byPriority = [...TICKET_PRIORITY_VALUES].reverse().map((priority) => {
+    const g = byKey.get(priority);
+    return {
       priority,
-      open: await db().ticket.count({ where: { priority, status: { in: [...OPEN_STATUSES] } } }),
-      atRisk: await slaBucketCount(db(), "at_risk", at, { priority }),
-      breached: await slaBucketCount(db(), "breached", at, { priority }),
-      avgFirstResponseMinutes: await avgFirstResponseMinutes(since, Prisma.sql`AND priority = ${priority}::ticket_priority`),
-    });
-  }
-  const breachedIds = await slaBucketIds(db(), "breached", at);
-  const breached = breachedIds.length ? await db().ticket.findMany({ where: { id: { in: breachedIds } } }) : [];
-  breached.sort((a, b) => slaSortKey(b)[1] - slaSortKey(a)[1]);
+      open: g?.open ?? 0,
+      atRisk: g?.at_risk ?? 0,
+      breached: g?.breached ?? 0,
+      avgFirstResponseMinutes: roundMinutes(g?.avg_first),
+    };
+  });
+  const breachIds = breachKeys.map((k) => k.id);
+  const breachRows = breachIds.length ? await db().ticket.findMany({ where: { id: { in: breachIds } } }) : [];
+  const rowById = new Map(breachRows.map((r) => [r.id, r]));
+  const recent = breachIds.map((id) => rowById.get(id)).filter((r): r is (typeof breachRows)[number] => !!r);
   return {
     days: q.days,
     firstResponseMetPct: pct(fr[0]),
     resolutionMetPct: pct(rs[0]),
-    atRisk: await slaBucketCount(db(), "at_risk", at),
-    breached: breachedIds.length,
+    atRisk: byPriority.reduce((n, p) => n + p.atRisk, 0),
+    breached: byPriority.reduce((n, p) => n + p.breached, 0),
     byPriority,
-    recentBreaches: await summaryDtos(db(), breached.slice(0, 10), at),
+    recentBreaches: await summaryDtos(db(), recent, at),
   };
 }
 
