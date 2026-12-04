@@ -402,13 +402,16 @@ test.describe("@WF-008 supplier directory", () => {
     await page.goto(`/suppliers?pageSize=48&page=${pastEnd}`);
     await expect(page.getByTestId("suppliers-past-end")).toBeVisible();
 
-    // Filtered empty → Clear Filters.
-    await page.goto("/suppliers?q=zzqx-no-such-supplier");
+    // Filtered empty → Clear Filters. The query must share no word with any supplier name: "zzqx-no-such-supplier"
+    // is one 4+ character word to ADR-006 §5, and word_similarity scores it exactly 0.5 (the match threshold) against
+    // any name containing "Supplier", which the M5 fixture suppliers ("M5 Supplier <token>") in the shared run
+    // database have. Letters and digits mixed this way are in no seeded or fixture name.
+    await page.goto("/suppliers?q=qx7zv9-zz4kq8");
     await hydrated(page);
     await expect(page.getByTestId("no-results")).toBeVisible();
     await expect(
       page.getByRole("heading", {
-        name: "No suppliers match “zzqx-no-such-supplier” with these filters",
+        name: "No suppliers match “qx7zv9-zz4kq8” with these filters",
       }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Clear Filters" }).click();
