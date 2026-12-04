@@ -2,7 +2,7 @@
 // and dashboard counts. Same rule, evaluated at `at` on every read (no dependency on CRON-07 stamps):
 // - only Open / Assigned tickets run a clock (Pending is paused, Resolved / Closed stopped);
 // - the judged due time is the first-response due until the first response, then the resolution due;
-// - breached: due < at; at risk: not breached and (due − at) ≤ 25 % of (due − created_at).
+// - breached: due < at; at risk: not breached and (due ≤ created_at or (due − at) ≤ 25 % of (due − created_at)).
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import { SLA_AT_RISK_SHARE } from "@tenzen/shared";
 
@@ -13,7 +13,8 @@ export type SlaBucket = "at_risk_or_breached" | "at_risk" | "breached";
 export function slaBucketSql(bucket: SlaBucket, at: Date): Prisma.Sql {
   const due = EFFECTIVE_DUE_SQL;
   const running = Prisma.sql`status IN ('open', 'assigned') AND ${due} IS NOT NULL`;
-  const union = Prisma.sql`(${due} - ${at}::timestamptz) <= (${due} - created_at) * ${SLA_AT_RISK_SHARE}::float8`;
+  // `slaState`: at risk when the window is empty or negative (due ≤ created_at) or the time left is within the share.
+  const union = Prisma.sql`(${due} <= created_at OR (${due} - ${at}::timestamptz) <= (${due} - created_at) * ${SLA_AT_RISK_SHARE}::float8)`;
   if (bucket === "breached") return Prisma.sql`(${running} AND ${due} < ${at}::timestamptz)`;
   if (bucket === "at_risk") return Prisma.sql`(${running} AND ${due} >= ${at}::timestamptz AND ${union})`;
   return Prisma.sql`(${running} AND ${union})`;
@@ -41,6 +42,21 @@ export async function slaBucketCount(tx: DbOrTx, bucket: SlaBucket, at: Date, o:
   if (o.priority) parts.push(Prisma.sql`priority = ${o.priority}::ticket_priority`);
   const rows = await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM tickets WHERE ${Prisma.join(parts, " AND ")}`;
   return Number(rows[0]?.n ?? 0);
+}
+
+/**
+ * SQL ORDER BY for `sla_asc`, the same order as sorting by `slaSortKey` then id (performance review M5 P2-3): running
+ * clocks (group 0) by their judged due time, paused ones (group 1) by the time they had left, stopped ones (group 3)
+ * last; a missing key sorts after every present one (`Number.MAX_SAFE_INTEGER` in `slaSortKey`); ties by id (uuid order
+ * is the lexical order of the lower-case text form the in-memory sort compared).
+ */
+export function slaAscOrderSql(): Prisma.Sql {
+  const due = EFFECTIVE_DUE_SQL;
+  const group = Prisma.sql`(CASE WHEN status IN ('resolved', 'closed') THEN 3 WHEN status = 'pending' THEN 1 ELSE 0 END)`;
+  return Prisma.sql`${group} ASC,
+    (CASE WHEN status IN ('open', 'assigned') THEN ${due} END) ASC NULLS LAST,
+    (CASE WHEN status = 'pending' AND sla_paused_at IS NOT NULL THEN ${due} - sla_paused_at END) ASC NULLS LAST,
+    id ASC`;
 }
 
 /**

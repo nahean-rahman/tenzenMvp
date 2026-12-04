@@ -8,7 +8,7 @@
 // - BR-TKT-04 resolve needs type + summary; BR-TKT-06 reopen within 30 days else a new linked ticket; BR-TKT-08
 //   internal notes never reach the requester and notify nobody; BR-TKT-10 assigning an Open ticket moves it to
 //   Assigned; BR-TKT-15 bulk; BR-NOT-13 notices through the transaction's NoticeBatch.
-import type { Prisma } from "@tenzen/db";
+import { Prisma } from "@tenzen/db";
 import {
   InvalidTransitionError,
   TICKET_VIEW_VALUES,
@@ -62,13 +62,12 @@ import {
   type TicketRow,
 } from "./common";
 import { escalationDto, escalationSelect, messageDtos, summaryDtos, ticketDetailDto } from "./dto";
-import { slaBucketIds, slaSortKey } from "./sla-sql";
+import { slaAscOrderSql } from "./sla-sql";
+import { andSql, filterSql, supportScopeSql, viewCountsSql, viewSql } from "./ticket-list-sql";
 
 const DAY_MS = 86_400_000;
 /** BR-TKT-06: reopen window after closing. */
 export const SUPPORT_REOPEN_WINDOW_DAYS = 30;
-/** `sla_asc` sorts in memory over at most this many matching tickets. */
-const SLA_SORT_CAP = 5000;
 
 // ---- Scope ----------------------------------------------------------------------------------------------------------
 
@@ -79,28 +78,6 @@ export function supportScopeWhere(ctx: SessionContext): Prisma.TicketWhereInput 
   const teams = callerTeams(ctx.principal);
   const byCategory: Prisma.TicketWhereInput = { category: { in: scope } };
   return teams.length ? { OR: [byCategory, { escalations: { some: { targetTeam: { in: teams } } } }] } : byCategory;
-}
-
-const LIVE: Prisma.EnumTicketStatusFilter = { in: [...OPEN_STATUSES] };
-
-async function viewWhere(ctx: SessionContext, view: TicketView, at: Date): Promise<Prisma.TicketWhereInput> {
-  switch (view) {
-    case "my_open":
-      return { assigneeId: ctx.user.id, status: LIVE };
-    case "unassigned":
-    case "queue":
-      return { status: "open", assigneeId: null };
-    case "urgent":
-      return { priority: "urgent", status: LIVE };
-    case "sla_at_risk":
-      return { id: { in: await slaBucketIds(db(), "at_risk_or_breached", at) } };
-    case "pending_customer":
-      return { status: "pending" };
-    case "resolved_7d":
-      return { status: { in: ["resolved", "closed"] }, resolvedAt: { gte: new Date(at.getTime() - 7 * DAY_MS) } };
-    default:
-      return {};
-  }
 }
 
 const and = (...w: Prisma.TicketWhereInput[]): Prisma.TicketWhereInput => ({ AND: w.filter((x) => Object.keys(x).length > 0) });
@@ -120,67 +97,45 @@ export interface SupportListQuery {
   limit: number;
 }
 
-function searchWhere(q: string): Prisma.TicketWhereInput {
-  const text = q.trim();
-  const ci = { contains: text, mode: "insensitive" as const };
-  return {
-    OR: [
-      { publicId: text.toUpperCase() },
-      { subject: ci },
-      { requester: { OR: [{ name: ci }, { email: ci }] } },
-      { buyerCompany: { name: ci } },
-      { supplierCompany: { OR: [{ legalName: ci }, { brandName: ci }] } },
-    ],
-  };
+/** ORDER BY per TKT-02 sort; every order ends with the id so pages are stable. */
+function orderSql(sort: NonNullable<SupportListQuery["sort"]>): Prisma.Sql {
+  switch (sort) {
+    case "sla_asc":
+      return slaAscOrderSql();
+    case "created_desc":
+      return Prisma.sql`created_at DESC, id DESC`;
+    case "priority_desc":
+      return Prisma.sql`priority DESC, updated_at DESC, id DESC`;
+    default:
+      return Prisma.sql`updated_at DESC, id DESC`;
+  }
 }
 
+/**
+ * TKT-02. Filtering, SLA views and every sort run in one SQL statement over all matching tickets (performance review M5
+ * P2-2 / P2-3); the page's rows are then loaded by id. View counts are one `count(*) FILTER` statement (P3-8).
+ */
 export async function listSupportTickets(ctx: SessionContext, q: SupportListQuery) {
   const at = now();
   const view = q.view ?? "all";
-  const scope = supportScopeWhere(ctx);
-  const filters: Prisma.TicketWhereInput = {
-    ...(q.status?.length ? { status: { in: q.status } } : {}),
-    ...(q.priority?.length ? { priority: { in: q.priority } } : {}),
-    ...(q.category?.length ? { category: { in: q.category } } : {}),
-    ...(q.assigneeId ? { assigneeId: q.assigneeId } : {}),
-    ...(q.channel ? { channel: q.channel as never } : {}),
-  };
-  const where = and(scope, await viewWhere(ctx, view, at), filters, q.q ? searchWhere(q.q) : {});
+  const where = andSql([supportScopeSql(ctx), viewSql(ctx, view, at), ...filterSql(q)]);
   const sort = q.sort ?? (view === "sla_at_risk" || view === "queue" ? "sla_asc" : "updated_desc");
   const offset = readOffset(q.cursor);
 
-  let page: TicketRow[];
-  let hasMore: boolean;
-  if (sort === "sla_asc") {
-    const keys = await db().ticket.findMany({
-      where,
-      select: { id: true, status: true, firstResponseDue: true, firstRespondedAt: true, resolutionDue: true, slaPausedAt: true },
-      take: SLA_SORT_CAP,
-    });
-    keys.sort((a, b) => {
-      const [ga, ka] = slaSortKey(a);
-      const [gb, kb] = slaSortKey(b);
-      return ga - gb || ka - kb || (a.id < b.id ? -1 : 1);
-    });
-    const ids = keys.slice(offset, offset + q.limit).map((k) => k.id);
-    hasMore = keys.length > offset + q.limit;
-    const rows = ids.length ? await db().ticket.findMany({ where: { id: { in: ids } } }) : [];
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    page = ids.map((id) => byId.get(id)).filter((r): r is TicketRow => !!r);
-  } else {
-    const orderBy: Prisma.TicketOrderByWithRelationInput[] =
-      sort === "created_desc"
-        ? [{ createdAt: "desc" }, { id: "desc" }]
-        : sort === "priority_desc"
-          ? [{ priority: "desc" }, { updatedAt: "desc" }, { id: "desc" }]
-          : [{ updatedAt: "desc" }, { id: "desc" }];
-    const rows = await db().ticket.findMany({ where, orderBy, skip: offset, take: q.limit + 1 });
-    hasMore = rows.length > q.limit;
-    page = rows.slice(0, q.limit);
-  }
+  const [keys, counts] = await Promise.all([
+    db().$queryRaw<{ id: string }[]>(
+      Prisma.sql`SELECT id::text AS id FROM tickets WHERE ${where} ORDER BY ${orderSql(sort)} LIMIT ${q.limit + 1} OFFSET ${offset}`,
+    ),
+    db().$queryRaw<Record<string, number>[]>(viewCountsSql(ctx, at)),
+  ]);
+  const hasMore = keys.length > q.limit;
+  const ids = keys.slice(0, q.limit).map((k) => k.id);
+  const rows = ids.length ? await db().ticket.findMany({ where: { id: { in: ids } } }) : [];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const page = ids.map((id) => byId.get(id)).filter((r): r is TicketRow => !!r);
 
   const viewCounts: Record<string, number> = {};
-  for (const v of TICKET_VIEW_VALUES) viewCounts[v] = await db().ticket.count({ where: and(scope, await viewWhere(ctx, v, at)) });
+  for (const v of TICKET_VIEW_VALUES) viewCounts[v] = Number(counts[0]?.[v] ?? 0);
 
   let queue = null;
   if (view === "queue") queue = await queueSummary(ctx);
