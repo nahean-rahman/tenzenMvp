@@ -651,6 +651,19 @@ describe("UPL-05 M5 purposes", () => {
     await db.ticketMessage.create({ data: { ticketId: pl.id, senderId: aOwner.id, body: "Listing issue (fictional).", attachmentFileIds: [pf.id] } });
     await expectRead(staff.moderator, pf.id, true, "moderator in scope");
   });
+
+  it("ticket_attachment: staff of a team the ticket is escalated to read it (TKT-15, T5-13); other teams' escalations don't count", async () => {
+    const ver = await staffWith2fa(["verification"], `m5-ver-${token().slice(0, 5)}`);
+    const tk = await db.ticket.create({ data: { requesterId: aOwner.id, companyKind: "buyer", buyerCompanyId: buyerA.id, category: "order", subject: `Escalated ${RUN}` } });
+    const f = await privateFile("ticket_attachment", aOwner.id, null, { type: "Ticket", id: tk.id });
+    await db.ticketMessage.create({ data: { ticketId: tk.id, senderId: aOwner.id, body: "Trade licence copy (fictional).", attachmentFileIds: [f.id] } });
+    await expectRead(ver, f.id, false, "verification outside its category, no escalation");
+    await db.ticketEscalation.create({ data: { ticketId: tk.id, targetTeam: "finance", reason: "Payout question (fictional)." } });
+    await expectRead(ver, f.id, false, "verification, escalation to another team");
+    await db.ticketEscalation.create({ data: { ticketId: tk.id, targetTeam: "verification", reason: "Licence check (fictional)." } });
+    await expectRead(ver, f.id, true, "verification, ticket escalated to its team");
+    await expectRead(staff.moderator, f.id, false, "moderator still out of scope");
+  });
 });
 
 // ---- Masking, impersonation, custom roles (D13, ADR-011 items 9–11) ------------------------------------------------------

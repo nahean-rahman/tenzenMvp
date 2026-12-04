@@ -3,35 +3,51 @@
 // - Requester: the ticket's own requester (BR-TKT-13 default B-30: own tickets only), with `support.tickets.own`; never
 //   internal notes (BR-TKT-08).
 // - Staff: `support.tickets.view` within scope — every staff role, but Verification only `verification` tickets and
-//   Moderator only `product_listing` tickets (spec 12 `Y*` cells). Out of scope → 404 (the endpoint).
+//   Moderator only `product_listing` tickets (spec 12 `Y*` cells) — or any ticket with an escalation to one of the
+//   caller's teams (TKT-15 "a staff member also reads a ticket escalated to their team"; T5-13). Out of scope → 404.
 // A second copy (page, DTO builder, uploads.ts) is a blocking review finding.
 import type { DbOrTx, Prisma } from "@tenzen/db";
-import { can, type Principal, type StaffRole } from "@tenzen/shared";
+import { can, TICKET_ESCALATION_TARGET_VALUES, type Principal, type StaffRole, type TicketEscalationTarget } from "@tenzen/shared";
 
 type Caller = { principal: Principal; user?: { id: string } };
 export type TicketReadVia = "requester" | "staff";
 
 export interface TicketAccessRow {
+  id: string;
   requesterId: string;
   category: string;
 }
 
 export const ticketAccessSelect = { id: true, publicId: true, requesterId: true, category: true, status: true } as const satisfies Prisma.TicketSelect;
 
-/** ticketReadVia: `staff` (scoped `support.tickets.view`), `requester`, or null (404). */
-export function ticketReadVia(ctx: Caller, tk: TicketAccessRow): TicketReadVia | null {
+/** Escalation target teams the caller belongs to (the staff role of the same name; TKT-10/15). */
+export function callerTeams(p: Pick<Principal, "staffRoles">): TicketEscalationTarget[] {
+  return TICKET_ESCALATION_TARGET_VALUES.filter((t) => p.staffRoles.includes(t as StaffRole));
+}
+
+/**
+ * ticketReadVia: `staff` (scoped `support.tickets.view`, or an escalation of this ticket to one of the caller's teams),
+ * `requester`, or null (404). An escalation reader reads as staff (internal notes included) but works the ticket only
+ * if `canWorkTicket` holds (else the endpoint answers 403).
+ */
+export async function ticketReadVia(client: DbOrTx, ctx: Caller, tk: TicketAccessRow): Promise<TicketReadVia | null> {
   if (can(ctx.principal, "support.tickets.view", { ticketCategory: tk.category })) return "staff";
+  const teams = callerTeams(ctx.principal);
+  if (teams.length && can(ctx.principal, "support.tickets.view")) {
+    const n = await client.ticketEscalation.count({ where: { ticketId: tk.id, targetTeam: { in: teams } } });
+    if (n > 0) return "staff";
+  }
   if (tk.requesterId === ctx.principal.userId && can(ctx.principal, "support.tickets.own", { userId: tk.requesterId })) return "requester";
   return null;
 }
 
 /** May a staff caller work this ticket (reply, note, pending, resolve, escalate; `support.tickets.work` in scope)? */
-export function canWorkTicket(ctx: Caller, tk: TicketAccessRow): boolean {
+export function canWorkTicket(ctx: Caller, tk: Pick<TicketAccessRow, "category">): boolean {
   return can(ctx.principal, "support.tickets.work", { ticketCategory: tk.category });
 }
 
 /** May a staff caller manage this ticket (assign, merge, reopen, close, priority; `support.tickets.manage`)? */
-export function canManageTicket(ctx: Caller, _tk: TicketAccessRow): boolean {
+export function canManageTicket(ctx: Caller, _tk: Pick<TicketAccessRow, "category">): boolean {
   return can(ctx.principal, "support.tickets.manage");
 }
 
@@ -94,7 +110,7 @@ export async function ticketFileReadVia(db: DbOrTx, ctx: Caller, f: TicketFileRo
   if (!listedOn.length) return null;
   const tk = await db.ticket.findFirst({ where: { id: ticketId }, select: ticketAccessSelect });
   if (!tk) return null;
-  const via = ticketReadVia(ctx, tk);
+  const via = await ticketReadVia(db, ctx, tk);
   if (via === null) return null;
   if (via !== "staff" && listedOn.every((m) => m.isInternal)) return null;
   return via === "staff" ? "staff" : "entity";

@@ -1,6 +1,6 @@
 // Support console tickets TKT-02…13 (WF-077…080; 07 "Ticket list", "Ticket detail", "Create ticket"; ADR-011 items 1
 // and 8; T5-11). Rules:
-// - Scope (spec 12, scope §7): `staffTicketsWhere` / `supportReadVia` — Verification only `verification`, Moderator only
+// - Scope (spec 12, scope §7): `staffTicketsWhere` / `ticketReadVia` — Verification only `verification`, Moderator only
 //   `product_listing`, plus tickets escalated to the caller's team; out of scope → 404.
 // - Every status change goes through `moveTicket` (ticket-state; 409 outside WORKFLOWS, 403 for an actor not on the
 //   machine row) with its audit row and `ticket_events` row in the same transaction (BR-GEN-06, CTO D9). Non-status
@@ -482,7 +482,8 @@ const messageInclude = { sender: { select: { id: true, name: true } } } as const
 export async function listSupportTicketMessages(ctx: SessionContext, publicId: string, q: { cursor?: string; limit: number }) {
   const tk = await readableTicket(db(), ctx, publicId);
   // Scope §5 M9: a ticket merged into this one contributes its messages.
-  const merged = await db().ticket.findMany({ where: { mergedIntoId: tk.id }, select: { id: true, requesterId: true } });
+  const merged = await db().ticket.findMany({ where: { mergedIntoId: tk.id }, select: { id: true, publicId: true, requesterId: true } });
+  const sources = new Map(merged.map((m) => [m.id, m.publicId] as [string, string]));
   const requesters = new Map<string, string>([[tk.id, tk.requesterId], ...merged.map((m) => [m.id, m.requesterId] as [string, string])]);
   const offset = readOffset(q.cursor);
   const rows = await db().ticketMessage.findMany({
@@ -493,7 +494,7 @@ export async function listSupportTicketMessages(ctx: SessionContext, publicId: s
     take: q.limit + 1,
   });
   const page = rows.slice(0, q.limit);
-  return { items: await messageDtos(db(), page, requesters), nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null };
+  return { items: await messageDtos(db(), page, requesters, sources), nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null };
 }
 
 export async function postSupportTicketMessage(ctx: SessionContext, publicId: string, input: SupportTicketMessageCreateInput, meta: RequestMeta) {

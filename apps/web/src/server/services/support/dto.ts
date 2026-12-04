@@ -260,8 +260,16 @@ type MessageRow = {
   sender: { id: string; name: string } | null;
 };
 
-/** `requesters`: ticket id → requester id (a merged ticket's messages name its own requester). */
-export async function messageDtos(tx: DbOrTx, messages: readonly MessageRow[], requesters: Map<string, string>): Promise<SupportTicketMessage[]> {
+/**
+ * `requesters`: ticket id → requester id (a merged ticket's messages name its own requester). `sources`: merged ticket
+ * id → its public id, for `sourceTicketId` (TKT-08); the ticket's own messages are absent and answer null.
+ */
+export async function messageDtos(
+  tx: DbOrTx,
+  messages: readonly MessageRow[],
+  requesters: Map<string, string>,
+  sources: ReadonlyMap<string, string> = new Map(),
+): Promise<SupportTicketMessage[]> {
   const fileIds = [...new Set(messages.flatMap((m) => m.attachmentFileIds))];
   const files = fileIds.length
     ? await tx.fileObject.findMany({ where: { id: { in: fileIds }, deletedAt: null }, select: { id: true, originalName: true, sizeBytes: true } })
@@ -281,6 +289,7 @@ export async function messageDtos(tx: DbOrTx, messages: readonly MessageRow[], r
       .map((id) => byId.get(id))
       .filter((f): f is NonNullable<typeof f> => !!f)
       .map((f) => ({ uploadId: f.id, fileName: f.originalName ?? "file", sizeBytes: f.sizeBytes, contentUrl: uploadContentPath(f.id) })),
+    sourceTicketId: sources.get(m.ticketId) ?? null,
     createdAt: m.createdAt.toISOString(),
   }));
 }

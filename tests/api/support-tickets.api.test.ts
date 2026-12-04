@@ -4,7 +4,7 @@
 // transaction, and the read-only "view as" overlay (403 impersonation_read_only + `impersonation.write_refused`).
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { supportTicketMessageSchema, supportTicketPageSchema, supportTicketSchema, ticketEscalationSchema, type StaffRole } from "@tenzen/shared";
+import { supportTicketMessagePageSchema, supportTicketMessageSchema, supportTicketPageSchema, supportTicketSchema, ticketEscalationSchema, type StaffRole } from "@tenzen/shared";
 import { DELETE as endImp, POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonation/route";
 import { GET as myTicket } from "../../apps/web/src/app/api/v1/me/tickets/[ticketId]/route";
 import { GET as dashboard } from "../../apps/web/src/app/api/v1/support/dashboard/route";
@@ -398,8 +398,12 @@ describe("TKT-11 merge, TKT-12 reopen, TKT-13 bulk", () => {
     expect(await json(r)).toMatchObject({ status: "closed", mergedInto: b.publicId, resolution: { type: "duplicate" } });
     expect(await auditOf(a.id)).toEqual(["ticket.merged"]);
     expect(await db.ticketEvent.count({ where: { ticketId: b.id, kind: "merged" } })).toBe(1);
-    const msgs = await json(await g(listMsgs, `${T}/${b.publicId}/messages`, staff.support.jar, tp(b.publicId)));
+    const msgs = supportTicketMessagePageSchema.parse(await json(await g(listMsgs, `${T}/${b.publicId}/messages`, staff.support.jar, tp(b.publicId))));
     expect(msgs.items).toHaveLength(2);
+    // Each message names the ticket it came from (TKT-08, T5-13): the merged source, or null for the target's own.
+    const fromA = (await db.ticketMessage.findMany({ where: { ticketId: a.id }, select: { id: true } })).map((x) => x.id);
+    for (const item of msgs.items) expect(item.sourceTicketId).toBe(fromA.includes(item.id) ? a.publicId : null);
+    expect(msgs.items.map((x) => x.sourceTicketId).sort()).toEqual([a.publicId, null].sort());
     const target = supportTicketSchema.parse(await json(await g(getTicket, `${T}/${b.publicId}`, staff.support.jar, tp(b.publicId))));
     expect(target.mergedTicketIds).toEqual([a.publicId]);
     const c = await buyerTicket();

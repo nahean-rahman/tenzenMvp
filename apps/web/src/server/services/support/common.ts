@@ -1,6 +1,6 @@
 // Support console (backend package C, T5-11): helpers shared by the TKT / SLA / KB / SSET services.
-// - Read scope: `ticketReadVia` (ticket-state/access.ts, the one rule) plus the contract's escalation extension: "a staff
-//   member also reads a ticket that has an escalation to their team (TKT-15)". Out of scope → 404.
+// - Read scope: `ticketReadVia` (ticket-state/access.ts, the one rule, including the TKT-15 escalation extension "a
+//   staff member also reads a ticket that has an escalation to their team"). Out of scope → 404.
 // - Work / manage: `canWorkTicket` / `canManageTicket` on a readable ticket; a ticket the caller reads but may not work
 //   (Verification reading an escalated Order ticket) answers 403 `missing_permission`.
 // - Every write builds its caller with `orderCaller(ctx, "staff", key, null, meta)` (ADR-011 amendment) and runs in
@@ -8,11 +8,9 @@
 import type { DbOrTx, Prisma } from "@tenzen/db";
 import {
   can,
-  TICKET_ESCALATION_TARGET_VALUES,
   ticketIdSchema,
   type Principal,
   type StaffRole,
-  type TicketEscalationTarget,
   type TicketStatus,
 } from "@tenzen/shared";
 import type { RequestMeta } from "../../audit";
@@ -21,7 +19,7 @@ import { forbidden, notFound, validationFailed } from "../../http/errors";
 import type { SessionContext } from "../../session";
 import { orderCaller } from "../order-state/gates";
 import type { OrderCaller } from "../order-state/events";
-import { canManageTicket, canWorkTicket, ticketReadVia, type TicketReadVia } from "../ticket-state";
+import { callerTeams, canManageTicket, canWorkTicket, ticketReadVia } from "../ticket-state";
 import { addBusinessHours, SLA_TARGETS, slaDueDates, type TicketPriorityValue } from "../ticket-sla";
 import { businessMsBetween } from "../ticket-state";
 import { runTradeTransaction, type TradeContext } from "../trade-state";
@@ -42,40 +40,18 @@ export async function supportTx<T>(fn: (t: TradeContext) => Promise<T>, at?: Dat
   return runTradeTransaction(fn, { flags, ...(at ? { at } : {}) });
 }
 
-/** Escalation target teams the caller belongs to (staff role of the same name). */
-export function callerTeams(p: Pick<Principal, "staffRoles">): TicketEscalationTarget[] {
-  return TICKET_ESCALATION_TARGET_VALUES.filter((t) => p.staffRoles.includes(t as StaffRole));
-}
+/** Escalation target teams the caller belongs to (ticket-state/access.ts). */
+export { callerTeams };
 
 /** Super Admin and Support see every escalation (TKT-15). */
 export const seesAllEscalations = (p: Pick<Principal, "staffRoles">) =>
   p.staffRoles.includes("super_admin") || p.staffRoles.includes("support");
 
-/**
- * Read access of a staff caller to a ticket: the scoped rule, or an escalation of the ticket to one of the caller's
- * teams (contract TKT-02/04/07–10). Null → 404.
- */
-export async function supportReadVia(
-  tx: DbOrTx,
-  ctx: Pick<SessionContext, "principal"> & { user?: { id: string } },
-  tk: { id: string; requesterId: string; category: string },
-): Promise<TicketReadVia | "escalation" | null> {
-  const via = ticketReadVia(ctx, tk);
-  if (via === "staff") return via;
-  const teams = callerTeams(ctx.principal);
-  if (teams.length && can(ctx.principal, "support.tickets.view")) {
-    const n = await tx.ticketEscalation.count({ where: { ticketId: tk.id, targetTeam: { in: teams } } });
-    if (n > 0) return "escalation";
-  }
-  return null;
-}
-
 /** Loads a ticket by public id the staff caller may read (404 otherwise). */
 export async function readableTicket(tx: DbOrTx, ctx: SessionContext, publicId: string): Promise<TicketRow> {
   const tk = await tx.ticket.findUnique({ where: { publicId } });
   if (!tk) throw notFound("Ticket");
-  const via = await supportReadVia(tx, ctx, tk);
-  if (via !== "staff" && via !== "escalation") throw notFound("Ticket");
+  if ((await ticketReadVia(tx, ctx, tk)) !== "staff") throw notFound("Ticket");
   return tk;
 }
 

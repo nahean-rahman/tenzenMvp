@@ -36649,7 +36649,7 @@ components:
       additionalProperties: false
     SupportTicketMessage:
       type: object
-      required: [id, body, author, internal, attachments, createdAt]
+      required: [id, body, author, internal, attachments, sourceTicketId, createdAt]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -36675,6 +36675,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TicketAttachment"
+        sourceTicketId:
+          anyOf:
+            - $ref: "#/components/schemas/TicketId"
+            - type: "null"
+          description: "TKT-08 (scope §5 M9): the ticket merged into this one that the message came from; null for the ticket's own messages"
         createdAt:
           type: string
           format: date-time

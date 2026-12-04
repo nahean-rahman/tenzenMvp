@@ -656,6 +656,8 @@ export const supportTicketMessageSchema = z.strictObject({
   }),
   internal: z.boolean(),
   attachments: z.array(ticketAttachmentSchema),
+  /** TKT-08 (scope §5 M9): the merged ticket this message came from; null for the ticket's own messages. */
+  sourceTicketId: ticketIdSchema.nullable(),
   createdAt: isoDateTime,
 });
 export type SupportTicketMessage = z.infer<typeof supportTicketMessageSchema>;
