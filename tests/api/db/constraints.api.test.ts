@@ -410,6 +410,12 @@ describe("database constraints (rules live in the database, not only in the app)
         db.customRolePermission.create({ data: { customRoleId: role.id, permissionKey: "buyer.orders.view" } }),
         /custom_role_permissions_key_ck/,
       );
+      // T5-28 (security S3): keys that grant or reset access.
+      for (const permissionKey of ["admin.staff.manage", "admin.settings.roles", "admin.settings.security", "admin.users.reset_access"])
+        await expectDbError(
+          db.customRolePermission.create({ data: { customRoleId: role.id, permissionKey } }),
+          /custom_role_permissions_refused_keys_ck/,
+        );
       await expectDbError(
         db.customRole.create({ data: { name: "  constraint PROBE role " } }),
         /custom_roles_name_uq|Unique constraint/i,

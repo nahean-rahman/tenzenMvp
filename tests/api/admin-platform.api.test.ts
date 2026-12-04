@@ -454,6 +454,9 @@ describe("ROLE-01…04 custom roles (BR-ADM-04, CTO D12)", () => {
     expect(await code({ name: name(), permissions: ["admin.users.impersonate"] })).toBe("permission_not_assignable");
     expect(await code({ name: name(), permissions: ["console.admin.access"] })).toBe("permission_not_assignable");
     expect(await code({ name: name(), permissions: ["buyer.orders.view"] })).toBe("permission_not_assignable");
+    // T5-28 (security S3): keys that grant or reset access would let a custom role escalate to Super Admin / impersonation.
+    for (const key of ["admin.staff.manage", "admin.settings.roles", "admin.settings.security", "admin.users.reset_access"])
+      expect(await code({ name: name(), permissions: [key] }), key).toBe("permission_not_assignable");
     expect(await code({ name: name(), permissions: ["admin.nope.view"] })).toBe("unknown_permission");
     expect(await code({ name: name(), permissions: ["admin.audit.view"], assignedUserIds: [buyer.id] })).toBe("not_staff");
     expect(await code({ name: name(), permissions: ["admin.audit.view"], assignedUserIds: [randomUUID()] })).toBe("not_staff");
@@ -485,6 +488,7 @@ describe("ROLE-01…04 custom roles (BR-ADM-04, CTO D12)", () => {
     expect(stale.status).toBe(409);
     expect((await json(stale)).error.details.reason).toBe("stale_version");
     expect((await json(await patch(role.id, { version: 1, permissions: ["admin.users.impersonate"] }))).error.details.issues[0].code).toBe("permission_not_assignable");
+    expect((await json(await patch(role.id, { version: 1, permissions: ["admin.staff.manage"] }))).error.details.issues[0].code).toBe("permission_not_assignable");
     const upd = await patch(role.id, { version: 1, permissions: ["admin.audit.view"] });
     expect(upd.status).toBe(200);
     expect(customRoleSchema.parse(await json(upd))).toMatchObject({ permissions: ["admin.audit.view"], version: 2, updatedBy: { id: S("super_admin").id } });

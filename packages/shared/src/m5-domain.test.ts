@@ -244,6 +244,10 @@ describe("custom roles (BR-ADM-04, ADR-011 item 11)", () => {
     for (const k of [
       "admin.users.impersonate",
       "console.admin.access",
+      "admin.staff.manage",
+      "admin.settings.roles",
+      "admin.settings.security",
+      "admin.users.reset_access",
       "buyer.orders.view",
       "account.profile.manage",
       "nope",

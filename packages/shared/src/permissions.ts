@@ -180,11 +180,18 @@ const SCOPED_STAFF: Record<string, Partial<Record<StaffRole, (r: PermissionResou
  * staff`), never `admin.users.impersonate` (CLAUDE.md limits impersonation to Super Admin and Support) and never the
  * console access keys (a custom role adds rights to a staff member; it never opens a console the system roles keep
  * closed). ROLE-02/03 refuse anything else with 422 `permission_not_assignable`.
+ * T5-28 (M5 security S3): nor the keys that grant or reset access, which would let a custom role escalate itself to
+ * Super Admin or to impersonation: staff management (system roles, invitations), the role editor, the security settings
+ * and resetting another user's access (password / 2FA). These stay with the system roles that hold them.
  */
 export const CUSTOM_ROLE_REFUSED_KEYS: readonly PermissionKey[] = [
   "admin.users.impersonate",
   "console.admin.access",
   "console.support.access",
+  "admin.staff.manage",
+  "admin.settings.roles",
+  "admin.settings.security",
+  "admin.users.reset_access",
 ];
 export const CUSTOM_ROLE_ASSIGNABLE_KEYS: readonly PermissionKey[] = PERMISSION_DEFS.filter(
   (d) => d.ownership === "staff" && !CUSTOM_ROLE_REFUSED_KEYS.includes(d.key),

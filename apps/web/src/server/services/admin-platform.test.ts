@@ -95,6 +95,10 @@ describe("ROLE-02/03 key checks (BR-ADM-04, CTO D12)", () => {
       "permission_not_assignable",
     ]);
     expect(issuesOf(() => checkPermissionKeys(["admin.unknown"]))).toEqual(["unknown_permission"]);
+    // T5-28 (security S3): access-granting keys are refused.
+    expect(
+      issuesOf(() => checkPermissionKeys(["admin.staff.manage", "admin.settings.roles", "admin.settings.security", "admin.users.reset_access"])),
+    ).toEqual(["permission_not_assignable", "permission_not_assignable", "permission_not_assignable", "permission_not_assignable"]);
   });
 });
 
