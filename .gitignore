@@ -22,3 +22,6 @@ next-env.d.ts
 packages/db/src/generated/
 .vercel
 .env*
+lighthouse-reports/
+verify-output.log
+pnpm-audit-full.*
