@@ -20,6 +20,7 @@ export function evidenceState(items: readonly UploadItem[]) {
 
 /** DisputeCreate / DisputeEvidenceCreate accept at most 10 uploads; DisputeMessageCreate at most 5. */
 export const MAX_EVIDENCE_FILES = 10;
+export const MAX_MESSAGE_FILES = 5;
 
 /**
  * Evidence uploader: UPL-01 → storage → UPL-02 with purpose `dispute_evidence` (private, read through the dispute;
@@ -31,12 +32,18 @@ export function EvidenceUploader({
   onChange,
   resetKey,
   label = "evidence files",
+  maxFiles = MAX_EVIDENCE_FILES,
+  testId = "evidence-upload",
   disabled,
 }: {
   workspaceKey: string | null;
   onChange: (items: readonly UploadItem[]) => void;
   resetKey: number;
   label?: string;
+  /** 10 for evidence, 5 for message attachments (DisputeMessageCreate). */
+  maxFiles?: number;
+  /** Prefix of the list `data-testid` (`<testId>-list`). */
+  testId?: string;
   disabled?: boolean;
 }) {
   const current = useRef(resetKey);
@@ -47,8 +54,8 @@ export function EvidenceUploader({
     <FileUpload
       key={resetKey}
       label={label}
-      listTestId="evidence-upload-list"
-      maxFiles={MAX_EVIDENCE_FILES}
+      listTestId={`${testId}-list`}
+      maxFiles={maxFiles}
       {...(disabled ? { disabled } : {})}
       onItemsChange={(next) => {
         const k = resetKey;
@@ -82,13 +89,25 @@ export function DisputeStages({
 }) {
   const stages = disputeStages(status, infoRequested ?? false);
   return (
-    <ol aria-labelledby={headingId} className="m-0 flex list-none flex-col p-0" data-testid="dispute-stages">
+    <ol
+      aria-labelledby={headingId}
+      className="m-0 flex list-none flex-col p-0"
+      data-testid="dispute-stages"
+    >
       {stages.map((s, i) => {
         const last = i === stages.length - 1;
         return (
-          <li key={s.status} className="relative flex gap-3 pb-4 last:pb-0" data-stage={s.status} data-state={s.state}>
+          <li
+            key={s.status}
+            className="relative flex gap-3 pb-4 last:pb-0"
+            data-stage={s.status}
+            data-state={s.state}
+          >
             {!last ? (
-              <span aria-hidden="true" className="absolute top-7 bottom-0 left-[11px] w-0.5 bg-line" />
+              <span
+                aria-hidden="true"
+                className="absolute top-7 bottom-0 left-[11px] w-0.5 bg-line"
+              />
             ) : null}
             <span
               aria-hidden="true"
@@ -100,13 +119,19 @@ export function DisputeStages({
                 s.state === "skipped" && "border-line bg-surface text-ink-muted",
               )}
             >
-              {s.state === "done" ? <Check size={14} /> : s.state === "skipped" ? <Minus size={14} /> : null}
+              {s.state === "done" ? (
+                <Check size={14} />
+              ) : s.state === "skipped" ? (
+                <Minus size={14} />
+              ) : null}
             </span>
             <span className="flex min-w-0 flex-col gap-0.5">
               <span
                 className={cn(
                   "t-body flex flex-wrap items-center gap-2",
-                  s.state === "current" || s.state === "done" ? "font-semibold text-ink" : "text-ink-muted",
+                  s.state === "current" || s.state === "done"
+                    ? "font-semibold text-ink"
+                    : "text-ink-muted",
                 )}
               >
                 {s.label}
@@ -121,8 +146,12 @@ export function DisputeStages({
                         : ", not reached yet"}
                 </span>
               </span>
-              {s.caption ? <span className="t-mono-caps text-ink-muted uppercase">{s.caption}</span> : null}
-              {dates?.[s.status] ? <span className="t-small text-ink-muted">{dates[s.status]}</span> : null}
+              {s.caption ? (
+                <span className="t-mono-caps text-ink-muted uppercase">{s.caption}</span>
+              ) : null}
+              {dates?.[s.status] ? (
+                <span className="t-small text-ink-muted">{dates[s.status]}</span>
+              ) : null}
             </span>
           </li>
         );
@@ -132,7 +161,15 @@ export function DisputeStages({
 }
 
 /** A labelled value in a definition list. */
-export function Field({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
+export function Field({
+  label,
+  children,
+  testId,
+}: {
+  label: string;
+  children: ReactNode;
+  testId?: string;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5" {...(testId ? { "data-testid": testId } : {})}>
       <dt className="t-small text-ink-muted">{label}</dt>

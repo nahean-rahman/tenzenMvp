@@ -32,7 +32,14 @@ import type {
 import type { ApiFailure, ApiResult, FieldIssue } from "@/components/shell/api-failure";
 import { SESSION_EXPIRED_EVENT } from "@/components/shell/client-api";
 
-export type { AdminDispute, AdminDisputePage, ApiFailure, ApiResult, DisputeMessagePage, PartyDispute };
+export type {
+  AdminDispute,
+  AdminDisputePage,
+  ApiFailure,
+  ApiResult,
+  DisputeMessagePage,
+  PartyDispute,
+};
 export type AdminDisputeSummary = z.infer<typeof adminDisputeSummarySchema>;
 export type DisputeSide = "buyer" | "supplier";
 
@@ -51,7 +58,10 @@ export function disputeQuery(q: Record<string, QueryValue>): string {
   return s ? `?${s}` : "";
 }
 
-async function request<T>(path: string, init: { body?: unknown; idempotent?: boolean } = {}): Promise<ApiResult<T>> {
+async function request<T>(
+  path: string,
+  init: { body?: unknown; idempotent?: boolean } = {},
+): Promise<ApiResult<T>> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -76,7 +86,12 @@ async function request<T>(path: string, init: { body?: unknown; idempotent?: boo
     json = null;
   }
   if (res.ok) return { ok: true, data: (json ?? null) as T };
-  const err = (json?.error ?? null) as { code?: string; message?: string; requestId?: string; details?: Json } | null;
+  const err = (json?.error ?? null) as {
+    code?: string;
+    message?: string;
+    requestId?: string;
+    details?: Json;
+  } | null;
   const details = err?.details ?? {};
   const reason = typeof details.reason === "string" ? details.reason : null;
   if (
@@ -98,7 +113,16 @@ async function request<T>(path: string, init: { body?: unknown; idempotent?: boo
 }
 
 function networkFailure(): ApiFailure {
-  return { ok: false, status: 0, code: null, reason: null, message: null, issues: [], requestId: null, details: {} };
+  return {
+    ok: false,
+    status: 0,
+    code: null,
+    reason: null,
+    message: null,
+    issues: [],
+    requestId: null,
+    details: {},
+  };
 }
 
 const enc = encodeURIComponent;
@@ -107,23 +131,47 @@ const enc = encodeURIComponent;
 
 /** DSP-01 (buyer) / DSP-02 (supplier): open a dispute on an order. Idempotency key optional; one per attempt. */
 export const openDispute = (side: DisputeSide, orderId: string, body: DisputeCreateInput) =>
-  request<PartyDispute>(`/api/v1/${side}/orders/${enc(orderId)}/disputes`, { body, idempotent: true });
+  request<PartyDispute>(`/api/v1/${side}/orders/${enc(orderId)}/disputes`, {
+    body,
+    idempotent: true,
+  });
 
 /** DSP-03 / DSP-04: the party case view (non-internal thread, evidence from both sides, party timeline, actions). */
 export const getPartyDispute = (side: DisputeSide, disputeId: string) =>
   request<PartyDispute>(`/api/v1/${side}/disputes/${enc(disputeId)}`);
 
 /** DSP-05 / DSP-06: reply on the 3-way thread. */
-export const postPartyMessage = (side: DisputeSide, disputeId: string, body: DisputeMessageCreateInput) =>
-  request<DisputeMessageResult>(`/api/v1/${side}/disputes/${enc(disputeId)}/messages`, { body, idempotent: true });
+export const postPartyMessage = (
+  side: DisputeSide,
+  disputeId: string,
+  body: DisputeMessageCreateInput,
+) =>
+  request<DisputeMessageResult>(`/api/v1/${side}/disputes/${enc(disputeId)}/messages`, {
+    body,
+    idempotent: true,
+  });
 
 /** DSP-07 / DSP-08: add evidence (1–10 `dispute_evidence` uploads of the caller). */
-export const addPartyEvidence = (side: DisputeSide, disputeId: string, body: DisputeEvidenceCreateInput) =>
-  request<DisputeEvidenceResult>(`/api/v1/${side}/disputes/${enc(disputeId)}/evidence`, { body, idempotent: true });
+export const addPartyEvidence = (
+  side: DisputeSide,
+  disputeId: string,
+  body: DisputeEvidenceCreateInput,
+) =>
+  request<DisputeEvidenceResult>(`/api/v1/${side}/disputes/${enc(disputeId)}/evidence`, {
+    body,
+    idempotent: true,
+  });
 
 /** DSP-09 / DSP-10 (FF_DISPUTE_APPEAL, proposed; offered only when the API's `actions.appeal` is true). */
-export const appealDispute = (side: DisputeSide, disputeId: string, body: DisputeAppealRequestInput) =>
-  request<PartyDispute>(`/api/v1/${side}/disputes/${enc(disputeId)}/appeal`, { body, idempotent: true });
+export const appealDispute = (
+  side: DisputeSide,
+  disputeId: string,
+  body: DisputeAppealRequestInput,
+) =>
+  request<PartyDispute>(`/api/v1/${side}/disputes/${enc(disputeId)}/appeal`, {
+    body,
+    idempotent: true,
+  });
 
 // ---- Admin (ADSP-01…12) -----------------------------------------------------------------------------------------------
 
@@ -158,7 +206,8 @@ export const listAdminDisputes = (q: AdminDisputesQuery) =>
   );
 
 /** ADSP-02: case detail (evidence, staff timeline, payment hold, allowed actions). */
-export const getAdminDispute = (id: string) => request<AdminDispute>(`/api/v1/admin/disputes/${enc(id)}`);
+export const getAdminDispute = (id: string) =>
+  request<AdminDispute>(`/api/v1/admin/disputes/${enc(id)}`);
 
 const A = (id: string, tail: string) => `/api/v1/admin/disputes/${enc(id)}/${tail}`;
 
@@ -228,3 +277,6 @@ export async function listDisputeAssignees(): Promise<ApiResult<StaffOption[]>> 
   }
   return { ok: true, data: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)) };
 }
+
+/** Active Super Admins: the escalation targets while FF_ESCALATION_ROUTING is on (BR-DSP-16 proposed, B-96). */
+export const listSuperAdmins = () => activeStaff("super_admin");

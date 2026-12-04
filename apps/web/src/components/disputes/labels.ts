@@ -121,7 +121,11 @@ export function toCaseMessage(m: DisputeMessage, viewerSide: Party | null) {
     id: m.id,
     body: m.body,
     party: m.side,
-    sender: { name: m.author.name, companyName: m.author.companyName ?? null, role: m.author.role ?? null },
+    sender: {
+      name: m.author.name,
+      companyName: m.author.companyName ?? null,
+      role: m.author.role ?? null,
+    },
     isInternal: m.internal,
     isMine: viewerSide !== null && viewerSide !== "staff" && m.side === viewerSide,
     attachments: m.attachments.map((a) => ({
@@ -189,7 +193,11 @@ export const otherSide = (side: "buyer" | "supplier") => (side === "buyer" ? "su
  * BR-DSP-04 window as the API enforces it while FF_DISPUTE_WINDOW_EXTENDED is off: buyers from In Transit or Delivered;
  * suppliers in any non-terminal status. Only used to explain why the form is not offered; the server decides (409).
  */
-export function partyWindowOpen(side: "buyer" | "supplier", orderStatus: string, extended: boolean): boolean {
+export function partyWindowOpen(
+  side: "buyer" | "supplier",
+  orderStatus: string,
+  extended: boolean,
+): boolean {
   if (extended)
     return [
       "accepted",

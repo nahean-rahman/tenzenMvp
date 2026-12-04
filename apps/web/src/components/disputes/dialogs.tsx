@@ -81,7 +81,10 @@ export function TextActionDialog({
       close();
       return;
     }
-    const own = f.status === 422 ? f.issues.find((i) => i.path === field.name || i.path.endsWith(`.${field.name}`)) : undefined;
+    const own =
+      f.status === 422
+        ? f.issues.find((i) => i.path === field.name || i.path.endsWith(`.${field.name}`))
+        : undefined;
     if (own) {
       setError(own.message);
       ref.current?.focus();
