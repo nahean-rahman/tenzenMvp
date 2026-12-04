@@ -19,18 +19,29 @@ if [ "${APP_ENV:-}" != "staging" ]; then
   exit 1
 fi
 cd "$(dirname "$0")/.."
+# Performance P3 (T6-22): the seed and the renditions backfill run on the direct (unpooled) endpoint when Neon provides
+# DATABASE_URL_UNPOOLED (it does on Preview), so poolConfig sends startup options there (the seed: statement_timeout=0)
+# instead of inheriting the pooled role's 5 s default through PgBouncer. Migrations already use it (prisma.config.ts).
+# Only DATABASE_URL of that one command changes; nothing is printed.
+direct_db() {
+  if [ -n "${DATABASE_URL_UNPOOLED:-}" ]; then
+    DATABASE_URL="$DATABASE_URL_UNPOOLED" "$@"
+  else
+    "$@"
+  fi
+}
 pnpm --filter @tenzen/db db:generate
 pnpm --filter @tenzen/db db:migrate:deploy
-pnpm --filter @tenzen/db db:seed
+direct_db pnpm --filter @tenzen/db db:seed
 # T6-15 (KNOWN_ISSUES Perf S4): WebP renditions for public images stored without them (DEPLOYMENT_GUIDE "Image
-# renditions backfill"). Idempotent; it reads the same Preview DATABASE_URL and BLOB_READ_WRITE_TOKEN as the seed and
-# prints neither. Runs on `develop` (staging) builds only, because milestone previews share the same database and Blob
+# renditions backfill"). Idempotent; it reads the same database as the seed (direct endpoint, where the app client's
+# 5 s per-statement backstop is a startup option) and BLOB_READ_WRITE_TOKEN, and prints neither. Runs on `develop` (staging) builds only, because milestone previews share the same database and Blob
 # store and build on every push (each run reads every public image's renditions from Blob). RENDITIONS_BACKFILL=1 in
 # the build environment forces a run on any Preview build. Non-fatal: a failed image (original missing from storage)
 # keeps the original as the `?w=` fallback, so it warns instead of blocking the staging deploy.
 if [ "${VERCEL_GIT_COMMIT_REF:-}" = "develop" ] || [ "${RENDITIONS_BACKFILL:-}" = "1" ]; then
   echo "renditions backfill: start"
-  if (cd apps/web && pnpm exec tsx src/server/images/backfill-cli.ts); then
+  if (cd apps/web && direct_db pnpm exec tsx src/server/images/backfill-cli.ts); then
     echo "renditions backfill: done"
   else
     echo "WARNING renditions backfill: exited non-zero (see 'skipped <id>' lines above); originals stay the ?w= fallback"
