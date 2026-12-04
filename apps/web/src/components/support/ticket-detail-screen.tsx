@@ -12,6 +12,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
+import { focusFirstInvalid } from "@tenzen/ui/focus";
 import { ArrowUpRight, Lock, Send } from "lucide-react";
 import {
   TICKET_CATEGORIES,
@@ -681,7 +682,21 @@ function Composer({
 
   return (
     <div className="flex flex-col gap-3 border-t border-line pt-4" data-testid="ticket-composer" data-mode={mode}>
-      <div role="radiogroup" aria-label="Message type" className="flex flex-wrap gap-2">
+      {/* A11Y-3 (WAI-ARIA radio group): one Tab stop on the checked option; arrow keys move and select. */}
+      <div
+        role="radiogroup"
+        aria-label="Message type"
+        className="flex flex-wrap gap-2"
+        onKeyDown={(e) => {
+          const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+          if (!step) return;
+          e.preventDefault();
+          const modes = ["reply", "note"] as const;
+          const nextMode = modes[(modes.indexOf(mode) + step + modes.length) % modes.length] ?? "reply";
+          setMode(nextMode);
+          e.currentTarget.querySelector<HTMLElement>(`[data-testid="composer-mode-${nextMode}"]`)?.focus();
+        }}
+      >
         {(["reply", "note"] as const).map((m) => (
           <Button
             key={m}
@@ -689,6 +704,7 @@ function Composer({
             size="sm"
             role="radio"
             aria-checked={mode === m}
+            tabIndex={mode === m ? 0 : -1}
             variant={mode === m ? "secondary" : "ghost"}
             onClick={() => setMode(m)}
             data-testid={`composer-mode-${m}`}
@@ -1322,7 +1338,7 @@ function ResolveDialog({
     if (!type) errs.resolutionType = "Choose how the ticket was resolved.";
     if (summary.trim().length < 3) errs.resolutionSummary = "Write a short resolution summary (at least 3 characters).";
     setErrors(errs);
-    if (Object.keys(errs).length || !type) return;
+    if (Object.keys(errs).length || !type) return focusFirstInvalid(() => document.getElementById("resolve-form"));
     setBusy(true);
     setFailure(null);
     const r = await changeTicketStatus(t.id, { to: "resolved", resolutionType: type, resolutionSummary: summary.trim() });
@@ -1331,7 +1347,10 @@ function ResolveDialog({
     if (r.status === 409) await onConflict();
     if (r.status === 422) {
       const fe = fieldErrors(r);
-      if (fe.resolutionType || fe.resolutionSummary) return setErrors(fe);
+      if (fe.resolutionType || fe.resolutionSummary) {
+        setErrors(fe);
+        return focusFirstInvalid(() => document.getElementById("resolve-form"));
+      }
     }
     setFailure(r);
   };

@@ -172,7 +172,10 @@ function EvidenceGrid({
                 )}
               </span>
               <span className="flex min-w-0 flex-col gap-0.5 px-3 pt-2">
-                <span className="t-body-strong truncate text-ink group-hover:underline">
+                <span
+                  className="t-body-strong line-clamp-2 break-all text-ink group-hover:underline"
+                  title={e.fileName}
+                >
                   {e.fileName}
                 </span>
                 {meta ? <span className="t-small text-ink-muted">{meta}</span> : null}

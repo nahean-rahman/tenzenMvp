@@ -1,6 +1,6 @@
 "use client";
 import * as D from "@radix-ui/react-dialog";
-import { useReturnFocus } from "../lib/use-return-focus";
+import { useReturnFocus, type FocusFallback } from "../lib/use-return-focus";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../cn";
@@ -18,6 +18,11 @@ export interface DrawerProps {
   className?: string;
   /** Element to focus on open (e.g. a form's first field, A11Y-07); default: the first focusable (Close). */
   initialFocus?: () => HTMLElement | null;
+  /**
+   * Where focus goes on close when the element that opened the overlay is gone (or the action removes it shortly
+   * after), e.g. the next row's action. Default: the page h1 (A11Y-1).
+   */
+  fallbackFocus?: FocusFallback;
 }
 
 /** WF-121 right-side drawer for detail previews and quick actions: focus trap, Esc closes, focus returns to the trigger. */
@@ -31,8 +36,9 @@ export function Drawer({
   footer,
   className,
   initialFocus,
+  fallbackFocus,
 }: DrawerProps) {
-  const returnFocus = useReturnFocus(open);
+  const returnFocus = useReturnFocus(open, fallbackFocus);
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>

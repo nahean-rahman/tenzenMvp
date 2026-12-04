@@ -33,6 +33,17 @@ import {
   userPage,
 } from "./finance-fixtures";
 
+/** A11Y-1 (M5 accessibility): after an action removed its trigger, focus is on something in the page, never <body>. */
+const expectFocusKept = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        return a !== null && a !== document.body && a.closest("main") !== null;
+      }),
+    )
+    .toBe(true);
+
 test.beforeEach(() => {
   test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
 });
@@ -303,6 +314,8 @@ test.describe("@WF-071 settlement operations", () => {
     await expect(page.getByText("Payment cleared", { exact: true }).first()).toBeVisible();
     await expect(dialog(page)).toHaveCount(0);
     await expect(queue(page)).toContainText("No payments match your search");
+    // A11Y-1: the cleared row (and its Clear button) left the queue; focus moved to the queue, not <body>.
+    await expectFocusKept(page);
     const p = await paymentRow(e.payment.id);
     expect(p.status).toBe("cleared");
     expect(p.clearedById).toBe(me.id);
@@ -502,6 +515,9 @@ test.describe("@WF-071 settlement operations", () => {
     await expect(dialog(page)).toContainText("•••• 4417");
     await page.getByTestId("approve-dialog-confirm").click();
     await expect(page.getByText(`${s.publicId} approved`, { exact: true }).first()).toBeVisible();
+    // A11Y-1: Approve became Mark Paid; focus moved to the row's next action (or the batches heading), not <body>.
+    await expect(shown(batches.getByTestId(`mark-paid-${s.publicId}`))).toBeVisible();
+    await expectFocusKept(page);
     expect((await db.settlement.findUniqueOrThrow({ where: { id: s.id } })).status).toBe(
       "processing",
     );
@@ -576,6 +592,23 @@ test.describe("@WF-071 settlement operations", () => {
       a2.some((a) => /retr/.test(a)),
       a2.join(),
     ).toBe(true);
+  });
+
+  test("@WF-071 @WF-102 reflow at 320 px: the approval chip wraps, settlements do not scroll sideways (A11Y-2)", async ({
+    page,
+  }, info) => {
+    test.skip(info.project.name !== "chromium-375", "one narrow run is enough");
+    await staffPage(page, ["finance"]);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await open(page, "/admin/finance/settlements");
+    const chip = shown(page.locator('[data-approval="needs_second"]'));
+    await expect(chip).toBeVisible();
+    await expect(chip).toContainText("2nd approval needed");
+    const right = await chip.evaluate((el) => el.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(320);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(0);
   });
 
   test("@WF-071 spec 10 states: queue loading → error with Try Again; empty search; settlements panel error", async ({

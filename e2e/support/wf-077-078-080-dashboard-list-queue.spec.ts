@@ -18,6 +18,17 @@ import {
   toast,
 } from "./fixtures";
 
+/** A11Y-1 (M5 accessibility): after an action removed its trigger, focus is on something in the page, never <body>. */
+const expectFocusKept = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        return a !== null && a !== document.body && a.closest("main") !== null;
+      }),
+    )
+    .toBe(true);
+
 test.beforeEach(() => {
   test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
   qaWidthsOnly();
@@ -311,6 +322,8 @@ test.describe("@WF-080 queue management", () => {
     await page.getByTestId(`queue-assign-${t.id}`).click();
     await expect(toast(page, `${t.id} assigned to ${me.name}`)).toBeVisible();
     await expect(board.getByText("Queue ticket for manual assignment")).toHaveCount(0);
+    // A11Y-1: the assigned ticket left the queue with its Assign button; focus moved to the board, not <body>.
+    await expectFocusKept(page);
     const after = await getTicket(page, t.id);
     expect(after.status).toBe("assigned");
     expect(after.assignee?.id).toBe(me.id);

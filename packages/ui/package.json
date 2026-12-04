@@ -14,6 +14,7 @@
     "./tokens.css": "./src/styles/tokens.css",
     "./status": "./src/status.ts",
     "./back-guard": "./src/lib/back-guard.ts",
+    "./focus": "./src/lib/use-return-focus.ts",
     "./responsive-image": "./src/lib/responsive-image.ts",
     "./tokens": "./src/tokens.generated.ts"
   },

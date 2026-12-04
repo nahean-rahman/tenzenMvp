@@ -254,7 +254,10 @@ function CaseMessageItem({ m, timeZone }: { m: CaseMessage; timeZone: string }) 
                   )}
                 >
                   <FileText aria-hidden="true" size={16} className="shrink-0 text-ink-muted" />
-                  <span className="min-w-0 truncate font-semibold">{a.fileName}</span>
+                  {/* A11Y-7: up to two lines instead of a one-line ellipsis; the full name is the title. */}
+                  <span className="line-clamp-2 min-w-0 font-semibold break-all" title={a.fileName}>
+                    {a.fileName}
+                  </span>
                   {a.sizeBytes ? (
                     <span className="shrink-0 text-ink-muted">{formatBytes(a.sizeBytes)}</span>
                   ) : null}

@@ -27,6 +27,17 @@ import {
   wideOnly,
 } from "./fixtures";
 
+/** A11Y-1 (M5 accessibility): after an action removed its trigger, focus is on something in the page, never <body>. */
+const expectFocusKept = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        return a !== null && a !== document.body && a.closest("main") !== null;
+      }),
+    )
+    .toBe(true);
+
 test.beforeEach(() => {
   test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
 });
@@ -211,6 +222,8 @@ test.describe("@WF-079 ticket detail journeys", () => {
     const dialog = page.getByRole("dialog", { name: `Resolve ${t.id}?` });
     await page.getByTestId("resolve-form-confirm").click();
     await expect(dialog.getByText("Choose how the ticket was resolved.")).toBeVisible();
+    // A11Y-4: focus moves to the first invalid field (the resolution type).
+    await expect(dialog.getByRole("radio").first()).toBeFocused();
     await expect(dialog.getByText("Write a short resolution summary (at least 3 characters).")).toBeVisible();
     await expectNoAxeViolations(page, '[role="dialog"]');
     await dialog.getByRole("radio", { name: "Fixed" }).click();
@@ -219,6 +232,9 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await page.getByTestId("resolve-form-confirm").click();
     await expect(toast(page, "Ticket resolved")).toBeVisible();
     await expect(detail(page)).toHaveAttribute("data-status", "resolved");
+    // A11Y-1: Resolve is gone once the ticket is resolved; focus moved to the page heading, not <body>.
+    await expect(page.getByTestId("ticket-title")).toBeFocused();
+    await expectFocusKept(page);
     await expect(page.getByTestId("ticket-resolution")).toContainText("Resolved: Fixed");
     await expect(page.getByTestId("ticket-resolution")).toContainText(summary);
     await expect(page.getByTestId("ticket-sla").getByTestId("sla-indicator")).toHaveAttribute("data-sla-state", "met");

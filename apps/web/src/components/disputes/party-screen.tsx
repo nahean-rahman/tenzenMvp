@@ -10,6 +10,7 @@
 // (D-06). Amounts follow the API's `masked`. View-as sessions are read-only (writes also 403 on the server).
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type ReactNode } from "react";
+import { focusFirstInvalid } from "@tenzen/ui/focus";
 import type { Currency, DisputeCategory, DisputeStatus, OrderStatus } from "@tenzen/shared";
 import {
   Breadcrumbs,
@@ -418,7 +419,8 @@ function IntakeForm({
     setErrors(e);
     if (Object.keys(e).length) {
       setFormError("Check the highlighted fields.");
-      if (e.description) descRef.current?.focus();
+      // A11Y-4: the first highlighted field in form order (the category comes before the description).
+      focusFirstInvalid(() => document.getElementById(formId));
       return;
     }
     if (ev.uploading) {
@@ -457,6 +459,7 @@ function IntakeForm({
       }
       setErrors(fe);
       setFormError("Check the highlighted fields.");
+      focusFirstInvalid(() => document.getElementById(formId));
       return;
     }
     setFormError(describePartyFailure(r));

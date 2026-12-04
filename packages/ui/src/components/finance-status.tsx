@@ -226,6 +226,7 @@ export function SettlementApprovalChip({
         waiting ? "action" : stage === "complete" || stage === "single_done" ? "success" : "neutral"
       }
       data-approval={stage}
+      wrap
       className={className}
     >
       {approvalCountText(s)}
