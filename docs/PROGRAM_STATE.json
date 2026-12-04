@@ -46,8 +46,10 @@
       "pr": "25"
     },
     "M5": {
-      "status": "pending",
-      "attempts": 0
+      "status": "in_progress",
+      "attempts": 1,
+      "updated": "2026-12-04T10:28:58.162Z",
+      "note": "T5-00..T5-29, T5-31 done; review panel BLOCKING=0; T5-30 gate + PR + merge remaining"
     },
     "M6": {
       "status": "pending",
