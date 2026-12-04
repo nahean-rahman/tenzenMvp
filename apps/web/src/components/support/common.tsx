@@ -150,14 +150,22 @@ export function LoadFailure({
 }
 
 /** Server-rendered permission-denied body (page guard returned `ok: false`). */
-export function SupportDenied({ resource, hint }: { resource: string; hint?: string }) {
+export function SupportDenied({
+  resource,
+  hint,
+  exit = { href: "/support/tickets", label: "Go to the ticket queue" },
+}: {
+  resource: string;
+  hint?: string;
+  exit?: { href: string; label: string };
+}) {
   return (
     <div className="mx-auto max-w-(--layout-content-max)" data-testid="page-permission-denied">
       <PermissionDenied
         headingLevel={1}
         resource={resource}
         hint={hint ?? "Your staff role does not include this area. Ask a Super Admin if you need access."}
-        exit={{ href: "/support/tickets", label: "Go to the ticket queue" }}
+        exit={exit}
       />
     </div>
   );

@@ -274,7 +274,7 @@ function ListView({
           Search
         </Button>
       </form>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
         <FormField label="Status">
           <Select
             name="status"
@@ -650,7 +650,7 @@ function EscalationsView({ canWork }: { canWork: boolean }) {
 
   return (
     <Card className="flex min-w-0 flex-col gap-4" data-testid="escalations-view">
-      <FormField label="Status" className="w-full sm:w-56">
+      <FormField label="Status" className="w-full md:w-56">
         <Select
           name="status"
           value={status}

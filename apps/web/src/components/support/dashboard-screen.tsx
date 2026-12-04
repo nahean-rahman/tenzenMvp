@@ -157,7 +157,7 @@ export function SupportDashboardScreen({
           <KpiTile label="Resolved today" value={k.resolvedToday} href="/support/tickets?view=resolved_7d" />
         </li>
         <li>
-          <KpiTile label="Avg first response" value={minutesText(k.avgFirstResponseMinutes)} hint={`Last ${d.days} days`} />
+          <KpiTile label="Avg first response" value={minutesText(k.avgFirstResponseMinutes)} hint={`Last ${days} days`} />
         </li>
         <li>
           <KpiTile label="CSAT" value="—" hint="Not collected yet" />
@@ -241,7 +241,7 @@ export function SupportDashboardScreen({
         <Card className="min-w-0">
           <LineChart
             title="Created vs resolved"
-            description={`Per day, last ${d.days} days`}
+            description={`Per day, last ${days} days`}
             headingLevel={3}
             xLabels={d.trend.map((p) => dayLabel(p.date))}
             series={[
