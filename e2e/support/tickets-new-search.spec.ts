@@ -183,7 +183,6 @@ test.describe("@WF-078 /support/search customer lookup", () => {
   });
 
   test("@WF-078 find a user and open New Ticket prefilled from the quick view", async ({ page }) => {
-    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     await staffSession(page, ["support"], "search-user");
     const buyer = await makeBuyer("lookup");

@@ -10,8 +10,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { createUser, db, isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import {
   SUPPLIER_OWNER,
   expectNoAxeViolations,
@@ -22,6 +22,9 @@ import {
   signIn,
   signInFresh,
 } from "../supplier/helpers";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 const EMPTY_OWNER = "daniel.brooks@example.test"; // BUY-2002 owner, no saved items / searches / views in the seed
 const EMPTY_VIEWER = "lena.fischer@example.test"; // BUY-2001 viewer, none either
@@ -166,7 +169,7 @@ test.describe("@WF-012 @WF-013 access", () => {
   });
 
   test("@WF-013 staff-only users are denied the screens and the API (403)", async ({ page }) => {
-    test.skip(REMOTE, NEEDS_DB);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.skip(test.info().project.name !== WIDE, "role boundary, one width is enough");
     await isolateClient(page);
     await enrolledStaffSession(page, ["support"], "wf012-staff");

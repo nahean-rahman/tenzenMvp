@@ -126,7 +126,6 @@ test.describe("@WF-077 agent dashboard", () => {
 
 test.describe("@WF-078 tickets list", () => {
   test("@WF-078 search, filters, empty and cleared states, view tabs and counts (TKT-02)", async ({ page }) => {
-    test.skip(REMOTE, NEEDS_DB);
     await staffSession(page, ["support"], "list");
     const buyer = await makeBuyer("list");
     const token = `qalist${randomUUID().slice(0, 6)}`;
@@ -306,7 +305,6 @@ test.describe("@WF-080 queue management", () => {
   test("@WF-080 unassigned tickets by category, agent load and manual assignment (TKT-02 queue, TKT-06)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "queue");
     const buyer = await makeBuyer("queue");
     const t = await createTicket(page, buyer, { subject: "Queue ticket for manual assignment", category: "feedback", priority: "urgent" });

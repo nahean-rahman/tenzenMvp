@@ -301,7 +301,6 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 merge into another ticket: source closed as duplicate, its conversation on the target (TKT-11)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
     await staffSession(page, ["support"], "merge");
     const buyer = await makeBuyer("merge");
     const target = await createTicket(page, buyer, { subject: "Payment for my order is not going through" });
@@ -342,7 +341,6 @@ test.describe("@WF-079 ticket detail journeys", () => {
     page,
     browser,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "escalate");
     const buyer = await makeBuyer("escalate");
     const t = await createTicket(page, buyer, { category: "payment_settlement", assigneeId: me.id });
@@ -395,7 +393,6 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 priority and category change recalculate the SLA; a stale version is refused (TKT-05)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "props");
     const buyer = await makeBuyer("props");
     const t = await createTicket(page, buyer, { priority: "low", category: "other", assigneeId: me.id });
@@ -425,7 +422,6 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 KB panel inserts a Help Center link and canned responses insert a published reply (KB-07, KB-08)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "kb");
     const buyer = await makeBuyer("kb");
     const t = await createTicket(page, buyer, { category: "order", subject: "How do I confirm delivery?", assigneeId: me.id });
@@ -483,7 +479,6 @@ test.describe("@WF-079 ticket detail journeys", () => {
 
 test.describe("@WF-079 ticket detail accessibility", () => {
   test("@WF-079 the working ticket page (composer, KB panel, properties) has no axe violations", async ({ page }) => {
-    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     const me = await staffSession(page, ["support"], "a11y");
     const buyer = await makeBuyer("a11y");
@@ -501,7 +496,6 @@ test.describe("@WF-079 ticket detail accessibility", () => {
 
 test.describe("@WF-079 ticket detail states", () => {
   test("@WF-079 loading, load error with Try Again, session expired, not found (spec 10)", async ({ page }) => {
-    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     await staffSession(page, ["support"], "states");
     const buyer = await makeBuyer("states");

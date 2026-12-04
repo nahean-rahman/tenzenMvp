@@ -216,7 +216,6 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
   test("@WF-079 Support sees an escalation to another team but is not offered Close (TKT-16 is target team only)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "perm-esc");
     const buyer = await makeBuyer("perm-esc");
     const t = await createTicket(page, buyer, { assigneeId: me.id });
