@@ -87,6 +87,14 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
       items: [
         { label: "Orders", href: "/buyer/orders", icon: "package" },
         { label: "Shipments", href: "/buyer/shipments", icon: "truck" },
+        {
+          // WF-028 Invoices & Payments (INV-05/06; BR-FIN-20 buyer.finance.view: Owner, Manager, Viewer).
+          label: "Invoices",
+          href: "/buyer/invoices",
+          icon: "wallet",
+          requires: "buyer.finance.view",
+          gate: "money",
+        },
       ],
     },
     {
@@ -99,8 +107,14 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
     {
       label: "Account",
       items: [
-        // The notification centre (/buyer/notifications, F-NOT-01) ships in M5; until then the header bell panel is
-        // the only entry point, so the sidebar has no link to an unbuilt page (D2, review UX-6).
+        {
+          // The notification centre (03 §C, F-NOT-01; M5 scope §9 D10): the caller's own notifications, every buyer
+          // role. The header bell panel's "View all" opens the same page (`notificationsHref`).
+          label: "Notifications",
+          href: "/buyer/notifications",
+          icon: "bell",
+          gate: "money",
+        },
         {
           label: "Settings",
           href: "/buyer/settings/profile",
@@ -175,9 +189,26 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
       label: "Money",
       items: [
         {
+          // WF-053 Finance & Settlements (SFIN-01…03, SFIN-05; BR-FIN-20 supplier.finance.view).
           label: "Finance",
           href: "/supplier/finance",
           icon: "wallet",
+          requires: "supplier.finance.view",
+          gate: "money",
+        },
+        {
+          // WF-054 Payment History (SFIN-02, SFIN-03; D-03 tracking only).
+          label: "Payment history",
+          href: "/supplier/finance/payouts",
+          icon: "clock",
+          requires: "supplier.finance.view",
+          gate: "money",
+        },
+        {
+          // Supplier invoices (INV-07, INV-08; WF-053).
+          label: "Invoices",
+          href: "/supplier/finance/invoices",
+          icon: "file-text",
           requires: "supplier.finance.view",
           gate: "money",
         },
@@ -210,11 +241,35 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
       label: "Help",
       items: [
         {
-          // F-SUP-08 supplier support tickets (spec 03 §D, 07 Create ticket) is M5 (FEATURE_INVENTORY): no page yet.
+          // F-SUP-08 supplier support tickets (spec 03 §D, 07 Create ticket; M5 scope §9 D8: reuses RTKT), built in T5-17.
           label: "Support",
           href: "/supplier/support",
           icon: "help",
           requires: "support.tickets.own",
+          gate: "money",
+        },
+      ],
+    },
+    {
+      label: "Account",
+      items: [
+        {
+          // WF-055 notification centre (03 §D; F-NOT-01; M5 scope §9 D10). Every supplier role sees its own
+          // notifications (the page needs the supplier workspace only); `account.profile.manage` is held by all of them.
+          label: "Notifications",
+          href: "/supplier/notifications",
+          icon: "bell",
+          requires: "account.profile.manage",
+          gate: "money",
+        },
+        {
+          // `/supplier/settings/{profile,security,notifications}` (03 §D; F-SUP-09; M5 scope §9 D10). The page guards
+          // with `account.profile.manage`; the Owner-only Team tab keeps its own item above (longest prefix wins).
+          label: "Settings",
+          href: "/supplier/settings/profile",
+          icon: "settings",
+          match: "/supplier/settings",
+          requires: "account.profile.manage",
           gate: "money",
         },
       ],
@@ -327,10 +382,43 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
       label: "Finance",
       items: [
         {
+          // WF-099 Finance dashboard; `?tab=operations` is WF-071 Settlement Operations.
           label: "Finance",
           href: "/admin/finance",
           icon: "wallet",
           requires: "admin.finance.view",
+          gate: "money",
+        },
+        {
+          // WF-100 Invoices (INV-01).
+          label: "Invoices",
+          href: "/admin/finance/invoices",
+          icon: "file-text",
+          requires: "admin.finance.view",
+          gate: "money",
+        },
+        {
+          // WF-102 Settlements (STL-01…07).
+          label: "Settlements",
+          href: "/admin/finance/settlements",
+          icon: "check-square",
+          requires: "admin.finance.view",
+          gate: "money",
+        },
+        {
+          // Finance exceptions (STL-09).
+          label: "Exceptions",
+          href: "/admin/finance/exceptions",
+          icon: "scale",
+          requires: "admin.finance.view",
+          gate: "money",
+        },
+        {
+          // WF-103 Payment Methods & Currency Rates (FX-02, FX-03).
+          label: "Payments & FX",
+          href: "/admin/settings/currency",
+          icon: "settings",
+          requires: "admin.settings.fx_rates",
           gate: "money",
         },
       ],
@@ -346,8 +434,9 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           gate: "money",
         },
         {
+          // `/admin/settings` index (F-ADM-33; M5 scope §9 D12): the sections the caller's staff role opens.
           label: "Settings",
-          href: "/admin/settings/roles",
+          href: "/admin/settings",
           icon: "settings",
           match: "/admin/settings",
           requires: ADMIN_SETTINGS_KEYS,
@@ -378,6 +467,22 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           requires: "support.tickets.view",
           gate: "money",
         },
+        {
+          // Create a ticket on a customer's behalf (TKT-02 staff intake; `support.tickets.manage`).
+          label: "New ticket",
+          href: "/support/tickets/new",
+          icon: "file-text",
+          requires: "support.tickets.manage",
+          gate: "money",
+        },
+        {
+          // WF-081 SLA dashboard and escalation rules (F-SUPP-06; view `support.dashboard.view`).
+          label: "SLA & escalations",
+          href: "/support/sla",
+          icon: "clock",
+          requires: "support.dashboard.view",
+          gate: "money",
+        },
       ],
     },
     {
@@ -390,6 +495,14 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           requires: "support.lookup",
           gate: "money",
         },
+        {
+          // M5 scope §9 D8: Support reaches the dispute list in the Admin console (WF-072, `admin.disputes.view`).
+          label: "Dispute cases",
+          href: "/admin/disputes",
+          icon: "scale",
+          requires: "admin.disputes.view",
+          gate: "money",
+        },
       ],
     },
     {
@@ -400,6 +513,19 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/kb",
           icon: "book",
           requires: "support.kb.view",
+          gate: "money",
+        },
+      ],
+    },
+    {
+      label: "Settings",
+      items: [
+        {
+          // WF-084 support team and settings (F-SUPP-08; `support.settings.manage`, Super Admin).
+          label: "Team & settings",
+          href: "/support/settings",
+          icon: "settings",
+          requires: "support.settings.manage",
           gate: "money",
         },
       ],
@@ -748,7 +874,10 @@ export function kindOfPath(pathname: string): WorkspaceKind | null {
  * Items in the avatar menu for a workspace (spec 03: Buyer dashboard, Orders, RFQs, Saved, Settings...). Orders and
  * RFQs are unconditional since the M3 and M4 release switches were removed (T5-00, M5 D1).
  */
-export function accountLinks(kind: WorkspaceKind): { label: string; href: string }[] {
+export function accountLinks(
+  kind: WorkspaceKind,
+  gates: Partial<Record<ReleaseGate, boolean>> = {},
+): { label: string; href: string }[] {
   switch (kind) {
     case "buyer":
       return [
@@ -763,9 +892,9 @@ export function accountLinks(kind: WorkspaceKind): { label: string; href: string
         { label: "Supplier dashboard", href: "/supplier" },
         { label: "Orders", href: "/supplier/orders" },
         { label: "Products", href: "/supplier/products" },
-        // No "Settings": spec 03 §D lists /supplier/settings/{profile,security,team,notifications}, but only the
-        // Owner-only Team tab (WF-037) is built and the sidebar already links it; profile and security have no WF or
-        // feature yet (docs/KNOWN_ISSUES.md), notifications is M5 (WF-055). M3 D4: no visible link returns 404.
+        // "Settings" opens /supplier/settings/profile (03 §D; M5 scope §9 D10), built in M5: shown while `money` is on.
+        // Every supplier role holds `account.profile.manage`, the key the page guards with.
+        ...(gates.money === true ? [{ label: "Settings", href: "/supplier/settings/profile" }] : []),
       ];
     case "admin":
       return [{ label: "Admin dashboard", href: "/admin" }];

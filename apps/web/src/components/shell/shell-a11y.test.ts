@@ -52,27 +52,41 @@ describe("staff console nav follows spec 12 (UX WF-110/115)", () => {
     expect(labels("disputes")).not.toContain("Settings");
   });
   it("support console: the dashboard only for roles with support.dashboard.view", () => {
+    // T5-19 (D1, D8): New ticket, SLA & escalations and Dispute cases (→ /admin/disputes) join the support sidebar.
     expect(labels("support", "support")).toEqual([
       "Dashboard",
       "Tickets",
+      "New ticket",
+      "SLA & escalations",
       "Customer lookup",
+      "Dispute cases",
       "Knowledge base",
     ]);
-    expect(labels("finance", "support")).toEqual(["Tickets", "Knowledge base"]);
+    expect(labels("finance", "support")).toEqual(["Tickets", "Dispute cases", "Knowledge base"]);
   });
   it("staff without a verified second factor see nothing gated", () => {
     expect(navFor(SIDEBARS.admin, { ...staff("super_admin"), twoFactorVerified: false })).toEqual(
       [],
     );
   });
-  it("leaves portals without requirements untouched", () => {
-    const buyer: Principal = {
+  it("leaves portal items without requirements untouched", () => {
+    // T5-19: buyer Invoices (WF-028) is the one buyer item with a key (`buyer.finance.view`); every other buyer item has
+    // none and always shows. A buyer owner holds the key, so the sidebar is unchanged for them.
+    const none: Principal = {
       userId: "u",
       staffRoles: [],
       memberships: [],
       twoFactorVerified: false,
     };
-    expect(navFor(SIDEBARS.buyer, buyer)).toEqual(SIDEBARS.buyer);
+    const owner: Principal = {
+      ...none,
+      memberships: [{ companyKind: "buyer", companyId: "b1", role: "owner" }],
+    };
+    expect(navFor(SIDEBARS.buyer, owner)).toEqual(SIDEBARS.buyer);
+    const hrefs = (gs: ReturnType<typeof navFor>) => gs.flatMap((g) => g.items.map((i) => i.href));
+    expect(hrefs(navFor(SIDEBARS.buyer, none))).toEqual(
+      hrefs(SIDEBARS.buyer).filter((h) => h !== "/buyer/invoices"),
+    );
   });
 });
 
