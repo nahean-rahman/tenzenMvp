@@ -124,3 +124,4 @@ Revert the offending commit on a branch, PR into `develop`; the branch URL follo
 
 ## Production (not in V1, founder-only)
 No production deployment, promotion, domain or DNS change is performed by Claude. `main` is not attached to any domain and is never built.
+- When the founder sets one up: `APP_ENV=production` refuses to start without an `https:` `APP_BASE_URL` (the public origin used for canonical, `og:url`, sitemap and robots URLs; SEO-M6-01, `apps/web/src/env.ts`), in addition to the secrets listed above.
