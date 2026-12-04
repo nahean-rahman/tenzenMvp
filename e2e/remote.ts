@@ -37,6 +37,11 @@ export const TSUP_AVAILABLE = (process.env.TEST_SUPPORT_SECRET ?? "").length >= 
  */
 export const STAFF_FIXTURE_AVAILABLE = !REMOTE || TSUP_AVAILABLE;
 
+/** Fixture accounts (staff, buyers) exist locally in the DB and remotely through the test-support API. */
+export const FIXTURE_ACCOUNTS_AVAILABLE = STAFF_FIXTURE_AVAILABLE;
+export const NEEDS_FIXTURE_ACCOUNT =
+  "needs a fresh fixture account: created in the DB locally, through the test-support API remotely (TEST_SUPPORT_SECRET in the runner environment) — covered locally and by tests/api";
+
 export const NEEDS_TSUP =
   "needs the test-support API (TEST_SUPPORT_SECRET in the runner environment, TSUP-03/04); the same rules run locally in the DB-fixture specs (e2e/marketplace/m2-visibility.spec.ts, e2e/security/m2-permission-matrix.spec.ts)";
 

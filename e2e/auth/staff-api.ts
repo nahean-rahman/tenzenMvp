@@ -11,7 +11,7 @@
 // - otherwise (local `pnpm e2e`): the user is created in the run's throwaway database and enrols TOTP through
 //   /two-factor/enable, as before.
 import { randomInt, randomUUID } from "node:crypto";
-import { expect, request, test, type APIResponse, type Page } from "@playwright/test";
+import { expect, request, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { REMOTE, TSUP_AVAILABLE } from "../remote";
 export { STAFF_FIXTURE_AVAILABLE } from "../remote";
@@ -30,27 +30,47 @@ function staffNamespace(tag: string): string {
 }
 
 /**
- * Auth calls (rate class `auth`, 10 / min per client IP). Remotely the edge sets the client IP itself, so every call
- * of a run shares the runner's budget: a 429 waits for its Retry-After and retries, at most three times (the test
- * timeout grows by the wait). Locally the per-call X-Forwarded-For keeps tests apart and a 429 is returned as is.
+ * POST with the remote 429 policy. Auth calls (rate class `auth`, 10 / min per client IP) and test-support calls
+ * (`write`, 60 / min per IP): remotely the edge sets the client IP itself, so every call of a run shares the runner's
+ * budget, and a 429 waits for its Retry-After and retries, at most three times (the test timeout grows by the wait).
+ * Locally the per-call X-Forwarded-For keeps tests apart and a 429 is returned as is (a real finding there).
  */
-async function authPost(page: Page, path: string, headers: Record<string, string>, data: unknown): Promise<APIResponse> {
+async function postPacing(req: APIRequestContext, path: string, headers: Record<string, string>, data: unknown): Promise<APIResponse> {
   for (let attempt = 0; ; attempt++) {
-    const res = await page.request.post(path, { headers, data });
+    const res = await req.post(path, { headers, data });
     if (!REMOTE || res.status() !== 429 || attempt >= 3) return res;
     const waitSec = Math.min(Math.max(Number(res.headers()["retry-after"]) || 60, 1), 61);
     test.info().setTimeout(test.info().timeout + waitSec * 1000 + 5_000);
     await new Promise((r) => setTimeout(r, waitSec * 1000));
   }
 }
+const authPost = (page: Page, path: string, headers: Record<string, string>, data: unknown) =>
+  postPacing(page.request, path, headers, data);
+/** A test-support call from its own client IP (locally; remotely the edge decides). */
+const tsupPost = (req: APIRequestContext, path: string, data: unknown) =>
+  postPacing(req, path, { ...tsupHeaders(), "x-forwarded-for": fakeIp() }, data);
+
+/**
+ * An address for a record a test creates through the app (an invitation, say) rather than through TSUP-03. With the
+ * test-support API it lives in a tracked namespace (`<role>.ns-…@example.test`), so releaseStaffFixtures removes what
+ * TSUP-04 matches by address; otherwise the `fallback` address the spec always used.
+ */
+export function namespacedEmail(role: string, tag: string, fallback: string): string {
+  if (!TSUP_AVAILABLE) return fallback;
+  const namespace = staffNamespace(tag);
+  created.push(namespace);
+  return `${role}.${namespace}@example.test`;
+}
 
 /** TSUP-03 `staff` fixture in a namespace of its own (tracked for releaseStaffFixtures). */
 async function tsupStaffUser(page: Page, role: StaffRole, tag: string) {
   const namespace = staffNamespace(tag);
   created.push(namespace);
-  const fx = await page.request.post("/api/test-support/fixtures", {
-    headers: tsupHeaders(),
-    data: { fixture: "staff", namespace, password: TEST_PASSWORD, staffRoles: [role] },
+  const fx = await tsupPost(page.request, "/api/test-support/fixtures", {
+    fixture: "staff",
+    namespace,
+    password: TEST_PASSWORD,
+    staffRoles: [role],
   });
   expect(fx.status(), "TSUP-03 staff fixture").toBe(201);
   return { ...((await fx.json()) as { users: { id: string; email: string }[] }).users[0]!, namespace };
@@ -69,12 +89,40 @@ export async function newStaffAccount(page: Page, role: StaffRole, tag: string) 
   return { id: u.id, email: u.email, password: TEST_PASSWORD };
 }
 
+/**
+ * An active buyer (Owner of a fictional buyer company) with the shared test password: created in the run's database
+ * locally, through the TSUP-03 `buyer` fixture in a tracked namespace when the test-support API is available. The
+ * fixture names its user `[TEST] Buyer owner <namespace>` (apps/web/src/server/services/test-support.ts); tests that
+ * show the name compare against it, so a renamed fixture fails loudly.
+ */
+export async function newBuyerAccount(tag: string, opts: { name?: string } = {}) {
+  if (!TSUP_AVAILABLE) {
+    const u = await createUser({ tag, buyerCompany: true, ...(opts.name ? { name: opts.name } : {}) });
+    return { id: u.id, email: u.email, password: TEST_PASSWORD, name: opts.name ?? "Test User (fictional)" };
+  }
+  const namespace = staffNamespace(tag);
+  created.push(namespace);
+  const use = test.info().project.use;
+  const ctx = await request.newContext({
+    baseURL: use.baseURL,
+    ...(use.extraHTTPHeaders ? { extraHTTPHeaders: use.extraHTTPHeaders } : {}),
+  });
+  try {
+    const fx = await tsupPost(ctx, "/api/test-support/fixtures", { fixture: "buyer", namespace, password: TEST_PASSWORD });
+    expect(fx.status(), "TSUP-03 buyer fixture").toBe(201);
+    const u = ((await fx.json()) as { users: { id: string; email: string }[] }).users[0]!;
+    return { id: u.id, email: u.email, password: TEST_PASSWORD, name: `[TEST] Buyer owner ${namespace}` };
+  } finally {
+    await ctx.dispose();
+  }
+}
+
 /** TSUP-03 staff fixture + TSUP-05 TOTP, then the real staff sign-in and TOTP verification in the page. */
 async function tsupStaffSession(page: Page, roles: StaffRole[], tag: string) {
   // TSUP-03 creates one user per listed role; a multi-role staff member exists only as a database fixture.
   if (roles.length !== 1) throw new Error(`TSUP staff fixtures hold exactly one role (asked for ${roles.join(", ")})`);
   const user = await tsupStaffUser(page, roles[0]!, tag);
-  const enrol = await page.request.post("/api/test-support/staff-totp", { headers: tsupHeaders(), data: { email: user.email } });
+  const enrol = await tsupPost(page.request, "/api/test-support/staff-totp", { email: user.email });
   expect(enrol.status(), "TSUP-05 staff TOTP").toBe(200);
   const { secret } = (await enrol.json()) as { secret: string };
   const headers = { origin: new URL(test.info().project.use.baseURL!).origin, "x-forwarded-for": fakeIp() };
@@ -131,8 +179,17 @@ export async function releaseStaffFixtures(): Promise<void> {
     ...(use.extraHTTPHeaders ? { extraHTTPHeaders: use.extraHTTPHeaders } : {}),
   });
   try {
-    for (const namespace of created.splice(0)) {
-      await ctx.post("/api/test-support/fixtures/reset", { headers: tsupHeaders(), data: { namespace } }).catch(() => null);
+    // Newest first: records a test made later (a buyer's ticket, say) can point at an earlier namespace's user (the
+    // staff member who created or worked it), and TSUP-04 refuses to delete a user that is still referenced. One more
+    // pass catches anything that still pointed elsewhere on the first try.
+    let pending = created.splice(0).reverse();
+    for (let pass = 0; pass < 2 && pending.length > 0; pass++) {
+      const failed: string[] = [];
+      for (const namespace of pending) {
+        const res = await tsupPost(ctx, "/api/test-support/fixtures/reset", { namespace }).catch(() => null);
+        if (res?.status() !== 200) failed.push(namespace);
+      }
+      pending = failed;
     }
   } finally {
     await ctx.dispose();

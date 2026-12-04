@@ -8,8 +8,8 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
+import { TEST_PASSWORD, db, isolateClient } from "../auth/helpers";
+import { enrolledStaffSession, newBuyerAccount } from "../auth/staff-api";
 import { createSupplier } from "../supplier/helpers";
 
 export { db };
@@ -54,9 +54,9 @@ export async function staffSession(page: Page, roles: StaffRole[], tag: string):
 
 /** A fresh active buyer (owner of a fictional buyer company). */
 export async function makeBuyer(tag: string): Promise<Person> {
-  const name = `Buyer ${tag} ${randomUUID().slice(0, 6)} (fictional)`;
-  const u = await createUser({ tag: `qac-${tag}`, name, buyerCompany: true });
-  return { id: u.id, email: u.email, name };
+  // Database fixture locally; TSUP-03 `buyer` fixture (tracked namespace, TSUP-04 reset) with the test-support API.
+  const u = await newBuyerAccount(`qac-${tag}`, { name: `Buyer ${tag} ${randomUUID().slice(0, 6)} (fictional)` });
+  return { id: u.id, email: u.email, name: u.name };
 }
 
 /** A fresh verified supplier company and its owner. */
