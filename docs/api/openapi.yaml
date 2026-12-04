@@ -22327,7 +22327,7 @@ components:
       type: string
       format: uri-reference
       maxLength: 2048
-      description: "How to show an uploaded file (review M1 R2). The absolute public UPL-09 URL (`…/api/v1/files/{uploadId}`) only while UPL-09 would serve it (public file, attached, owner public: an approved live product of an active supplier, an active company, an active visible category). Otherwise the relative authorised UPL-05 path `/api/v1/uploads/{uploadId}/content` (session cookie; 302 to a short-lived URL), e.g. drafts, pending / rejected / archived products, open revisions (security M-1), pending or suspended companies and appeal attachments."
+      description: "How to show an uploaded file (review M1 R2). The root-relative public UPL-09 URL (`/api/v1/files/{uploadId}`, same origin as the page; T6-10 `4358a1f` — og:image, JSON-LD, sitemap and email make it absolute) only while UPL-09 would serve it (public file, attached, owner public: an approved live product of an active supplier, an active company, an active visible category). Otherwise the relative authorised UPL-05 path `/api/v1/uploads/{uploadId}/content` (session cookie; 302 to a short-lived URL), e.g. drafts, pending / rejected / archived products, open revisions (security M-1), pending or suspended companies and appeal attachments."
     ErrorCode:
       type: string
       enum:
