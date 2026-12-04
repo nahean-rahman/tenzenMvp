@@ -63,7 +63,11 @@ export function PaymentDrawer({
           </Button>
         ) : null}
         {a.recordReceipt ? (
-          <Button variant="outline" onClick={() => setAct("record_receipt")} data-testid="drawer-receipt">
+          <Button
+            variant="outline"
+            onClick={() => setAct("record_receipt")}
+            data-testid="drawer-receipt"
+          >
             Record Payment Receipt
           </Button>
         ) : null}
@@ -78,7 +82,11 @@ export function PaymentDrawer({
           </Button>
         ) : null}
         {canRefund ? (
-          <Button variant="outline" onClick={() => setAct("record_refund")} data-testid="drawer-refund">
+          <Button
+            variant="outline"
+            onClick={() => setAct("record_refund")}
+            data-testid="drawer-refund"
+          >
             Record Refund
           </Button>
         ) : null}
@@ -182,12 +190,16 @@ export function PaymentDrawer({
               </h3>
               <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="Order">
-                  <TextLink href={`/admin/orders/${encodeURIComponent(p.order.id)}`}>{p.order.id}</TextLink>
+                  <TextLink href={`/admin/orders/${encodeURIComponent(p.order.id)}`}>
+                    {p.order.id}
+                  </TextLink>
                 </Field>
                 <Field label="Settlement">
                   {p.settlement ? (
                     <span className="inline-flex flex-wrap items-center gap-2">
-                      <TextLink href={`/admin/finance/settlements/${encodeURIComponent(p.settlement.id)}`}>
+                      <TextLink
+                        href={`/admin/finance/settlements/${encodeURIComponent(p.settlement.id)}`}
+                      >
                         {p.settlement.id}
                       </TextLink>
                       <SettlementStatusBadge status={p.settlement.status} />
@@ -223,7 +235,9 @@ export function PaymentDrawer({
                           >
                             <RecordId id={d.id} />
                           </Link>{" "}
-                          <span className="t-small text-ink-muted">{d.status.replace(/_/g, " ")}</span>
+                          <span className="t-small text-ink-muted">
+                            {d.status.replace(/_/g, " ")}
+                          </span>
                         </li>
                       ))}
                     </ul>

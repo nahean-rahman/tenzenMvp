@@ -82,7 +82,10 @@ export function moneyText(m: MoneyLike | null | undefined, masked?: boolean): st
 }
 
 /** Per-currency totals without conversion ("$12,400.00 · ৳ 1,20,000.00"); "—" when there are none. */
-export function totalsText(totals: readonly MoneyLike[] | null | undefined, masked?: boolean): string {
+export function totalsText(
+  totals: readonly MoneyLike[] | null | undefined,
+  masked?: boolean,
+): string {
   if (masked) return "Hidden";
   if (!totals || totals.length === 0) return "—";
   return totals.map((t) => moneyText(t)).join(" · ");
@@ -154,10 +157,13 @@ export interface SettlementLike {
  * Actions of a settlement list row (STL-04…07) for a caller with `admin.finance.settle`. The detail page uses the
  * server's `actions` instead; here the first approver of a two-person settlement is not offered Approve again.
  */
-export function settlementRowActions(s: SettlementLike, canSettle: boolean, viewerId: string | null) {
+export function settlementRowActions(
+  s: SettlementLike,
+  canSettle: boolean,
+  viewerId: string | null,
+) {
   if (!canSettle) return { approve: false, markPaid: false, markFailed: false, retry: false };
-  const firstIsViewer =
-    !!viewerId && !!s.firstApprovedBy?.id && s.firstApprovedBy.id === viewerId;
+  const firstIsViewer = !!viewerId && !!s.firstApprovedBy?.id && s.firstApprovedBy.id === viewerId;
   return {
     approve: s.status === "scheduled" && !(s.requiresSecondApproval && firstIsViewer),
     markPaid: s.status === "processing",
@@ -211,8 +217,7 @@ export function settlementCandidates<P extends CandidatePayment>(
       groups.set(key, g);
     }
     g.payments.push(p);
-    g.totalMinor =
-      g.totalMinor === null || !p.amount ? null : g.totalMinor + p.amount.amountMinor;
+    g.totalMinor = g.totalMinor === null || !p.amount ? null : g.totalMinor + p.amount.amountMinor;
   }
   return [...groups.values()].sort(
     (a, b) => a.supplierName.localeCompare(b.supplierName) || a.currency.localeCompare(b.currency),

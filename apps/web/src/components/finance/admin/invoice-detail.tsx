@@ -70,7 +70,10 @@ export function InvoiceDetailScreen({
   const a = p ? paymentActions(p, caps.clear) : null;
 
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6" data-testid="invoice-detail">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="invoice-detail"
+    >
       <PageHeader
         breadcrumb={crumbs}
         title={<RecordId id={inv.id} className="t-h1" />}
@@ -79,13 +82,22 @@ export function InvoiceDetailScreen({
           <>
             {inv.file ? (
               <Button asChild variant="outline">
-                <a href={adminInvoicePdfHref(inv.id)} target="_blank" rel="noopener" data-testid="invoice-download">
+                <a
+                  href={adminInvoicePdfHref(inv.id)}
+                  target="_blank"
+                  rel="noopener"
+                  data-testid="invoice-download"
+                >
                   Download PDF
                 </a>
               </Button>
             ) : null}
             {p && a?.recordReceipt ? (
-              <Button variant="primary" onClick={() => setAct("record_receipt")} data-testid="invoice-record-receipt">
+              <Button
+                variant="primary"
+                onClick={() => setAct("record_receipt")}
+                data-testid="invoice-record-receipt"
+              >
                 Record Payment Receipt
               </Button>
             ) : null}
@@ -102,11 +114,17 @@ export function InvoiceDetailScreen({
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="t-body-strong break-words text-ink">{inv.file.fileName}</span>
                   <span className="t-small text-ink-muted">
-                    PDF{inv.file.sizeBytes ? ` · ${formatBytes(inv.file.sizeBytes)}` : ""} · uploaded by Finance
+                    PDF{inv.file.sizeBytes ? ` · ${formatBytes(inv.file.sizeBytes)}` : ""} ·
+                    uploaded by Finance
                   </span>
                 </div>
                 <Button asChild variant="outline" size="sm">
-                  <a href={adminInvoicePdfHref(inv.id)} target="_blank" rel="noopener" aria-label={`Open the PDF of ${inv.id}`}>
+                  <a
+                    href={adminInvoicePdfHref(inv.id)}
+                    target="_blank"
+                    rel="noopener"
+                    aria-label={`Open the PDF of ${inv.id}`}
+                  >
                     Open PDF
                   </a>
                 </Button>
@@ -117,7 +135,8 @@ export function InvoiceDetailScreen({
               </p>
             )}
             <p className="t-small text-ink-muted">
-              Tenzen keeps the supplier&apos;s invoice as uploaded; it does not generate invoice PDFs in V1.
+              Tenzen keeps the supplier&apos;s invoice as uploaded; it does not generate invoice
+              PDFs in V1.
             </p>
           </Card>
           <Card className="flex flex-col gap-3">
@@ -137,11 +156,17 @@ export function InvoiceDetailScreen({
               </Field>
               <Field label="Issued">
                 <DateText value={inv.issuedAt} />
-                {inv.issuedBy ? <span className="t-small block text-ink-muted">Recorded by {inv.issuedBy.name}</span> : null}
+                {inv.issuedBy ? (
+                  <span className="t-small block text-ink-muted">
+                    Recorded by {inv.issuedBy.name}
+                  </span>
+                ) : null}
               </Field>
               <Field label="Due">{inv.dueAt ? <DateText value={inv.dueAt} /> : "—"}</Field>
               <Field label="Order">
-                <TextLink href={`/admin/orders/${encodeURIComponent(inv.order.id)}`}>{inv.order.id}</TextLink>
+                <TextLink href={`/admin/orders/${encodeURIComponent(inv.order.id)}`}>
+                  {inv.order.id}
+                </TextLink>
               </Field>
               <Field label="Seller">
                 {inv.supplier ? `${inv.supplier.name} · ${inv.supplier.id}` : "—"}
@@ -172,7 +197,12 @@ export function InvoiceDetailScreen({
                     )}
                   </Field>
                 </dl>
-                <Button variant="ghost" size="sm" onClick={() => setDrawer(true)} data-testid="invoice-payment-details">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setDrawer(true)}
+                  data-testid="invoice-payment-details"
+                >
                   Payment details
                 </Button>
               </>

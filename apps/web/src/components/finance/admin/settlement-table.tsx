@@ -20,7 +20,8 @@ import { approvalOf, type SettlementAction } from "./settlement-actions";
 
 export type SettlementRow = SettlementSummary;
 
-export const settlementHref = (id: string) => `/admin/finance/settlements/${encodeURIComponent(id)}`;
+export const settlementHref = (id: string) =>
+  `/admin/finance/settlements/${encodeURIComponent(id)}`;
 
 export function SettlementTable({
   rows,
@@ -67,7 +68,9 @@ export function SettlementTable({
     {
       id: "period",
       header: "Period",
-      cell: (s) => <span className="whitespace-nowrap">{periodText(s.periodStart, s.periodEnd)}</span>,
+      cell: (s) => (
+        <span className="whitespace-nowrap">{periodText(s.periodStart, s.periodEnd)}</span>
+      ),
     },
     {
       id: "net",
@@ -112,7 +115,10 @@ export function SettlementTable({
       maxHeightClass="max-h-none"
       rowActions={(s) => {
         const a = settlementRowActions(
-          { ...s, firstApprovedBy: s.firstApprovedBy ? { id: s.firstApprovedBy.id ?? null } : null },
+          {
+            ...s,
+            firstApprovedBy: s.firstApprovedBy ? { id: s.firstApprovedBy.id ?? null } : null,
+          },
           canSettle,
           viewerId,
         );
@@ -163,7 +169,11 @@ export function SettlementTable({
               </Button>
             ) : null}
             <Button asChild variant="ghost" size="sm">
-              <Link href={settlementHref(s.id)} aria-label={`Review ${s.id}`} data-testid={`review-${s.id}`}>
+              <Link
+                href={settlementHref(s.id)}
+                aria-label={`Review ${s.id}`}
+                data-testid={`review-${s.id}`}
+              >
                 Review
               </Link>
             </Button>

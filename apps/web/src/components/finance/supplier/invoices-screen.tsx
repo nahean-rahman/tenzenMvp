@@ -6,7 +6,10 @@ import { SupplierFinanceNav } from "./parts";
 
 export function SupplierInvoicesScreen() {
   return (
-    <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6" data-testid="supplier-invoices-screen">
+    <div
+      className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="supplier-invoices-screen"
+    >
       <div className="min-w-0">
         <h1 className="t-h1 text-ink">Invoices</h1>
         <p className="t-body-lg mt-1 text-ink-muted">

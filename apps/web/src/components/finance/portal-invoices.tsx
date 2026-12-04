@@ -106,11 +106,20 @@ export function PortalInvoiceList({
       mobile: "field",
       cell: (i) => <Amount value={i.amount} masked={i.masked} align="end" />,
     },
-    { id: "status", header: "Status", mobile: "status", cell: (i) => <InvoiceStatusCell inv={i} /> },
+    {
+      id: "status",
+      header: "Status",
+      mobile: "status",
+      cell: (i) => <InvoiceStatusCell inv={i} />,
+    },
   ];
 
   return (
-    <section aria-label="Invoices" className="flex flex-col gap-4" data-testid={`${portal}-invoices`}>
+    <section
+      aria-label="Invoices"
+      className="flex flex-col gap-4"
+      data-testid={`${portal}-invoices`}
+    >
       <div className="flex flex-col gap-3 md:flex-row md:items-end">
         <FormField label="Type" className="md:w-56">
           <Select

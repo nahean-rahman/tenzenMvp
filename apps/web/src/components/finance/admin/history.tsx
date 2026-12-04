@@ -29,7 +29,11 @@ export function HistoryList({
   return (
     <ol aria-label={label} className="flex flex-col gap-3" data-testid={testId}>
       {events.map((e) => (
-        <li key={e.id} className="flex flex-col gap-0.5 border-l-2 border-line pl-3" data-action={e.action}>
+        <li
+          key={e.id}
+          className="flex flex-col gap-0.5 border-l-2 border-line pl-3"
+          data-action={e.action}
+        >
           <span className="t-body-strong text-ink">{auditActionLabel(e.action)}</span>
           <span className="t-small text-ink-muted">
             <DateText value={e.at} /> · {e.actor.kind === "system" ? "System" : e.actor.name}

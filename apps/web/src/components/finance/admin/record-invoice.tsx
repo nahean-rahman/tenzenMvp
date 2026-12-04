@@ -41,7 +41,9 @@ export function RecordInvoiceDialog({
 }) {
   const toast = useToast();
   const [orderId, setOrderId] = useState("");
-  const [order, setOrder] = useState<{ id: string; currency: Currency; docs: OrderDoc[] } | null>(null);
+  const [order, setOrder] = useState<{ id: string; currency: Currency; docs: OrderDoc[] } | null>(
+    null,
+  );
   const [orderBusy, setOrderBusy] = useState(false);
   const [type, setType] = useState<InvoiceType>("commercial");
   const [number, setNumber] = useState("");
@@ -77,7 +79,10 @@ export function RecordInvoiceDialog({
     }
     const docs = r.data.documents
       .filter((d) => (d.kind === "pi" || d.kind === "ci") && d.current)
-      .map((d) => ({ id: d.id, label: `${d.kind === "pi" ? "PI" : "CI"} · ${d.label ?? d.fileName}` }));
+      .map((d) => ({
+        id: d.id,
+        label: `${d.kind === "pi" ? "PI" : "CI"} · ${d.label ?? d.fileName}`,
+      }));
     setOrder({ id, currency: r.data.total.currency, docs });
     setCurrency(r.data.total.currency);
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== "orderId")));
@@ -93,7 +98,8 @@ export function RecordInvoiceDialog({
     if (!/^\d{4}-\d{2}-\d{2}$/.test(issuedAt)) e.issuedAt = "Choose the issue date.";
     if (dueAt && dueAt < issuedAt) e.dueAt = "The due date can't be before the issue date.";
     if (source === "upload" && !uploadId) e.uploadId = "Upload the invoice PDF.";
-    if (source === "document" && !documentId) e.documentId = "Choose the order's PI or CI document.";
+    if (source === "document" && !documentId)
+      e.documentId = "Choose the order's PI or CI document.";
     setErrors(e);
     setError(null);
     if (Object.keys(e).length) {
@@ -119,13 +125,17 @@ export function RecordInvoiceDialog({
       setError(Object.keys(fe).length ? null : failureText(r));
       return;
     }
-    toast.toast({ tone: "success", title: `${r.data.id} recorded`, description: `${r.data.number} for ${r.data.order.id}` });
+    toast.toast({
+      tone: "success",
+      title: `${r.data.id} recorded`,
+      description: `${r.data.number} for ${r.data.order.id}`,
+    });
     onCreated(r.data);
   };
 
-  const types = (["proforma", "commercial", ...(platformFee ? ["platform_fee"] : [])] as InvoiceType[]).map(
-    (t) => ({ value: t, label: INVOICE_TYPE_LABEL[t] ?? t }),
-  );
+  const types = (
+    ["proforma", "commercial", ...(platformFee ? ["platform_fee"] : [])] as InvoiceType[]
+  ).map((t) => ({ value: t, label: INVOICE_TYPE_LABEL[t] ?? t }));
 
   return (
     <FormDialog
@@ -140,7 +150,12 @@ export function RecordInvoiceDialog({
       testId="record-invoice-dialog"
       initialFocus={() => orderInput.current}
     >
-      <FormField label="Order" required error={errors.orderId} hint={order ? `Order found: ${order.id}` : undefined}>
+      <FormField
+        label="Order"
+        required
+        error={errors.orderId}
+        hint={order ? `Order found: ${order.id}` : undefined}
+      >
         <div className="flex items-end gap-2">
           <Input
             ref={orderInput}
@@ -173,7 +188,12 @@ export function RecordInvoiceDialog({
       <FormField label="Type" required error={errors.type}>
         <Select options={types} value={type} onValueChange={(v) => setType(v as InvoiceType)} />
       </FormField>
-      <FormField label="Invoice number" required hint="As printed on the invoice." error={errors.number}>
+      <FormField
+        label="Invoice number"
+        required
+        hint="As printed on the invoice."
+        error={errors.number}
+      >
         <Input
           value={number}
           maxLength={60}
@@ -204,7 +224,11 @@ export function RecordInvoiceDialog({
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <FormField label="Issued on" required error={errors.issuedAt}>
-          <DatePicker value={issuedAt} onValueChange={setIssuedAt} data-testid="record-invoice-issued" />
+          <DatePicker
+            value={issuedAt}
+            onValueChange={setIssuedAt}
+            data-testid="record-invoice-issued"
+          />
         </FormField>
         <FormField label="Due on" optional error={errors.dueAt}>
           <DatePicker value={dueAt} onValueChange={setDueAt} />

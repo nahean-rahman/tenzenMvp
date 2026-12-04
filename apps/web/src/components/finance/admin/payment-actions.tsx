@@ -39,7 +39,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function issueMap(f: ApiFailure): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of f.issues) {
-    const key = i.path.replace(/^body\./, "").split(".").pop() ?? i.path;
+    const key =
+      i.path
+        .replace(/^body\./, "")
+        .split(".")
+        .pop() ?? i.path;
     out[key] ??= i.message;
   }
   return out;
@@ -52,7 +56,10 @@ export function failureText(f: ApiFailure): string {
     if (f.reason === "impersonation_read_only" || f.code === "impersonation_read_only")
       return "View-as sessions are read-only.";
   }
-  if (f.status === 403 && (f.reason === "impersonation_read_only" || f.code === "impersonation_read_only"))
+  if (
+    f.status === 403 &&
+    (f.reason === "impersonation_read_only" || f.code === "impersonation_read_only")
+  )
     return "View-as sessions are read-only.";
   return describeFailure(f);
 }
@@ -303,7 +310,9 @@ function ReleaseDialog({ payment: p, onClose, onDone }: PaymentActionDialogProps
 function ReceiptDialog({ payment: p, onClose, onDone }: PaymentActionDialogProps) {
   const toast = useToast();
   const currency = (p.amount?.currency ?? p.order.total.currency) as Currency;
-  const [amount, setAmount] = useState<bigint | null>(p.amount ? BigInt(p.amount.amountMinor) : null);
+  const [amount, setAmount] = useState<bigint | null>(
+    p.amount ? BigInt(p.amount.amountMinor) : null,
+  );
   const [amountError, setAmountError] = useState<string | null>(null);
   const [receivedAt, setReceivedAt] = useState(today());
   const [reference, setReference] = useState("");
@@ -314,8 +323,10 @@ function ReceiptDialog({ payment: p, onClose, onDone }: PaymentActionDialogProps
   const refInput = useRef<HTMLInputElement>(null);
   const submit = async () => {
     const e: Record<string, string> = {};
-    if (reference.trim().length < 3) e.reference = "Enter the bank reference (at least 3 characters).";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedAt)) e.receivedAt = "Choose the date the payment arrived.";
+    if (reference.trim().length < 3)
+      e.reference = "Enter the bank reference (at least 3 characters).";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedAt))
+      e.receivedAt = "Choose the date the payment arrived.";
     else if (receivedAt > today()) e.receivedAt = "The date can't be in the future.";
     if (amount !== null && amount <= 0n) e.amountMinor = "Enter an amount greater than 0.";
     if (amountError) e.amountMinor = amountError;
@@ -394,7 +405,12 @@ function ReceiptDialog({ payment: p, onClose, onDone }: PaymentActionDialogProps
         </FormField>
       )}
       <FormField label="Note" optional error={errors.note}>
-        <Textarea value={note} rows={2} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+        <Textarea
+          value={note}
+          rows={2}
+          maxLength={1000}
+          onChange={(e) => setNote(e.target.value)}
+        />
       </FormField>
     </FormDialog>
   );
@@ -415,8 +431,10 @@ function RefundDialog({ payment: p, disputes = [], onClose, onDone }: PaymentAct
   const submit = async () => {
     const e: Record<string, string> = {};
     if (!disputeId) e.disputeId = "Choose the dispute whose decision this refund follows.";
-    if (amount === null || amount <= 0n) e.amountMinor = amountError ?? "Enter the refunded amount.";
-    if (reference.trim().length < 3) e.reference = "Enter the bank reference (at least 3 characters).";
+    if (amount === null || amount <= 0n)
+      e.amountMinor = amountError ?? "Enter the refunded amount.";
+    if (reference.trim().length < 3)
+      e.reference = "Enter the bank reference (at least 3 characters).";
     setErrors(e);
     setError(null);
     if (Object.keys(e).length) return;
@@ -486,7 +504,12 @@ function RefundDialog({ payment: p, disputes = [], onClose, onDone }: PaymentAct
         />
       </FormField>
       <FormField label="Note" optional error={errors.note}>
-        <Textarea value={note} rows={2} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+        <Textarea
+          value={note}
+          rows={2}
+          maxLength={1000}
+          onChange={(e) => setNote(e.target.value)}
+        />
       </FormField>
     </FormDialog>
   );

@@ -212,7 +212,10 @@ export function fileNameFrom(header: string | null, fallback: string): string {
  * Downloads a CSV / XLSX export (STL-10, SFIN-05) through fetch so a 403 / 422 / 429 shows inline instead of a raw
  * JSON page, then hands the file to the browser. Returns null on success.
  */
-export async function downloadExport(path: string, fallbackName: string): Promise<ApiFailure | null> {
+export async function downloadExport(
+  path: string,
+  fallbackName: string,
+): Promise<ApiFailure | null> {
   let res: Response;
   try {
     res = await fetch(path, { credentials: "same-origin", cache: "no-store" });
@@ -367,8 +370,7 @@ export const getAdminInvoice = (id: string) => request<AdminInvoice>(`${FIN}/inv
 /** INV-03 (302 to the authorised file). */
 export const adminInvoicePdfHref = (id: string) => `${FIN}/invoices/${enc(id)}/pdf`;
 /** AORD-02, to offer the order's PI / CI documents when recording an invoice (INV-04 `documentId`). */
-export const getAdminOrder = (id: string) =>
-  request<AdminOrder>(`/api/v1/admin/orders/${enc(id)}`);
+export const getAdminOrder = (id: string) => request<AdminOrder>(`/api/v1/admin/orders/${enc(id)}`);
 
 // ---- Admin: FX (FX-02, FX-03) ---------------------------------------------------------------------------------------
 
@@ -406,8 +408,11 @@ export const listSupplierSettlements = (q: {
 export const getSupplierSettlement = (id: string) =>
   request<SupplierSettlementView>(`/api/v1/supplier/finance/settlements/${enc(id)}`);
 /** SFIN-05 (FF_EXTRA_EXPORTS; download path). */
-export const supplierExportPath = (q: { report: "payments" | "settlements"; from: string; to: string }) =>
-  `/api/v1/supplier/finance/export${query({ ...q })}`;
+export const supplierExportPath = (q: {
+  report: "payments" | "settlements";
+  from: string;
+  to: string;
+}) => `/api/v1/supplier/finance/export${query({ ...q })}`;
 /** INV-07 */
 export const listSupplierInvoices = (q: {
   orderId?: string;

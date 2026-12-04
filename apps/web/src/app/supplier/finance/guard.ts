@@ -13,6 +13,8 @@ export async function supplierFinanceAccess() {
     status: "ok" as const,
     platformFee: flags.FF_PLATFORM_FEE,
     canExport:
-      flags.FF_EXTRA_EXPORTS && can(r.ctx.principal, "supplier.finance.manage") && !r.ctx.impersonation,
+      flags.FF_EXTRA_EXPORTS &&
+      can(r.ctx.principal, "supplier.finance.manage") &&
+      !r.ctx.impersonation,
   };
 }

@@ -147,23 +147,39 @@ export function AdminInvoicesScreen({
       mobile: "field",
       cell: (i) => <Amount value={i.amount} masked={i.masked} align="end" />,
     },
-    { id: "status", header: "Status", mobile: "status", cell: (i) => <InvoiceStatusCell inv={i} /> },
+    {
+      id: "status",
+      header: "Status",
+      mobile: "status",
+      cell: (i) => <InvoiceStatusCell inv={i} />,
+    },
   ];
 
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6" data-testid="admin-invoices">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="admin-invoices"
+    >
       <PageHeader
         title="Invoices"
         subtitle="All proforma and commercial invoices across orders."
         actions={
           <>
             {caps.export ? (
-              <Button variant="outline" onClick={() => setExporting(true)} data-testid="invoices-export">
+              <Button
+                variant="outline"
+                onClick={() => setExporting(true)}
+                data-testid="invoices-export"
+              >
                 Export
               </Button>
             ) : null}
             {caps.clear ? (
-              <Button variant="primary" onClick={() => setRecording(true)} data-testid="record-invoice">
+              <Button
+                variant="primary"
+                onClick={() => setRecording(true)}
+                data-testid="record-invoice"
+              >
                 Record Invoice
               </Button>
             ) : null}
@@ -187,7 +203,11 @@ export function AdminInvoicesScreen({
         }}
       >
         <FormField label="Type">
-          <Select options={typeOptions} value={draft.type} onValueChange={(v) => setDraft({ ...draft, type: v })} />
+          <Select
+            options={typeOptions}
+            value={draft.type}
+            onValueChange={(v) => setDraft({ ...draft, type: v })}
+          />
         </FormField>
         <FormField label="Issued from" error={rangeError ?? undefined}>
           <DatePicker value={draft.from} onValueChange={(v) => setDraft({ ...draft, from: v })} />
@@ -259,7 +279,11 @@ export function AdminInvoicesScreen({
             rowActions={(i) => (
               <span className="flex flex-wrap gap-2">
                 <Button asChild variant="outline" size="sm">
-                  <Link href={invoiceHref(i.id)} aria-label={`Open ${i.id}`} data-testid={`open-${i.id}`}>
+                  <Link
+                    href={invoiceHref(i.id)}
+                    aria-label={`Open ${i.id}`}
+                    data-testid={`open-${i.id}`}
+                  >
                     Open
                   </Link>
                 </Button>

@@ -136,7 +136,10 @@ export function FinanceExceptionsScreen({
   ];
 
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6" data-testid="finance-exceptions">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="finance-exceptions"
+    >
       <PageHeader
         title="Finance Exceptions"
         subtitle="Held and refunded payments, cancelled orders with a payment, failed payouts and pending second approvals."
@@ -175,14 +178,19 @@ export function FinanceExceptionsScreen({
             columns={columns}
             rows={res.data.items}
             getRowId={rowId}
-            getRowLabel={(e) => `${exceptionKindLabel(e.kind)} ${e.settlement?.id ?? e.payment?.order.id ?? ""}`}
+            getRowLabel={(e) =>
+              `${exceptionKindLabel(e.kind)} ${e.settlement?.id ?? e.payment?.order.id ?? ""}`
+            }
             columnToggle={false}
             mobileFieldLimit={3}
             maxHeightClass="max-h-none"
             rowActions={(e) =>
               e.settlement ? (
                 <Button asChild variant="outline" size="sm">
-                  <Link href={settlementHref(e.settlement.id)} aria-label={`Review ${e.settlement.id}`}>
+                  <Link
+                    href={settlementHref(e.settlement.id)}
+                    aria-label={`Review ${e.settlement.id}`}
+                  >
                     Review
                   </Link>
                 </Button>

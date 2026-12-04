@@ -48,7 +48,9 @@ export function CreateSettlementDialog({
     groups[0] ??
     null;
   const [picked, setPicked] = useState<Record<string, Set<string>>>({});
-  const selected = group ? (picked[group.key] ?? new Set(group.payments.map((p) => p.id))) : new Set<string>();
+  const selected = group
+    ? (picked[group.key] ?? new Set(group.payments.map((p) => p.id)))
+    : new Set<string>();
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState("");
   const [note, setNote] = useState("");
@@ -204,7 +206,12 @@ export function CreateSettlementDialog({
             </FormField>
           </div>
           <FormField label="Note" optional hint="Recorded in the audit log." error={errors.note}>
-            <Textarea value={note} rows={2} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+            <Textarea
+              value={note}
+              rows={2}
+              maxLength={1000}
+              onChange={(e) => setNote(e.target.value)}
+            />
           </FormField>
         </>
       )}

@@ -31,5 +31,11 @@ export default async function AdminInvoicePage({
   if (!access.ok) return <DeniedPage resource="Finance" />;
   const { invoiceId } = await params;
   if (!ID.test(invoiceId)) notFound();
-  return <InvoiceDetailScreen invoiceId={invoiceId} caps={access.caps} platformFee={access.platformFee} />;
+  return (
+    <InvoiceDetailScreen
+      invoiceId={invoiceId}
+      caps={access.caps}
+      platformFee={access.platformFee}
+    />
+  );
 }

@@ -102,12 +102,7 @@ export function TextLink({
 // ---- Admin finance sub-navigation ------------------------------------------------------------------------------------
 
 export type FinanceSection =
-  | "dashboard"
-  | "operations"
-  | "invoices"
-  | "settlements"
-  | "exceptions"
-  | "currency";
+  "dashboard" | "operations" | "invoices" | "settlements" | "exceptions" | "currency";
 
 const SECTIONS: { value: FinanceSection; label: string; href: string }[] = [
   { value: "dashboard", label: "Overview", href: "/admin/finance" },
@@ -122,7 +117,13 @@ const SECTIONS: { value: FinanceSection; label: string; href: string }[] = [
  * The Finance area links (wireframe sidebar group "Finance": Overview, Invoices, Settlements, Payments & FX; 03 §E
  * adds Exceptions). The URL holds the current one; "Payments & FX" only for `admin.settings.fx_rates` holders.
  */
-export function FinanceNav({ current, showCurrency }: { current: FinanceSection; showCurrency: boolean }) {
+export function FinanceNav({
+  current,
+  showCurrency,
+}: {
+  current: FinanceSection;
+  showCurrency: boolean;
+}) {
   return (
     <nav aria-label="Finance sections" data-testid="finance-nav">
       <ul className="flex gap-6 overflow-x-auto border-b border-line">
@@ -209,7 +210,11 @@ export function ExportDialog<R extends string>({
       setFormError(exportFailureText(f));
       return;
     }
-    toast.toast({ tone: "success", title: "Export downloaded", description: `${range.from} to ${range.to}` });
+    toast.toast({
+      tone: "success",
+      title: "Export downloaded",
+      description: `${range.from} to ${range.to}`,
+    });
     onOpenChange(false);
   };
   return (
@@ -225,7 +230,13 @@ export function ExportDialog<R extends string>({
           <Button variant="outline" onClick={close} disabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} variant="primary" loading={busy} data-testid={`${testId}-confirm`}>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            loading={busy}
+            data-testid={`${testId}-confirm`}
+          >
             Download
           </Button>
         </>
@@ -372,7 +383,11 @@ const STATUS_TONE: Record<string, "success" | "warning" | "error" | "neutral"> =
 };
 
 /** Invoice status (FF_INVOICE_STATUS) or, while it is off, the order's payment status. */
-export function InvoiceStatusCell({ inv }: { inv: Pick<InvoiceSummary, "status" | "paymentStatus"> }) {
+export function InvoiceStatusCell({
+  inv,
+}: {
+  inv: Pick<InvoiceSummary, "status" | "paymentStatus">;
+}) {
   if (inv.status)
     return (
       <Badge tone={STATUS_TONE[inv.status] ?? "neutral"} dot>
@@ -388,4 +403,3 @@ export function InvoiceStatusCell({ inv }: { inv: Pick<InvoiceSummary, "status" 
     );
   return <span className="text-ink-muted">—</span>;
 }
-

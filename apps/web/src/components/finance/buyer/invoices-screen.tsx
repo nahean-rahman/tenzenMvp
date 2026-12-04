@@ -12,7 +12,10 @@ import { Amount, BUYER_FINANCE_RESTRICTED, PortalLoadFailure } from "../ui";
 
 export function BuyerInvoicesScreen({ receipts }: { receipts: boolean }) {
   return (
-    <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6" data-testid="buyer-invoices-screen">
+    <div
+      className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="buyer-invoices-screen"
+    >
       <div className="min-w-0">
         <h1 className="t-h1 text-ink">{receipts ? "Invoices & Payment Receipts" : "Invoices"}</h1>
         <p className="t-body-lg mt-1 text-ink-muted">
@@ -28,7 +31,11 @@ export function BuyerInvoicesScreen({ receipts }: { receipts: boolean }) {
 function ReceiptsPanel() {
   const { res, reload } = useResource(() => listBuyerReceipts({ limit: 20 }), []);
   return (
-    <section aria-labelledby="receipts-heading" className="flex flex-col gap-3" data-testid="buyer-receipts">
+    <section
+      aria-labelledby="receipts-heading"
+      className="flex flex-col gap-3"
+      data-testid="buyer-receipts"
+    >
       <h2 id="receipts-heading" className="t-h2 text-ink">
         Payment receipts
       </h2>

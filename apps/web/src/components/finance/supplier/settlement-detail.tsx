@@ -24,7 +24,8 @@ const STATUS_TEXT: Record<string, string> = {
   scheduled: "Finance has recorded this settlement and will approve it for payout.",
   processing: "The payout is being sent to your bank.",
   paid: "The payout was sent to your bank.",
-  failed: "The payout didn't go through. Tenzen Finance will retry it; check your bank details in your company profile.",
+  failed:
+    "The payout didn't go through. Tenzen Finance will retry it; check your bank details in your company profile.",
 };
 
 export function SupplierSettlementDetail({

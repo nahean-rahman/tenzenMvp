@@ -73,13 +73,20 @@ export function SettlementsScreen({
   };
 
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6" data-testid="settlements-screen">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="settlements-screen"
+    >
       <PageHeader
         title="Settlements"
         subtitle="Settlement records per supplier, their approvals and payouts."
         actions={
           caps.settle ? (
-            <Button variant="primary" onClick={() => setCreating(true)} data-testid="create-settlement">
+            <Button
+              variant="primary"
+              onClick={() => setCreating(true)}
+              data-testid="create-settlement"
+            >
               Create Settlement
             </Button>
           ) : undefined

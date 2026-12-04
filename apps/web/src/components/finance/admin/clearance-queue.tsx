@@ -130,7 +130,11 @@ export function ClearanceQueue({
   ];
 
   return (
-    <section aria-labelledby="clearance-heading" className="flex flex-col gap-4" data-testid="clearance-queue">
+    <section
+      aria-labelledby="clearance-heading"
+      className="flex flex-col gap-4"
+      data-testid="clearance-queue"
+    >
       <div className="flex flex-col gap-1">
         <h2 id="clearance-heading" className="t-h2 text-ink">
           Clearance queue

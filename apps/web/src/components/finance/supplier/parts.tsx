@@ -174,7 +174,9 @@ export function SupplierSettlementsTable({
       id: "period",
       header: "Period",
       mobile: "field",
-      cell: (s) => <span className="whitespace-nowrap">{periodText(s.periodStart, s.periodEnd)}</span>,
+      cell: (s) => (
+        <span className="whitespace-nowrap">{periodText(s.periodStart, s.periodEnd)}</span>
+      ),
     },
     {
       id: "gross",
@@ -205,7 +207,8 @@ export function SupplierSettlementsTable({
       id: "paid",
       header: "Paid on",
       mobile: "field",
-      cell: (s) => (s.paidAt ? <DateText value={s.paidAt} /> : <span className="text-ink-muted">—</span>),
+      cell: (s) =>
+        s.paidAt ? <DateText value={s.paidAt} /> : <span className="text-ink-muted">—</span>,
     },
     {
       id: "status",

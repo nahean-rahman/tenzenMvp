@@ -59,7 +59,10 @@ export function SupplierFinanceScreen({
   const summary = useResource(() => getSupplierFinanceSummary(), []);
   const [exporting, setExporting] = useState(false);
   return (
-    <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6" data-testid="supplier-finance">
+    <div
+      className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="supplier-finance"
+    >
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h1 className="t-h1 text-ink">Finance &amp; Settlements</h1>
@@ -68,7 +71,11 @@ export function SupplierFinanceScreen({
           </p>
         </div>
         {canExport ? (
-          <Button variant="outline" onClick={() => setExporting(true)} data-testid="supplier-finance-export">
+          <Button
+            variant="outline"
+            onClick={() => setExporting(true)}
+            data-testid="supplier-finance-export"
+          >
             Export CSV
           </Button>
         ) : null}
@@ -78,9 +85,11 @@ export function SupplierFinanceScreen({
         <LoadingRegion label="Loading your finance summary">
           <div data-testid="page-loading" className="flex flex-col gap-6">
             <KpiTileGrid label="Finance summary">
-              {["Pending clearance", "Cleared (30 days)", "Settled this year", "Exceptions"].map((l) => (
-                <KpiTile key={l} label={l} value={0} loading />
-              ))}
+              {["Pending clearance", "Cleared (30 days)", "Settled this year", "Exceptions"].map(
+                (l) => (
+                  <KpiTile key={l} label={l} value={0} loading />
+                ),
+              )}
             </KpiTileGrid>
             <SkeletonTable rows={5} columns={5} />
           </div>
@@ -127,9 +136,9 @@ function Summary({ s }: { s: SupplierFinanceSummaryView }) {
   return (
     <>
       <InlineAlert tone="info" title="How payments reach you">
-        Buyers pay directly to your bank. Tenzen records clearance {s.clearanceDays} days after the buyer
-        confirms delivery; an open dispute holds clearance. Finance then records a settlement for your
-        cleared payments.
+        Buyers pay directly to your bank. Tenzen records clearance {s.clearanceDays} days after the
+        buyer confirms delivery; an open dispute holds clearance. Finance then records a settlement
+        for your cleared payments.
       </InlineAlert>
       {masked ? (
         <div data-testid="finance-masked">
@@ -189,7 +198,11 @@ function PaymentsSection({ initialStatus }: { initialStatus?: string | undefined
   );
   const filtered = filter !== "any" || q !== "";
   return (
-    <section aria-labelledby="payments-heading" className="flex flex-col gap-4" data-testid="supplier-payments">
+    <section
+      aria-labelledby="payments-heading"
+      className="flex flex-col gap-4"
+      data-testid="supplier-payments"
+    >
       <h2 id="payments-heading" className="t-h2 text-ink">
         Order payments
       </h2>
@@ -274,7 +287,11 @@ function PaymentsSection({ initialStatus }: { initialStatus?: string | undefined
 function RecentSettlements({ platformFee }: { platformFee: boolean }) {
   const { res, reload } = useResource(() => listSupplierSettlements({ limit: 5 }), []);
   return (
-    <section aria-labelledby="recent-stl-heading" className="flex flex-col gap-4" data-testid="supplier-recent-settlements">
+    <section
+      aria-labelledby="recent-stl-heading"
+      className="flex flex-col gap-4"
+      data-testid="supplier-recent-settlements"
+    >
       <div className="flex flex-wrap items-end justify-between gap-2">
         <h2 id="recent-stl-heading" className="t-h2 text-ink">
           Recent settlements

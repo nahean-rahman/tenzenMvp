@@ -119,7 +119,10 @@ export function SettlementDetailScreen({
   const anyAction = a.approve || a.markPaid || a.markFailed || a.retry;
 
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6" data-testid="settlement-detail">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="settlement-detail"
+    >
       <PageHeader
         breadcrumb={crumbs}
         title={
@@ -133,22 +136,40 @@ export function SettlementDetailScreen({
           anyAction ? (
             <>
               {a.approve ? (
-                <Button variant="primary" onClick={() => setAct("approve")} data-testid="settlement-approve">
-                  {s.requiresSecondApproval && s.firstApprovedBy ? "Give Second Approval" : "Approve"}
+                <Button
+                  variant="primary"
+                  onClick={() => setAct("approve")}
+                  data-testid="settlement-approve"
+                >
+                  {s.requiresSecondApproval && s.firstApprovedBy
+                    ? "Give Second Approval"
+                    : "Approve"}
                 </Button>
               ) : null}
               {a.markPaid ? (
-                <Button variant="primary" onClick={() => setAct("mark_paid")} data-testid="settlement-mark-paid">
+                <Button
+                  variant="primary"
+                  onClick={() => setAct("mark_paid")}
+                  data-testid="settlement-mark-paid"
+                >
                   Mark Paid
                 </Button>
               ) : null}
               {a.markFailed ? (
-                <Button variant="outline" onClick={() => setAct("mark_failed")} data-testid="settlement-mark-failed">
+                <Button
+                  variant="outline"
+                  onClick={() => setAct("mark_failed")}
+                  data-testid="settlement-mark-failed"
+                >
                   Mark Failed
                 </Button>
               ) : null}
               {a.retry ? (
-                <Button variant="outline" onClick={() => setAct("retry")} data-testid="settlement-retry">
+                <Button
+                  variant="outline"
+                  onClick={() => setAct("retry")}
+                  data-testid="settlement-retry"
+                >
                   Retry Payout
                 </Button>
               ) : null}
@@ -159,21 +180,24 @@ export function SettlementDetailScreen({
       <TwoPersonApprovalBanner {...approvalOf(s)} viewerId={viewerId} settlementId={s.id} />
       {s.status === "failed" ? (
         <div data-testid="settlement-failed">
-        <InlineAlert tone="error" title="The payout failed">
-          {s.failedReason ?? "The bank did not complete the transfer."}
-          {s.failedAt ? (
-            <>
-              {" "}
-              (<DateText value={s.failedAt} />)
-            </>
-          ) : null}
-          {s.retryCount ? ` Retried ${s.retryCount} time${s.retryCount === 1 ? "" : "s"} so far.` : ""}
-        </InlineAlert>
+          <InlineAlert tone="error" title="The payout failed">
+            {s.failedReason ?? "The bank did not complete the transfer."}
+            {s.failedAt ? (
+              <>
+                {" "}
+                (<DateText value={s.failedAt} />)
+              </>
+            ) : null}
+            {s.retryCount
+              ? ` Retried ${s.retryCount} time${s.retryCount === 1 ? "" : "s"} so far.`
+              : ""}
+          </InlineAlert>
         </div>
       ) : null}
       {!s.bankLast4 && (s.status === "scheduled" || s.status === "processing") ? (
         <InlineAlert tone="warning" title="No payout bank account on file">
-          {s.supplier.name} has no payout bank account. Ask them to add one before the payout is sent.
+          {s.supplier.name} has no payout bank account. Ask them to add one before the payout is
+          sent.
         </InlineAlert>
       ) : null}
       <div className="grid gap-6 @4xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -243,7 +267,9 @@ export function SettlementDetailScreen({
               <Field label="Paid on">{s.paidAt ? <DateText value={s.paidAt} /> : "—"}</Field>
               <Field label="Created">
                 <DateText value={s.createdAt} />
-                {s.createdBy ? <span className="t-small block text-ink-muted">by {s.createdBy.name}</span> : null}
+                {s.createdBy ? (
+                  <span className="t-small block text-ink-muted">by {s.createdBy.name}</span>
+                ) : null}
               </Field>
             </dl>
           </Card>

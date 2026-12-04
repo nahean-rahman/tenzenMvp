@@ -33,10 +33,9 @@ export function FinanceOperationsScreen({
   const [creating, setCreating] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [act, setAct] = useState<{ action: SettlementAction; s: SettlementRow } | null>(null);
-  const [tick, setTick] = useState(0);
   const open = useResource(
     () => listSettlements({ status: ["scheduled", "processing", "failed"], limit: 50 }),
-    [tick],
+    [],
   );
   const awaiting =
     open.res.state === "ready"
@@ -44,24 +43,35 @@ export function FinanceOperationsScreen({
           (s) => s.status === "scheduled" && s.requiresSecondApproval && !!s.firstApprovedBy,
         )
       : [];
-  const refresh = () => setTick((t) => t + 1);
+  const refresh = () => void open.reload({ quiet: true });
   const hrefFor = (v: ClearanceView) =>
     `/admin/finance?tab=operations${v !== "all" ? `&view=${v}` : ""}`;
 
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6" data-testid="finance-operations">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="finance-operations"
+    >
       <PageHeader
         title="Settlement Operations"
         subtitle="Clear payments, approve settlements and record payouts."
         actions={
           <>
             {caps.export ? (
-              <Button variant="outline" onClick={() => setExporting(true)} data-testid="finance-export">
+              <Button
+                variant="outline"
+                onClick={() => setExporting(true)}
+                data-testid="finance-export"
+              >
                 Export
               </Button>
             ) : null}
             {caps.settle ? (
-              <Button variant="primary" onClick={() => setCreating(true)} data-testid="create-settlement">
+              <Button
+                variant="primary"
+                onClick={() => setCreating(true)}
+                data-testid="create-settlement"
+              >
                 Create Settlement
               </Button>
             ) : null}
@@ -72,7 +82,12 @@ export function FinanceOperationsScreen({
       {awaiting.length > 0 ? (
         <div className="flex flex-col gap-3" data-testid="two-person-banners">
           {awaiting.slice(0, 3).map((s) => (
-            <TwoPersonApprovalBanner key={s.id} {...approvalOf(s)} viewerId={viewerId} settlementId={s.id} />
+            <TwoPersonApprovalBanner
+              key={s.id}
+              {...approvalOf(s)}
+              viewerId={viewerId}
+              settlementId={s.id}
+            />
           ))}
           {awaiting.length > 3 ? (
             <TextLink href="/admin/finance/settlements?awaiting=1">
@@ -90,15 +105,19 @@ export function FinanceOperationsScreen({
         onChanged={refresh}
       />
 
-      <section aria-labelledby="batches-heading" className="flex flex-col gap-4" data-testid="settlement-batches">
+      <section
+        aria-labelledby="batches-heading"
+        className="flex flex-col gap-4"
+        data-testid="settlement-batches"
+      >
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="flex flex-col gap-1">
             <h2 id="batches-heading" className="t-h2 text-ink">
               Settlement batches
             </h2>
             <p className="t-body text-ink-muted">
-              Scheduled, processing and failed settlements. Settlements over $50,000 need two Finance
-              approvals from different people.
+              Scheduled, processing and failed settlements. Settlements over $50,000 need two
+              Finance approvals from different people.
             </p>
           </div>
           <TextLink href="/admin/finance/settlements">All settlements</TextLink>

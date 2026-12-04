@@ -29,7 +29,10 @@ type Rate = AdminFxRates["items"][number];
 export function CurrencySettingsScreen({ showFinanceNav }: { showFinanceNav: boolean }) {
   const { res, reload, set } = useResource(() => getFxRates(), []);
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6" data-testid="currency-settings">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="currency-settings"
+    >
       <PageHeader
         title="Payment Methods & Currency Rates"
         subtitle="Accepted payment terms and the reference exchange rate."
@@ -87,13 +90,23 @@ function Body({ data, onSaved }: { data: AdminFxRates; onSaved: (d: AdminFxRates
       mobile: "title",
       cell: (r) => <DateText value={r.effectiveAt} />,
     },
-    { id: "rate", header: "Rate", align: "right", mobile: "field", cell: (r) => <span className="tabular-nums">{r.rate}</span> },
+    {
+      id: "rate",
+      header: "Rate",
+      align: "right",
+      mobile: "field",
+      cell: (r) => <span className="tabular-nums">{r.rate}</span>,
+    },
     { id: "source", header: "Source", mobile: "field", cell: (r) => r.source },
     { id: "by", header: "Set by", mobile: "field", cell: (r) => r.setBy?.name ?? "System" },
   ];
   return (
     <>
-      <section aria-labelledby="methods-heading" className="flex flex-col gap-3" data-testid="payment-methods">
+      <section
+        aria-labelledby="methods-heading"
+        className="flex flex-col gap-3"
+        data-testid="payment-methods"
+      >
         <h2 id="methods-heading" className="t-h2 text-ink">
           Payment methods
         </h2>
@@ -108,11 +121,15 @@ function Body({ data, onSaved }: { data: AdminFxRates; onSaved: (d: AdminFxRates
           empty={null}
         />
         <InlineAlert tone="info" title="Payments happen outside Tenzen">
-          In-platform payment and escrow are out of scope for V1. Buyers pay suppliers directly by bank
-          transfer or letter of credit; Finance records and clears those payments here.
+          In-platform payment and escrow are out of scope for V1. Buyers pay suppliers directly by
+          bank transfer or letter of credit; Finance records and clears those payments here.
         </InlineAlert>
       </section>
-      <section aria-labelledby="rates-heading" className="flex flex-col gap-3" data-testid="currency-rates">
+      <section
+        aria-labelledby="rates-heading"
+        className="flex flex-col gap-3"
+        data-testid="currency-rates"
+      >
         <h2 id="rates-heading" className="t-h2 text-ink">
           Currency rates
         </h2>
@@ -201,7 +218,12 @@ function RateEditor({ rate, onSaved }: { rate: Rate | null; onSaved: (d: AdminFx
           ) : null}
         </div>
         {!editing ? (
-          <Button variant="outline" onClick={() => setEditing(true)} data-testid="rate-edit" aria-label="Edit the USD/BDT rate">
+          <Button
+            variant="outline"
+            onClick={() => setEditing(true)}
+            data-testid="rate-edit"
+            aria-label="Edit the USD/BDT rate"
+          >
             Edit
           </Button>
         ) : null}

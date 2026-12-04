@@ -51,7 +51,10 @@ export function FinanceDashboardScreen({
   const { res, reload } = useResource(() => getFinanceDashboard(6), []);
   const [exporting, setExporting] = useState(false);
   return (
-    <div className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6" data-testid="finance-dashboard">
+    <div
+      className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6"
+      data-testid="finance-dashboard"
+    >
       <PageHeader
         title="Finance Dashboard"
         subtitle="Payments tracked between buyers and suppliers, clearance and settlements. Tenzen does not hold funds in V1."
@@ -63,7 +66,11 @@ export function FinanceDashboardScreen({
               </Link>
             </Button>
             {caps.export ? (
-              <Button variant="outline" onClick={() => setExporting(true)} data-testid="finance-export">
+              <Button
+                variant="outline"
+                onClick={() => setExporting(true)}
+                data-testid="finance-export"
+              >
                 Export
               </Button>
             ) : null}
@@ -164,7 +171,8 @@ function DashboardBody({ data, showCurrency }: { data: FinanceDashboard; showCur
           <Card data-testid="chart-masked">
             <h2 className="t-h3 text-ink">Invoiced vs Cleared</h2>
             <p className="t-body mt-2 text-ink-muted">
-              Amounts are hidden for your role. Ask a Super Admin if you need to see finance amounts.
+              Amounts are hidden for your role. Ask a Super Admin if you need to see finance
+              amounts.
             </p>
           </Card>
         ) : (
@@ -209,18 +217,27 @@ function DashboardBody({ data, showCurrency }: { data: FinanceDashboard; showCur
             <h2 className="t-h3 text-ink">Tools</h2>
             <ul className="flex flex-col gap-2">
               <li>
-                <Link className="t-body text-brand-orange-ink underline underline-offset-2" href="/admin/finance?tab=operations">
+                <Link
+                  className="t-body text-brand-orange-ink underline underline-offset-2"
+                  href="/admin/finance?tab=operations"
+                >
                   Settlement operations
                 </Link>
               </li>
               <li>
-                <Link className="t-body text-brand-orange-ink underline underline-offset-2" href="/admin/finance/exceptions">
+                <Link
+                  className="t-body text-brand-orange-ink underline underline-offset-2"
+                  href="/admin/finance/exceptions"
+                >
                   Finance exceptions
                 </Link>
               </li>
               {showCurrency ? (
                 <li>
-                  <Link className="t-body text-brand-orange-ink underline underline-offset-2" href="/admin/settings/currency">
+                  <Link
+                    className="t-body text-brand-orange-ink underline underline-offset-2"
+                    href="/admin/settings/currency"
+                  >
                     Payments &amp; FX rates
                   </Link>
                 </li>
