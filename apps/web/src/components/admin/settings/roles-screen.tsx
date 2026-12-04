@@ -32,23 +32,9 @@ import {
   type CustomRole,
   type RoleMatrix,
 } from "./api";
+import { areaLabel, groupByArea } from "./labels";
 
 const NEXT = "/admin/settings/roles";
-
-/** `admin.finance` → `Admin · Finance`; `support.tickets` → `Support · Tickets`. */
-export function areaLabel(area: string): string {
-  return area
-    .split(".")
-    .map((p) => p.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()))
-    .join(" · ");
-}
-
-/** Keys grouped by area, areas in first-seen order. */
-export function groupByArea<T extends { key: string; area: string }>(keys: readonly T[]): [string, T[]][] {
-  const out = new Map<string, T[]>();
-  for (const k of keys) out.set(k.area, [...(out.get(k.area) ?? []), k]);
-  return [...out];
-}
 
 export function RolesScreen() {
   const matrix = useResource(getRoleMatrix, []);

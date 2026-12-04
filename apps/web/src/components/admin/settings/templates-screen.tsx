@@ -31,16 +31,10 @@ import {
   type NotificationTemplateChannel,
   type TemplateQuery,
 } from "./api";
+import { eventLabel } from "./labels";
 
 const NEXT = "/admin/settings/notifications";
 const CHANNEL_LABEL: Record<NotificationTemplateChannel, string> = { in_app: "In-app", email: "Email" };
-
-/** `order.delivery_confirmed` → `Order · Delivery confirmed`. */
-export function eventLabel(key: string): string {
-  const [head = key, ...rest] = key.split(".");
-  const cap = (s: string) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
-  return rest.length ? `${cap(head)} · ${cap(rest.join(" "))}` : cap(head);
-}
 
 export function TemplatesScreen() {
   const toast = useToast();

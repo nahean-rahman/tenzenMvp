@@ -50,3 +50,24 @@ export function rangeBounds(s: Pick<AuditUrlState, "range" | "from" | "to">, at:
   }
 }
 
+/** Puts `{ masked: true }` at every masked path so JsonDiff shows "Hidden" instead of a blank (BR-FIN-11). */
+export function withMaskMarkers(
+  blob: Record<string, unknown> | null,
+  label: "before" | "after" | "metadata",
+  maskedFields: readonly string[],
+): Record<string, unknown> | null {
+  if (!blob) return blob;
+  const paths = maskedFields.filter((p) => p.startsWith(`${label}.`)).map((p) => p.slice(label.length + 1).split("."));
+  if (!paths.length) return blob;
+  const copy = structuredClone(blob) as Record<string, unknown>;
+  for (const path of paths) {
+    let node: unknown = copy;
+    for (let i = 0; i < path.length - 1; i++) {
+      const k = path[i] as string;
+      node = node && typeof node === "object" ? (node as Record<string, unknown>)[k] : undefined;
+    }
+    const last = path[path.length - 1] as string;
+    if (node && typeof node === "object") (node as Record<string, unknown>)[last] = { masked: true };
+  }
+  return copy;
+}

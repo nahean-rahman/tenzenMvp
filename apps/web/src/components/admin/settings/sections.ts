@@ -27,7 +27,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionLink[] = [
     href: "/admin/users?tab=staff",
     label: "Staff accounts",
     description: "Invite staff, assign roles, deactivate accounts. Two-factor sign-in is mandatory.",
-    keys: ["admin.users.view"],
+    keys: ["admin.staff.manage"],
   },
   {
     id: "notifications",
