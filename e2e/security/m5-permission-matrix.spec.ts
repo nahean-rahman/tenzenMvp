@@ -1933,3 +1933,138 @@ test.describe("@WF-058 @WF-071 @WF-073 @WF-074 @WF-078 staff 2FA and the 30-minu
     }
   });
 });
+
+// ---- impersonation × every served M5 write (scope §7, §9 D13; BR-IMP-02, BR-IMP-04) ------------------------------------
+
+test.describe("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 M5 impersonation is read-only on every write", () => {
+  test("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 Super Admin and Support in a view-as session get 403 impersonation_read_only on every served M5 write (party, finance, dispute, support, KB, SLA, settings, roles); each refusal is audited; nothing changes", async () => {
+    test.setTimeout(240_000);
+    const w = await world();
+    // Proposed operations with their flag off (INV-10, STL-08, DSP-09/10, ADSP-13) 404 for everyone and SLA-03 is B-101
+    // (404 always): both are covered by the matrix above, not here. CRON-* are not session calls.
+    const cases: { staffRole: StaffRole; target: { id: string }; kind: "buyer" | "supplier" }[] = [
+      { staffRole: "super_admin", target: w.s.members.owner, kind: "supplier" },
+      { staffRole: "support", target: w.buyer.owner, kind: "buyer" },
+    ];
+    for (const { staffRole, target, kind } of cases) {
+      const fresh = await order(w.buyer, w.s, "delivered");
+      const p = await eligible(w);
+      const stl = await settlement(w.buyer, w.s, "scheduled");
+      const disputed = await order(w.buyer, w.s, "delivered");
+      const d = await dispute(disputed, w.buyer.owner, "open");
+      const tk = await ticket(w.buyer.owner, { buyerCompanyId: w.buyer.id });
+      const esc = await escalation(tk.id, "finance");
+      const ticketsBefore = await db.ticket.count({ where: { requesterId: w.buyer.owner.id } });
+      const { ctx, user } = await staffCtx([staffRole], `m5mx-imp-${staffRole}-${w.t.slice(0, 5)}`);
+      const start = await call(ctx, "POST", `${A}/impersonation`, {
+        targetUserId: target.id,
+        workspaceKind: kind,
+        reason: "Fictional QA: M5 write sweep under view-as",
+      });
+      expect(start.status, JSON.stringify(start.body)).toBe(201);
+      const impId = start.body!.id as string;
+      const x = randomUUID();
+
+      const writes: [string, Method, string][] = [
+        ["PAY-03", "POST", `${A}/finance/payments/${p.payment.id}/record-received`],
+        ["PAY-05", "POST", `${A}/finance/payments/${p.payment.id}/clear`],
+        ["PAY-06", "POST", `${A}/finance/payments/${p.payment.id}/hold`],
+        ["PAY-07", "POST", `${A}/finance/payments/${p.payment.id}/release`],
+        ["PAY-08", "POST", `${A}/finance/payments/${p.payment.id}/record-refund`],
+        ["STL-02", "POST", `${A}/finance/settlements`],
+        ["STL-04", "POST", `${A}/finance/settlements/${stl.publicId}/approve`],
+        ["STL-05", "POST", `${A}/finance/settlements/${stl.publicId}/mark-paid`],
+        ["STL-06", "POST", `${A}/finance/settlements/${stl.publicId}/mark-failed`],
+        ["STL-07", "POST", `${A}/finance/settlements/${stl.publicId}/retry`],
+        ["INV-04", "POST", `${A}/finance/invoices`],
+        ["FX-03", "PUT", `${A}/settings/fx-rates/USD-BDT`],
+        ["DSP-01", "POST", `${B}/orders/${fresh.publicId}/disputes`],
+        ["DSP-02", "POST", `${S}/orders/${fresh.publicId}/disputes`],
+        ["DSP-05", "POST", `${B}/disputes/${d.publicId}/messages`],
+        ["DSP-06", "POST", `${S}/disputes/${d.publicId}/messages`],
+        ["DSP-07", "POST", `${B}/disputes/${d.publicId}/evidence`],
+        ["DSP-08", "POST", `${S}/disputes/${d.publicId}/evidence`],
+        ["ADSP-03", "POST", `${A}/disputes/${d.publicId}/assign`],
+        ["ADSP-04", "POST", `${A}/disputes/${d.publicId}/start-investigation`],
+        ["ADSP-05", "POST", `${A}/disputes/${d.publicId}/request-info`],
+        ["ADSP-06", "POST", `${A}/disputes/${d.publicId}/resume`],
+        ["ADSP-07", "POST", `${A}/disputes/${d.publicId}/escalate`],
+        ["ADSP-08", "POST", `${A}/disputes/${d.publicId}/resolve`],
+        ["ADSP-09", "POST", `${A}/disputes/${d.publicId}/close`],
+        ["ADSP-11", "POST", `${A}/disputes/${d.publicId}/messages`],
+        ["ADSP-12", "POST", `${A}/disputes/${d.publicId}/evidence`],
+        ["NTPL-02", "PATCH", `${A}/settings/notification-templates/${x}`],
+        ["TKT-03", "POST", `${SU}/tickets`],
+        ["TKT-05", "PATCH", `${SU}/tickets/${tk.publicId}`],
+        ["TKT-06", "POST", `${SU}/tickets/${tk.publicId}/assign`],
+        ["TKT-07", "POST", `${SU}/tickets/${tk.publicId}/status`],
+        ["TKT-09", "POST", `${SU}/tickets/${tk.publicId}/messages`],
+        ["TKT-10", "POST", `${SU}/tickets/${tk.publicId}/escalate`],
+        ["TKT-11", "POST", `${SU}/tickets/${tk.publicId}/merge`],
+        ["TKT-12", "POST", `${SU}/tickets/${tk.publicId}/reopen`],
+        ["TKT-13", "POST", `${SU}/tickets/bulk`],
+        ["TKT-16", "POST", `${SU}/escalations/${esc.id}/close`],
+        ["SLA-05", "POST", `${SU}/sla/escalation-rules`],
+        ["SLA-06", "PATCH", `${SU}/sla/escalation-rules/${x}`],
+        ["SLA-07", "DELETE", `${SU}/sla/escalation-rules/${x}`],
+        ["KB-03", "POST", `${SU}/kb/articles`],
+        ["KB-04", "PATCH", `${SU}/kb/articles/${x}`],
+        ["KB-05", "POST", `${SU}/kb/articles/${x}/publish`],
+        ["KB-06", "POST", `${SU}/kb/articles/${x}/archive`],
+        ["KB-09", "POST", `${SU}/canned-responses`],
+        ["KB-10", "PATCH", `${SU}/canned-responses/${x}`],
+        ["KB-11", "DELETE", `${SU}/canned-responses/${x}`],
+        ["SSET-02", "PATCH", `${SU}/settings/team/${user.id}`],
+        ["SSET-04", "PUT", `${SU}/settings`],
+        ["ROLE-02", "POST", `${A}/settings/roles`],
+        ["ROLE-03", "PATCH", `${A}/settings/roles/${x}`],
+        ["ROLE-04", "DELETE", `${A}/settings/roles/${x}`],
+        ["SET-02", "PUT", `${A}/settings/orders`],
+        ["SET-02", "PUT", `${A}/settings/system`],
+      ];
+      const failures: string[] = [];
+      for (const [id, m, url] of writes) {
+        const r = await call(ctx, m, url);
+        if (r.status !== 403 || r.reason !== "impersonation_read_only")
+          failures.push(`${staffRole} ${id} ${m} ${url}: ${r.status} ${r.reason ?? r.code}`);
+      }
+      expect((await call(ctx, "DELETE", `${A}/impersonation`)).status).toBe(204);
+      expect(failures, failures.join("\n")).toEqual([]);
+
+      // Each refusal is one audit row for the agent (method + path, never the body), between started and ended.
+      const rows = await db.auditLog.findMany({
+        where: { actorId: user.id, action: { startsWith: "impersonation." } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      });
+      expect(rows[0]!.action).toBe("impersonation.started");
+      expect(rows.at(-1)!.action).toBe("impersonation.ended");
+      const refused = rows.filter((r) => r.action === "impersonation.write_refused");
+      expect(refused).toHaveLength(writes.length);
+      for (const r of refused)
+        expect(r.metadata).toMatchObject({ impersonationId: impId, viewingAsUserId: target.id });
+
+      // Nothing changed on the records the writes named.
+      expect((await db.payment.findUniqueOrThrow({ where: { id: p.payment.id } })).status).toBe(
+        "pending_clearance",
+      );
+      expect((await db.settlement.findUniqueOrThrow({ where: { id: stl.id } })).status).toBe(
+        "scheduled",
+      );
+      const dAfter = await db.dispute.findUniqueOrThrow({ where: { id: d.id } });
+      expect(dAfter.status).toBe("open");
+      expect(dAfter.decision).toBeNull();
+      expect(await db.dispute.count({ where: { orderId: fresh.id } })).toBe(0);
+      expect(await db.evidence.count({ where: { disputeId: d.id } })).toBe(0);
+      const tAfter = await db.ticket.findUniqueOrThrow({ where: { id: tk.id } });
+      expect(tAfter.status).toBe("open");
+      expect(tAfter.assigneeId).toBeNull();
+      expect(await db.ticketMessage.count({ where: { ticketId: tk.id } })).toBe(1);
+      expect(await db.ticket.count({ where: { requesterId: w.buyer.owner.id } })).toBe(
+        ticketsBefore,
+      );
+      // The fixtures write no audit rows, so any row on these records would be a state change.
+      for (const id of [p.payment.id, stl.id, d.id, tk.id])
+        expect(await auditOf(id), id).toEqual([]);
+    }
+  });
+});
