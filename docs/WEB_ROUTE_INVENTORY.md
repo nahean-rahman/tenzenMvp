@@ -1,5 +1,5 @@
 # Web route inventory
-Owner: tech-writer. This inventory was generated from the actual route tree under `apps/web/src/app` (branch `m1-supply`, 30 Nov 2026; M2 routes added from the tree on `m2-discovery`, 30 Nov 2026, T2-33; M3 routes added from the tree on `m3-quoting`, 1 Dec 2026, T3-38) and checked by reading each `page.tsx`, `layout.tsx` and `route.ts`. The M1 API rows were generated from `docs/api/openapi.yaml`, and every one was checked against an existing `route.ts` that exports the method. Only routes that exist in the code are listed. Screens for later milestones are tracked in `docs/WIREFRAME_INVENTORY.md` and `docs/TRACEABILITY.md`.
+Owner: tech-writer. This inventory was generated from the actual route tree under `apps/web/src/app` (branch `m1-supply`, 30 Nov 2026; M2 routes added from the tree on `m2-discovery`, 30 Nov 2026, T2-33; M3 routes added from the tree on `m3-quoting`, 1 Dec 2026, T3-38; M5 pages and API handlers added from the tree on `m5-money-trust-support`, 4 Dec 2026, T5-29) and checked by reading each `page.tsx`, `layout.tsx` and `route.ts`. The M1 API rows were generated from `docs/api/openapi.yaml`, and every one was checked against an existing `route.ts` that exports the method. Only routes that exist in the code are listed. Screens for later milestones are tracked in `docs/WIREFRAME_INVENTORY.md` and `docs/TRACEABILITY.md`.
 
 How to read the columns:
 - **Auth:**
@@ -66,7 +66,8 @@ How to read the columns:
 | `/admin/settings/verification` | Admin console | WF-090 (automated flagging rules) | workspace:admin + `admin.settings.verification` | Super Admin, Verification (Moderator, Support and Finance are denied) | dynamic | no | M1 done |
 | `/admin/[...rest]` | Admin console | WF-122 (in-console 404) | workspace:admin | staff | dynamic | no | M0 done |
 | `/support/sign-in` | Support console | WF-076 (+ WF-057 2FA step) | public | staff | dynamic | no | M0 done |
-| `/support` | Support console | WF-110, 115 (console shell) | workspace:support (staff + TOTP) | staff (`console.support.access`) | dynamic | no | M0 shell; dashboard placeholder (M5) |
+| `/support` | Support console | WF-110, 115 (console shell); WF-077 agent dashboard since M5 (see "M5 pages") | workspace:support (staff + TOTP) | staff (`console.support.access`); dashboard Super Admin, Support (`support.dashboard.view`), other staff go to the ticket queue | dynamic | no | M0 shell; M5 dashboard (T5-17) |
+| `/supplier/settings` | Supplier portal | redirects to `/supplier/settings/profile` | workspace:supplier | all six supplier roles | M5 built (T5-18) |
 | `/support/[...rest]` | Support console | WF-122 | workspace:support | staff | dynamic | no | M0 done |
 | `/legal/verification-criteria` | Marketplace | WF-089 | public (VPOL-01); read-only, "Edit Policy" not built (B-53) | all | dynamic | yes (production) | M1 done |
 | `/legal/[doc]` | Marketplace | footer policy links (spec 03); no WF-ID | public; unknown doc → 404 | all | dynamic | yes (production) | M0; texts are D-19 drafts marked "DRAFT – not legal advice" |
@@ -101,6 +102,72 @@ How to read the columns:
 | `/robots.txt` | System | — | public | — | dynamic | — | `Disallow: /` when noindex |
 
 The style-guide folders are named `%5F%5Fstyleguide` and `%5F%5Ftest` on disk; the URLs are `/__styleguide` and `/__test`. Layouts: `(marketplace)/layout.tsx` (header, mega menu, search, footer), `auth/layout.tsx` (`noindex`), `buyer/`, `supplier/`, `admin/(console)/` and `support/(console)/layout.tsx` (guards + shells).
+
+### M4 pages (planned 2 Dec 2026 in T4-01; every route below exists in the tree, checked 4 Dec 2026 in T5-29)
+Source: `docs/reviews/M4/scope.md` §1 and "CTO decisions (2 Dec 2026)", `docs/WIREFRAME_INVENTORY.md`, the T4-02 / T4-03 contract. The rows keep their planning columns: "Auth (planned)" matches the built pages, and "Task" is the task that built the page. `FF_RELEASE_M4_ORDERS` was removed in T5-00 (`c028b01`), so these pages are always linked.
+
+| Route | App | WF-IDs | Auth (planned) | Roles | Task |
+|---|---|---|---|---|---|
+| `/buyer` | Buyer portal | WF-024 dashboard (replaces the M2 placeholder; BDASH-01) | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-24 |
+| `/buyer/orders/new` (`?from=cart`, `?step=review`, `?step=confirm`) | Buyer portal | WF-020, WF-021, WF-022 (tracking-only, D-01): **spec-only step shell**, one route with three steps; the company's Draft orders per supplier are the cart (M4 CTO D6) | workspace:buyer + `buyer.orders.place` | buyer owner, manager | T4-23 |
+| `/buyer/orders/[orderId]/confirmation` | Buyer portal | WF-023 | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-23 |
+| `/buyer/orders` | Buyer portal | WF-025 | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-25 |
+| `/buyer/orders/[orderId]` | Buyer portal | WF-026; WF-095 confirm-delivery view (from In Transit or Delivered, M4 CTO D2) | workspace:buyer + `buyer.orders.view` (actions: `buyer.orders.place`, `buyer.orders.confirm_delivery`) | view owner, manager, viewer; act owner, manager | T4-26 |
+| `/buyer/shipments` | Buyer portal | **spec-only list** (WF-027 "All Shipments" panel; BSHP-03): the buyer sidebar "Shipments" target, so no nav link 404s (M4 CTO D9) | workspace:buyer + `buyer.shipments.view` | buyer owner, manager, viewer | T4-27 |
+| `/buyer/shipments/[shipmentId]` | Buyer portal | WF-027 (remind supplier: `buyer.orders.place`) | workspace:buyer + `buyer.shipments.view` | view owner, manager, viewer; remind / confirm owner, manager | T4-27 |
+| `/supplier/orders` | Supplier portal | WF-049 | workspace:supplier + `supplier.orders.view` | all six supplier roles | T4-28 |
+| `/supplier/orders/[orderId]` | Supplier portal | WF-050 | workspace:supplier + `supplier.orders.view` | all six (actions per ROLES_AND_PERMISSIONS "M4 endpoint keys") | T4-29 |
+| `/supplier/shipments` | Supplier portal | WF-051 | workspace:supplier + `supplier.shipments.view` | all six (write owner, manager, logistics) | T4-30 |
+| `/supplier/shipments/[shipmentId]` | Supplier portal | WF-052 (manual, D-02) | workspace:supplier + `supplier.shipments.view` | all six (write owner, manager, logistics) | T4-31 |
+| `/supplier/inquiries/[inquiryId]` (existing page) | Supplier portal | WF-045 gains the **spec-only** Convert-to-order drawer (WF-121 pattern; SINQ-08, M4 CTO D7) and the SINQ-13 assignee picker (T4-F3) | as today + `supplier.inquiries.write` for the drawer | owner, manager, sales | T4-32, T4-F3 |
+| `/admin/orders` | Admin console | WF-068 | workspace:admin + `admin.orders.view` | all seven staff roles | T4-33 |
+| `/admin/orders/lifecycle` | Admin console | WF-091 | workspace:admin + `admin.orders.view` | all seven staff roles | T4-33 |
+| `/admin/orders/[orderId]` | Admin console | WF-069 | workspace:admin + `admin.orders.view` | all seven (interventions super_admin, operations; hold + disputes) | T4-34 |
+| `/admin/shipments` | Admin console | WF-070 | workspace:admin + `admin.shipments.view` | super_admin, operations, finance, disputes, support | T4-35 |
+| `/admin/shipments/[shipmentId]` | Admin console | WF-098 (with FF_SHIPMENT_INCIDENTS off: shipment detail; mark delivered with staff-only evidence) | workspace:admin + `admin.shipments.view` | view as WF-070; manage super_admin, operations | T4-35 |
+
+`/admin/settings/orders` was added in M5 (F-ADM-33, see "M5 pages").
+
+M5 added entry points on these built M4 screens (T5-19, `d2ab93c`): WF-026 "Report a problem", invoices and the dispute link; WF-050 "Report issue" and "View settlement"; WF-069 linked tickets and disputes.
+
+### M5 pages (built; synced from the route tree 4 Dec 2026, T5-29)
+Source: the `page.tsx` files under `apps/web/src/app` on `m5-money-trust-support` at T5-29, checked against `docs/reviews/M5/scope.md` §1 and §9 (CTO D1–D16). The release switch `FF_RELEASE_M5_MONEY_SUPPORT` ships on (`7d6a5fe`, T5-19), so every route below is linked from the shells (`f04d604`, `8636c28`). `e2e/shell/nav-no-404.spec.ts` checks that every M5 nav link renders without a 404 or denial (`fa2e602`). D-10 screens render only with their flag on: FF_SLA_ESCALATION_RULES (`/support/sla` rules), FF_KB_EDITOR (`/support/kb/new` and edit) and FF_SUPPORT_SETTINGS (`/support/settings`); these flags are on in staging. Rendering is dynamic and nothing here is indexable.
+
+| Route | App | WF-IDs | Auth | Roles | Status |
+|---|---|---|---|---|---|
+| `/buyer/invoices` | Buyer portal | WF-028 (invoice status hidden, B-98; receipts hidden, B-19) | workspace:buyer + `buyer.finance.view` | buyer owner, manager, viewer | M5 built (T5-15); WF Done (gate T5-30 pending) |
+| `/buyer/orders/[orderId]/dispute` | Buyer portal | WF-105 intake, then the case view once opened (M5 CTO D7) | workspace:buyer + `buyer.disputes.manage` | buyer owner, manager | M5 built (T5-16); WF Done (gate T5-30 pending) |
+| `/buyer/notifications` | Buyer portal | **spec-only** (03 §C; WF-114 panel pattern; NTF-01 `type` filter, M5 CTO D10) | workspace:buyer | all buyer roles (own account) | M5 built (T5-18); WF Done (gate T5-30 pending) |
+| `/supplier/finance` (+ `/settlements/[settlementId]`, `/invoices`) | Supplier portal | WF-053 | workspace:supplier + `supplier.finance.view` (others: "Finance is restricted", BR-FIN-20) | owner, manager, finance | M5 built (T5-15); WF Done (gate T5-30 pending) |
+| `/supplier/finance/payouts` | Supplier portal | WF-054 (tracking-only, D-03: history, no request form) | workspace:supplier + `supplier.finance.view` | owner, manager, finance | M5 built (T5-15); WF Done (gate T5-30 pending) |
+| `/supplier/orders/[orderId]/dispute` | Supplier portal | WF-105 (open owner, manager; respond + sales, logistics; view + finance) | workspace:supplier + `supplier.disputes.view` | per M5 endpoint keys | M5 built (T5-16); WF Done (gate T5-30 pending) |
+| `/supplier/notifications` | Supplier portal | WF-055 (05 §13 type filter) | workspace:supplier | all six supplier roles (own account) | M5 built (T5-18); WF Done (gate T5-30 pending) |
+| `/supplier/settings/{notifications,profile,security}` | Supplier portal | WF-055 (preferences; F-SUP-09 profile, security as `/buyer/settings/security`; SMS "later", BR-NOT-16) | workspace:supplier | all six supplier roles (own account) | M5 built (T5-18); WF Done (gate T5-30 pending) |
+| `/supplier/support` (+ `/[ticketId]`) | Supplier portal | **spec-only** (03 §D, 07 Create ticket; F-SUP-08, RTKT-01…04) | workspace:supplier (RTKT-01…04, own tickets only: SELF, as `/buyer/support`) | all six supplier roles | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/admin` | Admin console | WF-058 | workspace:admin + `admin.dashboard.view` | staff except Support (B-46) | M5 built (T5-18); WF Done (gate T5-30 pending) |
+| `/admin/finance` (`?tab=operations`) | Admin console | WF-099 dashboard, WF-071 operations | workspace:admin + `admin.finance.view` | Super Admin, Finance | M5 built (T5-15); WF Done (gate T5-30 pending) |
+| `/admin/finance/settlements` (+ `/[settlementId]`) | Admin console | WF-102 (reconciliation off, B-18); 03 §E settlements | workspace:admin + `admin.finance.view` | Super Admin, Finance | M5 built (T5-15); WF Done (gate T5-30 pending) |
+| `/admin/finance/invoices` (+ `/[invoiceId]`) | Admin console | WF-100, WF-101 | workspace:admin + `admin.finance.view` | Super Admin, Finance | M5 built (T5-15); WF Done (gate T5-30 pending) |
+| `/admin/finance/exceptions` | Admin console | **spec-only** (03 §E, 06 §11; STL-09, C5-1 rows) | workspace:admin + `admin.finance.view` | Super Admin, Finance | M5 built (T5-15); WF Done (gate T5-30 pending) |
+| `/admin/disputes` (`?view=board`) | Admin console | WF-072 = WF-106 (D-13) | workspace:admin + `admin.disputes.view` | Super Admin, Disputes, Operations, Finance, Support | M5 built (T5-16); WF Done (gate T5-30 pending) |
+| `/admin/disputes/[disputeId]` (`?tab=mediation`, `?tab=resolution`) | Admin console | WF-073 = WF-107, WF-108, WF-109 | workspace:admin + `admin.disputes.view` (actions `admin.disputes.manage`) | view as above; act Super Admin, Disputes | M5 built (T5-16); WF Done (gate T5-30 pending) |
+| `/admin/audit` | Admin console | WF-074 | workspace:admin + `admin.audit.view` | Super Admin, Operations, Finance, Disputes; Verification, Moderator own area | M5 built (T5-18); WF Done (gate T5-30 pending) |
+| `/admin/settings` (index + layout) | Admin console | **spec-only** (03 §E sections) | workspace:admin | staff with any `admin.settings.*` key | M5 built (T5-18); WF Done (gate T5-30 pending) |
+| `/admin/settings/system` | Admin console | WF-075 | workspace:admin + `admin.settings.system` | Super Admin | M5 built (T5-18); WF Done (gate T5-30 pending) |
+| `/admin/settings/currency` | Admin console | WF-103 | workspace:admin + `admin.settings.fx_rates` | Super Admin, Finance | M5 built (T5-15); WF Done (gate T5-30 pending) |
+| `/admin/settings/{roles,notifications,marketplace,orders,security}` | Admin console | **spec-only** (03 §E, 06 §14; F-ADM-33; ROLE-01…04, NTPL-01/02, SET-01/02) | workspace:admin + the section's `admin.settings.*` key | per "Settings ownership" | M5 built (T5-18); WF Done (gate T5-30 pending) |
+| `/support` | Support console | WF-077 | workspace:support + `support.dashboard.view` | Super Admin, Support | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/support/tickets` (`?view=…`, `?view=queue`) | Support console | WF-078, WF-080 | workspace:support + `support.tickets.view` | all staff (verification, moderator category-scoped) | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/support/tickets/[ticketId]` | Support console | WF-079 | workspace:support + `support.tickets.view` | as above | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/support/tickets/new` | Support console | **spec-only** (07 Create ticket; F-SUPP-10, TKT-03) | workspace:support + `support.tickets.manage` | Super Admin, Support | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/support/search` | Support console | **spec-only** (07 Customer lookup; F-SUPP-11, TKT-14) | workspace:support + `support.lookup` | Super Admin, Support | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/support/sla` | Support console | WF-081 (flag: FF_SLA_ESCALATION_RULES, D-10) | workspace:support; SLA-01/02 Super Admin, Support (key set by the T5-03 contract; rules `support.settings.manage`) | Super Admin, Support | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/support/kb` (+ `/[article]`) | Support console | WF-082 | workspace:support + `support.kb.view` | all staff | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/support/kb/new`, `/support/kb/[article]` edit | Support console | WF-083 (flag: FF_KB_EDITOR, D-10) | workspace:support + `support.kb.manage` | Super Admin, Support | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/support/settings` | Support console | WF-084 (flag: FF_SUPPORT_SETTINGS, D-10) | workspace:support + `support.settings.manage` | Super Admin | M5 built (T5-17); WF Done (gate T5-30 pending) |
+| `/supplier/support/new` | Supplier portal | **spec-only** (RTKT-02 create, as `/buyer/support/new`; read-only during view-as, `51a45a7`) | workspace:supplier + `support.tickets.own` | all six supplier roles | M5 built (T5-17) |
+| `/support/[...rest]` | Support console | any unknown support path → `notFound()` inside the console shell | workspace:support | staff | M5 built (T5-17) |
+| `/__styleguide/money-trust` | Style guide | T5-14 M5 `packages/ui` components (SettlementStatusBadge, DisputeStatusBadge, TicketStatusBadge, SlaIndicator, MaskedAmount, TwoPersonApprovalBanner, EvidenceGallery, CaseThread, QueueBoard and others) | public; 404 in production | all | M5 built (`1b1f569`) |
 
 ## API route handlers
 API IDs are defined in `docs/API_INVENTORY.md` and `docs/api/openapi.yaml`. "Auth" is the `route()` wrapper's `auth` mode. `user` endpoints also apply ownership checks, and another tenant's resource returns 404.
@@ -288,75 +355,132 @@ Generated from `docs/api/openapi.yaml` (`x-milestone: M1`). "Key" is `x-permissi
 | POST | `/api/test-support/fixtures/reset` | TSUP-04 | none (test-support secret header) | — | test-only | done |
 | POST | `/api/test-support/staff-totp` | TSUP-05 | none (test-support secret header) | — | test-only | done |
 
+### M5 API route handlers (113 operations)
+This table was generated from the M5 rows of `docs/API_INVENTORY.md` (T5-29, 4 Dec 2026). Each path was checked against a `route.ts` under `apps/web/src/app` that exports the method. 112 operations are served. SLA-03 has no route by design (B-101: the BR-TKT-02 targets are fixed), so it answers the catch-all 404. Proposed operations (Scope `proposed`) answer 404 while their flag is off, through `flagGate`. "Roles" is the API_INVENTORY role list; the key each route checks is `x-permission` in OpenAPI. Staff routes also need a 2FA-verified session and at most 30 minutes idle.
+
+| Method | Route | API ID | Roles | WF-IDs | Scope | Status |
+|---|---|---|---|---|---|---|
+| GET | `/api/cron/clearance-eligibility` | CRON-06 | cron | WF-071, WF-053 | proposed | done |
+| GET | `/api/cron/ticket-sla` | CRON-07 | cron | WF-078, WF-081 | in | done |
+| GET | `/api/cron/disputes-auto-close` | CRON-08 | cron | WF-073 | in | done |
+| GET | `/api/v1/buyer/orders/facets` | ORD-15 | buyer:owner,manager,viewer | WF-025 | in | done |
+| GET | `/api/v1/admin/finance/dashboard` | PAY-01 | staff:super_admin,finance | WF-099, WF-071 | in | done |
+| GET | `/api/v1/admin/finance/payments` | PAY-02 | staff:super_admin,finance | WF-071, WF-099 | in | done |
+| POST | `/api/v1/admin/finance/payments/[paymentId]/record-received` | PAY-03 | staff:super_admin,finance | WF-071, WF-101 | in | done |
+| GET | `/api/v1/admin/finance/clearance-queue` | PAY-04 | staff:super_admin,finance | WF-071, WF-099 | in | done |
+| POST | `/api/v1/admin/finance/payments/[paymentId]/clear` | PAY-05 | staff:super_admin,finance | WF-071 | in | done |
+| POST | `/api/v1/admin/finance/payments/[paymentId]/hold` | PAY-06 | staff:super_admin,finance | WF-071 | in | done |
+| POST | `/api/v1/admin/finance/payments/[paymentId]/release` | PAY-07 | staff:super_admin,finance | WF-071 | in | done |
+| POST | `/api/v1/admin/finance/payments/[paymentId]/record-refund` | PAY-08 | staff:super_admin,finance | WF-071, WF-108 | in | done |
+| GET | `/api/v1/admin/finance/payments/[paymentId]` | PAY-09 | staff:super_admin,finance | WF-071, WF-101 | in | done |
+| GET | `/api/v1/admin/finance/settlements` | STL-01 | staff:super_admin,finance | WF-102, WF-071 | in | done |
+| POST | `/api/v1/admin/finance/settlements` | STL-02 | staff:super_admin,finance | WF-071, WF-102 | in | done |
+| GET | `/api/v1/admin/finance/settlements/[settlementId]` | STL-03 | staff:super_admin,finance | WF-102, WF-071 | in | done |
+| POST | `/api/v1/admin/finance/settlements/[settlementId]/approve` | STL-04 | staff:super_admin,finance | WF-102, WF-071 | in | done |
+| POST | `/api/v1/admin/finance/settlements/[settlementId]/mark-paid` | STL-05 | staff:super_admin,finance | WF-102, WF-071 | in | done |
+| POST | `/api/v1/admin/finance/settlements/[settlementId]/mark-failed` | STL-06 | staff:super_admin,finance | WF-102, WF-071 | in | done |
+| POST | `/api/v1/admin/finance/settlements/[settlementId]/retry` | STL-07 | staff:super_admin,finance | WF-102, WF-071 | in | done |
+| POST | `/api/v1/admin/finance/settlements/[settlementId]/reconcile` | STL-08 | staff:super_admin,finance | WF-102 | proposed | done |
+| GET | `/api/v1/admin/finance/exceptions` | STL-09 | staff:super_admin,finance | WF-071, WF-099 | in | done |
+| GET | `/api/v1/admin/finance/reports/export` | STL-10 | staff:super_admin,finance | WF-071, WF-099, WF-100 | in | done |
+| GET | `/api/v1/admin/finance/invoices` | INV-01 | staff:super_admin,finance | WF-100 | in | done |
+| GET | `/api/v1/admin/finance/invoices/[invoiceId]` | INV-02 | staff:super_admin,finance | WF-101 | in | done |
+| GET | `/api/v1/admin/finance/invoices/[invoiceId]/pdf` | INV-03 | staff:super_admin,finance | WF-101 | in | done |
+| POST | `/api/v1/admin/finance/invoices` | INV-04 | staff:super_admin,finance | WF-100, WF-101 | in | done |
+| GET | `/api/v1/buyer/invoices` | INV-05 | buyer:owner,manager,viewer | WF-028 | in | done |
+| GET | `/api/v1/buyer/invoices/[invoiceId]/pdf` | INV-06 | buyer:owner,manager,viewer | WF-028 | in | done |
+| GET | `/api/v1/supplier/invoices` | INV-07 | supplier:owner,manager,finance | WF-053 | in | done |
+| GET | `/api/v1/supplier/invoices/[invoiceId]/pdf` | INV-08 | supplier:owner,manager,finance | WF-053 | in | done |
+| GET | `/api/v1/buyer/payment-receipts` | INV-09 | buyer:owner,manager,viewer | WF-028 | proposed | done |
+| POST | `/api/v1/buyer/payment-receipts` | INV-10 | buyer:owner | WF-028 | proposed | done |
+| GET | `/api/v1/supplier/finance/summary` | SFIN-01 | supplier:owner,manager,finance | WF-053 | in | done |
+| GET | `/api/v1/supplier/finance/payments` | SFIN-02 | supplier:owner,manager,finance | WF-053, WF-054 | in | done |
+| GET | `/api/v1/supplier/finance/settlements` | SFIN-03 | supplier:owner,manager,finance | WF-053, WF-054 | tracking-only | done |
+| GET | `/api/v1/supplier/finance/settlements/[settlementId]` | SFIN-04 | supplier:owner,manager,finance | WF-053 | in | done |
+| GET | `/api/v1/supplier/finance/export` | SFIN-05 | supplier:owner,finance | WF-053 | proposed | done |
+| GET | `/api/v1/admin/settings/fx-rates` | FX-02 | staff:super_admin,finance | WF-103 | in | done |
+| PUT | `/api/v1/admin/settings/fx-rates/[pair]` | FX-03 | staff:super_admin,finance | WF-103 | in | done |
+| POST | `/api/v1/buyer/orders/[orderId]/disputes` | DSP-01 | buyer:owner,manager | WF-105, WF-026 | in | done |
+| POST | `/api/v1/supplier/orders/[orderId]/disputes` | DSP-02 | supplier:owner,manager | WF-105, WF-050 | in | done |
+| GET | `/api/v1/buyer/disputes/[disputeId]` | DSP-03 | buyer:owner,manager | WF-026, WF-105, WF-109 | in | done |
+| GET | `/api/v1/supplier/disputes/[disputeId]` | DSP-04 | supplier:owner,manager,sales,logistics,finance | WF-050, WF-105, WF-109 | in | done |
+| POST | `/api/v1/buyer/disputes/[disputeId]/messages` | DSP-05 | buyer:owner,manager | WF-026, WF-105 | in | done |
+| POST | `/api/v1/supplier/disputes/[disputeId]/messages` | DSP-06 | supplier:owner,manager,sales,logistics | WF-050, WF-105 | in | done |
+| POST | `/api/v1/buyer/disputes/[disputeId]/evidence` | DSP-07 | buyer:owner,manager | WF-105 | in | done |
+| POST | `/api/v1/supplier/disputes/[disputeId]/evidence` | DSP-08 | supplier:owner,manager,sales,logistics | WF-105 | in | done |
+| POST | `/api/v1/buyer/disputes/[disputeId]/appeal` | DSP-09 | buyer:owner,manager | WF-109, WF-105 | proposed | done |
+| POST | `/api/v1/supplier/disputes/[disputeId]/appeal` | DSP-10 | supplier:owner,manager,sales,logistics | WF-109, WF-105 | proposed | done |
+| GET | `/api/v1/admin/disputes` | ADSP-01 | staff:super_admin,disputes,operations,finance,support | WF-072, WF-106 | in | done |
+| GET | `/api/v1/admin/disputes/[disputeId]` | ADSP-02 | staff:super_admin,disputes,operations,finance,support | WF-073, WF-107, WF-108, WF-109 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/assign` | ADSP-03 | staff:super_admin,disputes | WF-073, WF-107 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/start-investigation` | ADSP-04 | staff:super_admin,disputes | WF-073, WF-107 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/request-info` | ADSP-05 | staff:super_admin,disputes | WF-073, WF-108 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/resume` | ADSP-06 | staff:super_admin,disputes | WF-073, WF-108 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/escalate` | ADSP-07 | staff:super_admin,disputes | WF-073 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/resolve` | ADSP-08 | staff:super_admin,disputes | WF-108, WF-109 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/close` | ADSP-09 | staff:super_admin,disputes | WF-073, WF-107 | in | done |
+| GET | `/api/v1/admin/disputes/[disputeId]/messages` | ADSP-10 | staff:super_admin,disputes,operations,finance,support | WF-108 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/messages` | ADSP-11 | staff:super_admin,disputes | WF-108 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/evidence` | ADSP-12 | staff:super_admin,disputes | WF-108 | in | done |
+| POST | `/api/v1/admin/disputes/[disputeId]/proposals` | ADSP-13 | staff:super_admin,disputes | WF-108 | proposed | done |
+| GET | `/api/v1/admin/settings/notification-templates` | NTPL-01 | staff:super_admin | WF-109 | in | done |
+| PATCH | `/api/v1/admin/settings/notification-templates/[templateId]` | NTPL-02 | staff:super_admin | WF-109 | in | done |
+| GET | `/api/v1/support/dashboard` | TKT-01 | staff:super_admin,support | WF-077 | in | done |
+| GET | `/api/v1/support/tickets` | TKT-02 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-078, WF-080 | in | done |
+| POST | `/api/v1/support/tickets` | TKT-03 | staff:super_admin,support | WF-078, WF-079 | in | done |
+| GET | `/api/v1/support/tickets/[ticketId]` | TKT-04 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-079 | in | done |
+| PATCH | `/api/v1/support/tickets/[ticketId]` | TKT-05 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-079 | in | done |
+| POST | `/api/v1/support/tickets/[ticketId]/assign` | TKT-06 | staff:super_admin,support | WF-079, WF-080 | in | done |
+| POST | `/api/v1/support/tickets/[ticketId]/status` | TKT-07 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-079 | in | done |
+| GET | `/api/v1/support/tickets/[ticketId]/messages` | TKT-08 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-079 | in | done |
+| POST | `/api/v1/support/tickets/[ticketId]/messages` | TKT-09 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-079 | in | done |
+| POST | `/api/v1/support/tickets/[ticketId]/escalate` | TKT-10 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-079 | in | done |
+| POST | `/api/v1/support/tickets/[ticketId]/merge` | TKT-11 | staff:super_admin,support | WF-079, WF-080 | in | done |
+| POST | `/api/v1/support/tickets/[ticketId]/reopen` | TKT-12 | staff:super_admin,support | WF-079 | in | done |
+| POST | `/api/v1/support/tickets/bulk` | TKT-13 | staff:super_admin,support | WF-078, WF-080 | in | done |
+| GET | `/api/v1/support/lookup` | TKT-14 | staff:super_admin,support | WF-079, WF-078 | in | done |
+| GET | `/api/v1/support/escalations` | TKT-15 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-077, WF-078, WF-079 | in | done |
+| POST | `/api/v1/support/escalations/[escalationId]/close` | TKT-16 | staff:super_admin,operations,finance,verification,disputes | WF-079, WF-077 | in | done |
+| GET | `/api/v1/support/sla/dashboard` | SLA-01 | staff:super_admin,support | WF-081 | proposed | done |
+| GET | `/api/v1/support/sla/policies` | SLA-02 | staff:super_admin,support | WF-081, WF-079 | in | done |
+| PUT | `/api/v1/support/sla/policies/[priority]` | SLA-03 | staff:super_admin | WF-081 | proposed | not served (404) |
+| GET | `/api/v1/support/sla/escalation-rules` | SLA-04 | staff:super_admin | WF-081 | proposed | done |
+| POST | `/api/v1/support/sla/escalation-rules` | SLA-05 | staff:super_admin | WF-081 | proposed | done |
+| PATCH | `/api/v1/support/sla/escalation-rules/[ruleId]` | SLA-06 | staff:super_admin | WF-081 | proposed | done |
+| DELETE | `/api/v1/support/sla/escalation-rules/[ruleId]` | SLA-07 | staff:super_admin | WF-081 | proposed | done |
+| GET | `/api/v1/support/settings/team` | SSET-01 | staff:super_admin,support | WF-084 | proposed | done |
+| PATCH | `/api/v1/support/settings/team/[userId]` | SSET-02 | staff:super_admin | WF-084 | proposed | done |
+| GET | `/api/v1/support/settings` | SSET-03 | staff:super_admin,support | WF-084 | proposed | done |
+| PUT | `/api/v1/support/settings` | SSET-04 | staff:super_admin | WF-084 | proposed | done |
+| GET | `/api/v1/support/kb/articles` | KB-01 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-082 | in | done |
+| GET | `/api/v1/support/kb/articles/[articleId]` | KB-02 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-082, WF-083 | in | done |
+| POST | `/api/v1/support/kb/articles` | KB-03 | staff:super_admin,support | WF-083 | proposed | done |
+| PATCH | `/api/v1/support/kb/articles/[articleId]` | KB-04 | staff:super_admin,support | WF-083 | proposed | done |
+| POST | `/api/v1/support/kb/articles/[articleId]/publish` | KB-05 | staff:super_admin,support | WF-083 | proposed | done |
+| POST | `/api/v1/support/kb/articles/[articleId]/archive` | KB-06 | staff:super_admin,support | WF-083 | proposed | done |
+| GET | `/api/v1/support/kb/suggestions` | KB-07 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-079 | in | done |
+| GET | `/api/v1/support/canned-responses` | KB-08 | staff:super_admin,verification,moderator,operations,finance,disputes,support | WF-079, WF-083 | in | done |
+| POST | `/api/v1/support/canned-responses` | KB-09 | staff:super_admin,support | WF-083 | proposed | done |
+| PATCH | `/api/v1/support/canned-responses/[responseId]` | KB-10 | staff:super_admin,support | WF-083 | proposed | done |
+| DELETE | `/api/v1/support/canned-responses/[responseId]` | KB-11 | staff:super_admin,support | WF-083 | proposed | done |
+| GET | `/api/v1/admin/dashboard` | ADASH-01 | staff:super_admin,verification,moderator,operations,finance,disputes | WF-058 | in | done |
+| GET | `/api/v1/admin/audit-logs` | AUD-01 | staff:super_admin,verification,moderator,operations,finance,disputes | WF-074, WF-088 | in | done |
+| GET | `/api/v1/admin/audit-logs/[auditLogId]` | AUD-02 | staff:super_admin,verification,moderator,operations,finance,disputes | WF-074 | in | done |
+| GET | `/api/v1/admin/audit-logs/export` | AUD-03 | staff:super_admin | WF-074 | in | done |
+| GET | `/api/v1/admin/settings/[section]` | SET-01 | staff:super_admin,operations,finance | WF-075 | in | done |
+| PUT | `/api/v1/admin/settings/[section]` | SET-02 | staff:super_admin,operations,finance | WF-075 | in | done |
+| GET | `/api/v1/admin/settings/roles` | ROLE-01 | staff:super_admin | WF-075 | in | done |
+| POST | `/api/v1/admin/settings/roles` | ROLE-02 | staff:super_admin | WF-075 | in | done |
+| PATCH | `/api/v1/admin/settings/roles/[roleId]` | ROLE-03 | staff:super_admin | WF-075 | in | done |
+| DELETE | `/api/v1/admin/settings/roles/[roleId]` | ROLE-04 | staff:super_admin | WF-075 | in | done |
+
 ## Scheduled jobs
 - `/api/cron/documents-expiry` (CRON-01) answers only `Authorization: Bearer $CRON_SECRET`. `apps/web/vercel.json` declares no Vercel Cron schedule, because Vercel Cron invokes only production deployments and staging is the `develop` Preview URL. On staging, `.github/workflows/staging-cron.yml` calls the route daily at 03:17 UTC (and on manual dispatch). It skips until `STAGING_CRON_SECRET` exists (B-54).
 - `/api/cron/saved-search-alerts` (CRON-09, M2) uses the same `CRON_SECRET` check, is 404 while `FF_SAVED_SEARCHES` is off, and handles a bounded number of searches per run (c8b1a7a). `.github/workflows/staging-cron.yml` calls it daily next to documents-expiry; it skips until B-54 sets `STAGING_CRON_SECRET`.
+- `/api/cron/ticket-sla` (CRON-07, M5) and `/api/cron/disputes-auto-close` (CRON-08, M5) use the same Bearer `CRON_SECRET` check. CRON-07 stamps at-risk / breached / first-response events once each, applies escalation rules with FF_SLA_ESCALATION_RULES on, and closes Resolved tickets 5 days after resolution. CRON-08 closes Resolved disputes 7 days after resolution. Both are in `.github/workflows/staging-cron.yml` and stay in `PENDING_ROUTES` until M5 reaches `develop` (T5-31, `5aed6e5`). They run by hand on staging while B-83 is open. `/api/cron/clearance-eligibility` (CRON-06) is 404 while FF_AUTO_CLEAR is off and is not scheduled: eligibility is a query predicate (CTO D2).
 
 ## Not yet implemented (planned)
 - `/api/docs` rendered OpenAPI: planned (see `docs/API_REFERENCE.md`).
-- `/api/cron/quotations-expire` (CRON-02) and `/api/cron/rfqs-expire` (CRON-03, M3) use the same `CRON_SECRET` check and run through the ADR-008 trade-state module in `SKIP LOCKED` batches of 100 (at most 20 per run). `.github/workflows/staging-cron.yml` already calls both daily (listed in `PENDING_ROUTES`, so a 404 is a warning until M3 is on `develop`).
-- Other `/api/cron/*` jobs: `/api/cron/orders-auto-cancel` (CRON-04) and `/api/cron/orders-auto-confirm` (CRON-05) are contracted for M4 (T4-22; `staging-cron.yml` in `PENDING_ROUTES` until M4 reaches `develop`, T4-12); clearance (CRON-06) is M5.
+- WF-104 has no route (D-08). The deferred M4 screens have no route either: WF-092 (D-05), WF-093, WF-094 (D-02), WF-096 and WF-097 (D-06).
 
-### M4 planned pages (not built yet; synced 2 Dec 2026, T4-01)
-Source: `docs/reviews/M4/scope.md` §1 and "CTO decisions (2 Dec 2026)", `docs/WIREFRAME_INVENTORY.md`, the T4-02 / T4-03 contract. The tech-writer moves each row to **Pages** from the route tree when it is built (T4-44). All sit behind `FF_RELEASE_M4_ORDERS` until T4-36 adds it to `SHIPPED_RELEASES` (M4 CTO D11).
-
-| Route | App | WF-IDs | Auth (planned) | Roles | Task |
-|---|---|---|---|---|---|
-| `/buyer` | Buyer portal | WF-024 dashboard (replaces the M2 placeholder; BDASH-01) | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-24 |
-| `/buyer/orders/new` (`?from=cart`, `?step=review`, `?step=confirm`) | Buyer portal | WF-020, WF-021, WF-022 (tracking-only, D-01): **spec-only step shell**, one route with three steps; the company's Draft orders per supplier are the cart (M4 CTO D6) | workspace:buyer + `buyer.orders.place` | buyer owner, manager | T4-23 |
-| `/buyer/orders/[orderId]/confirmation` | Buyer portal | WF-023 | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-23 |
-| `/buyer/orders` | Buyer portal | WF-025 | workspace:buyer + `buyer.orders.view` | buyer owner, manager, viewer | T4-25 |
-| `/buyer/orders/[orderId]` | Buyer portal | WF-026; WF-095 confirm-delivery view (from In Transit or Delivered, M4 CTO D2) | workspace:buyer + `buyer.orders.view` (actions: `buyer.orders.place`, `buyer.orders.confirm_delivery`) | view owner, manager, viewer; act owner, manager | T4-26 |
-| `/buyer/shipments` | Buyer portal | **spec-only list** (WF-027 "All Shipments" panel; BSHP-03): the buyer sidebar "Shipments" target, so no nav link 404s (M4 CTO D9) | workspace:buyer + `buyer.shipments.view` | buyer owner, manager, viewer | T4-27 |
-| `/buyer/shipments/[shipmentId]` | Buyer portal | WF-027 (remind supplier: `buyer.orders.place`) | workspace:buyer + `buyer.shipments.view` | view owner, manager, viewer; remind / confirm owner, manager | T4-27 |
-| `/supplier/orders` | Supplier portal | WF-049 | workspace:supplier + `supplier.orders.view` | all six supplier roles | T4-28 |
-| `/supplier/orders/[orderId]` | Supplier portal | WF-050 | workspace:supplier + `supplier.orders.view` | all six (actions per ROLES_AND_PERMISSIONS "M4 endpoint keys") | T4-29 |
-| `/supplier/shipments` | Supplier portal | WF-051 | workspace:supplier + `supplier.shipments.view` | all six (write owner, manager, logistics) | T4-30 |
-| `/supplier/shipments/[shipmentId]` | Supplier portal | WF-052 (manual, D-02) | workspace:supplier + `supplier.shipments.view` | all six (write owner, manager, logistics) | T4-31 |
-| `/supplier/inquiries/[inquiryId]` (existing page) | Supplier portal | WF-045 gains the **spec-only** Convert-to-order drawer (WF-121 pattern; SINQ-08, M4 CTO D7) and the SINQ-13 assignee picker (T4-F3) | as today + `supplier.inquiries.write` for the drawer | owner, manager, sales | T4-32, T4-F3 |
-| `/admin/orders` | Admin console | WF-068 | workspace:admin + `admin.orders.view` | all seven staff roles | T4-33 |
-| `/admin/orders/lifecycle` | Admin console | WF-091 | workspace:admin + `admin.orders.view` | all seven staff roles | T4-33 |
-| `/admin/orders/[orderId]` | Admin console | WF-069 | workspace:admin + `admin.orders.view` | all seven (interventions super_admin, operations; hold + disputes) | T4-34 |
-| `/admin/shipments` | Admin console | WF-070 | workspace:admin + `admin.shipments.view` | super_admin, operations, finance, disputes, support | T4-35 |
-| `/admin/shipments/[shipmentId]` | Admin console | WF-098 (with FF_SHIPMENT_INCIDENTS off: shipment detail; mark delivered with staff-only evidence) | workspace:admin + `admin.shipments.view` | view as WF-070; manage super_admin, operations | T4-35 |
-
-Deferred M4 screens have no route: WF-092 (D-05), WF-093, WF-094 (D-02), WF-096, WF-097 (D-06). `/admin/settings/orders` is M5 (F-ADM-33, behind `FF_RELEASE_M5_MONEY_SUPPORT`).
-- `/buyer/notifications`, the buyer and marketplace screens of M3–M4 and the remaining admin and support console screens (M3–M5) listed in `docs/WIREFRAME_INVENTORY.md`. The notification panel's "View All Notifications" link still lands on the 404 page (QA-06); RFQ and order entry points stay hidden behind `FF_RELEASE_M3_QUOTING` / `FF_RELEASE_M4_ORDERS`. Admin and support sidebar items without a page land on the in-console 404.
-
-### M5 planned pages (not built yet; synced 3 Dec 2026, T5-01)
-Source: `docs/reviews/M5/scope.md` §1 (screens and spec-only routes) and §9 (CTO decisions D1–D16, accepted 3 Dec 2026), `docs/WIREFRAME_INVENTORY.md`, spec 03 §C–F. The tech-writer moves each row to **Pages** from the route tree when it is built (T5-29). Entry points sit behind `FF_RELEASE_M5_MONEY_SUPPORT` until T5-19 adds it to `SHIPPED_RELEASES` (M5 CTO D1). "spec-only" = no WF-ID; shared patterns WF-117–128 and spec 10 states apply. Keys per `docs/ROLES_AND_PERMISSIONS.md` "M5 endpoint keys".
-
-| Route | App | WF-IDs | Auth (planned) | Roles | Task |
-|---|---|---|---|---|---|
-| `/buyer/invoices` | Buyer portal | WF-028 (invoice status hidden, B-98; receipts hidden, B-19) | workspace:buyer + `buyer.finance.view` | buyer owner, manager, viewer | T5-15 |
-| `/buyer/orders/[orderId]/dispute` | Buyer portal | WF-105 intake, then the case view once opened (M5 CTO D7) | workspace:buyer + `buyer.disputes.manage` | buyer owner, manager | T5-16 |
-| `/buyer/notifications` | Buyer portal | **spec-only** (03 §C; WF-114 panel pattern; NTF-01 `type` filter, M5 CTO D10) | workspace:buyer | all buyer roles (own account) | T5-18 |
-| `/supplier/finance` (+ `/settlements/[settlementId]`, `/invoices`) | Supplier portal | WF-053 | workspace:supplier + `supplier.finance.view` (others: "Finance is restricted", BR-FIN-20) | owner, manager, finance | T5-15 |
-| `/supplier/finance/payouts` | Supplier portal | WF-054 (tracking-only, D-03: history, no request form) | workspace:supplier + `supplier.finance.view` | owner, manager, finance | T5-15 |
-| `/supplier/orders/[orderId]/dispute` | Supplier portal | WF-105 (open owner, manager; respond + sales, logistics; view + finance) | workspace:supplier + `supplier.disputes.view` | per M5 endpoint keys | T5-16 |
-| `/supplier/notifications` | Supplier portal | WF-055 (05 §13 type filter) | workspace:supplier | all six supplier roles (own account) | T5-18 |
-| `/supplier/settings/{notifications,profile,security}` | Supplier portal | WF-055 (preferences; F-SUP-09 profile, security as `/buyer/settings/security`; SMS "later", BR-NOT-16) | workspace:supplier | all six supplier roles (own account) | T5-18 |
-| `/supplier/support` (+ `/[ticketId]`) | Supplier portal | **spec-only** (03 §D, 07 Create ticket; F-SUP-08, RTKT-01…04) | workspace:supplier (RTKT-01…04, own tickets only: SELF, as `/buyer/support`) | all six supplier roles | T5-17 |
-| `/admin` (dashboard replaces the M0 page body) | Admin console | WF-058 | workspace:admin + `admin.dashboard.view` | staff except Support (B-46) | T5-18 |
-| `/admin/finance` (`?tab=operations`) | Admin console | WF-099 dashboard, WF-071 operations | workspace:admin + `admin.finance.view` | Super Admin, Finance | T5-15 |
-| `/admin/finance/settlements` (+ `/[settlementId]`) | Admin console | WF-102 (reconciliation off, B-18); 03 §E settlements | workspace:admin + `admin.finance.view` | Super Admin, Finance | T5-15 |
-| `/admin/finance/invoices` (+ `/[invoiceId]`) | Admin console | WF-100, WF-101 | workspace:admin + `admin.finance.view` | Super Admin, Finance | T5-15 |
-| `/admin/finance/exceptions` | Admin console | **spec-only** (03 §E, 06 §11; STL-09, C5-1 rows) | workspace:admin + `admin.finance.view` | Super Admin, Finance | T5-15 |
-| `/admin/disputes` (`?view=board`) | Admin console | WF-072 = WF-106 (D-13) | workspace:admin + `admin.disputes.view` | Super Admin, Disputes, Operations, Finance, Support | T5-16 |
-| `/admin/disputes/[disputeId]` (`?tab=mediation`, `?tab=resolution`) | Admin console | WF-073 = WF-107, WF-108, WF-109 | workspace:admin + `admin.disputes.view` (actions `admin.disputes.manage`) | view as above; act Super Admin, Disputes | T5-16 |
-| `/admin/audit` | Admin console | WF-074 | workspace:admin + `admin.audit.view` | Super Admin, Operations, Finance, Disputes; Verification, Moderator own area | T5-18 |
-| `/admin/settings` (index + layout) | Admin console | **spec-only** (03 §E sections) | workspace:admin | staff with any `admin.settings.*` key | T5-18 |
-| `/admin/settings/system` | Admin console | WF-075 | workspace:admin + `admin.settings.system` | Super Admin | T5-18 |
-| `/admin/settings/currency` | Admin console | WF-103 | workspace:admin + `admin.settings.fx_rates` | Super Admin, Finance | T5-15 |
-| `/admin/settings/{roles,notifications,marketplace,orders,security}` | Admin console | **spec-only** (03 §E, 06 §14; F-ADM-33; ROLE-01…04, NTPL-01/02, SET-01/02) | workspace:admin + the section's `admin.settings.*` key | per "Settings ownership" | T5-18 |
-| `/support` (dashboard replaces the M0 placeholder) | Support console | WF-077 | workspace:support + `support.dashboard.view` | Super Admin, Support | T5-17 |
-| `/support/tickets` (`?view=…`, `?view=queue`) | Support console | WF-078, WF-080 | workspace:support + `support.tickets.view` | all staff (verification, moderator category-scoped) | T5-17 |
-| `/support/tickets/[ticketId]` | Support console | WF-079 | workspace:support + `support.tickets.view` | as above | T5-17 |
-| `/support/tickets/new` | Support console | **spec-only** (07 Create ticket; F-SUPP-10, TKT-03) | workspace:support + `support.tickets.manage` | Super Admin, Support | T5-17 |
-| `/support/search` | Support console | **spec-only** (07 Customer lookup; F-SUPP-11, TKT-14) | workspace:support + `support.lookup` | Super Admin, Support | T5-17 |
-| `/support/sla` | Support console | WF-081 (flag: FF_SLA_ESCALATION_RULES, D-10) | workspace:support; SLA-01/02 Super Admin, Support (key set by the T5-03 contract; rules `support.settings.manage`) | Super Admin, Support | T5-17 |
-| `/support/kb` (+ `/[article]`) | Support console | WF-082 | workspace:support + `support.kb.view` | all staff | T5-17 |
-| `/support/kb/new`, `/support/kb/[article]` edit | Support console | WF-083 (flag: FF_KB_EDITOR, D-10) | workspace:support + `support.kb.manage` | Super Admin, Support | T5-17 |
-| `/support/settings` | Support console | WF-084 (flag: FF_SUPPORT_SETTINGS, D-10) | workspace:support + `support.settings.manage` | Super Admin | T5-17 |
-
-Entry points on built M4 screens (T5-19): WF-026 "Report a problem", invoices and dispute link; WF-050 "Report issue" and "View settlement"; WF-069 linked tickets and disputes. Planned jobs: `/api/cron/ticket-sla` (CRON-07) and `/api/cron/disputes-auto-close` (CRON-08) join `staging-cron.yml` (T5-31); `/api/cron/clearance-eligibility` (CRON-06) answers 404 while FF_AUTO_CLEAR is off (M5 CTO D2). WF-104 has no route (D-08).
+Cron jobs built in earlier milestones: `/api/cron/quotations-expire` (CRON-02) and `/api/cron/rfqs-expire` (CRON-03, M3) run through the ADR-008 trade-state module in `SKIP LOCKED` batches. `/api/cron/orders-auto-cancel` (CRON-04) and `/api/cron/orders-auto-confirm` (CRON-05, M4) are no longer pending on staging (`6dd2e91`). All of them use the Bearer `CRON_SECRET` check and are called by `.github/workflows/staging-cron.yml`.
