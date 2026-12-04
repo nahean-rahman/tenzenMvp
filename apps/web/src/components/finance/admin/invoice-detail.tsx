@@ -18,9 +18,8 @@ import {
 import { DetailSkeleton, LoadFailure, PageHeader, useResource } from "@/components/admin/common/ui";
 import { adminInvoicePdfHref, getAdminInvoice, type AdminInvoice } from "../api";
 import { invoiceTypeLabel, paymentActions } from "../format";
-import { Amount, Field, TextLink } from "../ui";
+import { Amount, Field, InvoiceStatusCell, TextLink } from "../ui";
 import { HistoryList } from "./history";
-import { InvoiceStatusCell } from "./invoices-screen";
 import { PaymentActionDialog, type PaymentAction } from "./payment-actions";
 import { PaymentDrawer, type FinanceCaps } from "./payment-drawer";
 

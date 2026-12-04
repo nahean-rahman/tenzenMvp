@@ -8,7 +8,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Search } from "lucide-react";
 import {
-  Badge,
   Button,
   CursorPagination,
   DataTable,
@@ -17,7 +16,6 @@ import {
   EmptyState,
   FormField,
   Input,
-  PaymentStatusBadge,
   RecordId,
   Select,
   type Column,
@@ -30,37 +28,12 @@ import {
   type InvoiceSummary,
   type InvoiceType,
 } from "../api";
-import { INVOICE_STATUS_LABEL, INVOICE_TYPE_LABEL, invoiceTypeLabel } from "../format";
-import { Amount, ExportDialog, FinanceNav, Stack } from "../ui";
+import { INVOICE_TYPE_LABEL, invoiceTypeLabel } from "../format";
+import { Amount, ExportDialog, FinanceNav, InvoiceStatusCell, Stack } from "../ui";
 import type { FinanceCaps } from "./payment-drawer";
 import { RecordInvoiceDialog } from "./record-invoice";
 
 export const invoiceHref = (id: string) => `/admin/finance/invoices/${encodeURIComponent(id)}`;
-
-const STATUS_TONE: Record<string, "success" | "warning" | "error" | "neutral"> = {
-  paid: "success",
-  partially_paid: "warning",
-  unpaid: "neutral",
-  overdue: "error",
-};
-
-/** Invoice status (FF_INVOICE_STATUS) or, while it is off, the order's payment status. */
-export function InvoiceStatusCell({ inv }: { inv: Pick<InvoiceSummary, "status" | "paymentStatus"> }) {
-  if (inv.status)
-    return (
-      <Badge tone={STATUS_TONE[inv.status] ?? "neutral"} dot>
-        {INVOICE_STATUS_LABEL[inv.status] ?? inv.status}
-      </Badge>
-    );
-  if (inv.paymentStatus)
-    return (
-      <span className="inline-flex flex-col items-start gap-0.5">
-        <PaymentStatusBadge status={inv.paymentStatus} />
-        <span className="t-small text-ink-muted">Order payment</span>
-      </span>
-    );
-  return <span className="text-ink-muted">—</span>;
-}
 
 type Filters = { type: string; from: string; to: string };
 const NO_FILTERS: Filters = { type: "any", from: "", to: "" };

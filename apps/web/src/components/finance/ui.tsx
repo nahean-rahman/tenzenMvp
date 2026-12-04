@@ -3,14 +3,16 @@
 // finance sub-navigation, labelled values and the portal load failure with the BR-FIN-20 "Finance is restricted" copy.
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
-import type { Currency } from "@tenzen/shared";
+import type { Currency, InvoiceSummary } from "@tenzen/shared";
 import {
+  Badge,
   Button,
   DatePicker,
   Dialog,
   ErrorState,
   FormField,
   MaskedAmount,
+  PaymentStatusBadge,
   PermissionDenied,
   RadioGroup,
   Select,
@@ -19,7 +21,7 @@ import {
 import { describeFailure } from "@/components/shell/api-failure";
 import { SessionExpired } from "@/components/supplier/states";
 import { downloadExport, type ApiFailure } from "./api";
-import { defaultRange, rangeError, type MoneyLike } from "./format";
+import { INVOICE_STATUS_LABEL, defaultRange, rangeError, type MoneyLike } from "./format";
 
 /** Money that may be masked (BR-FIN-11): "Hidden" with a reason for screen readers, "—" when absent. */
 export function Amount({
@@ -359,3 +361,31 @@ export function SupplierFinanceDenied() {
     </div>
   );
 }
+
+// ---- Invoice status ----------------------------------------------------------------------------------------------
+
+const STATUS_TONE: Record<string, "success" | "warning" | "error" | "neutral"> = {
+  paid: "success",
+  partially_paid: "warning",
+  unpaid: "neutral",
+  overdue: "error",
+};
+
+/** Invoice status (FF_INVOICE_STATUS) or, while it is off, the order's payment status. */
+export function InvoiceStatusCell({ inv }: { inv: Pick<InvoiceSummary, "status" | "paymentStatus"> }) {
+  if (inv.status)
+    return (
+      <Badge tone={STATUS_TONE[inv.status] ?? "neutral"} dot>
+        {INVOICE_STATUS_LABEL[inv.status] ?? inv.status}
+      </Badge>
+    );
+  if (inv.paymentStatus)
+    return (
+      <span className="inline-flex flex-col items-start gap-0.5">
+        <PaymentStatusBadge status={inv.paymentStatus} />
+        <span className="t-small text-ink-muted">Order payment</span>
+      </span>
+    );
+  return <span className="text-ink-muted">—</span>;
+}
+
