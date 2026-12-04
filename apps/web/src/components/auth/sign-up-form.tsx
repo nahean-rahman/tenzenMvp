@@ -1,4 +1,5 @@
 "use client";
+import { deferFocus } from "@tenzen/ui/focus";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
@@ -173,7 +174,7 @@ function SignUpForm({
     setTermsTouched(true);
     const ok = form.submitAttempt();
     // The text fields come first in the form, so useForm focuses those; the Terms box is next (A11Y-03).
-    if (ok && !terms) requestAnimationFrame(() => termsRef.current?.focus());
+    if (ok && !terms) deferFocus(() => termsRef.current);
     if (!ok || !terms) return;
     setBusy(true);
     setFailure(null);

@@ -1,4 +1,5 @@
 "use client";
+import { deferFocus } from "@tenzen/ui/focus";
 import { ChevronLeft, Send } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
@@ -197,7 +198,7 @@ export function StepFactoryTeam({
     const fieldsOk = form.validate(Object.keys(LABELS) as Key[]);
     if (!fieldsOk) return;
     if (!allConsented) {
-      requestAnimationFrame(() => consentRef.current?.focus());
+      deferFocus(() => consentRef.current);
       return;
     }
     setBusy(submit ? "submit" : "finish");

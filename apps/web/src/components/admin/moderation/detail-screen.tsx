@@ -3,6 +3,7 @@
 // flags (D-09: rule-based, no scoring; FLAG-06 dismiss / mark actioned), supplier, history, and the action panel for
 // Super Admin and Moderator: Approve (MOD-03), Request changes with field comments (MOD-05) or Reject with a reason
 // (MOD-04). An open appeal (FF_MODERATION_APPEALS) is decided with Uphold / Overturn (MOD-09) instead.
+import { deferFocus } from "@tenzen/ui/focus";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
@@ -509,7 +510,7 @@ function ActionPanel({
     setErrors(e);
     // A11Y-08: focus the first invalid control (decision, reason, then message).
     if (Object.keys(e).length) {
-      if (e.comments) setTimeout(() => formRef.current?.querySelector<HTMLElement>('[data-testid="field-comment-0"]')?.focus(), 0);
+      if (e.comments) deferFocus(() => formRef.current?.querySelector<HTMLElement>('[data-testid="field-comment-0"]'), { task: true });
       else focusFirstInvalid(() => formRef.current);
     }
     return Object.keys(e).length === 0;
@@ -534,7 +535,7 @@ function ActionPanel({
     if (!r.ok) {
       if (r.status === 409) {
         setConflict(r);
-        setTimeout(() => conflictRef.current?.focus(), 0);
+        deferFocus(() => conflictRef.current, { task: true });
         return;
       }
       const fe = fieldErrors(r);

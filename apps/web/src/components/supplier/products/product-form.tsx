@@ -1,4 +1,5 @@
 "use client";
+import { deferFocus } from "@tenzen/ui/focus";
 import { ArrowLeft, ArrowRight, FileText, Plus, Send, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { focusAfter, pickShown } from "@/lib/focus-after";
@@ -291,8 +292,9 @@ function FormBody({
   const focusField = (key: string) => {
     const s = stepOf(key);
     setStep(s);
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
+    // Two frames: the step change renders first. Not if the person has moved focus since (C6-10).
+    deferFocus(
+      () => {
         const box =
           formRef.current?.querySelector<HTMLElement>(`[data-pf="${CSS.escape(key)}"]`) ??
           formRef.current?.querySelector<HTMLElement>(`[data-pf="${CSS.escape(key.split(".")[0]!)}"]`);
@@ -300,9 +302,9 @@ function FormBody({
         const target =
           (label ? document.getElementById(label.htmlFor) : null) ??
           box?.querySelector<HTMLElement>("input,textarea,button,[contenteditable='true'],[tabindex]");
-        target?.focus();
-        box?.scrollIntoView({ block: "center" });
-      }),
+        return target;
+      },
+      { frames: 2, then: (el) => el.closest<HTMLElement>("[data-pf]")?.scrollIntoView({ block: "center" }) },
     );
   };
   const showErrors = (e: Errors) => {

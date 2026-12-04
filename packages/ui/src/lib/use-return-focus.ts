@@ -200,19 +200,67 @@ export function useReturnFocus(open: boolean, fallback?: FocusFallback) {
 }
 
 /**
- * Moves focus to the first invalid control in `root` once React has rendered the errors (A11Y-4): the field itself,
- * or for a radio group its checked (else first) option.
+ * C6-10: moves focus to `target()` after `frames` animation frames (default 1, i.e. once React has committed), but only
+ * if the person hasn't moved focus themselves in the meantime. The frame can arrive late on a busy main thread; by then
+ * the person may be typing in another field, and stealing focus sends the rest of their keystrokes into the target
+ * (seen on WF-036, fixed in `useForm` by `ec8d76a`). Focus counts as unmoved when it is still on the element that had
+ * it at call time, or has fallen to `<body>` / nowhere (the trigger was removed or a step changed). `then` runs after
+ * the focus moved (e.g. to scroll the field's box into view). `task: true` waits for a macrotask (`setTimeout(0)`)
+ * instead of animation frames, for callers that relied on that timing.
  */
-export function focusFirstInvalid(root: () => ParentNode | null | undefined): void {
+export function deferFocus(
+  target: () => HTMLElement | null | undefined,
+  options: { frames?: number; task?: boolean; then?: (el: HTMLElement) => void } = {},
+): void {
+  if (typeof document === "undefined") return;
+  const from = document.activeElement;
+  if (options.task) {
+    setTimeout(() => finish(), 0);
+    return;
+  }
   if (typeof requestAnimationFrame === "undefined") return;
-  requestAnimationFrame(() => {
-    const el = root()?.querySelector<HTMLElement>('[aria-invalid="true"]');
+  let left = Math.max(1, options.frames ?? 1);
+  const run = () => {
+    left -= 1;
+    if (left > 0) {
+      requestAnimationFrame(run);
+      return;
+    }
+    finish();
+  };
+  function finish() {
+    if (!focusUnmoved(from)) return;
+    const el = target();
     if (!el) return;
-    const target =
-      el.getAttribute("role") === "radiogroup"
-        ? (el.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
-          el.querySelector<HTMLElement>('[role="radio"]'))
-        : el;
-    target?.focus();
-  });
+    el.focus();
+    options.then?.(el);
+  }
+  requestAnimationFrame(run);
+}
+
+/** True when focus is still on `from`, or on `<body>` / nowhere (see `deferFocus`). */
+export function focusUnmoved(from: Element | null): boolean {
+  const now = document.activeElement;
+  return now === from || now === null || now === document.body;
+}
+
+/** The control to focus for an invalid element: the element itself, or for a radio group its checked (else first) option. */
+export function invalidFocusTarget(el: HTMLElement | null | undefined): HTMLElement | null {
+  if (!el) return null;
+  if (el.getAttribute("role") !== "radiogroup") return el;
+  return (
+    el.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+    el.querySelector<HTMLElement>('[role="radio"]')
+  );
+}
+
+/**
+ * Moves focus to the first invalid control in `root` once React has rendered the errors (A11Y-4): the field itself,
+ * or for a radio group its checked (else first) option. Not if the person has moved focus since (C6-10, `deferFocus`).
+ */
+export function focusFirstInvalid(
+  root: () => ParentNode | null | undefined,
+  selector = '[aria-invalid="true"]',
+): void {
+  deferFocus(() => invalidFocusTarget(root()?.querySelector<HTMLElement>(selector)));
 }

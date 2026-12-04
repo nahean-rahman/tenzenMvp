@@ -9,6 +9,7 @@
 // keep-my-changes). Submit (SQT-05) and Revise (SQT-07, shows the version diff after) follow the server's `actions`;
 // when the company can't quote, the server's quote-lock reason is shown and nothing can be submitted (BR-VER-13).
 // Templates and the freight line are FF_QUOTATION_TEMPLATES (off: not shown, B-08).
+import { deferFocus } from "@tenzen/ui/focus";
 import { Send, Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -672,9 +673,7 @@ function Composer({
     setErrors(e);
     const labels = Object.keys(e).map((k) => FIELD_LABELS[k as FieldKey]);
     setAlert({ tone: "error", text: `Check these fields: ${labels.join(", ")}.` });
-    requestAnimationFrame(() =>
-      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-    );
+    deferFocus(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]'));
   };
 
   // ---- actions -------------------------------------------------------------------------------------------------

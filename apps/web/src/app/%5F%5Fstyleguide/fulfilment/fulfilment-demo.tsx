@@ -1,4 +1,5 @@
 "use client";
+import { focusFirstInvalid } from "@tenzen/ui/focus";
 import {
   Button,
   DeliveryConfirmDialog,
@@ -271,8 +272,6 @@ function EventFormDemo() {
   const delayRef = useRef<HTMLDivElement>(null);
   const evErrors = validateShipmentEvent(ev, { now: NOW, latestAt: "2026-11-24T08:00:00Z" });
   const delayErrors = validateShipmentDelay(delay, { now: NOW });
-  const focusFirstInvalid = (root: HTMLDivElement | null) =>
-    root?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   return (
     <DemoSection
       id="ds-event-form"
@@ -288,7 +287,7 @@ function EventFormDemo() {
             e.preventDefault();
             setEvTried(true);
             if (Object.keys(evErrors).length) {
-              requestAnimationFrame(() => focusFirstInvalid(evRef.current));
+              focusFirstInvalid(() => evRef.current);
               return;
             }
             setLog(`Event saved: ${ev.status} ${ev.date}T${ev.time}Z`);
@@ -322,7 +321,7 @@ function EventFormDemo() {
             e.preventDefault();
             setDelayTried(true);
             if (Object.keys(delayErrors).length) {
-              requestAnimationFrame(() => focusFirstInvalid(delayRef.current));
+              focusFirstInvalid(() => delayRef.current);
               return;
             }
             setLog(`Delay reported: ${delay.reason}, new ETA ${delay.newEta}`);

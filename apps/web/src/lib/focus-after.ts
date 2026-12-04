@@ -49,20 +49,7 @@ export function pickShown(selector: string, index: number, fallback?: string): H
 
 /**
  * A11Y-08: after validation fails, focus the first invalid control inside `root` (once React has committed the
- * error state). A radio group is entered on its checked option, or its first one.
+ * error state). A radio group is entered on its checked option, or its first one. Skipped when the person has moved
+ * focus in the meantime (C6-10).
  */
-export function focusFirstInvalid(root: () => HTMLElement | null | undefined): void {
-  if (typeof window === "undefined") return;
-  requestAnimationFrame(() => {
-    const el = root()?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    if (!el) return;
-    if (el.getAttribute("role") === "radiogroup") {
-      (
-        el.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
-        el.querySelector<HTMLElement>('[role="radio"]')
-      )?.focus();
-      return;
-    }
-    el.focus();
-  });
-}
+export { focusFirstInvalid } from "@tenzen/ui/focus";

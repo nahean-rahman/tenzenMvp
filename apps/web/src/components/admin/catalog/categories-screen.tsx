@@ -4,6 +4,7 @@
 // description, default HS hint, visibility; ACAT-03 with the ADR-005 version, stale → ConflictBanner), its
 // sub-categories, required attributes (ACAT-07), Archive with a reason (ACAT-06) or Delete when unused
 // (ACAT-08, FF_CATEGORY_DELETE) and Map HS Codes (WF-066, FF_HS_CODE_MAPPING).
+import { deferFocus } from "@tenzen/ui/focus";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { CircleAlert, Plus, X } from "lucide-react";
@@ -281,7 +282,7 @@ function CategoryForm({
     if (!r.ok) {
       if (r.reason === "stale_version") {
         setConflict(true);
-        setTimeout(() => conflictRef.current?.focus(), 0);
+        deferFocus(() => conflictRef.current, { task: true });
         return;
       }
       const fe = fieldErrors(r);
