@@ -203,11 +203,15 @@ export async function rfq(w: TradeWorld, opts: { publish: boolean }): Promise<{ 
   }
 }
 
+/** How far tradeOrder drives an order (each stage through the real API, like e2e/buyer/m4-order-fixtures.ts). */
+export type TradeStage = "pending_supplier_acceptance" | "accepted" | "processing" | "in_transit";
+
 /**
- * An order of the world driven to In Transit through the real M4 API (ORD-01/02/03 as the buyer; SORD-03/06/09,
- * SSHP-02/05 as the supplier), the same steps as e2e/buyer/m4-order-fixtures.ts placeOrder. Returns ORD- and SHP- ids.
+ * An order of the world for 600 of its product, driven to `stage` through the real M4 API (ORD-01/02/03 as the buyer;
+ * SORD-03 accept (which creates the `awaiting` payment tracking row, BR-PAY-01), SORD-06/09, SSHP-02/05 as the
+ * supplier). Returns the ORD- id and, from In Transit, the SHP- id.
  */
-export async function inTransitOrder(w: TradeWorld): Promise<{ orderId: string; shipmentId: string }> {
+export async function tradeOrder(w: TradeWorld, stage: TradeStage): Promise<{ orderId: string; shipmentId: string | null }> {
   const buyer = await apiAs(w.emails.buyerOwner);
   let orderId: string;
   try {
@@ -233,11 +237,14 @@ export async function inTransitOrder(w: TradeWorld): Promise<{ orderId: string; 
   } finally {
     await buyer.dispose();
   }
+  if (stage === "pending_supplier_acceptance") return { orderId, shipmentId: null };
   const sup = await apiAs(w.emails.supplierOwner);
   try {
-    for (const step of ["accept", "start-processing", "mark-ready"]) {
+    const steps = { accepted: ["accept"], processing: ["accept", "start-processing"], in_transit: ["accept", "start-processing", "mark-ready"] }[stage];
+    for (const step of steps) {
       await ok(await paced(() => sup.post(`/api/v1/supplier/orders/${orderId}/${step}`, { headers: key(), data: {} })));
     }
+    if (stage !== "in_transit") return { orderId, shipmentId: null };
     const shp = await ok<{ id: string }>(
       await paced(() =>
         sup.post(`/api/v1/supplier/orders/${orderId}/shipments`, {
@@ -274,6 +281,12 @@ export async function inTransitOrder(w: TradeWorld): Promise<{ orderId: string; 
   } finally {
     await sup.dispose();
   }
+}
+
+/** An In Transit order of the world with its shipment. */
+export async function inTransitOrder(w: TradeWorld): Promise<{ orderId: string; shipmentId: string }> {
+  const o = await tradeOrder(w, "in_transit");
+  return { orderId: o.orderId, shipmentId: o.shipmentId! };
 }
 
 /** DSP-01: the buyer owner opens a dispute on an In Transit order (BR-DSP-04 window). Returns the DSP- id. */
