@@ -290,6 +290,9 @@ export function CartStep({
                             }
                           : {})}
                         data-testid="checkout-supplier"
+                        // T6-16: long supplier names wrap inside the button (no horizontal scroll at 375, spec 10);
+                        // the full name stays visible and is the button's accessible name.
+                        className="max-w-full whitespace-normal text-center [overflow-wrap:anywhere]"
                       >
                         Checkout {o.supplier.name}
                       </Button>
