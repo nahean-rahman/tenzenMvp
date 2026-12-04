@@ -2,7 +2,6 @@ import { PermissionDenied } from "@tenzen/ui";
 import { DASHBOARD_RANGE_VALUES, can, type DashboardRange } from "@tenzen/shared";
 import { param } from "@/components/admin/common/access";
 import { AdminDashboardScreen } from "@/components/admin/dashboard/dashboard-screen";
-import { getFlags } from "@/server/flags";
 import { requirePermission } from "@/server/guards";
 
 export const dynamic = "force-dynamic";
@@ -41,8 +40,6 @@ export default async function AdminDashboardPage({
   const from = param(sp.from);
   const to = param(sp.to);
   const p = r.ctx.principal;
-  // M5 pages (finance, disputes, audit, support tickets) are linked only once the M5 release switch is on (M3 D4).
-  const m5 = (await getFlags()).FF_RELEASE_M5_MONEY_SUPPORT;
   const firstName = r.ctx.user.name.trim().split(/\s+/)[0] || "there";
   return (
     <AdminDashboardScreen
@@ -60,10 +57,10 @@ export default async function AdminDashboardPage({
         trade: can(p, "admin.trade.view"),
         orders: can(p, "admin.orders.view"),
         shipments: can(p, "admin.shipments.view"),
-        disputes: m5 && can(p, "admin.disputes.view"),
-        finance: m5 && can(p, "admin.finance.view"),
-        tickets: m5 && can(p, "support.tickets.view"),
-        audit: m5 && can(p, "admin.audit.view"),
+        disputes: can(p, "admin.disputes.view"),
+        finance: can(p, "admin.finance.view"),
+        tickets: can(p, "support.tickets.view"),
+        audit: can(p, "admin.audit.view"),
       }}
     />
   );

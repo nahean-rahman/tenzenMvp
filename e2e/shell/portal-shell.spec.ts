@@ -28,8 +28,8 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
 
     // ADR-007 §8 amendment (T3-30, f6f68ad, 43eb8a7): the sidebar follows the release switches. the M3 switch
     // is on, so Sell holds Inquiries / RFQ Marketplace / Quotations. the M4 switch ships on too (T4-36, CTO
-    // D11), so Fulfil (Orders, Shipping) is shown (it was hidden before). M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT
-    // ships on, so Money (Finance, Payment history, Invoices), Help (Support, F-SUP-08) and Account (Notifications,
+    // D11), so Fulfil (Orders, Shipping) is shown (it was hidden before). M5 D1 (T5-19): the M5 release switch ships
+    // on (removed in T6-00), so Money (Finance, Payment history, Invoices), Help (Support, F-SUP-08) and Account (Notifications,
     // Settings) are shown too; before T5-19 this asserted them hidden (the expected behaviour changed by D1).
     const groups = ["Overview", "Sell", "Fulfil", "Money", "Company", "Help", "Account"];
     const m5 = [

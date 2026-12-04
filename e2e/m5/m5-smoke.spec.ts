@@ -1,4 +1,4 @@
-// T5-19 integration smoke: with FF_RELEASE_M5_MONEY_SUPPORT shipped on (ADR-007 §8 M5 amendment, CTO D1), every M5
+// T5-19 integration smoke: with the M5 release switch shipped on (ADR-007 §8 M5 amendment, CTO D1; removed in T6-00), every M5
 // route renders for its intended role against the seeded database: no 5xx, no error boundary, no 404 page and no
 // permission denial, and the page shows its main heading. It does not exercise the screens' actions; the QA packages
 // (T5-20…T5-23) own those. Record ids come from the real list APIs, never from hardcoded seed ids.

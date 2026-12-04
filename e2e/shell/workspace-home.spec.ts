@@ -1,7 +1,7 @@
 // T1-00 (UX R2 N1): the workspace switcher sends each staff role to the first console page its role can see, so no
 // role lands on a dashboard it is denied (Support Agent → not /admin, Finance → not /support). M3 D4 (ADR-007 §8
-// amendment): homes skip pages behind an off release switch. M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT ships on, so
-// ticket-only staff now open the ticket queue /support/tickets (before T5-19 they opened the Help Center; the expected
+// amendment): homes skipped pages behind an off release switch. M5 D1 (T5-19): the M5 release switch ships on (removed
+// in T6-00), so ticket-only staff now open the ticket queue /support/tickets (before T5-19 they opened the Help Center; the expected
 // behaviour changed by D1).
 import { expect, test } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";

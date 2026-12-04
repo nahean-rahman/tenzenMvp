@@ -100,22 +100,19 @@ const toDocument = (d: OrderDocumentList["items"][number]): DocumentItem => ({
  * Pending), confirm delivery (In Transit / Delivered, owner and manager), reorder (Completed), and "Report a problem"
  * (`actions.reportProblem`, DSP-01 window, T5-19) → `/buyer/orders/:id/dispute`. The order's disputes (ORD-06
  * `disputes`) link to their case (`?case=`), and the payment card links to Invoices & Payments (WF-028) for callers
- * with `buyer.finance.view`; both are M5 entry points (FF_RELEASE_M5_MONEY_SUPPORT, shipped in T5-19). Not built: review
+ * with `buyer.finance.view`; both are M5 entry points (T5-19, unconditional since T6-00). Not built: review
  * (FF_SUPPLIER_REVIEWS off), Request Return / Refund (D-06), Download PO. Impersonation is read-only.
  */
 export function OrderDetail({
   orderId,
   readOnly,
   workspaceKey,
-  disputeLinks = false,
   invoicesHref = null,
 }: {
   orderId: string;
   readOnly: boolean;
   workspaceKey: string | null;
-  /** M5 release switch (`money`): "Report a problem" and the dispute case links. */
-  disputeLinks?: boolean;
-  /** `/buyer/invoices` when the switch is on and the caller holds `buyer.finance.view`, else null. */
+  /** `/buyer/invoices` when the caller holds `buyer.finance.view`, else null. */
   invoicesHref?: string | null;
 }) {
   const router = useRouter();
@@ -377,7 +374,7 @@ export function OrderDetail({
           </Link>
         </Button>
       ) : null}
-      {disputeLinks && act.reportProblem ? (
+      {act.reportProblem ? (
         <Button asChild variant="outline">
           <Link href={`/buyer/orders/${encodeURIComponent(o.id)}/dispute`} data-testid="order-report-problem">
             Report a problem
@@ -769,7 +766,7 @@ export function OrderDetail({
             ) : null}
           </Card>
 
-          {disputeLinks && o.disputes.length > 0 ? (
+          {o.disputes.length > 0 ? (
             <Card as="section" aria-labelledby="order-disputes-h" className="flex flex-col gap-3" data-testid="order-disputes">
               <h2 id="order-disputes-h" className="t-h3 text-ink">
                 Disputes

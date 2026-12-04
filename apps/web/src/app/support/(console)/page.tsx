@@ -1,7 +1,6 @@
 import { PermissionDenied } from "@tenzen/ui";
 import { can } from "@tenzen/shared";
-import { marketplaceGates, supportDeniedExit } from "@/components/shell/nav-config";
-import { getPublicConfig } from "@/components/shell/session";
+import { SUPPORT_DENIED_EXIT } from "@/components/shell/nav-config";
 import { SupportDashboardScreen } from "@/components/support/dashboard-screen";
 import { requireWorkspace } from "@/server/guards";
 
@@ -17,17 +16,14 @@ export default async function SupportDashboardPage() {
   const r = await requireWorkspace("support");
   if (!r.ok) return null;
   if (!can(r.ctx.principal, "support.dashboard.view")) {
-    // Staff who work tickets but lack the dashboard go to the ticket queue (spec 07); while
-    // FF_RELEASE_M5_MONEY_SUPPORT is off they get the Help Center instead (M3 D4: no link to an unbuilt page).
-    const cfg = await getPublicConfig();
-    const exit = supportDeniedExit(marketplaceGates(cfg.ok ? cfg.data.features : null));
+    // Staff who work tickets but lack the dashboard go to the ticket queue (spec 07).
     return (
       <div className="mx-auto max-w-(--layout-content-max)" data-testid="page-permission-denied">
         <PermissionDenied
           headingLevel={1}
           resource="the Support dashboard"
           hint="Your staff role works tickets in the Support console but does not include its dashboard."
-          exit={exit}
+          exit={SUPPORT_DENIED_EXIT}
         />
       </div>
     );

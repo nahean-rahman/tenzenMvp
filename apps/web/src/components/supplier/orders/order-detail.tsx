@@ -10,7 +10,7 @@
 // documents by kind with download (SORD-02 `documents`, T4-35b) and the add form for the kinds the caller may upload
 // (SORD-08 kind → key rule; `uploadableKinds` from the server: Logistics adds the shipping papers), the order thread (SORD-11/12) and
 // the party timeline (D8). A late accept answers 409 with `effectiveStatus: cancelled` (D12) and the page shows the
-// effective cancellation. View-as sessions are read-only. M5 entry points (T5-19, FF_RELEASE_M5_MONEY_SUPPORT): the
+// effective cancellation. View-as sessions are read-only. M5 entry points (T5-19, unconditional since T6-00): the
 // Disputes section offers "Report issue" (`actions.reportIssue`, DSP-02 window) → `/supplier/orders/:id/dispute` and
 // links each of the order's disputes (SORD-02 `disputes`) to its case (`?case=`); the Payment section links to Payment
 // History (WF-054) for `supplier.finance.view` holders.
@@ -165,7 +165,6 @@ export function SupplierOrderDetail({
   readOnly,
   workspaceKey,
   openShipment,
-  disputeLinks = false,
   financeHref = null,
 }: {
   orderId: string;
@@ -174,9 +173,7 @@ export function SupplierOrderDetail({
   workspaceKey: string | null;
   /** `?ship=1` from the WF-049 row action: open Create shipment once the order allows it. */
   openShipment: boolean;
-  /** M5 release switch (`money`): "Report issue" and the dispute case links. */
-  disputeLinks?: boolean;
-  /** `/supplier/finance/payouts` when the switch is on and the caller holds `supplier.finance.view`, else null. */
+  /** `/supplier/finance/payouts` when the caller holds `supplier.finance.view`, else null. */
   financeHref?: string | null;
 }) {
   const router = useRouter();
@@ -947,7 +944,7 @@ export function SupplierOrderDetail({
             ) : null}
           </Section>
 
-          {disputeLinks && (act?.reportIssue || o.disputes.length > 0) ? (
+          {act?.reportIssue || o.disputes.length > 0 ? (
             <Section title="Disputes" testId="order-disputes">
               {o.disputes.length > 0 ? (
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">

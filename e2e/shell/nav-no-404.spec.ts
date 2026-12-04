@@ -13,7 +13,7 @@
 // six M4 nav targets its permissions allow (buyer Orders + Shipments, supplier Orders + Shipping, admin Orders +
 // Shipments) and they must render.
 //
-// M5 (T5-19, ADR-007 §8 M5 amendment, CTO D1): FF_RELEASE_M5_MONEY_SUPPORT ships on, so each role must also SEE every M5
+// M5 (T5-19, ADR-007 §8 M5 amendment, CTO D1): the M5 release switch ships on (removed in T6-00), so each role must also SEE every M5
 // nav target its permissions allow (buyer Invoices + Notifications; supplier Finance, Payment history, Invoices,
 // Support, Notifications, Settings; admin Disputes, Finance and its sub-pages, Payments & FX, Audit logs, Settings;
 // support Tickets, New ticket, SLA, Customer lookup, Knowledge base, Team & settings, Dispute cases) and they must

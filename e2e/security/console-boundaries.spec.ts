@@ -195,8 +195,8 @@ test.describe("@WF-115 @WF-056 @WF-076 console access equals the workspace switc
 
       // Review M0 S1/S2: the Support dashboard page checks support.dashboard.view itself (Super Admin and Support).
       // The other roles keep the Support console shell (they work tickets). The ticket queue is M5; M5 D1 (T5-19) ships
-      // FF_RELEASE_M5_MONEY_SUPPORT on, so the exit is the ticket queue (before T5-19 it was the Help Center; the
-      // expected behaviour changed by D1).
+      // the M5 release switch on and T6-00 removes it, so the exit is the ticket queue (before T5-19 it was the Help
+      // Center; the expected behaviour changed by D1).
       await page.goto("/support");
       const supportDenied = page.getByTestId("page-permission-denied");
       if (role === "super_admin" || role === "support") {

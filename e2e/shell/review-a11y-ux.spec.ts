@@ -84,8 +84,8 @@ test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
     await page.goto("/admin");
     await hydrated(page);
     const side = page.getByTestId("portal-sidebar");
-    // ADR-007 §8 amendment (T3-30): /admin/finance ships in M5. M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT ships on,
-    // so Finance staff now see Disputes, the Finance group (Finance, Invoices, Settlements, Exceptions, Payments & FX),
+    // ADR-007 §8 amendment (T3-30): /admin/finance ships in M5. M5 D1 (T5-19): the M5 release switch ships on (removed
+    // in T6-00), so Finance staff now see Disputes, the Finance group (Finance, Invoices, Settlements, Exceptions, Payments & FX),
     // Audit logs and Settings next to Dashboard, Users, Suppliers, Orders and Shipments (M4, T4-36). Before T5-19 this
     // asserted the Finance link absent; the expected behaviour changed by D1. Each item renders for them (no denial,
     // no 404).

@@ -141,8 +141,8 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
     const supportGroups = await sidebarGroups(page, "Support");
     expect(supportGroups[0]).toBe("Overview");
     // The support top-bar search submits to the customer lookup /support/search (F-SUPP-11, M5). M5 D1 (T5-19):
-    // FF_RELEASE_M5_MONEY_SUPPORT ships on, so it is offered (before T5-19 this asserted it absent; the expected
-    // behaviour changed by D1).
+    // the M5 release switch ships on (removed in T6-00), so it is offered (before T5-19 this asserted it absent; the
+    // expected behaviour changed by D1).
     await expect(page.getByTestId("portal-search")).toHaveCount(1);
     if (!isMobile(page)) {
       await expect(page.locator('form[action="/support/search"]')).toHaveCount(1);

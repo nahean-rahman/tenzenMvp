@@ -15,7 +15,7 @@ import {
   useToast,
 } from "@tenzen/ui";
 import { isSessionProblem, setActiveWorkspace, signOut } from "./client-api";
-import { accountLinks, kindOfPath, type MarketplaceGates } from "./nav-config";
+import { accountLinks, kindOfPath } from "./nav-config";
 import { setSlashPref, useSlashPref } from "./shortcuts";
 import type { Me, Workspace } from "./types";
 
@@ -35,16 +35,7 @@ const initial = (label: string) => label.trim().charAt(0).toUpperCase() || "?";
  * WF-115 account menu with the role-aware workspace switcher (D-13): it lists ONLY the workspaces ME-01 returns
  * for this user. Choosing one calls ME-02 and then opens that workspace's home.
  */
-export function AccountMenu({
-  me,
-  signInHref,
-  gates,
-}: {
-  me: Me;
-  signInHref: string;
-  /** Release switches (M5 `money`: the support knowledge base link and the supplier Settings link). */
-  gates?: Partial<MarketplaceGates>;
-}) {
+export function AccountMenu({ me, signInHref }: { me: Me; signInHref: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
@@ -54,7 +45,7 @@ export function AccountMenu({
   const linkKind = current?.kind ?? me.workspaces[0]?.kind ?? "buyer";
   // T1-00: a staff console's dashboard link becomes its role-specific home when the role can't see the dashboard.
   const home = me.workspaces.find((w) => w.kind === linkKind)?.homePath;
-  const links = accountLinks(linkKind, gates).map((l) =>
+  const links = accountLinks(linkKind).map((l) =>
     (linkKind === "admin" || linkKind === "support") &&
     l.href === `/${linkKind}` &&
     home &&
@@ -176,8 +167,8 @@ export function AccountMenu({
         <DropdownMenuItem
           onSelect={() =>
             router.push(
-              // The support knowledge base is M5 (FF_RELEASE_M5_MONEY_SUPPORT, ADR-007 §8 amendment).
-              current?.kind === "support" && gates?.money === true ? "/support/kb" : "/help",
+              // The support console's Help Center is its knowledge base (WF-082).
+              current?.kind === "support" ? "/support/kb" : "/help",
             )
           }
         >
