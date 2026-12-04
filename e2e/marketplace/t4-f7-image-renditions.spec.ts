@@ -132,7 +132,8 @@ test.describe("@WF-001 @WF-005 @WF-006 @WF-008 @WF-009 image renditions (T4-F7)"
     test.skip(page.viewportSize()!.width !== 1280, "server behaviour: one width is enough");
     await page.goto("/p/PRD-5203");
     const base = await expectRenditionSrcset(page.getByRole("region", { name: /images$/ }).locator("img[fetchpriority=high]"));
-    const path = new URL(base).pathname;
+    // T6-10: public file URLs are root-relative (same origin as the page); resolve against the page either way.
+    const path = new URL(base, page.url()).pathname;
     for (const w of [320, 640, 1200]) {
       const r = await page.request.get(`${path}?w=${w}`);
       expect(r.status()).toBe(200);
