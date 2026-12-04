@@ -30,7 +30,9 @@ export default defineConfig({
     : [["list"], ["json", { outputFile: "playwright-report/results.json" }]],
   use: {
     baseURL: baseURL ?? localURL,
-    trace: "retain-on-failure",
+    // No traces on remote runs: a trace records request headers and bodies (the bypass and test-support secrets,
+    // session cookies, sign-in bodies) and CI uploads the report as an artifact (security review M6 S6-1).
+    trace: baseURL ? "off" : "retain-on-failure",
     // On Vercel previews, also skip the injected Vercel Toolbar: its feedback iframe keeps a connection open, so
     // `networkidle` never settles (preview e2e on PR #8: WF-122 styleguide CSP test timed out at every width).
     extraHTTPHeaders: bypass ? { "x-vercel-protection-bypass": bypass, "x-vercel-skip-toolbar": "1" } : {},

@@ -89,7 +89,19 @@ jobs:
           # Full verify.sh output goes to the log; a copy is uploaded as an artifact. pipefail keeps its exit code.
           set -o pipefail
           ./scripts/verify.sh "$TARGET" --base-url "$BASE_URL" 2>&1 | tee verify-output.log
-      - if: always() && steps.gate.outputs.run == 'true'
+      - name: Scan the report for secrets before upload (security review M6 S6-1)
+        id: scan
+        if: always() && steps.gate.outputs.run == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
+          TEST_SUPPORT_SECRET: ${{ secrets.STAGING_TEST_SUPPORT_SECRET }}
+          CRON_SECRET: ${{ secrets.STAGING_CRON_SECRET }}
+        run: |
+          # The deployment URL is not printed in uploaded files (S6-3).
+          [ -f verify-output.log ] && sed -i "s#${BASE_URL}#<deployment-url>#g" verify-output.log
+          ./scripts/ci/scan-artifact-secrets.sh playwright-report verify-output.log
+      - if: always() && steps.gate.outputs.run == 'true' && steps.scan.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: playwright-report
@@ -97,3 +109,4 @@ jobs:
             playwright-report
             verify-output.log
           if-no-files-found: ignore
+          retention-days: 3
