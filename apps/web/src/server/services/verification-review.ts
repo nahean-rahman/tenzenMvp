@@ -923,7 +923,8 @@ export async function verificationAudit(q: Q<typeof verificationAuditQuerySchema
   };
 }
 
-const csvCell = (v: unknown) => {
+/** One CSV cell: formula-injection prefix, RFC 4180 quoting (shared with the STL-10 streamed export). */
+export const csvCell = (v: unknown) => {
   const s = v === null || v === undefined ? "" : String(v);
   const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // CSV formula injection guard
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;

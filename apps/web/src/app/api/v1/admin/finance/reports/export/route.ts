@@ -1,4 +1,5 @@
 // STL-10 GET /api/v1/admin/finance/reports/export (BR-FIN-10): CSV / XLSX by date range, audited `finance.exported`.
+// CSV is streamed in keyset pages (T6-07); every refusal happens before the response starts.
 import { adminExportFinanceReportQuerySchema } from "@tenzen/shared";
 import { route } from "@/server/http/route";
 import { exportFinanceReport } from "@/server/services/finance/reports";

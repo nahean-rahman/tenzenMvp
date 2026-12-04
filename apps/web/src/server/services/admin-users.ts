@@ -26,6 +26,7 @@ import { conflict, forbidden, notFound, toApiError, validationFailed } from "../
 import type { SessionContext } from "../session";
 import { decodeCursor, encodeCursor } from "./uploads";
 import { INVITATION_TTL_DAYS, invitationDto, newInvitationToken, staffInviteUrl, staffRolesOf } from "./team";
+import { pagedCsvStream } from "./csv-stream";
 import { containsText } from "./like";
 
 const DAY_MS = 86_400_000;
@@ -202,33 +203,52 @@ const csvCell = (v: unknown): string => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-/** AUSR-07: CSV of the filtered users (max 50,000 rows), audited as `user.exported`. */
-export async function exportUsers(ctx: SessionContext, f: UserFilters, meta: RequestMeta): Promise<{ csv: string; rows: number }> {
+const USER_EXPORT_HEADER = ["id", "name", "email", "type", "company_id", "company_name", "country", "roles", "status", "verification_level", "email_verified", "two_factor_enabled", "joined_at", "last_active_at"];
+
+/**
+ * AUSR-07: CSV of the filtered users (newest first, at most 50,000 rows), audited as `user.exported` before the response
+ * starts. The body is streamed in keyset pages (KNOWN_ISSUES M5 "exports still buffered", T6-07); the bytes are the
+ * same as the buffered form.
+ */
+export async function exportUsers(
+  ctx: SessionContext,
+  f: UserFilters,
+  meta: RequestMeta,
+  opts: { batchRows?: number } = {},
+): Promise<{ stream: ReadableStream<Uint8Array>; rows: number }> {
   assertFilters(f);
-  const rows = await db().user.findMany({
-    where: userWhere(f),
-    include: userInclude,
-    orderBy: ORDER.joined_desc,
-    take: USER_EXPORT_MAX_ROWS,
+  const where = userWhere(f);
+  const total = Math.min(await db().user.count({ where }), USER_EXPORT_MAX_ROWS);
+  const page = (after: UserRow | null, take: number) =>
+    db().user.findMany({
+      where: after
+        ? { AND: [where, { OR: [{ createdAt: { lt: after.createdAt } }, { createdAt: after.createdAt, id: { lt: after.id } }] }] }
+        : where,
+      include: userInclude,
+      orderBy: ORDER.joined_desc,
+      take,
+    });
+  const stream = await pagedCsvStream({
+    header: USER_EXPORT_HEADER,
+    total,
+    page,
+    lines: (rows) =>
+      rows.map((u) => {
+        const s = adminUserSummary(u, f.type);
+        return [s.id, s.name, s.email, s.type, s.company?.id, s.company?.name, s.country, s.roles.join(" "), s.status, s.verificationLevel, s.emailVerified, s.twoFactorEnabled, s.joinedAt, s.lastActiveAt]
+          .map(csvCell)
+          .join(",");
+      }),
+    batchRows: opts.batchRows,
   });
-  const header = ["id", "name", "email", "type", "company_id", "company_name", "country", "roles", "status", "verification_level", "email_verified", "two_factor_enabled", "joined_at", "last_active_at"];
-  const lines = [header.join(",")];
-  for (const u of rows) {
-    const s = adminUserSummary(u, f.type);
-    lines.push(
-      [s.id, s.name, s.email, s.type, s.company?.id, s.company?.name, s.country, s.roles.join(" "), s.status, s.verificationLevel, s.emailVerified, s.twoFactorEnabled, s.joinedAt, s.lastActiveAt]
-        .map(csvCell)
-        .join(","),
-    );
-  }
   await audit(db(), {
     actor: actorOf(ctx),
     action: "user.exported",
     entityType: "User",
-    metadata: { filters: f, rows: rows.length },
+    metadata: { filters: f, rows: total },
     meta,
   });
-  return { csv: `${lines.join("\r\n")}\r\n`, rows: rows.length };
+  return { stream, rows: total };
 }
 
 // ---- AUSR-02 -------------------------------------------------------------------------------------------------------
