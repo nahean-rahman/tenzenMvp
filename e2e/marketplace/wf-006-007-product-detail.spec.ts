@@ -721,6 +721,10 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     const p = (await detail(page, TIERED)).product;
     await gotoPacingRateLimit(page, pathOf(p));
     await hydrated(page);
+    // The similar products / suppliers stream in after hydration (React reveals Suspense boundaries in batches), adding
+    // ~1,500 px above the footer. Tabbing faster than a frame while that lands can leave the focused link where the
+    // browser had no frame to pick a scroll anchor; that is a race with the reveal, not fixed chrome over focus.
+    await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
     const hidden: string[] = [];
     // Tab until the last footer link has had focus (not a fixed count): the end of the page is where fixed chrome can
     // cover a control that scroll-padding cannot lift any further (gate run at 42c0360 caught the footer case).
