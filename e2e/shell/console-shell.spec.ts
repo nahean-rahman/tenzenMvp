@@ -95,6 +95,18 @@ test.describe("@WF-110 @WF-115 staff console shells", () => {
         await expect(side.locator(`a[href="${href}"]`), href).toHaveCount(1);
       await expect(side.locator('a[href="/admin/settings/roles"]')).toHaveCount(0);
       await expectNoAxeViolations(page);
+      // UX-13 (M5 UX review 13): at 1280×900 the admin sidebar overflows; a fade + chevron hints at the items below
+      // and goes away once the list is scrolled to its end.
+      const viewport = page.viewportSize();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const scroller = page.getByTestId("sidebar-scroll");
+      const overflows = await scroller.evaluate((el) => el.scrollHeight > el.clientHeight + 2);
+      if (overflows) {
+        await expect(page.getByTestId("sidebar-more")).toBeVisible();
+        await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+        await expect(page.getByTestId("sidebar-more")).toHaveCount(0);
+      } else await expect(page.getByTestId("sidebar-more")).toHaveCount(0);
+      if (viewport) await page.setViewportSize(viewport);
     }
     // The Trade links' targets render (not the in-shell 404).
     for (const [href, tab] of TRADE_PAGES) {

@@ -1,5 +1,5 @@
 "use client";
-import { Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import Link from "@/components/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -45,6 +45,8 @@ export function Sidebar({ groups, appLabel }: { groups: NavGroup[]; appLabel: st
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
   const current = activeHref(groups, pathname);
   const navId = useId();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const more = useMoreBelow(scrollRef, [groups, collapsed]);
 
   const toggle = () => {
     try {
@@ -65,65 +67,82 @@ export function Sidebar({ groups, appLabel }: { groups: NavGroup[]; appLabel: st
         collapsed ? "w-[72px]" : "w-(--layout-sidebar-width)",
       )}
     >
-      <div className="flex-1 overflow-y-auto px-3 py-4">
-        {groups.map((g, gi) => (
-          <div key={g.label} className="mb-4">
-            {/*
-             * A11Y-09: group titles are list labels, not headings, so the page's h1 is the first heading (the
-             * sidebar precedes <main>). Each list is named by its title.
-             */}
-            <p
-              id={`${navId}-g${gi}`}
-              className={cn(
-                "t-label-caps px-3 pb-1 text-on-night-muted uppercase",
-                collapsed && "sr-only",
-              )}
-            >
-              {g.label}
-            </p>
-            <ul aria-labelledby={`${navId}-g${gi}`} className="flex flex-col gap-0.5">
-              {g.items.map((it) => {
-                const active = current === it.href;
-                const link = (
-                  <Link
-                    href={it.href}
-                    aria-current={active ? "page" : undefined}
-                    aria-label={collapsed ? it.label : undefined}
-                    className={cn(
-                      "relative flex min-h-10 items-center gap-3 rounded-md px-3 t-body",
-                      "focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent",
-                      collapsed && "justify-center px-0",
-                      active
-                        ? "bg-night-active font-semibold text-on-night"
-                        : "text-on-night hover:bg-night-raised",
-                    )}
-                  >
-                    {active ? (
-                      <span
-                        aria-hidden="true"
-                        data-testid="nav-active-indicator"
-                        className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-pill bg-brand-orange"
-                      />
-                    ) : null}
-                    <NavIconGlyph name={it.icon} />
-                    {collapsed ? null : <span className="truncate">{it.label}</span>}
-                  </Link>
-                );
-                return (
-                  <li key={it.href}>
-                    {collapsed ? (
-                      <Tooltip content={it.label} side="right">
-                        {link}
-                      </Tooltip>
-                    ) : (
-                      link
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          className="h-full scroll-pb-12 overflow-y-auto px-3 py-4"
+          data-testid="sidebar-scroll"
+        >
+          {groups.map((g, gi) => (
+            <div key={g.label} className="mb-4">
+              {/*
+               * A11Y-09: group titles are list labels, not headings, so the page's h1 is the first heading (the
+               * sidebar precedes <main>). Each list is named by its title.
+               */}
+              <p
+                id={`${navId}-g${gi}`}
+                className={cn(
+                  "t-label-caps px-3 pb-1 text-on-night-muted uppercase",
+                  collapsed && "sr-only",
+                )}
+              >
+                {g.label}
+              </p>
+              <ul aria-labelledby={`${navId}-g${gi}`} className="flex flex-col gap-0.5">
+                {g.items.map((it) => {
+                  const active = current === it.href;
+                  const link = (
+                    <Link
+                      href={it.href}
+                      aria-current={active ? "page" : undefined}
+                      aria-label={collapsed ? it.label : undefined}
+                      className={cn(
+                        "relative flex min-h-10 items-center gap-3 rounded-md px-3 t-body",
+                        "focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent",
+                        collapsed && "justify-center px-0",
+                        active
+                          ? "bg-night-active font-semibold text-on-night"
+                          : "text-on-night hover:bg-night-raised",
+                      )}
+                    >
+                      {active ? (
+                        <span
+                          aria-hidden="true"
+                          data-testid="nav-active-indicator"
+                          className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-pill bg-brand-orange"
+                        />
+                      ) : null}
+                      <NavIconGlyph name={it.icon} />
+                      {collapsed ? null : <span className="truncate">{it.label}</span>}
+                    </Link>
+                  );
+                  return (
+                    <li key={it.href}>
+                      {collapsed ? (
+                        <Tooltip content={it.label} side="right">
+                          {link}
+                        </Tooltip>
+                      ) : (
+                        link
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+        {more ? (
+          // UX-13: more items below the fold (the admin sidebar at 1280×900). Decorative: the links stay in the Tab order
+          // and screen readers list them all; scrolling or tabbing to the end removes the hint.
+          <div
+            aria-hidden="true"
+            data-testid="sidebar-more"
+            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-12 items-end justify-center bg-linear-to-t from-night from-30% to-transparent pb-1 text-on-night-muted"
+          >
+            <ChevronDown size={18} />
           </div>
-        ))}
+        ) : null}
       </div>
       <div className="border-t border-night-active p-3">
         <button
@@ -321,4 +340,25 @@ export function PortalSearch({
       </Dialog>
     </>
   );
+}
+
+/** True while the scroll box has content below its visible end (UX-13 scroll hint). */
+function useMoreBelow(ref: { current: HTMLElement | null }, deps: readonly unknown[]): boolean {
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      ro?.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return more;
 }
