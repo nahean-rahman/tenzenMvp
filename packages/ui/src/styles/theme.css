@@ -80,16 +80,21 @@
   html { scroll-padding-top: 4.5rem; }
   @media (max-width: 767.98px) {
     html { scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+    /*
+     * `--sticky-actions-cover` is set by StickyActionBar from its measured position: the height covered from the bar's
+     * top to the viewport bottom (bar + bottom nav). Its labels wrap at narrow widths, so the height varies.
+     */
     html:has([data-sticky-actions="fixed"]) {
-      scroll-padding-bottom: calc(10.5rem + env(safe-area-inset-bottom));
+      scroll-padding-bottom: calc(var(--sticky-actions-cover, calc(10.5rem + env(safe-area-inset-bottom))) + 0.5rem);
     }
     /*
      * The spacer after the footer must be at least as tall as the fixed chrome over it, or the end of the footer can
-     * never scroll out from under it (scroll-padding cannot scroll past the end of the page).
+     * never scroll out from under it (scroll-padding cannot scroll past the end of the page). The element must not
+     * carry a height utility: utilities sit in a later cascade layer than these base rules and would win.
      */
     [data-bottom-spacer] { height: calc(4rem + env(safe-area-inset-bottom)); }
     html:has([data-sticky-actions="fixed"]) [data-bottom-spacer] {
-      height: calc(7rem + env(safe-area-inset-bottom));
+      height: calc(var(--sticky-actions-cover, calc(10.5rem + env(safe-area-inset-bottom))) + 0.5rem);
     }
   }
   body {
