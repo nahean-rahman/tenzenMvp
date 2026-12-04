@@ -1,6 +1,6 @@
 # Feature inventory
 
-Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframes/`, `docs/DECISIONS.md` (D-01…D-25, ADR-001…003) and `CLAUDE.md`. Written 29 Nov 2026 on `m0-foundations`.
+Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframes/`, `docs/DECISIONS.md` (D-01…D-25, ADR-001…003) and `CLAUDE.md`. Written 29 Nov 2026 on `m0-foundations`. M5 statuses synced 4 Dec 2026 (T5-29): "done (gate T5-30 pending)" means the feature is implemented and its `@WF` specs and API tests passed in the M5 QA lanes; the M5 gate has not run yet.
 
 **Columns**
 - **Milestone** follows the wireframe mapping in `docs/GOALS.md` / `docs/WIREFRAME_INVENTORY.md`. Features with no wireframe (spec-only) are placed in the milestone whose spec-13 phase builds them.
@@ -75,8 +75,8 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-SUP-05 | Supplier dashboard (verification banner, KPIs, to-do list, settlement summary, activity) | supplier | M1 | WF-035 | 05 §2 | in | — | done |
 | F-SUP-06 | Company profile edit + public preview + submit for review (legal fields lock) | supplier | M1 | WF-036 | 05 §3, 03 §D | in | — | done |
 | F-SUP-07 | Supplier team & access management (invite, roles, remove) | supplier | M1 | WF-037 | 05 §13, 12 | in | — | done |
-| F-SUP-08 | Supplier support tickets (`/supplier/support`) | supplier | M5 | — (spec-only) | 03 §D, 07 Create ticket | in | — | todo |
-| F-SUP-09 | Supplier account settings: profile and security (password, 2FA, sessions) at `/supplier/settings/{profile,security}` | supplier | M5 | WF-055 | 03 §D, 05 §13 | in | — | todo |
+| F-SUP-08 | Supplier support tickets (`/supplier/support`) | supplier | M5 | — (spec-only) | 03 §D, 07 Create ticket | in | — | done (gate T5-30 pending) |
+| F-SUP-09 | Supplier account settings: profile and security (password, 2FA, sessions) at `/supplier/settings/{profile,security}` | supplier | M5 | WF-055 | 03 §D, 05 §13 | in | — | done (gate T5-30 pending) |
 | F-VER-01 | Verification center (level progress, checklist, per-doc status, timeline, expiry warnings) | supplier | M1 | WF-034 | 05 §4 | in | — | done |
 | F-VER-02 | Verification resubmission form | supplier | M1 | WF-087 | 05 §4 Resubmit | in | — | done |
 | F-VER-03 | Document expiry job: 30-day warning, Expired flag, notices | platform | M1 | WF-034, WF-085 | 05 §4, 06 §5 | in | — | done |
@@ -186,46 +186,46 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-DEF-03 | AWB creation & label printing | admin | M4 | WF-094 | D-02 | deferred | — | todo |
 | F-DEF-04 | Return / refund request | buyer | M4 | WF-096 | D-06 | deferred | — | todo |
 | F-DEF-05 | Return / refund management | admin | M4 | WF-097 | D-06 | deferred | — | todo |
-| F-FIN-01 | Buyer invoices & payment status | buyer | M5 | WF-028 | 04 §11, 09 Invoice/Payment | in | — | todo |
-| F-FIN-02 | Buyer payment-receipt upload for Finance reconciliation | buyer | M5 | WF-028 | WF only (B-19) | proposed | FF_PAYMENT_RECEIPTS | todo |
-| F-FIN-03 | Supplier finance & settlements (tiles, order payments, settlement history/detail, invoices, explainer) | supplier | M5 | WF-053 | 05 §12 | in | — | todo |
-| F-FIN-04 | Supplier payment & settlement history (no payout request) | supplier | M5 | WF-054 | 05 §12, D-03 | in | — | todo |
-| F-FIN-05 | Clearance eligibility (confirmed + 3 days, no open dispute, not on hold): a query predicate read by the clearance queue, no job (M5 CTO D2; CRON-06 only with FF_AUTO_CLEAR, B-14) | platform | M5 | — | 08 §B, CLAUDE.md, M5 CTO D2 | in | — | todo |
-| F-FIN-06 | Platform-generated invoice PDFs | admin | M5 | WF-101 | WF only (B-19) | proposed | FF_INVOICE_PDF | todo |
-| F-NOT-01 | Notification center pages and preferences matrix (buyer, supplier) | shared | M5 | WF-055, WF-114, WF-029 | 03 §C/§D, 04 §13, 05 §13, 08 §L | in | — | todo |
-| F-ADM-22 | Admin dashboard (KPIs, attention queues, charts, clearance overview, activity, alerts) | admin | M5 | WF-058 | 06 §2 | in | — | todo |
-| F-ADM-23 | Finance dashboard (payment status, invoiced vs cleared, aging) | admin | M5 | WF-099 | 06 §11 | in | — | todo |
-| F-ADM-24 | Finance settlement operations (clearance queue, clear/hold, settlement batches, two-person approval, mark paid/failed/retry) | admin | M5 | WF-071 | 06 §11, 12 Rules | in | — | todo |
-| F-ADM-25 | Invoices list & filters | admin | M5 | WF-100 | 06 §11 | in | — | todo |
-| F-ADM-26 | Invoice detail / PDF viewer | admin | M5 | WF-101 | 06 §11 | in | — | todo |
-| F-ADM-27 | Settlement reconciliation screen (settlement records and approvals; matching is F-ADM-28) | admin | M5 | WF-102 | 06 §11 | in | — | todo |
-| F-ADM-28 | Bank-statement import, line matching, manual adjustments | admin | M5 | WF-102, WF-071, WF-053 | WF only (B-18) | proposed | FF_BANK_RECONCILIATION | todo |
-| F-ADM-29 | FX display rates (USD/BDT) and off-platform payment methods list | admin | M5 | WF-103 | D-07 | in | — | todo |
-| F-ADM-30 | Finance exports (CSV/XLSX by date range) | admin | M5 | WF-071, WF-100 | 06 §11 | in | — | todo |
+| F-FIN-01 | Buyer invoices & payment status | buyer | M5 | WF-028 | 04 §11, 09 Invoice/Payment | in | — | done (gate T5-30 pending) |
+| F-FIN-02 | Buyer payment-receipt upload for Finance reconciliation | buyer | M5 | WF-028 | WF only (B-19) | proposed | FF_PAYMENT_RECEIPTS | built behind the flag (off): INV-09/10 answer 404; no receipts panel; the flag-on path has no test |
+| F-FIN-03 | Supplier finance & settlements (tiles, order payments, settlement history/detail, invoices, explainer) | supplier | M5 | WF-053 | 05 §12 | in | — | done (gate T5-30 pending) |
+| F-FIN-04 | Supplier payment & settlement history (no payout request) | supplier | M5 | WF-054 | 05 §12, D-03 | in | — | done (gate T5-30 pending) |
+| F-FIN-05 | Clearance eligibility (confirmed + 3 days, no open dispute, not on hold): a query predicate read by the clearance queue, no job (M5 CTO D2; CRON-06 only with FF_AUTO_CLEAR, B-14) | platform | M5 | — | 08 §B, CLAUDE.md, M5 CTO D2 | in | — | done (gate T5-30 pending) |
+| F-FIN-06 | Platform-generated invoice PDFs | admin | M5 | WF-101 | WF only (B-19) | proposed | FF_INVOICE_PDF | not built (flag off, B-19): invoices are uploaded PDFs or the order's PI / CI document (CTO D6) |
+| F-NOT-01 | Notification center pages and preferences matrix (buyer, supplier) | shared | M5 | WF-055, WF-114, WF-029 | 03 §C/§D, 04 §13, 05 §13, 08 §L | in | — | done (gate T5-30 pending) |
+| F-ADM-22 | Admin dashboard (KPIs, attention queues, charts, clearance overview, activity, alerts) | admin | M5 | WF-058 | 06 §2 | in | — | done (gate T5-30 pending) |
+| F-ADM-23 | Finance dashboard (payment status, invoiced vs cleared, aging) | admin | M5 | WF-099 | 06 §11 | in | — | done (gate T5-30 pending) |
+| F-ADM-24 | Finance settlement operations (clearance queue, clear/hold, settlement batches, two-person approval, mark paid/failed/retry) | admin | M5 | WF-071 | 06 §11, 12 Rules | in | — | done (gate T5-30 pending) |
+| F-ADM-25 | Invoices list & filters | admin | M5 | WF-100 | 06 §11 | in | — | done (gate T5-30 pending) |
+| F-ADM-26 | Invoice detail / PDF viewer | admin | M5 | WF-101 | 06 §11 | in | — | done (gate T5-30 pending) |
+| F-ADM-27 | Settlement reconciliation screen (settlement records and approvals; matching is F-ADM-28) | admin | M5 | WF-102 | 06 §11 | in | — | done (gate T5-30 pending) |
+| F-ADM-28 | Bank-statement import, line matching, manual adjustments | admin | M5 | WF-102, WF-071, WF-053 | WF only (B-18) | proposed | FF_BANK_RECONCILIATION | partly built behind the flag (off): STL-08 reconcile only (API-tested on and off); no bank-statement import, line matching or adjustments |
+| F-ADM-29 | FX display rates (USD/BDT) and off-platform payment methods list | admin | M5 | WF-103 | D-07 | in | — | done (gate T5-30 pending) |
+| F-ADM-30 | Finance exports (CSV/XLSX by date range) | admin | M5 | WF-071, WF-100 | 06 §11 | in | — | done (gate T5-30 pending) |
 | F-DEF-06 | Chargebacks / refunds / dispute ledger | admin | M5 | WF-104 | D-08 | deferred | — | todo |
-| F-DSP-01 | Dispute intake (buyer and supplier) with evidence | buyer/supplier | M5 | WF-105 | 06 §12, 08 §J | in | — | todo |
-| F-DSP-02 | Dispute list / case board (shared admin implementation) | admin | M5 | WF-072, WF-106 | 06 §12, D-13 | in | — | todo |
-| F-DSP-03 | Dispute detail & case actions (evidence, timeline, assign, request info, escalate) | admin | M5 | WF-073, WF-107 | 06 §12, D-13 | in | — | todo |
-| F-DSP-04 | Mediation / resolution workspace (3-way thread, internal notes, record decision) | admin | M5 | WF-108 | 06 §12 | in | — | todo |
-| F-DSP-05 | Private per-party mediation channels, shared proposals, party response deadline | admin | M5 | WF-108 | WF only (B-31) | proposed | FF_DISPUTE_MEDIATION | todo |
-| F-DSP-06 | Resolution outcome + notifications (email + in-app) | admin | M5 | WF-109 | 06 §12, 08 §L | in | — | todo |
-| F-DSP-07 | Dispute auto-close job (Resolved + 7 days, no appeal) | platform | M5 | — | 06 §12 | in | — | todo |
-| F-DSP-08 | Buyer/supplier dispute view and response (evidence, thread) | buyer/supplier | M5 | WF-105, WF-026, WF-050 | 06 §12, 12 | in | — | todo |
-| F-ADM-31 | Audit logs (search, filters, JSON diff, entity timeline, export) | admin | M5 | WF-074 | 06 §13 | in | — | todo |
-| F-ADM-32 | System settings & localization (currencies, English only, formats, business rules view) | admin | M5 | WF-075 | 06 §14, D-04 | in | — | todo |
-| F-ADM-33 | Admin settings: roles & permission matrix, notification templates, marketplace, orders, verification, categories, security | admin | M5 | — (spec-only) | 06 §14 | in | — | todo |
-| F-SUPP-01 | Support agent dashboard | support | M5 | WF-077 | 07 Dashboard | in | — | todo |
-| F-SUPP-02 | Tickets list (saved views, SLA indicator, bulk assign/priority/merge/close) | support | M5 | WF-078 | 07 Ticket list | in | — | todo |
-| F-SUPP-03 | Ticket detail (reply/internal note, canned responses, related records, KB panel, escalate, merge, resolve) | support | M5 | WF-079 | 07 Ticket detail | in | — | todo |
-| F-SUPP-04 | Ticket assignment / queue management (manual assignment, load view) | support | M5 | WF-080 | 07 | in | — | todo |
-| F-SUPP-05 | Automatic ticket routing (round-robin, skills, max load) | support | M5 | WF-080 | WF only (B-30) | proposed | FF_TICKET_AUTO_ROUTING | todo |
-| F-SUPP-06 | SLA dashboard & escalation rules | support | M5 | WF-081 | D-10 | proposed | FF_SLA_ESCALATION_RULES | todo |
-| F-SUPP-07 | Knowledge base list / search | support | M5 | WF-082 | 03 §F, 07 | in | — | todo |
-| F-SUPP-08 | KB article editor & suggested replies | support | M5 | WF-083 | D-10 | proposed | FF_KB_EDITOR | todo |
-| F-SUPP-09 | Support settings & team management | support | M5 | WF-084 | D-10 | proposed | FF_SUPPORT_SETTINGS | todo |
-| F-SUPP-10 | Create ticket on behalf of a customer (`/support/tickets/new`) | support | M5 | — (spec-only) | 07 Create ticket | in | — | todo |
-| F-SUPP-11 | Customer lookup (`/support/search`) with quick-view drawer | support | M5 | — (spec-only) | 07 Customer lookup | in | — | todo |
-| F-SUPP-12 | Ticket SLA timers, at-risk/breach events, auto-close job | platform | M5 | WF-078, WF-079 | 07, D-25 J3 | in | — | todo |
+| F-DSP-01 | Dispute intake (buyer and supplier) with evidence | buyer/supplier | M5 | WF-105 | 06 §12, 08 §J | in | — | done (gate T5-30 pending) |
+| F-DSP-02 | Dispute list / case board (shared admin implementation) | admin | M5 | WF-072, WF-106 | 06 §12, D-13 | in | — | done (gate T5-30 pending) |
+| F-DSP-03 | Dispute detail & case actions (evidence, timeline, assign, request info, escalate) | admin | M5 | WF-073, WF-107 | 06 §12, D-13 | in | — | done (gate T5-30 pending) |
+| F-DSP-04 | Mediation / resolution workspace (3-way thread, internal notes, record decision) | admin | M5 | WF-108 | 06 §12 | in | — | done (gate T5-30 pending) |
+| F-DSP-05 | Private per-party mediation channels, shared proposals, party response deadline | admin | M5 | WF-108 | WF only (B-31) | proposed | FF_DISPUTE_MEDIATION | partly built behind the flag (off): ADSP-13 proposals route (404 while off, tested); no per-party channels or deadline; the flag-on path has no test |
+| F-DSP-06 | Resolution outcome + notifications (email + in-app) | admin | M5 | WF-109 | 06 §12, 08 §L | in | — | done (gate T5-30 pending) |
+| F-DSP-07 | Dispute auto-close job (Resolved + 7 days, no appeal) | platform | M5 | — | 06 §12 | in | — | done (gate T5-30 pending) |
+| F-DSP-08 | Buyer/supplier dispute view and response (evidence, thread) | buyer/supplier | M5 | WF-105, WF-026, WF-050 | 06 §12, 12 | in | — | done (gate T5-30 pending) |
+| F-ADM-31 | Audit logs (search, filters, JSON diff, entity timeline, export) | admin | M5 | WF-074 | 06 §13 | in | — | done (gate T5-30 pending) |
+| F-ADM-32 | System settings & localization (currencies, English only, formats, business rules view) | admin | M5 | WF-075 | 06 §14, D-04 | in | — | done (gate T5-30 pending) |
+| F-ADM-33 | Admin settings: roles & permission matrix, notification templates, marketplace, orders, verification, categories, security | admin | M5 | — (spec-only) | 06 §14 | in | — | done (gate T5-30 pending) |
+| F-SUPP-01 | Support agent dashboard | support | M5 | WF-077 | 07 Dashboard | in | — | done (gate T5-30 pending) |
+| F-SUPP-02 | Tickets list (saved views, SLA indicator, bulk assign/priority/merge/close) | support | M5 | WF-078 | 07 Ticket list | in | — | done (gate T5-30 pending) |
+| F-SUPP-03 | Ticket detail (reply/internal note, canned responses, related records, KB panel, escalate, merge, resolve) | support | M5 | WF-079 | 07 Ticket detail | in | — | done (gate T5-30 pending) |
+| F-SUPP-04 | Ticket assignment / queue management (manual assignment, load view) | support | M5 | WF-080 | 07 | in | — | done (gate T5-30 pending) |
+| F-SUPP-05 | Automatic ticket routing (round-robin, skills, max load) | support | M5 | WF-080 | WF only (B-30) | proposed | FF_TICKET_AUTO_ROUTING | not built (flag off, B-30): WF-080 shows the manual queue; SSET-04 refuses routing `auto` while the flag is off |
+| F-SUPP-06 | SLA dashboard & escalation rules | support | M5 | WF-081 | D-10 | proposed | FF_SLA_ESCALATION_RULES | done, D-10 flag on in staging (gate T5-30 pending) |
+| F-SUPP-07 | Knowledge base list / search | support | M5 | WF-082 | 03 §F, 07 | in | — | done (gate T5-30 pending) |
+| F-SUPP-08 | KB article editor & suggested replies | support | M5 | WF-083 | D-10 | proposed | FF_KB_EDITOR | done, D-10 flag on in staging (gate T5-30 pending) |
+| F-SUPP-09 | Support settings & team management | support | M5 | WF-084 | D-10 | proposed | FF_SUPPORT_SETTINGS | done, D-10 flag on in staging (gate T5-30 pending) |
+| F-SUPP-10 | Create ticket on behalf of a customer (`/support/tickets/new`) | support | M5 | — (spec-only) | 07 Create ticket | in | — | done (gate T5-30 pending) |
+| F-SUPP-11 | Customer lookup (`/support/search`) with quick-view drawer | support | M5 | — (spec-only) | 07 Customer lookup | in | — | done (gate T5-30 pending) |
+| F-SUPP-12 | Ticket SLA timers, at-risk/breach events, auto-close job | platform | M5 | WF-078, WF-079 | 07, D-25 J3 | in | — | done (gate T5-30 pending) |
 | F-MISC-01 | Extra CSV exports (comparison M3; buyer orders M4; supplier ledger, verification trail M5) | shared | M3 | WF-018, WF-025, WF-053, WF-088 | WF only (B-38) | proposed | FF_EXTRA_EXPORTS | todo |
 | F-MISC-02 | Supplier marketplace announcements and revenue projection | supplier | M1 | WF-035 | WF only (B-38) | proposed | FF_ANNOUNCEMENTS | todo |
 
