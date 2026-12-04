@@ -263,13 +263,11 @@ export function RecordInvoiceDialog({
             multiple={false}
             maxFiles={1}
             rules={[DOCUMENT_RULE]}
-            onUpload={async (file, ctx) => {
-              const id = await uploadInvoiceFile(file, ctx);
-              setUploadId(id);
-              return { id };
-            }}
+            onUpload={async (file, ctx) => ({ id: await uploadInvoiceFile(file, ctx) })}
             onItemsChange={(items) => {
-              if (!items.some((i) => i.status === "done")) setUploadId(null);
+              // The upload list is the single source: the finished file's reference, or none (T5-28).
+              const done = items.find((i) => i.status === "done" && i.result?.id);
+              setUploadId(done?.result?.id ?? null);
             }}
             listTestId="record-invoice-files"
           />

@@ -83,7 +83,9 @@ export function FinanceDashboardScreen({
           <div data-testid="page-loading" className="flex flex-col gap-6">
             <KpiTileGrid label="Payment status">
               {Object.keys(DASHBOARD_STATUS_LABEL).map((k) => (
-                <KpiTile key={k} label={DASHBOARD_STATUS_LABEL[k]!} value={0} loading />
+                <li key={k}>
+                  <KpiTile label={DASHBOARD_STATUS_LABEL[k]!} value={0} loading />
+                </li>
               ))}
             </KpiTileGrid>
             <Skeleton className="h-72 w-full" />
@@ -156,14 +158,15 @@ function DashboardBody({ data, showCurrency }: { data: FinanceDashboard; showCur
       </p>
       <KpiTileGrid label="Payment status">
         {data.statusTotals.map((t) => (
-          <KpiTile
-            key={t.status}
-            label={DASHBOARD_STATUS_LABEL[t.status] ?? t.status}
-            value={t.count}
-            hint={data.masked ? "Amount hidden" : moneyText(t.amountUsd)}
-            {...(STATUS_HREF[t.status] ? { href: STATUS_HREF[t.status] } : {})}
-            linkComponent={Link}
-          />
+          <li key={t.status}>
+            <KpiTile
+              label={DASHBOARD_STATUS_LABEL[t.status] ?? t.status}
+              value={t.count}
+              hint={data.masked ? "Amount hidden" : moneyText(t.amountUsd)}
+              {...(STATUS_HREF[t.status] ? { href: STATUS_HREF[t.status] } : {})}
+              linkComponent={Link}
+            />
+          </li>
         ))}
       </KpiTileGrid>
       <div className="grid gap-6 @5xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

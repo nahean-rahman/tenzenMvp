@@ -195,7 +195,7 @@ export function PortalInvoiceList({
                     href={pdfHref(i.id)}
                     target="_blank"
                     rel="noopener"
-                    aria-label={`Download the PDF of invoice ${i.number}`}
+                    aria-label={`Download PDF of invoice ${i.number}`}
                     data-testid={`pdf-${i.id}`}
                   >
                     Download PDF

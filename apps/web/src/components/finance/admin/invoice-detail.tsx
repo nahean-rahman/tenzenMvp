@@ -123,7 +123,7 @@ export function InvoiceDetailScreen({
                     href={adminInvoicePdfHref(inv.id)}
                     target="_blank"
                     rel="noopener"
-                    aria-label={`Open the PDF of ${inv.id}`}
+                    aria-label={`Open PDF of ${inv.id}`}
                   >
                     Open PDF
                   </a>

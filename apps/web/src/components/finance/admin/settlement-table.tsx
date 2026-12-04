@@ -129,7 +129,7 @@ export function SettlementTable({
                 variant="primary"
                 size="sm"
                 onClick={() => onAction("approve", s)}
-                aria-label={`Approve ${s.id}`}
+                aria-label={`${s.requiresSecondApproval && s.firstApprovedBy ? "Second Approval" : "Approve"} ${s.id}`}
                 data-testid={`approve-${s.id}`}
               >
                 {s.requiresSecondApproval && s.firstApprovedBy ? "Second Approval" : "Approve"}
@@ -140,7 +140,7 @@ export function SettlementTable({
                 variant="primary"
                 size="sm"
                 onClick={() => onAction("mark_paid", s)}
-                aria-label={`Mark ${s.id} as paid`}
+                aria-label={`Mark Paid: ${s.id}`}
                 data-testid={`mark-paid-${s.id}`}
               >
                 Mark Paid
@@ -151,7 +151,7 @@ export function SettlementTable({
                 variant="outline"
                 size="sm"
                 onClick={() => onAction("mark_failed", s)}
-                aria-label={`Mark ${s.id} as failed`}
+                aria-label={`Mark Failed: ${s.id}`}
                 data-testid={`mark-failed-${s.id}`}
               >
                 Mark Failed

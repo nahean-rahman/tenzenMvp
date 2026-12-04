@@ -250,7 +250,7 @@ export function ClearanceQueue({
                       variant="ghost"
                       size="sm"
                       onClick={() => setAct({ action: "record_receipt", payment: p })}
-                      aria-label={`Record the payment receipt for ${id}`}
+                      aria-label={`Record Receipt for ${id}`}
                       data-testid={`receipt-${id}`}
                     >
                       Record Receipt

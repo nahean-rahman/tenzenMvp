@@ -87,7 +87,9 @@ export function SupplierFinanceScreen({
             <KpiTileGrid label="Finance summary">
               {["Pending clearance", "Cleared (30 days)", "Settled this year", "Exceptions"].map(
                 (l) => (
-                  <KpiTile key={l} label={l} value={0} loading />
+                  <li key={l}>
+                    <KpiTile label={l} value={0} loading />
+                  </li>
                 ),
               )}
             </KpiTileGrid>
@@ -148,20 +150,28 @@ function Summary({ s }: { s: SupplierFinanceSummaryView }) {
         </div>
       ) : null}
       <KpiTileGrid label="Finance summary">
-        <KpiTile
-          label="Pending clearance"
-          value={s.pendingClearance.count}
-          hint={tile(s.pendingClearance)}
-          href="/supplier/finance?status=pending_clearance"
-        />
-        <KpiTile label="Cleared (30 days)" value={s.cleared30d.count} hint={tile(s.cleared30d)} />
-        <KpiTile
-          label="Settled this year"
-          value={s.settledYtd.count}
-          hint={tile(s.settledYtd)}
-          href="/supplier/finance/settlements"
-        />
-        <KpiTile label="Exceptions" value={s.exceptions.count} hint={tile(s.exceptions)} />
+        <li>
+          <KpiTile
+            label="Pending clearance"
+            value={s.pendingClearance.count}
+            hint={tile(s.pendingClearance)}
+            href="/supplier/finance?status=pending_clearance"
+          />
+        </li>
+        <li>
+          <KpiTile label="Cleared (30 days)" value={s.cleared30d.count} hint={tile(s.cleared30d)} />
+        </li>
+        <li>
+          <KpiTile
+            label="Settled this year"
+            value={s.settledYtd.count}
+            hint={tile(s.settledYtd)}
+            href="/supplier/finance/settlements"
+          />
+        </li>
+        <li>
+          <KpiTile label="Exceptions" value={s.exceptions.count} hint={tile(s.exceptions)} />
+        </li>
       </KpiTileGrid>
       <p className="t-body text-ink" data-testid="supplier-bank">
         <span className="text-ink-muted">Payout bank account: </span>
