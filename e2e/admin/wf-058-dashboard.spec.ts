@@ -6,14 +6,17 @@
 import { expect, test, type Page, type Response } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { db, isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../shell/helpers";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 const WIDTHS = ["chromium-375", "chromium-768", "chromium-1280"];
 
 test.beforeEach(async ({ page }, info) => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
   test.skip(!WIDTHS.includes(info.project.name), "WF-058 checks 375 / 768 / 1280");
   await isolateClient(page);
 });
@@ -50,6 +53,7 @@ test.describe("@WF-058 admin dashboard", () => {
   test("@WF-058 Super Admin: every KPI tile shows the ADASH-01 value, and the counts match the database", async ({
     page,
   }, info) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     await staff(page, "super_admin", "sa");
     const before = {
@@ -111,6 +115,7 @@ test.describe("@WF-058 admin dashboard", () => {
   test("@WF-058 a new payment pending clearance and a new open dispute raise their tiles by one after a reload", async ({
     page,
   }, info) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.skip(info.project.name !== "chromium-1280", "mutates shared counts: runs once");
     test.setTimeout(120_000);
     await staff(page, "super_admin", "delta");

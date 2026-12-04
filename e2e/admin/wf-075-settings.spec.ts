@@ -8,15 +8,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { db, isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../shell/helpers";
 import { token } from "../security/m5-fixtures";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 const WIDTHS = ["chromium-375", "chromium-768", "chromium-1280"];
 
 test.beforeEach(async ({ page }, info) => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
   test.skip(!WIDTHS.includes(info.project.name), "WF-075 checks 375 / 768 / 1280");
   await isolateClient(page);
 });
@@ -32,6 +35,7 @@ test.describe("@WF-075 system settings", () => {
   test("@WF-075 Super Admin sees every section; fixed values are read-only text with their source; English only, USD + BDT only; the business rules show 5 / 7 / 3 days, $50,000, 30 minutes and mandatory 2FA", async ({
     page,
   }, info) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     await staff(page, "super_admin", "sa");
     await page.goto("/admin/settings/system");
@@ -107,6 +111,7 @@ test.describe("@WF-075 system settings", () => {
   test("@WF-075 @WF-124 maintenance mode: turning it on asks first, saves through SET-02, shows on CFG-01 and the public banner, is audited; turning it off needs no confirmation", async ({
     page,
   }, info) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.skip(
       info.project.name !== "chromium-1280",
       "toggles a shared platform setting: runs once",
@@ -237,6 +242,7 @@ test.describe("@WF-075 roles and notification templates", () => {
   test("@WF-075 Super Admin: system roles are a read-only matrix; a custom role is created, edited and deleted (audited); impersonation can't be granted; Operations is denied", async ({
     page,
   }, info) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(150_000);
     await staff(page, "super_admin", "roles");
     await page.goto("/admin/settings/roles");
@@ -311,6 +317,7 @@ test.describe("@WF-075 roles and notification templates", () => {
   test("@WF-075 Super Admin edits a notification template (known placeholders only), the change is audited, then resets it to the default", async ({
     page,
   }, info) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(150_000);
     await staff(page, "super_admin", "tpl");
     await page.goto("/admin/settings/notifications");

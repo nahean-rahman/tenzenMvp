@@ -1,15 +1,20 @@
 // WF-065 Category taxonomy editor and WF-066 HS code mapping (T1-27). Each journey edits categories and HS codes it
 // created itself (unique names), so viewport projects never collide.
 import { expect, test } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { apiPost, auditRows, db, loaded, makeCategory, ready, shown, staffPage, unique } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.describe("@WF-065 category taxonomy editor", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-065 a moderator adds a sub-category in the tree, renames it and saves its form; axe and no overflow", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["moderator"]);
     const parent = await makeCategory({ name: unique("E2E Parent") });
     await page.goto("/admin/categories");
@@ -55,6 +60,7 @@ test.describe("@WF-065 category taxonomy editor", () => {
   });
 
   test("@WF-065 a stale save shows the conflict banner and reloads", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["super_admin"]);
     const c = await makeCategory({ name: unique("E2E Stale") });
     await page.goto("/admin/categories");
@@ -74,6 +80,7 @@ test.describe("@WF-065 category taxonomy editor", () => {
   });
 
   test("@WF-065 archiving needs a reason and the typed name", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["moderator"]);
     const c = await makeCategory({ name: unique("E2E Archive") });
     await page.goto("/admin/categories");
@@ -103,9 +110,10 @@ test.describe("@WF-065 category taxonomy editor", () => {
 });
 
 test.describe("@WF-066 HS code mapping", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-066 a moderator adds a mapping, remaps it inline and deletes it; axe and no overflow", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["moderator"]);
     const cat = await makeCategory({ name: unique("E2E HS Cat") });
     const code = `99${String(Math.floor(Math.random() * 100)).padStart(2, "0")}.${String(Math.floor(Math.random() * 100)).padStart(2, "0")}.${String(Math.floor(Math.random() * 100)).padStart(2, "0")}`;
@@ -148,6 +156,7 @@ test.describe("@WF-066 HS code mapping", () => {
   });
 
   test("@WF-066 import checks the file first, then imports", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["super_admin"]);
     const code = `98${String(Math.floor(Math.random() * 100)).padStart(2, "0")}.${String(Math.floor(Math.random() * 100)).padStart(2, "0")}.${String(Math.floor(Math.random() * 100)).padStart(2, "0")}`;
     await page.goto("/admin/categories/hs-codes");

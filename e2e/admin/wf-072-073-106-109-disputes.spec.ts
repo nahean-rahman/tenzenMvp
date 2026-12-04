@@ -18,7 +18,8 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { loaded, ready, shown, staffPage } from "./fixtures";
 import {
   auditOf,
@@ -39,8 +40,11 @@ import {
 } from "./dispute-fixtures";
 import { pdfFile, pngFile } from "../supplier/helpers";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 async function open(page: Page, path: string) {
@@ -88,6 +92,7 @@ test.describe("@WF-072 @WF-106 dispute list and case board", () => {
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const w = await disputeWorld();
     const a = await disputeOrder(w, "delivered", { payment: "pending_clearance" });
@@ -250,6 +255,7 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(300_000);
     const w = await disputeWorld();
     const { orderId, payment } = await disputeOrder(w, "delivered", {
@@ -569,6 +575,7 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
   test("@WF-073 @WF-109 two open disputes on one order: resolving one keeps the hold; full refund needs an amount", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const w = await disputeWorld();
     const { orderId, payment } = await disputeOrder(w, "delivered", {
@@ -645,6 +652,7 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
   test("@WF-073 @WF-107 @WF-109 view-only roles: no case actions, amounts masked for Operations and Support, every write 403", async ({
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const w = await disputeWorld();
     const { orderId } = await disputeOrder(w, "in_transit", { payment: "received" });
@@ -700,6 +708,7 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
   });
 
   test("@WF-073 not found and load error with Try Again on the detail", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["disputes"]);
     await open(page, "/admin/disputes/DSP-999999");
     await expect(page.getByTestId("not-found")).toContainText("We couldn't find this record");

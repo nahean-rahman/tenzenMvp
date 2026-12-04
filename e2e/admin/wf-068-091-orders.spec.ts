@@ -9,13 +9,17 @@
 // database. Reached directly: the sidebar entry arrives with T4-36 (the M4 switch).
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, expectTableFitsBox } from "../design-system/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { apiPost, auditRows, loaded, ready, shown, staffPage } from "./fixtures";
 import { makeOrder, makeShipment, parties, token } from "./order-fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 async function open(page: Page, path: string) {
@@ -69,6 +73,7 @@ test.describe("@WF-068 order operations monitor", () => {
   test("@WF-068 exceptions first with approved signals only, views, search, filters and filtered empty", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const f = await monitorFixture();
     await staffPage(page, ["operations"]);
@@ -155,6 +160,7 @@ test.describe("@WF-068 order operations monitor", () => {
   test("@WF-068 an order past its acceptance deadline filters as cancelled (D12, UX-5); cards keep the title (UX-4); the table fits at 1440 (UX-2)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     const p = await parties();
     const live = await makeOrder(p, "pending_supplier_acceptance");
@@ -187,6 +193,7 @@ test.describe("@WF-068 order operations monitor", () => {
   test("@WF-068 Flag and Clear Flag from the row (Operations), with audit rows", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     const p = await parties();
     const o = await makeOrder(p, "processing");
@@ -228,6 +235,7 @@ test.describe("@WF-068 order operations monitor", () => {
   test("@WF-068 spec 10 states: loading skeleton, error with Try Again, session expired, empty view", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     const p = await parties();
     const o = await makeOrder(p, "accepted");
@@ -285,6 +293,7 @@ test.describe("@WF-068 order operations monitor", () => {
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     const p = await parties();
     const o = await makeOrder(p, "processing");
@@ -333,6 +342,7 @@ test.describe("@WF-091 order lifecycle map", () => {
   test("@WF-091 live counts, spec 08 §B captions, fixed 5 / 7 / 3-day rules, counts link to the monitor", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     const p = await parties();
     await makeOrder(p, "on_hold", { onHoldFromStatus: "accepted" });

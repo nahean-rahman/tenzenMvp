@@ -3,9 +3,13 @@
 // with the request reference and Try Again, which recovers once the API answers again. The failure is injected in the
 // browser (page.route); the server and data are real.
 import { expect, test, type Page } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { loaded, makeBuyer, makePendingProduct, ready, staffPage } from "./fixtures";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 async function failThenRecover(page: Page, path: string, api: RegExp, after: () => Promise<void>) {
   let fail = true;
@@ -37,7 +41,7 @@ async function failThenRecover(page: Page, path: string, api: RegExp, after: () 
 }
 
 test.describe("@WF-059 @WF-060 @WF-061 @WF-063 @WF-064 @WF-065 @WF-066 @WF-090 loading and error states", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-059 @WF-061 @WF-063 @WF-066 @WF-090 list screens show the skeleton, then the error with reference and Try Again", async ({ page }) => {
     await staffPage(page, ["super_admin"]);
@@ -57,6 +61,7 @@ test.describe("@WF-059 @WF-060 @WF-061 @WF-063 @WF-064 @WF-065 @WF-066 @WF-090 l
   });
 
   test("@WF-060 @WF-064 detail screens show the skeleton, then the error with reference and Try Again", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["super_admin"]);
     const buyer = await makeBuyer("states");
     const { product } = await makePendingProduct("states");

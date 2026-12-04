@@ -2,17 +2,20 @@
 // scroll sideways and every row's last action (Review, Open, the row menu, Delete) is fully inside the box. The 768
 // layout is covered in console-width.spec.ts.
 import { expect, test, type TestInfo } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { expectNoHorizontalOverflow, expectTableFitsBox } from "../design-system/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
 import { isolateClient } from "../auth/helpers";
 import { loaded, ready, shown, staffPage } from "./fixtures";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 const WIDE = ["chromium-1280", "chromium-1440"];
 const onlyWide = (info: TestInfo) => test.skip(!WIDE.includes(info.project.name), "checks the 1280 and 1440 px layouts");
 
 test.describe("admin console tables at 1280 and 1440 px", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-085 the review queue fits: Assignee and Review are inside the table box", async ({ page }, info) => {
     onlyWide(info);
@@ -95,7 +98,7 @@ test.describe("admin console tables at 1280 and 1440 px", () => {
 // M5 UX-2: the M5 work queues are tables (not cards) from 1280 beside the console sidebar, and low-priority columns
 // step aside so no table box scrolls sideways; also checked just above the narrowest width that shows each table.
 test.describe("M5 work queues from about 1150 px to 1440 px", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   const QUEUES: { path: string; roles: Parameters<typeof staffPage>[1]; tables: string[]; minWidth: number }[] = [
     { path: "/admin/finance?tab=operations", roles: ["finance"], tables: ["Payments pending clearance", "Open settlements"], minWidth: 1160 },
