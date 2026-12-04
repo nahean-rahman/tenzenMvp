@@ -36,7 +36,7 @@ jobs:
           # (M3: CRON-02/03 landed with the M3 merge, T3-17. M4: CRON-04/05 stay pending until the M4 merge; T4-45
           # removes them from this list after the merge, B-83 note in T4-12. M5: CRON-07/08 stay pending until the M5
           # merge, T5-31; remove them here once M5 is on `develop`.)
-          PENDING_ROUTES: "orders-auto-cancel orders-auto-confirm ticket-sla disputes-auto-close"
+          PENDING_ROUTES: "ticket-sla disputes-auto-close"
         run: |
           if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
             echo "STAGING_CRON_SECRET or VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0

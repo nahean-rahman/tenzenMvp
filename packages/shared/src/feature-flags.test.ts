@@ -251,8 +251,9 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(keys).toEqual(expect.arrayContaining(m4));
     // The M5 release switch ships on (T5-19, ADR-007 §8 M5 amendment: devops drops it from MUST_BE_OFF with the flip).
     expect(keys).not.toContain("FF_RELEASE_M5_MONEY_SUPPORT");
-    // M4 CRON-04/05 and M5 CRON-07/08 stay pending until their milestone is on `develop` (T4-12, T5-31).
-    expect(wf).toMatch(/PENDING_ROUTES: "orders-auto-cancel orders-auto-confirm ticket-sla disputes-auto-close"/);
+    // M5 CRON-07/08 stay pending until M5 is on `develop` (T5-31); M4 CRON-04/05 are deployed (M4 merged), so a 404
+    // from them now fails the run (T5-28, review R8).
+    expect(wf).toMatch(/PENDING_ROUTES: "ticket-sla disputes-auto-close"/);
     expect(wf).toMatch(/for route in [^;]*\borders-auto-cancel orders-auto-confirm \\\n\s+ticket-sla disputes-auto-close; do/);
   });
 });
