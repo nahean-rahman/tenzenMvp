@@ -362,7 +362,7 @@ function ActionsCard({
               onClick={() => setPending("assign")}
               data-testid="action-assign"
             >
-              {d.owner ? "Reassign" : "Assign Owner"}
+              {d.owner ? "Reassign Owner" : "Assign Owner"}
             </Button>
           ) : null}
           {a.startInvestigation ? (

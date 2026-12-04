@@ -272,7 +272,8 @@ export function AdminDisputesScreen({
                 data-testid="dispute-search"
               />
             </FormField>
-            <Button type="submit" variant="outline" data-testid="dispute-search-submit">
+            <Button type="submit" variant="secondary" data-testid="dispute-search-submit">
+              <Search aria-hidden="true" size={16} />
               Search
             </Button>
           </form>

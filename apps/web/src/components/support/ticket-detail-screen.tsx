@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { focusFirstInvalid } from "@tenzen/ui/focus";
-import { ArrowUpRight, Lock, Send } from "lucide-react";
+import { ArrowUpRight, Lock, Search, Send } from "lucide-react";
 import {
   TICKET_CATEGORIES,
   TICKET_ESCALATION_TARGET_VALUES,
@@ -212,7 +212,7 @@ function Loaded({
     <>
       {a.assign && props.canManage ? (
         <Button variant="outline" onClick={() => setDialog({ kind: "assign" })} data-testid="ticket-assign">
-          {t.assignee ? "Reassign" : "Assign"}
+          {t.assignee ? "Reassign Ticket" : "Assign Ticket"}
         </Button>
       ) : null}
       {a.setPending ? (
@@ -385,8 +385,8 @@ function Loaded({
             </p>
             {a.assign && props.canManage ? (
               <div>
-                <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: "assign" })}>
-                  {t.assignee ? "Reassign" : "Assign"}
+                <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "assign" })}>
+                  {t.assignee ? "Reassign Ticket" : "Assign Ticket"}
                 </Button>
               </div>
             ) : null}
@@ -816,6 +816,7 @@ function CannedDialog({
             <Input type="search" value={q} maxLength={200} onChange={(e) => setQ(e.target.value)} />
           </FormField>
           <Button type="submit" variant="secondary">
+            <Search aria-hidden="true" size={16} />
             Search
           </Button>
         </form>
@@ -1077,6 +1078,7 @@ function KbPanel({
           <Input type="search" value={q} maxLength={200} placeholder={subject.slice(0, 40)} onChange={(e) => setQ(e.target.value)} data-testid="ticket-kb-search" />
         </FormField>
         <Button type="submit" variant="secondary" size="sm">
+          <Search aria-hidden="true" size={14} />
           Search
         </Button>
       </form>

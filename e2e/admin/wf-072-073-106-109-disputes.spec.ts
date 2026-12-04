@@ -311,7 +311,7 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     await page.getByRole("option", { name: colleague.name }).click();
     await page.getByTestId("assign-dialog-confirm").click();
     await expect(page.getByTestId("dispute-owner")).toContainText(colleague.name);
-    await expect(page.getByTestId("action-assign")).toHaveText("Reassign");
+    await expect(page.getByTestId("action-assign")).toHaveText("Reassign Owner"); // UX-11: verb + object
 
     // ADSP-04 start investigation (optional note).
     await page.getByTestId("action-start").click();

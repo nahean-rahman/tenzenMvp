@@ -73,6 +73,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await expect(page.getByTestId("ticket-pending")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
 
+    await expect(page.getByTestId("ticket-assign")).toHaveText("Assign Ticket"); // UX-11: verb + object
     await page.getByTestId("ticket-assign").click();
     const dialog = page.getByRole("dialog", { name: `Assign ${t.id}` });
     await expect(dialog).toBeVisible();
@@ -84,6 +85,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await expect(toast(page, `${t.id} assigned to ${me.name}`)).toBeVisible();
     await expect(detail(page)).toHaveAttribute("data-status", "assigned");
     await expect(page.getByTestId("ticket-assignee")).toHaveText(me.name);
+    await expect(page.getByTestId("ticket-assign")).toHaveText("Reassign Ticket");
     await expect(page.getByTestId("ticket-pending")).toBeVisible();
     await expect(page.getByTestId("ticket-resolve")).toBeVisible();
 
