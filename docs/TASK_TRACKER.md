@@ -219,6 +219,32 @@ Owner: project-manager (CTO maintains during M0).
 | T5-29 | M5 | **Docs sync** (docs-sync skill: API_INVENTORY, TRACEABILITY evidence, BUSINESS_RULES, FEATURE_INVENTORY, WEB_ROUTE_INVENTORY, WORKFLOWS, ROLES_AND_PERMISSIONS, DATABASE_SCHEMA, KNOWN_ISSUES, CHANGELOG, TEST_RESULTS, PROJECT_STATUS); M6 carry-over table (C5-6 items, FF_RELEASE_M5 removal) | tech-writer | all M5 | T5-28 | done | `1494358`…`9afa0a5` (parts 1–14) and the closing `docs(m5): docs sync (T5-29)` commit, on top of the WIP `7d256c2` (BLOCKERS B-102…B-106 with issues #36…#40, BUSINESS_RULES evidence): API_INVENTORY, TRACEABILITY, BUSINESS_RULES, FEATURE_INVENTORY, WEB_ROUTE_INVENTORY, WORKFLOWS, ROLES_AND_PERMISSIONS, DATABASE_SCHEMA, KNOWN_ISSUES, CHANGELOG, TEST_RESULTS, SECURITY_AUDIT, TASK_TRACKER, PROJECT_STATUS, BLOCKERS, WIREFRAME_INVENTORY, API_REFERENCE, DEPLOYMENT_GUIDE, README, PROGRAM_STATE note; unit 1937/1937 and the API suite re-run (TEST_RESULTS); `trace-check M5` and `docs-check M5` PASS |
 | T5-30 | M5 | **Gate + ship.** `./scripts/verify.sh M5` (M0–M4 regression) with full output, push, PR `m5-money-trust-support` → develop with review links, `./scripts/merge-milestone.sh M5`; after the merge remove `ticket-sla` / `disputes-auto-close` from `PENDING_ROUTES`, check staging health, checkpoint, PROGRAM_STATE verified | CTO, release-manager | all M5 | T5-29 | done (PR #41 `c53b7fc`) | after T5-29 |
 | T5-31 | M5 | **Staging config.** CRON-07 `ticket-sla` and CRON-08 `disputes-auto-close` in `.github/workflows/staging-cron.yml` (in `PENDING_ROUTES` until the merge; B-83 manual runs); CRON-06 not scheduled (flag off); staging flags for D-10 screens (FF_SLA_ESCALATION_RULES, FF_KB_EDITOR, support settings) on | devops-engineer | CRON-06/07/08; D-10 | T5-03 | done | `5aed6e5` (CRON-07 / CRON-08 in `staging-cron.yml`, PENDING_ROUTES until the merge; staging flag guards) |
+| T6-00 | M6 | **Remove release switch `FF_RELEASE_M5_MONEY_SUPPORT` (C6-1, ADR-007 §8 M5 amendment).** Delete it from `RELEASE_FLAGS` / `SHIPPED_RELEASES` in `packages/shared/src/feature-flags.ts` and every call site (`git grep RELEASE_M5`: 14 files in `apps/web`, 2 `packages/shared`, 1 `packages/db`, 3 `tests/api`, 8 `e2e`, 1 workflow). Rewrite the tests that name it (no deletion, no `.skip`), as T5-00 did. Docs that name it are synced in T6-23 | backend-engineer (shared, server, tests/api) then frontend-engineer (pages, components, e2e call sites) | all M5 WF-IDs (WF-028, WF-055, WF-058, WF-071, WF-074, WF-075, WF-081…WF-105 M5 rows); flags | T6-01 | todo | |
+| T6-01 | M6 | **Feature-flags unit test after C6-2** (`PENDING_ROUTES` is empty after the M5 merge) | CTO | `packages/shared/src/feature-flags.test.ts`; `.github/workflows/staging-cron.yml` | — | done | fb623e7 (D3) |
+| T6-02 | M6 | **ADR-012 "remote test harness" + ADR-010 item 6 amendment (D2).** ADR-012: H1–H6 (scope §3.2), namespace isolation (`ns-…` only), audit rows kept (BR-GEN-08), staging/test only (`testSupportAllowed`, 404 on production), `X-Test-Support-Secret` header, no `?now=` / `setClock` on staging; journeys age their own rows (H3) then call the real cron routes with `CRON_SECRET` (H6). Amend ADR-010 item 6 (the "test-support clock route" never existed). Also record D4 / D5 (Lighthouse and `verify.sh all --base-url` run in GitHub Actions) | solution-architect | TSUP-03…TSUP-05 + new TSUP; CRON-02…CRON-08 | T6-00 | todo | |
+| T6-03 | M6 | **Contracts for the remote harness and the purge job.** OpenAPI + API_INVENTORY: H1 trade-world fixture (new kind(s) in TSUP-03 or TSUP-06), H2 trade reset (TSUP-04 extended: RFQs, quotations, orders + events, shipments, payments, settlements, disputes, tickets / messages / escalations, notifications; AuditLog never deleted), H3 namespace age-rows (TSUP-07: order deadlines / delivered / confirmed, payment `clearance_eligible_at`, RFQ deadline, quotation `valid_until`, dispute and ticket timestamps), H5 read-back only where no product API exposes the fact (TSUP-08); C6-8 `rate_limits` purge cron route (next CRON ID) | api-architect | TSUP-03, TSUP-04, TSUP-06…TSUP-08, new CRON ID; entities Order, Rfq, Quotation, Payment, Settlement, Dispute, Ticket, RateLimit | T6-02 | todo | |
+| T6-04 | M6 | **Build the remote harness endpoints (H1, H2, H3, H5).** `apps/web/src/app/api/test-support/**`, `server/services/test-support.ts`, `TEST_FIXTURES` in `packages/shared/src/schemas/m1.ts`. Keep the 404 guard, `ns-…` only (security M-4), one audit row per call, AuditLog untouched by reset. API tests: guard (production 404, wrong secret), namespace refusal, reset leaves no FK orphans and keeps audit rows, age-rows touches only its namespace | backend-engineer | TSUP-03, TSUP-04, TSUP-06…TSUP-08; BR-GEN-06, BR-GEN-08 | T6-03 | todo | |
+| T6-05 | M6 | **2FA attempt-limit hardening (C6-7, C6-9).** Retry the DELETE-and-audit once on failure and log the request id; API tests: exactly one `auth.two_factor_attempts_exceeded` row per ended session under 12 parallel attempts; early 401 `INVALID_TWO_FACTOR_COOKIE` with no session and no challenge cookie, never 429 | backend-engineer | AUTH 2FA endpoints; BR-AUTH-01, BR-AUTH-02 | T6-00 | todo | |
+| T6-06 | M6 | **Purge stale `rate_limits` rows incl. `tz:2fa-session:*` (C6-8)** as the cron route contracted in T6-03, with API test; staging schedule entry is T6-15 | backend-engineer | new CRON ID; entity RateLimit | T6-03 | todo | |
+| T6-07 | M6 | **Backend review leftovers (C6-4):** escape `%` / `_` in substring search (all `contains` / `ILIKE` filters), stream the buffered finance and user exports; API tests for both | backend-engineer | search + export API IDs named in `docs/reviews/M5/performance.md`, `reviewer.md` | T6-00 | todo | |
+| T6-08 | M6 | **Perf S7: role-level `statement_timeout` on Neon (C6-3)** as a migration or documented ops script (no production DB), plus DATABASE_SCHEMA / DEPLOYMENT_GUIDE note | database-engineer | DB role; KNOWN_ISSUES Perf S7 | T6-00 | todo | |
+| T6-09 | M6 | **Frontend a11y / UX hardening (C6-10, C6-4).** Focus-after-rejected-submit guard (rule of `ec8d76a`) in the ~25 components (ticket-new-screen, rfq-create-screen, product-form, …); A11Y-6; UX-7 / UX-10 / UX-11 / UX-13. Playwright `@WF-xxx` assertions for the changed behaviour | frontend-engineer | WF-IDs named in `docs/reviews/M5/ux-reviewer.md`, `accessibility.md`; BR none new | T6-00 | todo | |
+| T6-10 | M6 | **Lighthouse performance work** on `/`, `/search?q=…`, a seed product page, `/buyer`: fixes from the T6-20 baseline, Turbopack `minChunkSize` setting decided (keep with reason, or remove) | frontend-engineer | WF-001, WF-003, WF-006, WF-008 (buyer dashboard) | T6-20, T6-09 | todo | |
+| T6-11 | M6 | **Runner env (H6) + B-54 close-out.** Add `CRON_SECRET` (from `STAGING_CRON_SECRET`) to the e2e step of `.github/workflows/e2e-preview.yml`, scoped to that step; check by name only that `.env.example` lists `BANK_DETAILS_ENCRYPTION_KEY` and `TEST_SUPPORT_SECRET` (never read values); close B-54 | devops-engineer | `e2e-preview.yml`; B-54 | T6-00 | todo | |
+| T6-12 | M6 | **Staging gate tooling (D5).** `scripts/verify.sh` `staging-noindex` / `staging-health` curls send `x-vercel-protection-bypass` when `VERCEL_AUTOMATION_BYPASS_SECRET` is set (adds access, same assertions); new workflow that runs `./scripts/verify.sh all --base-url <staging>` with the staging secrets and uploads the Playwright JSON report. **Check R1 first** | devops-engineer | `scripts/verify.sh`, new `.github/workflows/staging-verify.yml` | T6-11 | todo | |
+| T6-13 | M6 | **Lighthouse CI workflow (D4).** LHCI (free) on `/`, `/search?q=…`, a seed product page, `/buyer` (buyer session from the TSUP-03 `buyer` fixture), mobile + desktop, bypass header; scores in the run log and an artifact. **R1 applies** | devops-engineer | new `.github/workflows/lighthouse.yml`, `lighthouserc.*` | T6-11 | todo | |
+| T6-14 | M6 | **Dependency scan.** `pnpm audit --audit-level high` in `.github/workflows/security.yml`; upgrade or document every high / critical (no open high / critical, GOALS §M6) | devops-engineer | `security.yml`, lockfile | T6-00 | todo | |
+| T6-15 | M6 | **Staging ops.** Image-renditions backfill on staging (DEPLOYMENT_GUIDE), confirm staging migrations and seed are at HEAD, add the T6-06 purge route to `staging-cron.yml`, verify whether `gh workflow run staging-cron.yml --ref develop` works (B-83 note) | devops-engineer | `staging-cron.yml`; C6-3; B-83 | T6-06 | todo | |
+| T6-16 | M6 | **Remote journeys.** Make `m3-inquiry-quotation`, `m3-rfq-award` (@J2), `m4-fulfilment`, `m5-j1-buyer`, `m5-j3-supplier`, `m5-j4-admin` run against staging via TSUP (H1–H5) and real cron calls (H6); no Prisma in the remote path; zero skipped journey tests on staging (D1) | qa | `@J1`–`@J4`; CRON-02…CRON-08; BR-ORD-05, BR-ORD-16, BR-PAY-03, BR-PAY-04, BR-DSP-02, BR-TKT-05, BR-RFQ-05, BR-QT-03 | T6-04, T6-11 | todo | |
+| T6-17 | M6 | **Staff-fixture specs remote** (~52 files with `NEEDS_STAFF_FIXTURE`) using TSUP-03 `staff` + TSUP-05; one `NEEDS_FIXTURE_RESET` spec; convert `NEEDS_DB` specs where TSUP covers the setup | qa | admin / support WF-IDs; TSUP-03, TSUP-05 | T6-00 | todo | |
+| T6-18 | M6 | **Diagnose the 5 remote SEO failures** (`e2e/marketplace/seo-review-fixes.spec.ts:172, :242`; `seo.spec.ts:219, :391, :407`, chromium-1280, run 47397014703): product bug → frontend fix; wrong assertion → fix, never loosen | qa (diagnosis) → frontend-engineer (fix if product) | BR-MKT-04, BR-MKT-06; SEO WF-IDs | — | todo | |
+| T6-19 | M6 | **Staging smoke per WF-ID + coverage report (D1).** A smoke for every WF-ID whose staging tests all skip (renders for its role via TSUP fixtures, no 5xx, axe clean), tagged `@WF-xxx`; a per-WF ran / passed / skipped report from the gate run's Playwright JSON (under `e2e/`) | qa | WF-001…WF-132 | T6-16, T6-17, T6-18 | todo | |
+| T6-20 | M6 | **Lighthouse baseline.** Read the T6-13 run (4 pages × mobile / desktop), list the gaps against perf ≥ 85 / a11y ≥ 95 with causes for T6-10 | performance | WF-001, WF-003, WF-006, WF-008 | T6-13 | todo | |
+| T6-21 | M6 | **Review panel** (read-only, parallel): reviewer; ux-reviewer; security (OWASP Top 10 whole app, `pnpm audit`, new TSUP endpoints, C6-7 / C6-8); accessibility; performance (Lighthouse final run); seo. Reports in `docs/reviews/M6/` | reviewer, ux-reviewer, security, accessibility, performance, seo | all | T6-04…T6-19 | todo | |
+| T6-22 | M6 | **Fix loop** until every report ends `BLOCKING=0` (security `CRITICAL=0 HIGH=0`); "Fixes (T6-22)" section per report | builders per finding | per finding | T6-21 | todo | |
+| T6-23 | M6 | **Docs sync** (docs-sync skill): API_INVENTORY (TSUP-06+, new CRON), TRACEABILITY with the D1 staging-verified status per WF-ID, BUSINESS_RULES, KNOWN_ISSUES (uncovered WF-IDs, B-83, B-96…B-108), TEST_RESULTS (Lighthouse scores), CHANGELOG, DEPLOYMENT_GUIDE, docs naming `FF_RELEASE_M5_MONEY_SUPPORT` | tech-writer | all | T6-22 | todo | |
+| T6-24 | M6 | **Release documents.** `docs/FINAL_HANDOVER.md` (URLs, test-account location only, real counts per D1, known issues, production-readiness), `docs/PERFORMANCE_REPORT.md`, `docs/RELEASE_CHECKLIST.md`; staging-safety evidence: BR-MKT-01…06 (noindex, `MARKETING_MODE` test, no pixels / feeds), BR-NOT-18 (outbox / sandbox), D-24 (no funds move); `node scripts/docs-check.mjs M6` passes | release-manager | all; BR-MKT-01…BR-MKT-06, BR-NOT-18 | T6-23 | todo | |
+| T6-25 | M6 | **Gate + ship.** `./scripts/verify.sh M6` locally (full output); `verify.sh all --base-url <staging>` via the T6-12 workflow ends `VERIFY all: PASS`; push, PR `m6-hardening-staging` → develop, `./scripts/merge-milestone.sh M6`; checkpoint; PROGRAM_STATE M6 verified | CTO + release-manager | all | T6-24 | todo | |
 
 ## M1 parallel batches
 Tasks in one batch touch non-overlapping files and can run at the same time on `m1-supply`.
@@ -376,3 +402,63 @@ At most 4 agents run at once on `m5-money-trust-support` (same branch, no worktr
 **Carry-over mapping:** C5-1 → T5-09 (Finance Exceptions, B-97 off); C5-2 → T5-02 (contract) + T5-08 (drop `NOT_YET_IN_CONTRACT`); C5-3 → T5-02 (ORD-15) + T5-12 + T5-18 (`order-list.tsx`); C5-4 → T5-02 + T5-09 (AORD-04 keeps refusing, D4); C5-5 → **T5-00**; C5-6 → M6 (not planned here; T5-29 writes the M6 carry-over).
 
 **Blocker impact on order:** no M5 workflow is blocked (scope §4). B-96…B-101 (issues #28…#33) defaults are built behind off flags or as display definitions (B-100). B-83 means CRON-07/08 run by hand on staging; the gate is local. B-54 affects only the remote run in T5-26.
+
+## M6 plan (5 Dec 2026, project-manager)
+Branch `m6-hardening-staging` (base PR #42 `chore/m5-post-merge`). Scope: `docs/reviews/M6/scope.md`. No new WF-IDs: all 132 screens plus `@J1`–`@J4` are in scope. Task rows T6-00…T6-25 are in the main table above.
+
+### CTO decisions
+| ID | Decision | Tasks |
+|---|---|---|
+| D1 | B-108 default accepted for M6 (issue #44 stays open for the founder). A screen counts as re-verified on staging only if at least one of its `@WF` tests ran and passed against staging. Journeys count only with zero skipped journey tests. Screens that only have NEEDS_DB tests get a staging smoke test. Anything still not covered goes to KNOWN_ISSUES and FINAL_HANDOVER and is never counted | T6-16, T6-17, T6-19, T6-23, T6-24 |
+| D2 | No controllable clock on staging (H4 rejected for staging). Journeys age their own namespaced rows through a new test-support endpoint (H3), then call the real cron routes at real time with `CRON_SECRET` (H6). solution-architect amends ADR-010 item 6 and writes ADR-012 "remote test harness" (H1–H6, namespace isolation, audit rows kept, staging/test only, secret header) | T6-02, T6-03, T6-04, T6-11, T6-16 |
+| D3 | Already fixed by the CTO: `fb623e7` (feature-flags test, C6-2 follow-up) | T6-01 |
+| D4 | Lighthouse runs in a GitHub Actions workflow (`workflow_dispatch`) against the staging URL with the bypass header, signed in as a buyer for the dashboard. The scores are read from the run's log or artifact | T6-13, T6-20, T6-21 |
+| D5 | `verify.sh all --base-url` runs in GitHub Actions (the only place the staging secrets exist) through a `workflow_dispatch` workflow. devops may make `verify.sh`'s staging curl checks send the bypass header when `VERCEL_AUTOMATION_BYPASS_SECRET` is set (adds access, does not weaken the checks) | T6-12, T6-25 |
+
+### Risks
+- **R1 (D4, D5):** GitHub only dispatches `workflow_dispatch` workflows whose file exists on the default branch (`main`, founder-owned), and B-83 records a 404 for exactly this. New workflows on `m6-hardening-staging` / `develop` may therefore not be dispatchable. T6-12 / T6-13 check this first. Fallback (no new access, no push to `main`): also trigger on `deployment_status` for `develop` and `m<N>-*` deployments, as `e2e-preview.yml` already does, or on `push` to `m6-hardening-staging`. The CTO confirms the fallback before devops uses it.
+- **R2:** staging jobs are global. Real cron calls in T6-16 also process genuinely due staging rows (the same effect as the daily run B-83 prevents). This is accepted by D2.
+
+### Carry-over mapping
+C6-1 → T6-00; C6-2 → done `2ebc098` + T6-01 (`fb623e7`); C6-3 → T6-08 (S7), T6-15 (renditions backfill), B-83 founder (T6-15 only checks the dispatch workaround); C6-4 → T6-07 (escaping, exports), T6-09 (UX-7/10/11/13, A11Y-6), T6-10 (Lighthouse, `minChunkSize`), T6-13 / T6-20; C6-5 → founder (B-107 issue #43, B-30), out of M6; C6-6 → founder, listed in T6-23 / T6-24; C6-7 / C6-9 → T6-05; C6-8 → T6-03 (contract), T6-06, T6-15 (schedule); C6-10 → T6-09.
+
+### Shared-file ownership (one owner at a time; others report needed changes instead of editing)
+| Shared file | Owner task(s), in order |
+|---|---|
+| `packages/shared/src/feature-flags.ts` (+ test) | T6-00 |
+| `packages/shared/src/schemas/m1.ts` (`TEST_FIXTURES`) | T6-04 |
+| `docs/DECISIONS.md` | T6-02 |
+| `docs/api/openapi.yaml`, `docs/API_INVENTORY.md` | T6-03 → T6-23 |
+| `apps/web/src/server/services/test-support.ts`, `apps/web/src/app/api/test-support/**` | T6-04 |
+| `apps/web/src/server/http/cron.ts`, cron route registry | T6-06 |
+| 2FA / session server modules | T6-05 |
+| search repositories, export routes | T6-07 |
+| `packages/db/prisma/**`, `docs/DATABASE_SCHEMA.md` | T6-08 |
+| `apps/web/src/components/**`, `apps/web/src/app/{buyer,supplier,admin,support}/**` | T6-00 (FE part) → T6-09 → T6-10 / T6-18 fix |
+| `next.config.*` | T6-10 |
+| `.github/workflows/e2e-preview.yml` | T6-11 |
+| `scripts/verify.sh`, new `staging-verify.yml` | T6-12 |
+| new `lighthouse.yml`, `lighthouserc.*` | T6-13 |
+| `.github/workflows/security.yml`, `pnpm-lock.yaml` | T6-14 (a backend / frontend task that needs a dependency asks T6-14) |
+| `.github/workflows/staging-cron.yml` | T6-15 |
+| `e2e/journeys/**`, `e2e/journeys/harness.ts`, `m3/m5-helpers.ts`, `e2e/buyer/m4-order-fixtures.ts` | T6-16 |
+| `e2e/{admin,support,supplier,buyer}/**` specs (other than the journey fixtures) | T6-17 → T6-19 |
+| `e2e/marketplace/seo*.spec.ts` | T6-18 |
+| `docs/FINAL_HANDOVER.md`, `PERFORMANCE_REPORT.md`, `RELEASE_CHECKLIST.md` | T6-24 |
+
+### Waves (at most 4 agents at once on `m6-hardening-staging`, no worktrees)
+| Wave | Run together | Notes |
+|---|---|---|
+| W0 clean-up | T6-00 (backend part, then frontend part) ∥ T6-18 diagnosis (qa, read-only plus SEO specs) | T6-00 first: most later tasks touch files it edits |
+| W1 contracts | T6-02 → T6-03 (api-architect starts once ADR-012 is committed) ∥ T6-11 ∥ T6-14 ∥ T6-08 | devops tasks touch only their workflow files |
+| W2 build | T6-04 ∥ T6-09 ∥ T6-12 → T6-13 ∥ T6-17 | backend, frontend, devops and qa file sets do not overlap |
+| W3 build 2 | T6-05 → T6-06 → T6-07 (one backend agent, sequential) ∥ T6-16 (after T6-04, T6-11) ∥ T6-20 (after T6-13) ∥ T6-15 (after T6-06) | |
+| W4 finish | T6-10 (after T6-20) ∥ T6-19 (after T6-16, T6-17, T6-18) ∥ T6-18 product fix if any | Then trigger the staging gate workflow once as a dry run |
+| W5 review | T6-21 (wave 1: reviewer ∥ security ∥ performance; wave 2: ux-reviewer ∥ accessibility ∥ seo) | security covers OWASP, `pnpm audit`, TSUP |
+| W6 fix | T6-22 | Re-run the affected checks |
+| W7 docs | T6-23 → T6-24 | release-manager also gathers staging-safety evidence |
+| W8 gate | T6-25 | `verify.sh M6` locally + `verify.sh all --base-url` in Actions |
+
+**Critical path:** T6-00 → T6-02 → T6-03 → T6-04 → T6-16 → T6-19 → T6-21 → T6-22 → T6-23 → T6-24 → T6-25. The Lighthouse chain (T6-11 → T6-13 → T6-20 → T6-10) runs alongside it with about one wave of slack.
+
+**Blocker impact on order:** no M6 task waits for the founder. B-107 (issue #43) is logged only, and the code keeps its current behaviour. For B-108 (issue #44), the default is adopted as D1. B-83 does not block the remote journeys once H3 + H6 exist. B-96…B-106 are listed only as known issues. B-54 closes in T6-11. R1 can reorder T6-12 / T6-13 but does not block the other waves.

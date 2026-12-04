@@ -54,8 +54,10 @@
       "pr": "41"
     },
     "M6": {
-      "status": "pending",
-      "attempts": 0
+      "status": "in_progress",
+      "attempts": 1,
+      "branch": "m6-hardening-staging",
+      "updated": "2026-12-04T19:28:17.195Z"
     }
   }
 }
