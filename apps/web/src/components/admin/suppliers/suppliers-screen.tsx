@@ -232,7 +232,7 @@ export function SuppliersScreen({
             onCheckedChange={(c) => setDraft({ ...draft, flagged: c === true })}
           />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="primary" data-testid="apply-filters">
+            <Button type="submit" variant="secondary" data-testid="apply-filters">
               Apply Filters
             </Button>
             {filtered ? (

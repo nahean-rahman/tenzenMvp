@@ -134,6 +134,7 @@ export function AdminInvoicesScreen({
     {
       id: "issued",
       header: "Issued",
+      showFrom: "5xl",
       cell: (i) => (
         <span className="whitespace-nowrap">
           <DateText value={i.issuedAt} />
@@ -216,7 +217,7 @@ export function AdminInvoicesScreen({
           <DatePicker value={draft.to} onValueChange={(v) => setDraft({ ...draft, to: v })} />
         </FormField>
         <div className="flex flex-wrap gap-2 @2xl:col-span-3 @5xl:col-span-1">
-          <Button type="submit" variant="primary" data-testid="apply-filters">
+          <Button type="submit" variant="secondary" data-testid="apply-filters">
             Apply Filters
           </Button>
           {filtered ? (
@@ -266,7 +267,7 @@ export function AdminInvoicesScreen({
       ) : (
         <>
           <DataTable<InvoiceSummary>
-            tableFrom="5xl"
+            tableFrom="52rem"
             mobileStatus="below"
             label="Invoices"
             columns={columns}

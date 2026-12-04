@@ -169,8 +169,9 @@ test.describe("@WF-068 order operations monitor", () => {
 
     await open(page, `/admin/orders?q=${p.tok}`);
     await expect.poll(() => listedIds(page).then((x) => new Set(x))).toEqual(new Set([live.publicId, overdue.publicId]));
-    if (page.viewportSize()!.width >= 1440) {
-      // UX-2 (T4-43): Open and Flag are inside the table box, no sideways scroll.
+    if (page.viewportSize()!.width >= 1280) {
+      // UX-2 (T4-43; M5 UX-2): from 1280 beside the sidebar the monitor is a table (not cards), with Open and Flag
+      // inside the table box and no sideways scroll.
       await expectTableFitsBox(page.getByTestId("table-view"));
     } else {
       // UX-4 (T4-43): the long status badge sits under the title on cards.

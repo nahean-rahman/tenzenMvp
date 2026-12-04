@@ -91,3 +91,41 @@ test.describe("admin console tables at 1280 and 1440 px", () => {
     await expectNoHorizontalOverflow(page);
   });
 });
+
+// M5 UX-2: the M5 work queues are tables (not cards) from 1280 beside the console sidebar, and low-priority columns
+// step aside so no table box scrolls sideways; also checked just above the narrowest width that shows each table.
+test.describe("M5 work queues from about 1150 px to 1440 px", () => {
+  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+
+  const QUEUES: { path: string; roles: Parameters<typeof staffPage>[1]; tables: string[]; minWidth: number }[] = [
+    { path: "/admin/finance?tab=operations", roles: ["finance"], tables: ["Payments pending clearance", "Open settlements"], minWidth: 1160 },
+    { path: "/admin/finance/settlements", roles: ["finance"], tables: ["Settlements"], minWidth: 1160 },
+    { path: "/admin/finance/invoices", roles: ["finance"], tables: ["Invoices"], minWidth: 1160 },
+    { path: "/admin/orders", roles: ["operations"], tables: ["Orders"], minWidth: 1160 },
+    { path: "/support/tickets?view=all", roles: ["support"], tables: ["All tickets"], minWidth: 1150 },
+    { path: "/support/sla", roles: ["support"], tables: ["Recent SLA breaches"], minWidth: 1150 },
+  ];
+
+  test("@WF-071 @WF-100 @WF-068 @WF-078 @WF-081 work queues show tables that fit their box (no cards, no sideways scroll)", async ({ page }, info) => {
+    onlyWide(info);
+    test.setTimeout(180_000);
+    const own = info.project.name === "chromium-1440" ? 1440 : 1280;
+    for (const q of QUEUES) {
+      await page.context().clearCookies();
+      await staffPage(page, q.roles, `wide-m5-${q.roles.join("-")}`);
+      for (const width of own === 1280 ? [q.minWidth, 1280] : [1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(q.path);
+        await ready(page);
+        for (const name of q.tables) {
+          const box = page.getByTestId("table-view").filter({ has: page.getByRole("table", { name, exact: true }) });
+          await expect(box, `${q.path} ${name} at ${width}`).toBeVisible();
+          await expect(box.locator("tbody tr").first()).toBeVisible();
+          const m = await box.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+          expect(m.scroll, `${q.path} ${name} at ${width}: ${m.scroll} px in ${m.client} px`).toBeLessThanOrEqual(m.client + 1);
+        }
+        await expectNoHorizontalOverflow(page);
+      }
+    }
+  });
+});

@@ -295,7 +295,7 @@ export function TradeListScreen({
             />
           ) : null}
           <div className="flex flex-wrap gap-2 @2xl:col-span-2 @4xl:col-span-4 @6xl:col-span-1">
-            <Button type="submit" variant="primary" data-testid="apply-filters">
+            <Button type="submit" variant="secondary" data-testid="apply-filters">
               Apply Filters
             </Button>
             {filtered ? (

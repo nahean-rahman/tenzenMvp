@@ -4,7 +4,8 @@
 // All · Eligible · Upcoming · Blocked with the server's counts. Row actions Clear / Put On Hold (reason) / Release Hold /
 // Record Payment Receipt for `admin.finance.clear`; "Details" opens the PAY-09 drawer. The server re-checks the
 // clearance predicate, the dispute hold and the keys on every action.
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { FocusFallbackProvider, rowActionFallback, type FocusFallback } from "@tenzen/ui/focus";
 import { Search } from "lucide-react";
 import {
   Button,
@@ -60,6 +61,18 @@ export function ClearanceQueue({
   const cursor = cursors[cursors.length - 1];
   const [drawer, setDrawer] = useState<string | null>(null);
   const [act, setAct] = useState<{ action: PaymentAction; payment: AdminPayment } | null>(null);
+  // A11Y-1: when an action removes its row (Clear) or its button (Hold → Release), focus moves to the row now at that
+  // position, else the queue heading, instead of <body>.
+  const sectionRef = useRef<HTMLElement>(null);
+  const fallback = useRef<FocusFallback | undefined>(undefined);
+  const startAction = (action: PaymentAction, payment: AdminPayment) => {
+    fallback.current = rowActionFallback(
+      () => sectionRef.current,
+      payment.id,
+      () => document.getElementById("clearance-heading"),
+    );
+    setAct({ action, payment });
+  };
   const { res, reload } = useResource(
     () =>
       listClearanceQueue({
@@ -89,13 +102,22 @@ export function ClearanceQueue({
               <RecordId id={p.order.id} />
             </TextLink>
           }
-          sub={p.order.buyer.name}
+          sub={
+            <>
+              {p.order.buyer.name}
+              {/* UX-2: while the supplier column is hidden (narrow table), the supplier sits under the buyer. */}
+              <span className="hidden @min-[52rem]:block @4xl:hidden">
+                to {p.order.supplier.name}
+              </span>
+            </>
+          }
         />
       ),
     },
     {
       id: "supplier",
       header: "Supplier",
+      showFrom: "4xl",
       mobile: "field",
       cell: (p) => <Stack title={p.order.supplier.name} sub={p.order.supplier.id} />,
     },
@@ -115,6 +137,7 @@ export function ClearanceQueue({
     {
       id: "receipt",
       header: "Receipt",
+      showFrom: "5xl",
       cell: (p) => (
         <span className="t-small text-ink-muted">
           {p.receiptRecorded ? "Recorded" : "Not recorded"}
@@ -131,6 +154,7 @@ export function ClearanceQueue({
 
   return (
     <section
+      ref={sectionRef}
       aria-labelledby="clearance-heading"
       className="flex flex-col gap-4"
       data-testid="clearance-queue"
@@ -197,7 +221,7 @@ export function ClearanceQueue({
       ) : (
         <>
           <DataTable<AdminPayment>
-            tableFrom="5xl"
+            tableFrom="52rem"
             mobileStatus="below"
             label="Payments pending clearance"
             columns={columns}
@@ -211,12 +235,12 @@ export function ClearanceQueue({
               const a = paymentActions(p, caps.clear);
               const id = p.order.id;
               return (
-                <span className="flex flex-wrap gap-2">
+                <span className="flex flex-wrap gap-2" data-row-actions={p.id}>
                   {a.clear ? (
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       size="sm"
-                      onClick={() => setAct({ action: "clear", payment: p })}
+                      onClick={() => startAction("clear", p)}
                       aria-label={`Clear the payment for ${id}`}
                       data-testid={`clear-${id}`}
                     >
@@ -227,7 +251,7 @@ export function ClearanceQueue({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setAct({ action: "hold", payment: p })}
+                      onClick={() => startAction("hold", p)}
                       aria-label={`Put the payment for ${id} on hold`}
                       data-testid={`hold-${id}`}
                     >
@@ -238,7 +262,7 @@ export function ClearanceQueue({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setAct({ action: "release", payment: p })}
+                      onClick={() => startAction("release", p)}
                       aria-label={`Release the hold on ${id}`}
                       data-testid={`release-${id}`}
                     >
@@ -249,7 +273,7 @@ export function ClearanceQueue({
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setAct({ action: "record_receipt", payment: p })}
+                      onClick={() => startAction("record_receipt", p)}
                       aria-label={`Record Receipt for ${id}`}
                       data-testid={`receipt-${id}`}
                     >
@@ -286,17 +310,19 @@ export function ClearanceQueue({
           ) : null}
         </>
       )}
-      {act ? (
-        <PaymentActionDialog
-          action={act.action}
-          payment={act.payment}
-          onClose={() => setAct(null)}
-          onDone={() => {
-            setAct(null);
-            changed();
-          }}
-        />
-      ) : null}
+      <FocusFallbackProvider value={() => fallback.current?.()}>
+        {act ? (
+          <PaymentActionDialog
+            action={act.action}
+            payment={act.payment}
+            onClose={() => setAct(null)}
+            onDone={() => {
+              setAct(null);
+              changed();
+            }}
+          />
+        ) : null}
+      </FocusFallbackProvider>
       {drawer ? (
         <PaymentDrawer
           paymentId={drawer}

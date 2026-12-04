@@ -162,7 +162,7 @@ function SlaDashboardBody({ d, days }: { d: SlaDashboard; days: number }) {
     { id: "priority", header: "Priority", mobile: "field", cell: (t) => <TicketPriorityBadge priority={t.priority} /> },
     { id: "status", header: "Status", mobile: "status", cell: (t) => <TicketStatusBadge status={t.status} /> },
     { id: "sla", header: "SLA", mobile: "field", cell: (t) => <SlaCell sla={t.sla} variant="text" /> },
-    { id: "assignee", header: "Assignee", cell: (t) => t.assignee?.name ?? <span className="text-ink-muted">Unassigned</span> },
+    { id: "assignee", header: "Assignee", showFrom: "5xl", cell: (t) => t.assignee?.name ?? <span className="text-ink-muted">Unassigned</span> },
   ];
   return (
     <>
@@ -189,7 +189,7 @@ function SlaDashboardBody({ d, days }: { d: SlaDashboard; days: number }) {
         {d.recentBreaches.length === 0 ? (
           <EmptyState headingLevel={3} title="No breaches in this period" description="Tickets that miss a target appear here." />
         ) : (
-          <DataTable label="Recent SLA breaches" columns={breachCols} rows={d.recentBreaches} getRowId={(t) => t.id} getRowLabel={(t) => `${t.id} ${t.subject}`} manualSort tableFrom="5xl" />
+          <DataTable label="Recent SLA breaches" columns={breachCols} rows={d.recentBreaches} getRowId={(t) => t.id} getRowLabel={(t) => `${t.id} ${t.subject}`} manualSort tableFrom="3xl" />
         )}
       </Card>
     </>

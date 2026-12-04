@@ -17,6 +17,7 @@ import {
   Select,
   getStatus,
 } from "@tenzen/ui";
+import { FocusFallbackProvider, type FocusFallback } from "@tenzen/ui/focus";
 import { ListSkeleton, LoadFailure, PageHeader, useResource } from "@/components/admin/common/ui";
 import { listSettlements } from "../api";
 import { FinanceNav } from "../ui";
@@ -49,7 +50,11 @@ export function SettlementsScreen({
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors[cursors.length - 1];
   const [creating, setCreating] = useState(false);
-  const [act, setAct] = useState<{ action: SettlementAction; s: SettlementRow } | null>(null);
+  const [act, setAct] = useState<{
+    action: SettlementAction;
+    s: SettlementRow;
+    fallback: FocusFallback;
+  } | null>(null);
   const { res, reload } = useResource(
     () =>
       listSettlements({
@@ -160,7 +165,7 @@ export function SettlementsScreen({
             rows={res.data.items}
             canSettle={caps.settle}
             viewerId={viewerId}
-            onAction={(action, s) => setAct({ action, s })}
+            onAction={(action, s, fallback) => setAct({ action, s, fallback })}
             empty={
               filtered ? (
                 <EmptyState
@@ -201,16 +206,18 @@ export function SettlementsScreen({
         />
       ) : null}
       {act ? (
-        <SettlementActionDialog
-          action={act.action}
-          settlement={act.s}
-          viewerId={viewerId}
-          onClose={() => setAct(null)}
-          onDone={() => {
-            setAct(null);
-            void reload({ quiet: true });
-          }}
-        />
+        <FocusFallbackProvider value={act.fallback}>
+          <SettlementActionDialog
+            action={act.action}
+            settlement={act.s}
+            viewerId={viewerId}
+            onClose={() => setAct(null)}
+            onDone={() => {
+              setAct(null);
+              void reload({ quiet: true });
+            }}
+          />
+        </FocusFallbackProvider>
       ) : null}
     </div>
   );

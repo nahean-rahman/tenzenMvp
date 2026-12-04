@@ -11,7 +11,8 @@
 //   by the target team with a note (TKT-16).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { guardFocus, rowActionFallback } from "@tenzen/ui/focus";
 import { Plus, Search } from "lucide-react";
 import {
   TICKET_CATEGORIES,
@@ -222,7 +223,7 @@ function ListView({
       ),
     },
     { id: "requester", header: "Requester", mobile: "field", cell: (t) => <RequesterLine r={t.requester} /> },
-    { id: "category", header: "Category", defaultHidden: false, cell: (t) => ticketCategoryLabel(t.category) },
+    { id: "category", header: "Category", defaultHidden: true, cell: (t) => ticketCategoryLabel(t.category) },
     { id: "priority", header: "Priority", mobile: "field", cell: (t) => <TicketPriorityBadge priority={t.priority} /> },
     { id: "status", header: "Status", mobile: "status", cell: (t) => <TicketStatusBadge status={t.status} /> },
     { id: "sla", header: "SLA", mobile: "field", cell: (t) => <SlaCell sla={t.sla} variant="text" /> },
@@ -234,6 +235,7 @@ function ListView({
     {
       id: "related",
       header: "Related",
+      showFrom: "5xl",
       cell: (t) =>
         t.related ? (
           <Stack title={<RecordId id={t.related.id} />} sub={humanise(t.related.type)} />
@@ -244,6 +246,7 @@ function ListView({
     {
       id: "updated",
       header: "Updated",
+      showFrom: "5xl",
       cell: (t) => <DateText value={t.updatedAt} />,
     },
   ];
@@ -338,7 +341,7 @@ function ListView({
               getRowId={(t) => t.id}
               getRowLabel={(t) => `${t.id} ${t.subject}`}
               manualSort
-              tableFrom="5xl"
+              tableFrom="3xl"
               selectable={canManage}
               selectedIds={selected}
               onSelectedIdsChange={setSelected}
@@ -554,6 +557,7 @@ function QueueView({ canManage }: { canManage: boolean }) {
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ id: string; failure: ApiFailure } | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
 
   if (res.state === "loading") return <QueueBoard groups={[]} agents={[]} loading />;
   if (res.state === "error")
@@ -584,6 +588,12 @@ function QueueView({ canManage }: { canManage: boolean }) {
       setFailure({ id: ticketId, failure: { ok: false, status: 422, code: "VALIDATION_FAILED", reason: null, message: "Choose an agent first.", issues: [], requestId: null, details: {} } });
       return;
     }
+    const trigger = document.getElementById(`queue-assign-${ticketId}`);
+    const fallback = rowActionFallback(
+      () => boardRef.current,
+      ticketId,
+      () => boardRef.current?.querySelector<HTMLElement>("h2, h3") ?? null,
+    );
     setBusy(ticketId);
     setFailure(null);
     const r = await assignTicket(ticketId, agentId);
@@ -593,11 +603,14 @@ function QueueView({ canManage }: { canManage: boolean }) {
       return;
     }
     toast.toast({ tone: "success", title: `${ticketId} assigned to ${r.data.assignee?.name ?? "the agent"}` });
+    // A11Y-1: the assigned ticket leaves the queue with its Assign button; focus moves to the next ticket's Assign, else
+    // the Unassigned heading or the page h1, instead of <body>.
+    guardFocus(trigger, fallback);
     void reload({ quiet: true });
   };
 
   return (
-    <div data-testid="queue-board" className="flex flex-col gap-4">
+    <div ref={boardRef} data-testid="queue-board" className="flex flex-col gap-4">
       <p className="t-small text-ink-muted" data-testid="queue-manual-note">
         Tickets are assigned manually. Automatic routing rules are not switched on.
       </p>
@@ -608,22 +621,32 @@ function QueueView({ canManage }: { canManage: boolean }) {
         {...(canManage
           ? {
               renderTicketAction: (t) => (
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1.5" data-row-actions={t.id}>
                   <div className="flex flex-wrap items-center gap-2">
                     <Select
                       aria-label={`Agent for ${t.id}`}
+                      {...(failure?.id === t.id ? { invalid: true, "aria-describedby": `queue-error-${t.id}` } : {})}
                       placeholder="Choose an agent"
                       value={picks[t.id] || undefined}
                       onValueChange={(v) => setPicks((p) => ({ ...p, [t.id]: v }))}
                       options={agents.map((a) => ({ value: a.id, label: `${a.name} (${a.openCount} open)` }))}
                       className="min-w-0 flex-1"
                     />
-                    <Button size="sm" variant="secondary" loading={busy === t.id} onClick={() => void assign(t.id)} data-testid={`queue-assign-${t.id}`}>
+                    <Button
+                      id={`queue-assign-${t.id}`}
+                      size="sm"
+                      variant="secondary"
+                      loading={busy === t.id}
+                      onClick={() => void assign(t.id)}
+                      aria-label={`Assign ${t.id}`}
+                      data-row-primary
+                      data-testid={`queue-assign-${t.id}`}
+                    >
                       Assign
                     </Button>
                   </div>
                   {failure?.id === t.id ? (
-                    <p role="alert" className="t-small text-error-strong">
+                    <p id={`queue-error-${t.id}`} role="alert" className="t-small text-error-strong">
                       {failure.failure.message && failure.failure.status === 422 && !failure.failure.issues.length
                         ? failure.failure.message
                         : describeFailure(failure.failure)}

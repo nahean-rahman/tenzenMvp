@@ -52,18 +52,33 @@ export interface Column<T> {
    * Columns without a role are not shown on cards.
    */
   mobile?: "title" | "status" | "field";
+  /**
+   * Low-priority column: in the table view it shows only once the DataTable is at least this wide (container query),
+   * so a work queue fits beside the console sidebar at 1024-1279 px without scrolling sideways (M5 UX-2). Cards are
+   * unaffected.
+   */
+  showFrom?: "4xl" | "5xl" | "6xl";
 }
+
+// Static class strings so Tailwind generates them.
+const SHOW_FROM: Record<NonNullable<Column<unknown>["showFrom"]>, string> = {
+  "4xl": "hidden @4xl:table-cell", // 896 px
+  "5xl": "hidden @5xl:table-cell", // 1024 px
+  "6xl": "hidden @6xl:table-cell", // 1152 px
+};
 
 /**
  * Container widths (Tailwind `@container` sizes) from which the real table replaces the card list. The switch follows
  * the table's own width, not the viewport: beside the console sidebar a 768 px viewport leaves about 450 px, too
  * narrow for a multi-column table (UX-21/UX-22, M1 UX review).
  */
-export type DataTableBreakpoint = "2xl" | "3xl" | "4xl" | "5xl";
+export type DataTableBreakpoint = "2xl" | "3xl" | "52rem" | "4xl" | "5xl";
 // Static class strings so Tailwind generates them.
 const VIEW: Record<DataTableBreakpoint, { table: string; cards: string }> = {
   "2xl": { table: "@2xl:block", cards: "@2xl:hidden" }, // 672 px
   "3xl": { table: "@3xl:block", cards: "@3xl:hidden" }, // 768 px
+  // 832 px: a work queue beside the console sidebar is a table from about 1150 px viewports (M5 UX-2).
+  "52rem": { table: "@min-[52rem]:block", cards: "@min-[52rem]:hidden" },
   "4xl": { table: "@4xl:block", cards: "@4xl:hidden" }, // 896 px
   "5xl": { table: "@5xl:block", cards: "@5xl:hidden" }, // 1024 px
 };
@@ -308,6 +323,7 @@ export function DataTable<T>({
                     className={cn(
                       "t-label-caps px-4 py-3 whitespace-nowrap text-ink-muted",
                       alignCls[c.align ?? "left"],
+                      c.showFrom && SHOW_FROM[c.showFrom],
                     )}
                   >
                     {c.sortValue ? (
@@ -370,7 +386,11 @@ export function DataTable<T>({
                     {visible.map((c) => (
                       <td
                         key={c.id}
-                        className={cn("t-body px-4 py-3 text-ink", alignCls[c.align ?? "left"])}
+                        className={cn(
+                          "t-body px-4 py-3 text-ink",
+                          alignCls[c.align ?? "left"],
+                          c.showFrom && SHOW_FROM[c.showFrom],
+                        )}
                       >
                         {c.cell(row)}
                       </td>

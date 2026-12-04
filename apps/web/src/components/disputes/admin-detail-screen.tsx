@@ -197,7 +197,7 @@ export function AdminDisputeScreen({
           </span>
         </InlineAlert>
       ) : null}
-      <div className="grid gap-6 @5xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid gap-6 @4xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-6">
           {tab === "case" ? (
             <CaseTab d={d} messages={msgs.res} onChanged={refresh} />
@@ -214,7 +214,12 @@ export function AdminDisputeScreen({
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <StatusCard d={d} />
-          <ActionsCard d={d} onChanged={refresh} escalationRouting={escalationRouting} />
+          <ActionsCard
+            d={d}
+            onChanged={refresh}
+            escalationRouting={escalationRouting}
+            onMediationTab={tab === "mediation"}
+          />
         </div>
       </div>
     </div>
@@ -288,10 +293,13 @@ function ActionsCard({
   d,
   onChanged,
   escalationRouting,
+  onMediationTab,
 }: {
   d: AdminDispute;
   onChanged: (next?: AdminDispute) => void;
   escalationRouting: boolean;
+  /** UX-12: the link to the mediation workspace is not offered while it is the open tab. */
+  onMediationTab: boolean;
 }) {
   const toast = useToast();
   const hid = useId();
@@ -408,9 +416,11 @@ function ActionsCard({
           ) : null}
         </div>
       )}
-      <Button asChild variant="ghost" size="sm" className="self-start">
-        <Link href={disputeHref(d.id, "mediation")}>Open Mediation Workspace</Link>
-      </Button>
+      {onMediationTab ? null : (
+        <Button asChild variant="ghost" size="sm" className="self-start">
+          <Link href={disputeHref(d.id, "mediation")}>Open Mediation Workspace</Link>
+        </Button>
+      )}
 
       {pending === "assign" ? (
         <AssignDialog

@@ -346,7 +346,7 @@ export function AuditScreen({ initial, canExport }: { initial: AuditUrlState; ca
           </>
         ) : null}
         <div className="flex flex-wrap items-end gap-2 md:col-span-2 lg:col-span-4">
-          <Button type="submit" variant="primary" data-testid="audit-apply">
+          <Button type="submit" variant="secondary" data-testid="audit-apply">
             <Filter aria-hidden="true" size={16} /> Apply Filters
           </Button>
           <Button type="button" variant="ghost" onClick={clearAll} data-testid="audit-clear">

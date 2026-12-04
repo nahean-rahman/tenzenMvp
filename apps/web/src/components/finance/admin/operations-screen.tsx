@@ -7,6 +7,7 @@
 // "Reconciled" are not settlement states (08 §I): payment holds show in the clearance queue.
 import { useState } from "react";
 import { Button, EmptyState, TwoPersonApprovalBanner } from "@tenzen/ui";
+import { FocusFallbackProvider, type FocusFallback } from "@tenzen/ui/focus";
 import { ListSkeleton, LoadFailure, PageHeader, useResource } from "@/components/admin/common/ui";
 import { financeExportPath, listSettlements, type ClearanceView } from "../api";
 import { ExportDialog, FinanceNav, TextLink } from "../ui";
@@ -32,7 +33,11 @@ export function FinanceOperationsScreen({
 }) {
   const [creating, setCreating] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [act, setAct] = useState<{ action: SettlementAction; s: SettlementRow } | null>(null);
+  const [act, setAct] = useState<{
+    action: SettlementAction;
+    s: SettlementRow;
+    fallback: FocusFallback;
+  } | null>(null);
   const open = useResource(
     () => listSettlements({ status: ["scheduled", "processing", "failed"], limit: 50 }),
     [],
@@ -136,7 +141,8 @@ export function FinanceOperationsScreen({
             rows={open.res.data.items}
             canSettle={caps.settle}
             viewerId={viewerId}
-            onAction={(action, s) => setAct({ action, s })}
+            onAction={(action, s, fallback) => setAct({ action, s, fallback })}
+            headingId="batches-heading"
             label="Open settlements"
             empty={
               <EmptyState
@@ -167,16 +173,18 @@ export function FinanceOperationsScreen({
         />
       ) : null}
       {act ? (
-        <SettlementActionDialog
-          action={act.action}
-          settlement={act.s}
-          viewerId={viewerId}
-          onClose={() => setAct(null)}
-          onDone={() => {
-            setAct(null);
-            refresh();
-          }}
-        />
+        <FocusFallbackProvider value={act.fallback}>
+          <SettlementActionDialog
+            action={act.action}
+            settlement={act.s}
+            viewerId={viewerId}
+            onClose={() => setAct(null)}
+            onDone={() => {
+              setAct(null);
+              refresh();
+            }}
+          />
+        </FocusFallbackProvider>
       ) : null}
       {exporting ? (
         <ExportDialog

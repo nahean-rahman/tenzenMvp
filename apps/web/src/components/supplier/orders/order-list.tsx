@@ -123,6 +123,7 @@ export function OrderList({ tab, q, canShip }: { tab: OrderTab; q: string; canSh
     {
       id: "placed",
       header: "Placed",
+      showFrom: "5xl",
       cell: (r) => <DateText value={r.submittedAt ?? r.createdAt} />,
     },
     {
@@ -135,6 +136,8 @@ export function OrderList({ tab, q, canShip }: { tab: OrderTab; q: string; canSh
     {
       id: "payment",
       header: "Payment",
+      // M5 UX-2: below about 1270 px beside the sidebar the payment status steps aside so the table fits (as on cards).
+      showFrom: "4xl",
       cell: (r) => <PaymentStatusBadge status={r.paymentStatus} />,
     },
     {
@@ -326,7 +329,7 @@ export function OrderList({ tab, q, canShip }: { tab: OrderTab; q: string; canSh
               getRowLabel={(r) => r.id}
               manualSort
               columnToggle={false}
-              tableFrom="5xl"
+              tableFrom="3xl"
               // UX-4 (T4-43): long statuses ("Cancelled — not accepted in time") sit under the title on cards.
               mobileStatus="below"
               rowActions={rowActions}

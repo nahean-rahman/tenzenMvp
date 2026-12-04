@@ -224,7 +224,7 @@ export function AdminDisputesScreen({
             />
           </div>
           <div className="flex flex-wrap gap-2 @2xl:col-span-2 @5xl:col-span-1">
-            <Button type="submit" variant="primary" data-testid="apply-filters">
+            <Button type="submit" variant="secondary" data-testid="apply-filters">
               Apply Filters
             </Button>
             {filtered ? (
@@ -445,7 +445,11 @@ function columns(showPriority: boolean): Column<AdminDisputeSummary>[] {
       mobile: "field",
       cell: (r) => (r.owner ? r.owner.name : <span className="text-ink-muted">Unassigned</span>),
     },
-    { id: "age", header: "Age", cell: (r) => ageText(r.openedAt) },
+    {
+      id: "age",
+      header: "Age",
+      cell: (r) => <span className="whitespace-nowrap">{ageText(r.openedAt)}</span>,
+    },
     { id: "status", header: "Status", mobile: "status", cell: (r) => <StatusCell r={r} /> },
   );
   return cols;
