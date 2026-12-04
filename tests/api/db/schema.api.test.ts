@@ -122,6 +122,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261202030000_m4_message_kind",
       "20261203000000_m4_shipments_updated_at_idx", // T4-43, performance review M4 P3
       "20261203100000_m5_money_trust_support", // T5-04, scope §6 S1–S10, ADR-011
+      "20261204100000_m5_custom_role_refused_keys", // T5-28, M5 security review S3
     ]);
   });
 

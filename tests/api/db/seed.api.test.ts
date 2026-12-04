@@ -81,11 +81,12 @@ const EXPECTED: Record<string, number> = {
   tickets: 11, // + M5: TKT-8822..8825, 8827..8829, 8831
   ticket_messages: 22,
   kb_articles: 15, // KB-0101..0105 + 8 WF-030 Help Center articles (M2 scope §6.7) + M5: KB-0114/0115 drafts
-  feature_flags: 98, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
+  feature_flags: 100, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
   // 11 M2 proposed flags and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags, the M3 release switch
   // FF_RELEASE_M5_MONEY_SUPPORT and 11 M4 proposed flags (B-84..B-92, T4-08; B-94, B-95, T4-43). The 2 M2 release
   // switches (M3 quoting, M4 orders) were removed in T5-00 (M5 scope §9 D1), so the seed no longer writes them.
-  // + 7 M5 proposed flags (B-31, B-58, B-96..B-99, B-101). (all off)
+  // + 7 M5 proposed flags (B-31, B-58, B-96..B-99, B-101) + 2 from the M5 review fix loop (B-102, B-103; T5-28).
+  // (all off)
   system_settings: 10,
   fx_rates: 2,
   flag_rules: 6,
