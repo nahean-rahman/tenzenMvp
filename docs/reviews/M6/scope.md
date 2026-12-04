@@ -91,7 +91,8 @@ New TSUP endpoints (§3.2) are in the security review's scope (non-production gu
 ### 3.7 FINAL_HANDOVER (release-manager, GOALS §M6)
 Fill every template section: URLs; test-account **location** (never passwords); real counts of required/implemented/
 tested/verified screens and APIs (from TRACEABILITY, honest per §6); known issues incl. B-83, B-96…B-108; production-
-readiness assessment.
+readiness assessment. `node scripts/docs-check.mjs M6` (5 Dec) also fails on `docs/PERFORMANCE_REPORT.md` and
+`docs/RELEASE_CHECKLIST.md` still being templates: both are M6 deliverables (performance, release-manager).
 
 ## 4. Business rules involved (existing IDs only)
 - Audit: BR-GEN-06, BR-GEN-08 (TSUP reset must keep AuditLog rows).
