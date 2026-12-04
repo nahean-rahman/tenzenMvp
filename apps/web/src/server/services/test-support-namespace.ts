@@ -1,8 +1,9 @@
 // Namespace ownership for the NON-PRODUCTION test-support harness (TSUP-04/07/08; T6-04, ADR-012 item 3).
 // A record belongs to namespace N only when it is reachable from N's users (`<role>.N@example.test`) through companies
-// ALL of whose members are N's users. Trade records belong to N through their buyer OR supplier company, RFQs through
-// the buyer company, quotations through the supplier company, the RFQ or the buyer company, tickets through the
-// requester, disputes and payments through their order. Seed data and other namespaces never match.
+// ALL of whose members are N's users. Orders and quotations belong to N only when BOTH their buyer company and their
+// supplier company are N-owned (security S6-2: a seed or other-namespace counterparty's rows are never aged, read or
+// deleted), RFQs through the buyer company, tickets through the requester, disputes and payments through their order.
+// Seed data and other namespaces never match.
 import type { DbOrTx, Prisma } from "@tenzen/db";
 import { TEST_FIXTURE_EMAIL_DOMAIN, TEST_FIXTURE_NAMESPACE_RE, inTestFixtureNamespace } from "@tenzen/shared";
 import { db } from "../db";
@@ -43,14 +44,17 @@ export async function namespaceScope(tx: DbOrTx, namespace: string): Promise<Nam
   };
 }
 
-/** Orders of the namespace: buyer company OR supplier company owned (ADR-012 item 3). */
+/** Orders of the namespace: buyer company AND supplier company owned (ADR-012 item 3, security S6-2). */
 export const ownedOrderWhere = (s: NamespaceScope): Prisma.OrderWhereInput => ({
-  OR: [{ buyerCompanyId: { in: s.buyerIds } }, { supplierId: { in: s.supplierIds } }],
+  AND: [{ buyerCompanyId: { in: s.buyerIds } }, { supplierId: { in: s.supplierIds } }],
 });
 
-/** Quotation heads and revisions of the namespace: supplier company, the RFQ's buyer company or the buyer company. */
+/**
+ * Quotation heads and revisions of the namespace: supplier company AND buyer company owned (ADR-012 item 3, security
+ * S6-2). `quotations.buyer_company_id` is the RFQ's or inquiry's buyer company, so an RFQ quotation is covered too.
+ */
 export const ownedQuotationWhere = (s: NamespaceScope): Prisma.QuotationWhereInput => ({
-  OR: [{ supplierId: { in: s.supplierIds } }, { buyerCompanyId: { in: s.buyerIds } }, { rfq: { buyerCompanyId: { in: s.buyerIds } } }],
+  AND: [{ supplierId: { in: s.supplierIds } }, { buyerCompanyId: { in: s.buyerIds } }],
 });
 
 /** Verification documents of the namespace's supplier companies. */

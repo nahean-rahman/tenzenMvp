@@ -542,8 +542,8 @@ describe("TSUP-04 trade reset", () => {
     const outsideOrder = await db.order.create({
       data: { id: randomUUID(), buyerCompanyId: sb.company.id, supplierId: w.supplierId, createdById: sb.id, status: "completed", subtotalMinor: 1n, shippingCostMinor: 0n, totalMinor: 1n, currency: "USD" },
     });
-    // The outside order has the namespace's supplier, so it is namespace-owned (buyer OR supplier). Make a truly
-    // shared settlement: its second item is an order between two outside companies.
+    // The outside order has the namespace's supplier but an outside buyer, so it is NOT namespace-owned (security S6-2:
+    // both parties must be). Make a truly shared settlement too: its second item is an order between two outside companies.
     const ss = await createSupplier("tsup-m6-outside-supplier");
     const foreignOrder = await db.order.create({
       data: { id: randomUUID(), buyerCompanyId: sb.company.id, supplierId: ss.company.id, createdById: sb.id, status: "completed", subtotalMinor: 1n, shippingCostMinor: 0n, totalMinor: 1n, currency: "USD" },
@@ -561,6 +561,16 @@ describe("TSUP-04 trade reset", () => {
     expect(await db.user.count({ where: { email: { endsWith: `.${n}@example.test` } } })).toBe(4);
     expect(await db.order.count({ where: { id: { in: [ownOrder.id, outsideOrder.id] } } })).toBe(2);
     await db.settlementItem.delete({ where: { id: foreignItem.id } });
+
+    // Security S6-2: the outside buyer's order with the namespace's supplier is the counterparty's record. It still
+    // references the namespace supplier, so the reset is a 409 and the order is left exactly as it was.
+    const outsideBefore = await db.order.findUniqueOrThrow({ where: { id: outsideOrder.id } });
+    const rOut = await reset(n);
+    expect(rOut.status).toBe(409);
+    expect((await json(rOut)).error.details).toMatchObject({ reason: "shared_record", entity: "orders", ids: [outsideOrder.publicId], references: "supplier_companies" });
+    expect(await db.order.findUniqueOrThrow({ where: { id: outsideOrder.id } })).toEqual(outsideBefore);
+    expect(await db.order.count({ where: { id: ownOrder.id } })).toBe(1);
+    await db.order.delete({ where: { id: outsideOrder.id } });
 
     // Another requester's ticket merged into a namespace ticket (a RESTRICT link from outside).
     const t = await makeTicket({ requesterId: w.ownerId });
@@ -591,6 +601,84 @@ describe("TSUP-04 trade reset", () => {
     expect(await db.ticket.count({ where: { id: outsideTicket.id } })).toBe(1);
     expect(await db.user.count({ where: { id: sb.id } })).toBe(1);
     expect(await db.settlement.count({ where: { id: stl.id } })).toBe(0);
-    expect(await db.order.count({ where: { id: outsideOrder.id } })).toBe(0);
+    expect(await db.order.count({ where: { id: ownOrder.id } })).toBe(0);
+  });
+
+  it("security S6-2: a namespace buyer's order from a seeded supplier is not namespace-owned (age/facts 404, reset 409)", async () => {
+    const n = ns();
+    const fx = await create({ fixture: "trade_buyer", namespace: n });
+    const buyer = await db.buyerCompany.findUniqueOrThrow({ where: { publicId: fx.trade.buyer.companyId } });
+    const owner = fx.users.find((u: Json) => u.email.startsWith("trade-buyer-owner"))!;
+    const seedSupplier = await createSupplier("tsup-m6-s62-seed-supplier");
+    const at = new Date();
+    const o = await db.order.create({
+      data: {
+        id: randomUUID(),
+        buyerCompanyId: buyer.id,
+        supplierId: seedSupplier.company.id,
+        createdById: owner.id,
+        status: "delivered",
+        subtotalMinor: 1n,
+        shippingCostMinor: 0n,
+        totalMinor: 1n,
+        currency: "USD",
+        submittedAt: at,
+        acceptanceDeadline: new Date(at.getTime() + 5 * DAY),
+        deliveredAt: at,
+        clearanceEligibleAt: at,
+        statusChangedAt: at,
+      },
+    });
+    const pay = await db.payment.create({ data: { id: randomUUID(), orderId: o.id, amountMinor: 1n, currency: "USD", status: "pending_clearance", receivedAt: at, clearanceEligibleAt: at } });
+    const dsp = await db.dispute.create({
+      data: { orderId: o.id, openedById: owner.id, openedByKind: "buyer", category: "damaged", description: "Cartons crushed (fictional).", status: "open", firstResponseDue: at },
+    });
+    const q = await db.quotation.create({
+      data: { id: randomUUID(), supplierId: seedSupplier.company.id, buyerCompanyId: buyer.id, quantity: 1, unit: "pcs", unitPriceMinor: 1n, totalMinor: 1n, currency: "USD", validUntil: new Date("2099-12-31"), status: "submitted", submittedAt: at },
+    });
+    const snapshot = async () => ({
+      order: await db.order.findUniqueOrThrow({ where: { id: o.id } }),
+      payment: await db.payment.findUniqueOrThrow({ where: { id: pay.id } }),
+      dispute: await db.dispute.findUniqueOrThrow({ where: { id: dsp.id } }),
+      quotation: await db.quotation.findUniqueOrThrow({ where: { id: q.id } }),
+    });
+    const before = await snapshot();
+    try {
+      for (const target of [
+        { entity: "orders", ref: o.publicId },
+        { entity: "payments", ref: o.publicId },
+        { entity: "disputes", ref: dsp.publicId },
+        { entity: "quotations", ref: q.publicId },
+      ]) {
+        const r = await age({ namespace: n, target, hours: 24 });
+        expect(r.status, JSON.stringify(target)).toBe(404);
+        expect((await json(r)).error.code).toBe("NOT_FOUND");
+      }
+      const all = await json(await age({ namespace: n, target: "all", entities: ["orders", "payments", "disputes", "quotations"], hours: 24 }));
+      expect(all.rows).toEqual({ orders: 0, payments: 0, disputes: 0, quotations: 0 });
+      const f = await facts(n, o.publicId);
+      expect(f.status).toBe(404);
+      expect(await db.auditLog.count({ where: { action: "test_support.facts_read", entityId: o.id } })).toBe(0);
+
+      // Reset: the seed-side rows reference the namespace (the dispute's opener, the order's and the quotation's buyer
+      // company), so nothing is deleted (409 shared_record; the first referencing table in catalogue order is reported)
+      // and every seed-side row is unchanged.
+      const r = await reset(n);
+      const e = await json(r);
+      expect(r.status, JSON.stringify(e)).toBe(409);
+      expect(e.error.details).toMatchObject({ reason: "shared_record", entity: "disputes", ids: [dsp.publicId], references: "users" });
+      expect(await snapshot()).toEqual(before);
+      expect(await db.user.count({ where: { email: { endsWith: `.${n}@example.test` } } })).toBe(3);
+    } finally {
+      await db.payment.deleteMany({ where: { id: pay.id } });
+      await db.dispute.deleteMany({ where: { id: dsp.id } });
+      await db.quotation.deleteMany({ where: { id: q.id } });
+      // With the dispute gone the order is the next outside row that points at the namespace buyer company.
+      const r2 = await reset(n);
+      expect(r2.status).toBe(409);
+      expect((await json(r2)).error.details).toMatchObject({ entity: "orders", ids: [o.publicId], references: "buyer_companies" });
+      await db.order.deleteMany({ where: { id: o.id } });
+      expect((await reset(n)).status).toBe(200);
+    }
   });
 });

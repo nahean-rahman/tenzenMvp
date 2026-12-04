@@ -888,8 +888,10 @@ export async function resetNamespace(namespace: string, meta: RequestMeta) {
       sets.add("saved_searches", await ids(tx.savedSearch.findMany({ where: { userId: { in: U } }, select: { id: true } })));
       sets.add("recent_views", await ids(tx.recentView.findMany({ where: { OR: [{ userId: { in: U } }, { productId: { in: P } }] }, select: { id: true } })));
       // Trade rows (ADR-012 items 3 and 5).
-      const R = sets.add("rfqs", await ids(tx.rfq.findMany({ where: { buyerCompanyId: { in: B } }, select: { id: true } })));
-      const heads = await ids(tx.quotation.findMany({ where: { OR: [ownedQuotationWhere(s), { inquiryId: { in: I } }, { rfqId: { in: R } }] }, select: { id: true } }));
+      sets.add("rfqs", await ids(tx.rfq.findMany({ where: { buyerCompanyId: { in: B } }, select: { id: true } })));
+      // Security S6-2: only quotations whose supplier AND buyer company are N-owned. A counterparty's quotation on an N
+      // inquiry or RFQ is outside N; its link back makes the reset a 409 shared_record below.
+      const heads = await ids(tx.quotation.findMany({ where: ownedQuotationWhere(s), select: { id: true } }));
       sets.add("quotations", heads);
       sets.add("quotations", await ids(tx.quotation.findMany({ where: { parentQuotationId: { in: heads } }, select: { id: true } })));
       const O = sets.add("orders", await ids(tx.order.findMany({ where: ownedOrderWhere(s), select: { id: true } })));
