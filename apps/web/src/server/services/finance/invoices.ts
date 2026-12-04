@@ -248,7 +248,10 @@ export async function issueInvoice(ctx: Ctx, input: InvoiceCreateInput, meta: Re
   const id = randomUUID();
   const created = await db()
     .$transaction(async (tx) => {
-      const order = await tx.order.findUnique({ where: { publicId: input.orderId }, select: { id: true, publicId: true, status: true, deletedAt: true } });
+      const order = await tx.order.findUnique({
+        where: { publicId: input.orderId },
+        select: { id: true, publicId: true, status: true, deletedAt: true, currency: true },
+      });
       if (!order) throw invalid("orderId", "not_found", "Order not found.");
       if (order.status === "draft" || order.deletedAt)
         throw conflict("invalid_state_transition", "Invoices can't be recorded for this order.", {
@@ -256,6 +259,9 @@ export async function issueInvoice(ctx: Ctx, input: InvoiceCreateInput, meta: Re
           currentStatus: order.deletedAt ? "deleted" : order.status,
           attemptedAction: "issue_invoice",
         });
+      // T5-28 (security S6): an invoice is recorded in its order's currency.
+      if (input.currency !== order.currency)
+        throw invalid("currency", "currency_mismatch", `The invoice currency must be the order's currency (${order.currency}).`);
       const dup = await tx.invoice.count({ where: { orderId: order.id, type: input.type, number: input.number } });
       if (dup) throw conflict("already_exists", "This order already has an invoice of this type with this number.");
 

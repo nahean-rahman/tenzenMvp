@@ -704,6 +704,8 @@ export const API_ERROR_REASONS = [
   "not_assignable",
   "unknown_placeholder",
   "not_staff",
+  // T5-28 (M5 security S6): INV-04 invoice currency ≠ order currency (also STL-02 mixed currencies, `details.issues`).
+  "currency_mismatch",
 ] as const;
 export type ApiErrorReason = (typeof API_ERROR_REASONS)[number];
 /** `details.entity` with `invalid_state_transition` (ADR-008 item 9): which record refused the move. */

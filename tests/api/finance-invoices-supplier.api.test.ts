@@ -144,7 +144,16 @@ describe("INV-04 issue invoice record (CTO D6)", () => {
     expect(d.status).toBe(409);
     expect((await json(d)).error.details).toMatchObject({ entity: "order", reason: "invalid_state_transition" });
     for (const role of ["operations", "disputes", "support"] as const) expect((await issue(w.staff[role].jar, { ...base, number: "CI-80", uploadId: up.id })).status).toBe(403);
+    // T5-28 (security S6): the invoice currency must be the order's currency.
+    const bdt = await issue(w.staff.finance.jar, { ...base, number: "CI-79", currency: "BDT", uploadId: up.id });
+    expect(bdt.status).toBe(422);
+    expect((await json(bdt)).error.details.issues).toEqual([expect.objectContaining({ path: "currency", code: "currency_mismatch" })]);
     expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79", uploadId: up.id })).status).toBe(201);
+    const bdtOrder = await makeOrder(w, "processing", { currency: "BDT", total: 12_250_000n, fxRateToUsd: "0.00816327" });
+    const bdtUp = await invoiceUpload(w.staff.finance.id);
+    const usdOnBdt = { ...base, orderId: bdtOrder.publicId, number: "CI-81", uploadId: bdtUp.id };
+    expect((await issue(w.staff.finance.jar, usdOnBdt)).status).toBe(422);
+    expect((await issue(w.staff.finance.jar, { ...usdOnBdt, currency: "BDT" })).status).toBe(201);
   });
 });
 
