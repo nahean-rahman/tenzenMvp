@@ -18,7 +18,7 @@ import {
   useToast,
 } from "@tenzen/ui";
 import { ReasonDialog } from "@/components/admin/common/ui";
-import { describeFailure } from "@/components/shell/api-failure";
+import { describeFailure } from "@/components/admin/common/api";
 import {
   clearPayment,
   holdPayment,

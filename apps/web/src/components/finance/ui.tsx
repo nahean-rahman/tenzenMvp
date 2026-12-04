@@ -249,7 +249,7 @@ export function ExportDialog<R extends string>({
             />
           </FormField>
         ) : null}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           <FormField label="From" required error={error ?? undefined}>
             <DatePicker
               value={range.from}
@@ -289,6 +289,7 @@ function exportFailureText(f: ApiFailure): string {
   if (f.status === 422 && f.reason === "limit_reached")
     return "This range has more than 50,000 rows. Choose a shorter range.";
   if (f.status === 404) return "Exports aren't available right now.";
+  if (f.status === 403) return "Your role doesn't include finance exports.";
   return describeFailure(f, "export");
 }
 

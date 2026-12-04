@@ -15,7 +15,7 @@ import {
   Skeleton,
 } from "@tenzen/ui";
 import { useResource } from "@/components/admin/common/ui";
-import { describeFailure } from "@/components/shell/api-failure";
+import { describeFailure } from "@/components/admin/common/api";
 import { getPayment, type AdminPayment } from "../api";
 import { HOLD_SOURCE_LABEL, invoiceTypeLabel, paymentActions } from "../format";
 import { Amount, Field, TextLink } from "../ui";
@@ -138,7 +138,7 @@ export function PaymentDrawer({
               <h3 id="pd-amounts" className="t-h4 text-ink">
                 Amounts
               </h3>
-              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="Payment amount">
                   <Amount value={p.amount} masked={p.masked} />
                 </Field>
@@ -180,7 +180,7 @@ export function PaymentDrawer({
               <h3 id="pd-links" className="t-h4 text-ink">
                 Linked records
               </h3>
-              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="Order">
                   <TextLink href={`/admin/orders/${encodeURIComponent(p.order.id)}`}>{p.order.id}</TextLink>
                 </Field>

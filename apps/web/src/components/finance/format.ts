@@ -5,6 +5,10 @@ import { formatDate, formatMoney, type Currency } from "@tenzen/shared";
 
 export type MoneyLike = { amountMinor: number; currency: Currency | string };
 
+/** PAY-04 views of the WF-071 clearance queue (`?view=`). */
+export const CLEARANCE_VIEWS = ["all", "eligible", "upcoming", "blocked"] as const;
+export type ClearanceViewKey = (typeof CLEARANCE_VIEWS)[number];
+
 export const INVOICE_TYPE_LABEL: Record<string, string> = {
   proforma: "Proforma invoice",
   commercial: "Commercial invoice",
