@@ -24,6 +24,11 @@ describe("impersonation overlay grants reads only (BR-IMP-02)", () => {
     expect(can(viewAs, "account.profile.manage")).toBe(true);
     expect(isReadOnlyKey("public.catalog.view")).toBe(true);
     expect(isReadOnlyKey("supplier.products.manage")).toBe(false);
+    // T5-13: the buyer dispute key is the DSP-03/04 read key (no buyer.disputes.view exists); writes stay refused by
+    // route() and assertWriteAllowed. Ownership still applies.
+    expect(isReadOnlyKey("buyer.disputes.manage")).toBe(true);
+    expect(isReadOnlyKey("supplier.disputes.respond")).toBe(false);
+    expect(isReadOnlyKey("supplier.disputes.open")).toBe(false);
   });
 });
 

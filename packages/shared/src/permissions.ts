@@ -116,12 +116,19 @@ export interface PermissionResource {
 }
 
 /**
- * Keys an impersonation overlay may use (BR-IMP-02, IMP-01 "every read uses the target's `*.view` keys only").
- * `account.profile.manage` is the ME-01 key: the overlay must read the viewed user's /me; the /api/v1 wrapper refuses
- * every write during the overlay regardless of key.
+ * Non-`.view` keys that are also the READ key of their area, because the spec defines no separate view key for it:
+ * - `account.profile.manage`: ME-01, the overlay must read the viewed user's /me.
+ * - `buyer.disputes.manage`: DSP-03/04 (and UPL-05 `dispute_evidence` buyer files) read with it; buyer viewers hold no
+ *   dispute key (BR-DSP-03), so Support viewing as a buyer Owner / Manager must read their disputes through it, as the
+ *   supplier side does through `supplier.disputes.view` (T5-13).
+ * Writes stay refused during the overlay by the other two layers (ADR-011 item 10): `route()` refuses every mutating
+ * method and every state service calls `assertWriteAllowed` first; `disputeWriteSide` answers null for an overlay.
  */
+export const IMPERSONATION_READ_KEYS: readonly PermissionKey[] = ["account.profile.manage", "buyer.disputes.manage"];
+
+/** Keys an impersonation overlay may use (BR-IMP-02, IMP-01 "every read uses the target's `*.view` keys only"). */
 export function isReadOnlyKey(key: PermissionKey): boolean {
-  return key.endsWith(".view") || key === "public.catalog.view" || key === "account.profile.manage";
+  return key.endsWith(".view") || key === "public.catalog.view" || IMPERSONATION_READ_KEYS.includes(key);
 }
 
 export function isStaff(p: Pick<Principal, "staffRoles"> | null | undefined): boolean {

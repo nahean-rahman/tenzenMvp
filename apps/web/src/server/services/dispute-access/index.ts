@@ -4,7 +4,8 @@
 //
 // Readers (scope §7, D14; BR-DSP-03):
 // - Buyer: `buyer.disputes.manage` for the order's buyer company (owner, manager; viewers see only the Disputed badge on
-//   the order, 12 Buyer Viewer "—").
+//   the order, 12 Buyer Viewer "—"). A Support "view as" overlay of such a buyer reads through it too
+//   (`IMPERSONATION_READ_KEYS`, T5-13); `disputeWriteSide` is null for any overlay.
 // - Supplier: `supplier.disputes.view` for the order's supplier (owner, manager, sales, logistics, finance).
 // - Staff: `admin.disputes.view` (Super Admin, Operations, Finance, Disputes, Support).
 // Writers: buyer `buyer.disputes.manage` (DSP-01/05/07/09); supplier `supplier.disputes.open` to open (DSP-02, owner and
@@ -47,6 +48,8 @@ export function disputeWriteSide(
   d: DisputeAccessRow,
   action: "open" | "respond",
 ): "buyer" | "supplier" | null {
+  // A "view as" overlay reads through `buyer.disputes.manage` (IMPERSONATION_READ_KEYS) but never writes (BR-IMP-02).
+  if (ctx.principal.impersonation) return null;
   if (can(ctx.principal, "buyer.disputes.manage", { buyerCompanyId: d.order.buyerCompanyId })) return "buyer";
   const key = action === "open" ? "supplier.disputes.open" : "supplier.disputes.respond";
   if (can(ctx.principal, key, { supplierCompanyId: d.order.supplierId })) return "supplier";

@@ -365,8 +365,17 @@ describe("impersonation is read-only (BR-IMP-02, ADR-011 item 10)", () => {
     const started = await call(startImp, "/api/v1/admin/impersonation", { jar: viewer.jar, body: { targetUserId: w.buyer.owner.id, reason: "Fictional dispute check" } });
     expect(started.status).toBe(201);
     const impId = (await db.impersonationSession.findFirstOrThrow({ where: { staffId: viewer.id, endedAt: null } })).id;
-    // The buyer case view is keyed on `buyer.disputes.manage`, not a `.view` key, so a view-as principal does not hold it.
-    expect((await get("buyer", viewer.jar, d.id)).status).toBe(403);
+    // DSP-03/04 read path (T5-13): the buyer case view is keyed on `buyer.disputes.manage`, the buyer side's only dispute
+    // key, so the view-as overlay reads it (IMPERSONATION_READ_KEYS) with every action off.
+    const read = await get("buyer", viewer.jar, d.id);
+    expect(read.status).toBe(200);
+    expect(partyDisputeSchema.parse(await json(read))).toMatchObject({ id: d.id, actions: { reply: false, addEvidence: false, appeal: false } });
+    // Ownership still holds: another buyer company's dispute is 404 to the overlay.
+    const foreignOrder = await makeOrder(w, "delivered", { buyer: w.buyerB.id });
+    const foreignRes = await open("buyer", w.otherBuyer.jar, foreignOrder.publicId);
+    expect(foreignRes.status).toBe(201);
+    const foreign = partyDisputeSchema.parse(await json(foreignRes));
+    expect((await get("buyer", viewer.jar, foreign.id)).status).toBe(404);
     for (const res of [
       await open("buyer", viewer.jar, order.publicId),
       await msg("buyer", viewer.jar, d.id, { body: "Should be refused" }),
