@@ -50,6 +50,7 @@ import type {
 } from "@tenzen/shared";
 import { SESSION_EXPIRED_EVENT } from "@/components/shell/client-api";
 import type { ApiFailure, ApiResult, FieldIssue } from "@/components/admin/common/api";
+import type { MyTicketPage } from "@/components/buyer/api";
 
 export type { ApiFailure, ApiResult, FieldIssue };
 
@@ -250,4 +251,12 @@ export async function listAgents(): Promise<ApiResult<{ id: string; name: string
       a.agent.id ? [{ id: a.agent.id, name: a.agent.name, open: a.open }] : [],
     ),
   };
+}
+
+// ---- Supplier requester tickets (RTKT-01, `/supplier/support`) ------------------------------------------------------
+/** RTKT-01 for the supplier workspace (the buyer client pins `workspace=buyer`). Same response as the buyer list. */
+export function listMySupplierTickets(q: { status?: readonly TicketStatus[]; cursor?: string | null; limit?: number }) {
+  return request<MyTicketPage>(
+    `/api/v1/me/tickets${query({ workspace: "supplier", limit: q.limit ?? 20, status: q.status, cursor: q.cursor })}`,
+  );
 }
