@@ -54,6 +54,9 @@ test.describe("@WF-126 @T2-07 product and supplier cards", () => {
       await expectWithin(el, first);
 
     // The whole card is the product link (stretched title link): clicking the image opens the product.
+    // page.mouse clicks at viewport coordinates and does not scroll, so bring the image into the viewport first (at
+    // 375 px its centre sits below the 800 px fold once the styleguide nav wraps to more lines).
+    await first.locator("img").scrollIntoViewIfNeeded();
     const pic = (await first.locator("img").boundingBox())!;
     await page.mouse.click(pic.x + pic.width / 2, pic.y + pic.height / 2);
     await expect(page).toHaveURL(/#PRD-5101$/);
