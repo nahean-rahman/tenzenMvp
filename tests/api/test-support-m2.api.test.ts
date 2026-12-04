@@ -29,7 +29,7 @@ const PASSWORD = "Fixture-Horse-42!";
 const MESSAGE = "Please share your best price for 2,000 pieces (fictional).";
 
 type Fx = {
-  users: { id: string; email: string; role: string }[];
+  users: { id: string; email: string; role: string; name: string; companyId: string | null }[];
   companies: { id: string; kind: string; status: string | null; slug: string | null; profilePath: string | null; verificationLevel: string | null }[];
   products: { id: string; supplierId: string; name: string; slug: string; path: string; category: { slug: string }; imageUploadIds: string[]; pendingRevisionName: string | null; expectedState: string }[];
   searchTerm: string | null;
@@ -116,7 +116,10 @@ describe("TSUP-03 M2 fixtures", () => {
     const n = ns();
     const fx = await create({ fixture: "supplier_catalog", namespace: n, productCount: 4, categorySlug: catSlug });
     try {
-      expect(fx.users).toEqual([{ id: expect.any(String), email: `catalog-owner.${n}@example.test`, role: "owner" }]);
+      // M6 (T6-03 contract): every user also carries its display name and company public id.
+      expect(fx.users).toEqual([
+        { id: expect.any(String), email: `catalog-owner.${n}@example.test`, role: "owner", name: expect.any(String), companyId: fx.companies[0]!.id },
+      ]);
       const sup = fx.companies[0]!;
       expect(sup).toMatchObject({ kind: "supplier", status: "active", verificationLevel: "verified", id: expect.stringMatching(/^SUP-/) });
       expect(sup.profilePath).toBe(`/s/${sup.slug}-${sup.id}`);
@@ -283,19 +286,20 @@ describe("TSUP-04 reset of M2 fixtures", () => {
       expect((await call(recordView, "/api/v1/me/recently-viewed", { jar: outsider.jar, body: { productId: cat.products[0]!.id } })).status).toBe(204);
 
       const r = await reset(n);
+      // Contract (T6-03): `deleted` counts per table, snake_case table names.
       expect(r.deleted).toMatchObject({
-        User: 3 + 1 + 1 + 1,
-        SupplierCompany: 3,
-        BuyerCompany: 1,
-        Product: 4,
-        ProductImage: 12,
-        ProductRevision: 4 + 1,
-        Inquiry: 1,
-        Message: 1,
-        SavedItem: 2,
-        RecentView: 1,
+        users: 3 + 1 + 1 + 1,
+        supplier_companies: 3,
+        buyer_companies: 1,
+        products: 4,
+        product_images: 12,
+        product_revisions: 4 + 1,
+        inquiries: 1,
+        messages: 1,
+        saved_items: 2,
+        recent_views: 1,
       });
-      expect(r.deleted.Upload).toBeGreaterThanOrEqual(12);
+      expect(r.deleted.file_objects).toBeGreaterThanOrEqual(12);
       expect(await db.product.count({ where: { id: { in: productIds } } })).toBe(0);
       expect(await db.fileObject.count({ where: { id: { in: uploadIds } } })).toBe(0);
       for (const ref of refs) expect(await local.read(ref)).toBeNull();

@@ -71,7 +71,8 @@ describe("TSUP-03 / TSUP-04 fixtures", () => {
     const buyer = await mk({ fixture: "buyer" });
     expect(buyer.status).toBe(201);
     const b = await json(buyer);
-    expect(b.users).toEqual([{ id: expect.any(String), email: `buyer-owner.${n}@example.test`, role: "owner" }]);
+    // M6 (T6-03 contract): every user also carries its display name and company public id.
+    expect(b.users).toEqual([{ id: expect.any(String), email: `buyer-owner.${n}@example.test`, role: "owner", name: expect.any(String), companyId: b.companies[0].id }]);
     expect(b.companies[0]).toMatchObject({ kind: "buyer", id: expect.stringMatching(/^BUY-/) });
     expect(JSON.stringify(b)).not.toContain(PASSWORD);
 
@@ -100,16 +101,17 @@ describe("TSUP-03 / TSUP-04 fixtures", () => {
     expect(reset.status).toBe(200);
     const r = await json(reset);
     expect(r.namespace).toBe(n);
-    expect(r.deleted.User).toBe(1 + 6 + 1 + 1 + 2);
-    expect(r.deleted.SupplierCompany).toBe(3);
-    expect(r.deleted.BuyerCompany).toBe(1);
+    // Contract (T6-03): `deleted` counts per table, snake_case table names.
+    expect(r.deleted.users).toBe(1 + 6 + 1 + 1 + 2);
+    expect(r.deleted.supplier_companies).toBe(3);
+    expect(r.deleted.buyer_companies).toBe(1);
     expect(await db.user.count({ where: { email: { endsWith: `.${n}@example.test` } } })).toBe(0);
     expect(await db.user.count({ where: { id: outside.id } })).toBe(1);
     // Audit rows are append-only and kept.
     expect(await db.auditLog.count({ where: { action: "test_support.fixture_created", metadata: { path: ["namespace"], equals: n } } })).toBe(5);
     expect(await db.auditLog.count({ where: { action: "test_support.fixtures_reset" } })).toBeGreaterThan(0);
     const empty = await json(await call(resetFixtures, "/x", { headers: H(), body: { namespace: n } }));
-    expect(empty.deleted.User).toBe(0);
+    expect(empty.deleted.users).toBe(0);
   });
 
   it("security M-4: namespace 'admin' is refused (422) and, called directly, matches no seed account", async () => {
@@ -136,7 +138,7 @@ describe("TSUP-03 / TSUP-04 fixtures", () => {
     await local.overwrite(ref, new Uint8Array([37, 80, 68, 70]), "application/pdf");
     expect(await local.read(ref)).not.toBeNull();
     const r = await json(await call(resetFixtures, "/x", { headers: H(), body: { namespace: n } }));
-    expect(r.deleted.Upload).toBe(1);
+    expect(r.deleted.file_objects).toBe(1);
     expect(await local.read(ref)).toBeNull();
   });
 });
