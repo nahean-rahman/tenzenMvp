@@ -132,6 +132,9 @@ try {
       // browser context; Lighthouse does not clear cookies.
       const res = await context.request.post(`${BASE}/api/auth/sign-in/email`, {
         data: { email: BUYER, password: PASSWORD },
+        // Same-origin header, as a browser form post sends: the context carries cookies (Vercel bypass), and Better
+        // Auth refuses a cookie-bearing POST with no Origin (403), as does the app's CSRF check for a foreign one.
+        headers: { origin: new URL(BASE).origin },
       });
       if (res.status() !== 200) throw new Error(`seeded buyer sign-in returned ${res.status()}`);
       const dash = await context.request.get(`${BASE}${pg.path}`, { maxRedirects: 0 });
