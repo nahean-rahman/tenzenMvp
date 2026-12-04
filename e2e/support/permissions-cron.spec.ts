@@ -7,6 +7,7 @@
 //   lookup or create. Buyers, suppliers and guests never reach the console or its API.
 // - CRON-07 is Bearer CRON_SECRET only; it stamps at-risk / breached / first-response-breached once (system event +
 //   audit row each) and auto-closes Resolved tickets after 5 days without a reply.
+import { randomUUID } from "node:crypto";
 import { expect, test, type Browser } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
@@ -119,13 +120,56 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
     await expect(props.getByRole("combobox", { name: /^Priority/ })).toHaveCount(0);
   });
 
-  test("@WF-078 @WF-079 verification: verification tickets only (seed TKT-8745 visible, TKT-8822 not)", async ({ page }) => {
+  test("@WF-078 @WF-079 verification: verification tickets only (seed TKT-8745 visible, TKT-8822 not)", async ({
+    page,
+    browser,
+  }) => {
+    // This run's own fixtures, tagged with a unique token so the assertions below never depend on what other specs
+    // (e.g. the M5 permission matrix, TKT-16) leave in the shared test DB: one out-of-category ticket never escalated,
+    // and one out-of-category ticket escalated to the Verification team (scope §7: staff also read tickets escalated
+    // to their team; `supportScopeWhere` / `ticketReadVia`).
+    const tag = `permver${randomUUID().slice(0, 8)}`;
+    const ctx = await browser.newContext();
+    const sp = await ctx.newPage();
+    const agent = await staffSession(sp, ["support"], "perm-ver-seed");
+    const requester = await makeBuyer("perm-ver-seed");
+    const hidden = await createTicket(sp, requester, { category: "payment_settlement", subject: `${tag} not escalated`, assigneeId: agent.id });
+    const escalated = await createTicket(sp, requester, { category: "payment_settlement", subject: `${tag} escalated`, assigneeId: agent.id });
+    const esc = await apiWrite(sp, "POST", `/api/v1/support/tickets/${escalated.id}/escalate`, {
+      targetTeam: "verification",
+      reason: "Needs the verification team (fictional).",
+    });
+    expect(esc.status(), await esc.text()).toBe(201);
+    await ctx.close();
+
     await staffSession(page, ["verification"], "perm-ver");
     expect((await page.request.get("/api/v1/support/tickets/TKT-8745")).status()).toBe(200);
     expect((await page.request.get("/api/v1/support/tickets/TKT-8822")).status()).toBe(404);
     expect((await page.request.get("/api/v1/support/tickets/TKT-8831")).status()).toBe(404);
-    const list = (await (await page.request.get("/api/v1/support/tickets?limit=100")).json()) as { items: { category: string }[] };
-    expect(new Set(list.items.map((t) => t.category))).toEqual(new Set(["verification"]));
+    // Out of category and never escalated: 404 on detail and absent from the list (searched by this run's token);
+    // the escalated one is readable, which is the only way out-of-category rows enter Verification's queue.
+    expect((await page.request.get(`/api/v1/support/tickets/${hidden.id}`)).status()).toBe(404);
+    expect((await page.request.get(`/api/v1/support/tickets/${escalated.id}`)).status()).toBe(200);
+    const mine = (await (await page.request.get(`/api/v1/support/tickets?limit=100&q=${tag}`)).json()) as {
+      items: { id: string }[];
+    };
+    expect(mine.items.map((t) => t.id)).toEqual([escalated.id]);
+
+    // The whole queue: every row is a verification ticket or one escalated to the Verification team; any other
+    // category without such an escalation is a scope leak. Seed TKT-8822 / TKT-8831 never appear.
+    const list = (await (await page.request.get("/api/v1/support/tickets?limit=100")).json()) as {
+      items: { id: string; category: string }[];
+    };
+    expect(list.items.some((t) => t.category === "verification")).toBe(true);
+    const ids = list.items.map((t) => t.id);
+    expect(ids).not.toContain("TKT-8822");
+    expect(ids).not.toContain("TKT-8831");
+    const others = list.items.filter((t) => t.category !== "verification").map((t) => t.id);
+    const escalatedToVerification = await db.ticket.findMany({
+      where: { publicId: { in: others }, escalations: { some: { targetTeam: "verification" } } },
+      select: { publicId: true },
+    });
+    expect(new Set(escalatedToVerification.map((t) => t.publicId))).toEqual(new Set(others));
     await page.goto("/support/tickets/TKT-8745");
     await expect(page.getByTestId("support-ticket-detail")).toHaveAttribute("data-ticket", "TKT-8745");
   });
