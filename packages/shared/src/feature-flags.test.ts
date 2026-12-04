@@ -242,7 +242,8 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     );
     expect(m4).toHaveLength(11);
     expect(keys).toEqual(expect.arrayContaining([...m4, "FF_RELEASE_M5_MONEY_SUPPORT"]));
-    expect(wf).toMatch(/PENDING_ROUTES: "orders-auto-cancel orders-auto-confirm"/);
-    expect(wf).toMatch(/for route in [^;]*\borders-auto-cancel orders-auto-confirm; do/);
+    // M4 CRON-04/05 and M5 CRON-07/08 stay pending until their milestone is on `develop` (T4-12, T5-31).
+    expect(wf).toMatch(/PENDING_ROUTES: "orders-auto-cancel orders-auto-confirm ticket-sla disputes-auto-close"/);
+    expect(wf).toMatch(/for route in [^;]*\borders-auto-cancel orders-auto-confirm \\\n\s+ticket-sla disputes-auto-close; do/);
   });
 });
