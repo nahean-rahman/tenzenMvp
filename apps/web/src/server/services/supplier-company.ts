@@ -504,7 +504,7 @@ async function writeCatalogs(tx: DbOrTx, companyId: string, catalogs: { uploadId
   }
 }
 
-async function writeBank(tx: DbOrTx, companyId: string, input: BankInput, userId: string) {
+export async function writeBank(tx: DbOrTx, companyId: string, input: BankInput, userId: string) {
   await tx.supplierBankAccount.updateMany({
     where: { supplierId: companyId, isPrimary: true, deletedAt: null },
     data: { isPrimary: false, deletedAt: now() },

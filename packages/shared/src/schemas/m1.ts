@@ -900,8 +900,7 @@ export const TEST_FIXTURE_MAX_PRODUCTS = 6;
 /**
  * M6 trade fixtures (T6-03 contract, ADR-012 item 4; built in T6-04): the remote M3–M5 journeys' buyer company (owner,
  * manager, viewer, ship-to address), Verified supplier (approved product, payout bank account ending 4417), or both.
- * Kept out of TEST_FIXTURES until the TSUP-03 service handles them (its per-kind maps are exhaustive over
- * TEST_FIXTURES); T6-04 then parses `fixture` with TEST_FIXTURE_KINDS, the contract's full enum.
+ * TSUP-03 parses `fixture` with TEST_FIXTURE_KINDS (T6-04), the contract's full enum.
  */
 export const TEST_TRADE_FIXTURES = ["trade_buyer", "trade_supplier", "trade_world"] as const;
 /** The trade fixtures that create a supplier: `withProduct`, `bankAccount` and `categorySlug` apply to these. */
@@ -946,7 +945,7 @@ export const testSupportOtpQuerySchema = z.object({
 });
 export const testSupportFixtureSchema = z
   .strictObject({
-    fixture: z.enum(TEST_FIXTURES),
+    fixture: z.enum(TEST_FIXTURE_KINDS),
     namespace: namespaceSchema,
     password: z.string().min(10).max(128),
     staffRoles: staffRolesSchema.optional(),
