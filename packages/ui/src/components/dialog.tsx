@@ -1,6 +1,6 @@
 "use client";
 import * as D from "@radix-ui/react-dialog";
-import { useReturnFocus } from "../lib/use-return-focus";
+import { useReturnFocus, type FocusFallback } from "../lib/use-return-focus";
 import { guardBrowserBack } from "../lib/back-guard";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -30,6 +30,11 @@ export interface DialogProps {
   dismissible?: boolean;
   /** Called on open: return the element to focus first (default: the first focusable). */
   initialFocus?: () => HTMLElement | null;
+  /**
+   * Where focus goes on close when the element that opened the overlay is gone (or the action removes it shortly
+   * after), e.g. the next row's action. Default: the page h1 (A11Y-1).
+   */
+  fallbackFocus?: FocusFallback;
   className?: string;
 }
 
@@ -46,9 +51,10 @@ export function Dialog({
   alert,
   dismissible = true,
   initialFocus,
+  fallbackFocus,
   className,
 }: DialogProps) {
-  const returnFocus = useReturnFocus(open);
+  const returnFocus = useReturnFocus(open, fallbackFocus);
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
@@ -120,6 +126,8 @@ export interface ConfirmDialogProps {
   /** Irreversible actions can require typing this text (e.g. the record id) before the button enables. */
   requireTyped?: string;
   onConfirm: () => void | Promise<void>;
+  /** See `DialogProps.fallbackFocus`. */
+  fallbackFocus?: FocusFallback;
 }
 
 /** WF-118 universal confirm pattern: one dialog for delete, cancel and accept. Keeps open and shows the error if onConfirm throws. */
@@ -133,6 +141,7 @@ export function ConfirmDialog({
   tone = "default",
   requireTyped,
   onConfirm,
+  fallbackFocus,
 }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -171,6 +180,7 @@ export function ConfirmDialog({
       size="sm"
       mobileSheet="auto"
       alert
+      {...(fallbackFocus ? { fallbackFocus } : {})}
       initialFocus={() =>
         requireTyped ? typedRef.current : tone === "danger" ? cancelRef.current : null
       }

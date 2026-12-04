@@ -927,7 +927,7 @@ function summaryOf(r: DtoRow, at: Date, visibility: Awaited<ReturnType<typeof lo
     submittedAt: r.submittedAt?.toISOString() ?? null,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
-    // CTO D2: plain text only while FF_RELEASE_M4_ORDERS is off (no order route exists).
+    // The order created on accept; the UI links it to the supplier order page (CTO D2 / D11).
     order: r.orders[0] ? { id: r.orders[0].publicId, status: r.orders[0].status } : null,
   };
 }

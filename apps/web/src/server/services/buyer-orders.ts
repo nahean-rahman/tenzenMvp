@@ -37,6 +37,7 @@ import { db } from "../db";
 import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
+import { orderDisputeRefs, partyMayOpenDispute } from "./dispute-access";
 import { assertNotSelfOrder, assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect } from "./order-access";
 import {
   assertOrderMoney,
@@ -242,7 +243,10 @@ async function reviewedOrderIds(orderIds: readonly string[]): Promise<Set<string
 /** components/schemas/BuyerOrderActions (BR-GEN-10): viewers get every action false. */
 export function buyerOrderActions(
   ctx: SessionContext,
-  o: Pick<OrderViewRow, "status" | "buyerCompanyId" | "inquiryId" | "acceptanceDeadline" | "deliveryConfirmedAt">,
+  o: Pick<
+    OrderViewRow,
+    "status" | "buyerCompanyId" | "supplierId" | "hasOpenDispute" | "inquiryId" | "acceptanceDeadline" | "deliveryConfirmedAt"
+  >,
   at: Date,
   flags: Partial<Flags>,
   reviewed: boolean,
@@ -270,8 +274,8 @@ export function buyerOrderActions(
       !ctx.impersonation &&
       o.status === "completed" &&
       !reviewed,
-    // Disputes are M5 (FF_RELEASE_M5_MONEY_SUPPORT off).
-    reportProblem: false,
+    // WF-026 "Report a problem" (T5-19): exactly when DSP-01 would accept an intake now (BR-DSP-03/04, BR-IMP-02).
+    reportProblem: partyMayOpenDispute(ctx, "buyer", o, flags.FF_DISPUTE_WINDOW_EXTENDED === true),
   };
 }
 
@@ -281,7 +285,8 @@ export async function buyerOrderView(ctx: SessionContext, orderId: string, flags
   const f = flags ?? (await getFlags());
   const { core, supplierRef, parts } = await orderDetailCore(db(), ctx, o, at, "party");
   const reviewed = o.status === "completed" && (await reviewedOrderIds([o.id])).has(o.id);
-  return { ...core, supplier: supplierRef, ...parts, actions: buyerOrderActions(ctx, o, at, f, reviewed) };
+  const disputes = await orderDisputeRefs(db(), ctx, o);
+  return { ...core, supplier: supplierRef, ...parts, disputes, actions: buyerOrderActions(ctx, o, at, f, reviewed) };
 }
 
 // ---- ORD-05 list ----------------------------------------------------------------------------------------------------
@@ -356,6 +361,37 @@ export async function listBuyerOrders(ctx: SessionContext, q: ListQuery) {
   });
   const statusCounts = effectiveStatusCounts(grouped.map((g) => [g.status, g._count._all] as const), overdue);
   return { items, nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null, statusCounts };
+}
+
+// ---- ORD-15 facets (C5-3) -------------------------------------------------------------------------------------------
+/** Suppliers listed in the ORD-15 facets at most. */
+export const ORDER_FACET_SUPPLIERS_MAX = 200;
+
+/**
+ * ORD-15: the supplier filter options of WF-025 without a second ORD-05 call (perf N15). Same set, permission and
+ * ownership as ORD-05 (the caller's active buyer company, soft-deleted Drafts excluded); `status` narrows the counted
+ * orders by the effective status like ORD-05. Sorted by name, at most 200.
+ */
+export async function buyerOrderFacets(ctx: SessionContext, q: { status?: OrderStatus[] }) {
+  const { buyerCompanyId } = buyerMembership(ctx);
+  if (!can(ctx.principal, "buyer.orders.view", { buyerCompanyId })) throw forbidden("missing_permission");
+  const base = buyerOrdersWhere(buyerCompanyId);
+  const where: Prisma.OrderWhereInput = q.status?.length ? { AND: [base, effectiveStatusWhere(q.status, now())] } : base;
+  const client = db();
+  const grouped = await client.order.groupBy({ by: ["supplierId"], where, _count: { _all: true } });
+  if (!grouped.length) return { suppliers: [] };
+  const suppliers = await client.supplierCompany.findMany({
+    where: { id: { in: grouped.map((g) => g.supplierId) } },
+    select: { id: true, publicId: true, legalName: true, brandName: true },
+  });
+  const counts = new Map(grouped.map((g) => [g.supplierId, g._count._all]));
+  return {
+    suppliers: suppliers
+      .map((s) => ({ id: s.publicId, name: s.brandName?.trim() || s.legalName, orders: counts.get(s.id) ?? 0 }))
+      .filter((s) => s.orders > 0)
+      .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.id.localeCompare(b.id))
+      .slice(0, ORDER_FACET_SUPPLIERS_MAX),
+  };
 }
 
 // ---- ORD-06 detail --------------------------------------------------------------------------------------------------

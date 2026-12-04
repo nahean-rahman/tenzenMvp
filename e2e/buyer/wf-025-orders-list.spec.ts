@@ -3,7 +3,7 @@
 // and shipment ETA; filters status / supplier / placed date and search in the URL; empty and filtered-zero states; the
 // error state with Try Again; supplier-only users denied. Export CSV is not built (FF_EXTRA_EXPORTS off, B-38). Every
 // order is driven through the real API on new fictional companies (e2e/buyer/m4-order-fixtures.ts). Reached directly:
-// the nav link arrives with FF_RELEASE_M4_ORDERS in T4-36.
+// the nav link arrives with the M4 switch in T4-36.
 import { expect, test, type Page } from "@playwright/test";
 import { db, isolateClient } from "../auth/helpers";
 import { signInOn } from "../journeys/m3-helpers";
@@ -77,10 +77,10 @@ test.describe("@WF-025 buyer orders list", () => {
 
     await page.goto("/buyer/orders");
     await expect(visibleLinks(page)).toHaveCount(2);
-    // UX-1 (T4-43): the placed date sits under the ID and payment under the status; from 1440 (beside the sidebar)
-    // the table shows every 04 §11 column and the View action without scrolling sideways, narrower the cards do.
+    // UX-1 (T4-43): the placed date sits under the ID and payment under the status; from 1280 (beside the sidebar,
+    // M5 UX-2) the table shows the View action without scrolling sideways (Shipment ETA from 1440), narrower the cards do.
     await expect(rowOf(page, transit.orderId).getByTestId("order-date")).toContainText(/^Placed \d{1,2} [A-Z][a-z]{2} \d{4}$/);
-    if (page.viewportSize()!.width >= 1440) await expectTableFitsBox(page.getByTestId("table-view"));
+    if (page.viewportSize()!.width >= 1280) await expectTableFitsBox(page.getByTestId("table-view"));
     else await expect(page.getByTestId("table-view")).toBeHidden();
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);

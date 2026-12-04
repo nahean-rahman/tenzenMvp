@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * `/buyer/quotations` (F-QT-02, BQT-01; spec-only route, list pattern). Server guard: `buyer.quotations.view` (buyer
- * Owner, Manager, Viewer). Reached directly while FF_RELEASE_M3_QUOTING is off (ADR-007 §8; T3-30 adds entry points).
+ * Owner, Manager, Viewer).
  */
 export default async function Page({
   searchParams,

@@ -221,7 +221,7 @@ function summaryOf(r: BuyerRow, at: Date, visibility: Awaited<ReturnType<typeof 
     validUntil: r.validUntil ? utcDay(r.validUntil) : null,
     submittedAt: (r.submittedAt ?? r.createdAt).toISOString(),
     updatedAt: r.updatedAt.toISOString(),
-    // CTO D2: text only while FF_RELEASE_M4_ORDERS is off (no order route exists).
+    // The order created on accept; the UI links it to WF-026 (CTO D2 / D11).
     order: r.orders[0] ? { id: r.orders[0].publicId, status: r.orders[0].status } : null,
     _state: {
       status,
@@ -514,9 +514,9 @@ export async function acceptQuotation(ctx: SessionContext, publicId: string, met
         supplierNoticeParams(g!, buyer.companyName, { quotationPublicId: head.publicId }),
         { held, data },
       );
-      // BR-NOT-06: order created → buyer and supplier; links point to the quotation until M4 (CTO D2).
-      // ADR-008 item 4.7: rows created once the M4 order pages are released link to them (FF_RELEASE_M4_ORDERS, CTO D11).
-      const order = { orderPublicId: res.order.publicId, quotationPublicId: head.publicId, source, orderPage: t.flags.FF_RELEASE_M4_ORDERS === true };
+      // BR-NOT-06: order created → buyer and supplier. ADR-008 item 4.7: the notices link to the order pages (CTO D11;
+      // unconditional since the M4 orders release switch was removed, T5-00, M5 D1).
+      const order = { orderPublicId: res.order.publicId, quotationPublicId: head.publicId, source };
       await notifyTrade(
         t,
         "order.created_buyer",

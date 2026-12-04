@@ -16,6 +16,7 @@
 import { Prisma } from "@tenzen/db";
 import { can, type FlagKey, type Principal } from "@tenzen/shared";
 import { conflict, forbidden } from "../../http/errors";
+import { assertWriteAllowed } from "../../http/write-gate";
 
 /** The order columns the predicates read. */
 export interface OrderAccessRow {
@@ -116,9 +117,8 @@ type ImpersonationCaller = { impersonation?: unknown };
  * write service call this again (defence in depth, ADR-010 item 9).
  */
 export function assertOrderWriteAllowed(ctx: ImpersonationCaller): void {
-  if (ctx.impersonation) {
-    throw forbidden("impersonation_read_only", "You are viewing as another user. This session is read-only.");
-  }
+  // ADR-011 item 10: the shared write gate (http/write-gate.ts) holds the rule; this is its M4 name.
+  assertWriteAllowed(ctx);
 }
 
 /** Lifecycle statuses from Accepted onward ("active orders continue", BR-SUP-04; BR-SUP-06 / BR-SUP-07). */

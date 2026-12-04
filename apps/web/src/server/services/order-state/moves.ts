@@ -302,6 +302,7 @@ export interface PaymentMoveInput {
 
 /** One payment tracking status change (D-24: tracking only, no money moves) with its audit and timeline rows. */
 export async function movePayment(t: TradeContext, row: LockedPayment, m: PaymentMoveInput): Promise<string> {
+  assertWritable(m.caller);
   const payment = heldPayment(t, row.id);
   if (!payment) throw new Error(`order-state: payment ${row.id} must be locked in this transaction before it moves`);
   const from = payment.status;
@@ -317,7 +318,10 @@ export async function movePayment(t: TradeContext, row: LockedPayment, m: Paymen
     meta: m.caller.meta,
     flags: t.flags,
   });
-  const { count } = await t.tx.payment.updateMany({ where: { id: payment.id, status: from }, data: { ...m.data, status: m.to } as never });
+  const { count } = await t.tx.payment.updateMany({
+    where: { id: payment.id, status: from },
+    data: { ...m.data, status: m.to, version: { increment: 1 } } as never,
+  });
   if (count !== 1) throw new InvalidTransitionError("payment", from, m.to, m.action);
   await writeOrderEvent(t, {
     orderId: payment.orderId,
@@ -326,6 +330,7 @@ export async function movePayment(t: TradeContext, row: LockedPayment, m: Paymen
     metadata: { fromPaymentStatus: from, paymentStatus: m.to },
   });
   payment.status = m.to;
+  if (payment.version !== undefined) payment.version += 1;
   if (row !== payment) row.status = m.to;
   return action;
 }

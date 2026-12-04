@@ -5,7 +5,7 @@
 // item; a buyer's cart Draft (D6) never listed (converted Drafts are, D7: WF-045 spec); another company's orders never
 // listed; all six supplier roles view, a buyer-only user is denied (page and API); the loading, error (Try Again), empty and no-match states; axe and no
 // horizontal overflow at every width. Fixtures are new and fictional in the run's throwaway database. Reached directly:
-// FF_RELEASE_M4_ORDERS only hides the nav entry (T4-36), so no switch is turned on here.
+// the M4 switch only hides the nav entry (T4-36), so no switch is turned on here.
 import { expect, test, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";

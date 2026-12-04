@@ -4,11 +4,10 @@
 // blur / submit validation with focus on the first invalid field, adding and removing a line, the unsaved-changes guard
 // (closing the drawer and browser Back: Keep Editing stays with the edits, Discard leaves; T4-15), success → the
 // Draft order (WF-050) and the inquiry Converted to Order, a second conversion refused (409), roles (Viewer and
-// Logistics get no button; SINQ-08 refuses them with 403); the entry point follows FF_RELEASE_M4_ORDERS (ships in
-// T4-36): while it is off the button is absent and the drawer tests skip with that reason (re-checked in T4-39).
+// Logistics get no button; SINQ-08 refuses them with 403). The entry point is unconditional since T5-00 removed the M4
+// orders release switch (M5 scope §9 D1): the owner always sees it and the drawer tests always run.
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { defaultFlagValue } from "../../packages/shared/src/feature-flags";
 import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { originHeader, pickOption, signInFresh } from "./helpers";
@@ -21,11 +20,6 @@ import {
   token,
   type OrderWorld,
 } from "./orders-fixtures";
-
-/** Release switches are code-only (ADR-007 §8): the app under test serves the same default. */
-const ORDERS_LIVE = defaultFlagValue("FF_RELEASE_M4_ORDERS", "test");
-const NOT_RELEASED =
-  "FF_RELEASE_M4_ORDERS is off until T4-36 adds it to SHIPPED_RELEASES; the Convert to order entry point is hidden until then (T4-32 AC: green once T4-36 lands, re-checked in T4-39)";
 
 test.beforeEach(async ({ page }) => {
   test.skip(REMOTE, NEEDS_DB);
@@ -115,7 +109,7 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await expect(page.getByTestId("inquiry-inbox")).toContainText(id);
   });
 
-  test("@WF-045 the Convert to order entry point follows FF_RELEASE_M4_ORDERS; viewer and logistics never see it", async ({
+  test("@WF-045 the Convert to order entry point shows for the owner (no release switch, T5-00); viewer and logistics never see it", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -124,7 +118,7 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
     await signInFresh(page, w.supplier.owner.email);
     await page.goto(`/supplier/inquiries/${id}`);
     await expect(page.getByTestId("inquiry-detail")).toBeVisible();
-    await expect(page.getByTestId("inquiry-convert-order")).toHaveCount(ORDERS_LIVE ? 1 : 0);
+    await expect(page.getByTestId("inquiry-convert-order")).toHaveCount(1);
     for (const role of ["viewer", "logistics"] as const) {
       await switchTo(page, w.supplier.members[role]!.email);
       await page.goto(`/supplier/inquiries/${id}`);
@@ -152,7 +146,6 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
   test("@WF-045 prefill from the latest quotation, validation, unsaved-changes guard with browser Back, Draft order created", async ({
     page,
   }) => {
-    test.skip(!ORDERS_LIVE, NOT_RELEASED);
     test.setTimeout(150_000);
     const w = await orderWorld(token());
     const id = await sendInquiry(w, `Please quote ${w.tok} jute shopping bags (fictional).`);
@@ -289,7 +282,6 @@ test.describe("@WF-045 convert to order (T4-32) and assignees from SINQ-13 (T4-F
   test("@WF-045 convert without a quotation: the inquiry prefill, a price is required, a 409 keeps the drawer with the reason", async ({
     page,
   }) => {
-    test.skip(!ORDERS_LIVE, NOT_RELEASED);
     test.setTimeout(90_000);
     const w = await orderWorld(token(), ["sales"]);
     const id = await sendInquiry(w, `No quotation yet ${w.tok} (fictional).`);

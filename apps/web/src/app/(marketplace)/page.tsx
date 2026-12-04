@@ -33,7 +33,7 @@ import { loadDiscoveryViewers, loadSupplierFlags } from "@/components/discovery/
 import { SupplierCardGrid } from "@/components/discovery/supplier-results";
 import { InquiryProvider } from "@/components/inquiry";
 import { HomeHero } from "@/components/home/home-hero";
-import { loadHome, loadHomeFlags, type CatalogHome } from "@/components/home/home-data";
+import { loadHome, type CatalogHome } from "@/components/home/home-data";
 import { JsonLd } from "@/components/seo/json-ld";
 import { getCurrentUser } from "@/server/guards";
 import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
@@ -72,7 +72,7 @@ const HOW_STEPS = [
  * visual style. Data is CATL-01 read in-process (ADR-007 §1) so every list passes the BR-DISC-05 predicate. Sections
  * that need proposed data stay off: popular-search chips and personalised categories (BR-DISC-09,
  * FF_DISCOVERY_PERSONALIZATION, B-60; the launch order shows instead) and testimonials (BR-DISC-10,
- * FF_HOME_TESTIMONIALS). The RFQ band needs FF_RELEASE_M3_QUOTING (D2). Supplier metrics show "—" while
+ * FF_HOME_TESTIMONIALS). The RFQ band shows for callers who may post an RFQ (no release switch since T5-00, M5 D1). Supplier metrics show "—" while
  * FF_SUPPLIER_METRICS is off (B-23). The sections stream in behind a skeleton; the hero renders at once.
  */
 export default async function HomePage() {
@@ -447,11 +447,11 @@ function HubTile({ hub }: { hub: CatalogHome["sourcingHubs"][number] }) {
   );
 }
 
-/** Spec 04 §1 item 9, behind the M3 release switch (CTO decision D2): never links to a page that does not exist yet. */
+/** Spec 04 §1 item 9. Unconditional since the M3 release switch was removed (T5-00, M5 D1). */
 async function RfqBand() {
-  const [flags, chrome] = await Promise.all([loadHomeFlags(), getMarketplaceViewer()]);
+  const chrome = await getMarketplaceViewer();
   // M3 D4: only for callers who may post an RFQ (visitors get the sign-in prompt; buyers need buyer.rfqs.write).
-  if (!flags.rfq || !chrome.postRfq) return null;
+  if (!chrome.postRfq) return null;
   return (
     <section
       aria-labelledby="home-rfq"

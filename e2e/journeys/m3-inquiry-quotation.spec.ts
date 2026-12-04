@@ -3,11 +3,11 @@
 //   supplier opens it in /supplier/inquiries/:id and replies (WF-045, SINQ-04: Replied) → sends a quotation from the
 //   inquiry through the composer (WF-047, SQT-02/05: inquiry Quoted) → the buyer sees the quotation card in
 //   /buyer/inquiries/:id (WF-019) and accepts it (BQT-06) → "ORD-… · Pending Supplier Acceptance", the order id a link
-//   to WF-026 since FF_RELEASE_M4_ORDERS shipped (T4-36, CTO D11; plain text under D2 before), the order checked in
+//   to WF-026 since the M4 switch shipped (T4-36, CTO D11; plain text under D2 before), the order checked in
 //   the database. `@J1` stays with M5 (the full journey), so this spec carries only the
 //   WF tags it walks.
 // Every fixture is new and fictional (a Verified supplier with one approved Jute Bags product, a buyer company);
-// pages are reached by URL, not by nav links (FF_RELEASE_M3_QUOTING only adds entry points, ADR-007 §8).
+// pages are reached by URL, not by nav links (the M3 switch only adds entry points, ADR-007 §8).
 // Local only: remote runs skip with NEEDS_TRADE_FIXTURES (see ./m3-helpers.ts).
 import { expect, test, type Page } from "@playwright/test";
 import { createUser, db, isolateClient } from "../auth/helpers";
@@ -222,7 +222,7 @@ test.describe("M3 inquiry → quotation journey", () => {
     await expect(page.getByTestId("inquiry-notice")).toContainText(text);
     await expect(card.getByTestId("quotation-order")).toHaveText(`Order ${text}`);
     await expect(page.getByTestId("inquiry-order")).toHaveText(`Order ${text}`);
-    // FF_RELEASE_M4_ORDERS shipped (T4-36, ADR-007 §8 M4 amendment): both mentions link to the order page (WF-026).
+    // the M4 switch shipped (T4-36, ADR-007 §8 M4 amendment): both mentions link to the order page (WF-026).
     for (const link of [
       card.getByTestId("quotation-order-link"),
       page.getByTestId("inquiry-order-link"),

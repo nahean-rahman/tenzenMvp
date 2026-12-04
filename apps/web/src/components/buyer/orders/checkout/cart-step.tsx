@@ -5,7 +5,7 @@
 // <supplier>" → the review step for that Draft. No platform fee line (B-17). Viewers see the cart read-only.
 import { ShoppingCart } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   ConfirmDialog,
@@ -71,6 +71,13 @@ export function CartStep({
   const [cards, setCards] = useState<Record<string, CardState>>({});
   const [toDelete, setToDelete] = useState<BuyerOrder | null>(null);
   const conflictRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  // A 409 moves focus to that card's ConflictBanner. Requested as state and done in an effect, i.e. after React has
+  // committed the banner: a requestAnimationFrame from the failed save could run before the commit (the update is
+  // scheduled, not synchronous), find no banner yet and leave focus behind.
+  const [focusConflict, setFocusConflict] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    if (focusConflict) conflictRefs.current[focusConflict.id]?.focus();
+  }, [focusConflict]);
 
   const drafts = useMemo(() => (res.state === "ready" ? res.data : []), [res]);
 
@@ -99,7 +106,8 @@ export function CartStep({
   const failCard = (o: BuyerOrder, r: Exclude<ApiResult<unknown>, { ok: true }>) => {
     if (r.status === 409 && r.reason === "stale_version") {
       patchCard(o.id, { busy: false, conflict: true, error: null });
-      requestAnimationFrame(() => conflictRefs.current[o.id]?.focus());
+      // A new object each time, so a second 409 on the same card focuses its banner again.
+      setFocusConflict({ id: o.id });
       return;
     }
     patchCard(o.id, { busy: false, error: describeFailure(r, "update the cart") });

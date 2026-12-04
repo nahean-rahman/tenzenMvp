@@ -10,6 +10,7 @@ import { GET as getTicket } from "../../apps/web/src/app/api/v1/me/tickets/[tick
 import { POST as reply } from "../../apps/web/src/app/api/v1/me/tickets/[ticketId]/messages/route";
 import { POST as contact } from "../../apps/web/src/app/api/v1/contact-requests/route";
 import { slaDueDates } from "../../apps/web/src/server/services/ticket-sla";
+import { shiftedResolutionDue } from "../../apps/web/src/server/services/ticket-state";
 import { type Jar, call, createBuyer, createSupplier, db, freshIp, json } from "./_helpers";
 import { staffWith2fa } from "./_staff";
 import { withFlag } from "./_products";
@@ -322,7 +323,11 @@ describe("RTKT-04 reply", () => {
     const after = await db.ticket.findUniqueOrThrow({ where: { id: row.id } });
     expect(after.slaPausedAt).toBeNull();
     expect(Number(after.slaPausedMs)).toBeGreaterThanOrEqual(3_590_000);
-    expect(after.resolutionDue!.getTime() - row.resolutionDue!.getTime()).toBe(Number(after.slaPausedMs));
+    // ADR-011 item 8 (T5-11): the resume now goes through the ticket state service, which pushes a business-day target
+    // (Medium: 3 business days) by the paused WORKING time on the B-30 calendar, not by the wall-clock pause.
+    const resumedAt = new Date(pausedAt.getTime() + Number(after.slaPausedMs));
+    expect(after.resolutionDue!.getTime()).toBe(shiftedResolutionDue("medium", row.resolutionDue!, pausedAt, resumedAt).getTime());
+    expect(await db.ticketEvent.count({ where: { ticketId: row.id, kind: "status_changed", fromStatus: "pending", toStatus: "assigned" } })).toBe(1);
     const a = await db.auditLog.findFirstOrThrow({ where: { entityId: row.id, action: "ticket.resumed" } });
     expect(a.before).toMatchObject({ status: "pending" });
     expect(a.after).toMatchObject({ status: "assigned" });
@@ -332,7 +337,7 @@ describe("RTKT-04 reply", () => {
   it("Resolved → Assigned (BR-TKT-05, ticket.reopened) with reopened_count + 1", async () => {
     const b = await createBuyer("tkt-resolved");
     const t = await openTicket(b.jar);
-    const row = await db.ticket.update({ where: { publicId: t.id }, data: { status: "resolved", resolvedAt: new Date() } });
+    const row = await db.ticket.update({ where: { publicId: t.id }, data: { status: "resolved", resolvedAt: new Date(), resolutionType: "answered", resolutionSummary: "Explained the FCL threshold." } });
     const res = await replyTo(b.jar, t.id, { body: "This is not fixed yet." });
     expect(res.status).toBe(201);
     expect((await json(res)).ticket).toMatchObject({ status: "assigned", resolvedAt: null });

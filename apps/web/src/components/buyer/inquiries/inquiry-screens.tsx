@@ -71,7 +71,7 @@ export function InquiryThreadScreen({
   q: string;
   readOnly: boolean;
   workspaceKey: string | null;
-  /** "Request order" (ORD-01); null while FF_RELEASE_M4_ORDERS is off. */
+  /** "Request order" (ORD-01); null hides it. */
   orderViewer?: ActionViewer | null;
 }) {
   const [inboxKey, setInboxKey] = useState(0);

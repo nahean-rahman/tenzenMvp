@@ -146,7 +146,8 @@ export function DateText({
 
 /** Record identifiers (ORD-24018) always render in the mono-id style. */
 export function RecordId({ id, className }: { id: string; className?: string }) {
-  return <span className={cn("t-mono-id text-ink", className)}>{id}</span>;
+  // Never wraps mid-ID at the hyphen (M5 UX-5).
+  return <span className={cn("t-mono-id whitespace-nowrap text-ink", className)}>{id}</span>;
 }
 
 /** Screen-reader-only text. */

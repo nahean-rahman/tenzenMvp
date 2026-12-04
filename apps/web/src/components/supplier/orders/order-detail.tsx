@@ -10,7 +10,10 @@
 // documents by kind with download (SORD-02 `documents`, T4-35b) and the add form for the kinds the caller may upload
 // (SORD-08 kind → key rule; `uploadableKinds` from the server: Logistics adds the shipping papers), the order thread (SORD-11/12) and
 // the party timeline (D8). A late accept answers 409 with `effectiveStatus: cancelled` (D12) and the page shows the
-// effective cancellation. View-as sessions are read-only.
+// effective cancellation. View-as sessions are read-only. M5 entry points (T5-19, FF_RELEASE_M5_MONEY_SUPPORT): the
+// Disputes section offers "Report issue" (`actions.reportIssue`, DSP-02 window) → `/supplier/orders/:id/dispute` and
+// links each of the order's disputes (SORD-02 `disputes`) to its case (`?case=`); the Payment section links to Payment
+// History (WF-054) for `supplier.finance.view` holders.
 import { MessageSquare } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -19,6 +22,7 @@ import {
   Button,
   Card,
   DateText,
+  DisputeStatusBadge,
   DocumentList,
   EmptyState,
   FormField,
@@ -161,6 +165,8 @@ export function SupplierOrderDetail({
   readOnly,
   workspaceKey,
   openShipment,
+  disputeLinks = false,
+  financeHref = null,
 }: {
   orderId: string;
   /** Support "view as": every write is refused, so no action is offered. */
@@ -168,6 +174,10 @@ export function SupplierOrderDetail({
   workspaceKey: string | null;
   /** `?ship=1` from the WF-049 row action: open Create shipment once the order allows it. */
   openShipment: boolean;
+  /** M5 release switch (`money`): "Report issue" and the dispute case links. */
+  disputeLinks?: boolean;
+  /** `/supplier/finance/payouts` when the switch is on and the caller holds `supplier.finance.view`, else null. */
+  financeHref?: string | null;
 }) {
   const router = useRouter();
   const [order, setOrder] = useState<Load<SupplierOrder>>({ state: "loading" });
@@ -926,7 +936,53 @@ export function SupplierOrderDetail({
                 moves through this page.
               </p>
             )}
+            {financeHref ? (
+              <Link
+                href={financeHref}
+                className={`t-body self-start ${linkClass}`}
+                data-testid="order-finance-link"
+              >
+                View payment history
+              </Link>
+            ) : null}
           </Section>
+
+          {disputeLinks && (act?.reportIssue || o.disputes.length > 0) ? (
+            <Section title="Disputes" testId="order-disputes">
+              {o.disputes.length > 0 ? (
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {o.disputes.map((d) => (
+                    <li key={d.id} className="flex flex-wrap items-center gap-2">
+                      <RecordId id={d.id} />
+                      <DisputeStatusBadge status={d.status} />
+                      <Link
+                        href={`/supplier/orders/${encodeURIComponent(o.id)}/dispute?case=${encodeURIComponent(d.id)}`}
+                        className={`t-body ms-auto ${linkClass} max-md:inline-flex max-md:min-h-11 max-md:items-center`}
+                        data-testid="order-dispute-link"
+                      >
+                        View dispute<span className="sr-only"> {d.id}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="t-body text-ink-muted">
+                  If something is wrong with this order, report it and Tenzen&apos;s disputes team
+                  will review it.
+                </p>
+              )}
+              {act?.reportIssue ? (
+                <Button asChild variant="outline" className="self-start">
+                  <Link
+                    href={`/supplier/orders/${encodeURIComponent(o.id)}/dispute`}
+                    data-testid="order-report-issue"
+                  >
+                    Report issue
+                  </Link>
+                </Button>
+              ) : null}
+            </Section>
+          ) : null}
         </aside>
       </div>
 

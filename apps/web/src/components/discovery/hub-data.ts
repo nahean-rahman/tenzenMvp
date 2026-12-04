@@ -22,11 +22,10 @@ export const loadHubFlags = cache(async () => {
     return {
       collections: f.FF_COLLECTIONS,
       featuredHub: f.FF_FEATURED_SUPPLIERS_HUB,
-      rfq: f.FF_RELEASE_M3_QUOTING,
       quoteRequest: f.FF_PDP_REQUEST_QUOTE,
     };
   } catch {
-    return { collections: false, featuredHub: false, rfq: false, quoteRequest: false };
+    return { collections: false, featuredHub: false, quoteRequest: false };
   }
 });
 

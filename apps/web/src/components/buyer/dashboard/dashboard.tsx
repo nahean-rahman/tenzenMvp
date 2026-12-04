@@ -3,8 +3,8 @@
 // inquiries, open RFQs, quotations received, active orders, shipments in transit), "Needs your attention" (quotations
 // to decide, revised quotations, deliveries to confirm) plus the Draft orders in the cart (ORD-05, D6), active orders,
 // recent RFQs and inquiries. Saved products with "Send inquiry" (SAVE-01, INQ-01; M2 CTO D1) and recently viewed
-// (RECV-01) load on their own, so a failure there leaves the rest usable. Order and shipment links appear only while
-// FF_RELEASE_M4_ORDERS is on (D11: no visible link before its target is released); before that they are plain text.
+// (RECV-01) load on their own, so a failure there leaves the rest usable. Order and shipment links are unconditional
+// since the M4 orders release switch was removed (T5-00, M5 scope §9 D1).
 // UX-7 (T4-43) adds the rest of 04 §7 and the WF-024 Active Shipments, each from an existing endpoint and loading on its
 // own: header Post RFQ + Find Suppliers, Active Shipments with Track All (BSHP-03 `tab=active`), Recent activity (the
 // latest order updates, ORD-05 `sort=updated_desc`), Quick actions, and Saved suppliers (SAVE-01 `itemType=supplier`).
@@ -53,8 +53,6 @@ import {
   type BuyerDashboard as Data,
 } from "./api";
 
-const ORDER_PATHS = ["/buyer/orders", "/buyer/shipments"];
-
 /** A11Y-05 (T4-43): standalone text links get a 44 px target below md (as M3 A11Y-07). */
 const TOUCH = "max-md:inline-flex max-md:min-h-11 max-md:items-center";
 const SECTION_LINK = `t-body text-ink underline underline-offset-2 ${TOUCH}`;
@@ -65,27 +63,18 @@ const ATTENTION_LABEL: Record<AttentionItem["kind"], string> = {
   delivery_to_confirm: "Delivery to confirm",
 };
 
-/** A link, or plain text while its target is not released yet (order and shipment pages before T4-36). */
-function MaybeLink({
+/** A row link with the dashboard's hover underline and 44 px touch target. */
+function RowLink({
   href,
-  ordersLive,
   children,
   className,
   testId,
 }: {
   href: string;
-  ordersLive: boolean;
   children: ReactNode;
   className?: string;
   testId?: string;
 }) {
-  const gated = ORDER_PATHS.some((p) => href.startsWith(p)) && !ordersLive;
-  if (gated)
-    return (
-      <span className={className} data-testid={testId}>
-        {children}
-      </span>
-    );
   return (
     <Link
       href={href}
@@ -133,14 +122,12 @@ export function BuyerDashboardScreen({
   inquiryViewer,
   quoteRequestEnabled,
   currency,
-  ordersLive,
 }: {
   firstName: string;
   canCreateRfq: boolean;
   inquiryViewer: ActionViewer;
   quoteRequestEnabled: boolean;
   currency: string | null;
-  ordersLive: boolean;
 }) {
   const { res, reload } = useResource(getDashboard);
   const drafts = useResource(draftCount);
@@ -188,11 +175,10 @@ export function BuyerDashboardScreen({
         <Overview
           data={res.data}
           drafts={drafts.res.state === "ready" ? drafts.res.data : 0}
-          ordersLive={ordersLive}
         />
       )}
       <div className="grid gap-6 lg:grid-cols-2">
-        {ordersLive ? <RecentActivity /> : null}
+        <RecentActivity />
         <div className="flex min-w-0 flex-col gap-6">
           <QuickActions canCreateRfq={canCreateRfq} />
           <SavedSuppliers />
@@ -435,18 +421,15 @@ function SavedSuppliers() {
 function Overview({
   data,
   drafts,
-  ordersLive,
 }: {
   data: Data;
   drafts: number;
-  ordersLive: boolean;
 }) {
   const k = data.kpis;
   const tile = (label: string, value: number, href: string, testId: string) => {
-    const gated = ORDER_PATHS.some((p) => href.startsWith(p)) && !ordersLive;
     return (
       <li data-testid={testId}>
-        <KpiTile label={label} value={value} linkComponent={Link} {...(gated ? {} : { href })} />
+        <KpiTile label={label} value={value} linkComponent={Link} href={href} />
       </li>
     );
   };
@@ -474,11 +457,11 @@ function Overview({
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
-          <Attention items={data.needsAttention} drafts={drafts} ordersLive={ordersLive} />
-          <ActiveOrders orders={data.activeOrders} ordersLive={ordersLive} />
+          <Attention items={data.needsAttention} drafts={drafts} />
+          <ActiveOrders orders={data.activeOrders} />
           <RecentRfqsInquiries data={data} />
           {/* WF-024 Active Shipments fills the column beside Recent RFQs & Inquiries (UX-7). */}
-          {ordersLive ? <ActiveShipments /> : null}
+          <ActiveShipments />
         </div>
       )}
     </>
@@ -488,11 +471,9 @@ function Overview({
 function Attention({
   items,
   drafts,
-  ordersLive,
 }: {
   items: Data["needsAttention"];
   drafts: number;
-  ordersLive: boolean;
 }) {
   const empty = items.length === 0 && drafts === 0;
   return (
@@ -506,15 +487,14 @@ function Attention({
           {drafts > 0 ? (
             <li className="flex flex-col gap-0.5 py-2 first:pt-0" data-testid="attention-drafts">
               <span className="t-small text-ink-muted">Draft orders</span>
-              <MaybeLink
+              <RowLink
                 href="/buyer/orders/new?from=cart"
-                ordersLive={ordersLive}
                 className="t-body-strong text-ink"
               >
                 {drafts === 1
                   ? "1 Draft order in your cart"
                   : `${drafts} Draft orders in your cart`}
-              </MaybeLink>
+              </RowLink>
             </li>
           ) : null}
           {items.map((a) => (
@@ -525,13 +505,12 @@ function Attention({
               data-kind={a.kind}
             >
               <span className="t-small text-ink-muted">{ATTENTION_LABEL[a.kind]}</span>
-              <MaybeLink
+              <RowLink
                 href={a.href}
-                ordersLive={ordersLive}
                 className="t-body-strong text-ink [overflow-wrap:anywhere]"
               >
                 {a.title}
-              </MaybeLink>
+              </RowLink>
               <span className="t-small text-ink-muted">
                 {a.supplierName ? `${a.supplierName}` : null}
                 {a.supplierName && a.dueAt ? " · " : null}
@@ -552,10 +531,8 @@ function Attention({
 
 function ActiveOrders({
   orders,
-  ordersLive,
 }: {
   orders: Data["activeOrders"];
-  ordersLive: boolean;
 }) {
   return (
     <Section
@@ -563,11 +540,9 @@ function ActiveOrders({
       title="Active orders"
       testId="active-orders"
       action={
-        ordersLive ? (
-          <Link href="/buyer/orders" className={SECTION_LINK}>
-            All Orders
-          </Link>
-        ) : null
+        <Link href="/buyer/orders" className={SECTION_LINK}>
+          All Orders
+        </Link>
       }
     >
       {orders.length === 0 ? (
@@ -584,13 +559,12 @@ function ActiveOrders({
               data-order-id={o.id}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <MaybeLink
+                <RowLink
                   href={`/buyer/orders/${o.id}`}
-                  ordersLive={ordersLive}
                   testId="order-ref"
                 >
                   <RecordId id={o.id} />
-                </MaybeLink>
+                </RowLink>
                 <OrderStatusBadge status={o.status} hasOpenDispute={!!o.hasOpenDispute} />
               </div>
               <div className="t-small flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-ink-muted">

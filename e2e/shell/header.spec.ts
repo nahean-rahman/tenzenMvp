@@ -33,7 +33,7 @@ test.describe("@WF-110 marketplace header", () => {
     await expect(scope.locator("option")).toHaveText(["Products", "Suppliers"]);
     await expect(page.getByTestId("header-sign-in")).toHaveAttribute("href", "/auth/sign-in");
     await expect(page.getByTestId("header-join")).toHaveAttribute("href", "/auth/sign-up");
-    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so "Post RFQ" → /rfq/new is in the header,
+    // D2 / ADR-007 §8 amendment: the M3 switch ships on (T3-30), so "Post RFQ" → /rfq/new is in the header,
     // shown from the lg breakpoint (1024 px; the drawer and footer carry it below), and its target renders.
     const postRfq = header.getByTestId("header-post-rfq");
     await expect(postRfq).toHaveAttribute("href", "/rfq/new");
@@ -86,7 +86,7 @@ test.describe("@WF-110 marketplace header", () => {
     await expect(page.getByTestId("header-sign-in")).toHaveCount(0);
     await expect(page.getByTestId("header-join")).toHaveCount(0);
     // D2 (review UX-6) / ADR-007 §8 amendment: Messages opens the buyer inquiry inbox (WF-019), which ships with
-    // FF_RELEASE_M3_QUOTING, on since T3-30. Shown from 768 px (the bottom nav and sidebar carry it below).
+    // the M3 switch, on since T3-30. Shown from 768 px (the bottom nav and sidebar carry it below).
     const messages = header.locator('a[href="/buyer/inquiries"]');
     await expect(messages).toHaveCount(1);
     if (isMobile(page)) await expect(messages).toBeHidden();

@@ -481,6 +481,8 @@ const party = {
     },
   ],
   documentCount: 0,
+  // T5-19: the order's cases the caller may read (ORD-06 / SORD-02).
+  disputes: [{ id: "DSP-1001", status: "investigating" as const }],
 };
 const buyerOrder = {
   ...core,
@@ -533,9 +535,13 @@ describe("M4 round trips (AC: schema round-trips)", () => {
         createShipment: false,
         remindBuyer: false,
         message: true,
+        reportIssue: true,
       },
     };
     expect(m4.supplierOrderSchema.parse(o)).toEqual(o);
+    // T5-19: `disputes` and `actions.reportIssue` are part of SORD-02; a malformed case id is refused.
+    expect(m4.supplierOrderSchema.safeParse({ ...o, disputes: [{ id: "ORD-1", status: "open" }] }).success).toBe(false);
+    expect(m4.supplierOrderSchema.safeParse({ ...o, actions: { ...o.actions, reportIssue: undefined } }).success).toBe(false);
     // T4-35b: SORD-02 carries the document list (WF-050), not only the count.
     const { documents: _documents, ...noDocuments } = o;
     void _documents;

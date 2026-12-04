@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { orderIdSchema } from "@tenzen/shared";
+import { can, orderIdSchema } from "@tenzen/shared";
 import { Breadcrumbs } from "@tenzen/ui";
 import {
   SupplierPageDenied,
@@ -7,6 +7,7 @@ import {
   supplierWorkspaceKey,
 } from "@/components/supplier/page-guard";
 import { SupplierOrderDetail } from "@/components/supplier/orders/order-detail";
+import { getFlags } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
 
 /** The record id in the tab title ("ORD-24031 · Order"); the screen adds the buyer once loaded. */
@@ -25,8 +26,7 @@ export const dynamic = "force-dynamic";
  * WF-050 `/supplier/orders/:id`, served by the `ORD-…` public id (SORD-02…12, SSHP-02). Server guard:
  * `supplier.orders.view` (all six supplier roles). Every action follows the server's `actions` (decide: Owner,
  * Manager; update: Owner, Manager, Sales; ship: Owner, Manager, Logistics); view-as sessions are read-only. The API
- * checks the key and the company on every call: another company's order is 404. Reachable directly while
- * FF_RELEASE_M4_ORDERS is off (the switch only hides entry points, T4-36).
+ * checks the key and the company on every call: another company's order is 404.
  */
 export default async function Page({
   params,
@@ -40,6 +40,8 @@ export default async function Page({
   if (r.status === "denied") return <SupplierPageDenied resource="orders" />;
   const [{ orderId }, sp] = await Promise.all([params, searchParams]);
   const id = decodeURIComponent(orderId).slice(0, 40);
+  // M5 entry points (T5-19, FF_RELEASE_M5_MONEY_SUPPORT): Report issue / dispute links; Payment History for finance.
+  const money = (await getFlags()).FF_RELEASE_M5_MONEY_SUPPORT;
   return (
     <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6">
       <Breadcrumbs
@@ -55,6 +57,12 @@ export default async function Page({
         readOnly={!!r.ctx.impersonation}
         workspaceKey={supplierWorkspaceKey(r.ctx)}
         openShipment={sp.ship === "1"}
+        disputeLinks={money}
+        financeHref={
+          money && can(r.ctx.principal, "supplier.finance.view")
+            ? "/supplier/finance/payouts"
+            : null
+        }
       />
     </div>
   );

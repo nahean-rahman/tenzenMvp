@@ -4,7 +4,7 @@
 //   child, archived category), and UPL-09 delegates to it (CTO decision D11a).
 // - BR-DISC-01 / FX-01: the SQL price filter and price sort agree with the shared FxTable conversion.
 // - D10: seeded export markets are region codes; the data migration maps ISO / label values.
-// - ADR-007 §8: release switches ignore feature_flags overrides (CFG-01).
+// - ADR-007 §8: release switches ignore feature_flags overrides; rows of the removed M3/M4 switches are ignored (CFG-01).
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -46,6 +46,7 @@ import {
 } from "../../apps/web/src/server/notify/registry";
 import { PNG } from "./_images";
 import { withFlag } from "./_products";
+import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { makeCategory } from "./_supplier";
 import { isolatedDatabase, runSeed } from "./db/_helpers";
 
@@ -600,28 +601,40 @@ describe("UPL-09 follows BR-DISC-05 (CTO decision D11a)", () => {
 // ---- 3. release switches are code-only (ADR-007 §8) -----------------------------------------------------------
 
 describe("release switches (CTO decision D2, ADR-007 §8)", () => {
-  it("a feature_flags row cannot change FF_RELEASE_M3_QUOTING / FF_RELEASE_M4_ORDERS (shipped, on) or switch FF_RELEASE_M5_MONEY_SUPPORT on (CFG-01)", async () => {
-    // T3-30 flipped the M3 code default to on and T4-36 the M4 one (ADR-007 §8 amendments); a row of either value
-    // still never changes them, and a row cannot switch the M5 switch (off) on.
-    await withFlag("FF_RELEASE_M3_QUOTING", false, async () => {
-      await withFlag("FF_RELEASE_M4_ORDERS", false, async () => {
+  it("leftover rows of the removed M3 / M4 switches are ignored and a row cannot switch FF_RELEASE_M5_MONEY_SUPPORT off (CFG-01)", async () => {
+    // T5-00 (M5 scope §9 D1, C5-5) removed the M3 quoting and M4 orders switches. Was: a row could not change
+    // their shipped (on) code default. Now: a leftover row of either value (e.g. on staging, where the seed wrote them
+    // before T5-00) is an unknown key, so CFG-01 never exposes it. The M5 switch stays code-only; T5-19 (D1) ships it
+    // on, so a row (the seed writes it `enabled: false`) cannot turn it off. Before T5-19 the test pinned "a row
+    // cannot switch it on"; the expected value changed by D1.
+    const removed = ["M3_QUOTING", "M4_ORDERS"].map((k) => `FF_RELEASE_${k}`);
+    const before = await db.featureFlag.findMany({ where: { key: { in: removed } } });
+    try {
+      for (const enabled of [false, true]) {
+        for (const key of removed)
+          await db.featureFlag.upsert({ where: { key }, create: { id: randomUUID(), key, enabled }, update: { enabled } });
+        resetFlagCache();
         const body = await json(await call(config, "/api/v1/config"));
-        expect(body.features.FF_RELEASE_M3_QUOTING).toBe(true);
-        expect(body.features.FF_RELEASE_M4_ORDERS).toBe(true);
+        for (const key of removed) expect(key in body.features, `${key} row=${enabled}`).toBe(false);
+      }
+    } finally {
+      await db.featureFlag.deleteMany({ where: { key: { in: removed } } });
+      for (const row of before) await db.featureFlag.create({ data: row });
+      resetFlagCache();
+    }
+    await withFlag("FF_RELEASE_M5_MONEY_SUPPORT", false, async () => {
+      await withFlag("FF_SEARCH_RANKING_BOOSTS", true, async () => {
+        const body = await json(await call(config, "/api/v1/config"));
+        expect(body.features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(true);
+        // Proposed flags stay overridable (tests and the founder's later approval use rows).
+        expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(true);
       });
     });
-    await withFlag("FF_RELEASE_M3_QUOTING", true, async () => {
-      await withFlag("FF_RELEASE_M5_MONEY_SUPPORT", true, async () => {
-        await withFlag("FF_SEARCH_RANKING_BOOSTS", true, async () => {
-          const body = await json(await call(config, "/api/v1/config"));
-          expect(body.features.FF_RELEASE_M3_QUOTING).toBe(true);
-          expect(body.features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(false);
-          // Proposed flags stay overridable (tests and the founder's later approval use rows).
-          expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(true);
-        });
-      });
+    await withFlag("FF_RELEASE_M5_MONEY_SUPPORT", true, async () => {
+      expect((await json(await call(config, "/api/v1/config"))).features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(true);
     });
     const body = await json(await call(config, "/api/v1/config"));
+    expect(body.features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(true);
     expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(false);
     expect(body.features.FF_COLLECTIONS).toBe(true); // D-10 flag on outside production
   });

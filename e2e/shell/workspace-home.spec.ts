@@ -1,7 +1,8 @@
 // T1-00 (UX R2 N1): the workspace switcher sends each staff role to the first console page its role can see, so no
 // role lands on a dashboard it is denied (Support Agent → not /admin, Finance → not /support). M3 D4 (ADR-007 §8
-// amendment): homes skip pages behind an off release switch, so with the shipped switches (M5 off) ticket-only staff
-// open the Help Center instead of the unbuilt ticket queue /support/tickets.
+// amendment): homes skip pages behind an off release switch. M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT ships on, so
+// ticket-only staff now open the ticket queue /support/tickets (before T5-19 they opened the Help Center; the expected
+// behaviour changed by D1).
 import { expect, test } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
@@ -11,15 +12,16 @@ import { hydrated } from "./helpers";
 
 /**
  * Expected homes: the first sidebar item each role holds (nav-config SIDEBARS + spec 12 permission keys) with the
- * shipped release switches; "/help" when every console page the role holds is M5 (FF_RELEASE_M5_MONEY_SUPPORT off).
+ * shipped release switches (M5 on since T5-19); "/help" only when every console page the role holds is behind an off
+ * switch, which no role hits with the shipped defaults.
  */
 const HOMES: Record<StaffRole, { admin: string; support: string }> = {
   super_admin: { admin: "/admin", support: "/support" },
-  verification: { admin: "/admin", support: "/help" },
-  moderator: { admin: "/admin", support: "/help" },
-  operations: { admin: "/admin", support: "/help" },
-  finance: { admin: "/admin", support: "/help" },
-  disputes: { admin: "/admin", support: "/help" },
+  verification: { admin: "/admin", support: "/support/tickets" },
+  moderator: { admin: "/admin", support: "/support/tickets" },
+  operations: { admin: "/admin", support: "/support/tickets" },
+  finance: { admin: "/admin", support: "/support/tickets" },
+  disputes: { admin: "/admin", support: "/support/tickets" },
   support: { admin: "/admin/verification", support: "/support" },
 };
 
@@ -66,10 +68,10 @@ test.describe("@WF-115 role-specific console home (T1-00)", () => {
     await expect(denied).toBeVisible();
     const exit = denied.getByRole("link").first();
     const href = await exit.getAttribute("href");
-    // The ticket queue is M5: while FF_RELEASE_M5_MONEY_SUPPORT is off the exit is the Help Center (M3 D4).
-    expect(href).toBe("/help");
+    // The ticket queue is M5; M5 D1 (T5-19) ships the switch on, so the exit is the queue (it was /help before T5-19).
+    expect(href).toBe("/support/tickets");
     await exit.click();
-    await expect(page).toHaveURL(/\/help$/);
+    await expect(page).toHaveURL(/\/support\/tickets$/);
     await expect(page.getByTestId("page-permission-denied")).toHaveCount(0);
   });
 });

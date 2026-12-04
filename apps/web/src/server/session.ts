@@ -5,6 +5,8 @@
 import { writeAudit, type Prisma } from "@tenzen/db";
 import {
   STAFF_IDLE_TIMEOUT_SECONDS,
+  isCustomRoleAssignableKey,
+  type PermissionKey,
   resolveActiveWorkspace,
   workspacesFor,
   type MembershipRole,
@@ -132,6 +134,8 @@ const userSelect = {
   createdAt: true,
   deletedAt: true,
   staffRoles: { select: { role: true }, orderBy: { createdAt: "asc" } },
+  // BR-ADM-04 / ADR-011 item 11 (CTO D12): custom roles add staff keys on top of the system staff roles.
+  customRoles: { select: { customRole: { select: { permissions: { select: { permissionKey: true } } } } } },
   memberships: {
     select: {
       id: true,
@@ -185,6 +189,16 @@ function toMemberships(u: LoadedUser): MembershipInfo[] {
   return out.sort((a, b) => (a.companyKind === "buyer" ? -1 : b.companyKind === "buyer" ? 1 : 0));
 }
 
+/**
+ * The union of the user's custom-role keys (ADR-011 item 11), limited to CUSTOM_ROLE_ASSIGNABLE_KEYS: a stored key that
+ * is not assignable (e.g. `admin.users.impersonate`) never grants. Only staff users get them (the caller checks), so 2FA
+ * and the 30-minute idle limit apply unchanged.
+ */
+function customRoleKeys(u: LoadedUser): PermissionKey[] {
+  const keys = u.customRoles.flatMap((a) => a.customRole.permissions.map((p) => p.permissionKey));
+  return [...new Set(keys)].filter(isCustomRoleAssignableKey);
+}
+
 /** Loads the Tenzen view of a user + session (no Better Auth calls). */
 export async function buildSessionContext(
   userId: string,
@@ -207,6 +221,7 @@ export async function buildSessionContext(
     })),
     twoFactorVerified: session.twoFactorVerified,
     impersonation: null,
+    customPermissions: isStaff ? customRoleKeys(u) : [],
   };
   const rules = await sessionRules();
   // T1-00: staff console homes are the first nav item the role can see (the same function the shell uses), so ME-01,
@@ -350,7 +365,7 @@ async function impersonationOverlay(staff: SessionContext): Promise<SessionConte
     isStaff: false,
     staffRoles: [],
     twoFactorSatisfied: true,
-    principal: { ...target.principal, staffRoles: [], impersonation: { readOnly: true } },
+    principal: { ...target.principal, staffRoles: [], customPermissions: [], impersonation: { readOnly: true } },
     impersonation: {
       id: imp.id,
       reason: imp.reason,

@@ -16,8 +16,8 @@ const footLink =
 /**
  * WF-116 marketplace footer (spec 03 columns). Contact details are a labelled placeholder until the founder
  * confirms them (D-18). The copyright year is computed (D-23). Pure view, so it also renders on error pages.
- * Gated links (Post an RFQ behind FF_RELEASE_M3_QUOTING, D2; Featured suppliers behind FF_FEATURED_SUPPLIERS_HUB) only
- * show when the caller passes their gate on; error and auth pages pass nothing, so they never link to a missing page.
+ * Gated links (Featured suppliers behind FF_FEATURED_SUPPLIERS_HUB) only show when the caller passes their gate on;
+ * error and auth pages pass nothing, so they never link to a missing page. Post an RFQ is ungated (T5-00, M5 D1).
  * `viewer` adjusts caller-specific links (Post an RFQ, Supplier login; M3 D4); omitted = a visitor.
  */
 export function SiteFooter({

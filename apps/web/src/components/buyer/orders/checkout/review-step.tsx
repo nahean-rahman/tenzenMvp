@@ -4,7 +4,7 @@
 // is quoted after acceptance (the wireframe's "Quoted later" options are not built). "Continue to Payment Terms" saves
 // with ORD-02 (versioned) and opens the confirm step. Guarded against leaving with unsaved choices (incl. Back, T4-15).
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   ConflictBanner,
@@ -91,6 +91,12 @@ function ReviewForm({
   const [failure, setFailure] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const conflictRef = useRef<HTMLDivElement>(null);
+  // Bumped on each 409; the effect focuses the ConflictBanner after React has committed it (a requestAnimationFrame
+  // from the failed save could run before the commit and find no banner).
+  const [conflictFocus, setConflictFocus] = useState(0);
+  useEffect(() => {
+    if (conflictFocus > 0) conflictRef.current?.focus();
+  }, [conflictFocus]);
   const editable = order.actions.edit;
 
   const changed = (address !== savedAddress ? 1 : 0) + (incoterm !== savedIncoterm ? 1 : 0);
@@ -118,7 +124,7 @@ function ReviewForm({
       setBusy(false);
       if (r.status === 409 && r.reason === "stale_version") {
         setConflict(true);
-        requestAnimationFrame(() => conflictRef.current?.focus());
+        setConflictFocus((n) => n + 1);
       } else setFailure(describeFailure(r, "save your choices"));
       return;
     }

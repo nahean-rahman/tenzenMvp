@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export const POST = route(
   async ({ session, body, ip, userAgent }) => ({
-    body: await markAllRead(session.user.id, body.workspace, body.category, { ip, userAgent }),
+    body: await markAllRead(session, body.workspace, body.category, { ip, userAgent }),
   }),
   {
     auth: "user",

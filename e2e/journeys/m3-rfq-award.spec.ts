@@ -10,7 +10,7 @@
 //   row for every state change and the in-app notifications; the UI shows "ORD-… · Pending Supplier Acceptance" as
 //   plain text (no order link until M4).
 // Every fixture is new and fictional (a buyer company, two Verified Jute Bags suppliers, the RFQ); seed RFQs
-// (RFQ-8821, RFQ-8822) are never touched. Pages are reached by URL, not by nav links (FF_RELEASE_M3_QUOTING only adds
+// (RFQ-8821, RFQ-8822) are never touched. Pages are reached by URL, not by nav links (the M3 switch only adds
 // entry points, ADR-007 §8). Local only: remote runs skip with a stated reason (./m3-helpers.ts).
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -338,7 +338,7 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     const rfqAfter = await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } });
     expect(rfqAfter).toMatchObject({ status: "awarded", awardedQuotationId: qA.id });
 
-    // The UI: FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11), so the order is a link to
+    // The UI: the M4 switch shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11), so the order is a link to
     // its WF-026 page (it was plain text under D2), and it survives a reload.
     const text = `${order.publicId} · Pending Supplier Acceptance`;
     const orderHref = `/buyer/orders/${order.publicId}`;

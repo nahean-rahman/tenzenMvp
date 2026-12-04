@@ -7,7 +7,7 @@
 // no JSON-LD (BR-VER-15), 308 to the canonical slug, Organization (no phone / email) + BreadcrumbList JSON-LD; Send
 // inquiry through the shared modal (guest → sign in → resume → INQ-01 `sent`), disabled with the reason for viewer /
 // supplier-only; save; collections and the featured hub (trending empty state and a ranked fixture); D2 (no RFQ entry
-// point on the directory; since T3-30 FF_RELEASE_M3_QUOTING ships on, so the profile's Request Quote / Request Custom
+// point on the directory; since T3-30 the M3 switch ships on, so the profile's Request Quote / Request Custom
 // RFQ and the collection's Post an RFQ show and lead to pages that render, ADR-007 §8 amendment); axe and overflow at
 // every width.
 import { randomUUID } from "node:crypto";
@@ -402,13 +402,16 @@ test.describe("@WF-008 supplier directory", () => {
     await page.goto(`/suppliers?pageSize=48&page=${pastEnd}`);
     await expect(page.getByTestId("suppliers-past-end")).toBeVisible();
 
-    // Filtered empty → Clear Filters.
-    await page.goto("/suppliers?q=zzqx-no-such-supplier");
+    // Filtered empty → Clear Filters. The query must share no word with any supplier name: "zzqx-no-such-supplier"
+    // is one 4+ character word to ADR-006 §5, and word_similarity scores it exactly 0.5 (the match threshold) against
+    // any name containing "Supplier", which the M5 fixture suppliers ("M5 Supplier <token>") in the shared run
+    // database have. Letters and digits mixed this way are in no seeded or fixture name.
+    await page.goto("/suppliers?q=qx7zv9-zz4kq8");
     await hydrated(page);
     await expect(page.getByTestId("no-results")).toBeVisible();
     await expect(
       page.getByRole("heading", {
-        name: "No suppliers match “zzqx-no-such-supplier” with these filters",
+        name: "No suppliers match “qx7zv9-zz4kq8” with these filters",
       }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Clear Filters" }).click();
@@ -516,7 +519,7 @@ test.describe("@WF-009 supplier profile", () => {
     await expect(contact).toHaveAttribute("data-mode", "via_tenzen");
     await expect(contact).not.toContainText(/@|\+880/);
     await expect(contact.getByTestId("profile-contact-sign-in")).toBeVisible();
-    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so Request Quote and Request Custom RFQ
+    // D2 / ADR-007 §8 amendment: the M3 switch ships on (T3-30), so Request Quote and Request Custom RFQ
     // show; a guest's Custom RFQ goes to /rfq/new with the supplier pre-selected (its target is opened at the end).
     await expect(root.getByTestId("profile-request-quote")).toBeVisible();
     await expect(root.getByTestId("profile-request-quote")).toHaveText("Request Quote");
@@ -849,7 +852,7 @@ test.describe("@WF-010 featured collection", () => {
           `/collections/${m.slug}`,
         );
     }
-    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so "Post an RFQ" shows; its target renders.
+    // D2 / ADR-007 §8 amendment: the M3 switch ships on (T3-30), so "Post an RFQ" shows; its target renders.
     await expect(root.getByTestId("collection-post-rfq")).toBeVisible();
     await expect(root.getByTestId("collection-post-rfq")).toHaveAttribute("href", "/rfq/new");
     const rfqPage = await page.request.get("/rfq/new");

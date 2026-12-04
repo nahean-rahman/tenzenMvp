@@ -131,6 +131,8 @@ export const orderMachine = machine<OrderStatus>(
     ["in_transit", "delivered", "deliver", ["supplier.shipments.write", "admin.shipments.manage"]],
     ["in_transit", "delivered", "confirm_delivery", ["buyer.orders.confirm_delivery"]],
     ["delivered", "payment_cleared", "clear_payment", ["admin.finance.clear"]],
+    // BR-PAY-09 (proposed, B-14): CRON-06 clears with the system actor only while FF_AUTO_CLEAR is on (T5-13).
+    ["delivered", "payment_cleared", "clear_payment", ["system"], "FF_AUTO_CLEAR"],
     ["payment_cleared", "completed", "complete", ["system"]],
     [ORDER_HOLDABLE, "on_hold", "hold", ["admin.orders.hold"]],
     [
@@ -158,20 +160,28 @@ export const orderMachine = machine<OrderStatus>(
 export function assertForcedOrderStatus(from: OrderStatus, to: OrderStatus): void {
   if (from === to) throw new InvalidTransitionError("order", from, to, "force_status");
   if (!ORDER_STATUSES.includes(to)) throw new InvalidTransitionError("order", from, to, "force_status");
-  // Security M4 L-3 (T4-43, ADR-010 item 4 amendment): Payment Cleared and Completed belong to M5 Finance clearance
-  // (`admin.finance.clear`, BR-DSP-02 dispute hold). Until M5 ships them, force status may not reach them (409).
+  // Security M4 L-3 (T4-43, ADR-010 item 4 amendment) and M5 CTO D4 / C5-4 (ADR-011 item 4): Payment Cleared and
+  // Completed belong to Finance clearance (PAY-05, `admin.finance.clear`, BR-DSP-02 / BR-PAY-04 dispute hold), so force
+  // status may not reach them (409) ...
   if (FORCE_STATUS_REFUSED_TARGETS.includes(to)) throw new InvalidTransitionError("order", from, to, "force_status");
+  // ... nor leave them: no machine row un-clears a payment (08 §I), so forcing such an order back would leave the order
+  // and its payment record disagreeing (ADR-011 item 4).
+  if (FORCE_STATUS_REFUSED_SOURCES.includes(from)) throw new InvalidTransitionError("order", from, to, "force_status");
 }
 
 /**
- * Targets force status refuses: `on_hold` (use AORD-06 so `on_hold_from_status` is set) and, in M4, the M5 clearance
- * statuses `payment_cleared` / `completed` (security M4 L-3).
+ * Targets force status refuses: `on_hold` (use AORD-06 so `on_hold_from_status` is set) and the clearance statuses
+ * `payment_cleared` / `completed` (security M4 L-3; M5 D4 keeps the refusal: Finance clearance is the only path).
  */
 export const FORCE_STATUS_REFUSED_TARGETS: readonly OrderStatus[] = ["on_hold", "payment_cleared", "completed"];
+/** Sources force status refuses (ADR-011 item 4, C5-4): an order that reached clearance never moves by force. */
+export const FORCE_STATUS_REFUSED_SOURCES: readonly OrderStatus[] = ["payment_cleared", "completed"];
 
 /** The statuses Operations may choose for force status (AORD-04) from `from`. */
 export const forceStatusTargets = (from: OrderStatus): OrderStatus[] =>
-  ORDER_STATUSES.filter((s) => s !== from && !FORCE_STATUS_REFUSED_TARGETS.includes(s));
+  FORCE_STATUS_REFUSED_SOURCES.includes(from)
+    ? []
+    : ORDER_STATUSES.filter((s) => s !== from && !FORCE_STATUS_REFUSED_TARGETS.includes(s));
 
 // ---- Inquiry --------------------------------------------------------------------------------------------
 export const INQUIRY_STATUSES = [
@@ -646,6 +656,13 @@ export const PAYMENT_STATUSES = [
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 const PAY_POST_RECEIPT = ["received", "pending_clearance", "cleared", "settled", "on_hold"] as const;
+/** The statuses a payment may be held from (and released back to): ADR-011 item 3, CTO D3. */
+export const PAYMENT_HOLDABLE = ["received", "pending_clearance"] as const satisfies readonly PaymentStatus[];
+// ADR-011 items 3 and 4 (scope §5 M5): hold and release carry their source in `payments.hold_source` (`finance` for
+// PAY-06/07, `dispute` for DSP-01/02 and the dispute resolve / close path, actor `system`); release ALWAYS returns to the
+// stored `on_hold_from_status`, never to a client target (the service picks the row). Clear (PAY-05) also requires the
+// clearance predicate (`clearanceState`, ./clearance.ts) under the lock. Settlement Paid (STL-05) moves `cleared →
+// settled` with the system actor.
 export const paymentMachine = machine<PaymentStatus>(
   "payment",
   PAYMENT_STATUSES,
@@ -658,6 +675,8 @@ export const paymentMachine = machine<PaymentStatus>(
     ["awaiting", "pending_clearance", "delivery_confirmed", ["system"], { unlessFlag: "FF_PAYMENT_INSTALMENTS" }],
     ["received", "pending_clearance", "delivery_confirmed", ["system"]],
     ["pending_clearance", "cleared", "clear", ["admin.finance.clear"]],
+    // BR-PAY-09 (proposed, B-14): CRON-06 automatic clearance, system actor, only while FF_AUTO_CLEAR is on (T5-13).
+    ["pending_clearance", "cleared", "clear", ["system"], "FF_AUTO_CLEAR"],
     [["pending_clearance", "received"], "on_hold", "hold", ["admin.finance.clear", "system"]],
     ["on_hold", "received", "release", ["admin.finance.clear", "system"]],
     ["on_hold", "pending_clearance", "release", ["admin.finance.clear", "system"]],
@@ -670,6 +689,10 @@ export const paymentMachine = machine<PaymentStatus>(
 // ---- Settlement -----------------------------------------------------------------------------------------
 export const SETTLEMENT_STATUSES = ["scheduled", "processing", "paid", "failed"] as const;
 export type SettlementStatus = (typeof SETTLEMENT_STATUSES)[number];
+// ADR-011 item 5 (scope §5 M7, B-15): `approve` is the one status row. Above the two-person threshold
+// (`SETTLEMENT_SECOND_APPROVAL_THRESHOLD_USD_MINOR`, net USD, strictly greater; frozen at creation) the FIRST approval
+// is a guarded non-status update (`first_approved_by_id`, audit `settlement.first_approved`) and only the second, by a
+// different `admin.finance.settle` holder, moves Scheduled → Processing (409 `second_approver_required` otherwise).
 export const settlementMachine = machine<SettlementStatus>(
   "settlement",
   SETTLEMENT_STATUSES,
@@ -683,9 +706,21 @@ export const settlementMachine = machine<SettlementStatus>(
   ],
 );
 
+/** BR-FIN-04 / B-15 (ADR-011 item 5): a settlement whose net USD minor amount is ABOVE this needs two approvals. */
+export const SETTLEMENT_SECOND_APPROVAL_THRESHOLD_USD_MINOR = 5_000_000n;
+/** Whether a settlement of `netUsdMinor` needs a second Finance approval (strictly greater than $50,000.00). */
+export const requiresSecondApproval = (netUsdMinor: bigint | number): boolean =>
+  BigInt(netUsdMinor) > SETTLEMENT_SECOND_APPROVAL_THRESHOLD_USD_MINOR;
+
 // ---- Dispute (fixed by CLAUDE.md) -----------------------------------------------------------------------
 export const DISPUTE_STATUSES = ["open", "investigating", "waiting_info", "resolved", "closed"] as const;
 export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
+/** Open / Investigating / Waiting for Information: the statuses that count as an open dispute (CTO D7, BR-PAY-04). */
+export const DISPUTE_OPEN_STATUSES = ["open", "investigating", "waiting_info"] as const satisfies readonly DisputeStatus[];
+// ADR-011 item 8 (scope §5 M1–M4): staff resume (ADSP-06) is approved; a party reply moving Waiting for Information →
+// Investigating is B-31 (proposed), so it is a separate row `party_resume` behind FF_DISPUTE_PARTY_RESUME (off: a party
+// reply leaves the status unchanged). Appeal (DSP-09/10) is B-31 behind FF_DISPUTE_APPEAL. Staff close of a Resolved
+// dispute is kept beside CRON-08's 7-day close (M3). Escalation is a guarded non-status update (M4, `dispute.escalated`).
 export const disputeMachine = machine<DisputeStatus>(
   "dispute",
   DISPUTE_STATUSES,
@@ -694,15 +729,17 @@ export const disputeMachine = machine<DisputeStatus>(
   [
     ["open", "investigating", "start_investigation", ["admin.disputes.manage"]],
     ["investigating", "waiting_info", "request_info", ["admin.disputes.manage"]],
+    ["waiting_info", "investigating", "resume", ["admin.disputes.manage"]],
     [
       "waiting_info",
       "investigating",
-      "resume",
-      ["admin.disputes.manage", "buyer.disputes.manage", "supplier.disputes.respond"],
+      "party_resume",
+      ["buyer.disputes.manage", "supplier.disputes.respond"],
+      "FF_DISPUTE_PARTY_RESUME",
     ],
     [["investigating", "waiting_info"], "resolved", "resolve", ["admin.disputes.manage"]],
     ["resolved", "closed", "close", ["system", "admin.disputes.manage"]],
-    ["resolved", "investigating", "appeal", ["buyer.disputes.manage", "supplier.disputes.respond"]],
+    ["resolved", "investigating", "appeal", ["buyer.disputes.manage", "supplier.disputes.respond"], "FF_DISPUTE_APPEAL"],
   ],
 );
 
@@ -723,8 +760,12 @@ export const ticketMachine = machine<TicketStatus>(
     ["resolved", "closed", "auto_close", ["system"]],
     [["resolved", "closed"], "assigned", "reopen", ["support.tickets.own", "support.tickets.manage"]],
     [["open", "assigned", "pending"], "closed", "close", ["support.tickets.manage"]],
+    // Scope §5 M9 (BR-TKT-04): merge closes the source ticket as a Duplicate (`resolution_type = duplicate`,
+    // `merged_into_id`), both tickets locked in ascending id. Its own row so the audit name is `ticket.merged`.
+    [["open", "assigned", "pending"], "closed", "merge", ["support.tickets.manage"]],
   ],
 );
+// ADR-011 item 8 (scope §5 M8): `resume` by `system` on a requester reply (B-30 default, BR-TKT-13) is kept.
 
 export const MACHINES = {
   order: orderMachine,
@@ -848,8 +889,14 @@ export function assertTransitionBy<S extends string>(
   flags?: MachineFlags,
 ): Transition<S> {
   const t = assertTransition(m, from, to, action, flags);
-  if (!t.actors.includes(actor)) throw new TransitionActorError(m.name, from, to, action, actor);
-  return t;
+  if (t.actors.includes(actor)) return t;
+  // A flagged row may add an actor to an existing move (e.g. `system` on `clear` behind FF_AUTO_CLEAR): any enabled
+  // row with the same (from, to, action) that lists the actor makes the move legal for it.
+  const alt = m.transitions.find(
+    (r) => r.from === from && r.to === to && r.action === action && rowEnabled(r, flags) && r.actors.includes(actor),
+  );
+  if (!alt) throw new TransitionActorError(m.name, from, to, action, actor);
+  return alt;
 }
 
 // ---- Orders and shipments: lifecycle, BR-ORD-13 mapping and deadlines (ADR-010 items 2, 4 and 6) ---------------------

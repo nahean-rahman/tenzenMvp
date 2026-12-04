@@ -3,7 +3,8 @@
 // lifecycle tracker, parties and terms (buyer contact per CTO D5), items, shipments, payment tracking (amounts masked
 // for staff without `admin.finance.amounts.view`, BR-FIN-11; order totals stay visible, BR-FIN-12), documents, the full
 // activity timeline (staff-only rows tagged), the order thread read-only, flags, ops notes and the linked disputes /
-// tickets (empty lists until M5; no links while FF_RELEASE_M5_MONEY_SUPPORT is off). Interventions (BR-ORD-08…11,
+// tickets (AORD-02 lists only records the caller may open; linked to `/admin/disputes/:id` and `/support/tickets/:id`
+// while FF_RELEASE_M5_MONEY_SUPPORT is on, shipped in T5-19). Interventions (BR-ORD-08…11,
 // BR-GEN-14) confirm in OrderActionDialog with a required reason: put on hold / release (admin.orders.hold: also
 // Disputes), force status, extend the acceptance deadline, cancel before Processing (admin.orders.intervene). Every
 // control follows the server's `actions`; Unlock documents (FF_ORDER_DOCUMENT_LOCKS) and Reassign shipment
@@ -18,6 +19,7 @@ import {
   Breadcrumbs,
   Button,
   Card,
+  DisputeStatusBadge,
   DateText,
   DocumentList,
   ExceptionChip,
@@ -32,6 +34,7 @@ import {
   PaymentStatusBadge,
   RecordId,
   ShipmentStatusBadge,
+  TicketStatusBadge,
   Textarea,
   countryName,
   getStatus,
@@ -75,7 +78,7 @@ const SOURCE_LABEL = {
   reorder: "Reorder",
 } as const;
 
-export function OrderDetailScreen({ orderId }: { orderId: string }) {
+export function OrderDetailScreen({ orderId, linkRecords = false }: { orderId: string; linkRecords?: boolean }) {
   const { res, reload, set } = useResource(() => getOrder(orderId), [orderId]);
   if (res.state === "loading") return <DetailSkeleton label="Loading order" />;
   if (res.state === "error") {
@@ -93,12 +96,21 @@ export function OrderDetailScreen({ orderId }: { orderId: string }) {
   return (
     <OrderDetail
       o={res.data}
+      linkRecords={linkRecords}
       onChanged={(next) => (next ? set(next) : void reload({ quiet: true }))}
     />
   );
 }
 
-function OrderDetail({ o, onChanged }: { o: AdminOrder; onChanged: (next?: AdminOrder) => void }) {
+function OrderDetail({
+  o,
+  onChanged,
+  linkRecords,
+}: {
+  o: AdminOrder;
+  onChanged: (next?: AdminOrder) => void;
+  linkRecords: boolean;
+}) {
   const currency = o.currency as Currency;
   const isPendingAcceptance =
     o.status === "pending_supplier_acceptance" && o.effectiveStatus === o.status;
@@ -407,11 +419,37 @@ function OrderDetail({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
                 No disputes or support tickets are linked to this order.
               </p>
             ) : (
-              <ul className="flex flex-col gap-2">
-                {[...o.linkedDisputes, ...o.linkedTickets].map((x) => (
-                  <li key={x.id} className="t-body flex items-center gap-2">
-                    <RecordId id={x.id} />{" "}
-                    <Badge tone="neutral">{x.status.replace(/_/g, " ")}</Badge>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {o.linkedDisputes.map((x) => (
+                  <li key={x.id} className="t-body flex flex-wrap items-center gap-2" data-testid="linked-dispute">
+                    {linkRecords ? (
+                      <Link
+                        href={`/admin/disputes/${encodeURIComponent(x.id)}`}
+                        className="text-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                        data-testid="linked-dispute-link"
+                      >
+                        <RecordId id={x.id} />
+                      </Link>
+                    ) : (
+                      <RecordId id={x.id} />
+                    )}
+                    <DisputeStatusBadge status={x.status} />
+                  </li>
+                ))}
+                {o.linkedTickets.map((x) => (
+                  <li key={x.id} className="t-body flex flex-wrap items-center gap-2" data-testid="linked-ticket">
+                    {linkRecords ? (
+                      <Link
+                        href={`/support/tickets/${encodeURIComponent(x.id)}`}
+                        className="text-ink underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                        data-testid="linked-ticket-link"
+                      >
+                        <RecordId id={x.id} />
+                      </Link>
+                    ) : (
+                      <RecordId id={x.id} />
+                    )}
+                    <TicketStatusBadge status={x.status} />
                   </li>
                 ))}
               </ul>

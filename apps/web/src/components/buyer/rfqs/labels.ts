@@ -54,7 +54,7 @@ export function timelineLabel(status: string): string {
   return status === "order_created" ? "Order Created" : getStatus("rfq", status).label;
 }
 
-/** "ORD-24018 · Pending Supplier Acceptance": the order as plain text while FF_RELEASE_M4_ORDERS is off (CTO D2). */
+/** "ORD-24018 · Pending Supplier Acceptance": the order as plain text (toasts and timeline notes; CTO D2 wording). */
 export function orderText(order: { id: string; status: string }): string {
   return `${order.id} · ${getStatus("order", order.status).label}`;
 }

@@ -6,11 +6,12 @@ Owner: api-architect / tech-writer.
 - **Rendered reference on staging:** planned route `/api/docs` (Redoc rendering of `openapi.yaml`, served by the backend lane, staging and preview only, `noindex`). The renderer must drop operations and tags marked `x-internal: true` (the non-production test-support API, for example with the Redocly `remove-x-internal` decorator), so they never appear in the public reference. The staging host is recorded in `docs/DECISIONS.md` (D-26): `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`.
 - **Route map:** `docs/WEB_ROUTE_INVENTORY.md` lists every implemented route handler with its API ID (M0 and M1).
 - **Request collections:** none yet. API tests under `tests/api/` serve as the executable collection.
-- **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining 12 warnings are expected: shared status enums and `InternalError` are reserved for M2–M5 outlines, and `UPL-05` responds with a 302.
+- **Lint:** `npx --yes @redocly/cli@1.34.5 lint docs/api/openapi.yaml`. This is a one-off CLI run and not a project dependency. It must report 0 errors. The remaining 5 warnings are expected (run 4 Dec 2026, T5-03): `UPL-05` and the invoice PDF redirects `INV-03`, `INV-06`, `INV-08` respond with a 302 (no 2XX), and the M3 schema `QuotationFields` is unused.
 
 ## Detail level per milestone
 - **M0, M1 and M2** operations are fully specified in the contract: parameters, request and response schemas, errors, roles, ownership, audit and rate-limit class.
-- **M3 to M5** operations are outlines. Each one has a path, operationId, summary, path parameters, `x-roles`, `x-milestone`, `x-wf-ids`, `x-ownership` and `x-audit`.
+- **M3 and M4** operations are fully specified (T3-02, T3-03, T4-02, T4-03).
+- **M5** is fully specified: T5-02 finance (PAY, STL, INV, SFIN, FX-02/03, CRON-06) and admin platform (ADASH, AUD, SET, ROLE, NTPL, ORD-15); T5-03 disputes (DSP, ADSP, CRON-08) and support (TKT, SLA, SSET, KB, CRON-07). No operation is an outline any more.
 - The api-architect fills in request and response schemas at the start of each milestone, before any implementation. An operation's `x-detail` value is `full` or `outline`.
 
 ## Versioning
@@ -58,8 +59,8 @@ Every `/api/v1` error uses one shape (`components/schemas/Error`):
 | `UNAUTHENTICATED` | 401 | No session, expired session, staff idle timeout, or a bad cron secret |
 | `FORBIDDEN` | 403 | Role not allowed; permission key missing for a field or target (`missing_permission`, with `details.fields`); staff 2FA not passed; email not verified (`email_not_verified`); supplier not verified for quoting or product submit (`supplier_not_verified`); invitation for another email (`invitation_email_mismatch`); impersonation is read-only (`impersonation_read_only`) |
 | `NOT_FOUND` | 404 | Record missing, or owned by another tenant; also returned when a D-10 feature flag is off, and for any method on an `/api` path that matches no route (`app/api/[...path]`) |
-| `VALIDATION_FAILED` | 422 | Zod schema or business validation fails. `details.issues[]` holds `{ path, code, message }` and drives field-level errors and the error summary in the UI |
-| `CONFLICT` | 409 | Invalid state transition (`invalid_state_transition`), duplicate (`already_exists`), locked field (`locked`), entity still in use (`in_use`), last owner or last active super admin (`last_owner`), action on yourself (`self_action`), stale edit (`stale_version`, with `details.currentVersion`, ADR-005), open product revision (`revision_pending`), level requirements not met (`requirements_not_met`), invitation states (`invitation_expired`, `invitation_revoked`, `invitation_accepted`, `account_exists`), reused idempotency key (`idempotency_key_reused`, `idempotency_in_progress`) |
+| `VALIDATION_FAILED` | 422 | Zod schema or business validation fails. `details.issues[]` holds `{ path, code, message }` and drives field-level errors and the error summary in the UI. M5 reasons: `read_only` (SET-02 fixed values, with `details.fields`), `permission_not_assignable` (ROLE-02/03 `admin.users.impersonate`), `not_staff`, `not_assignable`, `unknown_placeholder` (NTPL-02), `bank_account_missing` (FF_SETTLEMENT_GUARDS) |
+| `CONFLICT` | 409 | Invalid state transition (`invalid_state_transition`; `details.entity` names the record, incl. `payment`, `settlement`, `dispute`, `ticket` from M5; PAY-05 adds `details.blockedBy`, PAY-07 `details.holdSource`), second settlement approval by the same user (`second_approver_required`, STL-04, BR-FIN-04), custom role still assigned (`role_in_use`, ROLE-04), no FX rate for a BDT settlement (`fx_rate_unavailable`), duplicate (`already_exists`), locked field (`locked`), entity still in use (`in_use`), last owner or last active super admin (`last_owner`), action on yourself (`self_action`), stale edit (`stale_version`, with `details.currentVersion`, ADR-005), open product revision (`revision_pending`), level requirements not met (`requirements_not_met`), invitation states (`invitation_expired`, `invitation_revoked`, `invitation_accepted`, `account_exists`), reused idempotency key (`idempotency_key_reused`, `idempotency_in_progress`) |
 | `RATE_LIMITED` | 429 | Rate limit exceeded. Sent with `Retry-After` |
 | `NOT_FOUND` (M2 reasons) | 404 | `product_unavailable` (CATL-03, every non-public product), `supplier_unavailable` (CATL-06/07, suspended or deleted suppliers) |
 | `INTERNAL_ERROR` | 500 | Unexpected error. The message is generic; `requestId` is the "error ref" shown to the user (spec 10) |
@@ -242,9 +243,9 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
 - M2 behaviour flags (all off, B-60…B-64, B-66): `FF_DISCOVERY_PERSONALIZATION`, `FF_PRODUCT_ORDER_COUNT`, `FF_PRODUCT_FAQ`, `FF_UNVERIFIED_PRODUCT_PAGE`, `FF_UNVERIFIED_PROFILE_MEDIA`, `FF_PUBLIC_CERTIFICATE_DOWNLOAD`, `FF_SUPPLIER_TYPE_BUCKETS`, `FF_GUEST_RECENTLY_VIEWED`, `FF_UNIT_PREFERENCE`, `FF_TICKET_CUSTOMER_REOPEN` and `FF_SEARCH_RANKING_BOOSTS`, plus the existing `FF_SUPPLIER_METRICS` and `FF_PDP_REQUEST_QUOTE`. `FF_HOME_TESTIMONIALS` is UI-only (no data source). Each operation lists the flags it reads in `x-behaviour-flags`.
 
 ## Release switches (CTO decision D2)
-- `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` are release toggles, not business rules. They stay off until the target milestone ships and re-tests the M2 screens.
-- They change responses only through server-computed action flags: CATL-03 `actions.requestQuote` / `actions.requestOrder` and CATL-06 `actions.requestQuote`. No M2 screen links to a route that does not exist yet.
-- They are exposed in `CFG-01` / `ME-01` `features`. The RFQ, quotation and order endpoints check their own permission keys when they ship.
+- Release switches are release toggles, not business rules. `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` were removed in M5 (T5-00, `c028b01`), so their entry points are always on. `FF_RELEASE_M5_MONEY_SUPPORT` is in `SHIPPED_RELEASES` (on, T5-19, `7d6a5fe`). It is removed in the first M6 task (ADR-007 §8 M5 amendment).
+- While they existed, the M3 / M4 switches changed responses only through server-computed action flags: CATL-03 `actions.requestQuote` / `actions.requestOrder` and CATL-06 `actions.requestQuote`. These flags are now always computed from permissions and state.
+- The remaining switch is exposed in `CFG-01` / `ME-01` `features`. Every endpoint checks its own permission key.
 - When a flag is off, its endpoints return 404. Flags are exposed to clients in `GET /api/v1/config` and `GET /api/v1/me`. Flags that only change behaviour are listed per operation in `x-behaviour-flags` (see above).
 
 ## Domain index
@@ -279,14 +280,14 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | RFQs | RFQ, SRFQ | M3 | 15 | WF-014–018, WF-046 |
 | Quotations | BQT, SQT | M3 | 18 | WF-017–019, WF-047, WF-048 |
 | Trade monitoring | ATRD | M3 | 11 | WF-067 |
-| Orders | ORD, BDASH, SORD | M4 | 25 | WF-020–026, WF-049, WF-050, WF-095 |
+| Orders | ORD, BDASH, SORD | M4, M5 (ORD-15) | 28 | WF-020–026, WF-049, WF-050, WF-095 |
 | Shipments | BSHP, CARR, SSHP | M4 | 10 | WF-027, WF-051, WF-052 |
 | Order operations | AORD, ASHP | M4 | 18 | WF-068–070, WF-091, WF-098 |
-| Finance | PAY, STL, INV, SFIN, FX | M5 | 32 | WF-028, WF-053, WF-054, WF-071, WF-099–103 |
-| Disputes | DSP, ADSP, NTPL | M5 | 22 | WF-072, WF-073, WF-105–109 |
-| Support | TKT, RTKT, SLA, SSET | M5 | 29 | WF-030, WF-077–081, WF-084 |
+| Finance | PAY, STL, INV, SFIN, FX | M5 | 36 | WF-028, WF-053, WF-054, WF-071, WF-099–103 |
+| Disputes | DSP, ADSP, NTPL | M5 | 25 | WF-072, WF-073, WF-105–109 |
+| Support | TKT, RTKT, SLA, SSET | M5 | 31 | WF-030, WF-077–081, WF-084 |
 | Knowledge base | KB | M5 | 11 | WF-082, WF-083 |
-| Admin system | ADASH, AUD, SET, IMP | M1 (IMP), M5 | 9 | WF-058, WF-060, WF-074, WF-075 |
+| Admin system | ADASH, AUD, SET, ROLE, IMP | M1 (IMP), M5 | 13 | WF-058, WF-060, WF-074, WF-075 |
 | Test support (non-production) | TSUP | M1 | 5 | none (T1-01 e2e harness) |
 
-Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 62 · M4 56 · M5 99 = **412** operations.
+Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 75 · M4 62 · M5 113 = **445** operations.

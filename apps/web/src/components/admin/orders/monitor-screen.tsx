@@ -201,9 +201,15 @@ export function OrderMonitorScreen({
             </Link>
           }
           sub={
-            r.firstItemName
-              ? `${r.firstItemName}${r.itemCount > 1 ? ` + ${r.itemCount - 1} more` : ""}`
-              : null
+            <>
+              {r.firstItemName
+                ? `${r.firstItemName}${r.itemCount > 1 ? ` + ${r.itemCount - 1} more` : ""}`
+                : null}
+              {/* UX-2: while the parties column is hidden (narrow table), the parties sit under the order. */}
+              <span className="hidden @min-[52rem]:block @5xl:hidden">
+                {r.buyer.companyName} → {r.supplier.name}
+              </span>
+            </>
           }
         />
       ),
@@ -211,6 +217,7 @@ export function OrderMonitorScreen({
     {
       id: "parties",
       header: "Buyer → Supplier",
+      showFrom: "5xl",
       mobile: "field",
       cell: (r) => (
         <Stack
@@ -251,6 +258,7 @@ export function OrderMonitorScreen({
     {
       id: "age",
       header: "Age",
+      showFrom: "5xl",
       align: "right",
       cell: (r) => {
         const d = ageDays(r.submittedAt ?? r.createdAt);
@@ -368,7 +376,7 @@ export function OrderMonitorScreen({
             data-testid="filter-disputed"
           />
           <div className="flex flex-wrap gap-2 @2xl:col-span-2 @4xl:col-span-4 @6xl:col-span-1">
-            <Button type="submit" variant="primary" data-testid="apply-filters">
+            <Button type="submit" variant="secondary" data-testid="apply-filters">
               Apply Filters
             </Button>
             {filtered ? (
@@ -430,9 +438,10 @@ export function OrderMonitorScreen({
           ) : (
             <>
               <DataTable<AdminOrderSummary>
-                // UX-2 (T4-43): the monitor needs about 1050 px with its row actions, so it shows from 5xl (1440 beside
-                // the console sidebar); below, cards. UX-4: the status sits under the title on cards.
-                tableFrom="5xl"
+                // UX-2 (M5): the table shows from 52rem (about 1150 px beside the console sidebar); below 5xl the parties
+                // move under the order and Age is hidden, so it fits without scrolling sideways. UX-4: the status sits
+                // under the title on cards.
+                tableFrom="52rem"
                 mobileStatus="below"
                 label="Orders"
                 columns={columns}

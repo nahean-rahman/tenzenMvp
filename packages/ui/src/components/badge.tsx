@@ -27,13 +27,29 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   /** A small leading dot (decorative). */
   dot?: boolean;
   icon?: ReactNode;
+  /**
+   * Let long text wrap onto more lines (rounded corners instead of a pill) so the badge never widens a narrow column
+   * or the page at 320 px (WCAG 1.4.10; M5 accessibility A11Y-2). Default: one line.
+   */
+  wrap?: boolean;
 }
 
-export function Badge({ tone = "neutral", dot, icon, className, children, ...rest }: BadgeProps) {
+export function Badge({
+  tone = "neutral",
+  dot,
+  icon,
+  wrap,
+  className,
+  children,
+  ...rest
+}: BadgeProps) {
   return (
     <span
       className={cn(
-        "t-small inline-flex items-center gap-1.5 rounded-pill border px-2 py-0.5 whitespace-nowrap",
+        "t-small inline-flex items-center gap-1.5 border px-2 py-0.5",
+        wrap
+          ? "max-w-full flex-wrap gap-x-1.5 gap-y-0 rounded-md break-words whitespace-normal"
+          : "rounded-pill whitespace-nowrap",
         tones[tone],
         className,
       )}

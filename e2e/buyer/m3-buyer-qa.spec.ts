@@ -623,7 +623,7 @@ test.describe("@WF-019 received quotations (T3-32 gaps)", () => {
     await expect(list).toContainText(qRfq);
     await expect(list).toContainText(qInq);
     await expect(list).not.toContainText(draft);
-    // The accepted quotation names its order; FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO
+    // The accepted quotation names its order; the M4 switch shipped in T4-36 (ADR-007 §8 M4 amendment, CTO
     // D11), so the order id is now a link to its WF-026 page (plain text under D2 before) and that page renders.
     const orderText = page.locator('[data-testid="quotation-order"]:visible');
     await expect(orderText).toHaveCount(1);

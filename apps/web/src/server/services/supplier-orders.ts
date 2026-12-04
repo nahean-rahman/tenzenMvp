@@ -37,6 +37,7 @@ import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound } from "../http/errors";
 import type { SessionContext } from "../session";
 import { servedUrls } from "./catalog/cards";
+import { orderDisputeRefs, partyMayOpenDispute } from "./dispute-access";
 import { tradeAttachments } from "./inquiry-threads";
 import { offsetCursor, readOffset } from "./paging";
 import {
@@ -290,6 +291,8 @@ function supplierActions(ctx: SessionContext, o: DetailRow, flags: Partial<Recor
     remindBuyer:
       update && writable && o.status === "delivered" && !o.deliveryConfirmedAt && remindFrom !== null && at.getTime() >= remindFrom,
     message: update && writable,
+    // WF-050 "Report issue" (T5-19): exactly when DSP-02 would accept an intake now (BR-DSP-03/04, BR-IMP-02).
+    reportIssue: partyMayOpenDispute(ctx, "supplier", o, flags.FF_DISPUTE_WINDOW_EXTENDED === true),
   };
 }
 
@@ -298,11 +301,12 @@ export async function supplierOrderDto(ctx: SessionContext, orderId: string, cli
   const o = await client.order.findUnique({ where: { id: orderId }, select: detailSelect });
   if (!o || !supplierCanReadOrder(ctx, o)) return null;
   const at = now();
-  const [flags, visibility, timeline, buyer] = await Promise.all([
+  const [flags, visibility, timeline, buyer, disputes] = await Promise.all([
     getFlags(),
     loadVisibility(),
     partyOrderTimeline(client, o.id),
     orderBuyerIdentity(client, "supplier", o),
+    orderDisputeRefs(client, ctx, o),
   ]);
   // T4-35b: the document list as ORD-11 builds it (WF-050 lists and downloads earlier documents).
   const documents = await partyOrderDocuments(client, o, o.shipments, flags.FF_ORDER_DOCUMENT_LOCKS === true);
@@ -394,6 +398,7 @@ export async function supplierOrderDto(ctx: SessionContext, orderId: string, cli
     timeline,
     documents,
     documentCount: documents.length,
+    disputes,
     actions: supplierActions(ctx, o, flags, at),
   };
 }

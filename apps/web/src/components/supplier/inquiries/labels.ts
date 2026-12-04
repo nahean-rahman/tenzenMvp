@@ -89,7 +89,7 @@ export const businessTypeLabel = (v: string | null | undefined) =>
 export const qtyText = (n: number | null | undefined, unit: string | null | undefined) =>
   n === null || n === undefined ? null : `${n.toLocaleString("en-US")}${unit ? ` ${unit}` : ""}`;
 
-/** CTO D2: while FF_RELEASE_M4_ORDERS is off the order is plain text, never a link. */
+/** The order as plain text, "ORD-… · Pending Supplier Acceptance" (CTO D2 wording; screens link the id since T5-00). */
 export const orderText = (o: { id: string } | null | undefined) =>
   o ? `${o.id} · Pending Supplier Acceptance` : null;
 

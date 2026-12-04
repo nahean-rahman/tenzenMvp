@@ -33,6 +33,7 @@ import {
   type OrderFlagType,
   type OrderSignal,
   type OrderStatus,
+  type TicketStatus,
   type adminOrdersQuerySchema,
 } from "@tenzen/shared";
 import type { z } from "zod";
@@ -43,6 +44,8 @@ import { getFlags } from "../flags";
 import { conflict, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { staffRef, tradeNoteDto } from "./admin-trade";
+import { orderDisputeRefs } from "./dispute-access";
+import { ticketAccessSelect, ticketReadVia } from "./ticket-state/access";
 import { tradeAttachments } from "./inquiry-threads";
 import {
   assertOrderWriteAllowed,
@@ -610,6 +613,23 @@ export async function adminOrderHoldAllowed(ctx: Ctx, orderId: string, flags: Fl
   return !!o && adminOrderActions(ctx, { ...o, shipments: [] }, flags, at).hold;
 }
 
+/**
+ * AORD-02 `linkedTickets` (T5-19): support tickets whose related record is this order (TKT-02 `related`), oldest first,
+ * that the caller may read as staff (ticket-state `ticketReadVia`, the one rule), so every listed ticket opens.
+ */
+async function orderTicketRefs(client: DbOrTx, ctx: Ctx, orderId: string): Promise<{ id: string; status: TicketStatus }[]> {
+  if (!can(ctx.principal, "support.tickets.view")) return [];
+  const rows = await client.ticket.findMany({
+    where: { relatedType: "order", relatedId: orderId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: ticketAccessSelect,
+    take: 50,
+  });
+  const out: { id: string; status: TicketStatus }[] = [];
+  for (const t of rows) if ((await ticketReadVia(client, ctx, t)) === "staff") out.push({ id: t.publicId, status: t.status as TicketStatus });
+  return out;
+}
+
 /** AORD-02: components/schemas/AdminOrder. */
 export async function getAdminOrder(ctx: Ctx, publicId: string) {
   const client = db();
@@ -658,8 +678,8 @@ export async function getAdminOrder(ctx: Ctx, publicId: string) {
     notes: notes.map(tradeNoteDto),
     messages: await orderMessages(client, o.id),
     signals: await orderSignals(client, o.id, flags, at),
-    linkedDisputes: [],
-    linkedTickets: [],
+    linkedDisputes: await orderDisputeRefs(client, ctx, o),
+    linkedTickets: await orderTicketRefs(client, ctx, o.id),
     actions: adminOrderActions(ctx, o, flags, at, lockedDocuments),
   };
 }
@@ -677,7 +697,11 @@ async function intervene(
   return getAdminOrder(ctx, publicId);
 }
 
-/** AORD-04 force status (BR-ORD-11): any status but the current one and On Hold; reason; before / after audit. */
+/**
+ * AORD-04 force status (BR-ORD-11): any status but the current one and On Hold; reason; before / after audit. C5-4 /
+ * M5 CTO D4 (ADR-011 item 4): `assertForcedOrderStatus` also refuses Payment Cleared / Completed as target AND as source
+ * (409), so Finance clearance (PAY-05) stays the only path into them (tests: finance-payments.api.test.ts).
+ */
 export function adminForceStatus(
   ctx: Ctx,
   publicId: string,

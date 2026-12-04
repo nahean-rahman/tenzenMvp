@@ -693,6 +693,19 @@ export const API_ERROR_REASONS = [
   "shipment_exists",
   "reminder_too_soon",
   "order_on_hold",
+  // M5 (T5-02/T5-03 contract, ADR-011 item 12): STL-04 two-person rule (BR-FIN-04), ROLE-04 delete of a role in use,
+  // FF_SETTLEMENT_GUARDS (B-99) missing bank account, SET-02 fixed values (B-101), ROLE-02/03 refused keys
+  // (`admin.users.impersonate`, D12), custom role on a non-staff user, NTPL-02 unknown placeholders, staff-only targets.
+  "second_approver_required",
+  "role_in_use",
+  "bank_account_missing",
+  "read_only",
+  "permission_not_assignable",
+  "not_assignable",
+  "unknown_placeholder",
+  "not_staff",
+  // T5-28 (M5 security S6): INV-04 invoice currency ≠ order currency (also STL-02 mixed currencies, `details.issues`).
+  "currency_mismatch",
 ] as const;
 export type ApiErrorReason = (typeof API_ERROR_REASONS)[number];
 /** `details.entity` with `invalid_state_transition` (ADR-008 item 9): which record refused the move. */
@@ -706,6 +719,10 @@ export const TRANSITION_ERROR_ENTITIES = [
   "message",
   "shipment",
   "payment",
+  // M5 (ADR-011 item 12).
+  "settlement",
+  "dispute",
+  "ticket",
 ] as const;
 export type TransitionErrorEntity = (typeof TRANSITION_ERROR_ENTITIES)[number];
 /** components/schemas/Error `error.details` as the frontend reads it (unknown keys pass through). */
@@ -721,6 +738,10 @@ export const apiErrorDetailsSchema = z.looseObject({
   entity: z.enum(TRANSITION_ERROR_ENTITIES).optional(),
   /** ADR-008 item 6: the status time has already given the record (e.g. `expired`) before the job wrote it. */
   effectiveStatus: z.string().optional(),
+  /** ADR-011 item 2: why PAY-05 refused the clear (components/schemas/ClearanceBlockedBy). */
+  blockedBy: z.enum(["not_pending", "not_yet", "dispute", "hold"]).optional(),
+  /** ADR-011 item 3: the source of the hold that refused the move (components/schemas/PaymentHoldSource). */
+  holdSource: z.enum(["finance", "dispute"]).optional(),
   retryAfterSeconds: z.number().int().optional(),
 });
 export type ApiErrorDetails = z.infer<typeof apiErrorDetailsSchema>;

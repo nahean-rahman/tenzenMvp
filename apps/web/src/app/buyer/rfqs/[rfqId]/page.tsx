@@ -31,8 +31,7 @@ async function reasonCodesOn(): Promise<boolean> {
 /**
  * WF-017 `/buyer/rfqs/:id` (RFQ-05/06, BQT-02..06, RFQ-02/08/09/10). Server guard: `buyer.rfqs.view`; another
  * company's RFQ is 404 from the API (ownership) and renders the not-found state. Actions follow the API's `actions`.
- * FF_QUOTATION_REASON_CODES only picks the reject form (reason code vs free text, B-74). Reached directly while
- * FF_RELEASE_M3_QUOTING is off (ADR-007 §8).
+ * FF_QUOTATION_REASON_CODES only picks the reject form (reason code vs free text, B-74).
  */
 export default async function Page({ params }: { params: Promise<{ rfqId: string }> }) {
   const r = await guardBuyerPage("buyer.rfqs.view");

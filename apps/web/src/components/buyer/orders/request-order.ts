@@ -1,8 +1,7 @@
 "use client";
 // "Request order" (D-01 label for the wireframes' "Buy Now"; ORD-01, CTO D6) on WF-004 search cards, WF-006 / WF-007
-// product detail and WF-019 inquiry thread. Shown only while FF_RELEASE_M4_ORDERS is on (ADR-007 §8; the caller
-// decides). The click adds the product to the buyer company's Draft order for that supplier (the cart, created when
-// none exists) at the product's MOQ (else 1; the quantity is edited in the cart, MOQ is a warning only while B-40 is
+// product detail and WF-019 inquiry thread (the caller decides; no release switch since T5-00, M5 D1). The click adds
+// the product to the buyer company's Draft order for that supplier (the cart, created when none exists) at the product's MOQ (else 1; the quantity is edited in the cart, MOQ is a warning only while B-40 is
 // off) and opens the cart (WF-020). Guests sign in first and come back to the page (BR-AUTH-16); a signed-in caller
 // without `buyer.orders.place` (Viewer, supplier-only, staff, read-only "view as") or the product's own supplier
 // sees the action disabled with the reason. ORD-01 checks the same on the server.

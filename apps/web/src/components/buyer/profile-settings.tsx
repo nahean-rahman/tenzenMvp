@@ -1,4 +1,5 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { phoneSchema, type MeUpdateInput } from "@tenzen/shared";
 import {
@@ -25,7 +26,10 @@ import {
 import { PanelLoadFailure, PanelSkeleton, SessionExpired, useResource } from "./states";
 import { UnsavedBar } from "./unsaved-bar";
 
-const NEXT = "/buyer/settings/profile";
+/** Sign-in return path: the page this panel is on (WF-029 buyer, WF-055 supplier reuse it). */
+function useNext(): string {
+  return usePathname() || "/buyer/settings/profile";
+}
 type Key = "name" | "phone";
 const LABELS: Record<Key, string> = { name: "Full name", phone: "Phone" };
 
@@ -34,6 +38,7 @@ export const normalisePhone = (v: string) => v.replace(/[\s().-]/g, "");
 
 /** WF-029 "My Details" (spec 04 §13 Personal profile): ME-01 read, ME-03 save. Every signed-in buyer edits their own. */
 export function ProfileSettings() {
+  const NEXT = useNext();
   const me = useResource(getMe);
   if (me.res.state === "loading") return <PanelSkeleton label="Loading your details" />;
   if (me.res.state === "error") {
@@ -59,6 +64,7 @@ export function ProfileSettings() {
 }
 
 function ProfileForm({ user, onSaved }: { user: MeUser; onSaved: (u: MeUser) => void }) {
+  const NEXT = useNext();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);

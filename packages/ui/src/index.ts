@@ -344,6 +344,65 @@ export {
 export { ExceptionChip, type ExceptionChipProps } from "./components/exception-chip";
 export { KpiTile, KpiTileGrid, type KpiTileProps } from "./components/kpi-tile";
 
+// M5 finance, dispute, ticket and SLA components (T5-14). Presentational only; state (SLA, clearance) comes from the
+// server / shared predicates, amounts may arrive masked (`masked: true`).
+export {
+  ClearanceEligibility,
+  MaskedAmount,
+  SettlementApprovalChip,
+  SettlementStatusBadge,
+  TwoPersonApprovalBanner,
+  type ClearanceEligibilityProps,
+  type MaskedAmountProps,
+  type TwoPersonApprovalBannerProps,
+} from "./components/finance-status";
+export {
+  DisputeStatusBadge,
+  SlaIndicator,
+  TicketPriorityBadge,
+  TicketStatusBadge,
+  type SlaIndicatorProps,
+  type TicketPriorityBadgeProps,
+} from "./components/case-status";
+export {
+  EvidenceGallery,
+  type EvidenceGalleryProps,
+  type EvidenceItem,
+} from "./components/evidence-gallery";
+export {
+  CaseThread,
+  type CaseAttachment,
+  type CaseMessage,
+  type CaseThreadProps,
+} from "./components/case-thread";
+export { CaseTimeline, type CaseEvent, type CaseTimelineProps } from "./components/case-timeline";
+export {
+  BarChart,
+  LineChart,
+  type BarChartProps,
+  type BarDatum,
+  type LineChartProps,
+  type LineSeries,
+} from "./components/charts";
+export { JsonDiff, type JsonDiffProps } from "./components/json-diff";
+export {
+  NotificationTypeFilter,
+  type NotificationTypeFilterProps,
+  type NotificationTypeValue,
+} from "./components/notification-type-filter";
+export {
+  QueueBoard,
+  type AgentLoad,
+  type QueueBoardProps,
+  type QueueGroup,
+  type QueueTicket,
+} from "./components/queue-board";
+export {
+  KbArticleCard,
+  type KbArticleCardProps,
+  type KbArticleSummary,
+} from "./components/kb-article-card";
+
 // Pure logic (also importable without React).
 export * from "./status";
 export * from "./lib/toast-store";
@@ -359,3 +418,6 @@ export * from "./lib/responsive-image";
 export * from "./lib/quoting";
 export * from "./lib/messaging";
 export * from "./lib/orders";
+export * from "./lib/cases";
+export * from "./lib/json-diff";
+export * from "./lib/charts";

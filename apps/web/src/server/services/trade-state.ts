@@ -10,7 +10,7 @@
 //   written inside the transaction; queued e-mails go out only after commit (BR-NOT-18), and a failed send never undoes
 //   the change.
 // - Lock order (item 5; ADR-010 item 3): `SELECT … FOR UPDATE` in one global order, RFQ → quotations (ascending id) →
-//   inquiry → order → shipment → payment, enforced per transaction by TradeLocks (the order state service in
+//   inquiry → order → shipment → payment → dispute → settlement (ADR-011 item 1), enforced per transaction by TradeLocks (the order state service in
 //   services/order-state/ locks the last three through the same object); a call out of order throws before it locks anything (a programming error, so a
 //   deadlock can never be written by accident). `skipLocked` gives the jobs `FOR UPDATE SKIP LOCKED`.
 // - Moves (items 2, 6, 7): `move()` only works on a row locked in this transaction, refuses revision snapshots, checks
@@ -58,7 +58,7 @@ export const TRADE_LOCK_BATCH = 100;
 
 export type TradeEntity = "rfq" | "quotation" | "inquiry";
 /** Every entity TradeLocks orders (ADR-010 item 3): the trade entities plus the order-state ones. */
-export type LockEntity = TradeEntity | "order" | "shipment" | "payment";
+export type LockEntity = TradeEntity | "order" | "shipment" | "payment" | "dispute" | "settlement";
 
 export interface LockedRfq {
   id: string;
@@ -92,8 +92,11 @@ export interface LockedInquiry {
 type LockedRow = { rfq: LockedRfq; quotation: LockedQuotation; inquiry: LockedInquiry };
 type StatusOf<E extends TradeEntity> = LockedRow[E]["status"];
 
-/** Lock rank per entity: RFQ → quotations → inquiry (ADR-008 item 5) → order → shipment → payment (ADR-010 item 3). */
-const RANK: Record<LockEntity, number> = { rfq: 1, quotation: 2, inquiry: 3, order: 4, shipment: 5, payment: 6 };
+/**
+ * Lock rank per entity: RFQ → quotations → inquiry (ADR-008 item 5) → order → shipment → payment (ADR-010 item 3) →
+ * dispute → settlement (ADR-011 item 1). Tickets take no trade lock (ticket merge locks both tickets ascending).
+ */
+const RANK: Record<LockEntity, number> = { rfq: 1, quotation: 2, inquiry: 3, order: 4, shipment: 5, payment: 6, dispute: 7, settlement: 8 };
 
 /**
  * Per-transaction lock bookkeeping. Locks must be taken in ascending rank, and within one entity in ascending id
@@ -109,6 +112,8 @@ export class TradeLocks {
     order: new Map(),
     shipment: new Map(),
     payment: new Map(),
+    dispute: new Map(),
+    settlement: new Map(),
   };
 
   /** Throws when locking `ids` of `entity` now would break the global order. Returns the ids sorted. */
@@ -116,7 +121,7 @@ export class TradeLocks {
     const sorted = [...new Set(ids)].sort();
     if (RANK[entity] < this.rank) {
       throw new Error(
-        `trade-state: lock order violation (${entity} after a higher-ranked lock; order is RFQ → quotations → inquiry → order → shipment → payment)`,
+        `trade-state: lock order violation (${entity} after a higher-ranked lock; order is RFQ → quotations → inquiry → order → shipment → payment → dispute → settlement)`,
       );
     }
     const last = RANK[entity] === this.rank ? this.lastId[entity] : undefined;

@@ -42,7 +42,7 @@ export function AccountMenu({
 }: {
   me: Me;
   signInHref: string;
-  /** D2 release switches (Orders / RFQs links hidden while off). */
+  /** Release switches (M5 `money`: the support knowledge base link and the supplier Settings link). */
   gates?: Partial<MarketplaceGates>;
 }) {
   const router = useRouter();

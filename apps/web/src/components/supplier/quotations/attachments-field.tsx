@@ -22,6 +22,9 @@ export default function AttachmentsField({
 }) {
   // Uploads finished in this visit are listed by the uploader itself; the list above shows the stored ones.
   const session = useRef(new Set<string>());
+  // Files the uploader has listed as done. Only a file that leaves that list was removed by the user; one still
+  // uploading (its UPL-02 already finished) is not "gone" (T5-28: item changes are reported after commit).
+  const listed = useRef(new Set<string>());
   const [sessionIds, setSessionIds] = useState<ReadonlySet<string>>(new Set());
   const stored = attachments.filter((a) => !sessionIds.has(a.uploadId));
   return (
@@ -84,7 +87,8 @@ export default function AttachmentsField({
             const live = new Set(
               items.flatMap((i) => (i.status === "done" && i.result?.id ? [i.result.id] : [])),
             );
-            const gone = [...session.current].filter((id) => !live.has(id));
+            const gone = [...listed.current].filter((id) => !live.has(id) && session.current.has(id));
+            listed.current = live;
             if (!gone.length) return;
             for (const id of gone) session.current.delete(id);
             setSessionIds(new Set(session.current));

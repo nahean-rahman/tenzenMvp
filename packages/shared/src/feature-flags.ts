@@ -50,6 +50,16 @@ export const D10_FLAGS = [
  * FF_DELIVERY_CONDITION_ALERTS (B-91, BR-ORD-36) and FF_NOTIFY_ORDER_EVENTS (B-92, BR-NOT-23), all off.
  * The M4 review fix loop (T4-43) added FF_INQUIRY_REOPEN_ON_DRAFT_END (B-94, BR-INQ-18) and FF_BLOCK_SELF_ORDERS (B-95,
  * BR-ORD-38), both off.
+ * M5 (scope §4 "New flags", T5-07) added FF_ESCALATION_ROUTING (B-96, BR-DSP-16 / BR-TKT-19), FF_REFUND_OUTCOMES (B-97,
+ * BR-PAY-12), FF_INVOICE_STATUS (B-98, BR-FIN-23), FF_SETTLEMENT_GUARDS (B-99, BR-FIN-24),
+ * FF_EDITABLE_PLATFORM_SETTINGS (B-101, BR-ADM-18), FF_DISPUTE_PARTY_RESUME (B-31, BR-DSP-14 party reply → Investigating)
+ * and FF_BANK_CHANGE_ALERTS (B-58, BR-FIN-22, planned in M1 and registered now), all off. The other M5 proposed flags
+ * were registered earlier and stay off: FF_AUTO_CLEAR (B-14), FF_COMPLETE_ON_SETTLEMENT (B-12), FF_BANK_RECONCILIATION
+ * (B-18), FF_PLATFORM_FEE (B-17), FF_INVOICE_PDF / FF_PAYMENT_RECEIPTS (B-19), FF_DISPUTE_MEDIATION / FF_DISPUTE_APPEAL
+ * (B-31), FF_DISPUTE_WINDOW_EXTENDED (B-11), FF_TICKET_AUTO_ROUTING (B-30), FF_EXTRA_EXPORTS, FF_NOTIFY_EXTRA (B-36),
+ * FF_EDITABLE_ORDER_RULES (B-16). The M5 D-10 flags are FF_SLA_ESCALATION_RULES, FF_KB_EDITOR and FF_SUPPORT_SETTINGS.
+ * The M5 review fix loop (T5-28) added FF_FX_RATE_SANITY_BAND (B-102, BR-FIN-25) and FF_SETTLEMENT_AGGREGATE_THRESHOLD
+ * (B-103, BR-FIN-26), both off.
  */
 export const PROPOSED_FLAGS = [
   "FF_ACCEPT_SHIP_TO",
@@ -59,6 +69,7 @@ export const PROPOSED_FLAGS = [
   "FF_AUTO_CLEAR",
   "FF_AUTO_DOWNGRADE",
   "FF_BANK_CERT_REQUIRED",
+  "FF_BANK_CHANGE_ALERTS",
   "FF_BANK_RECONCILIATION",
   "FF_BLOCK_SELF_ORDERS",
   "FF_CATEGORY_DELETE",
@@ -70,16 +81,21 @@ export const PROPOSED_FLAGS = [
   "FF_DISCOVERY_PERSONALIZATION",
   "FF_DISPUTE_APPEAL",
   "FF_DISPUTE_MEDIATION",
+  "FF_DISPUTE_PARTY_RESUME",
   "FF_DISPUTE_WINDOW_EXTENDED",
   "FF_EDITABLE_ORDER_RULES",
+  "FF_EDITABLE_PLATFORM_SETTINGS",
+  "FF_ESCALATION_ROUTING",
   "FF_EXTRA_EXPORTS",
   "FF_FLAG_RULE_EXTRAS",
+  "FF_FX_RATE_SANITY_BAND",
   "FF_GUEST_RECENTLY_VIEWED",
   "FF_HOLD_PAUSES_TIMERS",
   "FF_HOME_TESTIMONIALS",
   "FF_INQUIRY_REOPEN_ON_DRAFT_END",
   "FF_INQUIRY_STATUS_AUTOMATION",
   "FF_INVOICE_PDF",
+  "FF_INVOICE_STATUS",
   "FF_MODERATION_PRIORITY",
   "FF_MULTI_SHIPMENT",
   "FF_NOTIFY_EXTRA",
@@ -100,6 +116,7 @@ export const PROPOSED_FLAGS = [
   "FF_PUBLIC_CERTIFICATE_DOWNLOAD",
   "FF_QUOTATION_REASON_CODES",
   "FF_QUOTATION_TEMPLATES",
+  "FF_REFUND_OUTCOMES",
   "FF_REMINDER_LIMITS",
   "FF_RFQ_CLOSE_RULES",
   "FF_RFQ_FEED_RULES",
@@ -108,6 +125,8 @@ export const PROPOSED_FLAGS = [
   "FF_SAVED_LISTS",
   "FF_SAVED_REPLIES",
   "FF_SEARCH_RANKING_BOOSTS",
+  "FF_SETTLEMENT_AGGREGATE_THRESHOLD",
+  "FF_SETTLEMENT_GUARDS",
   "FF_SHIPMENT_INCIDENTS",
   "FF_SHIPMENT_REASSIGN",
   "FF_SOURCING_INSIGHTS",
@@ -136,15 +155,16 @@ export const PROPOSED_FLAGS = [
 ] as const;
 
 /**
- * Release switches (M2 scope, CTO decision D2): hide entry points to screens of a later milestone (Post RFQ, Request
- * quote, Request order) until that milestone ships and re-tests the M2 screens. Off until listed in SHIPPED_RELEASES.
+ * Release switches (M2 scope, CTO decision D2): hide entry points to screens of a later milestone until that milestone
+ * ships and re-tests the earlier screens. Off until listed in SHIPPED_RELEASES.
  * ADR-007 §8: the value is code-only. `feature_flags` rows for these keys are ignored, so no database toggle can expose
- * a call to action whose target screen does not exist; the milestone that ships the target flips the code default.
- * M3 CTO decision D4 adds FF_RELEASE_M5_MONEY_SUPPORT (supplier, admin and support links to M5 pages), off.
+ * a call to action whose target screen does not exist; the milestone that ships the target flips the code default, and
+ * the first task of the next milestone removes the switch so the entry points become unconditional. The M3 quoting and
+ * M4 orders switches were removed that way in T5-00 (M5 scope §9 D1, carry-over C5-5).
+ * M3 CTO decision D4 adds FF_RELEASE_M5_MONEY_SUPPORT (supplier, admin and support links to M5 pages); shipped (on)
+ * in T5-19 (M5 D1).
  */
 export const RELEASE_FLAGS = [
-  { key: "FF_RELEASE_M3_QUOTING", kind: "release", source: "M2 scope D2/D3 (RFQ and quote entry points, M3)" },
-  { key: "FF_RELEASE_M4_ORDERS", kind: "release", source: "M2 scope D2 (Request order, M4)" },
   {
     key: "FF_RELEASE_M5_MONEY_SUPPORT",
     kind: "release",
@@ -175,11 +195,12 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
 }
 
 /**
- * Release switches whose target milestone has shipped (code default on). M3 (T3-30) ships FF_RELEASE_M3_QUOTING: every
- * M3 screen exists, so its entry points link to built pages (ADR-007 §8 amendment). M4 (T4-36, CTO D11) ships
- * FF_RELEASE_M4_ORDERS: every M4 order and shipment screen exists (ADR-007 §8 M4 amendment). M5 stays off.
+ * Release switches whose target milestone has shipped (code default on). The shipped M3 and M4 switches were removed
+ * in T5-00 (D1). M5 (T5-19, ADR-007 §8 M5 amendment, D1) ships FF_RELEASE_M5_MONEY_SUPPORT: every M5 finance, dispute,
+ * audit, admin settings, notification-centre and support console screen exists, so the switch is on in every
+ * environment. It is removed in the first M6 task.
  */
-const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = ["FF_RELEASE_M3_QUOTING", "FF_RELEASE_M4_ORDERS"];
+const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = ["FF_RELEASE_M5_MONEY_SUPPORT"];
 
 /** The value a flag has when no `feature_flags` row overrides it. */
 export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {

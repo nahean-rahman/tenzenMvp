@@ -38,7 +38,9 @@ import type { MembershipInfo, SessionContext } from "../session";
 import { countMatchingFeedRfqs } from "./supplier-rfqs";
 import { servingUrls } from "./uploads";
 import { notifyStaff } from "./verification-notify";
-import { quotedUserText } from "../notify/registry";
+import { quotedUserText, type PendingNotificationEmail } from "../notify/registry";
+import { getFlags } from "../flags";
+import { queueBankChangedAlert, sendBankChangedEmails } from "./finance/bank-alerts";
 
 type BankInput = z.infer<typeof bankAccountInputSchema>;
 type LegalInput = z.infer<typeof supplierLegalSchema>;
@@ -1066,9 +1068,13 @@ export async function getSupplierBankAccount(ctx: SessionContext, meta: RequestM
 
 export async function putSupplierBankAccount(ctx: SessionContext, input: BankInput, meta: RequestMeta) {
   const m = supplierMembership(ctx);
-  return db().$transaction(async (tx) => {
+  // BR-FIN-22 (proposed, B-58; CTO D16): Owner + Finance alert on a replaced payout account, FF_BANK_CHANGE_ALERTS only.
+  const flags = await getFlags();
+  let alertEmails: PendingNotificationEmail[] = [];
+  const dto = await db().$transaction(async (tx) => {
     const before = await primaryBank(tx, m.companyId);
     const b = await writeBank(tx, m.companyId, input, ctx.user.id);
+    alertEmails = await queueBankChangedAlert(tx, flags, { supplierId: m.companyId, newLast4: b.last4, previousLast4: before?.last4?.trim() || null, replaced: before !== null });
     await audit(tx, {
       actor: actorOf(ctx, "supplier"),
       action: "supplier_bank_account.updated",
@@ -1081,6 +1087,8 @@ export async function putSupplierBankAccount(ctx: SessionContext, input: BankInp
     });
     return bankAccountDto(b);
   });
+  await sendBankChangedEmails(alertEmails);
+  return dto;
 }
 
 // ---- SUP-05 ------------------------------------------------------------------------------------------------------

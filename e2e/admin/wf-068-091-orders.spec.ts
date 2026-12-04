@@ -6,7 +6,7 @@
 // spec 08 §B captions (not the wireframe captions the rulings rejected) and the fixed 5 / 7 / 3-day rules; the spec 10
 // states (loading skeleton, error with Try Again, session expired); roles (Finance reads without flag actions, a buyer
 // is denied, a visitor is sent to the staff sign-in). Every fixture is new and fictional in the run's throwaway
-// database. Reached directly: the sidebar entry arrives with T4-36 (FF_RELEASE_M4_ORDERS).
+// database. Reached directly: the sidebar entry arrives with T4-36 (the M4 switch).
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, expectTableFitsBox } from "../design-system/helpers";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
@@ -169,8 +169,9 @@ test.describe("@WF-068 order operations monitor", () => {
 
     await open(page, `/admin/orders?q=${p.tok}`);
     await expect.poll(() => listedIds(page).then((x) => new Set(x))).toEqual(new Set([live.publicId, overdue.publicId]));
-    if (page.viewportSize()!.width >= 1440) {
-      // UX-2 (T4-43): Open and Flag are inside the table box, no sideways scroll.
+    if (page.viewportSize()!.width >= 1280) {
+      // UX-2 (T4-43; M5 UX-2): from 1280 beside the sidebar the monitor is a table (not cards), with Open and Flag
+      // inside the table box and no sideways scroll.
       await expectTableFitsBox(page.getByTestId("table-view"));
     } else {
       // UX-4 (T4-43): the long status badge sits under the title on cards.

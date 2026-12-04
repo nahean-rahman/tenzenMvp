@@ -9,9 +9,16 @@
 // account per role with the same single staff role, enrolled in 2FA through the real endpoints (the seeded staff
 // accounts have no TOTP secret, and enrolling them would change the seed other suites sign in with).
 //
-// M4 (T4-37, ADR-007 §8 M4 amendment, CTO D11): FF_RELEASE_M4_ORDERS ships on (T4-36), so each role must also SEE the
+// M4 (T4-37, ADR-007 §8 M4 amendment, CTO D11): the M4 switch ships on (T4-36), so each role must also SEE the
 // six M4 nav targets its permissions allow (buyer Orders + Shipments, supplier Orders + Shipping, admin Orders +
-// Shipments) and they must render; FF_RELEASE_M5_MONEY_SUPPORT stays off, so no visible link may lead to an M5 page.
+// Shipments) and they must render.
+//
+// M5 (T5-19, ADR-007 §8 M5 amendment, CTO D1): FF_RELEASE_M5_MONEY_SUPPORT ships on, so each role must also SEE every M5
+// nav target its permissions allow (buyer Invoices + Notifications; supplier Finance, Payment history, Invoices,
+// Support, Notifications, Settings; admin Disputes, Finance and its sub-pages, Payments & FX, Audit logs, Settings;
+// support Tickets, New ticket, SLA, Customer lookup, Knowledge base, Team & settings, Dispute cases) and they must
+// render. This replaces the M4-era assertion "no visible link to an M5 page": the expected behaviour changed by D1, the
+// check was not loosened (every target is still loaded and must not 404 or deny).
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { roleGrants, type PermissionKey, type RoleCode, type StaffRole } from "@tenzen/shared";
 import { isolateClient } from "../auth/helpers";
@@ -56,30 +63,82 @@ const M4_NAV: { path: string; kind: "buyer" | "supplier" | "staff"; key: Permiss
   { path: "/admin/shipments", kind: "staff", key: "admin.shipments.view" },
 ];
 
-/** M5 pages (FF_RELEASE_M5_MONEY_SUPPORT, off): no visible link may point at them (ADR-007 §8, M4 scope §11). */
-const M5_PATHS = [
-  "/supplier/finance",
-  "/supplier/support",
-  "/admin/disputes",
-  "/admin/finance",
-  "/admin/audit",
-  "/admin/settings/roles",
-  "/admin/settings/orders",
-  "/support/tickets",
-  "/support/search",
-  "/support/kb",
+/**
+ * The M5 nav targets (T5-19, ADR-007 §8 M5 amendment) and the key(s) that show each one (nav-config `requires`, any of
+ * them). `console` says which staff console holds the item: admin items need the admin console, support items the
+ * support console (every staff role holds it, `consoleAccessFor`). Every customer role holds `account.profile.manage`.
+ */
+const M5_NAV: {
+  path: string;
+  kind: "buyer" | "supplier" | "staff";
+  keys: PermissionKey[];
+  console?: "admin" | "support";
+}[] = [
+  { path: "/buyer/invoices", kind: "buyer", keys: ["buyer.finance.view"] },
+  { path: "/buyer/notifications", kind: "buyer", keys: ["account.profile.manage"] },
+  { path: "/supplier/finance", kind: "supplier", keys: ["supplier.finance.view"] },
+  { path: "/supplier/finance/payouts", kind: "supplier", keys: ["supplier.finance.view"] },
+  { path: "/supplier/finance/invoices", kind: "supplier", keys: ["supplier.finance.view"] },
+  { path: "/supplier/support", kind: "supplier", keys: ["support.tickets.own"] },
+  { path: "/supplier/notifications", kind: "supplier", keys: ["account.profile.manage"] },
+  { path: "/supplier/settings/profile", kind: "supplier", keys: ["account.profile.manage"] },
+  { path: "/admin/disputes", kind: "staff", keys: ["admin.disputes.view"], console: "admin" },
+  { path: "/admin/finance", kind: "staff", keys: ["admin.finance.view"], console: "admin" },
+  { path: "/admin/finance/invoices", kind: "staff", keys: ["admin.finance.view"], console: "admin" },
+  { path: "/admin/finance/settlements", kind: "staff", keys: ["admin.finance.view"], console: "admin" },
+  { path: "/admin/finance/exceptions", kind: "staff", keys: ["admin.finance.view"], console: "admin" },
+  { path: "/admin/settings/currency", kind: "staff", keys: ["admin.settings.fx_rates"], console: "admin" },
+  { path: "/admin/audit", kind: "staff", keys: ["admin.audit.view"], console: "admin" },
+  {
+    path: "/admin/settings",
+    kind: "staff",
+    keys: [
+      "admin.settings.roles",
+      "admin.settings.notifications",
+      "admin.settings.marketplace",
+      "admin.settings.fees",
+      "admin.settings.fx_rates",
+      "admin.settings.orders",
+      "admin.settings.verification",
+      "admin.settings.categories",
+      "admin.settings.system",
+      "admin.settings.security",
+    ],
+    console: "admin",
+  },
+  { path: "/support/tickets", kind: "staff", keys: ["support.tickets.view"], console: "support" },
+  { path: "/support/tickets/new", kind: "staff", keys: ["support.tickets.manage"], console: "support" },
+  { path: "/support/sla", kind: "staff", keys: ["support.dashboard.view"], console: "support" },
+  { path: "/support/search", kind: "staff", keys: ["support.lookup"], console: "support" },
+  { path: "/support/kb", kind: "staff", keys: ["support.kb.view"], console: "support" },
+  { path: "/support/settings", kind: "staff", keys: ["support.settings.manage"], console: "support" },
 ];
+
+const roleOf = (who: Exclude<Who, { guest: true }>): RoleCode => ("staff" in who ? `staff.${who.staff}` : who.role);
 
 /** The M4 nav targets this person's own role must see. */
 function expectedM4(who: Who): string[] {
   if ("guest" in who) return [];
-  const role: RoleCode = "staff" in who ? `staff.${who.staff}` : who.role;
+  const role = roleOf(who);
   const kind = role.split(".")[0];
   return M4_NAV.filter(
     (t) =>
       t.kind === kind &&
       roleGrants(role, t.key) &&
       (t.kind !== "staff" || roleGrants(role, "console.admin.access")),
+  ).map((t) => t.path);
+}
+
+/** The M5 nav targets this person's own role must see (T5-19). */
+function expectedM5(who: Who): string[] {
+  if ("guest" in who) return [];
+  const role = roleOf(who);
+  const kind = role.split(".")[0];
+  return M5_NAV.filter(
+    (t) =>
+      t.kind === kind &&
+      t.keys.some((k) => roleGrants(role, k)) &&
+      (t.console !== "admin" || roleGrants(role, "console.admin.access")),
   ).map((t) => t.path);
 }
 
@@ -236,7 +295,7 @@ async function deadEnd(page: Page, path: string): Promise<string | null> {
   return null;
 }
 
-test.describe("@WF-110 @WF-111 @WF-114 @WF-115 @WF-116 no visible nav link is a dead end (M3 D4, M4 D11)", () => {
+test.describe("@WF-110 @WF-111 @WF-114 @WF-115 @WF-116 no visible nav link is a dead end (M3 D4, M4 D11, M5 D1)", () => {
   for (const who of PEOPLE) {
     test(`@WF-110 ${who.label}: every visible nav target renders (no 404, no denial)`, async ({
       page,
@@ -261,11 +320,10 @@ test.describe("@WF-110 @WF-111 @WF-114 @WF-115 @WF-116 no visible nav link is a 
       const paths = new Set([...targets.keys()].map((k) => k.split("?")[0]!));
       const missing = expectedM4(who).filter((p) => !paths.has(p));
       expect(missing, `${who.label}: M4 nav targets not shown`).toEqual([]);
-      // M5 switch off: no visible link to an M5 page.
-      const m5 = [...targets.keys()].filter((k) =>
-        M5_PATHS.some((p) => k === p || k.startsWith(`${p}/`) || k.startsWith(`${p}?`)),
-      );
-      expect(m5, `${who.label}: visible links to M5 pages`).toEqual([]);
+      // M5 switch on (T5-19, D1): every M5 nav target this role may use is visible somewhere in its shell; each one is
+      // loaded below with the other targets and must not 404 or deny.
+      const missingM5 = expectedM5(who).filter((p) => !paths.has(p));
+      expect(missingM5, `${who.label}: M5 nav targets not shown`).toEqual([]);
 
       const problems: string[] = [];
       for (const [path, from] of targets) {

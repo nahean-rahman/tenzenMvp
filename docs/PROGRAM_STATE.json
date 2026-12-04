@@ -46,10 +46,12 @@
       "pr": "25"
     },
     "M5": {
-      "status": "in_progress",
-      "attempts": 1,
-      "updated": "2026-12-04T10:28:58.162Z",
-      "note": "T5-00..T5-29, T5-31 done; review panel BLOCKING=0; T5-30 gate + PR + merge remaining"
+      "status": "verified",
+      "attempts": 0,
+      "branch": "m5-money-trust-support",
+      "updated": "2026-12-04T17:30:25.482Z",
+      "note": "merged PR #41 into develop",
+      "pr": "41"
     },
     "M6": {
       "status": "pending",

@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export const POST = route(
   async ({ session, params, ip, userAgent }) => ({
-    body: await markRead(session.user.id, uuidParam(params.notificationId, "Notification"), { ip, userAgent }),
+    body: await markRead(session, uuidParam(params.notificationId, "Notification"), { ip, userAgent }),
   }),
   { auth: "user", permission: "account.notifications.manage", rateLimit: "write" },
 );

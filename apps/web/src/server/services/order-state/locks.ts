@@ -8,7 +8,7 @@
 // accept path, `shipments.order_id` for shipment paths (FF_SHIPMENT_REASSIGN is off, so `order_id` never changes; every
 // shipment path still re-checks it under the lock and answers 409 `concurrent_update` if it moved, B-86).
 import { Prisma } from "@tenzen/db";
-import type { OrderStatus, PaymentStatus, ShipmentStatus } from "@tenzen/shared";
+import type { DisputeStatus, OrderStatus, PaymentStatus, SettlementStatus, ShipmentStatus } from "@tenzen/shared";
 import { concurrentUpdate, lockRfqs, type LockedRfq, type LockOptions, type TradeContext } from "../trade-state";
 
 export interface LockedOrder {
@@ -57,6 +57,48 @@ export interface LockedPayment {
   orderId: string;
   status: PaymentStatus;
   createdReason: "order_accepted" | "instalment" | "finance_manual";
+  /** M5 (ADR-011 items 2–4): the columns the Finance moves read under the lock. Optional for rows created in-transaction. */
+  amountMinor?: bigint;
+  receivedAmountMinor?: bigint;
+  refundedAmountMinor?: bigint;
+  currency?: string;
+  clearanceEligibleAt?: Date | null;
+  receivedAt?: Date | null;
+  onHoldFromStatus?: PaymentStatus | null;
+  holdSource?: "finance" | "dispute" | null;
+  refundDisputeId?: string | null;
+  version?: number;
+}
+
+/** A dispute locked in this transaction (ADR-011 item 1: after the order and its payments, before settlements). */
+export interface LockedDispute {
+  id: string;
+  publicId: string;
+  orderId: string;
+  status: DisputeStatus;
+  openedByKind: "buyer" | "supplier";
+  ownerId: string | null;
+  infoRequestedFrom: "buyer" | "supplier" | null;
+  resolvedAt: Date | null;
+  escalatedAt: Date | null;
+  version: number;
+}
+
+/** A settlement locked in this transaction (ADR-011 item 1: always last). */
+export interface LockedSettlement {
+  id: string;
+  publicId: string;
+  supplierId: string;
+  status: SettlementStatus;
+  currency: string;
+  netMinor: bigint;
+  netUsdMinor: bigint;
+  requiresSecondApproval: boolean;
+  firstApprovedById: string | null;
+  secondApprovedById: string | null;
+  createdById: string | null;
+  retryCount: number;
+  version: number;
 }
 
 const asDate = (v: unknown): Date | null => (v === null || v === undefined ? null : v instanceof Date ? v : new Date(String(v)));
@@ -142,7 +184,10 @@ export async function lockPayments(t: TradeContext, ids: readonly string[], o: L
   const sorted = t.locks.plan("payment", ids);
   if (!sorted.length) return [];
   const rows = await t.tx.$queryRaw<Record<string, unknown>[]>`
-    SELECT id::text AS id, order_id::text AS order_id, status::text AS status, created_reason::text AS created_reason
+    SELECT id::text AS id, order_id::text AS order_id, status::text AS status, created_reason::text AS created_reason,
+           amount_minor, received_amount_minor, refunded_amount_minor, currency, clearance_eligible_at, received_at,
+           on_hold_from_status::text AS on_hold_from_status, hold_source::text AS hold_source,
+           refund_dispute_id::text AS refund_dispute_id, version
       FROM payments WHERE id = ANY(${sorted}::uuid[]) ORDER BY id ${lockClause(o)}`;
   const out = rows.map(
     (r): LockedPayment => ({
@@ -150,16 +195,159 @@ export async function lockPayments(t: TradeContext, ids: readonly string[], o: L
       orderId: String(r.order_id),
       status: r.status as PaymentStatus,
       createdReason: r.created_reason as LockedPayment["createdReason"],
+      amountMinor: BigInt(r.amount_minor as bigint | number | string),
+      receivedAmountMinor: BigInt(r.received_amount_minor as bigint | number | string),
+      refundedAmountMinor: BigInt(r.refunded_amount_minor as bigint | number | string),
+      currency: String(r.currency),
+      clearanceEligibleAt: asDate(r.clearance_eligible_at),
+      receivedAt: asDate(r.received_at),
+      onHoldFromStatus: (r.on_hold_from_status as PaymentStatus | null) ?? null,
+      holdSource: (r.hold_source as "finance" | "dispute" | null) ?? null,
+      refundDisputeId: (r.refund_dispute_id as string | null) ?? null,
+      version: Number(r.version),
     }),
   );
   t.locks.record("payment", out, sorted);
   return out;
 }
 
+/** Locks disputes (ascending id); after the order and its payments (ADR-011 item 1). */
+export async function lockDisputes(t: TradeContext, ids: readonly string[], o: LockOptions = {}): Promise<LockedDispute[]> {
+  const sorted = t.locks.plan("dispute", ids);
+  if (!sorted.length) return [];
+  const rows = await t.tx.$queryRaw<Record<string, unknown>[]>`
+    SELECT id::text AS id, public_id, order_id::text AS order_id, status::text AS status,
+           opened_by_kind::text AS opened_by_kind, owner_id::text AS owner_id,
+           info_requested_from::text AS info_requested_from, resolved_at, escalated_at, version
+      FROM disputes WHERE id = ANY(${sorted}::uuid[]) ORDER BY id ${lockClause(o)}`;
+  const out = rows.map(toDispute);
+  t.locks.record("dispute", out, sorted);
+  return out;
+}
+
+function toDispute(r: Record<string, unknown>): LockedDispute {
+  return {
+    id: String(r.id),
+    publicId: String(r.public_id),
+    orderId: String(r.order_id),
+    status: r.status as DisputeStatus,
+    openedByKind: r.opened_by_kind as "buyer" | "supplier",
+    ownerId: (r.owner_id as string | null) ?? null,
+    infoRequestedFrom: (r.info_requested_from as "buyer" | "supplier" | null) ?? null,
+    resolvedAt: asDate(r.resolved_at),
+    escalatedAt: asDate(r.escalated_at),
+    version: Number(r.version),
+  };
+}
+
+/**
+ * CRON-08 candidates (ADR-010 item 7 pattern): ids of disputes Resolved at or before `resolvedBefore`, after `afterId`,
+ * ascending, at most `limit`. Not locked: the lock order is order → payment → dispute, so the job then calls
+ * `lockDisputeGraphs(t, ids, { skipLocked: true })` in its batch transaction and re-checks each status under the lock.
+ */
+export async function dueResolvedDisputeIds(
+  t: TradeContext,
+  o: { resolvedBefore: Date; afterId?: string | null; limit: number },
+): Promise<string[]> {
+  const after = o.afterId ? Prisma.sql`AND id > ${o.afterId}::uuid` : Prisma.empty;
+  const rows = await t.tx.$queryRaw<{ id: string }[]>`
+    SELECT id::text AS id FROM disputes
+     WHERE status = 'resolved' AND resolved_at <= ${o.resolvedBefore} ${after}
+     ORDER BY id LIMIT ${o.limit}`;
+  return rows.map((r) => r.id);
+}
+
+export interface DisputeGraph {
+  order: LockedOrder;
+  payments: LockedPayment[];
+  dispute: LockedDispute;
+}
+
+/**
+ * ADR-011 item 1: dispute paths lock the order(s), then their payments, then the dispute(s), ascending id within each
+ * entity; the immutable parent `disputes.order_id` is read without a lock first. Jobs pass `skipLocked` (rows another
+ * request holds are left for the next run). Returns one graph per dispute that was locked with its order.
+ */
+export async function lockDisputeGraphs(t: TradeContext, disputeIds: readonly string[], o: LockOptions = {}): Promise<DisputeGraph[]> {
+  if (!disputeIds.length) return [];
+  const parents = await t.tx.dispute.findMany({ where: { id: { in: [...disputeIds] } }, select: { id: true, orderId: true } });
+  const orders = await lockOrders(t, [...new Set(parents.map((p) => p.orderId))], o);
+  const orderIds = orders.map((x) => x.id);
+  const paymentIds = orderIds.length
+    ? (await t.tx.payment.findMany({ where: { orderId: { in: orderIds } }, select: { id: true } })).map((p) => p.id)
+    : [];
+  const payments = await lockPayments(t, paymentIds, o);
+  const lockable = parents.filter((p) => orderIds.includes(p.orderId)).map((p) => p.id);
+  const disputes = await lockDisputes(t, lockable, o);
+  return disputes.map((dispute) => ({
+    dispute,
+    order: orders.find((x) => x.id === dispute.orderId)!,
+    payments: payments.filter((p) => p.orderId === dispute.orderId),
+  }));
+}
+
+/** One dispute's graph (order → payments → dispute); null when the dispute does not exist. */
+export async function lockDisputeGraph(t: TradeContext, disputeId: string): Promise<DisputeGraph | null> {
+  return (await lockDisputeGraphs(t, [disputeId]))[0] ?? null;
+}
+
+/** Locks settlements (ascending id); always last (ADR-011 item 1). */
+export async function lockSettlements(t: TradeContext, ids: readonly string[], o: LockOptions = {}): Promise<LockedSettlement[]> {
+  const sorted = t.locks.plan("settlement", ids);
+  if (!sorted.length) return [];
+  const rows = await t.tx.$queryRaw<Record<string, unknown>[]>`
+    SELECT id::text AS id, public_id, supplier_id::text AS supplier_id, status::text AS status, currency, net_minor,
+           net_usd_minor, requires_second_approval, first_approved_by_id::text AS first_approved_by_id,
+           second_approved_by_id::text AS second_approved_by_id, created_by_id::text AS created_by_id, retry_count, version
+      FROM settlements WHERE id = ANY(${sorted}::uuid[]) ORDER BY id ${lockClause(o)}`;
+  const out = rows.map(
+    (r): LockedSettlement => ({
+      id: String(r.id),
+      publicId: String(r.public_id),
+      supplierId: String(r.supplier_id),
+      status: r.status as SettlementStatus,
+      currency: String(r.currency),
+      netMinor: BigInt(r.net_minor as bigint | number | string),
+      netUsdMinor: BigInt(r.net_usd_minor as bigint | number | string),
+      requiresSecondApproval: r.requires_second_approval === true,
+      firstApprovedById: (r.first_approved_by_id as string | null) ?? null,
+      secondApprovedById: (r.second_approved_by_id as string | null) ?? null,
+      createdById: (r.created_by_id as string | null) ?? null,
+      retryCount: Number(r.retry_count),
+      version: Number(r.version),
+    }),
+  );
+  t.locks.record("settlement", out, sorted);
+  return out;
+}
+
+/**
+ * ADR-011 items 1 and 5: a settlement path locks the included payments (ascending; their orders are not needed: payment
+ * moves on settlement never move an order while FF_COMPLETE_ON_SETTLEMENT is off) and then the settlement. With
+ * `orders: true` (FF_COMPLETE_ON_SETTLEMENT on, STL-05) the payments' orders are locked first. `settlement_items.payment_id`
+ * is read without a lock (immutable once created). Null when the settlement does not exist.
+ */
+export async function lockSettlementGraph(
+  t: TradeContext,
+  settlementId: string,
+  want: { orders?: boolean } = {},
+): Promise<{ orders: LockedOrder[]; payments: LockedPayment[]; settlement: LockedSettlement } | null> {
+  const items = await t.tx.settlementItem.findMany({ where: { settlementId }, select: { paymentId: true, orderId: true } });
+  const exists = items.length > 0 || (await t.tx.settlement.count({ where: { id: settlementId } })) > 0;
+  if (!exists) return null;
+  const orders = want.orders ? await lockOrders(t, [...new Set(items.map((i) => i.orderId))]) : [];
+  const payments = await lockPayments(t, items.map((i) => i.paymentId).filter((x): x is string => x !== null));
+  const settlement = (await lockSettlements(t, [settlementId]))[0];
+  if (!settlement) return null;
+  return { orders, payments, settlement };
+}
+
 /** The locked copy this transaction holds (moves only work on it). */
 export const heldOrder = (t: TradeContext, id: string) => t.locks.get("order", id) as LockedOrder | undefined;
 export const heldShipment = (t: TradeContext, id: string) => t.locks.get("shipment", id) as LockedShipment | undefined;
 export const heldPayment = (t: TradeContext, id: string) => t.locks.get("payment", id) as LockedPayment | undefined;
+export const heldDispute = (t: TradeContext, id: string) => t.locks.get("dispute", id) as LockedDispute | undefined;
+export const heldSettlement = (t: TradeContext, id: string) => t.locks.get("settlement", id) as LockedSettlement | undefined;
 
 export interface OrderGraphWant {
   /** Lock the RFQ the order's quotation came from (SORD-03 accept: always, so the D11 side effect is race-free). */

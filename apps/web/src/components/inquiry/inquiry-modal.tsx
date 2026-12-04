@@ -257,8 +257,8 @@ function InquirySuccess({
         <Button variant="ghost" onClick={onClose} data-testid="inquiry-success-close">
           Close
         </Button>
-        {/* C9: INQ-01 returns `threadPath` (/buyer/inquiries/:id, WF-019) only while FF_RELEASE_M3_QUOTING is on;
-            off, the success state keeps the supplier link. */}
+        {/* C9: INQ-01 returns `threadPath` (/buyer/inquiries/:id, WF-019); when it is null (the contract keeps it
+            nullable) the success state keeps the supplier link. */}
         {created.threadPath ? (
           <Button asChild variant="primary">
             <Link href={created.threadPath} data-testid="inquiry-success-thread">

@@ -9,6 +9,9 @@ const alias = {
   "@tenzen/ui/responsive-image": fileURLToPath(
     new URL("./packages/ui/src/lib/responsive-image.ts", import.meta.url),
   ),
+  "@tenzen/ui/focus": fileURLToPath(
+    new URL("./packages/ui/src/lib/use-return-focus.ts", import.meta.url),
+  ),
   "@": web,
   "@tenzen/db": pkg("db"),
   "@tenzen/shared": pkg("shared"),

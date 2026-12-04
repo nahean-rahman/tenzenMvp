@@ -28,17 +28,14 @@ export const dynamic = "force-dynamic";
  * on Submitted / Revised). Server guard: `supplier.quotations.view` (Owner, Manager, Sales, Finance, Viewer;
  * Logistics sees this page's denial). Editing and every action need `supplier.quotations.write` and the server's
  * `actions`; view-as sessions are read-only. The API checks the key and the company (another company's quotation is
- * 404). Reachable directly while FF_RELEASE_M3_QUOTING is off (ADR-007 §8).
+ * 404).
  */
 export default async function Page({ params }: { params: Promise<{ quotationId: string }> }) {
   const r = await guardSupplierPage("supplier.quotations.view");
   if (r.status === "layout") return null;
   if (r.status === "denied") return <SupplierPageDenied resource="quotations" />;
   const { quotationId } = await params;
-  const [freight, ordersLive] = await Promise.all([
-    isEnabled("FF_QUOTATION_TEMPLATES"),
-    isEnabled("FF_RELEASE_M4_ORDERS"),
-  ]);
+  const freight = await isEnabled("FF_QUOTATION_TEMPLATES");
   return (
     <QuotationDetailScreen
       quotationId={decodeURIComponent(quotationId).slice(0, 40)}
@@ -46,7 +43,6 @@ export default async function Page({ params }: { params: Promise<{ quotationId: 
       workspaceKey={supplierWorkspaceKey(r.ctx)}
       readOnly={!!r.ctx.impersonation}
       freight={freight}
-      ordersLive={ordersLive}
     />
   );
 }

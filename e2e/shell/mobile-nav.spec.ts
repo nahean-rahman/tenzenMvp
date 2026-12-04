@@ -24,8 +24,8 @@ test.describe("@WF-111 mobile header and buyer bottom nav", () => {
       return;
     }
     await expect(nav).toBeVisible();
-    // D2 (review UX-6) / ADR-007 §8 amendments: FF_RELEASE_M3_QUOTING ships on (T3-30), so slot 3 is RFQs
-    // (/buyer/rfqs); FF_RELEASE_M4_ORDERS ships on (T4-36, CTO D11), so slot 4 is Orders (it held Support before).
+    // D2 (review UX-6) / ADR-007 §8 amendments: the M3 switch ships on (T3-30), so slot 3 is RFQs
+    // (/buyer/rfqs); the M4 switch ships on (T4-36, CTO D11), so slot 4 is Orders (it held Support before).
     await expect(nav.getByRole("listitem")).toHaveText([
       "Home",
       "Search",

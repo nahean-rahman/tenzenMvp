@@ -1,7 +1,7 @@
 // WF-001 homepage and WF-002 category landing (T2-17). Content comes from the seeded catalogue through CATL-01 /
 // CAT-02 / CATL-02 / CATL-05 (BR-DISC-05 visibility), compared here with the same API. Covers guest vs signed-in,
 // metadata / canonical / JSON-LD (ADR-007), the staging noindex header (BR-MKT-04), the release switch (D2; since T3-30
-// FF_RELEASE_M3_QUOTING ships on, so the RFQ band and "Post RFQ in …" show and lead to /rfq/new, ADR-007 §8 amendment),
+// the M3 switch ships on, so the RFQ band and "Post RFQ in …" show and lead to /rfq/new, ADR-007 §8 amendment),
 // filters in the URL, pagination, the empty, invalid-filter
 // and hidden-category (404) states, overflow at every width and axe.
 import { randomBytes } from "node:crypto";
@@ -154,7 +154,7 @@ test.describe("@WF-001 homepage", () => {
       data.recommendedCategories.map((c) => c.name),
     );
 
-    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so the RFQ band (spec 04 §1 item 9) shows
+    // D2 / ADR-007 §8 amendment: the M3 switch ships on (T3-30), so the RFQ band (spec 04 §1 item 9) shows
     // and posts to /rfq/new. B-60: still no testimonials.
     const band = root.getByTestId("home-rfq");
     await expect(band).toBeVisible();
@@ -239,7 +239,7 @@ test.describe("@WF-001 homepage", () => {
     await expect(page.getByRole("heading", { level: 1, name: first.name })).toBeVisible();
   });
 
-  test("@WF-001 the RFQ band (FF_RELEASE_M3_QUOTING on) leads a guest to the RFQ sign-in prompt", async ({
+  test("@WF-001 the RFQ band (always on since T5-00) leads a guest to the RFQ sign-in prompt", async ({
     page,
   }) => {
     await page.goto("/");
@@ -282,7 +282,7 @@ test.describe("@WF-002 category landing", () => {
       `of ${list.total.toLocaleString("en-US")}`,
     );
     await expect(root.getByTestId("category-suppliers").getByRole("article").first()).toBeVisible();
-    // D2 / ADR-007 §8 amendment: FF_RELEASE_M3_QUOTING ships on (T3-30), so "Post RFQ in …" shows with the category
+    // D2 / ADR-007 §8 amendment: the M3 switch ships on (T3-30), so "Post RFQ in …" shows with the category
     // pre-selected (its target is checked to render in the empty-category test and the band test below).
     const postRfq = root.getByTestId("category-post-rfq");
     await expect(postRfq).toBeVisible();
@@ -498,7 +498,7 @@ test.describe("@WF-002 category landing", () => {
       await expect(page.getByTestId("category-empty")).toContainText(
         `No products in ${empty.name} yet`,
       );
-      // FF_RELEASE_M3_QUOTING on (T3-30): the empty state offers Post an RFQ for this category instead of Browse
+      // the M3 switch on (T3-30): the empty state offers Post an RFQ for this category instead of Browse
       // Categories, and the target renders (a guest gets the sign-in prompt that resumes into the wizard).
       const rfqLink = page.getByTestId("category-empty").getByRole("link", { name: "Post an RFQ" });
       await expect(rfqLink).toHaveAttribute(

@@ -129,6 +129,14 @@ export interface M4OrderDef {
   progressNote?: { at: string; note: string };
   staffNote?: { at: string; body: string; onShipment?: boolean };
   po?: string;
+  // M5 (T5-05, seed/data/money-support.ts): Finance clearance (PAY-05, CTO D4) moves the order to Payment Cleared and,
+  // while FF_COMPLETE_ON_SETTLEMENT is off (B-12), to Completed in the same instant (system).
+  cleared?: { at: string };
+  completed?: { at: string };
+  /** An open dispute the M5 seed creates (the M4 `dispute` field is the M4 seed's own DSP-0108). */
+  hasOpenDispute?: boolean;
+  /** The payment row and its history are written by the M5 seed (money-support.ts), not by the D1 M4 path. */
+  m5Payment?: boolean;
 }
 
 export type OrderFlagType =
@@ -416,7 +424,7 @@ export const M4_ORDERS: M4OrderDef[] = [
     dispute: {
       id: "DSP-0108",
       at: "2026-11-22T10:00:00Z",
-      category: "Damaged goods",
+      category: "Damaged", // BR-DSP-06 label (was "Damaged goods" before M5; money-support.ts repairs old rows)
       description: "Corroded crank arms in 6 of 40 cartons (about 120 sets). Photos of the cartons and the arms attached.",
       claimedMinor: 44_400n,
     },

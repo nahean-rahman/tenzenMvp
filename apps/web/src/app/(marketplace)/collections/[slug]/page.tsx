@@ -71,7 +71,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
  * WF-010 featured collection `/collections/:slug` (F-DISC-10, D-10; proposed BR-DISC-15 behind FF_COLLECTIONS, on in
  * staging, B-62). CATL-08 hero, the collection's public products (BR-DISC-05; empty allowed) with Save and Send
  * Inquiry, numbered pages, and "More Collections" (other served collections). 404 while the flag is off and for a
- * draft, archived, out-of-window or unknown collection. "Post an RFQ" only while FF_RELEASE_M3_QUOTING is on (D2).
+ * draft, archived, out-of-window or unknown collection. "Post an RFQ" for callers who may post one (M3 D4).
  * The wireframe's sub-theme tiles ("Eco Retail Bags" …) have no data source and are not drawn.
  */
 export default async function CollectionPage(props: Props) {
@@ -134,7 +134,7 @@ export default async function CollectionPage(props: Props) {
                     </a>
                   </Button>
                 ) : null}
-                {flags.rfq && chrome.postRfq ? (
+                {chrome.postRfq ? (
                   <Button asChild variant="secondary">
                     <Link href="/rfq/new" data-testid="collection-post-rfq">
                       <FileText aria-hidden="true" size={16} />

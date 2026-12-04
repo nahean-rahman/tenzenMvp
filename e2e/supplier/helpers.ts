@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
+import { harnessHeadersFirstPartyOnly } from "../remote";
 
 export {
   expectNoAxeViolations,
@@ -228,6 +229,8 @@ export async function uploadInChecklist(
   kind: string,
   file: { name: string; mimeType: string; buffer: Buffer },
 ) {
+  // Remote: the browser PUTs to the Blob API cross-origin; keep the harness headers off it (see remote.ts).
+  await harnessHeadersFirstPartyOnly(page);
   const row = page.getByTestId(scopeTestId).locator(`li[data-doc="${kind}"]`);
   await row.getByRole("button", { name: /^(Upload|Replace) / }).click();
   await row.locator('input[type="file"]').setInputFiles(file);

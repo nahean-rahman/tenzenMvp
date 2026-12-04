@@ -71,7 +71,7 @@ test.describe("@WF-115 console-level permission denial", () => {
 });
 
 test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
-  test("@WF-110 finance sees only its built areas (Finance waits for M5), not Verification or Moderation; verification the reverse", async ({
+  test("@WF-110 finance sees its areas (Finance, Disputes, Audit, Settings since M5 D1), not Verification or Moderation; verification the reverse", async ({
     page,
   }) => {
     test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
@@ -84,25 +84,45 @@ test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
     await page.goto("/admin");
     await hydrated(page);
     const side = page.getByTestId("portal-sidebar");
-    // ADR-007 §8 amendment (T3-30): /admin/finance ships in M5, so while FF_RELEASE_M5_MONEY_SUPPORT is off Finance
-    // staff have no Finance link (D4: no link to an unbuilt page); they keep the areas their role holds that are
-    // built (spec 12): Dashboard, Users, Suppliers, and since FF_RELEASE_M4_ORDERS shipped (T4-36, ADR-007 §8 M4
-    // amendment, CTO D11) Orders and Shipments (admin.orders.view / admin.shipments.view; hidden before). Each of those
-    // renders for them (no denial, no 404).
+    // ADR-007 §8 amendment (T3-30): /admin/finance ships in M5. M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT ships on,
+    // so Finance staff now see Disputes, the Finance group (Finance, Invoices, Settlements, Exceptions, Payments & FX),
+    // Audit logs and Settings next to Dashboard, Users, Suppliers, Orders and Shipments (M4, T4-36). Before T5-19 this
+    // asserted the Finance link absent; the expected behaviour changed by D1. Each item renders for them (no denial,
+    // no 404).
     await expect(side.getByRole("link")).toHaveText([
       "Dashboard",
+      "Disputes",
       "Users",
       "Suppliers",
       "Orders",
       "Shipments",
+      "Finance",
+      "Invoices",
+      "Settlements",
+      "Exceptions",
+      "Payments & FX",
+      "Audit logs",
+      "Settings",
     ]);
-    await expect(side.getByRole("link", { name: "Finance" })).toHaveCount(0);
-    await expect(side.locator('a[href^="/admin/finance"]')).toHaveCount(0);
+    await expect(side.getByRole("link", { name: "Finance", exact: true })).toHaveAttribute("href", "/admin/finance");
     await expect(side.getByRole("link", { name: "Verification" })).toHaveCount(0);
     await expect(side.getByRole("link", { name: "Moderation" })).toHaveCount(0);
     await expect(side.getByRole("link", { name: "Categories" })).toHaveCount(0);
     await expectNoAxeViolations(page);
-    for (const href of ["/admin/users", "/admin/suppliers", "/admin/orders", "/admin/shipments"]) {
+    for (const href of [
+      "/admin/users",
+      "/admin/suppliers",
+      "/admin/orders",
+      "/admin/shipments",
+      "/admin/disputes",
+      "/admin/finance",
+      "/admin/finance/invoices",
+      "/admin/finance/settlements",
+      "/admin/finance/exceptions",
+      "/admin/settings/currency",
+      "/admin/audit",
+      "/admin/settings",
+    ]) {
       const res = await page.goto(href);
       expect(res?.status(), href).toBe(200);
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
@@ -115,7 +135,9 @@ test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
     await page.goto("/admin");
     await hydrated(page);
     await expect(side.getByRole("link", { name: "Verification" })).toBeVisible();
-    await expect(side.getByRole("link", { name: "Finance" })).toHaveCount(0);
+    // Verification holds no admin.finance.view: no Finance item or group even with the M5 switch on.
+    await expect(side.getByRole("link", { name: "Finance", exact: true })).toHaveCount(0);
+    await expect(side.locator('a[href^="/admin/finance"]')).toHaveCount(0);
     await expect(side.getByRole("heading", { name: "Finance" })).toHaveCount(0);
   });
 });

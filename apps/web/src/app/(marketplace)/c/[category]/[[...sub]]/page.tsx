@@ -219,8 +219,8 @@ function chipLabels(f: ProductFacets, q: Record<string, string | string[]>, curr
  * WF-002 category landing `/c/:category/:sub?` (F-DISC-02). Category header with live counts, sub-category tiles with
  * their public product counts (CAT-02), URL-state filters and sort over CATL-02 with facet counts, numbered pages and
  * the category's top suppliers (CATL-05). Hidden, archived or unknown categories are a 404 (scope C8, BR-CAT-06
- * off-behaviour); a category reached by a non-canonical path redirects. "Post RFQ in …" needs FF_RELEASE_M3_QUOTING
- * (D2). Supplier metrics show "—" while FF_SUPPLIER_METRICS is off (B-23).
+ * off-behaviour); a category reached by a non-canonical path redirects. "Post RFQ in …" shows for callers who may post
+ * an RFQ (M3 D4). Supplier metrics show "—" while FF_SUPPLIER_METRICS is off (B-23).
  */
 export default async function CategoryPage({ params, searchParams }: Props) {
   const { category, sub } = await params;
@@ -256,8 +256,9 @@ export default async function CategoryPage({ params, searchParams }: Props) {
     loadDiscoveryViewers(),
     getMarketplaceViewer(),
   ]);
-  // "Post RFQ" needs the M3 switch and a caller who may post one (visitors, buyers with buyer.rfqs.write; M3 D4).
-  const flags = { ...rawFlags, rfq: rawFlags.rfq && chrome.postRfq };
+  // "Post RFQ" needs a caller who may post one (visitors, buyers with buyer.rfqs.write; M3 D4). No release switch
+  // since T5-00 (M5 D1).
+  const flags = { ...rawFlags, rfq: chrome.postRfq };
   const crumbs = [
     { label: "Home", href: "/" },
     ...node.path.map((p, i) =>

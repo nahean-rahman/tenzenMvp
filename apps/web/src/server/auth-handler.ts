@@ -200,6 +200,17 @@ function withHeaders(res: Response, requestId: string, extraCookies: string[] = 
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
+/** Names of the cookies the request carries. */
+function cookieNames(req: Request): Set<string> {
+  const out = new Set<string>();
+  for (const part of (req.headers.get("cookie") ?? "").split(";")) {
+    const eq = part.indexOf("=");
+    const name = (eq < 0 ? part : part.slice(0, eq)).trim();
+    if (name) out.add(name);
+  }
+  return out;
+}
+
 /** Set-Cookie lines that clear the Better Auth session cookies (the session row itself is deleted separately). */
 async function expiredSessionCookies(auth: Auth): Promise<string[]> {
   const ctx = await auth.$context;
@@ -325,7 +336,17 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
     attemptKey = twoFactorAttemptsKey(pre.session.id);
     attempt = await bumpCounter(attemptKey);
     if (attempt > MAX_IN_SESSION_TWO_FACTOR_ATTEMPTS) {
-      return withHeaders(await endSessionForAttempts(pre, attemptKey, meta), requestId, await expiredSessionCookies(auth));
+      return withHeaders(await endSessionForAttempts(pre, meta), requestId, await expiredSessionCookies(auth));
+    }
+  }
+
+  // 2c. A second-factor call with neither a live session nor a sign-in challenge cookie can only fail; Better Auth
+  // would answer 401 INVALID_TWO_FACTOR_COOKIE. Answer it here so such calls (e.g. parallel attempts whose session
+  // was just ended by the attempt limit) never use up the per-IP rate limit and turn into 429s.
+  if (!pre && SECOND_FACTOR_PATHS.has(path)) {
+    const challenge = (await auth.$context).createAuthCookie("two_factor").name;
+    if (!cookieNames(req).has(challenge)) {
+      return withHeaders(authError(401, "INVALID_TWO_FACTOR_COOKIE", "Invalid two factor cookie"), requestId);
     }
   }
 
@@ -549,7 +570,7 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
       const method = path.endsWith("backup-code") ? "backup_code" : "totp";
       if (!ok) {
         if (pre && attemptKey && attempt >= MAX_IN_SESSION_TWO_FACTOR_ATTEMPTS) {
-          res = await endSessionForAttempts(pre, attemptKey, meta);
+          res = await endSessionForAttempts(pre, meta);
           extraCookies.push(...(await expiredSessionCookies(auth)));
         }
         break;
@@ -752,25 +773,44 @@ async function recordFailedSignIn(
   });
 }
 
-/** Too many wrong second-factor codes in one session: end the session, audit it, answer 401 (H-1). */
+/** A UUIDv7 (RFC 9562) for rows inserted with raw SQL, matching the `@default(uuid(7))` ids Prisma writes. */
+function uuidV7(): string {
+  const b = randomBytes(16);
+  const ms = BigInt(Date.now());
+  for (let i = 0; i < 6; i++) b[i] = Number((ms >> BigInt(8 * (5 - i))) & 0xffn);
+  b[6] = (b[6]! & 0x0f) | 0x70;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = b.toString("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/**
+ * Too many wrong second-factor codes in one session: end the session, audit it, answer 401 (H-1).
+ *
+ * Parallel attempts all land here at once, so this never opens an interactive transaction (which can time out
+ * waiting for a pooled connection and surface as a 500). The session delete and its audit row are ONE statement:
+ * only the request that actually deletes the session writes the row, both commit together, and every other request
+ * (session already gone) gets the same 401. A database error still answers 401: the attempt counter stays above
+ * the limit, so the session can make no further attempts.
+ */
 async function endSessionForAttempts(
   pre: SessionContext,
-  attemptKey: string,
   meta: { ip: string | null; userAgent: string | null },
 ): Promise<Response> {
-  await db().$transaction(async (tx) => {
-    const ended = await tx.session.deleteMany({ where: { id: pre.session.id } });
-    await tx.rateLimit.deleteMany({ where: { key: attemptKey } });
-    if (ended.count > 0) {
-      await writeAudit(tx, {
-        actor: { id: pre.user.id, role: pre.isStaff ? "staff" : "self" },
-        action: "auth.two_factor_attempts_exceeded",
-        entityType: "User",
-        entityId: pre.user.id,
-        metadata: { attempts: MAX_IN_SESSION_TWO_FACTOR_ATTEMPTS, sessionId: pre.session.id },
-        ...meta,
-      });
-    }
-  });
+  // The session's attempt counter is deliberately kept: requests still in flight for this session must keep
+  // seeing a count above the limit. Clearing it let them start a fresh count and reach Better Auth, whose per-IP
+  // rate limit then answered 429 instead of 401. The row names a session that no longer exists.
+  try {
+    const metadata = JSON.stringify({ attempts: MAX_IN_SESSION_TWO_FACTOR_ATTEMPTS, sessionId: pre.session.id });
+    await db().$executeRaw`
+      WITH ended AS (DELETE FROM sessions WHERE id = ${pre.session.id}::uuid RETURNING id)
+      INSERT INTO audit_logs (id, actor_id, actor_role, action, entity_type, entity_id, metadata, ip, user_agent)
+      SELECT ${uuidV7()}::uuid, ${pre.user.id}::uuid, ${pre.isStaff ? "staff" : "self"},
+             'auth.two_factor_attempts_exceeded', 'User', ${pre.user.id}::uuid, ${metadata}::jsonb,
+             ${meta.ip}, ${meta.userAgent}
+      FROM ended`;
+  } catch (err) {
+    console.error("[auth] ending the session after too many 2FA attempts failed", err instanceof Error ? err.name : "error");
+  }
   return authError(401, "TWO_FACTOR_ATTEMPTS_EXCEEDED", "Too many incorrect codes. Sign in again to continue.");
 }

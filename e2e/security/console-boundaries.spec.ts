@@ -155,7 +155,8 @@ test.describe("@WF-076 a support agent's consoles and customer portals", () => {
     const denied = page.getByTestId("page-permission-denied");
     await expect(denied.getByRole("heading", { name: "You don't have access" })).toBeVisible();
     await expect(denied.getByRole("link", { name: "Go to Support console" })).toHaveAttribute("href", "/support");
-    await expect(page.getByRole("heading", { name: "Admin dashboard" })).toHaveCount(0);
+    // WF-058 (T5-18) titles the admin dashboard "Command Center" (it was "Admin dashboard" before M5).
+    await expect(page.getByRole("heading", { name: "Command Center" })).toHaveCount(0);
     await expectNoAxeViolations(page);
 
     for (const [path, label] of [
@@ -189,24 +190,27 @@ test.describe("@WF-115 @WF-056 @WF-076 console access equals the workspace switc
       // The Admin dashboard page needs admin.dashboard.view: every role except Support.
       await page.goto("/admin");
       await expect(page.getByTestId("page-permission-denied")).toHaveCount(role === "support" ? 1 : 0);
-      if (role !== "support") await expect(page.getByRole("heading", { name: "Admin dashboard" })).toBeVisible();
+      // WF-058 (T5-18): the admin dashboard's h1 is "Command Center" (it was "Admin dashboard" before M5).
+      if (role !== "support") await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible();
 
       // Review M0 S1/S2: the Support dashboard page checks support.dashboard.view itself (Super Admin and Support).
-      // The other roles keep the Support console shell (they work tickets). The ticket queue is M5: while
-      // FF_RELEASE_M5_MONEY_SUPPORT is off (the shipped default) they are pointed at the Help Center (M3 D4).
+      // The other roles keep the Support console shell (they work tickets). The ticket queue is M5; M5 D1 (T5-19) ships
+      // FF_RELEASE_M5_MONEY_SUPPORT on, so the exit is the ticket queue (before T5-19 it was the Help Center; the
+      // expected behaviour changed by D1).
       await page.goto("/support");
       const supportDenied = page.getByTestId("page-permission-denied");
       if (role === "super_admin" || role === "support") {
-        await expect(page.getByRole("heading", { name: "Support dashboard" })).toBeVisible();
+        // WF-077 (T5-17): the Support dashboard greets the agent ("Good morning, …") instead of the M0 title.
+        await expect(page.getByTestId("support-dashboard")).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening), / })).toBeVisible();
         await expect(supportDenied).toHaveCount(0);
       } else {
         await expect(supportDenied.getByRole("heading", { name: "You don't have access" })).toBeVisible();
-        await expect(supportDenied.getByRole("link", { name: "Open the Help Center" })).toHaveAttribute(
+        await expect(supportDenied.getByRole("link", { name: "Go to the ticket queue" })).toHaveAttribute(
           "href",
-          "/help",
+          "/support/tickets",
         );
-        await expect(supportDenied.locator('a[href="/support/tickets"]')).toHaveCount(0);
-        await expect(page.getByRole("heading", { name: "Support dashboard" })).toHaveCount(0);
+        await expect(page.getByTestId("support-dashboard")).toHaveCount(0);
         await expect(page.getByTestId("portal-sidebar")).toHaveCount(1);
       }
     });

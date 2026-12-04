@@ -4,7 +4,7 @@
 // (minor units, total = quotation total), siblings Not Selected, RFQ Awarded, idempotent replay, two concurrent accepts
 // on one RFQ → one 200 and one 409, inquiry quotations (no siblings), the BR-QT-13 validity boundary, a missing FX rate
 // (409, nothing written), BR-QT-14 / B-79 and BR-ORD-32 / B-69 flag on and off, and the BR-NOT-05/06 notices (order
-// notices link to the order pages since FF_RELEASE_M4_ORDERS shipped in T4-36, ADR-008 item 4.7; the quotation before). Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
+// notices link to the order pages, ADR-008 item 4.7; unconditional since the M4 orders release switch was removed in T5-00). Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { FlagKey, MembershipRole } from "@tenzen/shared";
@@ -539,8 +539,8 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
     expect(orderAudit.map((a) => [a.action, a.entityType, a.actorId])).toEqual([["order.created", "Order", b.manager.id]]);
     expect(orderAudit[0]!.after).toMatchObject({ status: "pending_supplier_acceptance", quotationId: q1.publicId, quotationVersion: 1, totalMinor: 330_000, currency: "USD" });
 
-    // BR-NOT-05 / BR-NOT-06. ADR-008 item 4.7 / CTO D11: with FF_RELEASE_M4_ORDERS shipped (T4-36) the order notices
-    // created from now on link to the order pages; the quotation decision notice still links to the quotation.
+    // BR-NOT-05 / BR-NOT-06. ADR-008 item 4.7 / CTO D11: the order notices link to the order pages (no release switch
+    // since T5-00, M5 D1); the quotation decision notice still links to the quotation.
     expect((await noticesFor(s1Owner.id, "quotation.accepted")).filter((n) => n.link === `/supplier/quotations/${q1.publicId}`)).toHaveLength(1);
     const supOrder = (await noticesFor(s1Owner.id, "order.created_supplier")).filter((n) => n.title.includes(o.publicId));
     expect(supOrder.map((n) => n.link)).toEqual([`/supplier/orders/${o.publicId}`]);
@@ -604,7 +604,7 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
     expect((await db.quotation.findUniqueOrThrow({ where: { id: qb.id } })).status).toBe("submitted");
     const [o] = await ordersFor([qa.id]);
     expect(o!.items[0]!.name).toBe(`Quotation ${qa.publicId}`);
-    // ADR-008 item 4.7 / CTO D11: the order page once FF_RELEASE_M4_ORDERS ships (T4-36), no longer the inquiry.
+    // ADR-008 item 4.7 / CTO D11: the order page, not the inquiry (unconditional since T5-00, M5 D1).
     expect((await noticesFor(b.owner.id, "order.created_buyer")).filter((n) => n.title.includes(o!.publicId)).map((n) => n.link)).toEqual([
       `/buyer/orders/${o!.publicId}`,
     ]);
@@ -668,15 +668,22 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
     // A unique future instant with this test's own USD→BDT rate in force: BDT→USD = 1 / 125 = 0.008.
     const at = new Date(Date.UTC(2090, 0, 1 + randomInt(3000)));
     setClock(at);
-    await db.fxRate.create({ data: { base: "USD", quote: "BDT", rate: "125.00000000", effectiveAt: new Date(at.getTime() - 1000), source: "test" } });
+    // The row is future-dated (2090+), so it would sort first in every later file's FX history (FX-02 orders by
+    // effective time): remove it, so this file leaves the FX table as it found it.
+    const rate = await db.fxRate.create({ data: { base: "USD", quote: "BDT", rate: "125.00000000", effectiveAt: new Date(at.getTime() - 1000), source: "test" } });
     resetFxCache();
-    const res = await accept(b.owner.jar, q.publicId);
-    expect(res.status).toBe(200);
-    const body = await json(res);
-    expect(body.order).toMatchObject({ currency: "BDT", fxRateToUsd: "0.00800000", total: { amountMinor: 250_000, currency: "BDT" } });
-    const [o] = await ordersFor([q.id]);
-    expect(o!.fxRateToUsd.toString()).toBe("0.008");
-    expect(o!.totalMinor).toBe(250_000n);
+    try {
+      const res = await accept(b.owner.jar, q.publicId);
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      expect(body.order).toMatchObject({ currency: "BDT", fxRateToUsd: "0.00800000", total: { amountMinor: 250_000, currency: "BDT" } });
+      const [o] = await ordersFor([q.id]);
+      expect(o!.fxRateToUsd.toString()).toBe("0.008");
+      expect(o!.totalMinor).toBe(250_000n);
+    } finally {
+      await db.fxRate.delete({ where: { id: rate.id } });
+      resetFxCache();
+    }
   });
 
   it("BR-QT-14 (B-79): inquiry quotation of a suspended supplier — accepted with FF_SUSPENDED_SUPPLIER_QUOTES off, 409 supplier_suspended with it on", async () => {

@@ -1,5 +1,5 @@
 // "Request order" entry points (D-01 label for the wireframes' "Buy Now"; ORD-01, CTO D6) that appear with
-// FF_RELEASE_M4_ORDERS (T4-36, ADR-007 §8 M4 amendment, CTO D11): WF-006 buy box (≥ 768 px), WF-007 mobile sticky bar
+// the M4 switch (T4-36, ADR-007 §8 M4 amendment, CTO D11): WF-006 buy box (≥ 768 px), WF-007 mobile sticky bar
 // (< 768 px) and the WF-019 inquiry thread. A buyer Owner's click adds the product to the company's direct-request
 // Draft for that supplier (the cart) and opens WF-020; a Viewer sees the action disabled with the reason (M3 D4: no
 // action that ends in a denial); a visitor is sent to sign in and comes back. Every buyer is a new fictional company;

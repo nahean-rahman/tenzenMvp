@@ -13,8 +13,7 @@ export const dynamic = "force-dynamic";
  * WF-049 `/supplier/orders` (SORD-01; spec 05 §10). Server guard: `supplier.orders.view` (all six supplier roles;
  * buyer-only and staff users see the layout's denial). "Create Shipment" is offered to roles holding
  * `supplier.shipments.write` (Owner, Manager, Logistics) outside view-as sessions; SSHP-02 enforces the same key and
- * the company. Reachable directly while FF_RELEASE_M4_ORDERS is off: the switch only hides the entry points (nav
- * links, T4-36), ADR-007 §8.
+ * the company.
  */
 export default async function Page({
   searchParams,

@@ -442,6 +442,8 @@ export const STAFF: { key: string; role: StaffRoleKey; name: string; email: stri
   { key: "tanvir", role: "moderator", name: "Tanvir Hasan", email: "tanvir.hasan@example.test" },
   { key: "rafiq", role: "operations", name: "Rafiq Islam", email: "rafiq.islam@example.test" },
   { key: "nusrat", role: "finance", name: "Nusrat Jahan", email: "nusrat.jahan@example.test" },
+  // M5 (T5-05): a second Finance user for the two-person settlement rule (BR-FIN-04, B-15). Fictional, not in spec 11.
+  { key: "shirin", role: "finance", name: "Shirin Sultana", email: "shirin.sultana@example.test" },
   { key: "sabbir", role: "disputes", name: "Sabbir Rahman", email: "sabbir.rahman@example.test" },
   { key: "mitu", role: "support", name: "Mitu Chowdhury", email: "mitu.chowdhury@example.test" },
   { key: "arif", role: "support", name: "Arif Hossain", email: "arif.hossain@example.test" },

@@ -33,8 +33,7 @@ async function moqBlocking(): Promise<boolean> {
  * `?from=cart` (or no step) = the cart, `?step=review&order=ORD-…`, `?step=confirm&order=ORD-…`. Server guard: the
  * buyer layout (sign-in redirect; supplier-only and staff users see its denial), then `buyer.orders.view` for the
  * cart (a Viewer sees it read-only) and `buyer.orders.place` for the two later steps (Owner, Manager). ORD-02/03/04
- * enforce the same on the server. Reached directly while FF_RELEASE_M4_ORDERS is off (the switch only hides entry
- * points, ADR-007 §8; T4-36 adds them).
+ * enforce the same on the server.
  */
 export default async function Page({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;

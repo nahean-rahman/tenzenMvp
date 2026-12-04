@@ -26,11 +26,20 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await expect(page.getByTestId("portal-main")).not.toContainText(/\bM\d\b/);
     await expectNoHorizontalOverflow(page);
 
-    // ADR-007 §8 amendment (T3-30, f6f68ad, 43eb8a7): the sidebar follows the release switches. FF_RELEASE_M3_QUOTING
-    // is on, so Sell holds Inquiries / RFQ Marketplace / Quotations. FF_RELEASE_M4_ORDERS ships on too (T4-36, CTO
-    // D11), so Fulfil (Orders, Shipping) is shown (it was hidden before); Money (Finance) and Help (Support, F-SUP-08)
-    // wait for M5 (FF_RELEASE_M5_MONEY_SUPPORT), so those groups are gone (D4: no link to an unbuilt page).
-    const groups = ["Overview", "Sell", "Fulfil", "Company"];
+    // ADR-007 §8 amendment (T3-30, f6f68ad, 43eb8a7): the sidebar follows the release switches. the M3 switch
+    // is on, so Sell holds Inquiries / RFQ Marketplace / Quotations. the M4 switch ships on too (T4-36, CTO
+    // D11), so Fulfil (Orders, Shipping) is shown (it was hidden before). M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT
+    // ships on, so Money (Finance, Payment history, Invoices), Help (Support, F-SUP-08) and Account (Notifications,
+    // Settings) are shown too; before T5-19 this asserted them hidden (the expected behaviour changed by D1).
+    const groups = ["Overview", "Sell", "Fulfil", "Money", "Company", "Help", "Account"];
+    const m5 = [
+      ["Finance", "/supplier/finance"],
+      ["Payment history", "/supplier/finance/payouts"],
+      ["Invoices", "/supplier/finance/invoices"],
+      ["Support", "/supplier/support"],
+      ["Notifications", "/supplier/notifications"],
+      ["Settings", "/supplier/settings/profile"],
+    ] as const;
     const sell = ["Products", "Inquiries", "RFQ Marketplace", "Quotations"];
     const fulfil = [
       ["Orders", "/supplier/orders"],
@@ -44,9 +53,8 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       for (const name of sell) await expect(drawer.getByRole("link", { name })).toBeVisible();
       for (const [name, href] of fulfil)
         await expect(drawer.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
-      await expect(
-        drawer.locator('a[href^="/supplier/finance"], a[href^="/supplier/support"]'),
-      ).toHaveCount(0);
+      for (const [name, href] of m5)
+        await expect(drawer.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
       await expect(drawer.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
         "aria-current",
         "page",
@@ -69,9 +77,8 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
     await expect(lists.nth(2).getByRole("link")).toHaveText(fulfil.map(([name]) => name));
     for (const [name, href] of fulfil)
       await expect(side.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
-    await expect(
-      side.locator('a[href^="/supplier/finance"], a[href^="/supplier/support"]'),
-    ).toHaveCount(0);
+    for (const [name, href] of m5)
+      await expect(side.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
     const active = side.getByRole("link", { name: "Dashboard" });
     await expect(active).toHaveAttribute("aria-current", "page");
     await expect(active.getByTestId("nav-active-indicator")).toHaveCSS(
@@ -116,11 +123,13 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
       await expect(page.getByTestId("bottom-nav")).toBeHidden();
       await expect(page.getByTestId("portal-sidebar")).toBeVisible();
     }
-    // D2 (review UX-6): no sidebar, drawer, bottom-nav or avatar-menu link to a page that ships in M5.
-    await expect(page.locator('a[href^="/buyer/notifications"]')).toHaveCount(0);
-    // ADR-007 §8 amendments: FF_RELEASE_M3_QUOTING ships on (T3-30), so the M3 pages are linked: the sidebar's
+    // D2 (review UX-6) and M5 D1 (T5-19): the notification centre ships with M5 and the switch is on, so the sidebar
+    // links it from 768 px (before T5-19 this asserted no link; the expected behaviour changed by D1).
+    if (!isMobile(page))
+      await expect(page.getByTestId("portal-sidebar").locator('a[href="/buyer/notifications"]')).toHaveCount(1);
+    // ADR-007 §8 amendments: the M3 switch ships on (T3-30), so the M3 pages are linked: the sidebar's
     // Sourcing group (Inquiries, RFQs, Quotations) from 768 px, the bottom nav's RFQs slot below it, and the avatar
-    // menu's RFQs everywhere. FF_RELEASE_M4_ORDERS ships on (T4-36, CTO D11; hidden before), so the sidebar's Orders
+    // menu's RFQs everywhere. the M4 switch ships on (T4-36, CTO D11; hidden before), so the sidebar's Orders
     // group (Orders, Shipments), the bottom nav's Orders slot and the avatar menu's Orders appear as well. Each target
     // is opened below.
     if (!isMobile(page)) {
@@ -132,8 +141,11 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
         "Quotations",
         "Orders",
         "Shipments",
+        // M5 D1 (T5-19): Invoices (WF-028) and Notifications ship with the M5 switch on.
+        "Invoices",
         "Saved",
         "Recently viewed",
+        "Notifications",
         "Settings",
         "Support",
       ]);
@@ -143,6 +155,8 @@ test.describe("@WF-110 @WF-111 portal shell", () => {
         ["Quotations", "/buyer/quotations"],
         ["Orders", "/buyer/orders"],
         ["Shipments", "/buyer/shipments"],
+        ["Invoices", "/buyer/invoices"],
+        ["Notifications", "/buyer/notifications"],
       ] as const)
         await expect(side.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
     } else {

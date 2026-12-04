@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
  * (all six supplier roles; buyer-only and staff users see the layout's denial). Create shipment, Mark shipped and Add
  * tracking number need `supplier.shipments.write` (Owner, Manager, Logistics); Mark ready takes `supplier.orders.update`
  * or `supplier.shipments.write` (SORD-09). View-as sessions are read-only. The API enforces the same keys and the
- * company on every call. Reachable directly while FF_RELEASE_M4_ORDERS is off: the switch and nav links are T4-36.
+ * company on every call.
  */
 export default async function Page({
   searchParams,

@@ -1,6 +1,6 @@
 "use client";
 import { File as FileIcon, FileImage, RotateCw, UploadCloud, X } from "lucide-react";
-import { useCallback, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { cn } from "../cn";
 import {
   DEFAULT_FILE_RULES,
@@ -85,15 +85,18 @@ export function FileUpload({
   const files = useRef(new Map<string, File>());
   const aborts = useRef(new Map<string, AbortController>());
 
-  const update = useCallback(
-    (fn: (prev: UploadItem[]) => UploadItem[]) =>
-      setItems((prev) => {
-        const next = fn(prev);
-        onItemsChange?.(next);
-        return next;
-      }),
-    [onItemsChange],
-  );
+  // Report item changes after React commits them, never from inside a state updater: updaters can be queued and
+  // replayed, so a parent setState called from one could run out of order with the parent's own updates (T5-28).
+  const onItemsChangeRef = useRef(onItemsChange);
+  onItemsChangeRef.current = onItemsChange;
+  const touched = useRef(false);
+  useEffect(() => {
+    if (touched.current) onItemsChangeRef.current?.(items);
+  }, [items]);
+  const update = useCallback((fn: (prev: UploadItem[]) => UploadItem[]) => {
+    touched.current = true;
+    setItems(fn);
+  }, []);
   const patch = useCallback(
     (id: string, p: Partial<UploadItem>) =>
       update((prev) => prev.map((i) => (i.id === id ? { ...i, ...p } : i))),

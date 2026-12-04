@@ -7,7 +7,6 @@ import {
 } from "@/components/supplier/page-guard";
 import { InquiryThreadScreen } from "@/components/supplier/inquiries/inquiry-screens";
 import { assigneeFilter, inquiryTab, searchText } from "@/components/supplier/inquiries/labels";
-import { isEnabled } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
 
 /** A11Y-03 / A11Y-10: the record id in the tab title ("INQ-3303 · Inquiry"); the screen adds the subject once loaded. */
@@ -27,8 +26,7 @@ export const dynamic = "force-dynamic";
  * `supplier.inquiries.view` (Owner, Manager, Sales, Logistics, Viewer; Finance sees this page's denial). Reply,
  * internal note, assign and close need `supplier.inquiries.write` and the server's `actions`; Send Quotation needs
  * `supplier.quotations.write` (server `actions.sendQuotation`); view-as sessions are read-only. The API checks the key
- * and the company: another company's inquiry is 404. Reachable directly while FF_RELEASE_M3_QUOTING is off (ADR-007
- * §8).
+ * and the company: another company's inquiry is 404.
  */
 export default async function Page({
   params,
@@ -41,7 +39,6 @@ export default async function Page({
   if (r.status === "layout") return null;
   if (r.status === "denied") return <SupplierPageDenied resource="inquiries" />;
   const [{ inquiryId }, sp] = await Promise.all([params, searchParams]);
-  const ordersLive = await isEnabled("FF_RELEASE_M4_ORDERS");
   return (
     <InquiryThreadScreen
       inquiryId={decodeURIComponent(inquiryId).slice(0, 40)}
@@ -55,7 +52,6 @@ export default async function Page({
       canWrite={can(r.ctx.principal, "supplier.inquiries.write")}
       canViewQuotations={can(r.ctx.principal, "supplier.quotations.view")}
       workspaceKey={supplierWorkspaceKey(r.ctx)}
-      ordersLive={ordersLive}
     />
   );
 }

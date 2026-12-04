@@ -8,13 +8,16 @@ name: staging-cron
 # The gate does not depend on these runs: CRON-04/05 are covered locally with the controllable clock, and every write
 # applies the effective deadline (ADR-010 item 6). First CRON-04 run on staging cancels every M3 staging order still
 # Pending Supplier Acceptance after 5 days (C11, expected).
+# M5 (T5-31): CRON-07 ticket SLA and CRON-08 disputes auto-close join the run (same B-83 manual-run caveat; the gate
+# covers them locally). CRON-06 `clearance-eligibility` is NOT called: it 404s unless the proposed FF_AUTO_CLEAR (B-14)
+# is on, and eligibility is a query predicate (M5 CTO D2), so there is nothing to schedule while the flag is off.
 on:
   schedule:
     # Hobby allows daily cron only (D-26), so every job shares one daily run:
     # CRON-01 document expiry, CRON-09 saved-search alerts (D-10), CRON-02 quotation expiry and CRON-03 RFQ expiry
     # (ADR-008 §6: writes already treat overdue rows as expired, so daily is enough), CRON-04 orders auto-cancel
     # (5 days, BR-ORD-05) and CRON-05 orders auto-confirm (7 days, BR-ORD-16) (ADR-010 item 7: writes apply the
-    # effective deadline, so daily is enough). 03:17 UTC.
+    # effective deadline, so daily is enough), CRON-07 ticket SLA and CRON-08 disputes auto-close (M5). 03:17 UTC.
     - cron: "17 3 * * *"
   workflow_dispatch:
 permissions:
@@ -31,14 +34,16 @@ jobs:
           # Routes whose milestone may not be deployed to staging yet: a 404 is a warning, not a failure. Any other
           # non-200 (401, 500, timeout) still fails. Remove a route from this list once its milestone is on `develop`
           # (M3: CRON-02/03 landed with the M3 merge, T3-17. M4: CRON-04/05 stay pending until the M4 merge; T4-45
-          # removes them from this list after the merge, B-83 note in T4-12.)
-          PENDING_ROUTES: "orders-auto-cancel orders-auto-confirm"
+          # removes them from this list after the merge, B-83 note in T4-12. M5: CRON-07/08 stay pending until the M5
+          # merge, T5-31; remove them here once M5 is on `develop`.)
+          PENDING_ROUTES: "ticket-sla disputes-auto-close"
         run: |
           if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
             echo "STAGING_CRON_SECRET or VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0
           fi
           fail=0
-          for route in documents-expiry saved-search-alerts quotations-expire rfqs-expire orders-auto-cancel orders-auto-confirm; do
+          for route in documents-expiry saved-search-alerts quotations-expire rfqs-expire orders-auto-cancel orders-auto-confirm \
+            ticket-sla disputes-auto-close; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 \
               -H "x-vercel-protection-bypass: $BYPASS" -H "Authorization: Bearer $CRON_SECRET" \
               "$STAGING_URL/api/cron/$route") || code=000
@@ -64,15 +69,25 @@ jobs:
           BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           STAGING_URL: https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app
           # M3 proposed (B-68..B-75, B-78, B-79), M4 proposed (B-84..B-92, T4-12; B-94, B-95, T4-43; the same eleven keys
-          # as the M4 block of PROPOSED_FLAGS in packages/shared feature-flags.ts) and the M5 release switch (M3 D4,
-          # ADR-007 §8 M4 amendment).
+          # as the M4 block of PROPOSED_FLAGS in packages/shared feature-flags.ts), M5 proposed (T5-31; new in T5-07:
+          # B-96..B-99, B-101, B-31 party resume, B-58; registered earlier, in M5 scope: B-14 FF_AUTO_CLEAR, B-12, B-18,
+          # B-17, B-19, B-31, B-11, B-30, FF_EXTRA_EXPORTS, B-36, B-16). The M5 release switch FF_RELEASE_M5_MONEY_SUPPORT
+          # ships on with the M5 PR and left this list in T5-19 (ADR-007 §8 M5 amendment, D1).
           MUST_BE_OFF: >-
             FF_NOTIFY_TRADE_EVENTS FF_ACCEPT_SHIP_TO FF_TRADE_HOLD FF_RFQ_MESSAGES FF_RFQ_FEED_RULES FF_SAVED_REPLIES
             FF_QUOTATION_REASON_CODES FF_TRADE_ESCALATION FF_NOTIFY_INQUIRY_MESSAGES FF_SUSPENDED_SUPPLIER_QUOTES
             FF_ORDER_EXCEPTION_RULES FF_ORDER_DOCUMENT_LOCKS FF_HOLD_PAUSES_TIMERS FF_DELIVERY_CONDITION_ALERTS
             FF_SHIPMENT_REASSIGN FF_MULTI_SHIPMENT FF_REMINDER_LIMITS FF_NOTIFY_ORDER_EVENTS FF_SUSPENDED_SUPPLIER_ORDERS
             FF_INQUIRY_REOPEN_ON_DRAFT_END FF_BLOCK_SELF_ORDERS
-            FF_RELEASE_M5_MONEY_SUPPORT
+            FF_ESCALATION_ROUTING FF_REFUND_OUTCOMES FF_INVOICE_STATUS FF_SETTLEMENT_GUARDS FF_EDITABLE_PLATFORM_SETTINGS
+            FF_DISPUTE_PARTY_RESUME FF_BANK_CHANGE_ALERTS
+            FF_AUTO_CLEAR FF_COMPLETE_ON_SETTLEMENT FF_BANK_RECONCILIATION FF_PLATFORM_FEE FF_INVOICE_PDF
+            FF_PAYMENT_RECEIPTS FF_DISPUTE_MEDIATION FF_DISPUTE_APPEAL FF_DISPUTE_WINDOW_EXTENDED FF_TICKET_AUTO_ROUTING
+            FF_EXTRA_EXPORTS FF_NOTIFY_EXTRA FF_EDITABLE_ORDER_RULES
+          # T5-31: the M5 D-10 screens (WF-081 SLA and escalation rules, WF-083 KB editor, WF-084 support settings) stay
+          # on in staging for review (code default outside production plus seed rows `enabled: true`). `false` means an
+          # admin override turned one off and fails; `absent` means the deployed build predates M5 and only warns.
+          MUST_BE_ON: FF_SLA_ESCALATION_RULES FF_KB_EDITOR FF_SUPPORT_SETTINGS
         run: |
           if [ -z "$BYPASS" ]; then
             echo "VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0
@@ -87,5 +102,14 @@ jobs:
             val=$(printf '%s' "$body" | jq -r --arg k "$key" 'if (.features | has($k)) then .features[$k] else "absent" end')
             echo "$key = $val"
             if [ "$val" = true ]; then echo "::error::$key is ON in staging; turn it off in the admin console."; fail=1; fi
+          done
+          for key in $MUST_BE_ON; do
+            val=$(printf '%s' "$body" | jq -r --arg k "$key" 'if (.features | has($k)) then .features[$k] else "absent" end')
+            echo "$key = $val (D-10, expected true)"
+            case "$val" in
+              true) ;;
+              absent) echo "::warning::$key is not registered on the deployed staging build yet (expected until M5 merges).";;
+              *) echo "::error::$key is OFF in staging; D-10 screens stay on for review (turn it on in the admin console)."; fail=1;;
+            esac
           done
           exit $fail

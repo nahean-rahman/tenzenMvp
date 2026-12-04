@@ -114,13 +114,16 @@ describe("database constraints (rules live in the database, not only in the app)
       db.settlement.create({ data: { ...base, netMinor: 1n, requiresSecondApproval: true } }),
       /settlements_money_ck/,
     );
+    // M5 settlements_state_ck: leaving Scheduled needs the approval times as well as the approvers.
     const ok = await db.settlement.create({
       data: {
         ...base,
         requiresSecondApproval: true,
         status: "processing",
         firstApprovedById: a!.id,
+        firstApprovedAt: new Date("2026-11-30T09:00:00Z"),
         secondApprovedById: b!.id,
+        secondApprovedAt: new Date("2026-11-30T10:00:00Z"),
       },
     });
     expect(ok.publicId).toMatch(/^STL-\d{4,}$/);
@@ -295,6 +298,134 @@ describe("database constraints (rules live in the database, not only in the app)
       expect(await db.$executeRaw`UPDATE quotations SET unit = 'pc', status = 'submitted', submitted_at = now() WHERE id = ${qd!.id}::uuid`).toBe(1);
     } finally {
       await db.$executeRaw`DELETE FROM quotations WHERE id = ${qd!.id}::uuid`;
+    }
+  });
+
+  it("enforces the M5 money rules (holds, one settlement per payment, settlement states)", async () => {
+    // payments_hold_ck: On Hold only with its stored prior status, source and time; a Finance hold has a reason.
+    await expectDbError(
+      db.$executeRaw`UPDATE payments SET status = 'on_hold' WHERE order_id = (SELECT id FROM orders WHERE public_id = 'ORD-23987')`,
+      /payments_hold_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE payments SET status = 'on_hold', on_hold_from_status = 'received', hold_source = 'finance', held_at = now()
+        WHERE order_id = (SELECT id FROM orders WHERE public_id = 'ORD-23987')`,
+      /payments_hold_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE payments SET on_hold_from_status = 'cleared' WHERE order_id = (SELECT id FROM orders WHERE public_id = 'ORD-23871')`,
+      /payments_hold_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE payments SET status = 'received' WHERE order_id = (SELECT id FROM orders WHERE public_id = 'ORD-23871')`,
+      /payments_hold_ck/,
+    );
+    // A payment is in at most one settlement (ADR-011 item 5).
+    await expectDbError(
+      db.$executeRaw`INSERT INTO settlement_items (id, settlement_id, order_id, payment_id, gross_minor, fee_minor, net_minor, updated_at)
+        SELECT gen_random_uuid(), (SELECT id FROM settlements WHERE public_id = 'STL-0409'), p.order_id, p.id, p.amount_minor, 0, p.amount_minor, now()
+        FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.public_id = 'ORD-23950'`,
+      /settlement_items_one_per_payment_uq/,
+    );
+    // settlements_state_ck: Failed needs time + reason, Paid needs a reference, USD has rate 1, approval before
+    // leaving Scheduled.
+    await expectDbError(
+      db.$executeRaw`UPDATE settlements SET status = 'failed' WHERE public_id = 'STL-0412'`,
+      /settlements_state_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE settlements SET status = 'paid', paid_at = now() WHERE public_id = 'STL-0412'`,
+      /settlements_state_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE settlements SET fx_rate_to_usd = 0.0085 WHERE public_id = 'STL-0412'`,
+      /settlements_state_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE settlements SET first_approved_at = NULL, first_approved_by_id = NULL WHERE public_id = 'STL-0412'`,
+      /settlements_state_ck/,
+    );
+  });
+
+  it("enforces the M5 dispute and ticket rules (waiting party, decision, resolution, merge, timelines)", async () => {
+    await expectDbError(
+      db.$executeRaw`UPDATE disputes SET status = 'waiting_info' WHERE public_id = 'DSP-0107'`,
+      /disputes_m5_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE disputes SET status = 'resolved', resolved_at = now() WHERE public_id = 'DSP-0107'`,
+      /disputes_m5_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE disputes SET status = 'resolved', resolved_at = now(), decision = 'partial_refund' WHERE public_id = 'DSP-0107'`,
+      /disputes_m5_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE disputes SET escalated_at = now() WHERE public_id = 'DSP-0107'`,
+      /disputes_m5_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE tickets SET status = 'resolved', resolved_at = now() WHERE public_id = 'TKT-8821'`,
+      /tickets_m5_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`UPDATE tickets SET merged_into_id = id, status = 'closed', closed_at = now(), resolution_type = 'duplicate' WHERE public_id = 'TKT-8821'`,
+      /tickets_m5_ck/,
+    );
+    // NULL-safe: a merge needs the duplicate resolution type, not just any closed ticket.
+    await expectDbError(
+      db.$executeRaw`UPDATE tickets SET merged_into_id = (SELECT id FROM tickets WHERE public_id = 'TKT-8745'), status = 'closed', closed_at = now()
+        WHERE public_id = 'TKT-8821'`,
+      /tickets_m5_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`INSERT INTO escalation_rules (id, name, trigger, action, updated_at) VALUES (gen_random_uuid(), 'Breach notice', 'sla_breached', 'notify', now())`,
+      /escalation_rules_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`INSERT INTO dispute_events (id, dispute_id, kind, actor_kind, visibility, note)
+        SELECT gen_random_uuid(), id, 'internal_note', 'staff', 'parties', 'Checked the packing list.' FROM disputes WHERE public_id = 'DSP-0107'`,
+      /dispute_events_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`INSERT INTO ticket_events (id, ticket_id, kind, actor_kind, from_status, to_status)
+        SELECT gen_random_uuid(), id, 'status_changed', 'staff', 'assigned', 'assigned' FROM tickets WHERE public_id = 'TKT-8821'`,
+      /ticket_events_ck/,
+    );
+    await expectDbError(
+      db.$executeRaw`INSERT INTO ticket_escalations (id, ticket_id, target_team, reason, status, updated_at)
+        SELECT gen_random_uuid(), id, 'finance', 'Refund question', 'closed', now() FROM tickets WHERE public_id = 'TKT-8821'`,
+      /ticket_escalations_ck/,
+    );
+  });
+
+  it("keeps custom roles to staff keys without impersonation, with unique names (BR-ADM-04)", async () => {
+    const role = await db.customRole.create({ data: { name: "Constraint probe role" } });
+    try {
+      await expectDbError(
+        db.customRolePermission.create({ data: { customRoleId: role.id, permissionKey: "admin.users.impersonate" } }),
+        /custom_role_permissions_key_ck/,
+      );
+      await expectDbError(
+        db.customRolePermission.create({ data: { customRoleId: role.id, permissionKey: "buyer.orders.view" } }),
+        /custom_role_permissions_key_ck/,
+      );
+      // T5-28 (security S3): keys that grant or reset access.
+      for (const permissionKey of ["admin.staff.manage", "admin.settings.roles", "admin.settings.security", "admin.users.reset_access"])
+        await expectDbError(
+          db.customRolePermission.create({ data: { customRoleId: role.id, permissionKey } }),
+          /custom_role_permissions_refused_keys_ck/,
+        );
+      await expectDbError(
+        db.customRole.create({ data: { name: "  constraint PROBE role " } }),
+        /custom_roles_name_uq|Unique constraint/i,
+      );
+      const ok = await db.customRolePermission.create({
+        data: { customRoleId: role.id, permissionKey: "admin.finance.view" },
+      });
+      expect(ok.permissionKey).toBe("admin.finance.view");
+    } finally {
+      await db.customRole.delete({ where: { id: role.id } });
     }
   });
 

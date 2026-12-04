@@ -20,8 +20,7 @@ async function reasonCodesOn(): Promise<boolean> {
 /**
  * WF-018 `/buyer/rfqs/:id/compare?quotationIds=QT-…` (RFQ-07, BQT-04..06). Server guard: `buyer.rfqs.view` (RFQ-07's
  * permission); another company's RFQ is 404 from the API (ownership) and renders the not-found state. Column actions
- * follow the API's `actions`. Reached from the WF-017 selection or directly while FF_RELEASE_M3_QUOTING is off
- * (ADR-007 §8).
+ * follow the API's `actions`. Reached from the WF-017 selection.
  */
 export default async function Page({
   params,

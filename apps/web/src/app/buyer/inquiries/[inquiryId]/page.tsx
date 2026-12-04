@@ -5,7 +5,6 @@ import { BuyerPageDenied, buyerWorkspaceKey, guardBuyerPage } from "@/components
 import { InquiryThreadScreen } from "@/components/buyer/inquiries/inquiry-screens";
 import { inquiryTab, searchText } from "@/components/buyer/inquiries/labels";
 import { orderViewerOf } from "@/components/inquiry/viewer";
-import { isEnabled } from "@/server/flags";
 
 /** A11Y-03 / A11Y-10: the record id in the tab title ("INQ-3303 · Inquiry"); the screen adds the subject once loaded. */
 export async function generateMetadata({
@@ -22,20 +21,11 @@ export async function generateMetadata({
 }
 export const dynamic = "force-dynamic";
 
-/** FF_RELEASE_M4_ORDERS (CFG-01): "Request order" on the thread (D-01, ORD-01). */
-async function ordersLive(): Promise<boolean> {
-  try {
-    return await isEnabled("FF_RELEASE_M4_ORDERS");
-  } catch {
-    return false;
-  }
-}
-
 /**
  * WF-019 `/buyer/inquiries/:id` split view (INQ-03..10, BQT-02/04/06, UPL-01/02). Server guard: `buyer.inquiries.view`;
  * another company's inquiry is 404 from the API (ownership) and renders the not-found state; a malformed id is a 404
  * page. Actions follow the API's `actions`; impersonation is read-only. `?tab=` / `?q=` keep the inbox pane's view.
- * Reached directly while FF_RELEASE_M3_QUOTING is off (ADR-007 §8). "Request order" follows FF_RELEASE_M4_ORDERS.
+ * "Request order" (D-01, ORD-01) is unconditional since the M4 orders release switch was removed (T5-00, M5 D1).
  */
 export default async function Page({
   params,
@@ -57,7 +47,7 @@ export default async function Page({
       q={searchText(sp.q)}
       readOnly={!!r.ctx.impersonation}
       workspaceKey={buyerWorkspaceKey(r.ctx)}
-      orderViewer={(await ordersLive()) ? orderViewerOf(r.ctx) : null}
+      orderViewer={orderViewerOf(r.ctx)}
     />
   );
 }

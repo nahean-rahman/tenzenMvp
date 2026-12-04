@@ -54,6 +54,61 @@ Source: `docs/reviews/M4/scope.md` §3 "Inventory fixes", §7 and "CTO decisions
 
 Actors on order and shipment moves (M4 CTO D2): the supplier (`supplier.shipments.write`: owner, manager, logistics) records shipment events up to Delivered; Operations (`admin.shipments.manage`) record events and mark delivered with evidence; the buyer (`buyer.orders.confirm_delivery`) confirms from In Transit or Delivered, which moves an In Transit shipment to Delivered with the actor `system`; CRON-04 / CRON-05 act as `system`. No carrier actor exists in V1 (D-02). The order and shipment state service rejects an actor that is not listed on the matched machine row with 403 `forbidden` (ADR-010 item 2), behind the route's own key check.
 
+## M5 endpoint keys (scope 3 Dec 2026; CTO decisions D12–D15 accepted 3 Dec 2026)
+Source: `docs/reviews/M5/scope.md` §3 "Inventory fixes" and §7, CTO decision D14 ("ROLES_AND_PERMISSIONS and spec 12 win"). Every key below already exists in the permission table; no key is added. API_INVENTORY rows that disagree are corrected by the api-architect (T5-02 / T5-03, contract first).
+
+**Inventory fixes (API_INVENTORY today → binding value):**
+
+| # | Endpoints | Key | Allowed | Denied | Source |
+|---|---|---|---|---|---|
+| 1 | PAY-01, 02, 04; STL-01, 03, 09; INV-01…03 (finance console reads) | `admin.finance.view` | Super Admin, Finance | Disputes 403 (reads amounts through ADSP-02), all other staff 403 | 06 §11, 12 Staff: Finance |
+| 2 | ADASH-01 | `admin.dashboard.view` | every staff role except Support | Support 403 | 12 Dashboard "V (support)", B-46 |
+| 3 | KB-01, 02, 07, 08 | `support.kb.view` | all seven staff roles | customers 403 | 07, 12 Support tickets E |
+| 4 | DSP-02 open a dispute (supplier) | `supplier.disputes.open` | supplier owner, manager | sales, logistics 403 (they respond: DSP-06/08), finance, viewer 403 | BR-DSP-03, 12 Disputes |
+| 5 | DSP-03 buyer dispute view | `buyer.disputes.manage` | buyer owner, manager | viewer 403 (sees the Disputed badge on the order) | 12 Buyer: Confirm delivery / open disputes |
+| 6 | TKT-03 create on behalf, TKT-06 assign, TKT-11 merge, TKT-12 reopen, TKT-13 bulk; TKT-05 priority change | `support.tickets.manage` | Super Admin, Support | other staff 403 | 07, `ticketMachine` actors |
+| 7 | TKT-05 category / related object change | `support.tickets.work` | all staff in scope (verification, moderator category-scoped) | out-of-scope ticket 404 | 07, scope §3 |
+| 8 | CRON-06 clearance job | `cron` | — | 404 while FF_AUTO_CLEAR is off (eligibility is a predicate, CTO D2) | B-14 |
+| 9 | STL-08 reconcile | `admin.finance.settle` | Super Admin, Finance | 404 while FF_BANK_RECONCILIATION is off | B-18 |
+| 10 | SLA-03 edit targets | `support.settings.manage` | — | 404 even with FF_SLA_ESCALATION_RULES on (BR-TKT-02 values fixed) | B-101 |
+| 11 | Every M5 write during a view-as session | — | — | 403 `impersonation_read_only`; finance amounts follow the staff user's own `admin.finance.amounts.view` | BR-IMP-02, BR-FIN-11, BR-TKT-11, CTO D13 |
+
+**Keys per M5 endpoint (scope §7):**
+
+| Key | Holders | M5 endpoints |
+|---|---|---|
+| `buyer.finance.view` / `buyer.finance.manage` | buyer owner, manager, viewer / owner | INV-05, 06 / INV-09, 10 *(proposed, FF_PAYMENT_RECEIPTS, B-19)* |
+| `buyer.disputes.manage` | buyer owner, manager | DSP-01, 03, 05, 07; DSP-09 *(proposed, FF_DISPUTE_APPEAL, B-31)* |
+| `supplier.finance.view` / `supplier.finance.manage` | owner, manager, finance / owner, finance | SFIN-01…04, INV-07, 08 / SFIN-05 *(proposed, FF_EXTRA_EXPORTS)* |
+| `supplier.disputes.open` / `.respond` / `.view` | owner, manager / + sales, logistics / + finance | DSP-02 / DSP-06, 08 (DSP-10 proposed) / DSP-04 |
+| `admin.finance.view`, `.clear`, `.settle`, `.export`, `.refund_record` | Super Admin, Finance | PAY-01…09, STL-01…10, INV-01…04, FX-02/03 (with `admin.settings.fx_rates`) |
+| `admin.finance.amounts.view` | Super Admin, Finance, Disputes | unmasks every finance amount (PAY / STL / INV / ADSP / ADASH / TKT-04 / TKT-14 / AUD-02) |
+| `admin.disputes.view` / `.manage` | Super Admin, Disputes, Operations, Finance, Support / Super Admin, Disputes | ADSP-01, 02, 10 / ADSP-03…09, 11, 12 (ADSP-13 proposed, FF_DISPUTE_MEDIATION) |
+| `support.tickets.view` / `.work` / `.manage` | all staff (verification, moderator category-scoped) / same / Super Admin, Support | TKT-02, 04, 08 / TKT-05 (category, related object), 07, 09, 10, 15, 16 / TKT-03, 05 (priority), 06, 11, 12, 13 |
+| `support.dashboard.view`, `support.lookup` | Super Admin, Support | TKT-01, TKT-14 |
+| `support.kb.view` / `.manage` | all staff / Super Admin, Support | KB-01, 02, 07, 08 / KB-03…06, 09…11 (FF_KB_EDITOR, D-10) |
+| `support.settings.manage` | Super Admin | SLA-04…07 (FF_SLA_ESCALATION_RULES, D-10), SSET-02, 04 |
+| `admin.dashboard.view` | staff except Support | ADASH-01 |
+| `admin.audit.view` / `.export` | Super Admin, Operations, Finance, Disputes; Verification, Moderator own area / Super Admin | AUD-01, 02 / AUD-03 (the export is itself audited) |
+| `admin.settings.roles`, `.notifications`, `.marketplace`, `.security`, `.system` / `.fees`, `.fx_rates` / `.orders` | Super Admin / + Finance / + Operations | ROLE-01…04 (custom roles only; refused keys below, CTO D12 + T5-28), NTPL-01/02, SET-01/02, FX-02/03 |
+| `cron` (`CRON_SECRET`) | scheduler | CRON-07, CRON-08 (CRON-06 flagged) |
+
+**Custom roles (ROLE-01…04, BR-ADM-04, ADR-011 item 11).** A custom role may grant only staff-workspace keys (`ownership: staff`) that are not in `CUSTOM_ROLE_REFUSED_KEYS` (`packages/shared/src/permissions.ts`). The refused keys are:
+- `admin.users.impersonate`, `console.admin.access` and `console.support.access` (CTO D12). Impersonation stays with Super Admin and Support. A custom role adds rights but never opens a console.
+- `admin.staff.manage`, `admin.settings.roles`, `admin.settings.security` and `admin.users.reset_access`. These grant or reset access, so a custom role holding them could escalate to Super Admin or impersonation (T5-28, M5 security S3, `0c814fc`).
+
+ROLE-02 / ROLE-03 answer 422 `permission_not_assignable` for a refused key. The DB CHECK `custom_role_permissions_refused_keys_ck` backs this, and at sign-in a session keeps only `CUSTOM_ROLE_ASSIGNABLE_KEYS`. Custom-role keys never apply during impersonation. Tested in `tests/api/admin-platform.api.test.ts` ("ROLE-02 refuses admin.users.impersonate, console and non-staff keys, unknown keys and non-staff assignees (422)") and `e2e/admin/wf-075-settings.spec.ts`.
+
+**Impersonation read set (`IMPERSONATION_READ_KEYS`, CTO D13, T5-13 / T5-28).** During a view-as session the overlay uses the target's `*.view` keys plus `public.catalog.view` and four keys that are the only read key of their area:
+- `account.profile.manage`: ME-01 (the viewed user's /me).
+- `buyer.disputes.manage`: DSP-03 / DSP-04 and buyer `dispute_evidence` reads. Buyer viewers hold no dispute key, so Support viewing as a buyer Owner or Manager reads their disputes through it.
+- `account.notifications.manage`: NTF-01, NTF-02 and NPREF-01 reads, and the notification settings page. NTF-03 / NTF-04 and NPREF-02 stay refused.
+- `support.tickets.own`: RTKT-01 / RTKT-03 reads of the target's own tickets. RTKT-02 / RTKT-04 stay refused.
+
+Because these keys also guard writes, writes are refused in two more layers. `route()` refuses every mutating method with 403 `impersonation_read_only`, audited as `impersonation.write_refused`. Every state service calls `assertWriteAllowed`; since T5-28 (security S4, `d165d4d`) this includes `markRead`, `markAllRead`, notification preferences and own-ticket create / reply. Contact Support forms are read-only during view-as (`51a45a7`). Tested in `e2e/security/m5-impersonation.spec.ts` and `e2e/security/m5-permission-matrix.spec.ts` (every served M5 write → 403, audited, nothing changes).
+
+Named denials tested in T5-24: supplier sales opening a dispute → 403; buyer viewer on a dispute → 403; Disputes on `/admin/finance` → 403; Support on `/admin` → 403; moderator on a ticket outside Product listing → 404; the same Finance user approving twice above $50,000 → 409 `second_approver_required`; another company's invoice, dispute, evidence or settlement → 404 (OWN_*).
+
 ## Role codes
 | Code | Role | Kind | Notes |
 |---|---|---|---|
@@ -88,7 +143,7 @@ Invited-but-not-accepted and removed memberships grant nothing.
 | `*` (scoped) | The role holds the key only within the area given in the Ownership rule column, for example Verification only for tickets in category Verification |
 
 ## Cross-cutting enforcement
-- **Impersonation.** During a view-as session the effective keys are the target user's read-only keys, meaning every `*.view` key in their roles. Every write returns 403 `impersonation_read_only`, the banner is always shown, and start and end are audit-logged. Only `admin.users.impersonate` holders may start a session (BR-IMP-01…05).
+- **Impersonation.** During a view-as session the effective keys are the target user's read-only keys: every `*.view` key in their roles plus `IMPERSONATION_READ_KEYS` (see "M5 endpoint keys"). Every write returns 403 `impersonation_read_only`, the banner is always shown, and start and end are audit-logged. Only `admin.users.impersonate` holders may start a session (BR-IMP-01…05).
 - **Suspended supplier company.** Members lose every write key on products, inquiries, RFQs and quotations, and public visibility ends (BR-SUP-01…06, B-25).
 - **Suspended or deactivated user.** No session can be created (BR-AUTH-13).
 - **Two-person rule.** Approving a settlement over $50,000 needs two `admin.finance.settle` approvals from different users (BR-FIN-04/05).
@@ -156,9 +211,9 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `buyer.orders.place` | Direct order request (D-01; Draft per supplier = cart, M4 CTO D6), submit/edit/delete Draft, cancel (Draft/PSA), reorder, message supplier, remind supplier on a Missing Tracking shipment (BSHP-02) | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Accept quotations / place orders, D-01 | ORD-01..04, ORD-07, ORD-10, ORD-13, BSHP-02 (M4) | todo |
 | `buyer.orders.confirm_delivery` | Confirm delivery from In Transit or Delivered (not yet confirmed) with condition and optional photo (BR-ORD-14, M4 CTO D2) | `buyer.owner`, `buyer.manager` | OWN_BUYER | 12 Buyer: Confirm delivery / open disputes | ORD-08 (M4) | todo |
 | `buyer.shipments.view` | Track shipments of company orders: list (`/buyer/shipments`, M4 CTO D9) and detail. Remind supplier is a write and needs `buyer.orders.place` (BSHP-02) | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER via shipment.order.buyer_company_id (Viewer: B-27) | 04 §12 | BSHP-01, BSHP-03 (M4) | todo |
-| `buyer.disputes.manage` | Open a dispute, add evidence, reply in dispute thread, view dispute | `buyer.owner`, `buyer.manager` | OWN_BUYER via dispute.order.buyer_company_id | 12 Buyer: Confirm delivery / open disputes | — | todo |
-| `buyer.finance.view` | View invoices, payment status, clearance status, receipts | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER | 12 Buyer: Invoices & payments | — | todo |
-| `buyer.finance.manage` | Upload payment receipts (FF_PAYMENT_RECEIPTS), manage billing details | `buyer.owner` | OWN_BUYER | 12 Buyer: Invoices & payments (F), WF-028 | — | todo |
+| `buyer.disputes.manage` | Open a dispute, add evidence, reply in dispute thread, view dispute | `buyer.owner`, `buyer.manager` | OWN_BUYER via dispute.order.buyer_company_id | 12 Buyer: Confirm delivery / open disputes | — | tests/api/disputes-party.api.test.ts, e2e/security/m5-permission-matrix.spec.ts, e2e/security/m5-impersonation.spec.ts |
+| `buyer.finance.view` | View invoices, payment status, clearance status, receipts | `buyer.owner`, `buyer.manager`, `buyer.viewer` | OWN_BUYER | 12 Buyer: Invoices & payments | — | tests/api/finance-invoices-supplier.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `buyer.finance.manage` | Upload payment receipts (FF_PAYMENT_RECEIPTS), manage billing details | `buyer.owner` | OWN_BUYER | 12 Buyer: Invoices & payments (F), WF-028 | — | tests/api/finance-invoices-supplier.api.test.ts (INV-09/10 404 while FF_PAYMENT_RECEIPTS is off) |
 | `buyer.reviews.write` | Review supplier on a Completed order (FF_SUPPLIER_REVIEWS) | `buyer.owner`, `buyer.manager` | OWN_BUYER; order.status = Completed | 08 §B Completed | ORD-14 (M4, proposed FF_SUPPLIER_REVIEWS) | todo |
 | `supplier.company.view` | View company profile, verification status and public preview | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER | 12 Supplier: Company profile & verification | SUP-01, SUP-05 | tests/api/supplier-company.api.test.ts |
 | `supplier.company.edit` | Edit non-legal profile: about, logo, cover, photos, factory, capacity, certifications, catalogs, markets | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 12 Supplier: Company profile & verification (F/E) | SUP-02 | tests/api/supplier-company.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
@@ -182,15 +237,15 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `supplier.orders.update` | Request changes, start processing, progress notes, upload PI / CI / inspection documents, mark ready, message buyer, remind buyer | `supplier.owner`, `supplier.manager`, `supplier.sales` | OWN_SUPPLIER | 12 Supplier: Orders (F/E), 05 §10 | SORD-05, SORD-06, SORD-07, SORD-08 (PI, CI, inspection, other), SORD-09, SORD-10, SORD-12 (M4) | todo |
 | `supplier.shipments.view` | List and view shipments | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance`, `supplier.viewer` | OWN_SUPPLIER via shipment.order.supplier_id | 12 Supplier: Shipments & tracking | SSHP-01, SSHP-03 (M4) | todo |
 | `supplier.shipments.write` | Mark ready, create shipment (at Ready for Shipment, in `Ready`, M4 CTO D4), mark shipped (records Picked Up), tracking / carrier / ETA, status events up to Delivered (M4 CTO D2), delay + new ETA, shipping documents (packing list, B/L, AWB, CoO) | `supplier.owner`, `supplier.manager`, `supplier.logistics` | OWN_SUPPLIER | 12 Supplier: Shipments & tracking (F), 05 §11 | SSHP-02, SSHP-04..07, SORD-08 (shipping kinds), SORD-09 (M4) | todo |
-| `supplier.finance.view` | Finance tiles, order payment table, settlements, invoices, statement | `supplier.owner`, `supplier.manager`, `supplier.finance` | OWN_SUPPLIER | 12 Supplier: Finance & settlements | — | todo |
-| `supplier.finance.manage` | Export finance statements | `supplier.owner`, `supplier.finance` | OWN_SUPPLIER | 12 Supplier: Finance & settlements (F) | — | todo |
-| `supplier.disputes.view` | View disputes on company orders | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance` | OWN_SUPPLIER via dispute.order.supplier_id | 12 Supplier: Disputes (respond) | — | todo |
-| `supplier.disputes.respond` | Add evidence and reply in dispute thread | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics` | OWN_SUPPLIER | 12 Supplier: Disputes (respond) (F/E) | — | todo |
-| `supplier.disputes.open` | Open a dispute ("Report issue") on a company order | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 05 §10 "Report issue (→ dispute)", 12 (F) | — | todo |
+| `supplier.finance.view` | Finance tiles, order payment table, settlements, invoices, statement | `supplier.owner`, `supplier.manager`, `supplier.finance` | OWN_SUPPLIER | 12 Supplier: Finance & settlements | — | tests/api/finance-invoices-supplier.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `supplier.finance.manage` | Export finance statements | `supplier.owner`, `supplier.finance` | OWN_SUPPLIER | 12 Supplier: Finance & settlements (F) | — | tests/api/finance-invoices-supplier.api.test.ts (SFIN-05, FF_EXTRA_EXPORTS), e2e/security/m5-permission-matrix.spec.ts |
+| `supplier.disputes.view` | View disputes on company orders | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics`, `supplier.finance` | OWN_SUPPLIER via dispute.order.supplier_id | 12 Supplier: Disputes (respond) | — | tests/api/disputes-party.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `supplier.disputes.respond` | Add evidence and reply in dispute thread | `supplier.owner`, `supplier.manager`, `supplier.sales`, `supplier.logistics` | OWN_SUPPLIER | 12 Supplier: Disputes (respond) (F/E) | — | tests/api/disputes-party.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `supplier.disputes.open` | Open a dispute ("Report issue") on a company order | `supplier.owner`, `supplier.manager` | OWN_SUPPLIER | 05 §10 "Report issue (→ dispute)", 12 (F) | — | tests/api/disputes-party.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
 | `console.admin.access` | Enter the Admin console shell (`/admin/*`); pages still check their own key | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL; 2FA verified, session ≤ 30 min idle | 03 §E, 06 §1, 12 | — | todo |
 | `console.support.access` | Enter the Support console shell (`/support/*`) | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL; 2FA verified | 03 §F, 07 | — | todo |
-| `admin.dashboard.view` | Admin dashboard KPIs, charts, alerts | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes` | STAFF_GLOBAL; amounts masked without admin.finance.amounts.view | 12 Staff: Dashboard | — | todo |
-| `support.dashboard.view` | Support dashboard KPIs, my queue, escalations | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | 12 Staff: Dashboard (V support), 07 | — | todo |
+| `admin.dashboard.view` | Admin dashboard KPIs, charts, alerts | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes` | STAFF_GLOBAL; amounts masked without admin.finance.amounts.view | 12 Staff: Dashboard | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `support.dashboard.view` | Support dashboard KPIs, my queue, escalations | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | 12 Staff: Dashboard (V support), 07 | — | tests/api/support-tickets.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
 | `admin.users.view` | List and view buyers, supplier users, staff; sessions; linked records | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Users: view | AUSR-01, AUSR-02 | tests/api/admin-users.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
 | `admin.users.suspend` | Suspend / reactivate a user (reason required) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; not self; staff targets need admin.staff.manage | 12 Staff: Users: suspend / reset access | AUSR-03, AUSR-04, AUSR-08 | tests/api/admin-users.api.test.ts, e2e/security/m1-permission-matrix.spec.ts |
 | `admin.users.reset_access` | Send reset link, revoke sessions, reset 2FA | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; not self | 12 Staff: Users: suspend / reset access | AUSR-05 | tests/api/admin-users.api.test.ts |
@@ -213,33 +268,33 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `admin.orders.hold` | Put order On Hold / release hold (reason) | `staff.super_admin`, `staff.operations`, `staff.disputes` | STAFF_GLOBAL | 12 Staff: Orders: manual intervention (Disputes E (hold)) | AORD-06, AORD-07, AORD-11 (M4) | todo |
 | `admin.shipments.view` | Shipment monitoring, detail, exceptions; read Ops delivery evidence (`delivery_evidence`, staff-only, ADR-010 sign-off point 3) | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Shipments | ASHP-01, ASHP-02 (M4) | todo |
 | `admin.shipments.manage` | Nudge supplier/buyer, ops note, record shipment events, mark delivered with reason + evidence (may step the order from Ready for Shipment, ADR-010 sign-off point 1), manage exceptions (proposed) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL | 12 Staff: Shipments (F), 06 §10 | ASHP-03, ASHP-04, ASHP-05; ASHP-06, ASHP-07 (proposed, flags off) (M4) | todo |
-| `admin.finance.amounts.view` | See finance-record amounts unmasked (see Masked semantics) | `staff.super_admin`, `staff.finance`, `staff.disputes` | STAFF_GLOBAL | 12 Staff: Finance: amounts (F/V vs M) | — | todo |
-| `admin.finance.view` | Finance console: dashboard, clearance queue, settlements, invoices, exceptions, reconciliation | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 06 §11, 12 Staff: Finance | — | todo |
-| `admin.finance.clear` | Record payment statuses (D-24), clear payment, hold clearance (reason) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; clearance requires eligibility (BR-PAY-05) | 12 Staff: Finance: clear / settle / export | — | todo |
-| `admin.finance.settle` | Create settlement batch, approve (two-person > $50,000), mark paid/failed, retry; reconciliation; adjustments (FF) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; second approver ≠ first approver | 12 Staff: Finance: clear / settle / export, 12 Rules | — | todo |
-| `admin.finance.export` | Export settlements, clearances, invoices (CSV/XLSX) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 12 Staff: Finance: clear / settle / export | — | todo |
-| `admin.finance.refund_record` | Record refund execution against a dispute outcome (payment Refunded / Partially Refunded) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; dispute must be Resolved with a refund decision | 12 Staff: Disputes (Finance V (refund exec)), D-06 | — | todo |
-| `admin.disputes.view` | Dispute list and detail, evidence, thread | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Disputes | — | todo |
-| `admin.disputes.manage` | Assign owner, start investigation, request info, escalate, notes, mediation, record decision, close | `staff.super_admin`, `staff.disputes` | STAFF_GLOBAL | 12 Staff: Disputes: own & decide (F) | — | todo |
-| `support.tickets.view` | View tickets and conversation | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support`, `staff.verification`*, `staff.moderator`* | STAFF_GLOBAL; Verification: category Verification; Moderator: category Product listing | 12 Staff: Support tickets | — | todo |
-| `support.tickets.work` | Reply, internal note, change status, resolve with summary, escalate | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support`, `staff.verification`*, `staff.moderator`* | same scope as support.tickets.view | 12 Staff: Support tickets (E/F) | — | todo |
-| `support.tickets.manage` | Create on behalf, assign, bulk actions, merge, change priority, close, reopen, routing (FF) | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | 12 Staff: Support tickets (F) | — | todo |
-| `support.lookup` | Customer lookup across buyer, supplier, order, RFQ, inquiry, shipment, ticket | `staff.super_admin`, `staff.support` | STAFF_GLOBAL; amounts masked | 07 Customer lookup | — | todo |
-| `support.kb.view` | Read KB articles (published + drafts) | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 07, 03 §F | — | todo |
-| `support.kb.manage` | Create/edit/publish KB articles and suggested replies (FF_KB_EDITOR) | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | WF-083 (D-10); role assignment: B-27 | — | todo |
-| `support.settings.manage` | Support settings, agents, queues, hours, macros, SLA rules (FF_SUPPORT_SETTINGS, FF_SLA_ESCALATION_RULES) | `staff.super_admin` | STAFF_GLOBAL | WF-084, WF-081 (D-10); 12 Staff Settings (Support —) | — | todo |
-| `admin.audit.view` | Search audit log, entity timelines, JSON diff | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.verification`*, `staff.moderator`* | Verification: entity types SupplierCompany, VerificationCase, Document(verification); Moderator: Product, ProductRevision, Category, CategoryAttribute | 12 Staff: Audit logs | — | todo |
-| `admin.audit.export` | Export audit log CSV | `staff.super_admin` | STAFF_GLOBAL | 12 Staff: Audit logs (F), 06 §13 | VCASE-14 (behind FF_EXTRA_EXPORTS, off) | tests/api/verification-console.api.test.ts |
-| `admin.settings.roles` | Roles & permission matrix, custom roles | `staff.super_admin` | STAFF_GLOBAL | 06 §14, 12 Settings | — | todo |
-| `admin.settings.notifications` | Notification templates and sender identity | `staff.super_admin` | STAFF_GLOBAL | 06 §14 | — | todo |
-| `admin.settings.marketplace` | Currencies, default currency, supported countries, featured slots | `staff.super_admin` | STAFF_GLOBAL | 06 §14 | — | todo |
-| `admin.settings.fees` | Platform fee % | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 12 Settings (Finance: Marketplace fees) | — | todo |
-| `admin.settings.fx_rates` | USD/BDT display FX rates | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | D-07, WF-103 | — | todo |
-| `admin.settings.orders` | Order automation values (auto-cancel, confirmation window, clearance delay) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; editability gated by FF_EDITABLE_ORDER_RULES (B-16) | 12 Settings (Operations: Orders), 06 §14 | — | todo |
+| `admin.finance.amounts.view` | See finance-record amounts unmasked (see Masked semantics) | `staff.super_admin`, `staff.finance`, `staff.disputes` | STAFF_GLOBAL | 12 Staff: Finance: amounts (F/V vs M) | — | tests/api/admin-platform.api.test.ts, tests/api/disputes-admin.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.finance.view` | Finance console: dashboard, clearance queue, settlements, invoices, exceptions, reconciliation | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 06 §11, 12 Staff: Finance | — | tests/api/finance-payments.api.test.ts, tests/api/finance-settlements.api.test.ts, tests/api/finance-invoices-supplier.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.finance.clear` | Record payment statuses (D-24), clear payment, hold clearance (reason) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; clearance requires eligibility (BR-PAY-05) | 12 Staff: Finance: clear / settle / export | — | tests/api/finance-payments.api.test.ts, tests/api/finance-invoices-supplier.api.test.ts, e2e/security/m5-permission-matrix.spec.ts, e2e/security/m5-concurrency.spec.ts |
+| `admin.finance.settle` | Create settlement batch, approve (two-person > $50,000), mark paid/failed, retry; reconciliation; adjustments (FF) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; second approver ≠ first approver | 12 Staff: Finance: clear / settle / export, 12 Rules | — | tests/api/finance-settlements.api.test.ts, e2e/security/m5-permission-matrix.spec.ts, e2e/security/m5-concurrency.spec.ts |
+| `admin.finance.export` | Export settlements, clearances, invoices (CSV/XLSX) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 12 Staff: Finance: clear / settle / export | — | tests/api/finance-settlements.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.finance.refund_record` | Record refund execution against a dispute outcome (payment Refunded / Partially Refunded) | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL; dispute must be Resolved with a refund decision | 12 Staff: Disputes (Finance V (refund exec)), D-06 | — | tests/api/finance-payments.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.disputes.view` | Dispute list and detail, evidence, thread | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 12 Staff: Disputes | — | tests/api/disputes-admin.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.disputes.manage` | Assign owner, start investigation, request info, escalate, notes, mediation, record decision, close | `staff.super_admin`, `staff.disputes` | STAFF_GLOBAL | 12 Staff: Disputes: own & decide (F) | — | tests/api/disputes-admin.api.test.ts, e2e/security/m5-permission-matrix.spec.ts, e2e/security/m5-concurrency.spec.ts |
+| `support.tickets.view` | View tickets and conversation | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support`, `staff.verification`*, `staff.moderator`* | STAFF_GLOBAL; Verification: category Verification; Moderator: category Product listing | 12 Staff: Support tickets | — | tests/api/support-tickets.api.test.ts, e2e/security/m5-permission-matrix.spec.ts, e2e/support/permissions-cron.spec.ts |
+| `support.tickets.work` | Reply, internal note, change status, resolve with summary, escalate | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support`, `staff.verification`*, `staff.moderator`* | same scope as support.tickets.view | 12 Staff: Support tickets (E/F) | — | tests/api/support-tickets.api.test.ts, e2e/security/m5-permission-matrix.spec.ts, e2e/support/permissions-cron.spec.ts |
+| `support.tickets.manage` | Create on behalf, assign, bulk actions, merge, change priority, close, reopen, routing (FF) | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | 12 Staff: Support tickets (F) | — | tests/api/support-tickets.api.test.ts, e2e/security/m5-permission-matrix.spec.ts, e2e/support/permissions-cron.spec.ts |
+| `support.lookup` | Customer lookup across buyer, supplier, order, RFQ, inquiry, shipment, ticket | `staff.super_admin`, `staff.support` | STAFF_GLOBAL; amounts masked | 07 Customer lookup | — | tests/api/support-tickets.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `support.kb.view` | Read KB articles (published + drafts) | `staff.super_admin`, `staff.verification`, `staff.moderator`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.support` | STAFF_GLOBAL | 07, 03 §F | — | tests/api/support-kb-sla.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `support.kb.manage` | Create/edit/publish KB articles and suggested replies (FF_KB_EDITOR) | `staff.super_admin`, `staff.support` | STAFF_GLOBAL | WF-083 (D-10); role assignment: B-27 | — | tests/api/support-kb-sla.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `support.settings.manage` | Support settings, agents, queues, hours, macros, SLA rules (FF_SUPPORT_SETTINGS, FF_SLA_ESCALATION_RULES) | `staff.super_admin` | STAFF_GLOBAL | WF-084, WF-081 (D-10); 12 Staff Settings (Support —) | — | tests/api/support-kb-sla.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.audit.view` | Search audit log, entity timelines, JSON diff | `staff.super_admin`, `staff.operations`, `staff.finance`, `staff.disputes`, `staff.verification`*, `staff.moderator`* | Verification: entity types SupplierCompany, VerificationCase, Document(verification); Moderator: Product, ProductRevision, Category, CategoryAttribute | 12 Staff: Audit logs | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.audit.export` | Export audit log CSV | `staff.super_admin` | STAFF_GLOBAL | 12 Staff: Audit logs (F), 06 §13 | VCASE-14 (behind FF_EXTRA_EXPORTS, off), AUD-03 | tests/api/verification-console.api.test.ts, tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.settings.roles` | Roles & permission matrix, custom roles | `staff.super_admin` | STAFF_GLOBAL | 06 §14, 12 Settings | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.settings.notifications` | Notification templates and sender identity | `staff.super_admin` | STAFF_GLOBAL | 06 §14 | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.settings.marketplace` | Currencies, default currency, supported countries, featured slots | `staff.super_admin` | STAFF_GLOBAL | 06 §14 | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.settings.fees` | Platform fee % | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | 12 Settings (Finance: Marketplace fees) | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.settings.fx_rates` | USD/BDT display FX rates | `staff.super_admin`, `staff.finance` | STAFF_GLOBAL | D-07, WF-103 | — | tests/api/finance-settlements.api.test.ts (FX-02/03), e2e/security/m5-permission-matrix.spec.ts |
+| `admin.settings.orders` | Order automation values (auto-cancel, confirmation window, clearance delay) | `staff.super_admin`, `staff.operations` | STAFF_GLOBAL; editability gated by FF_EDITABLE_ORDER_RULES (B-16) | 12 Settings (Operations: Orders), 06 §14 | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
 | `admin.settings.verification` | Required documents per level, expiry warning days, grace period; flagging rules (D-09) | `staff.super_admin`, `staff.verification` | STAFF_GLOBAL | 12 Settings (Verification: verification reqs), D-09 | FLAG-01..05 (flagging rules editor, WF-090) | tests/api/product-moderation.api.test.ts, e2e/admin/flag-rules.spec.ts, e2e/security/m1-permission-matrix.spec.ts |
 | `admin.settings.categories` | Category defaults, attribute library | `staff.super_admin`, `staff.moderator` | STAFF_GLOBAL | 12 Settings (Moderator: Categories) | — | todo |
-| `admin.settings.system` | Maintenance mode, file size limits, rate limits, localization (D-04) | `staff.super_admin` | STAFF_GLOBAL | 06 §14, D-04 | — | todo |
-| `admin.settings.security` | Password policy, session timeout, admin IP allowlist, 2FA enforcement | `staff.super_admin` | STAFF_GLOBAL; staff 2FA cannot be disabled | 06 §14, 12 Rules | — | todo |
+| `admin.settings.system` | Maintenance mode, file size limits, rate limits, localization (D-04) | `staff.super_admin` | STAFF_GLOBAL | 06 §14, D-04 | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
+| `admin.settings.security` | Password policy, session timeout, admin IP allowlist, 2FA enforcement | `staff.super_admin` | STAFF_GLOBAL; staff 2FA cannot be disabled | 06 §14, 12 Rules | — | tests/api/admin-platform.api.test.ts, e2e/security/m5-permission-matrix.spec.ts |
 ## Role × permission matrix
 `Y` means granted. `Y*` means granted within an area scope (see the Ownership rule). `—` means not granted. Rows whose roles are "any signed-in user" or "guest + all" show `Y` for every column.
 
@@ -266,9 +321,9 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `buyer.orders.place` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
 | `buyer.orders.confirm_delivery` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
 | `buyer.shipments.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER via shipment.order.buyer_company_id (Viewer: B-27) | todo |
-| `buyer.disputes.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER via dispute.order.buyer_company_id | todo |
-| `buyer.finance.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER | todo |
-| `buyer.finance.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | todo |
+| `buyer.disputes.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER via dispute.order.buyer_company_id | M5, tested (files in Permission keys) |
+| `buyer.finance.view` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | Y | OWN_BUYER | M5, tested (files in Permission keys) |
+| `buyer.finance.manage` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | — | — | OWN_BUYER | M5, tested (files in Permission keys) |
 | `buyer.reviews.write` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | Y | Y | — | OWN_BUYER | todo |
 | `supplier.company.view` | SUP-01, SUP-05 | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
 | `supplier.company.edit` | SUP-02 | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | M1, tested (files in Permission keys) |
@@ -292,15 +347,15 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `supplier.orders.update` | — | — | — | — | — | — | — | — | Y | Y | Y | — | — | — | — | — | — | OWN_SUPPLIER | todo |
 | `supplier.shipments.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | Y | — | — | — | OWN_SUPPLIER via shipment.order.supplier_id | todo |
 | `supplier.shipments.write` | — | — | — | — | — | — | — | — | Y | Y | — | Y | — | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.finance.view` | — | — | — | — | — | — | — | — | Y | Y | — | — | Y | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.finance.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | Y | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.disputes.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | — | — | — | — | OWN_SUPPLIER via dispute.order.supplier_id | todo |
-| `supplier.disputes.respond` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | — | — | — | — | — | OWN_SUPPLIER | todo |
-| `supplier.disputes.open` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | todo |
+| `supplier.finance.view` | — | — | — | — | — | — | — | — | Y | Y | — | — | Y | — | — | — | — | OWN_SUPPLIER | M5, tested (files in Permission keys) |
+| `supplier.finance.manage` | — | — | — | — | — | — | — | — | Y | — | — | — | Y | — | — | — | — | OWN_SUPPLIER | M5, tested (files in Permission keys) |
+| `supplier.disputes.view` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | Y | — | — | — | — | OWN_SUPPLIER via dispute.order.supplier_id | M5, tested (files in Permission keys) |
+| `supplier.disputes.respond` | — | — | — | — | — | — | — | — | Y | Y | Y | Y | — | — | — | — | — | OWN_SUPPLIER | M5, tested (files in Permission keys) |
+| `supplier.disputes.open` | — | — | — | — | — | — | — | — | Y | Y | — | — | — | — | — | — | — | OWN_SUPPLIER | M5, tested (files in Permission keys) |
 | `console.admin.access` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `console.support.access` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.dashboard.view` | — | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `support.dashboard.view` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.dashboard.view` | — | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `support.dashboard.view` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
 | `admin.users.view` | AUSR-01, AUSR-02 | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
 | `admin.users.suspend` | AUSR-03, AUSR-04, AUSR-08 | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
 | `admin.users.reset_access` | AUSR-05 | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
@@ -323,33 +378,33 @@ Capabilities that spec 12 does not list (B-27) are granted as follows:
 | `admin.orders.hold` | — | Y | — | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.shipments.view` | — | Y | — | — | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
 | `admin.shipments.manage` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.finance.amounts.view` | — | Y | — | — | — | Y | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.finance.view` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.finance.clear` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.finance.settle` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.finance.export` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.finance.refund_record` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.disputes.view` | — | Y | — | — | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.disputes.manage` | — | Y | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `support.tickets.view` | — | Y | Y* | Y* | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `support.tickets.work` | — | Y | Y* | Y* | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | same scope as support.tickets.view | todo |
-| `support.tickets.manage` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `support.lookup` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `support.kb.view` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `support.kb.manage` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `support.settings.manage` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.audit.view` | — | Y | Y* | Y* | Y | Y | Y | — | — | — | — | — | — | — | — | — | — | Verification: entity types SupplierCompany, VerificationCase, Document(verification) | todo |
+| `admin.finance.amounts.view` | — | Y | — | — | — | Y | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.finance.view` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.finance.clear` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.finance.settle` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.finance.export` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.finance.refund_record` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.disputes.view` | — | Y | — | — | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.disputes.manage` | — | Y | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `support.tickets.view` | — | Y | Y* | Y* | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `support.tickets.work` | — | Y | Y* | Y* | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | same scope as support.tickets.view | M5, tested (files in Permission keys) |
+| `support.tickets.manage` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `support.lookup` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `support.kb.view` | — | Y | Y | Y | Y | Y | Y | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `support.kb.manage` | — | Y | — | — | — | — | — | Y | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `support.settings.manage` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.audit.view` | — | Y | Y* | Y* | Y | Y | Y | — | — | — | — | — | — | — | — | — | — | Verification: entity types SupplierCompany, VerificationCase, Document(verification) | M5, tested (files in Permission keys) |
 | `admin.audit.export` | VCASE-14 (behind FF_EXTRA_EXPORTS, off) | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
-| `admin.settings.roles` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.settings.notifications` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.settings.marketplace` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.settings.fees` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.settings.fx_rates` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.settings.orders` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.roles` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.settings.notifications` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.settings.marketplace` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.settings.fees` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.settings.fx_rates` | — | Y | — | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.settings.orders` | — | Y | — | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
 | `admin.settings.verification` | FLAG-01..05 (flagging rules editor, WF-090) | Y | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M1, tested (files in Permission keys) |
 | `admin.settings.categories` | — | Y | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.settings.system` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
-| `admin.settings.security` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | todo |
+| `admin.settings.system` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
+| `admin.settings.security` | — | Y | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | STAFF_GLOBAL | M5, tested (files in Permission keys) |
 ## Keys per role (for `packages/shared` seeding)
 - `staff.super_admin` (Super Admin, 58): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `admin.dashboard.view`, `support.dashboard.view`, `admin.users.view`, `admin.users.suspend`, `admin.users.reset_access`, `admin.users.send_reset_link`, `admin.users.impersonate`, `admin.users.export`, `admin.staff.manage`, `admin.suppliers.view`, `admin.suppliers.decide`, `admin.verification.view`, `admin.verification.review`, `admin.moderation.view`, `admin.moderation.decide`, `admin.categories.manage`, `admin.trade.view`, `admin.trade.flag`, `admin.trade.manage`, `admin.orders.view`, `admin.orders.intervene`, `admin.orders.hold`, `admin.shipments.view`, `admin.shipments.manage`, `admin.finance.amounts.view`, `admin.finance.view`, `admin.finance.clear`, `admin.finance.settle`, `admin.finance.export`, `admin.finance.refund_record`, `admin.disputes.view`, `admin.disputes.manage`, `support.tickets.view`, `support.tickets.work`, `support.tickets.manage`, `support.lookup`, `support.kb.view`, `support.kb.manage`, `support.settings.manage`, `admin.audit.view`, `admin.audit.export`, `admin.settings.roles`, `admin.settings.notifications`, `admin.settings.marketplace`, `admin.settings.fees`, `admin.settings.fx_rates`, `admin.settings.orders`, `admin.settings.verification`, `admin.settings.categories`, `admin.settings.system`, `admin.settings.security`
 - `staff.verification` (Verification, 21): `public.catalog.view`, `account.profile.manage`, `account.security.manage`, `account.notifications.manage`, `account.workspace.switch`, `console.admin.access`, `console.support.access`, `admin.dashboard.view`, `admin.users.view`, `admin.suppliers.view`, `admin.suppliers.decide`, `admin.verification.view`, `admin.verification.review`, `admin.moderation.view`, `admin.trade.view`, `admin.orders.view`, `support.tickets.view`, `support.tickets.work`, `support.kb.view`, `admin.audit.view`, `admin.settings.verification`
@@ -404,6 +459,7 @@ Uploads use the existing keys of the area the file belongs to; no upload-specifi
 | `order_message_attachment` | `buyer.orders.place` | `supplier.orders.update` | — | — |
 | `delivery_evidence` | — | — | `admin.shipments.manage` | — |
 | `dispute_evidence` | `buyer.disputes.manage` | `supplier.disputes.respond` | `admin.disputes.manage` | — |
+| `invoice_document` | — | — | `admin.finance.clear` | — |
 | `ticket_attachment` | `support.tickets.own` | `support.tickets.own` | `support.tickets.work` | `support.tickets.work` |
 | `kb_attachment` | — | — | `support.kb.manage` | `support.kb.manage` |
 | `category_image` | — | — | `admin.categories.manage` | — |

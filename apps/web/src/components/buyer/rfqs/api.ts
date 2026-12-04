@@ -178,7 +178,7 @@ export interface Rfq extends RfqSummary {
   cancelReason: string | null;
   removedReason: string | null;
   awardedQuotationId: string | null;
-  /** CTO D2: shown as plain text while FF_RELEASE_M4_ORDERS is off (no order route). */
+  /** The order created on award; linked to WF-026 by OrderRef. */
   order: { id: string; status: string } | null;
   createdBy: { id: string; name: string } | null;
   timeline: RfqTimelineEntry[];

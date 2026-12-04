@@ -2,7 +2,7 @@
 // supplier.inquiries/rfqs/quotations keys). The T3-26..T3-28 specs cover the main journeys; this file adds what they
 // left untested:
 //   1. CTO D5 tabs end to end: Not Selected and Rejected rows both under Rejected with their exact badges, Accepted with
-//      "View Order" to the created order (FF_RELEASE_M4_ORDERS, T4-36; plain text under D2 before), an open quotation
+//      "View Order" to the created order (the M4 switch, T4-36; plain text under D2 before), an open quotation
 //      whose validity passed listed under Expired (effective status, ADR-008 item 6) and not under Submitted, the
 //      server's tab counts, search by quotation id, and the Draft row's Edit link and Delete Draft (SQT-08).
 //   2. Per-role buttons (T3-27 follow-up, fixed in 2db627a: no button that ends in a denial): Owner, Manager and Sales
@@ -250,7 +250,7 @@ test.describe("@WF-048 supplier quotation tabs (CTO D5) and row actions (T3-33)"
     }
     await checkPage(page);
 
-    // Accepted tab: FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11), so the row offers
+    // Accepted tab: the M4 switch shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11), so the row offers
     // "View Order" to the order page (WF-050) instead of the D2 plain text "ORD-… · Pending Supplier Acceptance".
     await page.getByTestId("quotation-tab-accepted").click();
     await expect(rowStatus(page, qAcc)).toHaveText("Accepted");

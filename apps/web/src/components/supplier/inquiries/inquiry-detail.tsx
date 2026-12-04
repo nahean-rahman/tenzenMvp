@@ -47,7 +47,6 @@ import {
   businessTypeLabel,
   countryLabel,
   describeInquiryFailure,
-  orderText,
   productPath,
   qtyText,
   quotationHref,
@@ -137,7 +136,8 @@ function AttachmentList({ files }: { files: readonly TradeAttachment[] }) {
  * verified"), the request (product, quantity, requirements, attachments) and this company's quotations with links.
  * Opening the thread marks the buyer's messages read (SINQ-05). Saved replies stay hidden (FF_SAVED_REPLIES off,
  * B-73). Convert to order (SINQ-08, D7, T4-32) opens the WF-121 drawer when the server's `actions.convertToOrder` allows
- * it and FF_RELEASE_M4_ORDERS is on (the switch ships in T4-36); success links to the Draft order (WF-050).
+ * it (unconditional since the M4 orders release switch was removed, T5-00, M5 D1); success links to the Draft order
+ * (WF-050).
  */
 export function InquiryDetail({
   inquiryId,
@@ -147,7 +147,6 @@ export function InquiryDetail({
   workspaceKey,
   members,
   meId,
-  ordersLive,
   onInboxChange,
 }: {
   inquiryId: string;
@@ -163,8 +162,6 @@ export function InquiryDetail({
   workspaceKey: string | null;
   members: readonly { id: string; name: string }[];
   meId: string;
-  /** FF_RELEASE_M4_ORDERS: the order is a link, else plain text (CTO D2). */
-  ordersLive: boolean;
   onInboxChange?: () => void;
 }) {
   const [inq, setInq] = useState<Load<SupplierInquiry>>({ state: "loading" });
@@ -392,7 +389,7 @@ export function InquiryDetail({
           ? "Your role can read this inquiry but not reply. Ask your company Owner for access."
           : "Replies are turned off for this inquiry.";
 
-  const canConvert = !!act?.convertToOrder && ordersLive;
+  const canConvert = !!act?.convertToOrder;
   const headerActions =
     act && (act.sendQuotation || act.close || canConvert) ? (
       <div className="flex flex-wrap items-center gap-2" data-testid="inquiry-actions">
@@ -686,16 +683,12 @@ export function InquiryDetail({
                       <ValidityChip until={q.validUntil} />
                     ) : null}
                     {q.order ? (
-                      ordersLive ? (
-                        <Link
-                          href={`/supplier/orders/${encodeURIComponent(q.order.id)}`}
-                          className={linkClass}
-                        >
-                          View Order {q.order.id}
-                        </Link>
-                      ) : (
-                        <span className="t-small text-ink">Order {orderText(q.order)}</span>
-                      )
+                      <Link
+                        href={`/supplier/orders/${encodeURIComponent(q.order.id)}`}
+                        className={linkClass}
+                      >
+                        View Order {q.order.id}
+                      </Link>
                     ) : null}
                   </li>
                 ))}

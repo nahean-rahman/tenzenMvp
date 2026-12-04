@@ -5,6 +5,7 @@ import { actorOf, audit, type RequestMeta } from "../audit";
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { validationFailed } from "../http/errors";
+import { assertWriteAllowed } from "../http/write-gate";
 import type { SessionContext, SessionUser } from "../session";
 import { meUserDto } from "./me";
 
@@ -159,6 +160,7 @@ export async function getNotificationPreferences(ctx: SessionContext) {
 }
 
 export async function updateNotificationPreferences(ctx: SessionContext, input: NotificationPreferencesUpdateInput, meta: RequestMeta) {
+  assertWriteAllowed(ctx); // ADR-011 item 10 layer 3 (T5-28 security S4)
   const allowed = new Set((await matrixRowsFor(ctx)).map((r) => r.event));
   const issues = input.items.flatMap((item, i) =>
     allowed.has(item.event)

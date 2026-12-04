@@ -77,18 +77,28 @@ export function PageHeader({
   subtitle,
   actions,
   breadcrumb,
+  meta,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
   breadcrumb?: ReactNode;
+  /** Status badges beside the title, outside the h1 so the heading names only the record (M5 UX-6). */
+  meta?: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-2">
       {breadcrumb}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="t-h1 text-ink break-words">{title}</h1>
+          {meta ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="t-h1 text-ink break-words">{title}</h1>
+              {meta}
+            </div>
+          ) : (
+            <h1 className="t-h1 text-ink break-words">{title}</h1>
+          )}
           {subtitle ? <p className="t-body-lg mt-1 text-ink-muted">{subtitle}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}

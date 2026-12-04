@@ -16,5 +16,11 @@ export default async function Page({
   if (r.status === "denied") return <BuyerPageDenied resource="support tickets" />;
   const from = (await searchParams).from;
   const fromTicket = typeof from === "string" && /^TKT-[0-9]{4,8}$/.test(from) ? from : null;
-  return <TicketNew workspaceKey={buyerWorkspaceKey(r.ctx)} fromTicket={fromTicket} />;
+  return (
+    <TicketNew
+      workspaceKey={buyerWorkspaceKey(r.ctx)}
+      fromTicket={fromTicket}
+      readOnly={!!r.ctx.impersonation}
+    />
+  );
 }

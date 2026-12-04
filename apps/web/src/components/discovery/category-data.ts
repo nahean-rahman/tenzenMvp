@@ -218,16 +218,15 @@ export const loadCategoryListing = cache(
   },
 );
 
-/** FF_RELEASE_M3_QUOTING (D2, "Post RFQ in …") and FF_SUPPLIER_METRICS (response-rate sort); off on failure. */
+/** FF_SUPPLIER_METRICS (response-rate sort) and FF_PDP_REQUEST_QUOTE; off on failure. "Post RFQ in …" is ungated (T5-00). */
 export const loadListingFlags = cache(async () => {
   try {
     const f = await getFlags();
     return {
-      rfq: f.FF_RELEASE_M3_QUOTING,
       metrics: f.FF_SUPPLIER_METRICS,
       quoteRequest: f.FF_PDP_REQUEST_QUOTE,
     };
   } catch {
-    return { rfq: false, metrics: false, quoteRequest: false };
+    return { metrics: false, quoteRequest: false };
   }
 });

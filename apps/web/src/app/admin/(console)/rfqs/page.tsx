@@ -8,8 +8,8 @@ export const metadata: Metadata = { title: "RFQ Monitoring | Admin Console | Ten
 export const dynamic = "force-dynamic";
 
 /**
- * WF-067 RFQ list (ATRD-03; spec 06 §8). View: admin.trade.view (every staff role but Finance). Reached directly
- * while FF_RELEASE_M3_QUOTING is off; the console sidebar entry arrives with T3-30.
+ * WF-067 RFQ list (ATRD-03; spec 06 §8). View: admin.trade.view (every staff role but Finance). Linked from the
+ * console sidebar (Trade group).
  */
 export default async function AdminRfqsPage({
   searchParams,

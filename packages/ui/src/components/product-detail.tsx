@@ -466,8 +466,34 @@ export function StickyActionBar({
       );
   }, [downgraded]);
   const fixed = position === "fixed";
+  const barRef = useRef<HTMLDivElement>(null);
+  // A11Y-02 (WCAG 2.4.11): publish how much of the viewport bottom the fixed bar (and everything under it, e.g. the
+  // bottom nav) covers, as `--sticky-actions-cover` on <html>. theme.css sizes scroll-padding and the spacer after the
+  // footer from it, so focus at the end of the page can always scroll clear. The bar's height is not fixed: its
+  // labels wrap at narrow widths, so a constant in CSS can fall short.
+  useEffect(() => {
+    const el = barRef.current;
+    if (!fixed || !el) return;
+    const root = document.documentElement;
+    const update = () => {
+      const top = el.getBoundingClientRect().top;
+      const cover =
+        getComputedStyle(el).display === "none" ? 0 : Math.max(0, root.clientHeight - top);
+      root.style.setProperty("--sticky-actions-cover", `${Math.ceil(cover)}px`);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("resize", update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+      root.style.removeProperty("--sticky-actions-cover");
+    };
+  }, [fixed]);
   const bar = (
     <div
+      ref={barRef}
       role="region"
       aria-label={label}
       className={cn(

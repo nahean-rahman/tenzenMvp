@@ -3,7 +3,7 @@ import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@tenzen/ui";
 import { NavIconGlyph } from "./icons";
-import { bottomNav, type MarketplaceGates, type MarketplaceViewer } from "./nav-config";
+import { bottomNav, type MarketplaceViewer } from "./nav-config";
 import { useGlobalSearch } from "./search";
 
 const itemClass = (active: boolean) =>
@@ -21,16 +21,14 @@ function isActive(key: string, href: string, pathname: string): boolean {
 
 /**
  * WF-111 buyer bottom navigation (spec 03 Mobile): Home · Search · RFQs · Orders · Account. Below 768px only.
- * RFQs / Orders become Saved / Support while their D2 release switch is off. Search opens the full-screen search
+ * RFQs and Orders are unconditional (M3/M4 release switches removed, T5-00, M5 D1). Search opens the full-screen search
  * overlay; Account goes to sign-in for visitors. Signed in, only the slots the caller's role can open show (M3 D4).
  */
 export function BottomNav({
   viewer,
-  gates,
 }: {
   /** Omitted: a visitor (buyer slots go to sign-in). */
   viewer?: MarketplaceViewer | undefined;
-  gates?: Partial<MarketplaceGates>;
 }) {
   const pathname = usePathname();
   const { openSearch } = useGlobalSearch();
@@ -41,7 +39,7 @@ export function BottomNav({
       className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface-raised pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       <ul className="flex">
-        {bottomNav(gates, viewer).map((item) => {
+        {bottomNav(viewer).map((item) => {
           const active = isActive(item.key, item.href, pathname);
           const content = (
             <>

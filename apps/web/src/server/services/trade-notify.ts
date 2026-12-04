@@ -34,7 +34,9 @@ import {
 import {
   dispatchNotification,
   eventKeyFor,
+  isDefaultTemplateText,
   NOTIFICATION_TEMPLATES,
+  renderTemplateText,
   type NotificationType,
   type PendingNotificationEmail,
   type Recipient,
@@ -114,8 +116,49 @@ export const ORDER_NOTIFICATION_FLAGS = {
 } as const satisfies Partial<Record<keyof Templates, FlagKey | null>>;
 export type OrderNotificationType = keyof typeof ORDER_NOTIFICATION_FLAGS;
 
-/** Gate of every batched notice type: trade (M3) and order (M4); a registry type in neither is never gated. */
-const NOTICE_FLAGS: Partial<Record<NotificationType, FlagKey | null>> = { ...TRADE_NOTIFICATION_FLAGS, ...ORDER_NOTIFICATION_FLAGS };
+/**
+ * The M5 notices (scope §8, ADR-011 item 7) and the flag that gates the proposed ones: escalation routing (B-96), SLA
+ * rule alerts (D-10 FF_SLA_ESCALATION_RULES) and bank-change alerts (B-58).
+ */
+export const M5_NOTIFICATION_FLAGS = {
+  "payment.cleared_buyer": null,
+  "payment.cleared_supplier": null,
+  "payment.cleared_finance": null,
+  "payment.refund_recorded_buyer": null,
+  "payment.refund_recorded_supplier": null,
+  "settlement.paid_supplier": null,
+  "settlement.paid_buyer": null,
+  "settlement.paid_finance": null,
+  "settlement.failed_staff": null,
+  "dispute.opened_buyer": null,
+  "dispute.opened_supplier": null,
+  "dispute.opened_staff": null,
+  "dispute.updated_buyer": null,
+  "dispute.updated_supplier": null,
+  "dispute.updated_staff": null,
+  "dispute.resolved_buyer": null,
+  "dispute.resolved_supplier": null,
+  "dispute.resolved_staff": null,
+  "ticket.updated_buyer": null,
+  "ticket.updated_supplier": null,
+  "ticket.updated_agent": null,
+  // BR-DSP-16 / BR-TKT-19 (proposed, B-96).
+  "dispute.escalated_staff": "FF_ESCALATION_ROUTING",
+  "ticket.escalated_staff": "FF_ESCALATION_ROUTING",
+  "ticket.escalation_closed_agent": "FF_ESCALATION_ROUTING",
+  // D-10 WF-081 rules.
+  "ticket.sla_alert": "FF_SLA_ESCALATION_RULES",
+  // BR-FIN-22 (proposed, B-58).
+  "supplier.bank_changed": "FF_BANK_CHANGE_ALERTS",
+} as const satisfies Partial<Record<keyof Templates, FlagKey | null>>;
+export type M5NotificationType = keyof typeof M5_NOTIFICATION_FLAGS;
+
+/** Gate of every batched notice type: trade (M3), order (M4) and M5; a registry type in none is never gated. */
+const NOTICE_FLAGS: Partial<Record<NotificationType, FlagKey | null>> = {
+  ...TRADE_NOTIFICATION_FLAGS,
+  ...ORDER_NOTIFICATION_FLAGS,
+  ...M5_NOTIFICATION_FLAGS,
+};
 
 /** True when `type` may be sent with these flags. */
 export function noticeEnabled(type: NotificationType, flags: Partial<Record<FlagKey, boolean>>): boolean {
@@ -140,6 +183,8 @@ interface NoticeEntry {
   audience: NoticeAudience;
   params: unknown;
   data: Record<string, unknown>;
+  /** M5 (contract: "Finance staff (in-app)", "Disputes staff (in-app)"): no e-mail for this entry. */
+  inAppOnly: boolean;
 }
 
 /** What a flush wrote: the e-mails to send after commit and the recipients considered (before NPREF). */
@@ -164,10 +209,10 @@ export class NoticeBatch {
     type: T,
     audience: NoticeAudience,
     params: ParamsOf<T>,
-    o: { held?: boolean; data?: Record<string, unknown> } = {},
+    o: { held?: boolean; data?: Record<string, unknown>; inAppOnly?: boolean } = {},
   ): void {
     if (o.held) return;
-    this.entries.push({ type, audience, params, data: o.data ?? {} });
+    this.entries.push({ type, audience, params, data: o.data ?? {}, inAppOnly: o.inAppOnly === true });
   }
 
   /** Writes the batch in `tx` and empties it; returns the e-mails to send after commit. */
@@ -213,6 +258,24 @@ export class NoticeBatch {
         })
       : [];
     const pref = new Map(prefs.map((p) => [`${p.userId}|${p.eventKey}`, p]));
+    // ADR-011 item 7 (NTPL-01/02): edited `notification_templates` rows override title / body per event and channel. One
+    // read for the batch; rows equal to the seeded default change nothing and are skipped.
+    const stored = events.length
+      ? await tx.notificationTemplate.findMany({
+          where: { eventKey: { in: events } },
+          select: { eventKey: true, channel: true, subject: true, body: true },
+        })
+      : [];
+    const override = new Map(
+      stored.filter((t) => !isDefaultTemplateText(t.channel, t.subject, t.body)).map((t) => [`${t.eventKey}|${t.channel}`, t]),
+    );
+    const applyTemplate = (o: Out, channel: "in_app" | "email") => {
+      const t = o.event ? override.get(`${o.event}|${channel}`) : undefined;
+      if (!t) return { title: o.title, body: o.body };
+      const vars = { title: o.title, body: o.body, link: o.link };
+      const body = renderTemplateText(t.body, vars).trim();
+      return { title: t.subject ? renderTemplateText(t.subject, vars).trim() || o.title : o.title, body: body || null };
+    };
 
     const rows: { userId: string; type: string; title: string; body: string | null; link: string; data: object }[] = [];
     const emails: PendingNotificationEmail[] = [];
@@ -221,16 +284,20 @@ export class NoticeBatch {
       for (const r of o.recipients) {
         const p = o.event ? pref.get(`${r.userId}|${o.event}`) : undefined;
         if (p?.inAppEnabled !== false) {
+          const shown = applyTemplate(o, "in_app");
           rows.push({
             userId: r.userId,
             type: o.entry.type,
-            title: o.title,
-            body: o.body,
+            title: shown.title,
+            body: shown.body,
             link: o.link,
             data: { workspace: o.workspace, category: o.category, ...(o.event ? { event: o.event } : {}), ...o.entry.data },
           });
         }
-        if (p?.emailEnabled !== false) emails.push({ to: r.email, title: o.title, body: o.body, url: `${base}${o.link}` });
+        if (p?.emailEnabled !== false && !o.entry.inAppOnly) {
+          const mail = applyTemplate(o, "email");
+          emails.push({ to: r.email, title: mail.title, body: mail.body, url: `${base}${o.link}` });
+        }
       }
     }
     if (rows.length) await tx.notification.createMany({ data: rows });

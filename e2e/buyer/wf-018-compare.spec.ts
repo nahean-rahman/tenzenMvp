@@ -5,8 +5,8 @@
 // off, B-38). Accept Quotation / Request Changes / Reject follow each column's server `actions`; accept sends an
 // Idempotency-Key and shows the order as plain text "ORD-… · Pending Supplier Acceptance" (CTO D2). Stale data → 409
 // → a clear message and a reload. Another company's RFQ is not found, supplier-only users are denied. Every fixture is
-// new and fictional (16-letter tokens); seed rows are only read. Reached directly: FF_RELEASE_M3_QUOTING is still off
-// (ADR-007 §8), so only the WF-017 → WF-018 entry is used.
+// new and fictional (16-letter tokens); seed rows are only read. Pages are reached directly; only the WF-017 → WF-018
+// entry is used.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
@@ -381,7 +381,7 @@ test.describe("@WF-018 quotation comparison", () => {
     await expect(page.getByTestId("compare-notice")).toContainText(`Quotation ${a.id} accepted.`);
     await expect(page.getByTestId("compare-notice")).toContainText(text);
     await expect(page.getByTestId("compare-order")).toHaveText(`Order ${text}`);
-    // FF_RELEASE_M4_ORDERS shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): the order id links to its WF-026
+    // the M4 switch shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11): the order id links to its WF-026
     // page (plain text under D2 before); the target is checked below.
     await expect(page.getByTestId("compare-order-link")).toHaveAttribute(
       "href",

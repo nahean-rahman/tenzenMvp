@@ -10,9 +10,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * WF-016 `/buyer/rfqs` (RFQ-04): the buyer company's own RFQs (BR-RFQ-20 rejected: no public feed). Server guard:
- * `buyer.rfqs.view` (buyer Owner, Manager, Viewer; supplier-only and staff see the layout's denial). Not linked from
- * any M2 screen while FF_RELEASE_M3_QUOTING is off (ADR-007 §8: the route keeps its own permission check, the switch
- * only hides entry points; T3-30 adds them).
+ * `buyer.rfqs.view` (buyer Owner, Manager, Viewer; supplier-only and staff see the layout's denial).
  */
 export default async function Page({
   searchParams,

@@ -89,6 +89,12 @@ export interface Principal {
    * keys (and the public catalogue) are granted; every write is also refused by the /api/v1 wrapper.
    */
   impersonation?: { readOnly: true } | null;
+  /**
+   * BR-ADM-04 / ADR-011 item 11 (CTO D12): keys granted by the staff user's custom roles (`custom_roles`, loaded by
+   * session.ts). Honoured only for a staff principal (one that already holds a system staff role, so 2FA and the
+   * 30-minute idle limit apply) and only for keys in CUSTOM_ROLE_ASSIGNABLE_KEYS; never during impersonation.
+   */
+  customPermissions?: readonly PermissionKey[];
 }
 
 /** The resource being acted on, for ownership rules. Unset fields are "not applicable". */
@@ -110,12 +116,29 @@ export interface PermissionResource {
 }
 
 /**
- * Keys an impersonation overlay may use (BR-IMP-02, IMP-01 "every read uses the target's `*.view` keys only").
- * `account.profile.manage` is the ME-01 key: the overlay must read the viewed user's /me; the /api/v1 wrapper refuses
- * every write during the overlay regardless of key.
+ * Non-`.view` keys that are also the READ key of their area, because the spec defines no separate view key for it:
+ * - `account.profile.manage`: ME-01, the overlay must read the viewed user's /me.
+ * - `buyer.disputes.manage`: DSP-03/04 (and UPL-05 `dispute_evidence` buyer files) read with it; buyer viewers hold no
+ *   dispute key (BR-DSP-03), so Support viewing as a buyer Owner / Manager must read their disputes through it, as the
+ *   supplier side does through `supplier.disputes.view` (T5-13).
+ * - `account.notifications.manage`: NTF-01 list, NTF-02 unread count and NPREF-01 read, plus the notification settings
+ *   page (CTO D13: view-as is a read-only view of what the target sees). NTF-03/04 and NPREF-02 stay refused.
+ * - `support.tickets.own`: RTKT-01 list and RTKT-03 detail of the target's own tickets (CTO D13). RTKT-02 create and
+ *   RTKT-04 reply stay refused.
+ * Writes stay refused during the overlay by the other two layers (ADR-011 item 10): `route()` refuses every mutating
+ * method (403 `impersonation_read_only`, audited as `impersonation.write_refused`) and every state service calls
+ * `assertWriteAllowed` first; `disputeWriteSide` answers null for an overlay.
  */
+export const IMPERSONATION_READ_KEYS: readonly PermissionKey[] = [
+  "account.profile.manage",
+  "buyer.disputes.manage",
+  "account.notifications.manage",
+  "support.tickets.own",
+];
+
+/** Keys an impersonation overlay may use (BR-IMP-02, IMP-01 "every read uses the target's `*.view` keys only"). */
 export function isReadOnlyKey(key: PermissionKey): boolean {
-  return key.endsWith(".view") || key === "public.catalog.view" || key === "account.profile.manage";
+  return key.endsWith(".view") || key === "public.catalog.view" || IMPERSONATION_READ_KEYS.includes(key);
 }
 
 export function isStaff(p: Pick<Principal, "staffRoles"> | null | undefined): boolean {
@@ -124,6 +147,17 @@ export function isStaff(p: Pick<Principal, "staffRoles"> | null | undefined): bo
 
 /** "Product listing" / "product-listing" / "product_listing" all compare equal. */
 const norm = (v: string | null | undefined) => (v ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+
+/**
+ * `admin.audit.view` own-area entity types (spec 12 `Y*`, scope §7; contract AUD-01/02 "Own-area rule"). Every other
+ * staff role holding the key sees every entity type. AUD-01/02 (`audit-search.ts`) filter with this list (T5-13).
+ */
+export const AUDIT_AREA_ENTITY_TYPES: Readonly<
+  Record<"verification" | "moderator", readonly string[]>
+> = {
+  verification: ["VerificationCase", "Document", "SupplierCompany", "FlagRule", "FlagHit"],
+  moderator: ["Product", "ProductRevision", "ModerationAppeal", "Category", "CategoryAttribute"],
+};
 
 /** Scope for staff roles that hold a key only within an area (`Y*` cells). */
 const SCOPED_STAFF: Record<string, Partial<Record<StaffRole, (r: PermissionResource) => boolean>>> = {
@@ -136,17 +170,45 @@ const SCOPED_STAFF: Record<string, Partial<Record<StaffRole, (r: PermissionResou
     moderator: (r) => norm(r.ticketCategory) === "product_listing",
   },
   "admin.audit.view": {
-    verification: (r) =>
-      ["SupplierCompany", "VerificationCase", "Document"].includes(r.auditEntityType ?? ""),
-    moderator: (r) =>
-      ["Product", "ProductRevision", "Category", "CategoryAttribute"].includes(
-        r.auditEntityType ?? "",
-      ),
+    verification: (r) => AUDIT_AREA_ENTITY_TYPES.verification.includes(r.auditEntityType ?? ""),
+    moderator: (r) => AUDIT_AREA_ENTITY_TYPES.moderator.includes(r.auditEntityType ?? ""),
   },
 };
 
+/**
+ * BR-ADM-04 / ADR-011 item 11 (CTO D12): the keys a custom role may grant. Staff-workspace keys only (`ownership:
+ * staff`), never `admin.users.impersonate` (CLAUDE.md limits impersonation to Super Admin and Support) and never the
+ * console access keys (a custom role adds rights to a staff member; it never opens a console the system roles keep
+ * closed). ROLE-02/03 refuse anything else with 422 `permission_not_assignable`.
+ * T5-28 (M5 security S3): nor the keys that grant or reset access, which would let a custom role escalate itself to
+ * Super Admin or to impersonation: staff management (system roles, invitations), the role editor, the security settings
+ * and resetting another user's access (password / 2FA). These stay with the system roles that hold them.
+ */
+export const CUSTOM_ROLE_REFUSED_KEYS: readonly PermissionKey[] = [
+  "admin.users.impersonate",
+  "console.admin.access",
+  "console.support.access",
+  "admin.staff.manage",
+  "admin.settings.roles",
+  "admin.settings.security",
+  "admin.users.reset_access",
+];
+export const CUSTOM_ROLE_ASSIGNABLE_KEYS: readonly PermissionKey[] = PERMISSION_DEFS.filter(
+  (d) => d.ownership === "staff" && !CUSTOM_ROLE_REFUSED_KEYS.includes(d.key),
+).map((d) => d.key);
+
+export function isCustomRoleAssignableKey(key: string): key is PermissionKey {
+  return (CUSTOM_ROLE_ASSIGNABLE_KEYS as readonly string[]).includes(key);
+}
+
+/** A custom-role grant of `key` (no area scope: the role holds the key across the console). */
+function customGrants(p: Principal, key: PermissionKey): boolean {
+  return !!p.customPermissions?.includes(key) && isCustomRoleAssignableKey(key);
+}
+
 function staffMayUse(p: Principal, key: PermissionKey, resource?: PermissionResource): boolean {
   if (!p.twoFactorVerified) return false; // STAFF_GLOBAL: 2FA verified in this session
+  if (customGrants(p, key)) return true;
   for (const role of p.staffRoles) {
     if (!roleGrants(`staff.${role}` as RoleCode, key)) continue;
     const scope = SCOPED_STAFF[key]?.[role];

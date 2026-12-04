@@ -114,8 +114,6 @@ interface ScreenFlags {
   readOnly: boolean;
   /** FF_QUOTATION_TEMPLATES (B-08): the freight line. */
   freight: boolean;
-  /** FF_RELEASE_M4_ORDERS: "View Order" link instead of plain text (CTO D2). */
-  ordersLive: boolean;
 }
 
 type ProductOption = ComboboxOption;
@@ -392,7 +390,6 @@ export function QuotationNewScreen({
       <QuotationView
         quotation={done.q}
         canWrite
-        ordersLive={flags.ordersLive}
         flash={done.flash}
         onChanged={(q, flash) => setDone({ q, flash })}
         onRevise={() => router.push(`${LIST_PATH}/${encodeURIComponent(done.q.id)}`)}
@@ -546,7 +543,6 @@ export function QuotationDetailScreen({
     <QuotationView
       quotation={q}
       canWrite={writer}
-      ordersLive={flags.ordersLive}
       flash={flash}
       onChanged={show}
       onRevise={() => {

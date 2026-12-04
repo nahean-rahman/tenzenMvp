@@ -841,6 +841,8 @@ export const supplierOrderActionsSchema = z.strictObject({
   createShipment: z.boolean(),
   remindBuyer: z.boolean(),
   message: z.boolean(),
+  /** WF-050 "Report issue": DSP-02 would accept an intake now (T5-19). */
+  reportIssue: z.boolean(),
 });
 /** components/schemas/AdminOrderActions */
 export const adminOrderActionsSchema = z.strictObject({
@@ -854,12 +856,16 @@ export const adminOrderActionsSchema = z.strictObject({
   addNote: z.boolean(),
   reassignShipment: z.boolean(),
 });
+/** components/schemas/OrderDisputeRef: a dispute of the order (ORD-06 / SORD-02 `disputes`, AORD-02 `linkedDisputes`). */
+export const orderDisputeRefSchema = z.strictObject({ id: disputeIdSchema, status: z.enum(DISPUTE_STATUSES) });
 const partyOrderShape = {
   payment: orderPaymentSchema.nullable(),
   delivery: orderDeliverySchema,
   shipments: z.array(orderShipmentRefSchema),
   timeline: z.array(orderEventSchema),
   documentCount: count,
+  /** T5-19: the order's disputes the caller may read (dispute-access), oldest first; empty otherwise. */
+  disputes: z.array(orderDisputeRefSchema).max(50),
 };
 /** components/schemas/BuyerOrder (ORD-02/03/06/07). */
 export const buyerOrderSchema = orderCoreSchema.extend({
@@ -890,10 +896,8 @@ export const adminOrderSchema = orderCoreSchema.extend({
   notes: z.array(internalNoteSchema),
   messages: z.array(orderMessageSchema).max(50),
   signals: z.array(z.enum(ORDER_SIGNALS)),
-  linkedDisputes: z.array(
-    z.strictObject({ id: disputeIdSchema, status: z.enum(DISPUTE_STATUSES) }),
-  ),
-  linkedTickets: z.array(z.strictObject({ id: ticketIdSchema, status: z.enum(TICKET_STATUSES) })),
+  linkedDisputes: z.array(orderDisputeRefSchema).max(50),
+  linkedTickets: z.array(z.strictObject({ id: ticketIdSchema, status: z.enum(TICKET_STATUSES) })).max(50),
   actions: adminOrderActionsSchema,
 });
 export type AdminOrder = z.infer<typeof adminOrderSchema>;
@@ -1231,6 +1235,7 @@ export const ORDER_WRITE_AUDIT_EVENTS = [
   "shipment.exception_opened",
   "shipment.exception_updated",
   "payment.created",
+  "payment.hold_from_status_changed",
 ] as const;
 /** Every audit action an M4 operation lists in `x-audit-event`. */
 export const ORDER_AUDIT_EVENTS = [
@@ -1238,3 +1243,10 @@ export const ORDER_AUDIT_EVENTS = [
   ...ORDER_WRITE_AUDIT_EVENTS,
 ] as const;
 export type OrderAuditEvent = (typeof ORDER_AUDIT_EVENTS)[number];
+/**
+ * C5-2 (M5, `info.x-machine-audit-events` in the contract): machine audit names no endpoint writes in V1. Shipments are
+ * created in Ready (M4 CTO D4), so the `preparing → ready` row (`shipment.ready`) is named but never reached. The other
+ * two names listed there (`order.payment_cleared`, `order.completed`) are written by PAY-05 / STL-05 / CRON-06 and live in
+ * FINANCE_AUDIT_EVENTS (schemas/m5-finance.ts).
+ */
+export const UNREACHED_MACHINE_AUDIT_EVENTS = ["shipment.ready"] as const;

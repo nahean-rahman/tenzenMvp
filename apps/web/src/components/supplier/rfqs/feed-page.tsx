@@ -24,8 +24,7 @@ function flatten(nodes: readonly Node[], depth = 0, out: CategoryOption[] = []):
 /**
  * Server guard: `supplier.rfqs.view` (Owner, Manager, Sales, Logistics, Viewer; Finance sees this page's denial,
  * buyer-only and staff users the layout's). Save / Not interested need `supplier.rfqs.write` and are not offered in
- * view-as sessions; SRFQ-01…06 enforce the same keys, RFQ_VISIBLE and the company on the server. Reachable directly
- * while FF_RELEASE_M3_QUOTING is off: the switch only hides entry points (ADR-007 §8, T3-30).
+ * view-as sessions; SRFQ-01…06 enforce the same keys, RFQ_VISIBLE and the company on the server.
  */
 export async function RfqFeedPage({ mode }: { mode: FeedMode }) {
   const r = await guardSupplierPage("supplier.rfqs.view");

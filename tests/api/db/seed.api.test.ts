@@ -3,9 +3,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   D10_FLAGS,
+  DISPUTE_STATUSES,
   FLAG_KEYS,
   ORDER_DOCUMENT_KINDS,
   ORDER_STATUSES,
+  PAYMENT_STATUSES,
+  SETTLEMENT_STATUSES,
+  TICKET_STATUSES,
+  disputeMachine,
+  paymentMachine,
+  ticketMachine,
+  type StatusMachine,
   productImageDimensionIssue,
   requiredDocumentKinds,
   type VerificationLevelValue,
@@ -16,7 +24,8 @@ import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
 import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-rules";
 import { NOW, addDays, uid } from "../../../packages/db/seed/helpers";
 import { repairSeedBuyerContacts } from "../../../packages/db/seed/repair";
-import { M3_FEATURE_FLAGS, M4_FEATURE_FLAGS, RELEASE_FEATURE_FLAGS } from "../../../packages/db/seed/ops";
+import { M3_FEATURE_FLAGS, M4_FEATURE_FLAGS, M5_FEATURE_FLAGS, RELEASE_FEATURE_FLAGS } from "../../../packages/db/seed/ops";
+import { NOTIFICATION_EVENT_KEYS } from "../../../packages/db/seed/data/money-support";
 
 // The seed runs in its own fresh database: other API tests insert users, companies and categories into the
 // shared run database, so exact counts there would depend on test file order.
@@ -25,9 +34,11 @@ let url: string;
 let drop: () => Promise<void>;
 
 const EXPECTED: Record<string, number> = {
-  users: 45, // 37 spec 11 accounts + 7 M1 supplier owners (SUP-1015..1021) + M4: owner of suspended SUP-1022
-  accounts: 45,
-  staff_role_assignments: 8,
+  // 37 spec 11 accounts + 7 M1 supplier owners (SUP-1015..1021) + M4: owner of suspended SUP-1022 + M5: a second
+  // Finance user (two-person rule, BR-FIN-04)
+  users: 46,
+  accounts: 46,
+  staff_role_assignments: 9,
   supplier_companies: 22, // + M4: SUP-1022, suspended after its order was accepted (BR-SUP-04)
   memberships: 37, // + M4: SUP-1022 owner
   categories: 51,
@@ -39,31 +50,42 @@ const EXPECTED: Record<string, number> = {
   product_images: 133, // 42 sample rows + a 3rd stored image for 19 non-draft products (UX-25; PRD-6305 keeps 2) + 3 x 24 M2
   collections: 2,
   inquiries: 10, // + M3: INQ-3307 quoted, 3308 closed, 3309 converted to RFQ, 3310 sent (unanswered, flagged)
-  messages: 28, // + M3: 11 inquiry messages (INQ-3303 thread + the four new inquiries); + M4: 3 on ORD-24045
+  // + M3: 11 inquiry messages (INQ-3303 thread + the four new inquiries); + M4: 3 on ORD-24045; + M5: 20 dispute
+  // thread messages (DSP-0108..0116)
+  messages: 48,
   rfqs: 8, // + M3: RFQ-8822..8828
   quotations: 24, // + M3: 9 head rows QT-1047..1055 and the revision snapshot QT-1047-v1
-  orders: 23, // + M3: ORD-24019 created on accepting QT-1050; + M4: ORD-24040..24054 (every status and side state)
-  order_items: 23,
-  shipments: 12, // + M4: SHP-7736..7740, 7742, 7743 (7741 is a wireframe-only id)
+  // + M3: ORD-24019 created on accepting QT-1050; + M4: ORD-24040..24054 (every status and side state); + M5:
+  // ORD-24060..24069 (payment, settlement and dispute cases)
+  orders: 33,
+  order_items: 33,
+  shipments: 22, // + M4: SHP-7736..7740, 7742, 7743 (7741 is a wireframe-only id); + M5: SHP-7744..7751, 7753, 7754
   // - SHP-7731 `preparing` (shipments start in `ready`, D4) + 11 machine steps added to SHP-7732..7735 + 36 M4 events
-  shipment_events: 67,
-  payments: 17, // D1: one record per accepted order; - ORD-24002 (still pending, no record) + 11 M4 orders
-  order_events: 230, // M4 timeline (D8) of all 23 orders
+  // + 71 M5 events
+  shipment_events: 138,
+  payments: 27, // D1: one record per accepted order; - ORD-24002 (still pending, no record) + 11 M4 + 10 M5 orders
+  // M4 timeline (D8) of all 23 orders, + M5: the timeline of the 10 M5 orders and the payment history (`payment_status`)
+  // of the spec 11 and M5 payments
+  order_events: 461,
   carriers: 10, // spec 11 reference list (CARR-01)
-  settlements: 2,
-  invoices: 6,
+  settlements: 5, // + M5: STL-0414 (Scheduled, BDT), STL-0415 (Scheduled, > $50,000, one approval), STL-0416 (Failed)
+  settlement_items: 5,
+  invoices: 11, // + M5: INV-4407..4411 recorded by Finance (D6)
   verification_cases: 21,
   documents: 119, // + ownership proof and factory evidence for the 13 verified spec-11 suppliers (UX-33)
   // + M4: 16 order and shipment documents covering every OrderDocumentKind
   // + M2: 4 public product documents, 1 brochure, 3 certificates (valid / expiring / expired)
-  disputes: 2, // + M4: DSP-0108 open on ORD-24047 (delivered 8 days ago)
-  evidence: 2,
-  tickets: 3,
-  ticket_messages: 6,
-  kb_articles: 13, // KB-0101..0105 + 8 WF-030 Help Center articles (M2 scope §6.7)
-  feature_flags: 93, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
-  // 11 M2 proposed flags, 2 M2 release switches and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags, the
-  // M3 release switch FF_RELEASE_M5_MONEY_SUPPORT and 11 M4 proposed flags (B-84..B-92, T4-08; B-94, B-95, T4-43)
+  // + M4: DSP-0108 open on ORD-24047 (delivered 8 days ago); + M5: DSP-0109/0110/0111/0113/0115/0116
+  disputes: 8,
+  evidence: 15, // + M5: both sides on every M5 dispute, the buyer's photos on DSP-0108
+  tickets: 11, // + M5: TKT-8822..8825, 8827..8829, 8831
+  ticket_messages: 22,
+  kb_articles: 15, // KB-0101..0105 + 8 WF-030 Help Center articles (M2 scope §6.7) + M5: KB-0114/0115 drafts
+  feature_flags: 100, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
+  // 11 M2 proposed flags and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags, the M3 release switch
+  // FF_RELEASE_M5_MONEY_SUPPORT and 11 M4 proposed flags (B-84..B-92, T4-08; B-94, B-95, T4-43). The 2 M2 release
+  // switches (M3 quoting, M4 orders) were removed in T5-00 (M5 scope §9 D1), so the seed no longer writes them.
+  // + 7 M5 proposed flags (B-31, B-58, B-96..B-99, B-101) + 2 from the M5 review fix loop (B-102, B-103; T5-28).
   // (all off)
   system_settings: 10,
   fx_rates: 2,
@@ -88,6 +110,19 @@ const EXPECTED: Record<string, number> = {
   trade_notes: 3, // + M4: one order note, one shipment note
   quotation_templates: 0,
   saved_replies: 0,
+  // M5 money, trust, support (T5-05)
+  dispute_events: 76,
+  ticket_events: 38,
+  ticket_escalations: 1,
+  canned_responses: 6,
+  notification_templates: 34, // 17 event keys x (in_app, email)
+  sla_policies: 4, // BR-TKT-02
+  escalation_rules: 2, // D-10 (FF_SLA_ESCALATION_RULES)
+  support_agent_profiles: 2, // D-10 (FF_SUPPORT_SETTINGS)
+  custom_roles: 0, // created in the app only (BR-ADM-04)
+  custom_role_permissions: 0,
+  custom_role_assignments: 0,
+  payment_receipts: 0, // B-19 (FF_PAYMENT_RECEIPTS off)
 };
 
 let first: Record<string, number>;
@@ -278,9 +313,12 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     // Every registered flag has a row; only the D-10 proposed-screen flags are on (BR-GEN-19). The M3 flags are seeded
     // (off) before T3-08 registers them in @tenzen/shared; the union keeps this exact once they are registered.
     // The M4 proposed flags (B-84..B-92) are registered by T4-08 and seeded off in the same change.
-    const m3 = [...M3_FEATURE_FLAGS, ...M4_FEATURE_FLAGS, "FF_RELEASE_M5_MONEY_SUPPORT"];
+    // The M5 proposed flags (B-31, B-58, B-96..B-99, B-101) are seeded off (T5-05) before T5-07 registers them.
+    const m3 = [...M3_FEATURE_FLAGS, ...M4_FEATURE_FLAGS, ...M5_FEATURE_FLAGS, "FF_RELEASE_M5_MONEY_SUPPORT"];
     expect(M4_FEATURE_FLAGS).toHaveLength(11);
-    expect(RELEASE_FEATURE_FLAGS).toContain("FF_RELEASE_M5_MONEY_SUPPORT");
+    // + FF_FX_RATE_SANITY_BAND (B-102) and FF_SETTLEMENT_AGGREGATE_THRESHOLD (B-103) from the M5 review fix loop (T5-28).
+    expect(M5_FEATURE_FLAGS).toHaveLength(9);
+    expect(RELEASE_FEATURE_FLAGS).toEqual(["FF_RELEASE_M5_MONEY_SUPPORT"]);
     expect(flags.map((f) => f.key).sort()).toEqual([...new Set([...FLAG_KEYS, ...m3])].sort());
     for (const key of m3) expect(flags.find((f) => f.key === key)?.enabled, key).toBe(false);
     expect(flags.filter((f) => f.enabled).map((f) => f.key).sort()).toEqual(
@@ -741,7 +779,8 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
       const tracking = o.payments.filter((p) => p.createdReason === "order_accepted");
       expect(tracking, o.publicId).toHaveLength(o.acceptedAt ? 1 : 0);
       for (const p of tracking) expect([p.amountMinor, p.currency], o.publicId).toEqual([o.totalMinor, o.currency]);
-      if (o.publicId >= "ORD-24040" && tracking[0])
+      // M4 orders only: the M5 orders ORD-24060..24069 carry later payment states (asserted in the M5 test below).
+      if (o.publicId >= "ORD-24040" && o.publicId <= "ORD-24054" && tracking[0])
         expect(tracking[0].status, o.publicId).toBe(o.deliveryConfirmedAt ? "pending_clearance" : "awaiting");
       // ADR-010 item 6: auto-confirm due 7 days after delivery.
       expect(o.autoConfirmDueAt?.getTime() ?? null, o.publicId).toBe(o.deliveredAt ? addDays(o.deliveredAt, 7).getTime() : null);
@@ -788,5 +827,157 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     const flags = await db.flagHit.findMany({ where: { targetType: "order", status: "open" } });
     expect(new Set(flags.map((f) => f.orderFlagType))).toEqual(new Set(["late_acceptance", "shipment_delayed", "delivery_issue", "supplier_suspended"]));
     for (const f of flags) expect(f.orderId).toBe(f.targetId);
+  });
+  it("M5 (scope §6, T5-05): payments, settlements, invoices, disputes and tickets in every state, consistent histories", async () => {
+    const allowed = <S extends string>(m: StatusMachine<S>, from: string, to: string) =>
+      m.transitions.some((t) => t.from === from && t.to === to);
+    const day = 86_400_000;
+
+    // ---- payments: every status; the D2 predicate cases; holds by Finance and by disputes (S1) ----
+    const payments = await db.payment.findMany({ include: { order: true, refundDispute: true } });
+    expect(new Set(payments.map((p) => p.status))).toEqual(new Set(PAYMENT_STATUSES));
+    const pay = (order: string) => payments.find((p) => p.order.publicId === order)!;
+    const notYet = pay("ORD-24060");
+    expect([notYet.status, notYet.order.deliveryConfirmedAt!.getTime(), notYet.clearanceEligibleAt!.getTime()]).toEqual([
+      "pending_clearance",
+      NOW.getTime() - 2 * day,
+      NOW.getTime() + day,
+    ]);
+    const eligible = payments.filter(
+      (p) => p.status === "pending_clearance" && p.clearanceEligibleAt! <= NOW && !p.order.hasOpenDispute,
+    );
+    expect(eligible.length).toBeGreaterThanOrEqual(1);
+    const financeHold = payments.filter((p) => p.status === "on_hold" && p.holdSource === "finance");
+    expect(financeHold).toHaveLength(1);
+    expect(financeHold[0]).toMatchObject({ holdReason: expect.any(String), heldById: expect.any(String), onHoldFromStatus: "pending_clearance" });
+    const disputeHolds = payments.filter((p) => p.status === "on_hold" && p.holdSource === "dispute");
+    expect(disputeHolds.length).toBeGreaterThanOrEqual(2);
+    for (const p of disputeHolds) expect(p.order.hasOpenDispute, p.order.publicId).toBe(true);
+    for (const p of payments.filter((x) => x.status === "refunded" || x.status === "partially_refunded")) {
+      expect(p.refundDispute?.decision, p.order.publicId).toBe(p.status === "refunded" ? "full_refund" : "partial_refund");
+      expect(p.refundedAmountMinor, p.order.publicId).toBe(p.refundDispute!.refundAmountMinor);
+      expect(p.refundedAmountMinor === p.receivedAmountMinor, p.order.publicId).toBe(p.status === "refunded");
+    }
+    // Clearing completes the order at once while FF_COMPLETE_ON_SETTLEMENT is off (D4).
+    for (const p of payments.filter((x) => x.status === "cleared" || x.status === "settled"))
+      expect(["payment_cleared", "completed"], p.order.publicId).toContain(p.order.status);
+    // Payment history on the order timeline follows the payment machine and ends in the current status.
+    const payEvents = await db.orderEvent.findMany({ where: { kind: "payment_status" }, orderBy: [{ occurredAt: "asc" }, { id: "asc" }] });
+    for (const p of payments) {
+      const steps = payEvents.filter((e) => e.orderId === p.orderId).map((e) => (e.metadata as { paymentStatus: string }).paymentStatus);
+      expect(steps[0], p.order.publicId).toBe("awaiting");
+      for (let i = 1; i < steps.length; i++) expect(allowed(paymentMachine, steps[i - 1]!, steps[i]!), `${p.order.publicId} ${steps[i - 1]}->${steps[i]}`).toBe(true);
+      expect(steps.at(-1), p.order.publicId).toBe(p.status);
+    }
+
+    // ---- settlements: every status, the two-person case, BDT at the FX-03 rate, items consistent (S2) ----
+    const stl = await db.settlement.findMany({ include: { items: { include: { payment: true } } } });
+    expect(new Set(stl.map((x) => x.status))).toEqual(new Set(SETTLEMENT_STATUSES));
+    const big = stl.filter((x) => x.status === "scheduled" && x.requiresSecondApproval);
+    expect(big).toHaveLength(1);
+    expect(big[0]!.netUsdMinor).toBeGreaterThan(5_000_000n);
+    expect([big[0]!.firstApprovedById, big[0]!.secondApprovedById]).toEqual([expect.any(String), null]);
+    const bdt = stl.find((x) => x.currency === "BDT")!;
+    expect(bdt.fxRateEffectiveAt).not.toBeNull();
+    expect(Number(bdt.netUsdMinor)).toBeCloseTo(Number(bdt.netMinor) * Number(bdt.fxRateToUsd), -2);
+    for (const x of stl) {
+      expect(x.items.reduce((sum, i) => sum + i.netMinor, 0n), x.publicId).toBe(x.netMinor);
+      for (const i of x.items) {
+        expect(i.payment?.currency, x.publicId).toBe(x.currency);
+        expect(i.payment?.status, x.publicId).toBe(x.status === "paid" ? "settled" : "cleared");
+      }
+    }
+    const finance = await db.staffRoleAssignment.findMany({ where: { role: "finance" } });
+    expect(finance.length).toBeGreaterThanOrEqual(2); // two-person rule (BR-FIN-04)
+
+    // ---- invoices: proforma and commercial; Finance records carry their own invoice_document file (D6) ----
+    const inv = await db.invoice.findMany({ include: { fileObject: true } });
+    expect(new Set(inv.map((i) => i.type))).toEqual(new Set(["proforma", "commercial"]));
+    for (const i of inv.filter((x) => x.publicId >= "INV-4407")) expect(i.fileObject?.purpose, i.publicId).toBe("invoice_document");
+
+    // ---- disputes: every status and decision, evidence from both sides, timelines that follow the machine ----
+    const dsp = await db.dispute.findMany({ include: { evidence: { include: { fileObject: true } }, events: true, order: true } });
+    expect(new Set(dsp.map((x) => x.status))).toEqual(new Set(DISPUTE_STATUSES));
+    expect(new Set(dsp.map((x) => x.decision).filter(Boolean))).toEqual(
+      new Set(["full_refund", "partial_refund", "replacement", "claim_rejected", "mutual_agreement"]),
+    );
+    const categories = ["Not received", "Quality not as described", "Short shipment", "Damaged", "Late delivery", "Wrong item", "Documentation issue", "Payment issue"];
+    for (const x of dsp) {
+      expect(categories, x.publicId).toContain(x.category); // BR-DSP-06
+      if (x.status !== "open") {
+        const sides = new Set(x.evidence.map((e) => (e.uploadedById === x.openedById ? "opener" : "other")));
+        expect(sides, x.publicId).toEqual(new Set(["opener", "other"]));
+      }
+      const steps = x.events.filter((e) => e.kind === "status_changed").sort((a, b) => +a.occurredAt - +b.occurredAt);
+      expect(steps[0]?.fromStatus, x.publicId).toBeNull();
+      for (let i = 1; i < steps.length; i++) {
+        expect(steps[i]!.fromStatus, x.publicId).toBe(steps[i - 1]!.toStatus);
+        expect(allowed(disputeMachine, steps[i]!.fromStatus!, steps[i]!.toStatus!), x.publicId).toBe(true);
+      }
+      expect(steps.at(-1)?.toStatus, x.publicId).toBe(x.status);
+      // BR-DSP-11 / D3: the order flag is "any dispute in Open / Investigating / Waiting for Information".
+      const open = dsp.some((y) => y.orderId === x.orderId && ["open", "investigating", "waiting_info"].includes(y.status));
+      expect(x.order.hasOpenDispute, x.publicId).toBe(open);
+    }
+    const resolved = dsp.filter((x) => x.status === "resolved");
+    expect(resolved.map((x) => x.resolvedAt!.getTime())).toContain(NOW.getTime() - 8 * day);
+    expect(dsp.find((x) => x.status === "waiting_info")?.infoRequestedFrom).toMatch(/^(buyer|supplier)$/);
+    for (const e of dsp.flatMap((x) => x.evidence).filter((e) => e.id !== uid("evid:0107:1") && e.id !== uid("evid:0107:2")))
+      expect(e.fileObject?.purpose).toBe("dispute_evidence");
+
+    // ---- tickets: every status and priority, SLA cases, escalation, merge, internal channel ----
+    const tickets = await db.ticket.findMany({ include: { events: true, escalations: true } });
+    expect(new Set(tickets.map((t) => t.status))).toEqual(new Set(TICKET_STATUSES));
+    expect(new Set(tickets.map((t) => t.priority))).toEqual(new Set(["low", "medium", "high", "urgent"]));
+    const live = tickets.filter((t) => t.status === "open" || t.status === "assigned");
+    const atRisk = live.filter((t) => {
+      const total = +t.resolutionDue! - +t.createdAt;
+      const left = +t.resolutionDue! - +NOW;
+      return left > 0 && left <= total * 0.25; // BR-TKT-03
+    });
+    expect(atRisk.length).toBeGreaterThanOrEqual(1);
+    expect(live.some((t) => t.resolutionDue! < NOW && t.slaBreachedAt)).toBe(true);
+    expect(tickets.find((t) => t.status === "pending")?.slaPausedAt).not.toBeNull();
+    expect(tickets.filter((t) => t.status === "resolved").map((t) => t.resolvedAt!.getTime())).toContain(NOW.getTime() - 6 * day);
+    expect(tickets.flatMap((t) => t.escalations).filter((e) => e.status === "open").length).toBeGreaterThanOrEqual(1);
+    expect(tickets.some((t) => t.channel === "internal")).toBe(true);
+    const merged = tickets.find((t) => t.mergedIntoId)!;
+    expect(merged).toMatchObject({ status: "closed", resolutionType: "duplicate" });
+    for (const t of tickets) {
+      const steps = t.events.filter((e) => e.kind === "status_changed").sort((a, b) => +a.occurredAt - +b.occurredAt);
+      expect(steps[0]?.fromStatus, t.publicId).toBeNull();
+      for (let i = 1; i < steps.length; i++) {
+        expect(steps[i]!.fromStatus, t.publicId).toBe(steps[i - 1]!.toStatus);
+        expect(allowed(ticketMachine, steps[i]!.fromStatus!, steps[i]!.toStatus!), t.publicId).toBe(true);
+      }
+      expect(steps.at(-1)?.toStatus, t.publicId).toBe(t.status);
+    }
+
+    // ---- audit (CLAUDE.md): the latest status audit row of every dispute, ticket and settlement is its status ----
+    const audits = await db.auditLog.findMany({ where: { entityType: { in: ["Dispute", "Ticket", "Settlement", "Payment"] } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    const current = new Map<string, string>([
+      ...dsp.map((x) => [x.id, x.status] as const),
+      ...tickets.map((t) => [t.id, t.status] as const),
+      ...stl.map((x) => [x.id, x.status] as const),
+      ...payments.map((p) => [p.id, p.status] as const),
+    ]);
+    for (const [id, status] of current) {
+      const last = audits.filter((a) => a.entityId === id && (a.after as { status?: string } | null)?.status).at(-1);
+      expect((last?.after as { status: string } | undefined)?.status, id).toBe(status);
+    }
+
+    // ---- support content ----
+    const kb = await db.kbArticle.groupBy({ by: ["status"], _count: true });
+    expect(new Set(kb.map((k) => k.status))).toEqual(new Set(["published", "draft"]));
+    const canned = await db.cannedResponse.findMany();
+    expect(new Set(canned.map((c) => c.status))).toEqual(new Set(["published", "draft"]));
+    const templates = await db.notificationTemplate.findMany();
+    expect(templates.map((t) => `${t.eventKey}:${t.channel}`).sort()).toEqual(
+      NOTIFICATION_EVENT_KEYS.flatMap((k) => [`${k}:email`, `${k}:in_app`]).sort(),
+    );
+    const sla = Object.fromEntries((await db.slaPolicy.findMany()).map((p) => [p.priority, [p.firstResponseMinutes, p.resolutionMinutes, p.resolutionBusinessDays]]));
+    expect(sla).toEqual({ urgent: [60, 480, null], high: [240, 1440, null], medium: [480, null, 3], low: [1440, null, 5] }); // BR-TKT-02
+    const fx = await db.fxRate.findMany({ where: { base: "USD", quote: "BDT" } });
+    expect(fx.length).toBeGreaterThanOrEqual(1);
   });
 });

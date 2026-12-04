@@ -1,8 +1,8 @@
 "use client";
 // `/supplier/quotations/:id` for a quotation that is no longer a draft (SQT-03): status, validity (ValidityChip,
 // valid through the end of the day in UTC, BR-QT-13), the source and buyer (no contact for RFQ buyers, BR-RFQ-13),
-// the buyer's revision request, the outcome (reject / withdraw reason), the order as plain text while
-// FF_RELEASE_M4_ORDERS is off (CTO D2), the current terms, and the version history with the diff between versions
+// the buyer's revision request, the outcome (reject / withdraw reason), "View Order" for an accepted quotation
+// (unconditional since T5-00, M5 D1), the current terms, and the version history with the diff between versions
 // (BR-QT-05). Withdraw (SQT-06) and Revise (SQT-07, in the composer) appear only when the server's `actions` allow.
 import { ArrowRight, CircleCheck, Lock } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -20,7 +20,7 @@ import {
 } from "@tenzen/ui";
 import Link from "@/components/link";
 import type { SupplierQuotation } from "./api";
-import { LIST_PATH, buyerText, orderText, sourceText } from "./labels";
+import { LIST_PATH, buyerText, sourceText } from "./labels";
 import { termRows, versionDiffRows } from "./quotation-model";
 import { WithdrawAction } from "./quotation-dialogs";
 
@@ -29,15 +29,12 @@ const OPEN = new Set(["submitted", "revised", "revision_requested"]);
 export function QuotationView({
   quotation: q,
   canWrite,
-  ordersLive,
   flash,
   onChanged,
   onRevise,
 }: {
   quotation: SupplierQuotation;
   canWrite: boolean;
-  /** FF_RELEASE_M4_ORDERS: on → "View Order" links to the order page; off → plain text (CTO D2). */
-  ordersLive: boolean;
   /** Success message after an action on this page (submit, revise, withdraw). */
   flash: ReactNode;
   onChanged: (q: SupplierQuotation, flash: ReactNode) => void;
@@ -127,16 +124,12 @@ export function QuotationView({
       {q.order ? (
         <Card className="flex flex-wrap items-center gap-3" data-testid="quotation-order">
           <CircleCheck aria-hidden="true" size={20} className="text-success-strong" />
-          {ordersLive ? (
-            <Button asChild variant="secondary" size="sm">
-              <Link href={`/supplier/orders/${encodeURIComponent(q.order.id)}`}>
-                View Order
-                <ArrowRight aria-hidden="true" size={16} />
-              </Link>
-            </Button>
-          ) : (
-            <p className="t-body-strong text-ink">{orderText(q.order)}</p>
-          )}
+          <Button asChild variant="secondary" size="sm">
+            <Link href={`/supplier/orders/${encodeURIComponent(q.order.id)}`}>
+              View Order
+              <ArrowRight aria-hidden="true" size={16} />
+            </Link>
+          </Button>
         </Card>
       ) : null}
 

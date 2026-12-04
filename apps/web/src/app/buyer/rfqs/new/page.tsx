@@ -18,7 +18,6 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
  * RFQ-01/02/03 enforce the same on the server. Query: `draft=RFQ-…` (reopen a draft, incl. the INQ-08 prefill),
  * `step=1..5`, `supplier=SUP-…` (invite pre-selection), `category=<slug>`, `q=` (the M2 "Post RFQ" context),
  * `quantity=` / `destination=` (the home RFQ band; carried only when valid for the Quantity / Destination country fields).
- * Reachable directly while FF_RELEASE_M3_QUOTING is off: the switch only hides entry points (ADR-007 §8).
  */
 export default async function Page({
   searchParams,

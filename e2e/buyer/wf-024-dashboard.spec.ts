@@ -1,8 +1,8 @@
 // WF-024 buyer dashboard (`/buyer`, 04 §7, BDASH-01; T4-24), replacing the M2 placeholder: KPI tiles, "Needs your
 // attention" (BDASH-01 items + the Draft orders in the cart, ORD-05), active orders, recent RFQs and inquiries, saved
 // products with "Send inquiry" (SAVE-01, INQ-01) and recently viewed (RECV-01). Every figure is compared with the API's
-// own answer for the same session (no hard-coded seed numbers). Order and shipment links follow FF_RELEASE_M4_ORDERS
-// (D11; read from CFG-01, so the spec holds before and after T4-36 flips it). A new buyer sees the empty state, a
+// own answer for the same session (no hard-coded seed numbers). Order and shipment links are always links (the M4
+// orders release switch was removed in T5-00, M5 scope §9 D1; before, they followed the switch). A new buyer sees the empty state, a
 // Viewer sees the page without "New RFQ" and with "Send inquiry" disabled, a supplier-only user is denied, and a failed
 // load shows the error state with Try Again. Fixtures are new and fictional; the seed buyer is only read.
 import { randomInt, randomUUID } from "node:crypto";
@@ -48,13 +48,6 @@ async function dashboardApi(page: Page): Promise<Dash> {
   return (await res.json()) as Dash;
 }
 
-async function ordersLive(page: Page): Promise<boolean> {
-  const res = await page.request.get("/api/v1/config");
-  expect(res.status()).toBe(200);
-  const body = (await res.json()) as { features?: Record<string, boolean> };
-  return body.features?.FF_RELEASE_M4_ORDERS === true;
-}
-
 const kpi = (page: Page, id: string) => page.getByTestId(id).getByTestId("kpi-value");
 const loading = (page: Page, label: string) => page.getByRole("status").filter({ hasText: label });
 
@@ -92,7 +85,6 @@ test.describe("@WF-024 buyer dashboard", () => {
   }) => {
     await signIn(page, BUYER_OWNER);
     const api = await dashboardApi(page);
-    const live = await ordersLive(page);
     await page.goto("/buyer");
     await expect(page).toHaveTitle("Buyer Dashboard | Tenzen.shop");
     const dash = page.getByTestId("buyer-dashboard");
@@ -115,21 +107,18 @@ test.describe("@WF-024 buyer dashboard", () => {
       "href",
       "/buyer/inquiries",
     );
-    await expect(page.getByTestId("kpi-orders").getByRole("link")).toHaveCount(live ? 1 : 0);
-    await expect(page.getByTestId("kpi-shipments").getByRole("link")).toHaveCount(live ? 1 : 0);
+    await expect(page.getByTestId("kpi-orders").getByRole("link")).toHaveAttribute("href", "/buyer/orders");
+    await expect(page.getByTestId("kpi-shipments").getByRole("link")).toHaveAttribute("href", "/buyer/shipments");
 
     if (!api.isNewBuyer) {
       await expect(page.getByTestId("attention-item")).toHaveCount(api.needsAttention.length);
       await expect(page.getByTestId("active-order")).toHaveCount(api.activeOrders.length);
       await expect(page.getByTestId("recent-rfq")).toHaveCount(api.recentRfqs.length);
       await expect(page.getByTestId("recent-inquiry")).toHaveCount(api.recentInquiries.length);
-      // D11: an order link only once the order pages are released; otherwise the id is plain text.
+      // D11: the order id links to its page (unconditional since T5-00).
       const ref = page.getByTestId("order-ref").first();
-      if (api.activeOrders.length) {
-        if (live)
-          await expect(ref).toHaveAttribute("href", `/buyer/orders/${api.activeOrders[0]!.id}`);
-        else expect(await ref.evaluate((el) => el.tagName)).toBe("SPAN");
-      }
+      if (api.activeOrders.length)
+        await expect(ref).toHaveAttribute("href", `/buyer/orders/${api.activeOrders[0]!.id}`);
       // Quotation items use the BDASH-01 link as served (T4-35b): the RFQ or inquiry thread that owns the quotation,
       // else the quotations list filtered by its id; never the page-less `/buyer/quotations/QT-…`.
       const quote = api.needsAttention.find((a) => a.kind !== "delivery_to_confirm");
@@ -164,7 +153,7 @@ test.describe("@WF-024 buyer dashboard", () => {
       items: { supplier: unknown }[];
     };
     await expect(page.getByTestId("saved-supplier")).toHaveCount(savedSup.items.filter((i) => i.supplier).length);
-    if (live) {
+    {
       const ships = (await (await page.request.get("/api/v1/buyer/shipments?tab=active&limit=3")).json()) as {
         items: { id: string }[];
       };
@@ -184,7 +173,7 @@ test.describe("@WF-024 buyer dashboard", () => {
     await expect(page.getByTestId("saved-products").locator('[data-variant="primary"]')).toHaveCount(0);
     await expect(page.locator('main [data-variant="primary"]:visible')).toHaveCount(1);
     // A11Y-05: standalone record links are 44 px tall below md.
-    if (page.viewportSize()!.width < 768 && live && api.activeOrders.length) {
+    if (page.viewportSize()!.width < 768 && api.activeOrders.length) {
       const box = await page.getByTestId("order-ref").first().boundingBox();
       expect(box!.height).toBeGreaterThanOrEqual(44);
     }
@@ -250,8 +239,7 @@ test.describe("@WF-024 buyer dashboard", () => {
     await expect(page.getByTestId("dashboard-new-buyer")).toHaveCount(0);
     const drafts = page.getByTestId("attention-drafts");
     await expect(drafts).toContainText("1 Draft order in your cart");
-    if (await ordersLive(page))
-      await expect(drafts.getByRole("link")).toHaveAttribute("href", "/buyer/orders/new?from=cart");
+    await expect(drafts.getByRole("link")).toHaveAttribute("href", "/buyer/orders/new?from=cart");
     await expect(page.getByTestId("active-orders-empty")).toBeVisible();
     const saved = page.getByTestId("saved-products");
     await expect(saved.getByRole("heading", { name: product.name })).toBeVisible();

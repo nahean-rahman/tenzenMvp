@@ -191,18 +191,16 @@ export const loadSearchViewer = cache(async (): Promise<SearchViewer> => {
   };
 });
 
-/** Release switches (D2) and D-10 / B-23 flags the search screen reads; off when the flag read fails. */
+/** D-10 / B-23 flags the search screen reads; off when the flag read fails. */
 export const loadSearchFlags = cache(async () => {
   try {
     const f = await getFlags();
     return {
-      rfq: f.FF_RELEASE_M3_QUOTING,
-      orders: f.FF_RELEASE_M4_ORDERS,
       metrics: f.FF_SUPPLIER_METRICS,
       savedSearches: f.FF_SAVED_SEARCHES,
     };
   } catch {
-    return { rfq: false, orders: false, metrics: false, savedSearches: false };
+    return { metrics: false, savedSearches: false };
   }
 });
 

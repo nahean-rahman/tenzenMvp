@@ -41,12 +41,11 @@ describe("D-10 screens with their flag off", () => {
     expect(services.featuredSuppliersHub).not.toHaveBeenCalled();
   });
 
-  it("treats a failed flag read as off (no release switch either)", async () => {
+  it("treats a failed flag read as off (the M3 release switch is no longer read, T5-00)", async () => {
     flags.fail = true;
     expect(await loadHubFlags()).toEqual({
       collections: false,
       featuredHub: false,
-      rfq: false,
       quoteRequest: false,
     });
     expect(await loadCollection("eco-jute-essentials", undefined, undefined)).toEqual({
