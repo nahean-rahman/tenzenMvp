@@ -2294,6 +2294,8 @@ model Ticket {
   @@index([buyerCompanyId])
   @@index([supplierCompanyId])
   @@index([status, updatedAt(sort: Desc)])
+  // TKT-02 `updated_desc` (performance review M5 P3-8)
+  @@index([updatedAt(sort: Desc), id(sort: Desc)])
   @@index([category, status])
   @@index([mergedIntoId])
   @@index([linkedTicketId])
