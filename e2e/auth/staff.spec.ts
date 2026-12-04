@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { REMOTE, NEEDS_DB, NEEDS_STAFF_FIXTURE } from "../remote";
+import { REMOTE, NEEDS_DB, NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -11,6 +11,10 @@ import {
   ready,
   totp,
 } from "./helpers";
+import { newStaffAccount, releaseStaffFixtures } from "./staff-api";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
   test.beforeEach(async ({ page }) => {
@@ -80,8 +84,8 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
   test("@WF-057 a later staff sign-in asks for the code; wrong code, backup code and trusted device", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
-    const u = await createUser({ tag: "opscode", staffRoles: ["operations"] });
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
+    const u = await newStaffAccount(page, "operations", "opscode");
     const { secret, backupCodes } = await enrolStaffViaUi(page, "admin", u.email);
     await page.context().clearCookies();
 
@@ -167,8 +171,8 @@ test.describe("@WF-076 support console sign-in", () => {
   test("@WF-076 support agent signs in with password + TOTP and reaches /support (no SSO)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
-    const u = await createUser({ tag: "agent", staffRoles: ["support"] });
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
+    const u = await newStaffAccount(page, "support", "agent");
     await page.goto("/support");
     await expect(page).toHaveURL(/\/support\/sign-in\?next=%2Fsupport$/);
     await ready(page);

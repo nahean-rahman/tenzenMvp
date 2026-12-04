@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { REMOTE, NEEDS_DB } from "../remote";
+import { FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_DB, NEEDS_FIXTURE_ACCOUNT, REMOTE } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -10,6 +10,10 @@ import {
   latestEmail,
   ready,
 } from "./helpers";
+import { newBuyerAccount, releaseStaffFixtures } from "./staff-api";
+
+// T6-17: TSUP-04 removes this worker's fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   test.beforeEach(async ({ page }) => {
@@ -76,8 +80,8 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   test("@WF-131 a wrong password shows a generic error that does not blame the user", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
-    const u = await createUser({ tag: "wrongpw", buyerCompany: true });
+    test.skip(!FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_FIXTURE_ACCOUNT);
+    const u = await newBuyerAccount("wrongpw");
     await page.goto("/auth/sign-in");
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
@@ -96,8 +100,8 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   });
 
   test("@WF-131 next is honoured after sign-in", async ({ page }) => {
-    test.skip(REMOTE, NEEDS_DB);
-    const u = await createUser({ tag: "nextok", buyerCompany: true });
+    test.skip(!FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_FIXTURE_ACCOUNT);
+    const u = await newBuyerAccount("nextok");
     await page.goto("/buyer/orders");
     await expect(page).toHaveURL(/\/auth\/sign-in\?next=%2Fbuyer%2Forders$/);
     await ready(page);
@@ -111,8 +115,8 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
   test("@WF-131 an off-site next is rejected and the user lands on their workspace", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
-    const u = await createUser({ tag: "nextbad", buyerCompany: true });
+    test.skip(!FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_FIXTURE_ACCOUNT);
+    const u = await newBuyerAccount("nextbad");
     await page.goto(`/auth/sign-in?next=${encodeURIComponent("https://evil.example/steal")}`);
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);

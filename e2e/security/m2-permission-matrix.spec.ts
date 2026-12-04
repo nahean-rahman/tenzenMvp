@@ -17,8 +17,8 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { createSupplier, jutebagsCategory, signInFresh } from "../supplier/helpers";
 
 const ONCE = "chromium-1280";
@@ -36,8 +36,11 @@ type Actor = "guest" | "owner" | "manager" | "viewer" | "supplier" | "staff";
 const ACTORS: Actor[] = ["guest", "owner", "manager", "viewer", "supplier", "staff"];
 const BUYERS: Actor[] = ["owner", "manager", "viewer"];
 
+// T6-17: every test but the staff-role one builds its actors in the database (NEEDS_DB, per test); the staff-role
+// test signs staff in through the test-support API remotely. TSUP-04 removes this worker's staff namespaces.
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(async ({ page }, info) => {
-  test.skip(REMOTE, NEEDS_DB);
   test.skip(info.project.name !== ONCE, "authorization matrix runs once");
   await isolateClient(page);
 });
@@ -335,6 +338,7 @@ test.describe("@WF-012 @WF-013 @WF-029 @WF-030 @WF-006 @WF-130 M2 API permission
   test("@WF-012 @WF-013 @WF-029 @WF-030 @WF-006 @WF-130 every M2 account, buyer, ticket and inquiry API answers each actor exactly as the M2 keys say", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
     test.setTimeout(240_000);
     const tag = randomUUID().slice(0, 8);
@@ -398,7 +402,7 @@ test.describe("@WF-012 @WF-013 @WF-029 @WF-030 @WF-006 @WF-130 M2 API permission
   test("@WF-029 every staff role is refused the buyer APIs and screens, whatever its console keys (403 missing_permission)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.setTimeout(240_000);
     const failures: string[] = [];
     for (const role of STAFF_ROLES) {
@@ -451,6 +455,7 @@ test.describe("@WF-012 @WF-013 @WF-029 @WF-030 M2 buyer page matrix", () => {
   test("@WF-012 @WF-013 @WF-029 @WF-030 guests sign in first; supplier-only users are denied; every buyer role opens every buyer page", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(240_000);
     const tag = randomUUID().slice(0, 8);
     const co = await buyerCompany(`mx2p-${tag}`);
@@ -497,6 +502,7 @@ test.describe("@WF-012 @WF-013 @WF-029 @WF-030 M2 buyer page matrix", () => {
   test("@WF-030 a supplier-only user may use the ticket API (support.tickets.own) though /buyer/support is the buyer workspace", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const sup = await createSupplier({ tag: `mx2t-${randomUUID().slice(0, 8)}`, level: "verified" });
     await as(page, sup.owner.email);
     const created = await call(page, "POST", "/api/v1/me/tickets", {
@@ -518,6 +524,7 @@ test.describe("@WF-012 @WF-013 @WF-029 @WF-030 M2 ownership (cross-tenant 404)",
   test("@WF-029 another company's address, member and invitation are 404 for its Owner, unchanged and never listed (OWN_BUYER)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const tag = randomUUID().slice(0, 8);
     const a = await buyerCompany(`mx2a-${tag}`);
     const b = await buyerCompany(`mx2b-${tag}`);
@@ -577,6 +584,7 @@ test.describe("@WF-012 @WF-013 @WF-029 @WF-030 M2 ownership (cross-tenant 404)",
   test("@WF-012 @WF-013 @WF-030 another user's saved item, saved search and ticket are 404 even inside the same company (SELF)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const tag = randomUUID().slice(0, 8);
     const pub = await publicSupplier(`own-${tag}`);
     const a = await buyerCompany(`mx2s-${tag}`);
@@ -646,6 +654,7 @@ test.describe("@WF-029 @WF-012 view-as a buyer is read-only on every M2 write", 
   test("@WF-029 @WF-012 support viewing as a buyer Owner reads company, addresses and team; every M2 write is 403 impersonation_read_only", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
     test.setTimeout(120_000);
     const tag = randomUUID().slice(0, 8);
@@ -717,6 +726,7 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
   test("@WF-001 @WF-003 @WF-006 @WF-009 @WF-010 @WF-011 @WF-030 @WF-113 guests read every public M2 API without a session; unknown ids are 404", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const pub = await publicSupplier(`pub-${randomUUID().slice(0, 8)}`);
     const collection = await db.collection.findFirst({ where: { status: "published" }, select: { slug: true } });
     const article = await db.kbArticle.findFirst({ where: { status: "published" }, select: { slug: true } });

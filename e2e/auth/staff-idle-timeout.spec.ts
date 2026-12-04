@@ -3,9 +3,12 @@
 // test-only query parameters tzIdleRemaining / tzIdleWarning, which the console shell honours only when APP_ENV=test.
 // The server-side limit itself is real: the "server is authoritative" case ages the session row in the database.
 import { expect, test, type Page } from "@playwright/test";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { db, expectNoAxeViolations, expectNoHorizontalOverflow, isolateClient } from "./helpers";
-import { enrolledStaffSession } from "./staff-api";
+import { enrolledStaffSession, releaseStaffFixtures } from "./staff-api";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 const dialog = (page: Page) => page.getByRole("alertdialog", { name: "Your session is about to end" });
 
@@ -15,7 +18,7 @@ async function expectSignedOut(page: Page) {
 }
 
 test.describe("@WF-057 staff session timeout", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
   test.beforeEach(async ({ page }) => {
     await isolateClient(page);
   });
@@ -60,6 +63,7 @@ test.describe("@WF-057 staff session timeout", () => {
   test("@WF-057 the server is authoritative: a session idle for more than 30 minutes is refused and the console signs out", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const u = await enrolledStaffSession(page, ["finance"], "idle-server");
     await page.goto("/admin/users?tzIdleWarning=1799");
     const d = dialog(page);

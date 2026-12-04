@@ -2,15 +2,18 @@
 // reference and Try Again, and opening an item (NTF-03 marks it read, then navigates to its link). (QA)
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { NEEDS_DB, REMOTE } from "../remote";
-import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
+import { FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_DB, NEEDS_FIXTURE_ACCOUNT, REMOTE } from "../remote";
+import { TEST_PASSWORD, db, isolateClient } from "../auth/helpers";
+import { newBuyerAccount, releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, hydrated } from "./helpers";
 
-test.skip(REMOTE, NEEDS_DB);
+test.skip(!FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_FIXTURE_ACCOUNT);
+// T6-17: TSUP-04 removes this worker's fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 async function signInFresh(page: Page) {
   await isolateClient(page);
-  const u = await createUser({ tag: "ntfstate", buyerCompany: true });
+  const u = await newBuyerAccount("ntfstate");
   const res = await page.request.post("/api/auth/sign-in/email", {
     data: { email: u.email, password: TEST_PASSWORD },
   });
@@ -71,6 +74,7 @@ test.describe("@WF-114 notifications panel states", () => {
   test("@WF-114 opening an unread notification marks it read (NTF-03) and goes to its link", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const u = await signInFresh(page);
     const n = await db.notification.create({
       data: {
