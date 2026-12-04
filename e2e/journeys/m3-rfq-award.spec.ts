@@ -11,30 +11,73 @@
 //   plain text (no order link until M4).
 // Every fixture is new and fictional (a buyer company, two Verified Jute Bags suppliers, the RFQ); seed RFQs
 // (RFQ-8821, RFQ-8822) are never touched. Pages are reached by URL, not by nav links (the M3 switch only adds
-// entry points, ADR-007 §8). Local only: remote runs skip with a stated reason (./m3-helpers.ts).
+// entry points, ADR-007 §8).
+// Local and remote (T6-16, ./trade.ts): the buyer company and suppliers come from the test-support API (TSUP-03
+// trade_buyer / trade_supplier) when TEST_SUPPORT_SECRET is set, the run's database otherwise. The RFQ, quotations and
+// order are created through the real UI / API and checked through the product API (RFQ-05, BQT-02, SQT-03, ORD-05/06),
+// the order's creator through its AUD-01 `order.created` row, audit rows through AUD-01, notices through NTF-01.
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
-import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
-import { createUser, db, isolateClient } from "../auth/helpers";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { db, isolateClient } from "../auth/helpers";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
-import { REMOTE } from "../remote";
-import { jutebagsCategory, pickOption } from "../supplier/helpers";
+import { pickOption } from "../supplier/helpers";
 import { rolePage } from "./harness";
+import { quotationIdOf, signInOn, token } from "./m3-helpers";
 import {
-  NEEDS_TEST_CLOCK,
-  NEEDS_TRADE_FIXTURES,
-  apiSession,
+  DAY,
+  JUTE_BAGS,
+  NEEDS_TRADE_HARNESS,
+  TRADE_RUNNABLE,
+  VIA_TSUP,
+  age,
+  apiAs,
   auditActions,
-  buyerCompanyOf,
-  noticesFor,
-  quotationIdOf,
-  signInOn,
-  token,
-  verifiedJuteSupplier,
-} from "./m3-helpers";
+  auditRows,
+  cron,
+  cronDenied,
+  getJson,
+  notices,
+  releaseTrade,
+  staffApi,
+  tradeWorld,
+} from "./trade";
 
 const WIDTHS = ["chromium-375", "chromium-1280"];
-const DAY = 86_400_000;
+
+test.beforeEach(() => test.skip(!TRADE_RUNNABLE, NEEDS_TRADE_HARNESS));
+// Trade namespaces first (their rows reference the staff fixtures), then the staff namespaces.
+test.afterEach(releaseTrade);
+test.afterAll(releaseStaffFixtures);
+
+/** CAT-02: the seeded Jute Bags category and its parent (public). */
+async function jutebags(api: APIRequestContext) {
+  const c = await getJson<{ id: string; name: string; path: { id: string; name: string }[] }>(
+    api,
+    `/api/v1/categories/${JUTE_BAGS}`,
+  );
+  return { top: c.path[0]!, sub: { id: c.id, name: c.name } };
+}
+
+/** RFQ-05 (buyer). */
+type Rfq = {
+  id: string;
+  status: string;
+  category: { id: string };
+  deadline: string | null;
+  publishedAt: string | null;
+  awardedQuotationId: string | null;
+};
+/** BQT-02 (buyer). */
+type BuyerQuotation = {
+  id: string;
+  status: string;
+  version: number;
+  quantity: number | null;
+  unitPrice: { amountMinor: number; currency: string } | null;
+  total: { amountMinor: number; currency: string } | null;
+  supplier: { id: string };
+};
 
 async function checkPage(page: Page) {
   await expectNoHorizontalOverflow(page);
@@ -88,8 +131,6 @@ async function quoteFromFeed(
 }
 
 test.describe("@J2 M3 RFQ → quotations → revision → award → order", () => {
-  test.skip(REMOTE, NEEDS_TRADE_FIXTURES);
-
   test("@J2 @WF-014 @WF-015 @WF-046 @WF-047 @WF-016 @WF-017 @WF-018 @WF-048 @WF-118 buyer creates and publishes an RFQ → two Verified suppliers quote → compare → revision → revised → accept → other Not Selected → order Pending Supplier Acceptance (D2)", async ({
     page,
     browser,
@@ -97,14 +138,15 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     test.skip(!WIDTHS.includes(info.project.name), "journey runs at 375 and 1280 px");
     test.setTimeout(300_000);
     const tok = token();
-    const buyer = await createUser({
-      tag: `j2-${tok.slice(0, 6)}`,
-      name: "Johanna Berg (fictional)",
-      buyerCompany: true,
-    });
-    const buyerCompany = await buyerCompanyOf(buyer.id);
-    const a = await verifiedJuteSupplier(`j2a-${tok.slice(0, 6)}`);
-    const b = await verifiedJuteSupplier(`j2b-${tok.slice(0, 6)}`);
+    const w = await tradeWorld("j2", { suppliers: 2, withProduct: false, bankAccount: false });
+    const buyer = w.b.owner;
+    const [a, b] = w.suppliers as [(typeof w.suppliers)[0], (typeof w.suppliers)[0]];
+    const buyerApi = await apiAs(buyer.email);
+    const aApi = await apiAs(a.owner.email);
+    const bApi = await apiAs(b.owner.email);
+    // AUD-01 reads as a Super Admin.
+    const reader = (await staffApi("super_admin", "j2-reader")).api;
+    const rfqOf = (id: string) => getJson<Rfq>(buyerApi, `/api/v1/buyer/rfqs/${id}`);
     await isolateClient(page);
     await signInOn(page, buyer.email);
 
@@ -119,7 +161,7 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
       .poll(() => new URL(page.url()).searchParams.get("draft"), { timeout: 15_000 })
       .toMatch(/^RFQ-\d+$/);
     const rfqId = new URL(page.url()).searchParams.get("draft")!;
-    const { top, sub } = await jutebagsCategory();
+    const { top, sub } = await jutebags(buyerApi);
     const cat = page.getByRole("combobox", { name: /^Category/ });
     await cat.fill(sub.name);
     await page.getByRole("option", { name: `${top.name} › ${sub.name}`, exact: true }).click();
@@ -160,19 +202,20 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     );
     await checkPage(page);
 
-    const rfq = await db.rfq.findFirstOrThrow({
-      where: { publicId: rfqId },
-      select: { id: true, status: true, deadline: true, publishedAt: true, categoryId: true },
-    });
+    const rfq = await rfqOf(rfqId);
     expect(rfq.status).toBe("published");
-    expect(rfq.categoryId).toBe(sub.id);
-    expect(Math.round((rfq.deadline!.getTime() - rfq.publishedAt!.getTime()) / DAY)).toBe(30);
+    expect(rfq.category.id).toBe(sub.id);
+    expect(
+      Math.round((new Date(rfq.deadline!).getTime() - new Date(rfq.publishedAt!).getTime()) / DAY),
+    ).toBe(30);
     // Matching suppliers are notified (BR-NOT-15 / RFQ-03): both fixture suppliers' owners.
-    for (const s of [a, b]) {
-      expect(
-        await noticesFor(s.owner.id, "rfq.matching", rfqId),
-        `rfq.matching for ${s.publicId}`,
-      ).toHaveLength(1);
+    for (const [s, api] of [
+      [a, aApi],
+      [b, bApi],
+    ] as const) {
+      expect(await notices(api, "rfq.matching", rfqId), `rfq.matching for ${s.companyId}`).toHaveLength(
+        1,
+      );
     }
 
     // ---- 2-3. Two Verified suppliers find it in /supplier/rfqs and quote through the composer (WF-046 / WF-047) ---
@@ -183,9 +226,7 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     await signInOn(supB, b.owner.email);
     const qb = await quoteFromFeed(supB, rfqId, tok, { unit: "1.40", total: "$2,800.00" }, "35");
     await supB.context().close();
-    expect((await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } })).status).toBe(
-      "quotes_received",
-    );
+    expect((await rfqOf(rfqId)).status).toBe("quotes_received");
 
     // ---- 4. Buyer: the RFQ detail lists both; shortlist A (BQT-03 → RFQ Shortlisted) -------------------------------
     await page.goto(`/buyer/rfqs/${rfqId}`);
@@ -267,7 +308,7 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
       .getByRole("button", { name: /Accept Quotation/ })
       .click();
     const acc = page.getByRole("alertdialog", { name: new RegExp(`Accept quotation ${qa}`) });
-    await expect(acc).toContainText(a.companyName);
+    await expect(acc).toContainText(a.name);
     await expect(acc).toContainText("Pending Supplier Acceptance");
     await expectNoAxeViolations(page);
     const before = Date.now();
@@ -279,69 +320,81 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     for (const q of [qa, qb])
       await expect(actionsOf(page, q)).toContainText("No actions available");
 
-    // ---- The order, asserted in the database (CTO D2) ---------------------------------------------------------------
-    const quotations = await db.quotation.findMany({
-      where: { publicId: { in: [qa, qb] }, parentQuotationId: null },
-      select: {
-        id: true,
-        publicId: true,
-        status: true,
-        version: true,
-        quantity: true,
-        unitPriceMinor: true,
-        totalMinor: true,
-        currency: true,
-        supplierId: true,
-      },
-    });
-    const qA = quotations.find((q) => q.publicId === qa)!;
-    const qB = quotations.find((q) => q.publicId === qb)!;
+    // ---- The order, asserted through the product API (CTO D2): BQT-02, ORD-05/06 as the buyer, AUD-01 ---------------
+    const quotationOf = (id: string) =>
+      getJson<BuyerQuotation>(buyerApi, `/api/v1/buyer/quotations/${id}`);
+    const qA = await quotationOf(qa);
+    const qB = await quotationOf(qb);
     expect(qA).toMatchObject({
       status: "accepted",
       version: 2,
-      unitPriceMinor: 135n,
-      totalMinor: 270_000n,
-      currency: "USD",
-      supplierId: a.companyId,
+      unitPrice: { amountMinor: 135, currency: "USD" },
+      total: { amountMinor: 270_000, currency: "USD" },
+      supplier: { id: a.companyId },
     });
-    expect(qB).toMatchObject({ status: "not_selected", supplierId: b.companyId });
-    const orders = await db.order.findMany({
-      where: { quotationId: { in: [qA.id, qB.id] } },
-      include: { items: true },
-    });
+    expect(qB).toMatchObject({ status: "not_selected", supplier: { id: b.companyId } });
+    // ORD-05: the buyer company's orders from either quotation — exactly one, from A's.
+    const orders = (
+      await getJson<{ items: { id: string; source: { kind: string; quotationId?: string | null } }[] }>(
+        buyerApi,
+        "/api/v1/buyer/orders?limit=100",
+      )
+    ).items.filter((o) => o.source.kind === "quotation" && [qa, qb].includes(o.source.quotationId ?? ""));
     expect(orders).toHaveLength(1);
-    const order = orders[0]!;
+    expect(orders[0]!.source.quotationId).toBe(qa);
+    // ORD-06 (served only for the caller's own buyer company).
+    const order = await getJson<{
+      id: string;
+      status: string;
+      supplier: { id: string };
+      source: { kind: string; quotationId?: string | null };
+      subtotal: { amountMinor: number; currency: string };
+      shippingCost: { amountMinor: number; currency: string } | null;
+      total: { amountMinor: number; currency: string };
+      currency: string;
+      incoterm: string | null;
+      shipTo: unknown;
+      acceptanceDeadline: string | null;
+      lines: {
+        quantity: number;
+        unitPrice: { amountMinor: number };
+        lineTotal: { amountMinor: number };
+        specs: Record<string, unknown> | null;
+      }[];
+    }>(buyerApi, `/api/v1/buyer/orders/${orders[0]!.id}`);
+    const orderId = order.id;
     expect(order).toMatchObject({
       status: "pending_supplier_acceptance",
-      buyerCompanyId: buyerCompany.id,
-      supplierId: a.companyId,
-      quotationId: qA.id,
-      createdById: buyer.id,
-      subtotalMinor: 270_000n,
-      shippingCostMinor: 0n,
-      totalMinor: qA.totalMinor,
+      supplier: { id: a.companyId },
+      source: { kind: "quotation", quotationId: qa },
+      subtotal: { amountMinor: 270_000 },
+      shippingCost: { amountMinor: 0 },
+      total: qA.total,
       currency: "USD",
       incoterm: "FOB",
     });
-    expect(order.publicId).toMatch(/^ORD-\d+$/);
+    expect(orderId).toMatch(/^ORD-\d+$/);
     expect(order.shipTo).toBeNull(); // FF_ACCEPT_SHIP_TO off
-    const deadline = order.acceptanceDeadline!.getTime();
+    const deadline = new Date(order.acceptanceDeadline!).getTime();
     expect(deadline).toBeGreaterThanOrEqual(before + 5 * DAY - 5_000);
     expect(deadline).toBeLessThanOrEqual(after + 5 * DAY + 5_000);
-    expect(order.items).toHaveLength(1);
-    expect(order.items[0]).toMatchObject({
+    expect(order.lines).toHaveLength(1);
+    expect(order.lines[0]).toMatchObject({
       quantity: 2000,
-      unitPriceMinor: 135n,
-      lineTotalMinor: 270_000n,
+      unitPrice: { amountMinor: 135 },
+      lineTotal: { amountMinor: 270_000 },
     });
-    expect(order.items[0]!.specs).toMatchObject({ quotationId: qa, quotationVersion: 2 });
-    const rfqAfter = await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } });
-    expect(rfqAfter).toMatchObject({ status: "awarded", awardedQuotationId: qA.id });
+    expect(order.lines[0]!.specs).toMatchObject({ quotationId: qa, quotationVersion: 2 });
+    // The buyer created it (AUD-01: the `order.created` row's actor).
+    const created = await auditRows(reader, { entityType: "Order", entityId: orderId, action: "order.created" });
+    expect(created.map((r) => r.actorId)).toEqual([buyer.id]);
+    const rfqAfter = await rfqOf(rfqId);
+    expect(rfqAfter).toMatchObject({ status: "awarded", awardedQuotationId: qa });
 
     // The UI: the M4 switch shipped in T4-36 (ADR-007 §8 M4 amendment, CTO D11), so the order is a link to
     // its WF-026 page (it was plain text under D2), and it survives a reload.
-    const text = `${order.publicId} · Pending Supplier Acceptance`;
-    const orderHref = `/buyer/orders/${order.publicId}`;
+    const text = `${orderId} · Pending Supplier Acceptance`;
+    const orderHref = `/buyer/orders/${orderId}`;
     await expect(page.getByTestId("compare-notice")).toContainText(`Quotation ${qa} accepted.`);
     await expect(page.getByTestId("compare-order")).toHaveText(`Order ${text}`);
     await expect(page.getByTestId("compare-order-link")).toHaveAttribute("href", orderHref);
@@ -359,17 +412,17 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
     await expect(page.getByTestId("rfq-order-link")).toHaveAttribute("href", orderHref);
     await page.getByTestId("rfq-order-link").click();
     await expect(page).toHaveURL(new RegExp(`${orderHref}$`));
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(order.publicId);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(orderId);
     await expect(page.getByTestId("order-status")).toContainText("Pending Supplier Acceptance");
     await checkPage(page);
 
     // ---- Audit rows: one per state change -----------------------------------------------------------------------
-    const rfqAudit = await auditActions(rfq.id);
+    const rfqAudit = await auditActions(reader, "Rfq", rfqId);
     for (const act of ["rfq.published", "rfq.quotes_received", "rfq.shortlisted", "rfq.awarded"])
       expect(rfqAudit, `RFQ audit ${act}`).toContain(act);
     expect(rfqAudit.indexOf("rfq.published")).toBeLessThan(rfqAudit.indexOf("rfq.quotes_received"));
     expect(rfqAudit.indexOf("rfq.quotes_received")).toBeLessThan(rfqAudit.indexOf("rfq.awarded"));
-    const aAudit = await auditActions(qA.id);
+    const aAudit = await auditActions(reader, "Quotation", qa);
     for (const act of [
       "quotation.submitted",
       "quotation.revision_requested",
@@ -381,94 +434,90 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
       aAudit.indexOf("quotation.revision_requested"),
     );
     expect(aAudit.indexOf("quotation.revised")).toBeLessThan(aAudit.indexOf("quotation.accepted"));
-    const bAudit = await auditActions(qB.id);
+    const bAudit = await auditActions(reader, "Quotation", qb);
     expect(bAudit).toContain("quotation.submitted");
     expect(bAudit).toContain("quotation.not_selected");
-    expect(await auditActions(order.id)).toEqual(["order.created"]);
+    expect(await auditActions(reader, "Order", orderId)).toEqual(["order.created"]);
 
     // ---- In-app notifications -------------------------------------------------------------------------------------
     // quotation.received: one per submission, and A's revision notifies the buyer again (version 2).
     const titles = async (q: string) =>
-      (await noticesFor(buyer.id, "quotation.received", q)).map((n) => n.title).sort();
+      (await notices(buyerApi, "quotation.received", q)).map((n) => n.title).sort();
     expect(await titles(qb)).toEqual([`New quotation ${qb} on ${rfqId}`]);
     expect(await titles(qa)).toEqual([
       `New quotation ${qa} on ${rfqId}`,
       `Quotation ${qa} revised (version 2) on ${rfqId}`,
     ]);
-    expect(await noticesFor(a.owner.id, "quotation.revision_requested", qa)).toHaveLength(1);
-    expect(await noticesFor(a.owner.id, "quotation.accepted", qa)).toHaveLength(1);
-    expect(await noticesFor(a.owner.id, "order.created_supplier", order.publicId)).toHaveLength(1);
-    expect(await noticesFor(buyer.id, "order.created_buyer", order.publicId)).toHaveLength(1);
+    expect(await notices(aApi, "quotation.revision_requested", qa)).toHaveLength(1);
+    expect(await notices(aApi, "quotation.accepted", qa)).toHaveLength(1);
+    expect(await notices(aApi, "order.created_supplier", orderId)).toHaveLength(1);
+    expect(await notices(buyerApi, "order.created_buyer", orderId)).toHaveLength(1);
     // B gets no order notice.
-    expect(await noticesFor(b.owner.id, "order.created_supplier", order.publicId)).toHaveLength(0);
+    expect(await notices(bApi, "order.created_supplier", orderId)).toHaveLength(0);
   });
 });
 
-// CRON-02 / CRON-03 (T3-17) driven through the real cron routes with the `now` test clock. The jobs are global, so the
-// fixtures here are moved into their own 1990s window and the job runs at a clock inside it: every other RFQ and
-// quotation in the run's database (seed and concurrent specs) has later dates and is left alone.
-test.describe("@J2 M3 expiry jobs with a controllable clock (CRON-02, CRON-03)", () => {
-  test.skip(REMOTE, NEEDS_TEST_CLOCK);
-
+// CRON-02 / CRON-03 (T3-17) driven through the real cron routes. The jobs are global. DB mode (local, no test-support
+// secret): the fixtures are moved into their own 1990s window and the job runs at a `now` clock inside it, so every
+// other RFQ and quotation in the run's database (seed and concurrent specs) has later dates and is left alone. TSUP mode
+// (remote / staging, ADR-012): no clock can move, so the journey ages its OWN namespaced RFQ and quotation (TSUP-07)
+// past their deadline / validity and calls the jobs at real time.
+test.describe("@J2 M3 expiry jobs (CRON-02, CRON-03)", () => {
   test("@J2 an RFQ past its deadline expires (CRON-03) and a quotation past its validity expires (CRON-02)", async ({
     page,
   }, info) => {
     test.skip(info.project.name !== "chromium-1280", "API-level step: one width is enough");
     test.setTimeout(120_000);
     const tok = token();
-    const buyer = await createUser({
-      tag: `j2c-${tok.slice(0, 6)}`,
-      name: "Johanna Berg (fictional)",
-      buyerCompany: true,
-    });
-    const s = await verifiedJuteSupplier(`j2c-${tok.slice(0, 6)}`);
-    const { sub } = await jutebagsCategory();
-    const buyerApi = await apiSession(buyer.email);
-    const supApi = await apiSession(s.owner.email);
-    // Locally the app runs with APP_ENV=test and the runner's CRON_SECRET, or the dev-only default when none is set.
-    // The secret is never logged.
-    const cronAuth = { authorization: `Bearer ${process.env.CRON_SECRET || DEV_ONLY_CRON_SECRET}` };
+    const w = await tradeWorld("j2c", { withProduct: false, bankAccount: false });
+    const buyerApi = await apiAs(w.b.owner.email);
+    const supApi = await apiAs(w.s.owner.email);
+    const reader = (await staffApi("super_admin", "j2c-reader")).api;
+    const { sub } = await jutebags(buyerApi);
+    const rfqStatus = async (id: string) => (await getJson<Rfq>(buyerApi, `/api/v1/buyer/rfqs/${id}`)).status;
 
-    try {
-      const publish = async (name: string) => {
-        const res = await buyerApi.post("/api/v1/buyer/rfqs", {
-          headers: { "idempotency-key": randomUUID() },
-          data: {
-            title: `${name} ${tok} (fictional)`,
-            categoryId: sub.id,
-            description: "<p>Natural jute totes, 40 x 35 cm (fictional).</p>",
-            quantity: 1000,
-            unit: "pcs",
-            targetUnitPrice: { amountMinor: 150, currency: "USD" },
-            destinationCountry: "NL",
-            destinationPort: "Rotterdam",
-            incoterm: "FOB",
-          },
-        });
-        expect(res.status(), await res.text()).toBe(201);
-        const id = ((await res.json()) as { id: string }).id;
-        const p = await buyerApi.post(`/api/v1/buyer/rfqs/${id}/publish`, { data: {} });
-        expect(p.status(), await p.text()).toBe(200);
-        return id;
-      };
-      const rfqDeadline = await publish("Deadline RFQ");
-      const rfqValidity = await publish("Validity RFQ");
-      const c = await supApi.post("/api/v1/supplier/quotations", {
+    const publish = async (name: string) => {
+      const res = await buyerApi.post("/api/v1/buyer/rfqs", {
         headers: { "idempotency-key": randomUUID() },
         data: {
-          rfqId: rfqValidity,
-          unitPrice: { amountMinor: 145, currency: "USD" },
-          moq: 500,
-          leadTimeDays: 30,
-          port: "Chattogram",
+          title: `${name} ${tok} (fictional)`,
+          categoryId: sub.id,
+          description: "<p>Natural jute totes, 40 x 35 cm (fictional).</p>",
+          quantity: 1000,
+          unit: "pcs",
+          targetUnitPrice: { amountMinor: 150, currency: "USD" },
+          destinationCountry: "NL",
+          destinationPort: "Rotterdam",
+          incoterm: "FOB",
         },
       });
-      expect(c.status(), await c.text()).toBe(201);
-      const qt = ((await c.json()) as { id: string }).id;
-      const sq = await supApi.post(`/api/v1/supplier/quotations/${qt}/submit`, { data: {} });
-      expect(sq.status(), await sq.text()).toBe(200);
+      expect(res.status(), await res.text()).toBe(201);
+      const id = ((await res.json()) as { id: string }).id;
+      const p = await buyerApi.post(`/api/v1/buyer/rfqs/${id}/publish`, { data: {} });
+      expect(p.status(), await p.text()).toBe(200);
+      return id;
+    };
+    const rfqDeadline = await publish("Deadline RFQ");
+    const rfqValidity = await publish("Validity RFQ");
+    const c = await supApi.post("/api/v1/supplier/quotations", {
+      headers: { "idempotency-key": randomUUID() },
+      data: {
+        rfqId: rfqValidity,
+        unitPrice: { amountMinor: 145, currency: "USD" },
+        moq: 500,
+        leadTimeDays: 30,
+        port: "Chattogram",
+      },
+    });
+    expect(c.status(), await c.text()).toBe(201);
+    const qt = ((await c.json()) as { id: string }).id;
+    const sq = await supApi.post(`/api/v1/supplier/quotations/${qt}/submit`, { data: {} });
+    expect(sq.status(), await sq.text()).toBe(200);
 
-      // Move the fixtures into this test's own window (the clock the cron runs at below).
+    // DB mode: move the fixtures into this test's own window (the clock the cron runs at below).
+    const NOW = "1996-03-11T06:00:00.000Z";
+    const clock = (at: string) => (VIA_TSUP ? undefined : new Date(at));
+    if (!VIA_TSUP) {
       await db.rfq.update({
         where: { publicId: rfqDeadline },
         data: { deadline: new Date("1996-03-10T12:00:00.000Z") },
@@ -477,71 +526,52 @@ test.describe("@J2 M3 expiry jobs with a controllable clock (CRON-02, CRON-03)",
         where: { publicId: qt },
         data: { validUntil: new Date("1996-03-01T00:00:00.000Z") },
       });
-      const NOW = "1996-03-11T06:00:00.000Z";
-
-      // Without the secret: 401, nothing changes.
-      const denied = await page.request.get(`/api/cron/rfqs-expire?now=${NOW}`);
-      expect(denied.status()).toBe(401);
-      expect((await db.rfq.findFirstOrThrow({ where: { publicId: rfqDeadline } })).status).toBe(
-        "published",
-      );
-
-      // Before the deadline (clock a day earlier) nothing of ours expires.
-      const early = await page.request.get(`/api/cron/rfqs-expire?now=1996-03-09T06:00:00.000Z`, {
-        headers: cronAuth,
-      });
-      expect(early.status(), await early.text()).toBe(200);
-      expect(((await early.json()) as { affectedIds: string[] }).affectedIds).not.toContain(
-        rfqDeadline,
-      );
-
-      // CRON-03 at the test clock: the RFQ past its deadline expires; the other RFQ (deadline + 30 d) stays.
-      const r = await page.request.get(`/api/cron/rfqs-expire?now=${NOW}`, { headers: cronAuth });
-      expect(r.status(), await r.text()).toBe(200);
-      const rBody = (await r.json()) as { job: string; ranAt: string; affectedIds: string[] };
-      expect(rBody.ranAt).toBe(NOW);
-      expect(rBody.affectedIds).toContain(rfqDeadline);
-      expect(rBody.affectedIds).not.toContain(rfqValidity);
-      const expiredRfq = await db.rfq.findFirstOrThrow({ where: { publicId: rfqDeadline } });
-      expect(expiredRfq.status).toBe("expired");
-      expect(await auditActions(expiredRfq.id)).toContain("rfq.expired");
-      const buyerView = await buyerApi.get(`/api/v1/buyer/rfqs/${rfqDeadline}`);
-      expect(buyerView.status()).toBe(200);
-      expect(JSON.stringify(await buyerView.json())).toContain('"status":"expired"');
-
-      // CRON-02 at the test clock: the quotation past its validity expires.
-      const q = await page.request.get(`/api/cron/quotations-expire?now=${NOW}`, {
-        headers: cronAuth,
-      });
-      expect(q.status(), await q.text()).toBe(200);
-      const qBody = (await q.json()) as { affectedIds: string[] };
-      expect(qBody.affectedIds).toContain(qt);
-      const expiredQt = await db.quotation.findFirstOrThrow({
-        where: { publicId: qt, parentQuotationId: null },
-      });
-      expect(expiredQt.status).toBe("expired");
-      expect(await auditActions(expiredQt.id)).toContain("quotation.expired");
-      const supView = await supApi.get(`/api/v1/supplier/quotations/${qt}`);
-      expect(supView.status()).toBe(200);
-      expect(JSON.stringify(await supView.json())).toContain('"status":"expired"');
-      expect((await db.rfq.findFirstOrThrow({ where: { publicId: rfqValidity } })).status).toBe(
-        "quotes_received",
-      );
-
-      // Idempotent: a second run at the same clock changes nothing of ours.
-      const again = await page.request.get(`/api/cron/quotations-expire?now=${NOW}`, {
-        headers: cronAuth,
-      });
-      expect(((await again.json()) as { affectedIds: string[] }).affectedIds).not.toContain(qt);
-      const againR = await page.request.get(`/api/cron/rfqs-expire?now=${NOW}`, {
-        headers: cronAuth,
-      });
-      expect(((await againR.json()) as { affectedIds: string[] }).affectedIds).not.toContain(
-        rfqDeadline,
-      );
-    } finally {
-      await buyerApi.dispose();
-      await supApi.dispose();
     }
+
+    // Without the secret: 401, nothing changes.
+    await cronDenied(page.request, "rfqs-expire");
+    expect(await rfqStatus(rfqDeadline)).toBe("published");
+
+    // Before the deadline (DB mode: clock a day earlier; TSUP mode: real time, nothing aged yet) nothing of ours
+    // expires.
+    const early = await cron(page.request, "rfqs-expire", clock("1996-03-09T06:00:00.000Z"));
+    expect(early.affectedIds).not.toContain(rfqDeadline);
+    expect(await rfqStatus(rfqDeadline)).toBe("published");
+
+    // TSUP mode: the deadline RFQ 30 days (+ an hour) older, so its deadline (publish + 30 d) has passed.
+    if (VIA_TSUP) await age(w, "rfqs", rfqDeadline, 30 * 24 + 1);
+    // CRON-03: the RFQ past its deadline expires; the other RFQ (deadline + 30 d) stays.
+    const ranFrom = Date.now();
+    const rBody = await cron(page.request, "rfqs-expire", clock(NOW));
+    if (VIA_TSUP) {
+      expect(new Date(rBody.ranAt).getTime()).toBeGreaterThanOrEqual(ranFrom - 5_000);
+      expect(new Date(rBody.ranAt).getTime()).toBeLessThanOrEqual(Date.now() + 5_000);
+    } else expect(rBody.ranAt).toBe(NOW);
+    expect(rBody.affectedIds).toContain(rfqDeadline);
+    expect(rBody.affectedIds).not.toContain(rfqValidity);
+    expect(await rfqStatus(rfqDeadline)).toBe("expired");
+    expect(await auditActions(reader, "Rfq", rfqDeadline)).toContain("rfq.expired");
+    const buyerView = await buyerApi.get(`/api/v1/buyer/rfqs/${rfqDeadline}`);
+    expect(buyerView.status()).toBe(200);
+    expect(JSON.stringify(await buyerView.json())).toContain('"status":"expired"');
+
+    // TSUP mode: the quotation 15 days older, so its validity (submission + 14 days, BR-QT-02) ended yesterday.
+    if (VIA_TSUP) await age(w, "quotations", qt, 15 * 24);
+    // CRON-02: the quotation past its validity expires.
+    const qBody = await cron(page.request, "quotations-expire", clock(NOW));
+    expect(qBody.affectedIds).toContain(qt);
+    const supView = await supApi.get(`/api/v1/supplier/quotations/${qt}`);
+    expect(supView.status()).toBe(200);
+    const supQt = (await supView.json()) as { status: string };
+    expect(supQt.status).toBe("expired");
+    expect(JSON.stringify(supQt)).toContain('"status":"expired"');
+    expect(await auditActions(reader, "Quotation", qt)).toContain("quotation.expired");
+    expect(await rfqStatus(rfqValidity)).toBe("quotes_received");
+
+    // Idempotent: a second run at the same clock changes nothing of ours.
+    const again = await cron(page.request, "quotations-expire", clock(NOW));
+    expect(again.affectedIds).not.toContain(qt);
+    const againR = await cron(page.request, "rfqs-expire", clock(NOW));
+    expect(againR.affectedIds).not.toContain(rfqDeadline);
   });
 });
