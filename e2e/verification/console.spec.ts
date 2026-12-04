@@ -68,6 +68,15 @@ test.describe("@WF-085 verification dashboard", () => {
       await page.getByTestId(`queue-tab-${tab}`).click();
       await expect(page).toHaveURL(new RegExp(`tab=${tab}`));
       await expect(page.getByTestId("queue")).toHaveAttribute("data-tab", tab);
+      if (tab === "completed") {
+        // Completed is newest first (sort=submitted_desc) with 20 rows a page, and every fixture case other tests
+        // approve or reject in the shared run database was submitted after the seeded SUP-1019, so it is not on page
+        // 1 once 20 of them exist. Look the seeded case up in this tab by its SUP ID instead.
+        await page.getByTestId("queue-search").fill(sup);
+        await page.getByTestId("queue-search").press("Enter");
+        await expect(page).toHaveURL(new RegExp(`tab=completed.*q=${sup}|q=${sup}.*tab=completed`));
+        await expect(page.getByTestId("queue")).toHaveAttribute("data-tab", "completed");
+      }
       await expect(shown(page.getByTestId("queue").getByText(sup, { exact: true }))).toBeVisible();
     }
 
