@@ -44,7 +44,7 @@ async function settlementRow() {
   const stl = r.body!.id as string;
   const user = await db.user.findUniqueOrThrow({
     where: { id: fin.user.id },
-    select: { id: true, name: true },
+    select: { id: true, name: true, email: true },
   });
   return { stl, actor: user, w };
 }
@@ -110,9 +110,13 @@ test.describe("@WF-074 audit logs", () => {
     // UX-7: action group and entity type are lists, the actor is found by name (AUSR-01), all in the URL.
     await page.goto("/admin/audit");
     await listed(page);
-    await page.getByTestId("audit-actor-search").fill(actor.name!);
+    // Seeded staff share display names: find by the unique e-mail, the result shows name and e-mail.
+    await page.getByTestId("audit-actor-search").fill(actor.email);
     await page.getByTestId("audit-actor-find").click();
-    await page.getByTestId("audit-actor-results").getByRole("button", { name: actor.name! }).click();
+    await page
+      .getByTestId("audit-actor-results")
+      .getByRole("button", { name: new RegExp(actor.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })
+      .click();
     await expect(page.getByTestId("audit-actor-chosen")).toContainText(actor.name!);
     await page.getByTestId("audit-filter-action").getByRole("combobox").click();
     await page.getByRole("option", { name: "Settlements" }).click();
