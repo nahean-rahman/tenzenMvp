@@ -20,9 +20,11 @@ import {
   Select,
   type Column,
 } from "@tenzen/ui";
+import type { BuyerOrderFacets } from "@tenzen/shared";
 import Link from "@/components/link";
 import { PanelLoadFailure, PanelSkeleton } from "@/components/buyer/states";
 import { listOrders, type ApiFailure, type BuyerOrderPage, type BuyerOrderSummary } from "./api";
+import { orderRequest } from "./request-order-api";
 import {
   dayInstant,
   filtersActive,
@@ -75,15 +77,15 @@ export function OrderList({ filters }: { filters: OrderListFilters }) {
     });
   }, [filters, cursor, tick]);
 
-  // Supplier filter options: the suppliers of the company's 100 most recent orders (ORD-05 has no supplier facet).
+  // Supplier filter options: ORD-15 facets, every supplier the company has orders with (C5-3, perf N15).
   useEffect(() => {
     let live = true;
-    void listOrders({ limit: 100 }).then((r) => {
+    void orderRequest<BuyerOrderFacets>("/api/v1/buyer/orders/facets").then((r) => {
       if (!live || !r.ok) return;
-      const seen = new Map<string, string>();
-      for (const o of r.data.items) if (!seen.has(o.supplier.id)) seen.set(o.supplier.id, o.supplier.name);
       setSuppliers(
-        [...seen].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)),
+        r.data.suppliers
+          .map((x) => ({ value: x.id, label: x.name }))
+          .sort((a, b) => a.label.localeCompare(b.label)),
       );
     });
     return () => {

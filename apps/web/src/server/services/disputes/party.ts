@@ -106,12 +106,8 @@ export async function openDispute(ctx: SessionContext, side: DisputeParty, order
         amountClaimedMinor: input.amountClaimedMinor === undefined ? null : BigInt(input.amountClaimedMinor),
         currency: g.order.currency,
         firstResponseDue: t.flags.FF_DISPUTE_MEDIATION === true ? new Date(t.at.getTime() + FIRST_RESPONSE_MS) : null,
+        evidence: { fileObjectIds: uploads, note: input.evidenceNote?.trim() || null },
       });
-      for (const fileObjectId of uploads) {
-        await t.tx.evidence.create({
-          data: { disputeId: dispute.id, uploadedById: ctx.user.id, fileObjectId, note: input.evidenceNote?.trim() || null, createdAt: t.at },
-        });
-      }
       await attachDisputeUploads(t.tx, ctx.user.id, uploads, "Dispute", dispute.id);
       notifyDispute(t, target(g.order, dispute), "opened");
       return dispute.id;
@@ -238,13 +234,8 @@ export async function appealPartyDispute(ctx: SessionContext, side: DisputeParty
         throw new InvalidTransitionError("dispute", g.dispute.status, "investigating", "appeal");
       }
       await appealDispute(t, g, caller, { reason: input.reason.trim() });
-      // Notice: Disputes staff (in-app) and the other party.
-      const other = side === "buyer" ? "supplier" : "buyer";
-      const params = { disputePublicId: g.dispute.publicId, orderPublicId: g.order.publicId, status: g.dispute.status, change: "status" as const, infoRequestedFrom: null };
-      const data = { disputeId: g.dispute.publicId, orderId: g.order.publicId };
-      if (other === "buyer") t.notices.add("dispute.updated_buyer", { kind: "buyer", companyId: g.order.buyerCompanyId, permission: "buyer.disputes.manage" }, params, { data });
-      else t.notices.add("dispute.updated_supplier", { kind: "supplier", companyId: g.order.supplierId, permission: "supplier.disputes.view" }, params, { data });
-      t.notices.add("dispute.updated_staff", { kind: "staff", roles: ["disputes"] }, params, { data, inAppOnly: true });
+      // Notice: Disputes staff (in-app) and the other party; the appellant hears nothing.
+      notifyDispute(t, target(g.order, g.dispute), "updated", { change: "status", exceptParty: side });
     },
     { flags },
   );

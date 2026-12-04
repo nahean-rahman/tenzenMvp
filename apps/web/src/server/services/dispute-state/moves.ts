@@ -5,7 +5,7 @@
 // transition() / audit() and one `dispute_events` row, and applies a status-guarded update (count 1, else 409) that
 // bumps `disputes.version`. Side effects on the order and its payments (dispute hold and release, `has_open_dispute`)
 // are order-state's `applyDisputeOpened` / `applyDisputeEnded`, called here so no endpoint can forget them.
-import { assertTransitionBy, disputeMachine, InvalidTransitionError, type DisputeStatus } from "@tenzen/shared";
+import { assertTransitionBy, DISPUTE_OPEN_STATUSES, disputeMachine, InvalidTransitionError, type DisputeStatus } from "@tenzen/shared";
 import { audit, transition } from "../../audit";
 import { conflict } from "../../http/errors";
 import { assertWriteAllowed as assertWritable } from "../../http/write-gate";
@@ -103,6 +103,12 @@ export interface DisputeCreateInput {
   currency: string;
   /** BR-DSP-14 (B-31, FF_DISPUTE_MEDIATION): the 48 h first-response target; null while off. */
   firstResponseDue?: Date | null;
+  /**
+   * Evidence filed with the opening (DSP-01/02 `evidenceUploadIds`): one `evidence` row per file, inserted before the
+   * opening event so its ids are recorded on it (`metadata.evidenceIds`). The endpoint validated the uploads and attaches
+   * them (`attachDisputeUploads`) afterwards.
+   */
+  evidence?: { fileObjectIds: readonly string[]; note?: string | null };
 }
 
 /**
@@ -117,7 +123,7 @@ export async function createDispute(
   payments: LockedPayment[],
   caller: OrderCaller,
   input: DisputeCreateInput,
-): Promise<{ dispute: LockedDispute; heldPayments: LockedPayment[] }> {
+): Promise<{ dispute: LockedDispute; heldPayments: LockedPayment[]; evidenceIds: string[] }> {
   assertWritable(caller);
   if (!caller.party.userId) throw new Error("dispute-state: a dispute is opened by a user");
   const row = await t.tx.dispute.create({
@@ -164,16 +170,24 @@ export async function createDispute(
     metadata: { orderId: order.publicId },
     meta: caller.meta,
   });
+  const evidenceIds: string[] = [];
+  for (const fileObjectId of input.evidence?.fileObjectIds ?? []) {
+    const ev = await t.tx.evidence.create({
+      data: { disputeId: dispute.id, uploadedById: caller.party.userId, fileObjectId, note: input.evidence?.note?.trim() || null, createdAt: t.at },
+      select: { id: true },
+    });
+    evidenceIds.push(ev.id);
+  }
   await writeDisputeEvent(t, {
     disputeId: dispute.id,
     kind: "status_changed",
     fromStatus: null,
     toStatus: "open",
     party: caller.party,
-    metadata: { action: "open", orderId: order.publicId },
+    metadata: { action: "open", orderId: order.publicId, ...(evidenceIds.length ? { evidenceIds } : {}) },
   });
   const heldPayments = await applyDisputeOpened(t, order, payments, caller, dispute);
-  return { dispute, heldPayments };
+  return { dispute, heldPayments, evidenceIds };
 }
 
 /**
@@ -218,7 +232,8 @@ export async function closeDispute(
 
 /**
  * DSP-09/10 (FF_DISPUTE_APPEAL, B-31): `resolved → investigating` (`appeal`, party key), then the dispute holds again
- * (`applyDisputeOpened`: the order is disputed again, BR-PAY-04).
+ * (`applyDisputeOpened`: the order is disputed again, BR-PAY-04). The decision fields (decision, notes, refund,
+ * decided by) stay as they are until a new resolve (ADSP-08) overwrites them; only the status time `resolved_at` clears.
  */
 export async function appealDispute(
   t: TradeContext,
@@ -226,14 +241,15 @@ export async function appealDispute(
   caller: OrderCaller,
   input: { reason: string },
 ): Promise<LockedPayment[]> {
-  await moveDispute(t, graph.dispute, { to: "investigating", action: "appeal", caller, note: input.reason, data: { resolvedAt: null, decision: null, decidedById: null, resolutionNotes: null, refundAmountMinor: null } });
+  await moveDispute(t, graph.dispute, { to: "investigating", action: "appeal", caller, note: input.reason, data: { resolvedAt: null } });
   return applyDisputeOpened(t, graph.order, graph.payments, caller, graph.dispute);
 }
 
 /**
  * ADSP-07 (scope §5 M4, B-96): escalation is a guarded NON-status update (`escalated_at`, `escalated_by_id`,
  * `escalation_reason`; `escalated_to_id` only with FF_ESCALATION_ROUTING on), audit `dispute.escalated`, a staff-only
- * `escalated` event. Closed disputes cannot be escalated (409). Already escalated → the escalation is replaced.
+ * `escalated` event. Only from Open / Investigating / Waiting for Information and only once: anything else → 409
+ * `invalid_state_transition` (attemptedAction `escalate`).
  */
 export async function escalateDispute(
   t: TradeContext,
@@ -244,11 +260,13 @@ export async function escalateDispute(
   assertWritable(caller);
   const d = heldDispute(t, row.id);
   if (!d) throw new Error(`dispute-state: dispute ${row.id} must be locked in this transaction`);
-  if (d.status === "closed")
-    throw conflict("invalid_state_transition", "A closed dispute can't be escalated.", { entity: "dispute", currentStatus: d.status, attemptedAction: "escalate" });
+  if (!(DISPUTE_OPEN_STATUSES as readonly string[]).includes(d.status))
+    throw conflict("invalid_state_transition", `This dispute can't be escalated while ${d.status.replace(/_/g, " ")}.`, { entity: "dispute", currentStatus: d.status, attemptedAction: "escalate" });
+  if (d.escalatedAt)
+    throw conflict("invalid_state_transition", "This dispute is already escalated.", { entity: "dispute", currentStatus: d.status, attemptedAction: "escalate" });
   const routed = t.flags.FF_ESCALATION_ROUTING === true ? (input.escalateToId ?? null) : null;
   const { count } = await t.tx.dispute.updateMany({
-    where: { id: d.id, status: d.status, version: d.version },
+    where: { id: d.id, status: d.status, version: d.version, escalatedAt: null },
     data: { escalatedAt: t.at, escalatedById: caller.party.userId, escalationReason: input.reason, escalatedToId: routed, version: { increment: 1 } },
   });
   if (count !== 1) throw new InvalidTransitionError("dispute", d.status, d.status, "escalate");

@@ -1,4 +1,5 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { Copy, LogOut, MonitorSmartphone, ShieldCheck, ShieldOff } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import {
@@ -34,7 +35,10 @@ import {
 } from "./api";
 import { PanelLoadFailure, PanelSkeleton, SessionExpired, useResource } from "./states";
 
-const NEXT = "/buyer/settings/security";
+/** Sign-in return path: the page this panel is on (WF-029 buyer, WF-055 supplier reuse it). */
+function useNext(): string {
+  return usePathname() || "/buyer/settings/security";
+}
 const WRONG_PASSWORD = new Set(["INVALID_PASSWORD", "INVALID_EMAIL_OR_PASSWORD"]);
 const WRONG_CODE = new Set(["INVALID_CODE", "INVALID_TWO_FACTOR_CODE", "INVALID_TOTP"]);
 
@@ -88,6 +92,7 @@ export function deviceName(ua: string | null | undefined): string {
  * (AUTH-13 list, AUTH-14 sign out another session).
  */
 export function SecuritySettings({ passwordMinLength }: { passwordMinLength: number }) {
+  const NEXT = useNext();
   const me = useResource(getMe);
   return (
     <div className="flex flex-col gap-6" data-testid="security-settings">
@@ -120,6 +125,7 @@ const PW_LABELS: Record<PwKey, string> = {
 };
 
 function PasswordCard({ minLength }: { minLength: number }) {
+  const NEXT = useNext();
   const toast = useToast();
   const [signOutOthers, setSignOutOthers] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -625,6 +631,7 @@ function DisableTwoFactorDialog({
 }
 
 function SessionsCard() {
+  const NEXT = useNext();
   const toast = useToast();
   const sessions = useResource(listSessions);
   const [pending, setPending] = useState<MySession | null>(null);

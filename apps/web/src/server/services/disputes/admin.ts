@@ -254,11 +254,7 @@ export async function requestDisputeInfo(ctx: SessionContext, publicId: string, 
     });
     await writeDisputeEvent(t, { disputeId: g.dispute.id, kind: "info_requested", party: caller.party, metadata: { messageId: m.id, side: "staff", from: input.from } });
     // Notice: the named party in-app + e-mail; the other party in-app only; Disputes staff in-app.
-    const params = { disputePublicId: g.dispute.publicId, orderPublicId: g.order.publicId, status: g.dispute.status, change: "info_requested" as const, infoRequestedFrom: input.from };
-    const data = { disputeId: g.dispute.publicId, orderId: g.order.publicId };
-    t.notices.add("dispute.updated_buyer", { kind: "buyer", companyId: g.order.buyerCompanyId, permission: "buyer.disputes.manage" }, params, { data, inAppOnly: input.from !== "buyer" });
-    t.notices.add("dispute.updated_supplier", { kind: "supplier", companyId: g.order.supplierId, permission: "supplier.disputes.view" }, params, { data, inAppOnly: input.from !== "supplier" });
-    t.notices.add("dispute.updated_staff", { kind: "staff", roles: ["disputes"] }, params, { data, inAppOnly: true });
+    notifyDispute(t, noticeTarget(g), "updated", { change: "info_requested", infoRequestedFrom: input.from });
   });
 }
 
@@ -279,8 +275,7 @@ export async function escalateDisputeCase(ctx: SessionContext, publicId: string,
     publicId,
     meta,
     async (t, g, caller) => {
-      if (!OPEN.includes(g.dispute.status)) throw disputeActionRefused(g.dispute.status, "escalate");
-      if (g.dispute.escalatedAt) throw disputeActionRefused(g.dispute.status, "escalate", "This dispute is already escalated.");
+      // Open / Investigating / Waiting for Information only, and only once: escalateDispute answers 409.
       await escalateDispute(t, g.dispute, caller, { reason: input.reason.trim(), escalateToId: routing ? (input.escalateToId ?? null) : null });
       if (routing && input.escalateToId) {
         await updateOwner(t, g, input.escalateToId);

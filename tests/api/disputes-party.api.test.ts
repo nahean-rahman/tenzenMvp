@@ -72,6 +72,10 @@ describe("DSP-01 buyer intake", () => {
     expect(d.actions).toEqual({ reply: true, addEvidence: true, appeal: false });
 
     const row = await disputeRow(d.id);
+    // The opening event records the evidence filed with it (T5-13).
+    const ev0 = await db.evidence.findFirstOrThrow({ where: { disputeId: row.id } });
+    const opening = await db.disputeEvent.findFirstOrThrow({ where: { disputeId: row.id, kind: "status_changed", toStatus: "open" } });
+    expect(opening.metadata).toMatchObject({ action: "open", orderId: order.publicId, evidenceIds: [ev0.id] });
     expect(row.openedByKind).toBe("buyer");
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).hasOpenDispute).toBe(true);
     expect(await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({ status: "on_hold", holdSource: "dispute", onHoldFromStatus: "pending_clearance" });
@@ -327,9 +331,17 @@ describe("DSP-09 / DSP-10 appeal (FF_DISPUTE_APPEAL, B-31)", () => {
       const view = partyDisputeSchema.parse(await json(await get("supplier", w.sup.sales.jar, d.id)));
       expect(view.actions.appeal).toBe(true);
       expect(view.appealUntil).toBeTruthy();
+      const updatedCount = async (userId: string) => (await noticesOf(d.id, userId)).filter((n) => n.type.startsWith("dispute.updated_")).length;
+      const before = { buyer: await updatedCount(w.buyer.owner.id), supplier: await updatedCount(w.sup.sales.id), staff: await updatedCount(w.staff.disputes.id) };
       const res = await appeal("supplier", w.sup.sales.jar, d.id);
       expect(res.status).toBe(200);
       expect(partyDisputeSchema.parse(await json(res)).status).toBe("investigating");
+      // The decision stays on the row until a new resolve (T5-13); only the status time clears.
+      expect(await disputeRow(d.id)).toMatchObject({ status: "investigating", decision: "claim_rejected", resolutionNotes: "Not supported (fictional).", decidedById: w.staff.disputes.id, resolvedAt: null });
+      // Notices: the other party (buyer) and Disputes staff; the appellant's side (supplier) hears nothing.
+      expect(await updatedCount(w.buyer.owner.id)).toBe(before.buyer + 1);
+      expect(await updatedCount(w.staff.disputes.id)).toBe(before.staff + 1);
+      expect(await updatedCount(w.sup.sales.id)).toBe(before.supplier);
       expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).hasOpenDispute).toBe(true);
       expect(await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({ status: "on_hold", holdSource: "dispute" });
       expect(await auditOf((await disputeRow(d.id)).id)).toContain("dispute.appealed");

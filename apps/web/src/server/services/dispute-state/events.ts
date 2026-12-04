@@ -1,14 +1,14 @@
 // ADR-011 item 8 (CTO D9): the dispute timeline. `writeDisputeEvent` is the ONLY writer of `dispute_events`; it runs in
 // the same transaction as the audit row of the change it records, shaped like `order_events` (ADR-010 item 5). Parties
-// read `visibility = parties` rows only; staff-only kinds (`internal_note`, `escalated`) are always `staff` (CHECK
-// dispute_events_ck). Metadata carries public IDs and statuses only: never IP, user agent, amounts or e-mail addresses.
+// read `visibility = parties` rows only; staff-only kinds (`internal_note`, `escalated`, `assigned`) are always `staff`
+// (CHECK dispute_events_ck requires it for the first two; `assigned` names staff owners, so it is staff-only too). Metadata carries public IDs and statuses only: never IP, user agent, amounts or e-mail addresses.
 import type { DisputeEventKind, DisputeStatus } from "@tenzen/shared";
 import type { OrderParty } from "../order-state/events";
 import type { TradeContext } from "../trade-state";
 
 export const DISPUTE_EVENT_NOTE_MAX = 2000;
 /** Kinds only staff may see (CHECK dispute_events_ck). */
-export const STAFF_ONLY_DISPUTE_EVENT_KINDS: readonly DisputeEventKind[] = ["internal_note", "escalated"];
+export const STAFF_ONLY_DISPUTE_EVENT_KINDS: readonly DisputeEventKind[] = ["internal_note", "escalated", "assigned"];
 
 export interface DisputeEventInput {
   disputeId: string;

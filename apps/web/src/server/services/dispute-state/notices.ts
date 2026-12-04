@@ -12,14 +12,23 @@ export interface DisputeNoticeTarget {
 }
 
 export type DisputeNoticeKind = "opened" | "updated" | "resolved";
+export type DisputeSide = "buyer" | "supplier";
 
-/** One BR-NOT-12 notice to both parties and Disputes staff. */
-export function notifyDispute(
-  t: TradeContext,
-  d: DisputeNoticeTarget,
-  kind: DisputeNoticeKind,
-  o: { change?: "status" | "info_requested" | "message" | "evidence"; infoRequestedFrom?: "buyer" | "supplier" | null; staff?: boolean } = {},
-): void {
+export interface DisputeNoticeOptions {
+  change?: "status" | "info_requested" | "message" | "evidence";
+  /**
+   * ADSP-05 (BR-DSP-08): the party asked for information. With `change: "info_requested"` the named party gets in-app +
+   * e-mail (per NPREF) and the other party in-app only.
+   */
+  infoRequestedFrom?: DisputeSide | null;
+  /** DSP-09/10 appeal: the appellant's side hears nothing (the other party and staff do). */
+  exceptParty?: DisputeSide | null;
+  /** Disputes staff in-app (default true). */
+  staff?: boolean;
+}
+
+/** One BR-NOT-12 notice to the parties and Disputes staff (options above narrow it for ADSP-05 and appeals). */
+export function notifyDispute(t: TradeContext, d: DisputeNoticeTarget, kind: DisputeNoticeKind, o: DisputeNoticeOptions = {}): void {
   const params = {
     disputePublicId: d.publicId,
     orderPublicId: d.order.publicId,
@@ -28,8 +37,12 @@ export function notifyDispute(
     infoRequestedFrom: o.infoRequestedFrom ?? null,
   };
   const data = { disputeId: d.publicId, orderId: d.order.publicId };
-  t.notices.add(`dispute.${kind}_buyer`, { kind: "buyer", companyId: d.order.buyerCompanyId, permission: "buyer.disputes.manage" }, params, { data });
-  t.notices.add(`dispute.${kind}_supplier`, { kind: "supplier", companyId: d.order.supplierId, permission: "supplier.disputes.view" }, params, { data });
+  const named = o.change === "info_requested" && o.infoRequestedFrom ? o.infoRequestedFrom : null;
+  const inAppOnly = (side: DisputeSide) => named !== null && named !== side;
+  if (o.exceptParty !== "buyer")
+    t.notices.add(`dispute.${kind}_buyer`, { kind: "buyer", companyId: d.order.buyerCompanyId, permission: "buyer.disputes.manage" }, params, { data, inAppOnly: inAppOnly("buyer") });
+  if (o.exceptParty !== "supplier")
+    t.notices.add(`dispute.${kind}_supplier`, { kind: "supplier", companyId: d.order.supplierId, permission: "supplier.disputes.view" }, params, { data, inAppOnly: inAppOnly("supplier") });
   if (o.staff !== false) t.notices.add(`dispute.${kind}_staff`, { kind: "staff", roles: ["disputes"] }, params, { data, inAppOnly: true });
 }
 
