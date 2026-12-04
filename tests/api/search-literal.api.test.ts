@@ -9,7 +9,7 @@ import { GET as listPayments } from "../../apps/web/src/app/api/v1/admin/finance
 import { GET as listTickets } from "../../apps/web/src/app/api/v1/support/tickets/route";
 import { makeBuyerCompany } from "./_buyer";
 import { makeOrder, makePayment, supplierCo, type World } from "./_finance";
-import { call, createUser, db, json, uniqueEmail } from "./_helpers";
+import { type Json, call, createUser, db, json, uniqueEmail } from "./_helpers";
 import { staffWith2fa } from "./_staff";
 import { makeTicket } from "./_support";
 
@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 
 const tagOf = () => `t607${randomUUID().slice(0, 6)}`;
-const ids = (body: { items: { id: string }[] }) => body.items.map((i) => i.id).sort();
+const ids = (body: Json) => (body.items as { id: string }[]).map((i) => i.id).sort();
 
 describe("AUSR-01 admin users q (Prisma contains)", () => {
   it("matches %, _ and \\ literally", async () => {

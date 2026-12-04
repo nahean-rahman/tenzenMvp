@@ -27,7 +27,7 @@ beforeAll(async () => {
 
 const ctxOf = async (jar: Jar) => (await resolveSession(new Headers({ cookie: jar.header() }))).ctx!;
 const meta = { ip: "10.9.9.9", userAgent: "tenzen-api-tests" };
-const text = (body: ReadableStream<Uint8Array> | Uint8Array) => new Response(body).text();
+const text = (body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer>) => new Response(body).text();
 
 describe("AUSR-07 users export (streamed)", () => {
   it("streams the same CSV at any page size, newest first with an id tie-breaker; headers, auth and audit unchanged", async () => {
