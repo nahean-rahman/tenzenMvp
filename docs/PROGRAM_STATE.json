@@ -49,8 +49,8 @@
       "status": "in_progress",
       "attempts": 0,
       "branch": "m5-money-trust-support",
-      "updated": "2026-12-03T14:00:00.000Z",
-      "note": "planning done: T5-00..T5-31; next T5-00"
+      "updated": "2026-12-04T10:30:00.000Z",
+      "note": "T5-00..T5-29 and T5-31 done (docs sync T5-29); next T5-30 gate + ship"
     },
     "M6": {
       "status": "pending",

@@ -7,7 +7,7 @@ a Complete Website for the tenzen.shop
 
 Tenzen.shop is a B2B import/export marketplace. It connects verified Bangladeshi manufacturers, suppliers and exporters with international buyers (mainly the USA and EU) and with domestic buyers in Bangladesh.
 
-V1 targets a verified **staging** deployment. Production is out of scope. Status: **M0 Foundations** is merged into `develop` (staging). **M1 Supply side** is built on branch `m1-supply` and not yet merged. See `docs/PROJECT_STATUS.md` for the current milestone.
+V1 targets a verified **staging** deployment. Production is out of scope. Status: **M0–M4** (foundations, supply side, discovery, quoting, orders and fulfilment) are merged into `develop` (staging). **M5 Money, trust, support** is built on branch `m5-money-trust-support` and not yet merged; its gate (T5-30) is next. See `docs/PROJECT_STATUS.md` for the current milestone.
 
 ## Apps and routes
 V1 has four apps in one Next.js application. They share one design system, one component library and one data model.
