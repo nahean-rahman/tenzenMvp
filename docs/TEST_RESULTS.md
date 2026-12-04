@@ -94,3 +94,4 @@ Only record runs that actually happened.
 | 2026-12-04 | `7d256c2` | local (T5-29 docs sync session, throwaway DB via `scripts/with-db.mjs`) | api (`pnpm test:api`), 114 files | 1337 | 0 | 0 | — |
 | 2026-12-04 | T5-29 docs commits | local | `node scripts/trace-check.mjs M5`; `node scripts/docs-check.mjs M5` | TRACE M5 PASS (126/126 screens, 445/445 APIs); DOCS m5 PASS (44 docs) | 0 | — | — |
 | 2026-12-04 | — | — | **M5 gate `./scripts/verify.sh M5` (T5-30)** | pending | — | — | not run yet |
+| 2026-12-05 | 17e92ef + T6-18 test changes | local (clean worktree, throwaway DB) | e2e/marketplace/seo.spec.ts + seo-review-fixes.spec.ts, chromium-1280 | 18 | 0 | 0 | T6-18: staging run 47397014703 failures (5) were a deleted journey product in the edge-cached sitemap; specs now sample seeded records |

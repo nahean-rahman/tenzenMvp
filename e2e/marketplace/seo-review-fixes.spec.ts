@@ -12,6 +12,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { isolateClient, siteAbs, siteUrl } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { db } from "../supplier/helpers";
+import { isSeededLoc } from "./seeded";
 
 const WIDE = "chromium-1280";
 
@@ -30,13 +31,19 @@ const ogImagesOf = (html: string) =>
     m[1]!.replace(/&amp;/g, "&"),
   );
 
-/** First `n` paths of a sitemap segment (only public URLs are listed there). */
+/**
+ * First `n` paths of a sitemap segment (only public URLs are listed there). Product and supplier segments yield only
+ * seeded records: on a shared remote database a test-created record can still sit in the edge-cached segment after its
+ * spec deleted it (./seeded.ts, CI run 47397014703).
+ */
 async function sitemapPaths(page: Page, file: string, n = 1): Promise<string[]> {
   const res = await page.request.get(`/sitemaps/${file}`);
   if (res.status() !== 200) return [];
+  const stableOnly = /^(products|suppliers)-\d+\.xml$/.test(file);
   return [...(await res.text()).matchAll(/<loc>([^<]+)<\/loc>/g)]
-    .slice(0, n)
-    .map((m) => new URL(m[1]!).pathname);
+    .map((m) => new URL(m[1]!).pathname)
+    .filter((path) => !stableOnly || isSeededLoc(path))
+    .slice(0, n);
 }
 
 async function rawHtml(request: APIRequestContext, path: string) {
