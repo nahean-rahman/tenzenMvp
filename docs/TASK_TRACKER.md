@@ -332,6 +332,7 @@ These are notes for the M6 plan, with sources in brackets. None of them blocks t
 | C6-7 | 2FA attempt-limit session end: if the DELETE-and-audit statement fails, retry once and log the request id (security M5 re-check L-1, reviewer N2). | backend |
 | C6-8 | Scheduled purge of stale `rate_limits` rows, including `tz:2fa-session:*` (security L-2, reviewer N1). | backend |
 | C6-9 | API tests: exactly one `auth.two_factor_attempts_exceeded` row per ended session under 12 parallel attempts; early 401 `INVALID_TWO_FACTOR_COOKIE` with no session and no challenge cookie, never 429 (reviewer SF-1). | backend |
+| C6-10 | About 25 components still move focus in a later animation frame without the guard `ec8d76a` added to `use-form.ts`, for example ticket-new-screen, rfq-create-screen and product-form. Apply the same rule there: move focus only if it is still where it was when the submit was rejected. | frontend |
 
 ## M5 parallel batches
 At most 4 agents run at once on `m5-money-trust-support` (same branch, no worktrees). Tasks in one wave touch non-overlapping files. Lanes as in M4: contracts = `docs/api/openapi.yaml`, `docs/API_INVENTORY.md`; schema = `packages/db/prisma/`, `packages/db/seed/`, `docs/DATABASE_SCHEMA.md`; ADR = `docs/DECISIONS.md`; backend = `apps/web/src/server/**`, `apps/web/src/app/api/**`, `packages/shared/**`; frontend = `apps/web/src/app/{buyer,supplier,admin,support}/**`, `apps/web/src/components/**`; DS = `packages/ui/**`; qa = `e2e/**`.
