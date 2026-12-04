@@ -22,4 +22,20 @@ cd "$(dirname "$0")/.."
 pnpm --filter @tenzen/db db:generate
 pnpm --filter @tenzen/db db:migrate:deploy
 pnpm --filter @tenzen/db db:seed
+# T6-15 (KNOWN_ISSUES Perf S4): WebP renditions for public images stored without them (DEPLOYMENT_GUIDE "Image
+# renditions backfill"). Idempotent; it reads the same Preview DATABASE_URL and BLOB_READ_WRITE_TOKEN as the seed and
+# prints neither. Runs on `develop` (staging) builds only, because milestone previews share the same database and Blob
+# store and build on every push (each run reads every public image's renditions from Blob). RENDITIONS_BACKFILL=1 in
+# the build environment forces a run on any Preview build. Non-fatal: a failed image (original missing from storage)
+# keeps the original as the `?w=` fallback, so it warns instead of blocking the staging deploy.
+if [ "${VERCEL_GIT_COMMIT_REF:-}" = "develop" ] || [ "${RENDITIONS_BACKFILL:-}" = "1" ]; then
+  echo "renditions backfill: start"
+  if (cd apps/web && pnpm exec tsx src/server/images/backfill-cli.ts); then
+    echo "renditions backfill: done"
+  else
+    echo "WARNING renditions backfill: exited non-zero (see 'skipped <id>' lines above); originals stay the ?w= fallback"
+  fi
+else
+  echo "renditions backfill: skipped (runs on develop builds, or with RENDITIONS_BACKFILL=1)"
+fi
 pnpm --filter @tenzen/web build
