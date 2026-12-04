@@ -2,10 +2,10 @@
 // Rules (BR-GEN-19, D-10, CLAUDE.md):
 // - D-10 proposed-screen flags default ON in development, test and staging, OFF in production unless set.
 // - Every other proposed flag defaults OFF everywhere until the founder approves the rule.
-// - Release switches (M2 decision D2) default OFF everywhere until their milestone ships; they are not business rules.
+// - The M2 decision D2 release switches were all removed once their milestones shipped (T5-00, T6-00).
 // A row in `feature_flags` is an explicit override of the default.
 
-export type FlagKind = "d10" | "proposed" | "release";
+export type FlagKind = "d10" | "proposed";
 
 export interface FlagDef {
   key: string;
@@ -154,33 +154,19 @@ export const PROPOSED_FLAGS = [
   "FF_VERIFICATION_SUBMIT_CHECK",
 ] as const;
 
-/**
- * Release switches (M2 scope, CTO decision D2): hide entry points to screens of a later milestone until that milestone
- * ships and re-tests the earlier screens. Off until listed in SHIPPED_RELEASES.
- * ADR-007 §8: the value is code-only. `feature_flags` rows for these keys are ignored, so no database toggle can expose
- * a call to action whose target screen does not exist; the milestone that ships the target flips the code default, and
- * the first task of the next milestone removes the switch so the entry points become unconditional. The M3 quoting and
- * M4 orders switches were removed that way in T5-00 (M5 scope §9 D1, carry-over C5-5).
- * M3 CTO decision D4 adds FF_RELEASE_M5_MONEY_SUPPORT (supplier, admin and support links to M5 pages); shipped (on)
- * in T5-19 (M5 D1).
- */
-export const RELEASE_FLAGS = [
-  {
-    key: "FF_RELEASE_M5_MONEY_SUPPORT",
-    kind: "release",
-    source: "M3 scope D4 (M5 finance, disputes, audit, admin settings and support console pages)",
-  },
-] as const satisfies readonly FlagDef[];
+// Release switches (M2 scope, CTO decision D2; ADR-007 §8) hid entry points to screens of a later milestone until it
+// shipped; the next milestone's first task then removed each one so its entry points became unconditional. The M3
+// quoting and M4 orders switches were removed in T5-00 (M5 scope §9 D1) and the M5 money and support switch in T6-00
+// (M6), so none is left: every registered flag is a D-10 or a proposed flag. Leftover `feature_flags` rows of a removed
+// switch are unknown keys, which resolveFlags ignores (CFG-01 never exposes them).
 
 export type D10FlagKey = (typeof D10_FLAGS)[number]["key"];
 export type ProposedFlagKey = (typeof PROPOSED_FLAGS)[number];
-export type ReleaseFlagKey = (typeof RELEASE_FLAGS)[number]["key"];
-export type FlagKey = D10FlagKey | ProposedFlagKey | ReleaseFlagKey;
+export type FlagKey = D10FlagKey | ProposedFlagKey;
 
 export const FLAG_DEFS: readonly FlagDef[] = [
   ...D10_FLAGS,
   ...PROPOSED_FLAGS.map((key) => ({ key, kind: "proposed" as const, source: "docs/BLOCKERS.md" })),
-  ...RELEASE_FLAGS,
 ];
 export const FLAG_KEYS: readonly FlagKey[] = FLAG_DEFS.map((f) => f.key as FlagKey);
 
@@ -194,27 +180,12 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
   return FLAG_DEFS.find((f) => f.key === key)?.kind;
 }
 
-/**
- * Release switches whose target milestone has shipped (code default on). The shipped M3 and M4 switches were removed
- * in T5-00 (D1). M5 (T5-19, ADR-007 §8 M5 amendment, D1) ships FF_RELEASE_M5_MONEY_SUPPORT: every M5 finance, dispute,
- * audit, admin settings, notification-centre and support console screen exists, so the switch is on in every
- * environment. It is removed in the first M6 task.
- */
-const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = ["FF_RELEASE_M5_MONEY_SUPPORT"];
-
 /** The value a flag has when no `feature_flags` row overrides it. */
 export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
-  const kind = flagKind(key);
-  if (kind === "release") return SHIPPED_RELEASES.includes(key as ReleaseFlagKey);
-  return kind === "d10" && appEnv !== "production";
+  return flagKind(key) === "d10" && appEnv !== "production";
 }
 
-/** Whether a `feature_flags` row may override the default (release switches are code-only, ADR-007 §8). */
-export function isOverridable(key: FlagKey): boolean {
-  return flagKind(key) !== "release";
-}
-
-/** Resolves every registered flag: override rows win (except for release switches); unknown rows are ignored. */
+/** Resolves every registered flag: override rows win; unknown rows (e.g. removed release switches) are ignored. */
 export function resolveFlags(
   appEnv: AppEnv,
   overrides: readonly { key: string; enabled: boolean }[],
@@ -222,8 +193,7 @@ export function resolveFlags(
   const byKey = new Map(overrides.map((o) => [o.key, o.enabled]));
   const out = {} as Record<FlagKey, boolean>;
   for (const key of FLAG_KEYS) {
-    const override = isOverridable(key) ? byKey.get(key) : undefined;
-    out[key] = override ?? defaultFlagValue(key, appEnv);
+    out[key] = byKey.get(key) ?? defaultFlagValue(key, appEnv);
   }
   return out;
 }

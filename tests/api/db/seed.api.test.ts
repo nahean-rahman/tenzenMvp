@@ -24,7 +24,8 @@ import { isolatedDatabase, runSeed, tableCounts } from "./_helpers";
 import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-rules";
 import { NOW, addDays, uid } from "../../../packages/db/seed/helpers";
 import { repairSeedBuyerContacts } from "../../../packages/db/seed/repair";
-import { M3_FEATURE_FLAGS, M4_FEATURE_FLAGS, M5_FEATURE_FLAGS, RELEASE_FEATURE_FLAGS } from "../../../packages/db/seed/ops";
+import * as seedOps from "../../../packages/db/seed/ops";
+import { M3_FEATURE_FLAGS, M4_FEATURE_FLAGS, M5_FEATURE_FLAGS } from "../../../packages/db/seed/ops";
 import { NOTIFICATION_EVENT_KEYS } from "../../../packages/db/seed/data/money-support";
 
 // The seed runs in its own fresh database: other API tests insert users, companies and categories into the
@@ -81,10 +82,10 @@ const EXPECTED: Record<string, number> = {
   tickets: 11, // + M5: TKT-8822..8825, 8827..8829, 8831
   ticket_messages: 22,
   kb_articles: 15, // KB-0101..0105 + 8 WF-030 Help Center articles (M2 scope §6.7) + M5: KB-0114/0115 drafts
-  feature_flags: 100, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
-  // 11 M2 proposed flags and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags, the M3 release switch
-  // FF_RELEASE_M5_MONEY_SUPPORT and 11 M4 proposed flags (B-84..B-92, T4-08; B-94, B-95, T4-43). The 2 M2 release
-  // switches (M3 quoting, M4 orders) were removed in T5-00 (M5 scope §9 D1), so the seed no longer writes them.
+  feature_flags: 99, // + FF_STAFF_NO_COMPANY, FF_SUPPORT_NO_ADMIN_CONSOLE, 8 M1 proposed flags, 2 M1 review flags,
+  // 11 M2 proposed flags and FF_SEARCH_RANKING_BOOSTS (B-66), 10 M3 proposed flags and 11 M4 proposed flags
+  // (B-84..B-92, T4-08; B-94, B-95, T4-43). The release switches (M3 quoting, M4 orders: T5-00, M5 scope §9 D1;
+  // M5 money and support: T6-00, ADR-007 §8) were removed, so the seed no longer writes them.
   // + 7 M5 proposed flags (B-31, B-58, B-96..B-99, B-101) + 2 from the M5 review fix loop (B-102, B-103; T5-28).
   // (all off)
   system_settings: 10,
@@ -314,11 +315,13 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     // (off) before T3-08 registers them in @tenzen/shared; the union keeps this exact once they are registered.
     // The M4 proposed flags (B-84..B-92) are registered by T4-08 and seeded off in the same change.
     // The M5 proposed flags (B-31, B-58, B-96..B-99, B-101) are seeded off (T5-05) before T5-07 registers them.
-    const m3 = [...M3_FEATURE_FLAGS, ...M4_FEATURE_FLAGS, ...M5_FEATURE_FLAGS, "FF_RELEASE_M5_MONEY_SUPPORT"];
+    const m3 = [...M3_FEATURE_FLAGS, ...M4_FEATURE_FLAGS, ...M5_FEATURE_FLAGS];
     expect(M4_FEATURE_FLAGS).toHaveLength(11);
     // + FF_FX_RATE_SANITY_BAND (B-102) and FF_SETTLEMENT_AGGREGATE_THRESHOLD (B-103) from the M5 review fix loop (T5-28).
     expect(M5_FEATURE_FLAGS).toHaveLength(9);
-    expect(RELEASE_FEATURE_FLAGS).toEqual(["FF_RELEASE_M5_MONEY_SUPPORT"]);
+    // No release switch is seeded or exported any more (T5-00, T6-00): no row key starts with FF_RELEASE_.
+    expect("RELEASE_FEATURE_FLAGS" in seedOps).toBe(false);
+    expect(flags.filter((f) => f.key.startsWith("FF_RELEASE_"))).toEqual([]);
     expect(flags.map((f) => f.key).sort()).toEqual([...new Set([...FLAG_KEYS, ...m3])].sort());
     for (const key of m3) expect(flags.find((f) => f.key === key)?.enabled, key).toBe(false);
     expect(flags.filter((f) => f.enabled).map((f) => f.key).sort()).toEqual(

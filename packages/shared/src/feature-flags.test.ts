@@ -4,16 +4,16 @@ import {
   D10_FLAGS,
   FLAG_KEYS,
   PROPOSED_FLAGS,
-  RELEASE_FLAGS,
   defaultFlagValue,
   flagKind,
-  isOverridable,
+  isFlagKey,
   resolveFlags,
 } from "./feature-flags";
 
-// The removed M3 quoting / M4 orders release switches (T5-00, M5 scope §9 D1), built from parts so the old keys only
-// appear in the docs history.
-const REMOVED_RELEASES = ["M3_QUOTING", "M4_ORDERS"].map((k) => `FF_RELEASE_${k}`);
+// The removed release switches, built from parts so the old keys only appear in the docs history: M3 quoting and M4
+// orders (T5-00, M5 scope §9 D1) and M5 money and support (T6-00, ADR-007 §8).
+const REMOVED_RELEASES = ["M3_QUOTING", "M4_ORDERS", "M5_MONEY_SUPPORT"].map((k) => `FF_RELEASE_${k}`);
+const ENVS = ["development", "test", "staging", "production"] as const;
 
 describe("feature flag defaults (BR-GEN-19, D-10)", () => {
   it("D-10 flags are on outside production and off in production", () => {
@@ -25,13 +25,13 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     }
   });
 
-  it("every other proposed flag is off by default everywhere", () => {
-    // The shipped M5 release switch is the one exception (T5-19, ADR-007 §8 M5 amendment, D1; pinned below). The
-    // shipped M3 and M4 switches were removed in T5-00, not left on.
-    const d10 = new Set<string>([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M5_MONEY_SUPPORT"]);
+  it("every other flag is a proposed flag, off by default everywhere", () => {
+    // No exception is left: the shipped release switches were removed (T5-00, T6-00), not left on.
+    const d10 = new Set<string>(D10_FLAGS.map((f) => f.key));
     for (const key of FLAG_KEYS.filter((k) => !d10.has(k)))
       for (const env of ["development", "test", "staging", "production"] as const)
         expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
+    for (const key of FLAG_KEYS.filter((k) => !d10.has(k))) expect(flagKind(key), key).toBe("proposed");
   });
 
   it("override rows win and unknown rows are ignored", () => {
@@ -47,18 +47,19 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 100 unique flags, without the retired duplicate names or the removed M3/M4 release switches", () => {
+  it("registers 99 unique flags, without the retired duplicate names or the removed release switches", () => {
     // 45 at M0 kickoff + FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) + FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46)
     // + 8 M1 proposed flags (scope §2, B-49..B-52) + 2 from the M1 review (B-56, B-57)
     // + 11 M2 proposed flags (scope §2, B-60..B-64) + 2 M2 release switches (scope D2)
     // + FF_SEARCH_RANKING_BOOSTS (ADR-006 §6, BR-DISC-20, B-66)
-    // + 10 M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79) + FF_RELEASE_M5_MONEY_SUPPORT (M3 scope D4)
+    // + 10 M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79) + the M5 money and support switch (M3 scope D4)
     // + 9 M4 proposed flags (scope §4/§9, B-84..B-92; T4-08) + 2 from the M4 review fix loop (B-94, B-95; T4-43)
     // - the 2 M2 release switches for M3 quoting and M4 orders (removed in T5-00, M5 scope §9 D1)
     // + 7 M5 proposed flags (scope §4 "New flags", B-31, B-58, B-96..B-99, B-101; T5-07)
-    // + 2 from the M5 review fix loop (B-102, B-103; T5-28).
-    expect(FLAG_KEYS).toHaveLength(100);
-    expect(new Set(FLAG_KEYS).size).toBe(100);
+    // + 2 from the M5 review fix loop (B-102, B-103; T5-28)
+    // - the M5 money and support release switch (removed in T6-00, ADR-007 §8).
+    expect(FLAG_KEYS).toHaveLength(99);
+    expect(new Set(FLAG_KEYS).size).toBe(99);
     for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL", ...REMOVED_RELEASES])
       expect(FLAG_KEYS).not.toContain(retired);
     expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
@@ -145,9 +146,9 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m3]));
     for (const key of m3) {
       expect(flagKind(key), key).toBe("proposed");
-      expect(isOverridable(key), key).toBe(true);
       for (const env of ["development", "test", "staging", "production"] as const)
         expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+      expect(resolveFlags("staging", [{ key, enabled: true }])[key], key).toBe(true);
     }
   });
 
@@ -168,7 +169,7 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m4]));
     for (const key of m4) {
       expect(flagKind(key), key).toBe("proposed");
-      expect(isOverridable(key), key).toBe(true);
+      expect(resolveFlags("staging", [{ key, enabled: true }])[key], key).toBe(true);
       for (const env of ["development", "test", "staging", "production"] as const) {
         expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
         expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
@@ -176,46 +177,31 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     }
   });
 
-  it("registers one release switch, FF_RELEASE_M5_MONEY_SUPPORT, on everywhere since M5 shipped it (M3 D4; M5 D1, T5-19)", () => {
-    // The M3 quoting (shipped T3-30) and M4 orders (shipped T4-36) switches were removed in T5-00 (M5 D1,
-    // C5-5): their entry points are unconditional and the keys are no longer registered or resolved.
-    // FF_RELEASE_M5_MONEY_SUPPORT flipped to on in T5-19 (ADR-007 §8 M5 amendment): every M5 screen exists.
-    expect(RELEASE_FLAGS.map((f) => f.key)).toEqual(["FF_RELEASE_M5_MONEY_SUPPORT"]);
-    for (const { key } of RELEASE_FLAGS)
-      for (const env of ["development", "test", "staging", "production"] as const)
-        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(true);
+  it("registers no release switch: the shipped M3, M4 and M5 switches are removed (T5-00; T6-00, ADR-007 §8)", () => {
+    // M3 quoting (shipped T3-30) and M4 orders (shipped T4-36) were removed in T5-00 (M5 D1, C5-5); M5 money and
+    // support (shipped on in T5-19, M5 D1) in T6-00. Their entry points are unconditional, so no key is registered.
+    for (const key of REMOVED_RELEASES) {
+      expect(FLAG_KEYS, key).not.toContain(key);
+      expect(isFlagKey(key), key).toBe(false);
+    }
+    expect(FLAG_KEYS.filter((k) => k.startsWith("FF_RELEASE_"))).toEqual([]);
+    expect(new Set(FLAG_KEYS.map((k) => flagKind(k)))).toEqual(new Set(["d10", "proposed"]));
   });
 
-  it("the M5 switch default holds in every environment, DB overrides are ignored, removed switches resolve to nothing (ADR-007 §8)", () => {
-    for (const env of ["development", "test", "staging", "production"] as const) {
-      // Code default after T5-19 (ADR-007 §8 M5 amendment, D1): on. Rows of either value never change it.
-      expect(defaultFlagValue("FF_RELEASE_M5_MONEY_SUPPORT", env), env).toBe(true);
+  it("leftover rows of the removed release switches resolve to nothing in every environment (CFG-01)", () => {
+    for (const env of ENVS)
       for (const enabled of [true, false]) {
-        const flags = resolveFlags(env, [
-          { key: "FF_RELEASE_M5_MONEY_SUPPORT", enabled },
-          ...REMOVED_RELEASES.map((key) => ({ key, enabled })),
-        ]);
-        expect(flags.FF_RELEASE_M5_MONEY_SUPPORT, `${env} row=${enabled}`).toBe(true);
-        // Leftover rows of the removed switches are unknown keys: ignored, never exposed (CFG-01).
+        const flags = resolveFlags(env, REMOVED_RELEASES.map((key) => ({ key, enabled })));
+        // Unknown keys: ignored, never exposed, and they change no registered flag.
         for (const key of REMOVED_RELEASES) expect(key in flags, `${key} ${env} row=${enabled}`).toBe(false);
+        expect(flags, `${env} row=${enabled}`).toEqual(resolveFlags(env, []));
       }
-    }
-    expect(flagKind("FF_RELEASE_M5_MONEY_SUPPORT")).toBe("release");
-    expect(isOverridable("FF_RELEASE_M5_MONEY_SUPPORT")).toBe(false);
   });
 
-  it("release switches ignore feature_flags override rows (ADR-007 §8)", () => {
-    for (const { key } of RELEASE_FLAGS) {
-      expect(flagKind(key)).toBe("release");
-      expect(isOverridable(key)).toBe(false);
-      for (const env of ["development", "test", "staging", "production"] as const)
-        for (const enabled of [true, false])
-          // The only switch, FF_RELEASE_M5_MONEY_SUPPORT, ships on (T5-19, D1); an off row cannot turn it off.
-          expect(resolveFlags(env, [{ key, enabled }])[key], `${key} ${env} row=${enabled}`).toBe(true);
-    }
-    // Other kinds stay overridable.
-    expect(isOverridable("FF_COLLECTIONS")).toBe(true);
-    expect(isOverridable("FF_SUPPLIER_METRICS")).toBe(true);
+  it("every registered flag honours feature_flags override rows, both ways", () => {
+    for (const key of FLAG_KEYS)
+      for (const enabled of [true, false])
+        expect(resolveFlags("staging", [{ key, enabled }])[key], `${key} row=${enabled}`).toBe(enabled);
     expect(resolveFlags("staging", [{ key: "FF_SUPPLIER_METRICS", enabled: true }]).FF_SUPPLIER_METRICS).toBe(true);
   });
 
@@ -225,16 +211,16 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(false);
   });
 
-  it("staging: only the D-10 flags and the shipped M5 switch are on by default (M2 scope §2; M5 D1, T5-19)", () => {
+  it("staging: only the D-10 flags are on by default (M2 scope §2; release switches removed in T5-00 and T6-00)", () => {
     const on = Object.entries(resolveFlags("staging", []))
       .filter(([, v]) => v)
       .map(([k]) => k)
       .sort();
-    expect(on).toEqual([...D10_FLAGS.map((f) => f.key), "FF_RELEASE_M5_MONEY_SUPPORT"].sort());
+    expect(on).toEqual(D10_FLAGS.map((f) => f.key).sort());
     expect(on).toEqual(expect.arrayContaining(["FF_COLLECTIONS", "FF_FEATURED_SUPPLIERS_HUB", "FF_SAVED_SEARCHES"]));
   });
 
-  it("staging-cron.yml MUST_BE_OFF lists registered off-by-default keys, including every M4 proposed flag (T4-12; M5 switch dropped in T5-19)", () => {
+  it("staging-cron.yml MUST_BE_OFF lists registered off-by-default keys, including every M4 proposed flag (T4-12; no release switch, T6-00)", () => {
     const wf = readFileSync(new URL("../../../.github/workflows/staging-cron.yml", import.meta.url), "utf8");
     const m = /MUST_BE_OFF: >-\n((?: {12}\S.*\n)+)/.exec(wf);
     expect(m).not.toBeNull();
@@ -249,8 +235,8 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     );
     expect(m4).toHaveLength(11);
     expect(keys).toEqual(expect.arrayContaining(m4));
-    // The M5 release switch ships on (T5-19, ADR-007 §8 M5 amendment: devops drops it from MUST_BE_OFF with the flip).
-    expect(keys).not.toContain("FF_RELEASE_M5_MONEY_SUPPORT");
+    // The M5 release switch shipped on (T5-19) and was removed (T6-00): no removed switch may be listed.
+    for (const key of REMOVED_RELEASES) expect(keys).not.toContain(key);
     // M5 is on `develop` (PR #41), so CRON-07/08 are no longer pending (C6-2): no route may 404, every cron route
     // is deployed and a 404 from any of them fails the run (T5-28, review R8).
     expect(wf).toMatch(/PENDING_ROUTES: ""/);
