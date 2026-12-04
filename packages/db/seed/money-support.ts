@@ -29,6 +29,7 @@ import {
   type TicketDef,
   type TicketPriority,
 } from "./data/money-support";
+import { seedSupplierBankAccounts } from "./bank-accounts";
 import { M4_ORDERS } from "./data/fulfilment";
 import { DRAFT_NOTE } from "./data/help";
 import { publicIds, pid, seedFiles, takenIds, type FileSpec } from "./fulfilment";
@@ -111,6 +112,7 @@ export async function seedMoneySupport(db: Db): Promise<void> {
   await seedPayments(db, present);
   await seedPaymentTimeline(db, ord);
   await seedSettlements(db, present);
+  await seedSupplierBankAccounts(db); // UX-4: the account the settlements' last 4 point at
   await seedInvoices(db, present);
   await seedDisputeTimeline(db, ord);
   await seedTickets(db);
