@@ -17,7 +17,6 @@ import {
   type DisputeCreateInput,
   type DisputeEvidenceCreateInput,
   type DisputeMessageCreateInput,
-  type OrderStatus,
   can,
 } from "@tenzen/shared";
 import { audit, type RequestMeta } from "../../audit";
@@ -27,6 +26,12 @@ import { conflict, notFound } from "../../http/errors";
 import { assertWriteAllowed } from "../../http/write-gate";
 import type { SessionContext } from "../../session";
 import { appealDispute, createDispute, moveDispute, notifyDispute, writeDisputeEvent } from "../dispute-state";
+import {
+  BUYER_DISPUTE_WINDOW,
+  EXTENDED_DISPUTE_WINDOW,
+  SUPPLIER_DISPUTE_CLOSED,
+  disputeWindowOpen,
+} from "../dispute-access";
 import { buyerCanReadOrder, orderAccessSelect, supplierCanReadOrder } from "../order-access";
 import { lockDisputeGraph, lockOrderGraph, orderCaller, type LockedDispute, type LockedOrder } from "../order-state";
 import { runTradeTransaction, type TradeContext } from "../trade-state";
@@ -43,26 +48,10 @@ import { DISPUTE_APPEAL_DAYS, loadDisputeDetail, loadEvidenceDtos, messageDtos, 
 const OPEN_KEY = { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.open" } as const;
 const WRITE_KEY = { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.respond" } as const;
 
-/** BR-DSP-04: the order statuses a party may open a dispute from (flag off). */
-export const BUYER_DISPUTE_WINDOW: readonly OrderStatus[] = ["in_transit", "delivered"];
-export const SUPPLIER_DISPUTE_CLOSED: readonly OrderStatus[] = ["completed", "cancelled", "rejected"];
-/** BR-DSP-05 (proposed, FF_DISPUTE_WINDOW_EXTENDED): both parties, Accepted through Payment Cleared. */
-export const EXTENDED_DISPUTE_WINDOW: readonly OrderStatus[] = [
-  "accepted",
-  "processing",
-  "ready_for_shipment",
-  "shipped",
-  "in_transit",
-  "delivered",
-  "payment_cleared",
-];
+/** BR-DSP-04 / BR-DSP-05 window (dispute-access, shared with the order pages' `actions`, T5-19). */
+export { BUYER_DISPUTE_WINDOW, EXTENDED_DISPUTE_WINDOW, SUPPLIER_DISPUTE_CLOSED, disputeWindowOpen };
 /** BR-DSP-14 (proposed, FF_DISPUTE_MEDIATION): the first-response target. */
 const FIRST_RESPONSE_MS = 48 * 3_600_000;
-
-export function disputeWindowOpen(side: DisputeParty, status: OrderStatus, extended: boolean): boolean {
-  if (extended) return EXTENDED_DISPUTE_WINDOW.includes(status);
-  return side === "buyer" ? BUYER_DISPUTE_WINDOW.includes(status) : !SUPPLIER_DISPUTE_CLOSED.includes(status);
-}
 
 const target = (order: Pick<LockedOrder, "publicId" | "buyerCompanyId" | "supplierId">, d: Pick<LockedDispute, "publicId" | "status">) => ({
   publicId: d.publicId,

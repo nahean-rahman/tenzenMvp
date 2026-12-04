@@ -271,9 +271,14 @@ export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
   resolved: "Resolved",
   closed: "Closed",
 };
-/** Party dispute page (CTO D7: intake and case view share `/<side>/orders/:id/dispute`) and the admin case. */
+/**
+ * Party dispute page (CTO D7: intake and case view share `/<side>/orders/:id/dispute`; `?case=` opens the case, T5-19)
+ * and the admin case.
+ */
 export const disputeLink = (workspace: "buyer" | "supplier" | "admin", d: { orderPublicId: string; disputePublicId: string }) =>
-  workspace === "admin" ? `/admin/disputes/${d.disputePublicId}` : `/${workspace}/orders/${d.orderPublicId}/dispute`;
+  workspace === "admin"
+    ? `/admin/disputes/${d.disputePublicId}`
+    : `/${workspace}/orders/${d.orderPublicId}/dispute?case=${d.disputePublicId}`;
 /** Requester ticket page (`/buyer/support/:id`, `/supplier/support/:id`) and the support console ticket. */
 export const ticketLink = (workspace: "buyer" | "supplier" | "support", ticketPublicId: string) =>
   workspace === "support" ? `/support/tickets/${ticketPublicId}` : `/${workspace}/support/${ticketPublicId}`;

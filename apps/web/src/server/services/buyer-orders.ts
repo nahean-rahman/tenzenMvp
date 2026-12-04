@@ -37,6 +37,7 @@ import { db } from "../db";
 import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
+import { orderDisputeRefs, partyMayOpenDispute } from "./dispute-access";
 import { assertNotSelfOrder, assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect } from "./order-access";
 import {
   assertOrderMoney,
@@ -242,7 +243,10 @@ async function reviewedOrderIds(orderIds: readonly string[]): Promise<Set<string
 /** components/schemas/BuyerOrderActions (BR-GEN-10): viewers get every action false. */
 export function buyerOrderActions(
   ctx: SessionContext,
-  o: Pick<OrderViewRow, "status" | "buyerCompanyId" | "inquiryId" | "acceptanceDeadline" | "deliveryConfirmedAt">,
+  o: Pick<
+    OrderViewRow,
+    "status" | "buyerCompanyId" | "supplierId" | "hasOpenDispute" | "inquiryId" | "acceptanceDeadline" | "deliveryConfirmedAt"
+  >,
   at: Date,
   flags: Partial<Flags>,
   reviewed: boolean,
@@ -270,8 +274,8 @@ export function buyerOrderActions(
       !ctx.impersonation &&
       o.status === "completed" &&
       !reviewed,
-    // Disputes are M5 (FF_RELEASE_M5_MONEY_SUPPORT off).
-    reportProblem: false,
+    // WF-026 "Report a problem" (T5-19): exactly when DSP-01 would accept an intake now (BR-DSP-03/04, BR-IMP-02).
+    reportProblem: partyMayOpenDispute(ctx, "buyer", o, flags.FF_DISPUTE_WINDOW_EXTENDED === true),
   };
 }
 
@@ -281,7 +285,8 @@ export async function buyerOrderView(ctx: SessionContext, orderId: string, flags
   const f = flags ?? (await getFlags());
   const { core, supplierRef, parts } = await orderDetailCore(db(), ctx, o, at, "party");
   const reviewed = o.status === "completed" && (await reviewedOrderIds([o.id])).has(o.id);
-  return { ...core, supplier: supplierRef, ...parts, actions: buyerOrderActions(ctx, o, at, f, reviewed) };
+  const disputes = await orderDisputeRefs(db(), ctx, o);
+  return { ...core, supplier: supplierRef, ...parts, disputes, actions: buyerOrderActions(ctx, o, at, f, reviewed) };
 }
 
 // ---- ORD-05 list ----------------------------------------------------------------------------------------------------

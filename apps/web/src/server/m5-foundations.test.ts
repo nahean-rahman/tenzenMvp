@@ -48,8 +48,10 @@ describe("M5 notification templates (scope §8)", () => {
     expect(T["dispute.updated_buyer"].render(d)).toEqual({
       title: "Dispute DSP-1001 updated",
       body: "Status: Waiting for Information\nTenzen asked the supplier for more information.",
-      link: "/buyer/orders/ORD-24018/dispute",
+      // T5-19 contract gap: the party link opens the case itself (`?case=`), not the intake.
+      link: "/buyer/orders/ORD-24018/dispute?case=DSP-1001",
     });
+    expect(T["dispute.updated_supplier"].render(d).link).toBe("/supplier/orders/ORD-24018/dispute?case=DSP-1001");
     expect(T["dispute.opened_staff"].render(d).link).toBe("/admin/disputes/DSP-1001");
     expect(T["ticket.updated_supplier"].render({ ticketPublicId: "TKT-1", subject: "s", status: "resolved", change: "reply" }).link).toBe("/supplier/support/TKT-1");
     expect(T["ticket.updated_agent"].render({ ticketPublicId: "TKT-1", subject: "s", status: "assigned", change: "assigned" })).toMatchObject({ title: "Ticket TKT-1 assigned to you", link: "/support/tickets/TKT-1" });

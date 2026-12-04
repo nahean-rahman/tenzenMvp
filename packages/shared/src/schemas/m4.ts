@@ -841,6 +841,8 @@ export const supplierOrderActionsSchema = z.strictObject({
   createShipment: z.boolean(),
   remindBuyer: z.boolean(),
   message: z.boolean(),
+  /** WF-050 "Report issue": DSP-02 would accept an intake now (T5-19). */
+  reportIssue: z.boolean(),
 });
 /** components/schemas/AdminOrderActions */
 export const adminOrderActionsSchema = z.strictObject({
@@ -854,12 +856,16 @@ export const adminOrderActionsSchema = z.strictObject({
   addNote: z.boolean(),
   reassignShipment: z.boolean(),
 });
+/** components/schemas/OrderDisputeRef: a dispute of the order (ORD-06 / SORD-02 `disputes`, AORD-02 `linkedDisputes`). */
+export const orderDisputeRefSchema = z.strictObject({ id: disputeIdSchema, status: z.enum(DISPUTE_STATUSES) });
 const partyOrderShape = {
   payment: orderPaymentSchema.nullable(),
   delivery: orderDeliverySchema,
   shipments: z.array(orderShipmentRefSchema),
   timeline: z.array(orderEventSchema),
   documentCount: count,
+  /** T5-19: the order's disputes the caller may read (dispute-access), oldest first; empty otherwise. */
+  disputes: z.array(orderDisputeRefSchema).max(50),
 };
 /** components/schemas/BuyerOrder (ORD-02/03/06/07). */
 export const buyerOrderSchema = orderCoreSchema.extend({
@@ -890,10 +896,8 @@ export const adminOrderSchema = orderCoreSchema.extend({
   notes: z.array(internalNoteSchema),
   messages: z.array(orderMessageSchema).max(50),
   signals: z.array(z.enum(ORDER_SIGNALS)),
-  linkedDisputes: z.array(
-    z.strictObject({ id: disputeIdSchema, status: z.enum(DISPUTE_STATUSES) }),
-  ),
-  linkedTickets: z.array(z.strictObject({ id: ticketIdSchema, status: z.enum(TICKET_STATUSES) })),
+  linkedDisputes: z.array(orderDisputeRefSchema).max(50),
+  linkedTickets: z.array(z.strictObject({ id: ticketIdSchema, status: z.enum(TICKET_STATUSES) })).max(50),
   actions: adminOrderActionsSchema,
 });
 export type AdminOrder = z.infer<typeof adminOrderSchema>;

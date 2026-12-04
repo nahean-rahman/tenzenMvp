@@ -13,7 +13,7 @@
 // Internal notes (`messages.is_internal`) and staff-only timeline kinds are never returned to parties (BR-DSP-07).
 // Cross-company or unknown → 404 from the endpoint; a same-company member without the key → 403 from the route.
 import type { DbOrTx, Prisma } from "@tenzen/db";
-import { can, type Principal } from "@tenzen/shared";
+import { can, type DisputeStatus, type OrderStatus, type Principal } from "@tenzen/shared";
 
 type Caller = { principal: Principal };
 export type DisputeReadVia = "buyer" | "supplier" | "staff";
@@ -54,6 +54,67 @@ export function disputeWriteSide(
   const key = action === "open" ? "supplier.disputes.open" : "supplier.disputes.respond";
   if (can(ctx.principal, key, { supplierCompanyId: d.order.supplierId })) return "supplier";
   return null;
+}
+
+// ---- Intake window and the order pages' dispute links (WF-026, WF-050; T5-19) ---------------------------------------
+
+/** BR-DSP-04: the order statuses a party may open a dispute from (flag off). */
+export const BUYER_DISPUTE_WINDOW: readonly OrderStatus[] = ["in_transit", "delivered"];
+export const SUPPLIER_DISPUTE_CLOSED: readonly OrderStatus[] = ["completed", "cancelled", "rejected"];
+/** BR-DSP-05 (proposed, FF_DISPUTE_WINDOW_EXTENDED): both parties, Accepted through Payment Cleared. */
+export const EXTENDED_DISPUTE_WINDOW: readonly OrderStatus[] = [
+  "accepted",
+  "processing",
+  "ready_for_shipment",
+  "shipped",
+  "in_transit",
+  "delivered",
+  "payment_cleared",
+];
+
+export function disputeWindowOpen(side: "buyer" | "supplier", status: OrderStatus, extended: boolean): boolean {
+  if (extended) return EXTENDED_DISPUTE_WINDOW.includes(status);
+  return side === "buyer" ? BUYER_DISPUTE_WINDOW.includes(status) : !SUPPLIER_DISPUTE_CLOSED.includes(status);
+}
+
+/**
+ * Whether DSP-01 (buyer) / DSP-02 (supplier) would accept an intake from this caller now: the open key for the order's
+ * company (BR-DSP-03), no "view as" overlay (BR-IMP-02), the BR-DSP-04 window (BR-DSP-05 with FF_DISPUTE_WINDOW_EXTENDED)
+ * and, with that flag on, no other open dispute. Feeds ORD-06 `actions.reportProblem` and SORD-02 `actions.reportIssue`
+ * so the order pages offer "Report a problem" / "Report issue" only when the endpoint would accept it.
+ */
+export function partyMayOpenDispute(
+  ctx: Caller,
+  side: "buyer" | "supplier",
+  o: { status: OrderStatus; hasOpenDispute: boolean; buyerCompanyId: string; supplierId: string },
+  extended: boolean,
+): boolean {
+  if (ctx.principal.impersonation) return false;
+  const allowed =
+    side === "buyer"
+      ? can(ctx.principal, "buyer.disputes.manage", { buyerCompanyId: o.buyerCompanyId })
+      : can(ctx.principal, "supplier.disputes.open", { supplierCompanyId: o.supplierId });
+  if (!allowed || !disputeWindowOpen(side, o.status, extended)) return false;
+  return !(extended && o.hasOpenDispute);
+}
+
+/**
+ * ORD-06 / SORD-02 / AORD-02 `disputes` (`linkedDisputes`): the order's disputes, oldest first, when the caller may read
+ * them (disputeReadVia), else an empty list, so every listed case opens for the caller.
+ */
+export async function orderDisputeRefs(
+  client: DbOrTx,
+  ctx: Caller,
+  order: { id: string; buyerCompanyId: string; supplierId: string; deletedAt: Date | null },
+): Promise<{ id: string; status: DisputeStatus }[]> {
+  if (!canReadDispute(ctx, { order })) return [];
+  const rows = await client.dispute.findMany({
+    where: { orderId: order.id },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { publicId: true, status: true },
+    take: 50,
+  });
+  return rows.map((r) => ({ id: r.publicId, status: r.status as DisputeStatus }));
 }
 
 // ---- List scopes ----------------------------------------------------------------------------------------------------

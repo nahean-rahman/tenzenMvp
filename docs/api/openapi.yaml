@@ -13361,7 +13361,7 @@ paths:
       operationId: getBuyerOrder
       summary: "Order detail with lifecycle, timeline, payment status and shipments"
       tags: [Orders]
-      description: "WF-026 order detail (04 §11) and the checkout steps WF-021 / WF-022 / WF-023 (they read the Draft and the submitted order). Header, 10-step lifecycle (`status`, side states, `hasOpenDispute` badge), the party-visible **timeline** from `order_events` (actor per event, CTO D8; staff notes, flags and interventions never appear), buyer and supplier cards, lines with subtotal / shipping / total / currency / incoterm, ship-to, shipments (method, carrier, tracking link, ETD / ETA), **payment status read-only** (D1; terms and status, no bank details or payment instructions: BR-FIN-21 rejected, D-24), delivery (condition, photo, auto-confirm date), document count (ORD-11) and `actions` (BR-GEN-10).\n\n`actions.cancel` follows BR-ORD-07 and the effective deadline (D12); `confirmDelivery` needs In Transit or Delivered not yet confirmed (BR-ORD-14) and `buyer.orders.confirm_delivery`; `reorder` needs Completed; `review` needs FF_SUPPLIER_REVIEWS; `reportProblem` is false in M4 (disputes are M5, FF_RELEASE_M5_MONEY_SUPPORT off). Viewers get every action false.\n\nAnother company's order, a soft-deleted Draft or a malformed id is 404.\n\nPermission: `buyer.orders.view`. Audit: none (read).\n\nOwnership: order.buyer_company_id = caller's active buyer company."
+      description: "WF-026 order detail (04 §11) and the checkout steps WF-021 / WF-022 / WF-023 (they read the Draft and the submitted order). Header, 10-step lifecycle (`status`, side states, `hasOpenDispute` badge), the party-visible **timeline** from `order_events` (actor per event, CTO D8; staff notes, flags and interventions never appear), buyer and supplier cards, lines with subtotal / shipping / total / currency / incoterm, ship-to, shipments (method, carrier, tracking link, ETD / ETA), **payment status read-only** (D1; terms and status, no bank details or payment instructions: BR-FIN-21 rejected, D-24), delivery (condition, photo, auto-confirm date), document count (ORD-11) and `actions` (BR-GEN-10).\n\n`actions.cancel` follows BR-ORD-07 and the effective deadline (D12); `confirmDelivery` needs In Transit or Delivered not yet confirmed (BR-ORD-14) and `buyer.orders.confirm_delivery`; `reorder` needs Completed; `review` needs FF_SUPPLIER_REVIEWS; `reportProblem` (WF-026 \"Report a problem\", T5-19) is true exactly when DSP-01 would accept an intake now: `buyer.disputes.manage`, no \"view as\" session (BR-IMP-02), status In Transit or Delivered (BR-DSP-04; with FF_DISPUTE_WINDOW_EXTENDED Accepted … Payment Cleared and no other open dispute, BR-DSP-05 proposed). Viewers get every action false.\n\n**Disputes (T5-19):** `disputes` lists the order's disputes (id, status), oldest first, when the caller may read them (dispute-access: `buyer.disputes.manage` for the order's buyer company, ADR-011 item 1), else an empty list; WF-026 links each to `/buyer/orders/{id}/dispute?case={disputeId}`.\n\nAnother company's order, a soft-deleted Draft or a malformed id is 404.\n\nPermission: `buyer.orders.view`. Audit: none (read).\n\nOwnership: order.buyer_company_id = caller's active buyer company."
       parameters:
         - name: orderId
           in: path
@@ -14210,7 +14210,7 @@ paths:
       operationId: getSupplierOrder
       summary: "Supplier order detail"
       tags: [Orders]
-      description: "WF-050 (05 §10): buyer info, items and pricing, lifecycle, timeline, documents, messages, payment clearance status and the role actions by status.\n\n**Buyer identity (CTO D5, T4-F6 contract note):** `buyer` names the buyer company (id, name, country, business type, member since) and a contact (name, verified e-mail, phone of the buyer user who placed the order — the submitter of a Draft, the accepting user of a quotation order) from order creation, i.e. from Pending Supplier Acceptance on (spec 05 §10). **Source of the contact (CTO ruling 2 Dec 2026 (T4-03)):** the new column `orders.placed_by_user_id`, set by ORD-03 (submitter) and BQT-06 (accepting user); `contact` is null while it is null (a Convert-to-order Draft before the buyer submits it, or a user later removed: the FK is `ON DELETE SET NULL`). It is never derived from `created_by_id` (on a converted Draft that is the supplier user) or from the buyer company's owner. Quotation surfaces (SQT-01/03, quotation notices) stay anonymous (BR-RFQ-13, M3 T3-37).\n\n**Masking:** `payment.amount` / `receivedAmount` are null with `payment.masked = true` for roles without `supplier.finance.view` (never 0; ADR-010 item 9); the status is always shown; order totals and line prices stay visible to every supplier role (B-28, BR-FIN-12). `actions` per role and status (BR-GEN-10): accept / reject need `supplier.orders.decide`; request changes, start processing, progress notes, remind buyer and message need `supplier.orders.update`; mark ready needs `supplier.orders.update` or `supplier.shipments.write`; create shipment needs `supplier.shipments.write`; `uploadableKinds` follows the SORD-08 kind → key rule; past the effective deadline (D12) accept / reject / request changes are false. **Documents (T4-35b):** `documents` lists every live document of the order and its shipments, newest first, built as ORD-11 builds them (OrderDocument: kind, label, file, UPL-05 `contentUrl`, uploader, `current`); `documentCount` is its length. A buyer's direct-request Draft, another company's order or a malformed id is 404.\n\nPermission: `supplier.orders.view`. Audit: none (read).\n\nOwnership: order.supplier_id = caller's active supplier company; payment amounts masked without `supplier.finance.view`."
+      description: "WF-050 (05 §10): buyer info, items and pricing, lifecycle, timeline, documents, messages, payment clearance status and the role actions by status.\n\n**Buyer identity (CTO D5, T4-F6 contract note):** `buyer` names the buyer company (id, name, country, business type, member since) and a contact (name, verified e-mail, phone of the buyer user who placed the order — the submitter of a Draft, the accepting user of a quotation order) from order creation, i.e. from Pending Supplier Acceptance on (spec 05 §10). **Source of the contact (CTO ruling 2 Dec 2026 (T4-03)):** the new column `orders.placed_by_user_id`, set by ORD-03 (submitter) and BQT-06 (accepting user); `contact` is null while it is null (a Convert-to-order Draft before the buyer submits it, or a user later removed: the FK is `ON DELETE SET NULL`). It is never derived from `created_by_id` (on a converted Draft that is the supplier user) or from the buyer company's owner. Quotation surfaces (SQT-01/03, quotation notices) stay anonymous (BR-RFQ-13, M3 T3-37).\n\n**Masking:** `payment.amount` / `receivedAmount` are null with `payment.masked = true` for roles without `supplier.finance.view` (never 0; ADR-010 item 9); the status is always shown; order totals and line prices stay visible to every supplier role (B-28, BR-FIN-12). `actions` per role and status (BR-GEN-10): accept / reject need `supplier.orders.decide`; request changes, start processing, progress notes, remind buyer and message need `supplier.orders.update`; mark ready needs `supplier.orders.update` or `supplier.shipments.write`; create shipment needs `supplier.shipments.write`; `uploadableKinds` follows the SORD-08 kind → key rule; past the effective deadline (D12) accept / reject / request changes are false; `reportIssue` (WF-050 \"Report issue\", T5-19) is true exactly when DSP-02 would accept an intake now: `supplier.disputes.open` (Owner, Manager; BR-DSP-03), no \"view as\" session, a non-terminal status (BR-DSP-04; with FF_DISPUTE_WINDOW_EXTENDED Accepted … Payment Cleared and no other open dispute). **Disputes (T5-19):** `disputes` lists the order's disputes (id, status), oldest first, when the caller may read them (dispute-access: `supplier.disputes.view`), else an empty list; WF-050 links each to `/supplier/orders/{id}/dispute?case={disputeId}`. **Documents (T4-35b):** `documents` lists every live document of the order and its shipments, newest first, built as ORD-11 builds them (OrderDocument: kind, label, file, UPL-05 `contentUrl`, uploader, `current`); `documentCount` is its length. A buyer's direct-request Draft, another company's order or a malformed id is 404.\n\nPermission: `supplier.orders.view`. Audit: none (read).\n\nOwnership: order.supplier_id = caller's active supplier company; payment amounts masked without `supplier.finance.view`."
       parameters:
         - name: orderId
           in: path
@@ -15216,7 +15216,7 @@ paths:
       operationId: adminGetOrder
       summary: "Order detail with linked records"
       tags: ["Order operations"]
-      description: "WF-069 (06 §9 detail): lifecycle tracker, parties (buyer company and contact as D5), items, shipments, payment clearance status, documents, the full activity timeline (party and staff events), flags, ops notes, signals and the intervention `actions` for the caller's role (`admin.orders.intervene`: force status, extend, cancel, flags; `admin.orders.hold`: hold / release, notes; unlock and reassign only with their flags). Payment amounts are null with `masked: true` without `admin.finance.amounts.view` (BR-FIN-11); order totals stay visible (BR-FIN-12). `linkedDisputes` / `linkedTickets` are empty until M5 (links stay behind FF_RELEASE_M5_MONEY_SUPPORT). A buyer's direct-request Draft is 404. These choices (masking per BR-FIN-11, empty M5 links, Draft 404) are accepted (CTO ruling 2 Dec 2026 (T4-03)). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.orders.view`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console); payment amounts masked per BR-FIN-11."
+      description: "WF-069 (06 §9 detail): lifecycle tracker, parties (buyer company and contact as D5), items, shipments, payment clearance status, documents, the full activity timeline (party and staff events), flags, ops notes, signals and the intervention `actions` for the caller's role (`admin.orders.intervene`: force status, extend, cancel, flags; `admin.orders.hold`: hold / release, notes; unlock and reassign only with their flags). Payment amounts are null with `masked: true` without `admin.finance.amounts.view` (BR-FIN-11); order totals stay visible (BR-FIN-12). `linkedDisputes` lists the order's disputes (oldest first) when the caller holds `admin.disputes.view`, else empty; `linkedTickets` lists the support tickets whose related record is this order (TKT `related`, oldest first) that the caller reads as staff (ticket-state `ticketReadVia`), else empty, so every listed record opens (`/admin/disputes/{id}`, `/support/tickets/{id}`; T5-19). A buyer's direct-request Draft is 404. These choices (masking per BR-FIN-11, empty M5 links, Draft 404) are accepted (CTO ruling 2 Dec 2026 (T4-03)). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.orders.view`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console); payment amounts masked per BR-FIN-11."
       parameters:
         - name: orderId
           in: path
@@ -31985,6 +31985,16 @@ components:
           format: date-time
           description: "deliveredAt + 3 days (BR-ORD-17); supplier and staff views only"
       description: "Delivery and its confirmation (BR-ORD-14/16). Confirmation is not a status change (scope §5 O1): the order stays Delivered"
+    OrderDisputeRef:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          $ref: "#/components/schemas/DisputeId"
+        status:
+          $ref: "#/components/schemas/DisputeStatus"
+      description: "A dispute of the order (ORD-06 / SORD-02 `disputes`, AORD-02 `linkedDisputes`; T5-19)"
     OrderShipmentRef:
       type: object
       required: [id, status, method, delayed, missingTracking]
@@ -32384,13 +32394,13 @@ components:
           description: "FF_SUPPLIER_REVIEWS only (ORD-14)"
         reportProblem:
           type: boolean
-          description: "Always false in M4: disputes are M5 (FF_RELEASE_M5_MONEY_SUPPORT off)"
+          description: "WF-026 \"Report a problem\": DSP-01 would accept an intake now (buyer.disputes.manage, not a view-as session, BR-DSP-04 window; T5-19)"
       description: "Buttons the caller may use now (BR-GEN-10): role, status, effective deadline and flags applied"
     BuyerOrder:
       allOf:
         - $ref: "#/components/schemas/OrderCore"
         - type: object
-          required: [supplier, payment, delivery, shipments, timeline, documentCount, actions]
+          required: [supplier, payment, delivery, shipments, timeline, documentCount, disputes, actions]
           properties:
             supplier:
               $ref: "#/components/schemas/TradeSupplierRef"
@@ -32414,6 +32424,12 @@ components:
             documentCount:
               type: integer
               minimum: 0
+            disputes:
+              type: array
+              maxItems: 50
+              items:
+                $ref: "#/components/schemas/OrderDisputeRef"
+              description: "The order's disputes the caller may read (buyer.disputes.manage), oldest first; empty otherwise (T5-19)"
             actions:
               $ref: "#/components/schemas/BuyerOrderActions"
     OrderBuyerInfo:
@@ -32488,7 +32504,7 @@ components:
           $ref: "#/components/schemas/OrderStatusCounts"
     SupplierOrderActions:
       type: object
-      required: [accept, reject, requestChanges, startProcessing, addProgressNote, uploadDocument, markReady, createShipment, remindBuyer, message]
+      required: [accept, reject, requestChanges, startProcessing, addProgressNote, uploadDocument, markReady, createShipment, remindBuyer, message, reportIssue]
       properties:
         accept:
           type: boolean
@@ -32515,12 +32531,15 @@ components:
           type: boolean
         message:
           type: boolean
+        reportIssue:
+          type: boolean
+          description: "WF-050 \"Report issue\": DSP-02 would accept an intake now (supplier.disputes.open, not a view-as session, BR-DSP-04 window; T5-19)"
       description: "Buttons the caller may use now (BR-GEN-10)"
     SupplierOrder:
       allOf:
         - $ref: "#/components/schemas/OrderCore"
         - type: object
-          required: [buyer, payment, delivery, shipments, timeline, documents, documentCount, actions]
+          required: [buyer, payment, delivery, shipments, timeline, documents, documentCount, disputes, actions]
           properties:
             buyer:
               $ref: "#/components/schemas/OrderBuyerInfo"
@@ -32547,6 +32566,12 @@ components:
             documentCount:
               type: integer
               minimum: 0
+            disputes:
+              type: array
+              maxItems: 50
+              items:
+                $ref: "#/components/schemas/OrderDisputeRef"
+              description: "The order's disputes the caller may read (supplier.disputes.view), oldest first; empty otherwise (T5-19)"
             actions:
               $ref: "#/components/schemas/SupplierOrderActions"
     SupplierOrderAcceptResult:
@@ -33708,17 +33733,13 @@ components:
                 $ref: "#/components/schemas/OrderSignal"
             linkedDisputes:
               type: array
+              maxItems: 50
               items:
-                type: object
-                required: [id, status]
-                properties:
-                  id:
-                    $ref: "#/components/schemas/DisputeId"
-                  status:
-                    $ref: "#/components/schemas/DisputeStatus"
-              description: "Empty until M5 (disputes)"
+                $ref: "#/components/schemas/OrderDisputeRef"
+              description: "The order's disputes, oldest first, for callers holding admin.disputes.view; empty otherwise (T5-19)"
             linkedTickets:
               type: array
+              maxItems: 50
               items:
                 type: object
                 required: [id, status]
@@ -33727,7 +33748,7 @@ components:
                     $ref: "#/components/schemas/TicketId"
                   status:
                     $ref: "#/components/schemas/TicketStatus"
-              description: "Empty until M5 (order-linked tickets)"
+              description: "Support tickets related to this order (TKT `related`) the caller reads as staff (ticketReadVia), oldest first; empty otherwise (T5-19)"
             actions:
               $ref: "#/components/schemas/AdminOrderActions"
     AdminOrderLifecycle:
