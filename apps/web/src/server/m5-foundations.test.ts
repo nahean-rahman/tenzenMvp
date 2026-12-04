@@ -54,7 +54,8 @@ describe("M5 notification templates (scope §8)", () => {
     expect(T["ticket.updated_supplier"].render({ ticketPublicId: "TKT-1", subject: "s", status: "resolved", change: "reply" }).link).toBe("/supplier/support/TKT-1");
     expect(T["ticket.updated_agent"].render({ ticketPublicId: "TKT-1", subject: "s", status: "assigned", change: "assigned" })).toMatchObject({ title: "Ticket TKT-1 assigned to you", link: "/support/tickets/TKT-1" });
     expect(T["payment.cleared_buyer"].render({ orderPublicId: "ORD-1" })).toMatchObject({ title: "Payment for order ORD-1 cleared", link: "/buyer/orders/ORD-1" });
-    expect(T["supplier.bank_changed"].render({ bankLast4: "4417" }).body).toContain("ending 4417");
+    expect(T["supplier.bank_changed"].render({ bankLast4: "4417", previousLast4: null }).body).toContain("New account ending 4417");
+    expect(T["supplier.bank_changed"].render({ bankLast4: "4417", previousLast4: "1290" }).body).toContain("Account ending 1290 was replaced by account ending 4417.");
   });
 
   it("proposed M5 notices are dropped while their flag is off (B-96, B-58, D-10)", () => {

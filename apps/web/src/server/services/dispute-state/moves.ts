@@ -276,7 +276,7 @@ export async function escalateDispute(
     entityType: "Dispute",
     entityId: d.id,
     entityPublicId: d.publicId,
-    before: { escalatedAt: d.escalatedAt?.toISOString() ?? null },
+    before: { escalatedAt: null },
     after: { escalatedAt: t.at.toISOString(), escalatedToId: routed },
     metadata: { reason: input.reason },
     meta: caller.meta,
