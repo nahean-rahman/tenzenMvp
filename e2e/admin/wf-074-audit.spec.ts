@@ -54,6 +54,12 @@ async function listed(page: Page) {
   await expect(page.getByTestId("audit-logs")).toBeVisible();
   await expect(page.getByLabel("Loading the audit log")).toHaveCount(0, { timeout: 15_000 });
 }
+// The empty state can render in both the table and the card layout (one hidden per width): match the visible one.
+const noEntries = (page: Page) =>
+  page
+    .getByRole("heading", { name: "No entries match these filters" })
+    .filter({ visible: true })
+    .first();
 const staff = (page: Page, role: StaffRole, tag: string) =>
   enrolledStaffSession(page, [role], `wf074-${tag}-${token().slice(0, 4)}`);
 
@@ -80,7 +86,8 @@ test.describe("@WF-074 audit logs", () => {
     await expect(detail).toContainText("settlement.created");
     await expect(detail).toContainText(actor.name!);
     await expect(detail).toContainText(stl);
-    await expect(detail).toContainText("grossMinor");
+    // The diff table humanises field names (grossMinor → "Gross minor"); values stay raw minor units.
+    await expect(detail).toContainText("Gross minor");
     await expect(detail).toContainText("1050000");
     await expect(page.getByTestId("audit-detail-masked")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
@@ -112,12 +119,12 @@ test.describe("@WF-074 audit logs", () => {
     await expect(rows(page)).toHaveCount(1);
     await page.goto(`/admin/audit?action=order.&entity=${stl}`);
     await listed(page);
-    await expect(page.getByText("No entries match these filters")).toBeVisible();
+    await expect(noEntries(page)).toBeVisible();
 
     // Date range: a custom range in the past has no rows for this entity; Clear Filters resets.
     await page.goto(`/admin/audit?entity=${stl}&range=custom&from=2025-01-01&to=2025-01-31`);
     await listed(page);
-    await expect(page.getByText("No entries match these filters")).toBeVisible();
+    await expect(noEntries(page)).toBeVisible();
     await page.getByTestId("audit-clear").click();
     await expect(page).toHaveURL(/\/admin\/audit$/);
     await expectNoHorizontalOverflow(page);
@@ -169,7 +176,7 @@ test.describe("@WF-074 audit logs", () => {
     await staff(page, "verification", "ver");
     await page.goto(`/admin/audit?type=Settlement&entity=${stl}&range=all`);
     await listed(page);
-    await expect(page.getByText("No entries match these filters")).toBeVisible();
+    await expect(noEntries(page)).toBeVisible();
     await expect(page.getByTestId("audit-export")).toHaveCount(0);
     const row = await db.auditLog.findFirstOrThrow({
       where: { entityPublicId: stl, action: "settlement.created" },

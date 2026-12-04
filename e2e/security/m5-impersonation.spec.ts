@@ -426,6 +426,8 @@ async function assertReadOnlyPages(page: Page) {
   await page.goto("/supplier/notifications");
   await expect(page.getByTestId("notification-centre")).toBeVisible();
   await expect(page.getByText("Read-only view").first()).toBeVisible();
+  // The target's own notice is listed (NTF-01 reads as the target), not an error state.
+  await expect(page.getByText("Settlement paid (fictional)")).toBeVisible();
   await expect(page.getByTestId("notifications-mark-all")).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("notification-mark-read")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);

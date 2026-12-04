@@ -178,11 +178,12 @@ test.describe("@WF-075 system settings", () => {
   }) => {
     test.setTimeout(150_000);
     await staff(page, "operations", "ops");
+    // The index is the section list itself (cards); inside a section the frame's nav lists the same sections.
     await page.goto("/admin/settings");
-    const nav = page.getByTestId("settings-nav");
-    await expect(nav.getByTestId("settings-nav-orders")).toHaveCount(1);
+    const index = page.getByTestId("settings-index");
+    await expect(index.getByTestId("settings-card-orders")).toHaveCount(1);
     for (const id of ["roles", "notifications", "system", "security", "marketplace", "currency"])
-      await expect(nav.getByTestId(`settings-nav-${id}`), id).toHaveCount(0);
+      await expect(index.getByTestId(`settings-card-${id}`), id).toHaveCount(0);
     await page.goto("/admin/settings/system");
     await expect(page.getByTestId("page-permission-denied")).toBeVisible();
     expect((await page.request.get("/api/v1/admin/settings/system")).status()).toBe(403);
@@ -198,15 +199,17 @@ test.describe("@WF-075 system settings", () => {
     await page.context().clearCookies();
     await staff(page, "finance", "fin");
     await page.goto("/admin/settings");
-    await expect(
-      page.getByTestId("settings-nav").getByTestId("settings-nav-marketplace"),
-    ).toHaveCount(1);
-    await expect(page.getByTestId("settings-nav").getByTestId("settings-nav-currency")).toHaveCount(
-      1,
+    const finIndex = page.getByTestId("settings-index");
+    await expect(finIndex.getByTestId("settings-card-marketplace")).toHaveCount(1);
+    await expect(finIndex.getByTestId("settings-card-currency")).toHaveCount(1);
+    await expect(finIndex.getByTestId("settings-card-system")).toHaveCount(0);
+    await page.goto("/admin/settings/currency");
+    const finNav = page.getByTestId("settings-nav");
+    await expect(finNav.getByTestId("settings-nav-currency")).toHaveAttribute(
+      "aria-current",
+      "page",
     );
-    await expect(page.getByTestId("settings-nav").getByTestId("settings-nav-system")).toHaveCount(
-      0,
-    );
+    await expect(finNav.getByTestId("settings-nav-system")).toHaveCount(0);
     expect((await page.request.get("/api/v1/admin/settings/fees")).status()).toBe(200);
     expect((await page.request.get("/api/v1/admin/settings/orders")).status()).toBe(403);
     for (const p of [
@@ -217,6 +220,16 @@ test.describe("@WF-075 system settings", () => {
       await page.goto(p);
       await expect(page.getByTestId("page-permission-denied"), p).toBeVisible();
     }
+
+    await page.context().clearCookies();
+    await staff(page, "support", "sup");
+    await page.goto("/admin/settings");
+    await expect(page.getByTestId("page-permission-denied")).toBeVisible();
+    await expect(page.getByTestId("settings-index")).toHaveCount(0);
+    for (const section of ["orders", "fees", "system"])
+      expect((await page.request.get(`/api/v1/admin/settings/${section}`)).status(), section).toBe(
+        403,
+      );
   });
 });
 
@@ -242,9 +255,15 @@ test.describe("@WF-075 roles and notification templates", () => {
     await page.getByTestId("role-create").click();
     const editor = page.getByTestId("role-editor");
     await expect(editor).toBeVisible();
-    await expect(editor.getByTestId("role-permissions")).not.toContainText(
-      "admin.users.impersonate",
-    );
+    // No checkbox for the impersonation key (the note under the list names it as not available).
+    await expect(
+      editor
+        .getByTestId("role-permissions")
+        .getByRole("checkbox", { name: "admin.users.impersonate" }),
+    ).toHaveCount(0);
+    await expect(
+      editor.getByTestId("role-permissions").getByRole("checkbox", { name: "admin.audit.view" }),
+    ).toHaveCount(1);
     await expect(editor.getByTestId("role-permissions")).toContainText(
       "Not available for custom roles",
     );

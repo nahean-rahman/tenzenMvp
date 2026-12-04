@@ -117,9 +117,10 @@ test.describe("@WF-058 admin dashboard", () => {
     const { buyerCompany, supplierCompany, order, payment, dispute } =
       await import("../security/m5-fixtures");
     const t = `wfz${Date.now().toString(36)}`;
+    const d1 = await openDashboard(page);
+    // Created after the first reading, so the new buyer company is counted in the second one.
     const b = await buyerCompany(t, ["owner"]);
     const s = await supplierCompany(t);
-    const d1 = await openDashboard(page);
     const o = await order(b, s, "delivered");
     await payment(o.id, "pending_clearance");
     const o2 = await order(b, s, "delivered");
