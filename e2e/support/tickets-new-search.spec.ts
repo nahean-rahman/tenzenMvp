@@ -4,12 +4,16 @@
 // Runs at 375, 768 and 1280.
 import { expect, test, type Page } from "@playwright/test";
 import { createUser } from "../auth/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { db, getTicket, makeBuyer, qaWidthsOnly, staffSession, toast, wideOnly } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -28,6 +32,7 @@ test.describe("@WF-078 @WF-079 /support/tickets/new create on behalf", () => {
   test("@WF-078 @WF-079 validation, requester lookup, workspace check, then a phone ticket assigned to me (TKT-03)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     const me = await staffSession(page, ["support"], "new");
     const buyer = await makeBuyer("new");
@@ -96,6 +101,7 @@ test.describe("@WF-078 @WF-079 /support/tickets/new create on behalf", () => {
   });
 
   test("@WF-079 internal channel: a staff member as requester (BR-TKT-12)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     await staffSession(page, ["support"], "internal");
     const opsName = `Ops Requester ${Date.now().toString(36)} (fictional)`;
@@ -118,6 +124,7 @@ test.describe("@WF-078 @WF-079 /support/tickets/new create on behalf", () => {
   });
 
   test("@WF-079 the requester picker refuses inactive users; the form guards unsaved changes", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     wideOnly("form behaviour, one width");
     await staffSession(page, ["support"], "new-guard");
     const name = `Suspended Buyer ${Date.now().toString(36)} (fictional)`;
@@ -176,6 +183,7 @@ test.describe("@WF-078 /support/search customer lookup", () => {
   });
 
   test("@WF-078 find a user and open New Ticket prefilled from the quick view", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     await staffSession(page, ["support"], "search-user");
     const buyer = await makeBuyer("lookup");

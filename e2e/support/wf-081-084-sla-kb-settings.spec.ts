@@ -6,12 +6,16 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { createUser } from "../auth/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { apiWrite, db, qaWidthsOnly, staffSession, toast, wideOnly } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 test.describe("@WF-081 SLA dashboard and escalation rules", () => {
@@ -97,6 +101,7 @@ test.describe("@WF-082 knowledge base", () => {
 
 test.describe("@WF-083 KB editor and suggested replies", () => {
   test("@WF-083 write a draft, publish it to the Help Center, then archive it (KB-03…06)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     await staffSession(page, ["support"], "kb-edit");
     const title = `QA article ${randomUUID().slice(0, 6)} on sample shipping`;
@@ -152,6 +157,7 @@ test.describe("@WF-083 KB editor and suggested replies", () => {
   });
 
   test("@WF-083 suggested replies: create, edit, delete (KB-08…11)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     await staffSession(page, ["support"], "canned");
     const title = `QA reply ${randomUUID().slice(0, 6)}`;
@@ -186,6 +192,7 @@ test.describe("@WF-083 KB editor and suggested replies", () => {
 
 test.describe("@WF-084 support settings and team", () => {
   test("@WF-084 super admin sees team and hours and edits an agent's max load with validation (SSET-01, SSET-03)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     await staffSession(page, ["super_admin"], "settings");
     const agentName = `QA Agent ${randomUUID().slice(0, 6)} (fictional)`;
@@ -214,6 +221,7 @@ test.describe("@WF-084 support settings and team", () => {
   });
 
   test("@WF-084 support agents are denied the settings page and SSET-02/04 (Super Admin only)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     wideOnly();
     await staffSession(page, ["support"], "settings-deny");
     await page.goto("/support/settings");

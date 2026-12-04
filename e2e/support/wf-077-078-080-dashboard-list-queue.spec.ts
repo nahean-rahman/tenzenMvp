@@ -4,7 +4,8 @@
 // creates its own tickets and moves their due times; seeded tickets are only read. Runs at 375, 768 and 1280.
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import {
   apiWrite,
@@ -18,6 +19,9 @@ import {
   toast,
 } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 /** A11Y-1 (M5 accessibility): after an action removed its trigger, focus is on something in the page, never <body>. */
 const expectFocusKept = (page: Page) =>
   expect
@@ -30,7 +34,7 @@ const expectFocusKept = (page: Page) =>
     .toBe(true);
 
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
   qaWidthsOnly();
 });
 
@@ -48,6 +52,7 @@ test.describe("@WF-077 agent dashboard", () => {
   test("@WF-077 KPIs, my queue (empty, then by SLA), escalations awaiting me and New Ticket (TKT-01)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "dash");
     const served = page.waitForResponse((r) => r.url().includes("/api/v1/support/dashboard") && r.status() === 200);
     await page.goto("/support");
@@ -121,6 +126,7 @@ test.describe("@WF-077 agent dashboard", () => {
 
 test.describe("@WF-078 tickets list", () => {
   test("@WF-078 search, filters, empty and cleared states, view tabs and counts (TKT-02)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffSession(page, ["support"], "list");
     const buyer = await makeBuyer("list");
     const token = `qalist${randomUUID().slice(0, 6)}`;
@@ -168,6 +174,7 @@ test.describe("@WF-078 tickets list", () => {
   test("@WF-078 SLA indicators: on track, at risk, breached, paused and stopped; the SLA at Risk view (BR-TKT-03)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "sla");
     const buyer = await makeBuyer("sla");
     const token = `qasla${randomUUID().slice(0, 6)}`;
@@ -222,6 +229,7 @@ test.describe("@WF-078 tickets list", () => {
   });
 
   test("@WF-078 bulk change priority, assign and close with per-ticket results (TKT-13, BR-TKT-15)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "bulk");
     const buyer = await makeBuyer("bulk");
     const token = `qabulk${randomUUID().slice(0, 6)}`;
@@ -298,6 +306,7 @@ test.describe("@WF-080 queue management", () => {
   test("@WF-080 unassigned tickets by category, agent load and manual assignment (TKT-02 queue, TKT-06)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "queue");
     const buyer = await makeBuyer("queue");
     const t = await createTicket(page, buyer, { subject: "Queue ticket for manual assignment", category: "feedback", priority: "urgent" });

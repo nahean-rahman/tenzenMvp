@@ -7,7 +7,8 @@
 // responses (KB-08), and the loading / error / not-found / session-expired states. Every state change writes an
 // audit row (BR-GEN-06). Runs at 375, 768 and 1280.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import {
   apiWrite,
@@ -27,6 +28,9 @@ import {
   wideOnly,
 } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 /** A11Y-1 (M5 accessibility): after an action removed its trigger, focus is on something in the page, never <body>. */
 const expectFocusKept = (page: Page) =>
   expect
@@ -39,7 +43,7 @@ const expectFocusKept = (page: Page) =>
     .toBe(true);
 
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 const detail = (page: Page) => page.getByTestId("support-ticket-detail");
@@ -60,6 +64,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 assign an Open ticket to an agent: Assigned, assignee shown, audited (TKT-06, BR-TKT-10)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "assign");
     const buyer = await makeBuyer("assign");
     const t = await createTicket(page, buyer, { subject: "Cannot add a second delivery address" });
@@ -99,6 +104,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "reply");
     const supplier = await makeSupplierOwner("reply");
     const api = await userApi(supplier.email);
@@ -155,6 +161,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 Mark Pending pauses the SLA; Resume and a requester reply restart it (BR-TKT-03, BR-TKT-13)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "pending");
     const buyer = await makeBuyer("pending");
     const api = await userApi(buyer.email);
@@ -209,6 +216,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 resolve needs a type and a summary; the resolution shows and the SLA stops (BR-TKT-04)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "resolve");
     const buyer = await makeBuyer("resolve");
     const t = await createTicket(page, buyer, { category: "order", assigneeId: me.id });
@@ -252,6 +260,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 reopen within 30 days returns to Assigned; after 30 days a new linked ticket opens (BR-TKT-06)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "reopen");
     const buyer = await makeBuyer("reopen");
     const t = await createTicket(page, buyer, { assigneeId: me.id });
@@ -292,6 +301,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 merge into another ticket: source closed as duplicate, its conversation on the target (TKT-11)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffSession(page, ["support"], "merge");
     const buyer = await makeBuyer("merge");
     const target = await createTicket(page, buyer, { subject: "Payment for my order is not going through" });
@@ -332,6 +342,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "escalate");
     const buyer = await makeBuyer("escalate");
     const t = await createTicket(page, buyer, { category: "payment_settlement", assigneeId: me.id });
@@ -384,6 +395,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 priority and category change recalculate the SLA; a stale version is refused (TKT-05)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "props");
     const buyer = await makeBuyer("props");
     const t = await createTicket(page, buyer, { priority: "low", category: "other", assigneeId: me.id });
@@ -413,6 +425,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 KB panel inserts a Help Center link and canned responses insert a published reply (KB-07, KB-08)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "kb");
     const buyer = await makeBuyer("kb");
     const t = await createTicket(page, buyer, { category: "order", subject: "How do I confirm delivery?", assigneeId: me.id });
@@ -470,6 +483,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
 
 test.describe("@WF-079 ticket detail accessibility", () => {
   test("@WF-079 the working ticket page (composer, KB panel, properties) has no axe violations", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     const me = await staffSession(page, ["support"], "a11y");
     const buyer = await makeBuyer("a11y");
@@ -487,6 +501,7 @@ test.describe("@WF-079 ticket detail accessibility", () => {
 
 test.describe("@WF-079 ticket detail states", () => {
   test("@WF-079 loading, load error with Try Again, session expired, not found (spec 10)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     qaWidthsOnly();
     await staffSession(page, ["support"], "states");
     const buyer = await makeBuyer("states");
