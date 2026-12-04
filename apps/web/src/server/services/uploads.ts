@@ -26,7 +26,6 @@ import {
   uploadPermissionsFor,
   uploadViewPermissionFor,
 } from "@tenzen/shared";
-import { primaryBaseUrl } from "../base-url";
 import {
   isCategoryIdPublic,
   isProductPublic,
@@ -323,8 +322,12 @@ export async function canReadAttachedEntity(ctx: SessionContext, f: FileRow): Pr
 
 /** UPL-05 path (authorised, session cookie; relative so it stays on the caller's origin). */
 export const uploadContentPath = (id: string) => `/api/v1/uploads/${id}/content`;
-/** UPL-09 URL (public, cacheable). */
-export const publicFileUrl = (id: string) => `${primaryBaseUrl()}/api/v1/files/${id}`;
+/**
+ * UPL-09 URL (public, cacheable), root-relative so a rendered `<img>` loads from the page's own origin (T6-10: an
+ * absolute URL on the branch alias host cost every image a second connection on the staging URL). Places that need
+ * an absolute URL (og:image, JSON-LD, sitemap, emails, feeds) make it absolute themselves (seo/metadata absoluteUrl).
+ */
+export const publicFileUrl = (id: string) => `/api/v1/files/${id}`;
 
 /**
  * The URL each upload should be shown with (review M1 R2): the public UPL-09 URL only while that route would serve it

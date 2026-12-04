@@ -49,7 +49,7 @@ export function uploadIdOfPath(path: string | null): string | null {
   return m ? m[1]!.toLowerCase() : null;
 }
 
-/** The UPL-09 URL for each upload id that UPL-09 serves right now (one batch decision). */
+/** The (root-relative) UPL-09 URL for each upload id that UPL-09 serves right now (one batch decision). */
 export async function servedUrls(client: DbOrTx, ids: readonly (string | null | undefined)[]): Promise<Map<string, string>> {
   const unique = [...new Set(ids.filter((x): x is string => !!x))];
   const out = new Map<string, string>();
