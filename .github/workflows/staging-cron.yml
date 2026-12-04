@@ -71,8 +71,8 @@ jobs:
           # M3 proposed (B-68..B-75, B-78, B-79), M4 proposed (B-84..B-92, T4-12; B-94, B-95, T4-43; the same eleven keys
           # as the M4 block of PROPOSED_FLAGS in packages/shared feature-flags.ts), M5 proposed (T5-31; new in T5-07:
           # B-96..B-99, B-101, B-31 party resume, B-58; registered earlier, in M5 scope: B-14 FF_AUTO_CLEAR, B-12, B-18,
-          # B-17, B-19, B-31, B-11, B-30, FF_EXTRA_EXPORTS, B-36, B-16) and the M5 release switch (M3 D4, ADR-007 §8 M4
-          # amendment).
+          # B-17, B-19, B-31, B-11, B-30, FF_EXTRA_EXPORTS, B-36, B-16). The M5 release switch FF_RELEASE_M5_MONEY_SUPPORT
+          # ships on with the M5 PR and left this list in T5-19 (ADR-007 §8 M5 amendment, D1).
           MUST_BE_OFF: >-
             FF_NOTIFY_TRADE_EVENTS FF_ACCEPT_SHIP_TO FF_TRADE_HOLD FF_RFQ_MESSAGES FF_RFQ_FEED_RULES FF_SAVED_REPLIES
             FF_QUOTATION_REASON_CODES FF_TRADE_ESCALATION FF_NOTIFY_INQUIRY_MESSAGES FF_SUSPENDED_SUPPLIER_QUOTES
@@ -84,7 +84,6 @@ jobs:
             FF_AUTO_CLEAR FF_COMPLETE_ON_SETTLEMENT FF_BANK_RECONCILIATION FF_PLATFORM_FEE FF_INVOICE_PDF
             FF_PAYMENT_RECEIPTS FF_DISPUTE_MEDIATION FF_DISPUTE_APPEAL FF_DISPUTE_WINDOW_EXTENDED FF_TICKET_AUTO_ROUTING
             FF_EXTRA_EXPORTS FF_NOTIFY_EXTRA FF_EDITABLE_ORDER_RULES
-            FF_RELEASE_M5_MONEY_SUPPORT
           # T5-31: the M5 D-10 screens (WF-081 SLA and escalation rules, WF-083 KB editor, WF-084 support settings) stay
           # on in staging for review (code default outside production plus seed rows `enabled: true`). `false` means an
           # admin override turned one off and fails; `absent` means the deployed build predates M5 and only warns.

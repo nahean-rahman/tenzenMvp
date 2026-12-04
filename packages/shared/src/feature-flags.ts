@@ -157,7 +157,8 @@ export const PROPOSED_FLAGS = [
  * a call to action whose target screen does not exist; the milestone that ships the target flips the code default, and
  * the first task of the next milestone removes the switch so the entry points become unconditional. The M3 quoting and
  * M4 orders switches were removed that way in T5-00 (M5 scope §9 D1, carry-over C5-5).
- * M3 CTO decision D4 adds FF_RELEASE_M5_MONEY_SUPPORT (supplier, admin and support links to M5 pages), off.
+ * M3 CTO decision D4 adds FF_RELEASE_M5_MONEY_SUPPORT (supplier, admin and support links to M5 pages); shipped (on)
+ * in T5-19 (M5 D1).
  */
 export const RELEASE_FLAGS = [
   {
@@ -190,10 +191,12 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
 }
 
 /**
- * Release switches whose target milestone has shipped (code default on). Empty in M5: the shipped M3 and M4 switches
- * were removed in T5-00 (D1); T5-19 adds FF_RELEASE_M5_MONEY_SUPPORT once every M5 screen exists.
+ * Release switches whose target milestone has shipped (code default on). The shipped M3 and M4 switches were removed
+ * in T5-00 (D1). M5 (T5-19, ADR-007 §8 M5 amendment, D1) ships FF_RELEASE_M5_MONEY_SUPPORT: every M5 finance, dispute,
+ * audit, admin settings, notification-centre and support console screen exists, so the switch is on in every
+ * environment. It is removed in the first M6 task.
  */
-const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = [];
+const SHIPPED_RELEASES: readonly ReleaseFlagKey[] = ["FF_RELEASE_M5_MONEY_SUPPORT"];
 
 /** The value a flag has when no `feature_flags` row overrides it. */
 export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
