@@ -237,6 +237,10 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     // Continue without an incoterm → the field error, nothing saved.
     await page.getByTestId("continue-to-payment").click();
     await expect(page.getByText("Choose an incoterm.")).toBeVisible();
+    // A11Y-M6-04: focus moves to the first invalid control (the incoterm Select), not left on Continue.
+    const incotermTrigger = page.getByRole("combobox", { name: /Incoterm/ });
+    await expect(incotermTrigger).toHaveAttribute("aria-invalid", "true");
+    await expect(incotermTrigger).toBeFocused();
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
     await pickOption(page, /Incoterm/, "FOB");
