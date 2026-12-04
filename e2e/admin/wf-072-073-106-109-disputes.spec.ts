@@ -178,6 +178,11 @@ test.describe("@WF-072 @WF-106 dispute list and case board", () => {
       const p = await rolePage(browser, [role]);
       await open(p, `/admin/disputes?q=${w.tok}`);
       await expect(shown(p.getByTestId(`dispute-link-${idA}`))).toBeVisible();
+      // UX-10: a Support agent's breadcrumb leads back to the Support console; Operations has no such crumb.
+      const crumb = p.getByTestId("dispute-support-breadcrumb");
+      if (role === "support") {
+        await expect(crumb.getByRole("link", { name: "Support console" })).toHaveAttribute("href", "/support");
+      } else await expect(crumb).toHaveCount(0);
       await open(p, `/admin/disputes?view=board&q=${w.tok}`);
       await expect(p.getByTestId(`board-card-${idA}`).locator("[data-masked]")).toBeVisible();
       await expect(p.getByText("$750.00")).toHaveCount(0);
@@ -662,6 +667,9 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
       const p = await rolePage(browser, [role]);
       await open(p, `/admin/disputes/${id}`);
       await expect(status(p)).toContainText("Open");
+      // UX-10: Support's detail breadcrumb starts at the Support console.
+      const supportCrumb = p.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Support console" });
+      await expect(supportCrumb).toHaveCount(role === "support" ? 1 : 0);
       await expect(p.getByTestId("no-actions")).toHaveText(
         "No case actions are available to your role at this stage.",
       );

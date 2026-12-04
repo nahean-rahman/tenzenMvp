@@ -4,7 +4,7 @@ import { disputeIdSchema } from "@tenzen/shared";
 import { adminPageAccess, param } from "@/components/admin/common/access";
 import { DeniedPage } from "@/components/admin/common/ui";
 import { AdminDisputeScreen } from "@/components/disputes/admin-detail-screen";
-import { DISPUTE_TABS, type DisputeTab } from "@/components/disputes/views";
+import { DISPUTE_TABS, fromSupport, type DisputeTab } from "@/components/disputes/views";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export default async function AdminDisputeDetailPage({
 }) {
   const access = await adminPageAccess(
     "admin.disputes.view",
-    [] as const,
+    ["admin.dashboard.view", "console.support.access"] as const,
     ["FF_ESCALATION_ROUTING"] as const,
   );
   if (!access.ok) return <DeniedPage resource="Disputes" />;
@@ -47,6 +47,7 @@ export default async function AdminDisputeDetailPage({
       id={disputeId}
       tab={tab}
       escalationRouting={access.flags.FF_ESCALATION_ROUTING}
+      fromSupport={fromSupport(access.caps)}
     />
   );
 }
