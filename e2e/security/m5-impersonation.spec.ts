@@ -419,8 +419,26 @@ test.describe("@WF-074 @WF-028 @WF-053 @WF-055 @WF-105 M5 impersonation", () => 
     });
     expect(start.status()).toBe(201);
     await assertReadOnlyPages(page);
+    // T5-28: the Contact Support forms show the read-only notice and cannot be sent (supplier, then a buyer Owner).
+    await assertTicketFormReadOnly(page, "/supplier/support/new");
+    const origin = new URL(test.info().project.use.baseURL!).origin;
+    expect((await page.request.delete(`${A}/impersonation`, { headers: { origin } })).status()).toBe(204);
+    const buyerStart = await page.request.post(`${A}/impersonation`, {
+      headers: { origin },
+      data: { targetUserId: w.buyer.owner.id, workspaceKind: "buyer", reason },
+    });
+    expect(buyerStart.status()).toBe(201);
+    await assertTicketFormReadOnly(page, "/buyer/support/new");
   });
 });
+
+async function assertTicketFormReadOnly(page: Page, path: string) {
+  await page.goto(path);
+  await expect(page.getByTestId("ticket-new")).toBeVisible();
+  await expect(page.getByTestId("read-only-notice")).toBeVisible();
+  await expect(page.getByTestId("ticket-submit")).toBeDisabled();
+  await expectNoHorizontalOverflow(page);
+}
 
 async function assertReadOnlyPages(page: Page) {
   await page.goto("/supplier/notifications");

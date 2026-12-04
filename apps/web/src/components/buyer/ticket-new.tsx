@@ -49,9 +49,12 @@ const LABELS: Record<Key, string> = {
 export function TicketNew({
   workspaceKey,
   fromTicket,
+  readOnly = false,
 }: {
   workspaceKey: string | null;
   fromTicket?: string | null;
+  /** A staff "view as" session (BR-IMP-02): the form shows the read-only notice and cannot be sent. */
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -92,6 +95,7 @@ export function TicketNew({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setFailure(null);
     setAttachError(null);
     if (!form.submitAttempt()) return;
@@ -141,6 +145,14 @@ export function TicketNew({
           Tell us what happened. We reply on this ticket and notify you when we do.
         </p>
       </header>
+      {readOnly ? (
+        <div data-testid="read-only-notice">
+          <InlineAlert tone="info" title="Read-only view">
+            You are viewing this account as another user. Sending a ticket is turned off and this
+            session is audit-logged.
+          </InlineAlert>
+        </div>
+      ) : null}
       {failure ? (
         <div data-testid="ticket-new-error">
           {failure.status === 401 ? (
@@ -226,6 +238,7 @@ export function TicketNew({
             <SubmitButton
               variant="primary"
               loading={busy}
+              disabled={readOnly}
               iconLeft={<Send aria-hidden="true" size={16} />}
               data-testid="ticket-submit"
             >
