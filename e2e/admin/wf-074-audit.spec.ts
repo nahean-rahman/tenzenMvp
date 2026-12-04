@@ -107,15 +107,31 @@ test.describe("@WF-074 audit logs", () => {
     expect(items.every((i) => i.actor.id === actor.id)).toBe(true);
     await expect(rows(page)).toHaveCount(items.length);
 
-    // Action filter through the form (exact name, and a group prefix), in the URL.
+    // UX-7: action group and entity type are lists, the actor is found by name (AUSR-01), all in the URL.
     await page.goto("/admin/audit");
     await listed(page);
-    await page.getByTestId("audit-filter-action").fill("settlement.created");
+    await page.getByTestId("audit-actor-search").fill(actor.name!);
+    await page.getByTestId("audit-actor-find").click();
+    await page.getByTestId("audit-actor-results").getByRole("button", { name: actor.name! }).click();
+    await expect(page.getByTestId("audit-actor-chosen")).toContainText(actor.name!);
+    await page.getByTestId("audit-filter-action").getByRole("combobox").click();
+    await page.getByRole("option", { name: "Settlements" }).click();
+    await page.getByTestId("audit-filter-type").getByRole("combobox").click();
+    await page.getByRole("option", { name: "Settlement", exact: true }).click();
     await page.getByTestId("audit-filter-entity").fill(stl);
     await page.getByTestId("audit-apply").click();
-    await expect(page).toHaveURL(/action=settlement\.created/);
+    await expect(page).toHaveURL(/action=settlement\./);
+    await expect(page).toHaveURL(/type=Settlement/);
+    await expect(page).toHaveURL(new RegExp(`actor=${actor.id}`));
     await expect(page).toHaveURL(new RegExp(`entity=${stl}`));
+    await expect(page.getByTestId("audit-chips")).toContainText("Action: Settlements");
     await listed(page);
+    await expect(rows(page)).toHaveCount(1);
+    // An exact action from a link shows as its label in the list and the chip.
+    await page.goto(`/admin/audit?action=settlement.created&entity=${stl}`);
+    await listed(page);
+    await expect(page.getByTestId("audit-filter-action")).toContainText("Settlement created");
+    await expect(page.getByTestId("audit-chips")).toContainText("Action: Settlement created");
     await expect(rows(page)).toHaveCount(1);
     await page.goto(`/admin/audit?action=order.&entity=${stl}`);
     await listed(page);

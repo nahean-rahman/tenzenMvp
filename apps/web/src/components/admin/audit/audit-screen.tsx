@@ -7,7 +7,7 @@
 // most 366 days. Scope ruling: no "Retained 7 years" promise (B-34); the log is append-only.
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Download, Eye, Filter, History } from "lucide-react";
+import { Download, Eye, Filter, History, Search, X } from "lucide-react";
 import {
   Badge,
   Button,
@@ -25,8 +25,9 @@ import {
   useToast,
   type Column,
 } from "@tenzen/ui";
+import { deferFocus } from "@tenzen/ui/focus";
 import { DetailSkeleton, ListSkeleton, LoadFailure, PageHeader, useResource } from "@/components/admin/common/ui";
-import { describeFailure } from "@/components/admin/common/api";
+import { describeFailure, listUsers, type AdminUser, type ApiFailure } from "@/components/admin/common/api";
 import { actionLabel, actorRoleLabel, dateTimeSeconds, entityTypeLabel } from "@/components/admin/dashboard/format";
 import {
   exportAuditLogs,
@@ -37,9 +38,17 @@ import {
   type AuditLogEntry,
 } from "./api";
 import { auditMoneyText } from "./money";
-import { AUDIT_RANGES, RANGE_LABEL, rangeBounds, withMaskMarkers, type AuditRange, type AuditUrlState } from "./filters";
+import {
+  AUDIT_RANGES,
+  RANGE_LABEL,
+  entityRefText,
+  rangeBounds,
+  withMaskMarkers,
+  type AuditRange,
+  type AuditUrlState,
+} from "./filters";
 
-/** Entity types written by the platform (06 §13 entity filter); free text is accepted as well. */
+/** Entity types written by the platform (06 §13 entity filter), offered as a list (UX-7). */
 const ENTITY_TYPES = [
   "Order",
   "Payment",
@@ -75,7 +84,6 @@ const ENTITY_TYPES = [
 
 /** Action groups (WF-074 "All · Impersonation · Status change · Approval · Settings", as AUD-01 prefixes). */
 const ACTION_PRESETS = [
-  { value: "", label: "All actions" },
   { value: "impersonation.", label: "Impersonation" },
   { value: "order.", label: "Orders" },
   { value: "payment.", label: "Payments" },
@@ -87,6 +95,20 @@ const ACTION_PRESETS = [
   { value: "system_setting.", label: "Settings" },
   { value: "custom_role.", label: "Roles" },
 ] as const;
+
+/** Select has no empty value: this stands for "no filter". */
+const ANY = "any";
+
+/** Options for a filter Select: "All …", the list, and the applied value when it is not in the list (a deep link). */
+function filterOptions(
+  all: string,
+  list: readonly { value: string; label: string }[],
+  current: string | null,
+  label: (v: string) => string = (v) => v,
+) {
+  const extra = current && !list.some((o) => o.value === current) ? [{ value: current, label: label(current) }] : [];
+  return [{ value: ANY, label: all }, ...list, ...extra];
+}
 
 function toQuery(s: AuditUrlState): string {
   const p = new URLSearchParams();
@@ -191,7 +213,10 @@ export function AuditScreen({ initial, canExport }: { initial: AuditUrlState; ca
 
   const chips: { key: string; label: string; clear: Partial<AuditUrlState> }[] = [];
   if (applied.actorId) chips.push({ key: "actor", label: `Actor: ${applied.actorName ?? "selected user"}`, clear: { actorId: null, actorName: null } });
-  if (applied.action) chips.push({ key: "action", label: `Action: ${applied.action}`, clear: { action: null } });
+  if (applied.action) {
+    const preset = ACTION_PRESETS.find((p) => p.value === applied.action);
+    chips.push({ key: "action", label: `Action: ${preset ? preset.label : actionLabel(applied.action)}`, clear: { action: null } });
+  }
   if (applied.entityType) chips.push({ key: "type", label: `Entity: ${entityTypeLabel(applied.entityType)}`, clear: { entityType: null } });
   if (applied.entityId) chips.push({ key: "entity", label: `ID: ${applied.entityId}`, clear: { entityId: null } });
 
@@ -241,7 +266,7 @@ export function AuditScreen({ initial, canExport }: { initial: AuditUrlState; ca
       cell: (r) => (
         <span className="flex flex-col">
           <span className="text-ink">{entityTypeLabel(r.entityType)}</span>
-          <span className="t-mono-caps text-ink-muted [overflow-wrap:anywhere]">{r.entityPublicId ?? r.entityId ?? "—"}</span>
+          <span className="t-mono-caps text-ink-muted [overflow-wrap:anywhere]">{entityRefText(r)}</span>
         </span>
       ),
     },
@@ -287,38 +312,33 @@ export function AuditScreen({ initial, canExport }: { initial: AuditUrlState; ca
         className="grid gap-3 rounded-lg border border-line bg-surface-raised p-4 md:grid-cols-2 lg:grid-cols-4"
         data-testid="audit-filters"
       >
-        <FormField label="Action" hint="Exact name, or a group ending with a dot, e.g. order.">
-          <Input
-            value={draft.action ?? ""}
-            onChange={(e) => setDraft((d) => ({ ...d, action: e.target.value }))}
-            list="audit-action-presets"
-            maxLength={80}
-            data-testid="audit-filter-action"
-          />
-        </FormField>
-        <datalist id="audit-action-presets">
-          {ACTION_PRESETS.filter((a) => a.value).map((a) => (
-            <option key={a.value} value={a.value}>
-              {a.label}
-            </option>
-          ))}
-        </datalist>
-        <FormField label="Entity type">
-          <Input
-            value={draft.entityType ?? ""}
-            onChange={(e) => setDraft((d) => ({ ...d, entityType: e.target.value }))}
-            list="audit-entity-types"
-            maxLength={60}
-            data-testid="audit-filter-type"
-          />
-        </FormField>
-        <datalist id="audit-entity-types">
-          {ENTITY_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {entityTypeLabel(t)}
-            </option>
-          ))}
-        </datalist>
+        <ActorPicker
+          value={draft.actorId ? { id: draft.actorId, name: draft.actorName ?? "Selected user" } : null}
+          onChange={(u) => setDraft((d) => ({ ...d, actorId: u?.id ?? null, actorName: u?.name ?? null }))}
+        />
+        <div className="min-w-0" data-testid="audit-filter-action">
+          <FormField label="Action">
+            <Select
+              options={filterOptions("All actions", ACTION_PRESETS, draft.action, actionLabel)}
+              value={draft.action ?? ANY}
+              onValueChange={(v) => setDraft((d) => ({ ...d, action: v === ANY ? null : v }))}
+            />
+          </FormField>
+        </div>
+        <div className="min-w-0" data-testid="audit-filter-type">
+          <FormField label="Entity type">
+            <Select
+              options={filterOptions(
+                "All entity types",
+                ENTITY_TYPES.map((t) => ({ value: t, label: entityTypeLabel(t) })),
+                draft.entityType,
+                entityTypeLabel,
+              )}
+              value={draft.entityType ?? ANY}
+              onValueChange={(v) => setDraft((d) => ({ ...d, entityType: v === ANY ? null : v }))}
+            />
+          </FormField>
+        </div>
         <FormField label="Entity ID" hint="Public ID (ORD-24009) or internal ID">
           <Input
             value={draft.entityId ?? ""}
@@ -575,6 +595,121 @@ function AuditDetailBody({
           <summary className="t-body-strong cursor-pointer text-ink">Context</summary>
           <JsonDiff before={metadata} after={metadata} label="Entry context" defaultShowUnchanged rawPaths className="mt-3" />
         </details>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * UX-7: the direct actor filter. Finds staff, buyer and supplier users by name or e-mail (AUSR-01, every audit role
+ * holds `admin.users.view`) and sets the actor for the next Apply Filters. System rows have no actor to filter by.
+ */
+function ActorPicker({
+  value,
+  onChange,
+}: {
+  value: { id: string; name: string } | null;
+  onChange: (u: { id: string; name: string } | null) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<AdminUser[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const search = async () => {
+    const v = q.trim();
+    if (v.length < 2) {
+      setHint("Type at least 2 characters of the name or e-mail.");
+      return;
+    }
+    setHint(null);
+    setBusy(true);
+    setFailure(null);
+    const r = await listUsers({ q: v, limit: 8 });
+    setBusy(false);
+    if (!r.ok) {
+      setFailure(r);
+      setResults(null);
+      return;
+    }
+    setResults(r.data.items);
+  };
+
+  if (value)
+    return (
+      <div className="flex min-w-0 flex-col gap-1 md:col-span-2" data-testid="audit-actor-chosen">
+        <span className="t-body-strong text-ink">Actor</span>
+        <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-md border border-line px-3 py-1">
+          <span className="t-body min-w-0 flex-1 break-words text-ink">{value.name}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              onChange(null);
+              setResults(null);
+              deferFocus(() => searchRef.current);
+            }}
+            aria-label={`Change actor ${value.name}`}
+            data-testid="audit-actor-change"
+          >
+            <X aria-hidden="true" size={14} /> Change Actor
+          </Button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2 md:col-span-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <FormField label="Actor" hint={hint ?? "Search people by name or e-mail."} className="min-w-0 flex-1 basis-56">
+          <Input
+            ref={searchRef}
+            type="search"
+            value={q}
+            maxLength={100}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void search();
+              }
+            }}
+            data-testid="audit-actor-search"
+          />
+        </FormField>
+        <Button type="button" variant="secondary" loading={busy} onClick={() => void search()} data-testid="audit-actor-find">
+          <Search aria-hidden="true" size={16} /> Find Actor
+        </Button>
+      </div>
+      {failure ? (
+        <p role="alert" className="t-small text-error-strong" data-testid="audit-actor-error">
+          {describeFailure(failure)}
+        </p>
+      ) : null}
+      {results ? (
+        results.length === 0 ? (
+          <p className="t-small text-ink-muted" role="status" data-testid="audit-actor-empty">
+            No people match. Check the spelling or search by e-mail.
+          </p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Matching people" data-testid="audit-actor-results">
+            {results.map((u) => (
+              <li key={u.id}>
+                <button
+                  type="button"
+                  className="flex min-h-11 w-full flex-col items-start rounded-md border border-line px-3 py-2 text-left hover:bg-surface-raised focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+                  onClick={() => onChange({ id: u.id, name: u.name })}
+                >
+                  <span className="t-body break-words text-ink">{u.name}</span>
+                  <span className="t-small break-words text-ink-muted">{u.email}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )
       ) : null}
     </div>
   );
