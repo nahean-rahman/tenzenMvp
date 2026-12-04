@@ -23,7 +23,11 @@ export default defineConfig({
   workers: baseURL ? 2 : undefined,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // The JSON report feeds scripts/wf-coverage.mjs (per-WF ran / passed / skipped, CTO D1, T6-19). It comes last so it
+  // is written after the HTML reporter has (re)created playwright-report/.
+  reporter: process.env.CI
+    ? [["list"], ["html", { open: "never" }], ["json", { outputFile: "playwright-report/results.json" }]]
+    : [["list"], ["json", { outputFile: "playwright-report/results.json" }]],
   use: {
     baseURL: baseURL ?? localURL,
     trace: "retain-on-failure",
