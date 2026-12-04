@@ -1235,6 +1235,7 @@ export const ORDER_WRITE_AUDIT_EVENTS = [
   "shipment.exception_opened",
   "shipment.exception_updated",
   "payment.created",
+  "payment.hold_from_status_changed",
 ] as const;
 /** Every audit action an M4 operation lists in `x-audit-event`. */
 export const ORDER_AUDIT_EVENTS = [

@@ -23,6 +23,9 @@ import { POST as closeRoute } from "../../apps/web/src/app/api/v1/admin/disputes
 import { GET as listMsgRoute, POST as postMsgRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/messages/route";
 import { POST as evidenceRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/evidence/route";
 import { POST as proposalsRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/proposals/route";
+import { POST as confirmRoute } from "../../apps/web/src/app/api/v1/buyer/orders/[orderId]/confirm-delivery/route";
+import { POST as clearRoute } from "../../apps/web/src/app/api/v1/admin/finance/payments/[paymentId]/clear/route";
+import { resetClock, setClock } from "../../apps/web/src/server/clock";
 import { call, db, json, type Jar } from "./_helpers";
 import { staffWithout2fa } from "./_staff";
 import { auditOf, disputeRow, evidenceUpload, makeOrder, makePayment, makeWorld, noticesOf, type World } from "./_disputes";
@@ -232,6 +235,40 @@ describe("ADSP-03…09 case actions", () => {
     await resolve(w.staff.disputes.jar, f.id, rejected);
     expect(await db.payment.findUniqueOrThrow({ where: { id: held.id } })).toMatchObject({ status: "on_hold", holdSource: "finance" });
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).hasOpenDispute).toBe(false);
+  });
+
+  it("T5-28 R1: a dispute hold from Received survives delivery confirmation; resolve releases into Pending Clearance (+3 d) → clear → Completed", async () => {
+    const order = await makeOrder(w, "delivered");
+    await db.order.update({ where: { id: order.id }, data: { deliveryConfirmedAt: null } });
+    const p = await makePayment(order.id, "received");
+    await db.payment.update({ where: { id: p.id }, data: { clearanceEligibleAt: null } });
+    const c = await openCase({ orderId: order.id });
+    expect(await db.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: "on_hold", holdSource: "dispute", onHoldFromStatus: "received" });
+    // The buyer confirms (an open dispute does not block a buyer confirmation) 3 days + 1 minute ago.
+    const t0 = new Date(Date.now() - 3 * 86_400_000 - 60_000);
+    setClock(t0);
+    const conf = await call(confirmRoute, `/api/v1/buyer/orders/${order.publicId}/confirm-delivery`, {
+      jar: w.buyer.owner.jar,
+      body: { condition: "good" },
+      params: { orderId: order.publicId },
+    });
+    resetClock();
+    expect(conf.status).toBe(200);
+    const held = await db.payment.findUniqueOrThrow({ where: { id: p.id } });
+    expect(held).toMatchObject({ status: "on_hold", holdSource: "dispute", onHoldFromStatus: "pending_clearance" });
+    expect(held.clearanceEligibleAt!.getTime()).toBe(t0.getTime() + 3 * 86_400_000);
+    await start(w.staff.disputes.jar, c.id);
+    expect((await resolve(w.staff.disputes.jar, c.id, rejected)).status).toBe(200);
+    expect(await db.payment.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: "pending_clearance", holdSource: null, onHoldFromStatus: null });
+    const cl = await call(clearRoute, `/api/v1/admin/finance/payments/${p.id}/clear`, {
+      jar: w.staff.finance.jar,
+      body: {},
+      params: { paymentId: p.id },
+      headers: { "idempotency-key": `k-${p.id}` },
+    });
+    expect(cl.status).toBe(200);
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("completed");
+    expect(await auditOf(p.id)).toEqual(["payment.on_hold", "payment.hold_from_status_changed", "payment.released", "payment.cleared"]);
   });
 
   it("ADSP-07 escalate: reason required, once, not on resolved; escalateToId refused while B-96 is off; staff-only timeline row", async () => {

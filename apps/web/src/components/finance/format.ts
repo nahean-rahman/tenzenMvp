@@ -251,6 +251,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "payment.on_hold": "Payment put on hold",
   "payment.released": "Hold released",
   "payment.hold_source_changed": "Hold moved to the dispute",
+  "payment.hold_from_status_changed": "Delivery confirmed during the hold",
   "payment.refunded": "Refund recorded",
   "payment.partially_refunded": "Partial refund recorded",
   "payment.settled": "Payment settled",

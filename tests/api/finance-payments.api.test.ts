@@ -24,6 +24,7 @@ import { POST as releaseRoute } from "../../apps/web/src/app/api/v1/admin/financ
 import { POST as receiptRoute } from "../../apps/web/src/app/api/v1/admin/finance/payments/[paymentId]/record-received/route";
 import { POST as refundRoute } from "../../apps/web/src/app/api/v1/admin/finance/payments/[paymentId]/record-refund/route";
 import { POST as forceRoute } from "../../apps/web/src/app/api/v1/admin/orders/[orderId]/force-status/route";
+import { POST as confirmRoute } from "../../apps/web/src/app/api/v1/buyer/orders/[orderId]/confirm-delivery/route";
 import { POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonation/route";
 import { resetClock, setClock } from "../../apps/web/src/server/clock";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
@@ -251,6 +252,31 @@ describe("PAY-06 / PAY-07 holds (CTO D3)", () => {
     expect(sw.status).toBe(200);
     expect(adminPaymentSchema.parse(await json(sw))).toMatchObject({ status: "on_hold", hold: { source: "dispute" } });
     expect(await auditOf(fHold.id)).toEqual(["payment.hold_source_changed"]);
+  });
+
+  it("T5-28 R1: a Finance hold from Received survives delivery confirmation, then releases into Pending Clearance (+3 d) → clear → Completed", async () => {
+    const order = await makeOrder(w, "delivered");
+    await db.order.update({ where: { id: order.id }, data: { deliveryConfirmedAt: null } });
+    const p = await makePayment(order.id, "on_hold", { hold: { source: "finance", from: "received" }, receivedAt: new Date(Date.now() - 6 * DAY), eligibleAt: null });
+    // The buyer confirmed 3 days + 1 minute ago (staff calls below run on the real clock, inside their idle window).
+    const t0 = new Date(Date.now() - 3 * DAY - 60_000);
+    setClock(t0);
+    const c = await send(confirmRoute, w.aOwner.jar, `/api/v1/buyer/orders/${order.publicId}/confirm-delivery`, { orderId: order.publicId }, { condition: "good" });
+    resetClock();
+    expect(c.status).toBe(200);
+    const afterConfirm = await db.payment.findUniqueOrThrow({ where: { id: p.id } });
+    expect(afterConfirm).toMatchObject({ status: "on_hold", holdSource: "finance", onHoldFromStatus: "pending_clearance" });
+    expect(afterConfirm.clearanceEligibleAt!.getTime()).toBe(t0.getTime() + 3 * DAY);
+    expect(await auditOf(p.id)).toEqual(["payment.hold_from_status_changed"]);
+    // Held: still not clearable.
+    expect((await clear(w.staff.finance.jar, p.id)).status).toBe(409);
+    const rel = await send(releaseRoute, w.staff.finance.jar, P(p.id, "release"), pp(p.id), {});
+    expect(rel.status).toBe(200);
+    expect(adminPaymentSchema.parse(await json(rel))).toMatchObject({ status: "pending_clearance", hold: null, clearance: { eligible: true } });
+    const r = await clear(w.staff.finance.jar, p.id);
+    expect(r.status).toBe(200);
+    expect(clearPaymentResultSchema.parse(await json(r))).toMatchObject({ payment: { status: "cleared" }, order: { status: "completed" } });
+    expect(await auditOf(p.id)).toEqual(["payment.hold_from_status_changed", "payment.released", "payment.cleared"]);
   });
 });
 

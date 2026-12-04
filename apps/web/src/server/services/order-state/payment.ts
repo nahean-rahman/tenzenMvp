@@ -79,9 +79,16 @@ export async function ensurePaymentRecord(
   return { payment, created: true };
 }
 
-export type PaymentConfirmationResult = "moved" | "unchanged";
+export type PaymentConfirmationResult = "moved" | "hold_updated" | "unchanged";
 
-/** BR-PAY-03: the payment side of a delivery confirmation (buyer ORD-08 or CRON-05). */
+/**
+ * BR-PAY-03: the payment side of a delivery confirmation (buyer ORD-08 or CRON-05).
+ * T5-28 (review R1): a payment held (Finance or dispute) from `received` would otherwise be released back to `received`
+ * with no `clearance_eligible_at` after the delivery was confirmed, and the order could never complete. While it is
+ * `on_hold` from `received`, the confirmation rewrites the hold's return point instead (a guarded non-status update,
+ * audit `payment.hold_from_status_changed`): `on_hold_from_status = pending_clearance` and `clearance_eligible_at` =
+ * confirmation + 3 days, so the release lands in Pending Clearance with its eligibility date.
+ */
 export async function movePaymentOnConfirmation(
   t: TradeContext,
   order: LockedOrder,
@@ -89,6 +96,27 @@ export async function movePaymentOnConfirmation(
   trigger: OrderCaller,
 ): Promise<{ payment: LockedPayment; result: PaymentConfirmationResult }> {
   const { payment } = await ensurePaymentRecord(t, order, payments, trigger);
+  if (payment.status === "on_hold" && payment.onHoldFromStatus === "received") {
+    const clearanceEligibleAt = addOrderDays(t.at, ORDER_CLEARANCE_DAYS);
+    const { count } = await t.tx.payment.updateMany({
+      where: { id: payment.id, status: "on_hold", onHoldFromStatus: "received" },
+      data: { onHoldFromStatus: "pending_clearance", clearanceEligibleAt, version: { increment: 1 } },
+    });
+    if (count !== 1) throw concurrentUpdate();
+    await audit(t.tx, {
+      actor: systemCaller(trigger).audit,
+      action: "payment.hold_from_status_changed",
+      entityType: "Payment",
+      entityId: payment.id,
+      before: { status: "on_hold", onHoldFromStatus: "received", clearanceEligibleAt: null },
+      after: { status: "on_hold", onHoldFromStatus: "pending_clearance", clearanceEligibleAt: clearanceEligibleAt.toISOString() },
+      metadata: { orderId: order.publicId, reason: "delivery_confirmed", holdSource: payment.holdSource ?? null, triggeredBy: trigger.party.userId },
+      meta: trigger.meta,
+    });
+    Object.assign(payment, { onHoldFromStatus: "pending_clearance", clearanceEligibleAt });
+    if (payment.version !== undefined) payment.version += 1;
+    return { payment, result: "hold_updated" };
+  }
   const movable = payment.status === "received" || (payment.status === "awaiting" && t.flags.FF_PAYMENT_INSTALMENTS !== true);
   if (!movable) return { payment, result: "unchanged" };
   await movePayment(t, payment, {
