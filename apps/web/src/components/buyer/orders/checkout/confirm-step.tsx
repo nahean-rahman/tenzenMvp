@@ -4,7 +4,7 @@
 // order review, and "Place Order" = ORD-02 (terms, if changed) then ORD-03 submit → Pending Supplier Acceptance with
 // a 5-day acceptance deadline (BR-ORD-03/05). Success opens the confirmation (WF-023). Guarded (incl. Back, T4-15).
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   ConflictBanner,
@@ -87,6 +87,12 @@ function ConfirmForm({ order, onReload }: { order: BuyerOrder; onReload: () => v
   const [failure, setFailure] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const conflictRef = useRef<HTMLDivElement>(null);
+  // Bumped on each 409; the effect focuses the ConflictBanner after React has committed it (a requestAnimationFrame
+  // from the failed save could run before the commit and find no banner).
+  const [conflictFocus, setConflictFocus] = useState(0);
+  useEffect(() => {
+    if (conflictFocus > 0) conflictRef.current?.focus();
+  }, [conflictFocus]);
   const editable = order.actions.submit;
   const changed = terms !== saved ? 1 : 0;
   const guard = useUnsavedChangesGuard(editable && changed > 0 && !busy);
@@ -96,7 +102,7 @@ function ConfirmForm({ order, onReload }: { order: BuyerOrder; onReload: () => v
     setBusy(false);
     if (r.status === 409 && r.reason === "stale_version") {
       setConflict(true);
-      requestAnimationFrame(() => conflictRef.current?.focus());
+      setConflictFocus((n) => n + 1);
     } else setFailure(placeFailure(r));
   };
 
