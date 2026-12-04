@@ -763,7 +763,7 @@ Founder rulings (D-IDs) and ADRs. The CTO and agents may add ADRs for engineerin
      | `payments` | `clearance_eligible_at`, `received_at` |
      | `rfqs` | `deadline`, `published_at` |
      | `quotations` | `valid_until` (date: shifted by whole days, `floor(hours / 24)`), `submitted_at` |
-     | `disputes` | `first_response_due`, `resolved_at` |
+     | `disputes` | `first_response_due`, `resolved_at`, `created_at`, `investigation_started_at` (added T6-22, reviewer N-2) |
      | `tickets` | `first_response_due`, `resolution_due`, `resolved_at`, `sla_paused_at`, `created_at` |
      | `documents` (verification) | `expires_at` |
 

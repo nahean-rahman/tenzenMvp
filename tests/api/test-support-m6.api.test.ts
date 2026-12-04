@@ -373,6 +373,40 @@ describe("TSUP-07 age rows", () => {
     }
   });
 
+  it("disputes: first_response_due, resolved_at, created_at and investigation_started_at move (reviewer N-2)", async () => {
+    const n = ns();
+    try {
+      const fx = await create({ fixture: "trade_world", namespace: n, categorySlug: catSlug, withProduct: false });
+      const w = await worldIds(fx);
+      const o = await pendingOrder(w);
+      const at = new Date(Date.now() - HOUR);
+      const dsp = await db.dispute.create({
+        data: {
+          orderId: o.id,
+          openedById: w.ownerId,
+          openedByKind: "buyer",
+          category: "damaged",
+          description: "Cartons crushed (fictional).",
+          status: "investigating",
+          firstResponseDue: new Date(at.getTime() + DAY),
+          investigationStartedAt: at,
+          createdAt: at,
+        },
+      });
+      const r = await age({ namespace: n, target: { entity: "disputes", ref: dsp.publicId }, hours: 30 });
+      const body = await json(r);
+      expect(r.status, JSON.stringify(body)).toBe(200);
+      expect(body.records).toEqual([{ entity: "disputes", ref: dsp.publicId, columns: ["first_response_due", "created_at", "investigation_started_at"] }]);
+      const after = await db.dispute.findUniqueOrThrow({ where: { id: dsp.id } });
+      expect(ms(after.firstResponseDue)).toBe(ms(dsp.firstResponseDue)! - 30 * HOUR);
+      expect(ms(after.createdAt)).toBe(ms(dsp.createdAt)! - 30 * HOUR);
+      expect(ms(after.investigationStartedAt)).toBe(ms(dsp.investigationStartedAt)! - 30 * HOUR);
+      expect([after.resolvedAt, after.status, after.version, ms(after.updatedAt)]).toEqual([null, dsp.status, dsp.version, ms(dsp.updatedAt)]);
+    } finally {
+      await reset(n);
+    }
+  });
+
   it("ownership: another namespace's or a seeded record is 404 and does not move; allow-list and bounds are 422", async () => {
     const n = ns();
     const other = ns();

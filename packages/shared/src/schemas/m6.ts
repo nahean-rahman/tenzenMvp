@@ -44,7 +44,8 @@ export const TEST_SUPPORT_AGE_COLUMNS = {
   payments: ["clearance_eligible_at", "received_at"],
   rfqs: ["deadline", "published_at"],
   quotations: ["valid_until", "submitted_at"],
-  disputes: ["first_response_due", "resolved_at"],
+  // created_at / investigation_started_at: the dispute SLA and age reads judge them (reviewer N-2, T6-22).
+  disputes: ["first_response_due", "resolved_at", "created_at", "investigation_started_at"],
   tickets: ["first_response_due", "resolution_due", "resolved_at", "sla_paused_at", "created_at"],
   documents: ["expires_at"],
 } as const satisfies Record<TestSupportAgeEntity, readonly string[]>;
