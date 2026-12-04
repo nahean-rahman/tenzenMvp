@@ -601,10 +601,12 @@ describe("UPL-09 follows BR-DISC-05 (CTO decision D11a)", () => {
 // ---- 3. release switches are code-only (ADR-007 §8) -----------------------------------------------------------
 
 describe("release switches (CTO decision D2, ADR-007 §8)", () => {
-  it("leftover rows of the removed M3 / M4 switches are ignored and a row cannot switch FF_RELEASE_M5_MONEY_SUPPORT on (CFG-01)", async () => {
+  it("leftover rows of the removed M3 / M4 switches are ignored and a row cannot switch FF_RELEASE_M5_MONEY_SUPPORT off (CFG-01)", async () => {
     // T5-00 (M5 scope §9 D1, C5-5) removed the M3 quoting and M4 orders switches. Was: a row could not change
     // their shipped (on) code default. Now: a leftover row of either value (e.g. on staging, where the seed wrote them
-    // before T5-00) is an unknown key, so CFG-01 never exposes it; the M5 switch stays code-only and off.
+    // before T5-00) is an unknown key, so CFG-01 never exposes it. The M5 switch stays code-only; T5-19 (D1) ships it
+    // on, so a row (the seed writes it `enabled: false`) cannot turn it off. Before T5-19 the test pinned "a row
+    // cannot switch it on"; the expected value changed by D1.
     const removed = ["M3_QUOTING", "M4_ORDERS"].map((k) => `FF_RELEASE_${k}`);
     const before = await db.featureFlag.findMany({ where: { key: { in: removed } } });
     try {
@@ -620,15 +622,19 @@ describe("release switches (CTO decision D2, ADR-007 §8)", () => {
       for (const row of before) await db.featureFlag.create({ data: row });
       resetFlagCache();
     }
-    await withFlag("FF_RELEASE_M5_MONEY_SUPPORT", true, async () => {
+    await withFlag("FF_RELEASE_M5_MONEY_SUPPORT", false, async () => {
       await withFlag("FF_SEARCH_RANKING_BOOSTS", true, async () => {
         const body = await json(await call(config, "/api/v1/config"));
-        expect(body.features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(false);
+        expect(body.features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(true);
         // Proposed flags stay overridable (tests and the founder's later approval use rows).
         expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(true);
       });
     });
+    await withFlag("FF_RELEASE_M5_MONEY_SUPPORT", true, async () => {
+      expect((await json(await call(config, "/api/v1/config"))).features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(true);
+    });
     const body = await json(await call(config, "/api/v1/config"));
+    expect(body.features.FF_RELEASE_M5_MONEY_SUPPORT).toBe(true);
     expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(false);
     expect(body.features.FF_COLLECTIONS).toBe(true); // D-10 flag on outside production
   });
