@@ -873,7 +873,7 @@ export const impersonationStartSchema = z.strictObject({
   reason: reasonText,
 });
 
-// ---- Test support (TSUP-01..05; NON-PRODUCTION, APP_ENV test|staging + X-Test-Support-Secret) -------------------
+// ---- Test support (TSUP-01..05 + M6 extensions; NON-PRODUCTION, APP_ENV test|staging + X-Test-Support-Secret) ----
 /** Reserved fixture domain (RFC 2606) used by database/seed and the e2e suite; test-support serves nothing else. */
 export const TEST_FIXTURE_EMAIL_DOMAIN = "example.test";
 export const TEST_SUPPORT_SECRET_HEADER = "x-test-support-secret";
@@ -898,6 +898,23 @@ export const TEST_FIXTURES = [
 export const TEST_PRODUCT_FIXTURES = ["supplier_catalog", "supplier_suspended", "supplier_unverified_active"] as const;
 export const TEST_FIXTURE_MAX_PRODUCTS = 6;
 /**
+ * M6 trade fixtures (T6-03 contract, ADR-012 item 4; built in T6-04): the remote M3–M5 journeys' buyer company (owner,
+ * manager, viewer, ship-to address), Verified supplier (approved product, payout bank account ending 4417), or both.
+ * Kept out of TEST_FIXTURES until the TSUP-03 service handles them (its per-kind maps are exhaustive over
+ * TEST_FIXTURES); T6-04 then parses `fixture` with TEST_FIXTURE_KINDS, the contract's full enum.
+ */
+export const TEST_TRADE_FIXTURES = ["trade_buyer", "trade_supplier", "trade_world"] as const;
+/** The trade fixtures that create a supplier: `withProduct`, `bankAccount` and `categorySlug` apply to these. */
+export const TEST_TRADE_SUPPLIER_FIXTURES = ["trade_supplier", "trade_world"] as const;
+/** OpenAPI TestSupportFixtureRequest.fixture: every TSUP-03 kind. */
+export const TEST_FIXTURE_KINDS = [...TEST_FIXTURES, ...TEST_TRADE_FIXTURES] as const;
+/** The fictional payout account's last four digits (D-25 J4: only `last4` is ever readable). */
+export const TEST_TRADE_BANK_LAST4 = "4417";
+/** M6 `label` (every kind): several fixtures of one kind in one namespace, `<prefix>-<label>.<namespace>@example.test`. */
+export const TEST_FIXTURE_LABEL_RE = /^[a-z0-9]{1,12}$/;
+const CATEGORY_FIXTURES: readonly string[] = [...TEST_PRODUCT_FIXTURES, ...TEST_TRADE_SUPPLIER_FIXTURES];
+const TRADE_SUPPLIER_FIXTURES: readonly string[] = TEST_TRADE_SUPPLIER_FIXTURES;
+/**
  * Security M-4: fixture namespaces are reserved as `ns-…`, so fixture addresses `<role>.ns-…@example.test` never
  * overlap the seed accounts (`first.last@example.test`). TSUP-01/02/04/05 serve and touch only that shape.
  */
@@ -912,9 +929,10 @@ export const isTestFixtureEmail = (email: string): boolean => testFixtureNamespa
 export function inTestFixtureNamespace(email: string, namespace: string): boolean {
   return TEST_FIXTURE_NAMESPACE_RE.test(namespace) && testFixtureNamespaceOf(email) === namespace;
 }
-const namespaceSchema = z
+export const testFixtureNamespaceSchema = z
   .string()
   .regex(TEST_FIXTURE_NAMESPACE_RE, "Use ns- followed by 2–37 lowercase letters, digits or hyphens");
+const namespaceSchema = testFixtureNamespaceSchema;
 export const testSupportEmailQuerySchema = z.object({
   email: fixtureEmailSchema,
   template: z.string().max(60).optional(),
@@ -936,6 +954,12 @@ export const testSupportFixtureSchema = z
     productCount: z.number().int().min(1).max(TEST_FIXTURE_MAX_PRODUCTS).optional(),
     /** Product fixtures only: the category of the products (default: the first active public leaf category). */
     categorySlug: slugSchema.optional(),
+    /** M6, every kind: tells apart several fixtures of one kind in one namespace. */
+    label: z.string().regex(TEST_FIXTURE_LABEL_RE, "Use 1–12 lowercase letters or digits").optional(),
+    /** trade_supplier / trade_world only: create the approved product (default true). */
+    withProduct: z.boolean().optional(),
+    /** trade_supplier / trade_world only: create the payout bank account ending 4417 (default true). */
+    bankAccount: z.boolean().optional(),
   })
   .refine((v) => v.fixture !== "staff" || v.staffRoles !== undefined, {
     message: "staffRoles is required for the staff fixture",
@@ -945,9 +969,17 @@ export const testSupportFixtureSchema = z
     message: "productCount applies to the supplier_catalog fixture only",
     path: ["productCount"],
   })
-  .refine((v) => v.categorySlug === undefined || (TEST_PRODUCT_FIXTURES as readonly string[]).includes(v.fixture), {
+  .refine((v) => v.categorySlug === undefined || CATEGORY_FIXTURES.includes(v.fixture), {
     message: "categorySlug applies to product fixtures only",
     path: ["categorySlug"],
+  })
+  .refine((v) => v.withProduct === undefined || TRADE_SUPPLIER_FIXTURES.includes(v.fixture), {
+    message: "withProduct applies to trade_supplier and trade_world only",
+    path: ["withProduct"],
+  })
+  .refine((v) => v.bankAccount === undefined || TRADE_SUPPLIER_FIXTURES.includes(v.fixture), {
+    message: "bankAccount applies to trade_supplier and trade_world only",
+    path: ["bankAccount"],
   });
 export const testSupportResetSchema = z.strictObject({ namespace: namespaceSchema });
 export const testSupportTotpSchema = z.strictObject({ email: fixtureEmailSchema });
