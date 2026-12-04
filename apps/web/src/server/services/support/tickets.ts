@@ -364,7 +364,9 @@ export async function updateSupportTicket(ctx: SessionContext, publicId: string,
     }
     let linkedLabel: string | null | undefined;
     if (input.related !== undefined) {
-      const relatedId = input.related ? await resolveRelated(t.tx, input.related, null) : null;
+      // T5-28 (review R7): as TKT-03, a ticket of a company links only that company's records (else 422 unavailable).
+      const company = fresh.companyKind ? { buyerCompanyId: fresh.buyerCompanyId, supplierCompanyId: fresh.supplierCompanyId } : null;
+      const relatedId = input.related ? await resolveRelated(t.tx, input.related, company) : null;
       const type = input.related?.type ?? null;
       if (relatedId !== fresh.relatedId || type !== fresh.relatedType) {
         Object.assign(data, { relatedType: type, relatedId });

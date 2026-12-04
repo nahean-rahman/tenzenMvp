@@ -263,6 +263,15 @@ describe("TKT-05 update, TKT-06 assign, TKT-07 status", () => {
     // Now outside the verification scope.
     expect((await patch(staff.verification.jar, { category: "verification", version: 3 })).status).toBe(404);
     expect((await patch(staff.support.jar, { related: { type: "order", id: "ORD-99999999" }, version: 3 })).status).toBe(422);
+    // T5-28 (review R7): as TKT-03, only a record of the ticket's company links (cross-tenant → 422 unavailable).
+    const otherOrder = await makeOrder(req.otherBuyer.company.id, req.supplier.company.id, req.otherBuyer.id);
+    const cross = await patch(staff.support.jar, { related: { type: "order", id: otherOrder.publicId }, version: 3 });
+    expect(cross.status).toBe(422);
+    expect((await json(cross)).error.details.issues[0]).toMatchObject({ path: "related.id", code: "unavailable" });
+    const ownOrder = await makeOrder(req.buyer.company.id, req.supplier.company.id, req.buyer.id);
+    const own = await patch(staff.support.jar, { related: { type: "order", id: ownOrder.publicId }, version: 3 });
+    expect(own.status).toBe(200);
+    expect((await db.ticket.findUniqueOrThrow({ where: { id: tk.id } })).relatedId).toBe(ownOrder.id);
     const closed = await buyerTicket({ status: "closed" });
     const c = await call(patchTicket, `${T}/${closed.publicId}`, { jar: staff.support.jar, body: { priority: "high", version: 1 }, method: "PATCH", params: tp(closed.publicId) });
     expect(c.status).toBe(409);
