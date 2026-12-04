@@ -12,6 +12,7 @@ Owner: api-architect / tech-writer.
 - **M0, M1 and M2** operations are fully specified in the contract: parameters, request and response schemas, errors, roles, ownership, audit and rate-limit class.
 - **M3 and M4** operations are fully specified (T3-02, T3-03, T4-02, T4-03).
 - **M5** is fully specified: T5-02 finance (PAY, STL, INV, SFIN, FX-02/03, CRON-06) and admin platform (ADASH, AUD, SET, ROLE, NTPL, ORD-15); T5-03 disputes (DSP, ADSP, CRON-08) and support (TKT, SLA, SSET, KB, CRON-07). No operation is an outline any more.
+- **M6** (T6-03, ADR-012) is fully specified: the remote test harness (TSUP-03 trade fixture kinds and `label`, TSUP-04 trade reset, TSUP-07 age rows, TSUP-08 facts) and CRON-10 (`rate_limits` purge).
 - The api-architect fills in request and response schemas at the start of each milestone, before any implementation. An operation's `x-detail` value is `full` or `outline`.
 
 ## Versioning
@@ -22,7 +23,7 @@ Owner: api-architect / tech-writer.
   - `/api/cron/*`: Vercel Cron jobs.
   - `/api/health`: liveness and DB check.
   - `/api/test-support/*`: the NON-PRODUCTION e2e harness (see "Test-support API" below).
-- `info.version` in the spec tracks the contract (`1.0.0-m0`, `1.0.0-m1`, …). It is `1.0.0-m2` now.
+- `info.version` in the spec tracks the contract (`1.0.0-m0`, `1.0.0-m1`, …). It is `1.0.0-m6` now.
 
 ## Authentication and authorization
 - **Session.** A Better Auth session cookie (`better-auth.session_token`, with a `__Secure-` prefix over HTTPS) that is HttpOnly and SameSite=Lax. Google sign-in is off (ADR-001). The "Google Workspace SSO" button on WF-076 is not built.
@@ -45,7 +46,7 @@ Owner: api-architect / tech-writer.
 - **CSRF.** Mutating `/api/v1` requests must carry a same-origin `Origin` header. Better Auth applies its own origin checks to `/api/auth/*`.
 - **Impersonation (IMP-01..03, built in M1).** Only Super Admin and Support (`admin.users.impersonate`) can impersonate. The session is read-only: any mutating call returns `403` with `details.reason = impersonation_read_only`. Impersonation is always audit-logged and the UI shows a banner.
 - **Account security (M2).** AUTH-12 changes the password. AUTH-13 lists the caller's sessions **without tokens** (`current` marks this one). AUTH-14 revokes another session by `sessionId`. AUTH-15 disables optional 2FA and is refused for staff (`TWO_FACTOR_REQUIRED_FOR_STAFF`).
-- **Cron.** `/api/cron/*` requires `Authorization: Bearer $CRON_SECRET`. In `APP_ENV=local|test` only, the `now` query parameter injects the clock for tests. M1 ships CRON-01 (`/api/cron/documents-expiry`). M2 adds CRON-09 (`/api/cron/saved-search-alerts`, daily, 404 while `FF_SAVED_SEARCHES` is off). Vercel Cron only invokes production deployments, so on staging the GitHub Actions workflow `.github/workflows/staging-cron.yml` calls it daily with the `STAGING_CRON_SECRET` copy of `CRON_SECRET` (see `docs/DEPLOYMENT_GUIDE.md`).
+- **Cron.** `/api/cron/*` requires `Authorization: Bearer $CRON_SECRET`. In `APP_ENV=local|test` only, the `now` query parameter injects the clock for tests. M1 ships CRON-01 (`/api/cron/documents-expiry`). M2 adds CRON-09 (`/api/cron/saved-search-alerts`, daily, 404 while `FF_SAVED_SEARCHES` is off). M3–M5 add CRON-02…08. M6 adds CRON-10 (`/api/cron/rate-limits-purge`): it deletes `rate_limits` rows untouched for 7 days, including the `tz:2fa-session:*` counters, and never returns keys. On staging and production `now` is ignored: there is no controllable clock (ADR-012 item 1); remote journeys age their own rows with TSUP-07 and then call the job at the real clock. Vercel Cron only invokes production deployments, so on staging the GitHub Actions workflow `.github/workflows/staging-cron.yml` calls it daily with the `STAGING_CRON_SECRET` copy of `CRON_SECRET` (see `docs/DEPLOYMENT_GUIDE.md`).
 
 ## Errors
 Every `/api/v1` error uses one shape (`components/schemas/Error`):
@@ -135,11 +136,13 @@ All invitations share one flow. This covers supplier team invitations (TEAM-02),
 - `x-feature-flag` gates a whole endpoint, which answers 404 while the flag is off. `x-behaviour-flags` lists proposed flags that change the rules of an endpoint that is always served, for example `FF_VERIFICATION_SUBMIT_CHECK` on VER-05. All of these flags are off by default.
 
 ## Test-support API (non-production, T1-01)
-- `/api/test-support/*` (TSUP-01..05) lets remote Playwright runs on staging do four things:
+- `/api/test-support/*` (TSUP-01..05, TSUP-07/08; TSUP-06 is not used) lets remote Playwright runs on staging do these things:
   - read the latest outbox email for an address (TSUP-01),
   - read the latest 6-digit code for an address (TSUP-02),
   - create and reset namespaced fixtures (TSUP-03, TSUP-04),
-  - enrol a fixture staff user's TOTP and get its secret back (TSUP-05).
+  - enrol a fixture staff user's TOTP and get its secret back (TSUP-05),
+  - move the namespace's own timestamps into the past (TSUP-07, M6),
+  - read the two stored facts no product API serves (TSUP-08, M6).
 - It is served only when **both** conditions hold:
   - `APP_ENV` is `test` or `staging`;
   - the request header `X-Test-Support-Secret` equals the env var `TEST_SUPPORT_SECRET` (at least 32 characters, compared in constant time).
@@ -155,7 +158,16 @@ All invitations share one flow. This covers supplier team invitations (TEAM-02),
     - `buyer_team` (`buyer-team-owner`, `buyer-team-manager`, `buyer-team-viewer`): one buyer company. Owner and Manager may send inquiries (INQ-01); Viewer gets 403.
   - Every fixture product is approved, sits in `categorySlug` (default: the first active public leaf category) and has three stored PNG images (1200×900, 1000×1000, 900×1200, all meeting BR-PRD-04). They go through the environment's storage driver as public `product_image` uploads, so UPL-09 serves them while the product is public.
   - The response adds `products` (public id, path `/p/<slug>-<PRD id>`, category, image upload ids, pending revision name and the expected product page state) and `searchTerm`, a word unique to the namespace that every fixture product name carries. Searching for it returns exactly the namespace's public fixture products. Companies add `status`, `slug` and `profilePath`.
+  - M6 trade fixtures (T6-03, ADR-012 item 4) for the remote M3–M5 journeys:
+    - `trade_buyer` (`trade-buyer-owner`, `trade-buyer-manager`, `trade-buyer-viewer`): a buyer company named `Hamburg <searchTerm> Home GmbH (fictional)` with one ship-to address, "Hamburg warehouse".
+    - `trade_supplier` (`trade-supplier-owner`): an active Verified supplier named `Rupsha <searchTerm> Jute Mills Ltd (fictional)` with one approved product (`withProduct`, default true) and a fictional payout bank account ending 4417 (`bankAccount`, default true), stored encrypted like real bank details.
+    - `trade_world`: both in one call. The response adds `trade` (company public ids, `shipToAddressId`, `productId`, `bankLast4`).
+  - `label` (every kind, optional): several fixtures of one kind in one namespace, for example two Finance staff for the second settlement approval. Addresses become `<prefix>-<label>.<namespace>@example.test`.
+  - Orders, RFQs, quotations, disputes, tickets and settlements are never fixtures. Journeys create and move them through the product API, so every state change keeps its audit row and notices.
 - TSUP-04 also removes what a discovery run leaves around the namespace: inquiries with their messages, tickets, saved searches, and saved items and recently viewed rows (including those of other users that point at fixture products or suppliers). Stored files go after the commit.
+- From M6, TSUP-04 also removes the namespace's trade records (ADR-012 items 3 and 5): RFQs, quotations, orders with their events, documents, messages, shipments, payments and invoices, disputes with their evidence, tickets with messages, events and escalations, settlements whose every item is the namespace's, and its users' notifications. It runs in one transaction in foreign-key order. If a row outside the namespace still refers to one of them, nothing is deleted and the answer is 409 `shared_record`. Audit rows are never deleted.
+- TSUP-07 (`POST /api/test-support/age`) subtracts `hours` (1–2160) from an allow-listed set of timestamp columns of one namespace record or of all its rows of the listed entities (`TEST_SUPPORT_AGE_COLUMNS` in `@tenzen/shared`). It changes no status and runs no rule. A record outside the namespace answers 404; a column outside the list or an out-of-range `hours` answers 422.
+- TSUP-08 (`GET /api/test-support/facts`) is a last resort. It returns only the order's own `clearance_eligible_at` copy and each shipment's delivery-evidence file count. Everything else a journey checks goes through the product API with fixture sessions: NTF-01 notices, AUD-01/02 audit rows, order, shipment, payment, settlement, dispute and ticket reads.
 - The operations are tagged `Test support` with `x-internal: true` and `x-non-production: true`. They are excluded from the rendered reference. Their rate-limit class is `write`.
 - The secret lives only in the platform secret store and `.env.example` lists only its name. It is never printed, and it is never set for production.
 
@@ -243,9 +255,9 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
 - M2 behaviour flags (all off, B-60…B-64, B-66): `FF_DISCOVERY_PERSONALIZATION`, `FF_PRODUCT_ORDER_COUNT`, `FF_PRODUCT_FAQ`, `FF_UNVERIFIED_PRODUCT_PAGE`, `FF_UNVERIFIED_PROFILE_MEDIA`, `FF_PUBLIC_CERTIFICATE_DOWNLOAD`, `FF_SUPPLIER_TYPE_BUCKETS`, `FF_GUEST_RECENTLY_VIEWED`, `FF_UNIT_PREFERENCE`, `FF_TICKET_CUSTOMER_REOPEN` and `FF_SEARCH_RANKING_BOOSTS`, plus the existing `FF_SUPPLIER_METRICS` and `FF_PDP_REQUEST_QUOTE`. `FF_HOME_TESTIMONIALS` is UI-only (no data source). Each operation lists the flags it reads in `x-behaviour-flags`.
 
 ## Release switches (CTO decision D2)
-- Release switches are release toggles, not business rules. `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` were removed in M5 (T5-00, `c028b01`), so their entry points are always on. `FF_RELEASE_M5_MONEY_SUPPORT` is in `SHIPPED_RELEASES` (on, T5-19, `7d6a5fe`). It is removed in the first M6 task (ADR-007 §8 M5 amendment).
+- Release switches are release toggles, not business rules. `FF_RELEASE_M3_QUOTING` and `FF_RELEASE_M4_ORDERS` were removed in M5 (T5-00, `c028b01`), so their entry points are always on. `FF_RELEASE_M5_MONEY_SUPPORT` was removed in T6-00 (`b82534e`, `d10f252`), so no release switch is left. Before that it was in `SHIPPED_RELEASES` (on since T5-19, `7d6a5fe`), as ADR-007 §8 (M5 amendment) planned.
 - While they existed, the M3 / M4 switches changed responses only through server-computed action flags: CATL-03 `actions.requestQuote` / `actions.requestOrder` and CATL-06 `actions.requestQuote`. These flags are now always computed from permissions and state.
-- The remaining switch is exposed in `CFG-01` / `ME-01` `features`. Every endpoint checks its own permission key.
+- `CFG-01` / `ME-01` `features` no longer carry any release switch; leftover `FF_RELEASE_*` rows are ignored. Every endpoint checks its own permission key.
 - When a flag is off, its endpoints return 404. Flags are exposed to clients in `GET /api/v1/config` and `GET /api/v1/me`. Flags that only change behaviour are listed per operation in `x-behaviour-flags` (see above).
 
 ## Domain index
@@ -271,7 +283,7 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | Verification console | VCASE, FLAG | M1 | 20 | WF-062, WF-064, WF-085, WF-086, WF-088, WF-090 |
 | Moderation | MOD | M1 | 9 | WF-063, WF-064 |
 | Category admin | ACAT | M1 | 8 | WF-065 |
-| Cron | CRON | M1, M2, M3, M4, M5 | 9 | scheduled jobs |
+| Cron | CRON | M1, M2, M3, M4, M5, M6 | 10 | scheduled jobs |
 | Catalog | CATL, SRCH, FX | M2 | 12 | WF-001–011, WF-113 |
 | Saved and recent | SAVE, RECV | M2 | 9 | WF-012, WF-013 |
 | Buyer account | BUY, BTEAM | M2 | 12 | WF-029 |
@@ -288,6 +300,6 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | Support | TKT, RTKT, SLA, SSET | M5 | 31 | WF-030, WF-077–081, WF-084 |
 | Knowledge base | KB | M5 | 11 | WF-082, WF-083 |
 | Admin system | ADASH, AUD, SET, ROLE, IMP | M1 (IMP), M5 | 13 | WF-058, WF-060, WF-074, WF-075 |
-| Test support (non-production) | TSUP | M1 | 5 | none (T1-01 e2e harness) |
+| Test support (non-production) | TSUP | M1, M6 | 7 | none (T1-01 e2e harness; M6 remote journeys) |
 
-Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 75 · M4 62 · M5 113 = **445** operations.
+Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 75 · M4 62 · M5 113 · M6 3 = **448** operations.
