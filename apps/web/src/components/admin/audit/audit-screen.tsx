@@ -615,18 +615,23 @@ function ActorPicker({
   const [results, setResults] = useState<AdminUser[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
+  // A11Y-M6-03: the "at least 2 characters" message is the field's error (aria-invalid, role=alert), not the hint.
+  const [tooShort, setTooShort] = useState(false);
+  // A11Y-M6-02: one polite live region that stays mounted across both states announces results and the choice.
+  const [announce, setAnnounce] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const changeRef = useRef<HTMLButtonElement>(null);
 
   const search = async () => {
     const v = q.trim();
     if (v.length < 2) {
-      setHint("Type at least 2 characters of the name or e-mail.");
+      setTooShort(true);
       return;
     }
-    setHint(null);
+    setTooShort(false);
     setBusy(true);
     setFailure(null);
+    setAnnounce("");
     const r = await listUsers({ q: v, limit: 8 });
     setBusy(false);
     if (!r.ok) {
@@ -635,82 +640,115 @@ function ActorPicker({
       return;
     }
     setResults(r.data.items);
+    const n = r.data.items.length;
+    setAnnounce(n === 0 ? "No people found" : `${n} ${n === 1 ? "person" : "people"} found`);
   };
 
-  if (value)
-    return (
-      <div className="flex min-w-0 flex-col gap-1 md:col-span-2" data-testid="audit-actor-chosen">
-        <span className="t-body-strong text-ink">Actor</span>
-        <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-md border border-line px-3 py-1">
-          <span className="t-body min-w-0 flex-1 break-words text-ink">{value.name}</span>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              onChange(null);
-              setResults(null);
-              deferFocus(() => searchRef.current);
-            }}
-            aria-label={`Change actor ${value.name}`}
-            data-testid="audit-actor-change"
-          >
-            <X aria-hidden="true" size={14} /> Change Actor
-          </Button>
-        </div>
-      </div>
-    );
+  const choose = (u: AdminUser) => {
+    onChange({ id: u.id, name: u.name });
+    setAnnounce(`Actor set to ${u.name}`);
+    // UX-M6-2 / A11Y-M6-01: the result list unmounts; keep focus on the picker instead of <body>.
+    deferFocus(() => changeRef.current);
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-2 md:col-span-2">
-      <div className="flex flex-wrap items-end gap-2">
-        <FormField label="Actor" hint={hint ?? "Search people by name or e-mail."} className="min-w-0 flex-1 basis-56">
-          <Input
-            ref={searchRef}
-            type="search"
-            value={q}
-            maxLength={100}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void search();
-              }
-            }}
-            data-testid="audit-actor-search"
-          />
-        </FormField>
-        <Button type="button" variant="secondary" loading={busy} onClick={() => void search()} data-testid="audit-actor-find">
-          <Search aria-hidden="true" size={16} /> Find Actor
-        </Button>
-      </div>
-      {failure ? (
-        <p role="alert" className="t-small text-error-strong" data-testid="audit-actor-error">
-          {describeFailure(failure)}
-        </p>
-      ) : null}
-      {results ? (
-        results.length === 0 ? (
-          <p className="t-small text-ink-muted" role="status" data-testid="audit-actor-empty">
-            No people match. Check the spelling or search by e-mail.
-          </p>
-        ) : (
-          <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Matching people" data-testid="audit-actor-results">
-            {results.map((u) => (
-              <li key={u.id}>
-                <button
-                  type="button"
-                  className="flex min-h-11 w-full flex-col items-start rounded-md border border-line px-3 py-2 text-left hover:bg-surface-raised focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
-                  onClick={() => onChange({ id: u.id, name: u.name })}
-                >
-                  <span className="t-body break-words text-ink">{u.name}</span>
-                  <span className="t-small break-words text-ink-muted">{u.email}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )
-      ) : null}
+      <p role="status" aria-live="polite" className="sr-only" data-testid="audit-actor-status">
+        {announce}
+      </p>
+      {value ? (
+        <div className="flex min-w-0 flex-col gap-1" data-testid="audit-actor-chosen">
+          <span className="t-body-strong text-ink">Actor</span>
+          <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-md border border-line px-3 py-1">
+            <span className="t-body min-w-0 flex-1 break-words text-ink">{value.name}</span>
+            <Button
+              ref={changeRef}
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                onChange(null);
+                setResults(null);
+                setAnnounce("");
+                deferFocus(() => searchRef.current);
+              }}
+              aria-label={`Change actor ${value.name}`}
+              data-testid="audit-actor-change"
+            >
+              <X aria-hidden="true" size={14} /> Change Actor
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end gap-2">
+            <FormField
+              label="Actor"
+              hint="Search people by name or e-mail."
+              {...(tooShort ? { error: "Type at least 2 characters of the name or e-mail." } : {})}
+              className="min-w-0 flex-1 basis-56"
+            >
+              <Input
+                ref={searchRef}
+                type="search"
+                value={q}
+                maxLength={100}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  if (tooShort && e.target.value.trim().length >= 2) setTooShort(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void search();
+                  }
+                }}
+                data-testid="audit-actor-search"
+              />
+            </FormField>
+            <Button
+              type="button"
+              variant="secondary"
+              loading={busy}
+              onClick={() => void search()}
+              data-testid="audit-actor-find"
+            >
+              <Search aria-hidden="true" size={16} /> Find Actor
+            </Button>
+          </div>
+          {failure ? (
+            <p role="alert" className="t-small text-error-strong" data-testid="audit-actor-error">
+              {describeFailure(failure)}
+            </p>
+          ) : null}
+          {results ? (
+            results.length === 0 ? (
+              <p className="t-small text-ink-muted" data-testid="audit-actor-empty">
+                No people match. Check the spelling or search by e-mail.
+              </p>
+            ) : (
+              <ul
+                className="m-0 flex list-none flex-col gap-1 p-0"
+                aria-label="Matching people"
+                data-testid="audit-actor-results"
+              >
+                {results.map((u) => (
+                  <li key={u.id}>
+                    <button
+                      type="button"
+                      className="flex min-h-11 w-full flex-col items-start rounded-md border border-line px-3 py-2 text-left hover:bg-surface-raised focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+                      onClick={() => choose(u)}
+                    >
+                      <span className="t-body break-words text-ink">{u.name}</span>
+                      <span className="t-small break-words text-ink-muted">{u.email}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
