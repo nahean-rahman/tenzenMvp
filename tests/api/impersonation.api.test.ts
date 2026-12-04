@@ -18,6 +18,9 @@ import { GET as supplierTeam } from "../../apps/web/src/app/api/v1/supplier/team
 import { GET as company, PATCH as patchCompany } from "../../apps/web/src/app/api/v1/supplier/company/route";
 import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
+import { markAllRead as markAllReadService, markRead as markReadService } from "../../apps/web/src/server/services/notifications";
+import { updateNotificationPreferences } from "../../apps/web/src/server/services/account";
+import { createMyTicket, replyMyTicket } from "../../apps/web/src/server/services/tickets";
 import { authCall, call, createBuyer, createSupplier, db, json, signIn, type Jar } from "./_helpers";
 import { auditActions, staffWith2fa, staffWithout2fa } from "./_staff";
 
@@ -216,6 +219,36 @@ describe("the overlay is read-only (BR-IMP-02) and shows the target", () => {
       ...Array(5).fill("impersonation.write_refused"),
       "impersonation.ended",
     ]);
+  });
+
+  it("T5-28 S4 layer 3: the notification and own-ticket services refuse a view-as context themselves, before any write", async () => {
+    const b = await createBuyer("imp-layer3");
+    const tk = await json(
+      await call(createTicket, "/api/v1/me/tickets", {
+        jar: b.jar,
+        body: { category: "shipment", subject: "Layer three probe", description: "Fictional question for the write gate." },
+      }),
+    );
+    const tkRow = await db.ticket.findUniqueOrThrow({ where: { publicId: tk.id } });
+    const n = await db.notification.create({ data: { userId: b.id, type: "payment.cleared", title: "Payment cleared (fictional)", link: "/buyer/orders" } });
+    const messagesBefore = await db.ticketMessage.count({ where: { ticketId: tkRow.id } });
+    const ticketsBefore = await db.ticket.count({ where: { requesterId: b.id } });
+    // A view-as overlay as route() hands it to a service (keys widened by IMPERSONATION_READ_KEYS reach the service).
+    const ctx = { impersonation: { id: "imp-probe", targetUserId: b.id }, user: { id: b.id } } as never;
+    const meta = { ip: null, userAgent: null };
+    const refused = async (p: Promise<unknown>) => {
+      const err = (await p.then(() => null, (e: unknown) => e)) as { status?: number; details?: { reason?: string } } | null;
+      expect(err?.status).toBe(403);
+      expect(err?.details?.reason).toBe("impersonation_read_only");
+    };
+    await refused(markReadService(ctx, n.id, meta));
+    await refused(markAllReadService(ctx, undefined, undefined, meta));
+    await refused(updateNotificationPreferences(ctx, { items: [] } as never, meta));
+    await refused(createMyTicket(ctx, { category: "shipment", subject: "Should not exist", description: "Fictional write." } as never, meta));
+    await refused(replyMyTicket(ctx, tk.id, { body: "Should not post" } as never, meta));
+    expect((await db.notification.findUniqueOrThrow({ where: { id: n.id } })).readAt).toBeNull();
+    expect(await db.ticket.count({ where: { requesterId: b.id } })).toBe(ticketsBefore);
+    expect(await db.ticketMessage.count({ where: { ticketId: tkRow.id } })).toBe(messagesBefore);
   });
 
   it("expires after 30 minutes (recorded as expired on the next request) and never carries over to a new sign-in", async () => {

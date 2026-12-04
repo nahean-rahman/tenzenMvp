@@ -28,6 +28,7 @@ import { db } from "../db";
 import { notificationEmail, sendEmail } from "../email";
 import { getFlags } from "../flags";
 import { conflict, notFound, validationFailed } from "../http/errors";
+import { assertWriteAllowed } from "../http/write-gate";
 import { dispatchNotification, type PendingNotificationEmail } from "../notify/registry";
 import type { SessionContext } from "../session";
 import type { OrderCaller, OrderParty } from "./order-state/events";
@@ -296,6 +297,7 @@ async function sendAutoReply(ctx: SessionContext, ticket: { publicId: string; co
 }
 
 export async function createMyTicket(ctx: SessionContext, input: MyTicketCreateInput, meta: RequestMeta) {
+  assertWriteAllowed(ctx); // ADR-011 item 10 layer 3 (T5-28 security S4)
   const relatedOrder = await readableOrderId(ctx, input.relatedOrderId);
   const flags = await getFlags();
   const company = requesterCompany(ctx);
@@ -387,6 +389,7 @@ async function notifySupport(tx: DbOrTx, t: TicketRow): Promise<PendingNotificat
 }
 
 export async function replyMyTicket(ctx: SessionContext, publicId: string, input: MyTicketReplyInput, meta: RequestMeta) {
+  assertWriteAllowed(ctx); // ADR-011 item 10 layer 3 (T5-28 security S4)
   const flags = await getFlags();
   const reopenFlag = flags.FF_TICKET_CUSTOMER_REOPEN;
   return runTradeTransaction(

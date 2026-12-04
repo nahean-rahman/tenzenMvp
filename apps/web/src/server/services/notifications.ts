@@ -10,6 +10,7 @@ import { now } from "../clock";
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { notFound } from "../http/errors";
+import { assertWriteAllowed, type WriteGateCaller } from "../http/write-gate";
 import { decodeCursor, encodeCursor } from "./uploads";
 
 interface Meta {
@@ -200,8 +201,13 @@ export async function unreadCountFor(
   return db().notification.count({ where });
 }
 
-/** NTF-03: idempotent; someone else's notification is 404. A change of read state is audit-logged (BR-GEN-07). */
-export async function markRead(userId: string, id: string, meta: Meta = { ip: null, userAgent: null }) {
+/**
+ * NTF-03: idempotent; someone else's notification is 404. A change of read state is audit-logged (BR-GEN-07).
+ * `ctx` is the caller's session: a "view as" overlay is refused first (ADR-011 item 10 layer 3, T5-28 security S4).
+ */
+export async function markRead(ctx: WriteGateCaller & { user: { id: string } }, id: string, meta: Meta = { ip: null, userAgent: null }) {
+  assertWriteAllowed(ctx);
+  const userId = ctx.user.id;
   const n = await db().notification.findFirst({ where: { id, userId } });
   if (!n) throw notFound("Notification");
   const fallback = await defaultWorkspaceFor(userId);
@@ -228,11 +234,13 @@ export async function markRead(userId: string, id: string, meta: Meta = { ip: nu
 
 /** NTF-04: marks the filtered unread notifications read; one audit row with the count when anything changed. */
 export async function markAllRead(
-  userId: string,
+  ctx: WriteGateCaller & { user: { id: string } },
   workspace?: WorkspaceKind,
   category?: NotificationCategory,
   meta: Meta = { ip: null, userAgent: null },
 ) {
+  assertWriteAllowed(ctx);
+  const userId = ctx.user.id;
   const where = filters(userId, await defaultWorkspaceFor(userId), workspace, category);
   (where.AND as Prisma.NotificationWhereInput[]).push({ readAt: null });
   return db().$transaction(async (tx) => {
