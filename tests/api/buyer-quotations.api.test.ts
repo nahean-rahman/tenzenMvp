@@ -668,15 +668,22 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
     // A unique future instant with this test's own USD→BDT rate in force: BDT→USD = 1 / 125 = 0.008.
     const at = new Date(Date.UTC(2090, 0, 1 + randomInt(3000)));
     setClock(at);
-    await db.fxRate.create({ data: { base: "USD", quote: "BDT", rate: "125.00000000", effectiveAt: new Date(at.getTime() - 1000), source: "test" } });
+    // The row is future-dated (2090+), so it would sort first in every later file's FX history (FX-02 orders by
+    // effective time): remove it, so this file leaves the FX table as it found it.
+    const rate = await db.fxRate.create({ data: { base: "USD", quote: "BDT", rate: "125.00000000", effectiveAt: new Date(at.getTime() - 1000), source: "test" } });
     resetFxCache();
-    const res = await accept(b.owner.jar, q.publicId);
-    expect(res.status).toBe(200);
-    const body = await json(res);
-    expect(body.order).toMatchObject({ currency: "BDT", fxRateToUsd: "0.00800000", total: { amountMinor: 250_000, currency: "BDT" } });
-    const [o] = await ordersFor([q.id]);
-    expect(o!.fxRateToUsd.toString()).toBe("0.008");
-    expect(o!.totalMinor).toBe(250_000n);
+    try {
+      const res = await accept(b.owner.jar, q.publicId);
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      expect(body.order).toMatchObject({ currency: "BDT", fxRateToUsd: "0.00800000", total: { amountMinor: 250_000, currency: "BDT" } });
+      const [o] = await ordersFor([q.id]);
+      expect(o!.fxRateToUsd.toString()).toBe("0.008");
+      expect(o!.totalMinor).toBe(250_000n);
+    } finally {
+      await db.fxRate.delete({ where: { id: rate.id } });
+      resetFxCache();
+    }
   });
 
   it("BR-QT-14 (B-79): inquiry quotation of a suspended supplier — accepted with FF_SUSPENDED_SUPPLIER_QUOTES off, 409 supplier_suspended with it on", async () => {
