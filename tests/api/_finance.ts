@@ -168,8 +168,8 @@ export async function eligiblePayment(w: World, o: { supplier?: string; amount?:
 }
 
 /** An order + Cleared payment ready for a settlement. */
-export async function clearedPayment(w: World, o: { supplier?: string; amount?: bigint; currency?: string } = {}) {
-  const order = await makeOrder(w, "completed", { supplier: o.supplier, currency: o.currency, total: o.amount });
+export async function clearedPayment(w: World, o: { supplier?: string; amount?: bigint; currency?: string; fxRateToUsd?: string } = {}) {
+  const order = await makeOrder(w, "completed", { supplier: o.supplier, currency: o.currency, total: o.amount, fxRateToUsd: o.fxRateToUsd });
   const payment = await makePayment(order.id, "cleared", { amount: o.amount, currency: o.currency, receivedAt: new Date(Date.now() - 6 * DAY) });
   return { order, payment };
 }

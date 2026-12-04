@@ -16,6 +16,7 @@ import { getFlags } from "../../flags";
 import { ApiError, conflict, notFound, validationFailed, type ValidationIssue } from "../../http/errors";
 import { assertWriteAllowed } from "../../http/write-gate";
 import { mayViewStaffFinanceAmounts } from "../finance-access";
+import { toUsdMinor } from "./payments";
 import { completeOrdersOnSettlement, lockPayments, lockSettlementGraph, lockSettlements, orderCaller, settlePayments } from "../order-state";
 import { offsetCursor, readOffset } from "../paging";
 import { approveSettlement, moveSettlement, notifySettlementFailed, notifySettlementPaid } from "../settlement-state";
@@ -209,7 +210,7 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
           id: true,
           clearedAt: true,
           settlementItems: { select: { id: true }, take: 1 },
-          order: { select: { id: true, supplierId: true, deletedAt: true, hasOpenDispute: true } },
+          order: { select: { id: true, supplierId: true, deletedAt: true, hasOpenDispute: true, fxRateToUsd: true } },
         },
       });
       const factOf = new Map(facts.map((f) => [f.id, f]));
@@ -254,6 +255,28 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
         fxRateEffectiveAt = new Date(row.effectiveAt);
       }
 
+      // T5-28 (security S1): the BR-FIN-04 bar is measured on each included order's USD rate frozen at order submission
+      // (`orders.fx_rate_to_usd`), so an FX-03 change made just before the batch cannot lift it below $50,000. The live-rate
+      // `net_usd_minor` above still counts too (the DB CHECK ties it to the flag), so a rate change can only add approvals.
+      const thresholdUsd = locked.reduce((sum, p) => {
+        const amount = p.amountMinor ?? 0n;
+        const rate = factOf.get(p.id)!.order.fxRateToUsd;
+        return sum + (p.currency === "USD" ? amount : toUsdMinor(amount, rate));
+      }, 0n);
+      let needsSecond = requiresSecondApproval(thresholdUsd) || requiresSecondApproval(netUsd);
+      let openSupplierUsd: bigint | null = null;
+      if (t.flags.FF_SETTLEMENT_AGGREGATE_THRESHOLD === true && !needsSecond) {
+        // B-103 (proposed BR-FIN-26): the supplier's other Scheduled / Processing batches count towards the bar, so a payout
+        // split into batches under $50,000 each still needs the second approval. Serialised per supplier.
+        await t.tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`settlement-threshold:${supplier.id}`}))`;
+        const open = await t.tx.settlement.aggregate({
+          where: { supplierId: supplier.id, status: { in: ["scheduled", "processing"] } },
+          _sum: { netUsdMinor: true },
+        });
+        openSupplierUsd = open._sum.netUsdMinor ?? 0n;
+        needsSecond = requiresSecondApproval(thresholdUsd + openSupplierUsd);
+      }
+
       const cleared = facts.map((f) => f.clearedAt ?? t.at).sort((a, b) => a.getTime() - b.getTime());
       const periodStart = input.periodStart ? new Date(`${input.periodStart}T00:00:00Z`) : new Date(`${utcDay(cleared[0] ?? t.at)}T00:00:00Z`);
       const periodEnd = input.periodEnd ? new Date(`${input.periodEnd}T00:00:00Z`) : new Date(`${utcDay(cleared[cleared.length - 1] ?? t.at)}T00:00:00Z`);
@@ -272,7 +295,7 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
           netUsdMinor: netUsd,
           fxRateToUsd: new Prisma.Decimal(fxRateToUsd),
           fxRateEffectiveAt,
-          requiresSecondApproval: requiresSecondApproval(netUsd),
+          requiresSecondApproval: needsSecond,
           bankLast4: bank?.last4 ?? null,
           createdById: ctx.user.id,
         },
@@ -297,10 +320,16 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
           grossMinor: Number(gross),
           netMinor: Number(net),
           netUsdMinor: Number(netUsd),
-          requiresSecondApproval: requiresSecondApproval(netUsd),
+          requiresSecondApproval: needsSecond,
           bankLast4: bank?.last4 ?? null,
         },
-        metadata: { paymentIds: input.paymentIds, fxRateToUsd, ...(input.note ? { note: input.note } : {}) },
+        metadata: {
+          paymentIds: input.paymentIds,
+          fxRateToUsd,
+          thresholdUsdMinor: Number(thresholdUsd),
+          ...(openSupplierUsd !== null ? { openSupplierUsdMinor: Number(openSupplierUsd) } : {}),
+          ...(input.note ? { note: input.note } : {}),
+        },
         meta,
       });
       return s;

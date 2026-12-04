@@ -8,12 +8,16 @@ import { audit, actorOf, type RequestMeta } from "../../audit";
 import { resetFxCache } from "../../catalog/fx";
 import { now } from "../../clock";
 import { db } from "../../db";
+import { getFlags } from "../../flags";
 import { notFound, validationFailed } from "../../http/errors";
 import { assertWriteAllowed } from "../../http/write-gate";
 import { staffRef, type Ctx } from "./common";
 
 const PAIRS: Record<FxPair, { base: string; quote: string }> = { "USD-BDT": { base: "USD", quote: "BDT" } };
 const HISTORY = 20;
+/** B-102 / BR-FIN-25 (proposed, FF_FX_RATE_SANITY_BAND): the accepted band around the rate in force. */
+const FX_SANITY_BAND_LOW = new Prisma.Decimal("0.5");
+const FX_SANITY_BAND_HIGH = new Prisma.Decimal("1.5");
 
 /** Path `{pair}`: only USD-BDT exists (D-07); anything else is 404. */
 export function fxPairParam(raw: string | undefined): FxPair {
@@ -54,12 +58,27 @@ export async function setAdminFxRate(ctx: Ctx, pair: FxPair, input: { rate: stri
   if (rate.lte(0)) throw validationFailed([{ path: "rate", code: "not_positive", message: "The rate must be greater than 0." }]);
   const { base, quote } = PAIRS[pair];
   const at = now();
+  const flags = await getFlags();
   await db().$transaction(async (tx) => {
     const before = await tx.fxRate.findFirst({
       where: { base, quote, effectiveAt: { lte: at } },
       orderBy: [{ effectiveAt: "desc" }, { createdAt: "desc" }],
       select: { rate: true },
     });
+    // B-102 (proposed BR-FIN-25, T5-28 security S1 hardening): a new rate more than ±50% away from the rate in force is
+    // refused. Off: any positive rate (the settlement bar no longer depends on it, it uses each order's frozen rate).
+    if (flags.FF_FX_RATE_SANITY_BAND === true && before) {
+      const low = before.rate.mul(FX_SANITY_BAND_LOW);
+      const high = before.rate.mul(FX_SANITY_BAND_HIGH);
+      if (rate.lt(low) || rate.gt(high))
+        throw validationFailed([
+          {
+            path: "rate",
+            code: "rate_out_of_band",
+            message: `The new rate must be within 50% of the current rate (${low.toFixed(8)} to ${high.toFixed(8)}).`,
+          },
+        ]);
+    }
     const row = await tx.fxRate.create({
       data: { base, quote, rate, source: "manual", effectiveAt: at, createdById: ctx.user.id },
       select: { id: true },

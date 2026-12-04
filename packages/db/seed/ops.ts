@@ -142,6 +142,8 @@ export const M5_FEATURE_FLAGS = [
   "FF_EDITABLE_PLATFORM_SETTINGS", // B-101, BR-ADM-18
   "FF_DISPUTE_PARTY_RESUME", // B-31
   "FF_BANK_CHANGE_ALERTS", // B-58, BR-FIN-22
+  "FF_FX_RATE_SANITY_BAND", // B-102, BR-FIN-25 (M5 review fix loop, T5-28)
+  "FF_SETTLEMENT_AGGREGATE_THRESHOLD", // B-103, BR-FIN-26 (M5 review fix loop, T5-28)
 ];
 
 export async function seedOps(db: Db): Promise<void> {

@@ -315,7 +315,8 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     // The M5 proposed flags (B-31, B-58, B-96..B-99, B-101) are seeded off (T5-05) before T5-07 registers them.
     const m3 = [...M3_FEATURE_FLAGS, ...M4_FEATURE_FLAGS, ...M5_FEATURE_FLAGS, "FF_RELEASE_M5_MONEY_SUPPORT"];
     expect(M4_FEATURE_FLAGS).toHaveLength(11);
-    expect(M5_FEATURE_FLAGS).toHaveLength(7);
+    // + FF_FX_RATE_SANITY_BAND (B-102) and FF_SETTLEMENT_AGGREGATE_THRESHOLD (B-103) from the M5 review fix loop (T5-28).
+    expect(M5_FEATURE_FLAGS).toHaveLength(9);
     expect(RELEASE_FEATURE_FLAGS).toEqual(["FF_RELEASE_M5_MONEY_SUPPORT"]);
     expect(flags.map((f) => f.key).sort()).toEqual([...new Set([...FLAG_KEYS, ...m3])].sort());
     for (const key of m3) expect(flags.find((f) => f.key === key)?.enabled, key).toBe(false);

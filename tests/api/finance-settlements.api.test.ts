@@ -22,6 +22,7 @@ import { GET as fxListRoute } from "../../apps/web/src/app/api/v1/admin/settings
 import { PUT as fxSetRoute } from "../../apps/web/src/app/api/v1/admin/settings/fx-rates/[pair]/route";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { db, json, type Jar } from "./_helpers";
+import { staffWith2fa } from "./_staff";
 import {
   DAY,
   auditOf,
@@ -57,9 +58,10 @@ const act = (route: Parameters<typeof send>[0], action: string, jar: Jar, id: st
 const settlementOf = async (r: Response) => adminSettlementSchema.parse(await json(r));
 const setRate = (jar: Jar, rate: string) => send(fxSetRoute, jar, "/api/v1/admin/settings/fx-rates/USD-BDT", { pair: "USD-BDT" }, { rate }, { method: "PUT", key: null });
 
-async function batch(supplier: { id: string; publicId: string }, amounts: bigint[], currency = "USD") {
+/** `fxRateToUsd`: the orders' rate frozen at submission (a BDT order stores BDT → USD, e.g. 0.01 at 100 BDT per USD). */
+async function batch(supplier: { id: string; publicId: string }, amounts: bigint[], currency = "USD", fxRateToUsd?: string) {
   const ps = [];
-  for (const amount of amounts) ps.push((await clearedPayment(w, { supplier: supplier.id, amount, currency })).payment);
+  for (const amount of amounts) ps.push((await clearedPayment(w, { supplier: supplier.id, amount, currency, fxRateToUsd })).payment);
   return ps;
 }
 
@@ -182,8 +184,9 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
 
   it("BDT batch: net_usd_minor at the FX-03 rate, threshold on USD (500,000,000 BDT → 5,000,000 USD one approval; +100 → two); rate frozen after a later FX change", async () => {
     expect((await setRate(w.staff.finance.jar, "100")).status).toBe(200);
-    const atBar = await batch(w.s1, [500_000_000n], "BDT");
-    const above = await batch(w.s1, [500_000_100n], "BDT");
+    // The orders were submitted at the same rate (100 BDT per USD → 0.01 stored on each order, T5-28 S1).
+    const atBar = await batch(w.s1, [500_000_000n], "BDT", "0.01");
+    const above = await batch(w.s1, [500_000_100n], "BDT", "0.01");
     const s1 = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: atBar.map((p) => p.id) }));
     const s2 = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: above.map((p) => p.id) }));
     expect(s1).toMatchObject({ currency: "BDT", netUsd: { amountMinor: 5_000_000, currency: "USD" }, fxRateToUsd: "0.01000000", requiresSecondApproval: false });
@@ -193,6 +196,45 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
     expect((await setRate(w.staff.super_admin.jar, "50")).status).toBe(200);
     expect((await settlementOf(await act(approveRoute, "approve", w.staff.finance.jar, s1.id))).status).toBe("processing");
     expect((await settlementOf(await get(detailRoute, w.staff.finance.jar, S(s1.id), sp(s1.id)))).fxRateToUsd).toBe("0.01000000");
+  });
+
+  it("T5-28 S1: the bar uses each order's frozen USD rate: an absurd FX-03 rate cannot lift a > $50,000 BDT batch below it", async () => {
+    // Orders submitted at 122.5 BDT per USD (0.00816327). 7,000,000.00 BDT ≈ USD 57,142.89 → two approvals.
+    const ps = await batch(w.s1, [700_000_000n], "BDT", "0.00816327");
+    expect((await setRate(w.staff.finance.jar, "100000")).status).toBe(200);
+    const r = await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id) });
+    expect(r.status).toBe(201);
+    const s = await settlementOf(r);
+    // The live-rate figure is tiny (USD 70.00) but the frozen order rate decides.
+    expect(s).toMatchObject({ currency: "BDT", netUsd: { amountMinor: 7_000 }, requiresSecondApproval: true });
+    const row = await db.settlement.findUniqueOrThrow({ where: { publicId: s.id } });
+    const created = await db.auditLog.findFirstOrThrow({ where: { entityId: row.id, action: "settlement.created" } });
+    expect((created.metadata as { thresholdUsdMinor: number }).thresholdUsdMinor).toBe(5_714_289);
+    // One Finance user cannot push it to Processing alone.
+    const first = await act(approveRoute, "approve", w.staff.finance.jar, s.id);
+    expect((await settlementOf(first)).status).toBe("scheduled");
+    expect((await act(approveRoute, "approve", w.staff.finance.jar, s.id)).status).toBe(409);
+    expect((await settlementOf(await act(approveRoute, "approve", w.finance2.jar, s.id))).status).toBe("processing");
+    expect((await setRate(w.staff.finance.jar, "100")).status).toBe(200);
+  });
+
+  it("FF_SETTLEMENT_AGGREGATE_THRESHOLD (B-103, proposed BR-FIN-26): off → batches under the bar each need one approval; on → open batches of the supplier count", async () => {
+    const lone = await supplierCo();
+    const a = await batch(lone, [3_000_000n]);
+    const b = await batch(lone, [3_000_000n]);
+    const c = await batch(lone, [3_000_000n]);
+    const sa = await settlementOf(await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: a.map((p) => p.id) }));
+    const sb = await settlementOf(await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: b.map((p) => p.id) }));
+    expect([sa.requiresSecondApproval, sb.requiresSecondApproval]).toEqual([false, false]);
+    await setFlag("FF_SETTLEMENT_AGGREGATE_THRESHOLD", true);
+    resetFlagCache();
+    try {
+      // USD 30,000 + the open USD 60,000 → above the bar.
+      const sc = await settlementOf(await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: c.map((p) => p.id) }));
+      expect(sc.requiresSecondApproval).toBe(true);
+    } finally {
+      await setFlag("FF_SETTLEMENT_AGGREGATE_THRESHOLD", false);
+    }
   });
 
   it("STL-05 mark paid: reference required; payments → Settled; audit rows; BR-NOT-09 notices to supplier, buyer, Finance", async () => {
@@ -359,6 +401,28 @@ describe("FX-02 / FX-03 (WF-103, BR-FIN-15, D-07)", () => {
     for (const role of ["operations", "disputes", "support"] as const) {
       expect((await get(fxListRoute, w.staff[role].jar, "/api/v1/admin/settings/fx-rates")).status).toBe(403);
       expect((await setRate(w.staff[role].jar, "120")).status).toBe(403);
+    }
+  });
+
+  it("FF_FX_RATE_SANITY_BAND (B-102, proposed BR-FIN-25): off → any positive rate; on → outside ±50% of the rate in force 422 rate_out_of_band", async () => {
+    // A fresh Finance user (this file's Finance user is near its write rate limit); its FX rows are removed afterwards.
+    const fin = await staffWith2fa(["finance"], `fx-band-${randomUUID().slice(0, 6)}`);
+    try {
+      expect((await setRate(fin.jar, "100")).status).toBe(200);
+      expect((await setRate(fin.jar, "100000")).status).toBe(200);
+      expect((await setRate(fin.jar, "100")).status).toBe(200);
+      await setFlag("FF_FX_RATE_SANITY_BAND", true);
+      resetFlagCache();
+      for (const rate of ["151", "49.99", "100000"]) {
+        const r = await setRate(fin.jar, rate);
+        expect(r.status, rate).toBe(422);
+        expect((await json(r)).error.details.issues[0]).toMatchObject({ path: "rate", code: "rate_out_of_band" });
+      }
+      expect((await setRate(fin.jar, "150")).status).toBe(200);
+      expect((await setRate(fin.jar, "75")).status).toBe(200);
+    } finally {
+      await setFlag("FF_FX_RATE_SANITY_BAND", false);
+      await db.fxRate.deleteMany({ where: { createdById: fin.id } });
     }
   });
 });

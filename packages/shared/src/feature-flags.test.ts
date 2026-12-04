@@ -47,7 +47,7 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
   });
 
-  it("registers 98 unique flags, without the retired duplicate names or the removed M3/M4 release switches", () => {
+  it("registers 100 unique flags, without the retired duplicate names or the removed M3/M4 release switches", () => {
     // 45 at M0 kickoff + FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) + FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46)
     // + 8 M1 proposed flags (scope §2, B-49..B-52) + 2 from the M1 review (B-56, B-57)
     // + 11 M2 proposed flags (scope §2, B-60..B-64) + 2 M2 release switches (scope D2)
@@ -55,9 +55,10 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     // + 10 M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79) + FF_RELEASE_M5_MONEY_SUPPORT (M3 scope D4)
     // + 9 M4 proposed flags (scope §4/§9, B-84..B-92; T4-08) + 2 from the M4 review fix loop (B-94, B-95; T4-43)
     // - the 2 M2 release switches for M3 quoting and M4 orders (removed in T5-00, M5 scope §9 D1)
-    // + 7 M5 proposed flags (scope §4 "New flags", B-31, B-58, B-96..B-99, B-101; T5-07).
-    expect(FLAG_KEYS).toHaveLength(98);
-    expect(new Set(FLAG_KEYS).size).toBe(98);
+    // + 7 M5 proposed flags (scope §4 "New flags", B-31, B-58, B-96..B-99, B-101; T5-07)
+    // + 2 from the M5 review fix loop (B-102, B-103; T5-28).
+    expect(FLAG_KEYS).toHaveLength(100);
+    expect(new Set(FLAG_KEYS).size).toBe(100);
     for (const retired of ["FF_BULK_IMPORT", "FF_MODERATION_APPEAL", ...REMOVED_RELEASES])
       expect(FLAG_KEYS).not.toContain(retired);
     expect(FLAG_KEYS).toEqual(expect.arrayContaining(["FF_PRODUCT_CSV_IMPORT", "FF_MODERATION_APPEALS"]));
@@ -72,6 +73,8 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       "FF_EDITABLE_PLATFORM_SETTINGS",
       "FF_DISPUTE_PARTY_RESUME",
       "FF_BANK_CHANGE_ALERTS",
+      "FF_FX_RATE_SANITY_BAND",
+      "FF_SETTLEMENT_AGGREGATE_THRESHOLD",
     ] as const) {
       expect(flagKind(key), key).toBe("proposed");
       for (const env of ["development", "test", "staging", "production"] as const)
