@@ -7,7 +7,7 @@ a Complete Website for the tenzen.shop
 
 Tenzen.shop is a B2B import/export marketplace. It connects verified Bangladeshi manufacturers, suppliers and exporters with international buyers (mainly the USA and EU) and with domestic buyers in Bangladesh.
 
-V1 targets a verified **staging** deployment. Production is out of scope. Status: **M0–M4** (foundations, supply side, discovery, quoting, orders and fulfilment) are merged into `develop` (staging). **M5 Money, trust, support** is built on branch `m5-money-trust-support` and not yet merged; its gate (T5-30) is next. See `docs/PROJECT_STATUS.md` for the current milestone.
+V1 targets a verified **staging** deployment. Production is out of scope. Status: **M0–M5** (foundations, supply side, discovery, quoting, orders and fulfilment, money, trust and support) are merged into `develop` (staging). **M6 Hardening and staging release** is in progress on branch `m6-hardening-staging`. Its gate (T6-25) has not passed yet, and the founder security action B-109 is open. Handover status: `docs/FINAL_HANDOVER.md`. See `docs/PROJECT_STATUS.md` for the current milestone.
 
 ## Apps and routes
 V1 has four apps in one Next.js application. They share one design system, one component library and one data model.
@@ -56,7 +56,7 @@ Local development needs no environment variables. Seed accounts (`@example.test`
 | `pnpm test:api` | Vitest API tests against a fresh, real PostgreSQL database |
 | `pnpm db:migrate:check` | migrations apply cleanly to an empty database, with no drift |
 | `pnpm e2e` | Playwright against a production build at 5 widths (375, 390, 768, 1280, 1440), with axe checks |
-| `./scripts/verify.sh M1` | the milestone gate: everything above plus the e2e tests for this milestone and all earlier ones, traceability and docs checks |
+| `./scripts/verify.sh M<N>` (or `all`) | the milestone gate: everything above plus the e2e tests for this milestone and all earlier ones, traceability and docs checks |
 
 Test strategy: `docs/TEST_PLAN.md`. Recorded runs: `docs/TEST_RESULTS.md`.
 

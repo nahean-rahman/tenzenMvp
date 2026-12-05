@@ -1,8 +1,81 @@
 # Changelog
 All notable changes are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/), [SemVer](https://semver.org/)).
 
-## [Unreleased] — M5 Money, trust, support
-Branch `m5-money-trust-support`, not yet merged into `develop`. The M5 gate (T5-30) has not run yet. Evidence: `docs/TRACEABILITY.md` (126/126 screens Done, 445/445 APIs done; `node scripts/trace-check.mjs M5` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M5/`.
+## [Unreleased] — M6 Hardening and staging release
+Branch `m6-hardening-staging`, not merged into `develop` yet. M6 adds no screens (all 132 WF-IDs plus `@J1`–`@J4` are in scope for re-verification on staging). Status at this entry (5 Dec 2026):
+- `node scripts/trace-check.mjs all` PASS (126/126 in-scope screens, 448/448 APIs).
+- The six review reports are in `docs/reviews/M6/`. All end BLOCKING=0 except security, which ends `CRITICAL=1` until the founder closes S6-1 (B-109).
+- The M6 gate (T6-25) has not passed. The first staging run after the T6-22 fixes was still running.
+
+### Added
+- **Remote test harness (ADR-012).** It lets the journeys and staff specs run against staging without database access:
+  - TSUP-03 trade fixtures (`trade_buyer`, `trade_supplier`, `trade_world`, `label`) and the TSUP-04 trade reset (audit rows kept, 409 `shared_record`).
+  - TSUP-07 ages a namespace's own timestamps, then the real `/api/cron/*` routes run at real time with `CRON_SECRET`.
+  - TSUP-08 reads two stored facts that no product API serves (T6-03, T6-04: `695042d`, `3ad490c`).
+  - Test-support stays 404 in production.
+- **CRON-10** `/api/cron/rate-limits-purge` deletes `rate_limits` rows idle for more than 7 days, including `tz:2fa-session:*` (`bda1b30`). It is in `staging-cron.yml` and stays in `PENDING_ROUTES` until the M6 merge.
+- **Remote e2e coverage.**
+  - 37 staff spec files run remotely on TSUP fixtures (T6-17).
+  - J1–J4 and the M3/M4 journeys run remotely (T6-16).
+  - 22 staging smoke tests cover the WF-IDs that had no remotely runnable test (T6-19).
+  - `scripts/wf-coverage.mjs` reports per-WF ran / passed / skipped. With `--strict` it is the D1 gate on staging (`38414f8`).
+  - WF-123's forced-error route is served on staging behind the test-support guard (`a9316ba`).
+- **CI.**
+  - `lighthouse-staging.yml`: a Lighthouse gate on six staging pages (`8658107`, `487066a`).
+  - `e2e-preview.yml` runs `verify.sh all --base-url` on M6 deployments (`e28e907`).
+  - `security.yml` gates `pnpm audit --prod --audit-level high` (`cc263cf`).
+  - Staging e2e and Lighthouse share one concurrency group (`9439481`).
+- **Schema.**
+  - Migration `20261205000000_m6_role_statement_timeout`: a 5 s role-level `statement_timeout`, Perf S7 (`eebe381`).
+  - Migration `20261205100000_m6_payments_cleared_at_idx`: index `payments (cleared_at, id)` for the STL-10 export, performance P4 (`e917465`).
+
+### Changed
+- **Release switch removed (T6-00).** `FF_RELEASE_M5_MONEY_SUPPORT`, the `money` gate and every conditional on it were removed (`b82534e`, `d10f252`), so the M5 entry points are unconditional. No release switch remains, and the flag registry has no `release` kind (100 → 99 flags in the seed). Tests were rewritten, not deleted.
+- **Streamed exports.** The AUSR-07 user CSV and the STL-10 finance CSV stream in keyset pages (`77caee0`). The STL-10 XLSX streams as a deflated zip (`7cdc3b0`, performance P1).
+- **File URLs.** Public file URLs in DTOs are root-relative (same origin as the page), and the search query is emphasised at the already-loaded weight 600 (`4358a1f`, `0ae4afe`). Staging mobile Lighthouse for search went from 85 to 96 (runs 47415454599 → 47434731424).
+- **Dashboard first paint.** The admin (WF-058) and supplier (WF-035) dashboards render their LCP element in the first HTML (`63f04f5`). Measured locally at 100; the staging re-run is pending.
+- **Build.** The preview seed and the renditions backfill run on `DATABASE_URL_UNPOOLED` (`e8ab3fb`). `develop` builds run the image-renditions backfill (`87d64d0`).
+- **UX and accessibility.**
+  - Focus moves after a rejected submit only if focus has not moved since; this is the shared `deferFocus` guard (`775a624`).
+  - WF-074 audit filters get an actor search, action-group and entity-type lists, and short IDs (`4cd76fc`, `5d9c9a4`).
+  - Support breadcrumbs on the admin dispute pages, with one list name (`5110d04`, `6ca03ab`).
+  - One style for the Search and Assign buttons (`095eccb`).
+  - A sidebar scroll hint (`42dd344`, `9510b36`).
+  - 44 px hit areas below md (`c052646`, `94d8566`).
+  - Button `wrap` for the checkout supplier button (`84192bb`, `1915d9f`).
+  - Checkout review focuses the first invalid control (`e9c8632`).
+- **Staging noindex check.** `verify.sh` `staging-noindex` now needs both the `X-Robots-Tag` header and an exact `Disallow: /` line (`38414f8`). Its staging curls send the Vercel bypass header when it is set (`530b760`).
+
+### Fixed
+- `%`, `_` and `\` match literally in every substring search (`50a85c6`).
+- The 2FA attempt-limit session end is retried once on failure, and the request id is logged (`404bfae`).
+- WF-020's checkout button label wraps inside the button at 375 px (`84192bb`).
+- The remote SEO specs sample only seeded records, so a deleted journey product in the cached sitemap no longer fails them (T6-18).
+- Remote e2e paces auth calls across workers and waits out 429s (`427d80a`). The WF-057 idle-warning specs move the page clock on deployed apps (`18bb97d`).
+
+### Security
+- **S6-1 (CRITICAL, open, B-109).** Failed-test traces in public workflow artifacts held staging CI secret values.
+  - Code fix (`277b651`): no traces on remote runs, a secret scan before every artifact upload (`scripts/ci/scan-artifact-secrets.sh`), 3-day retention, and the URL redacted in the log.
+  - Still needed from the founder: rotate the secrets and delete the old artifacts.
+- TSUP ownership needs both trade parties (S6-2, `19331ff`). TSUP-07 ages dispute `created_at` / `investigation_started_at` (`a41bcee`).
+- `APP_ENV=production` requires an `https:` `APP_BASE_URL` (SEO-M6-01, `31648b4`).
+- `pnpm audit` reports 0 vulnerabilities at every severity.
+
+### Known issues
+See `docs/KNOWN_ISSUES.md` (rows marked "(M6)"), including:
+- S6-1 / S6-4 (B-109);
+- UX-M6-4 (WF-074 role and action-kind filters);
+- A11Y-M6-07;
+- SEO-M6-03/04;
+- SEO-17 (a production-launch blocker);
+- the P5 collation check;
+- reviewer N-3 (export audit count) and N-4 (remote evidence depth);
+- the 2FA 429 note;
+- the staging run time of about 2.5 h;
+- B-83 (the staging cron schedule).
+
+## M5 Money, trust, support — merged into `develop` as `c53b7fc` (PR #41, 5 Dec 2026)
+Branch `m5-money-trust-support`, merged (PR #41). The notes below were written before the merge. Evidence: `docs/TRACEABILITY.md` (126/126 screens Done, 445/445 APIs done; `node scripts/trace-check.mjs M5` PASS), `docs/API_INVENTORY.md`, `docs/TEST_RESULTS.md` and the review reports in `docs/reviews/M5/`.
 
 ### Added
 - **Payments and clearance.** Finance dashboard and operations: a clearance queue on one eligibility predicate (Pending Clearance, eligible 3 days after confirmation, no open dispute, not held), Clear moving the order to Payment Cleared → Completed in one transaction, Finance holds with a reason and release to the stored prior status, dispute holds, and receipt and refund records (WF-099, WF-071; PAY-01…09; CTO D2–D4). Finance Exceptions list (STL-09).
