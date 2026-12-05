@@ -4,7 +4,7 @@
 // verify-email heading (UX WF-132 nit). (Frontend, extending QA's suites.)
 import { expect, test } from "@playwright/test";
 import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
-import { TEST_PASSWORD, isolateClient, ready, totp } from "../auth/helpers";
+import { TEST_PASSWORD, isolateClient, openWithIdleWarning, ready, totp } from "../auth/helpers";
 import { enrolledStaffSession, newStaffAccount, releaseStaffFixtures } from "../auth/staff-api";
 
 test.afterAll(async () => releaseStaffFixtures());
@@ -225,8 +225,9 @@ test.describe("@WF-057 idle warning", () => {
     test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     await isolateClient(page);
     await enrolledStaffSession(page, ["operations"], "idle-a11y");
-    // Same test hook as staff-idle-timeout.spec.ts: a 1799 s warning lead opens the warning almost at once.
-    await page.goto("/admin?tzIdleWarning=1799");
+    // Same test hook as staff-idle-timeout.spec.ts: a 1799 s warning lead opens the warning almost at once (a page
+    // clock moved forward to 1 minute before the limit on a deployed app, which ignores the hook).
+    await openWithIdleWarning(page, "/admin", "tzIdleWarning=1799");
     const d = page.getByRole("alertdialog", { name: "Your session is about to end" });
     await expect(d).toBeVisible();
     await expect(d).toHaveAccessibleDescription(

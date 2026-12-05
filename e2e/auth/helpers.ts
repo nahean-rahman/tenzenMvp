@@ -233,3 +233,45 @@ export async function enrolStaffViaUi(
   return { secret, backupCodes };
 }
 
+// ---- Staff idle timeout (WF-057) ------------------------------------------------------------------------------
+
+/** The staff idle limit (BR-AUTH-02) and the warning lead the console uses (IDLE_WARNING_SECONDS, spec 06 §1). */
+const IDLE_LIMIT_SECONDS = 30 * 60;
+const IDLE_WARNING_SECONDS = 120;
+/** Seconds before the limit at which a remote run looks at the warning (inside the 2-minute lead). */
+const REMOTE_IDLE_LEFT_SECONDS = 60;
+
+/**
+ * Opens a staff console page and brings its idle warning up (WF-057). Locally (APP_ENV=test) the `testQuery`
+ * parameters (tzIdleRemaining / tzIdleWarning) shorten the client timeline, as the specs always did. A deployed app
+ * ignores them on purpose (StaffIdleTimeout honours them only when APP_ENV=test), which is why the WF-057 dialog never
+ * opened on staging (run 47440649595). Remotely the page's clock is installed before the load instead, and once the
+ * console has hydrated it is moved forward to one minute before the real 30-minute limit: the real timeline with the
+ * real 2-minute lead, nothing on the server is touched. Returns the path that was opened (for URL assertions).
+ */
+export async function openWithIdleWarning(page: Page, pathName: string, testQuery: string): Promise<string> {
+  if (!REMOTE) {
+    const opened = `${pathName}?${testQuery}`;
+    await page.goto(opened);
+    return opened;
+  }
+  await page.clock.install();
+  await page.goto(pathName);
+  // Set by the console shell's search provider in the same commit that starts the idle timeline.
+  await expect(page.locator("html[data-search-ready]")).toHaveCount(1);
+  // Every API answer restarts the timeline (X-Session-Idle-Remaining), as real activity should: let the page's own
+  // first requests finish before the clock moves, or one of them lands afterwards and resets the window.
+  await page.waitForLoadState("networkidle");
+  expect(REMOTE_IDLE_LEFT_SECONDS).toBeLessThan(IDLE_WARNING_SECONDS);
+  await page.clock.fastForward((IDLE_LIMIT_SECONDS - REMOTE_IDLE_LEFT_SECONDS) * 1000);
+  return pathName;
+}
+
+/**
+ * After `openWithIdleWarning`: lets the idle limit pass. Locally the shortened test timeline runs out by itself;
+ * remotely the page clock is moved past the limit.
+ */
+export async function runOutIdleLimit(page: Page): Promise<void> {
+  if (!REMOTE) return;
+  await page.clock.fastForward((REMOTE_IDLE_LEFT_SECONDS + 2) * 1000);
+}
