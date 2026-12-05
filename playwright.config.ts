@@ -8,7 +8,8 @@ process.env.E2E_RUN_ID ??= randomUUID();
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || undefined;
 // Local app port: E2E_PORT lets parallel lanes (each in its own worktree and DB) run side by side; 3100 by default.
 const port = Number(process.env.E2E_PORT || 3100);
-if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("E2E_PORT must be a port number 1024-65535");
+if (!Number.isInteger(port) || port < 1024 || port > 65535)
+  throw new Error("E2E_PORT must be a port number 1024-65535");
 const localURL = `http://localhost:${port}`;
 const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 
@@ -25,9 +26,16 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   // The JSON report feeds scripts/wf-coverage.mjs (per-WF ran / passed / skipped, CTO D1, T6-19). It comes last so it
   // is written after the HTML reporter has (re)created playwright-report/.
-  reporter: process.env.CI
-    ? [["list"], ["html", { open: "never" }], ["json", { outputFile: "playwright-report/results.json" }]]
-    : [["list"], ["json", { outputFile: "playwright-report/results.json" }]],
+  // No HTML report on remote runs: it embeds the error text (which can hold request headers, S6-1) as compressed
+  // data that the pre-upload secret scan cannot read. Remote CI uploads only the redacted, scanned results.json.
+  reporter:
+    process.env.CI && !baseURL
+      ? [
+          ["list"],
+          ["html", { open: "never" }],
+          ["json", { outputFile: "playwright-report/results.json" }],
+        ]
+      : [["list"], ["json", { outputFile: "playwright-report/results.json" }]],
   use: {
     baseURL: baseURL ?? localURL,
     // No traces on remote runs: a trace records request headers and bodies (the bypass and test-support secrets,
@@ -35,7 +43,9 @@ export default defineConfig({
     trace: baseURL ? "off" : "retain-on-failure",
     // On Vercel previews, also skip the injected Vercel Toolbar: its feedback iframe keeps a connection open, so
     // `networkidle` never settles (preview e2e on PR #8: WF-122 styleguide CSP test timed out at every width).
-    extraHTTPHeaders: bypass ? { "x-vercel-protection-bypass": bypass, "x-vercel-skip-toolbar": "1" } : {},
+    extraHTTPHeaders: bypass
+      ? { "x-vercel-protection-bypass": bypass, "x-vercel-skip-toolbar": "1" }
+      : {},
   },
   projects: widths.map((width) => ({
     name: `chromium-${width}`,
@@ -51,6 +61,10 @@ export default defineConfig({
         timeout: 240_000,
         reuseExistingServer: false,
         // Absolute public file URLs are built from APP_BASE_URL; point it at this server, not the 3000 default.
-        env: { APP_ENV: process.env.APP_ENV ?? "test", ROBOTS_NOINDEX: "true", APP_BASE_URL: localURL },
+        env: {
+          APP_ENV: process.env.APP_ENV ?? "test",
+          ROBOTS_NOINDEX: "true",
+          APP_BASE_URL: localURL,
+        },
       },
 });

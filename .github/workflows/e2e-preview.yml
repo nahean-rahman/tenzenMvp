@@ -112,6 +112,9 @@ jobs:
         run: |
           # The deployment URL is not printed in uploaded files (S6-3).
           [ -f verify-output.log ] && sed -i "s#${BASE_URL}#<deployment-url>#g" verify-output.log
+          # A failed API request puts its headers (the bypass secret) into the error text of results.json: redact the
+          # known values first; the scan below stays the gate (run 47505419563 caught one and skipped the upload).
+          node scripts/ci/redact-artifact-secrets.mjs playwright-report verify-output.log
           ./scripts/ci/scan-artifact-secrets.sh playwright-report verify-output.log
       - if: always() && steps.gate.outputs.run == 'true' && steps.scan.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
