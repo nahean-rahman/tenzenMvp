@@ -1,13 +1,33 @@
 # Release checklist (staging)
-<!-- TEMPLATE -->
-Owner: release-manager. Remove the TEMPLATE marker only when this file holds real content (see the docs-sync skill).
+Owner: release-manager. Drafted 5 Dec 2026 by tech-writer (T6-24) on `m6-hardening-staging` at `a342fd7` + docs. Each status says what was actually run and links the evidence. Nothing here is marked done unless it was run. The release-manager re-checks every open item after the T6-25 gate.
 
-- [ ] develop deployed to the staging URL; health endpoint ok
-- [ ] migrations applied; seed present
-- [ ] `./scripts/verify.sh all --base-url <staging>` PASS
-- [ ] journeys J1–J4 pass on staging
-- [ ] security: no open critical/high findings
-- [ ] Lighthouse: performance ≥85, accessibility ≥95 on key pages
-- [ ] staging is noindex; marketing in test mode; no real email, SMS or payments
-- [ ] monitoring and error tracking receiving events
-- [ ] docs synced; CHANGELOG updated; FINAL_HANDOVER drafted
+**Overall: NOT READY.**
+- Security S6-1 (CRITICAL) is open until the founder acts on B-109.
+- `verify.sh all` against staging has not passed yet.
+- M6 is not merged into `develop`, so the staging URL still serves M5.
+
+Status key: **done** = checked with evidence; **pending** = not run or not finished; **not met** = checked and failing or missing; **accepted** = a known gap allowed by a decision.
+
+| # | Item | Status | Evidence / what is left |
+|---|---|---|---|
+| 1 | `develop` deployed to the staging URL (D-26: the Vercel Preview branch URL of `develop`) | **pending for M6** | `develop` is at `c53b7fc` (M5, PR #41) and deploys as a Vercel Preview, never production (DEPLOYMENT_GUIDE "Environments"; production builds are blocked in three ways). M6 reaches staging only when T6-25 merges the PR into `develop`. Until then, M6 runs on the milestone preview `tenzen-mvp-git-m6-hardening-staging-…`, which uses the same staging database. |
+| 2 | Health endpoint OK | **done (m6 preview)** | `verify.sh all` step `staging-health` passed in run 47415454498 (`6fc25a9`, `passed: e2e staging-noindex staging-health`). Re-check on `develop` after the merge. |
+| 3 | Migrations applied, seed present | **done up to `20261205000000`**; **pending** for `20261205100000` | Build logs (`vercel inspect --logs`, T6-15, DEPLOYMENT_GUIDE "Staging evidence"): the m6 preview `eebe381` applied `20261205000000_m6_role_statement_timeout` ("All migrations have been successfully applied"), then logged the seed counts (`seed: users 46`, `seed: products 15`, …). `develop` `c53b7fc` reported "No pending migrations". The P4 index migration `20261205100000_m6_payments_cleared_at_idx` (`e917465`) has no recorded build-log check yet: read the next m6 or `develop` build log. |
+| 4 | Image renditions backfill on staging | **pending** | Wired into `scripts/vercel-build.sh` for `develop` builds (`87d64d0`, on the unpooled URL since `e8ab3fb`). The first proof will be the post-merge `develop` build log line `renditions backfill: …`. |
+| 5 | Staging is noindex | **done (enforced in code + checked)**; stricter check pending a finished run | `env.ts` forces `ROBOTS_NOINDEX=true` outside production. `proxy.ts` sends `X-Robots-Tag: noindex, nofollow`, and robots.txt is `Disallow: /`. Checked live in run 47415454498. Since `38414f8` the check needs both the header and the exact `Disallow: /` line. That stricter version is part of the pending gate run 47466373246. |
+| 6 | Marketing in test mode / no pixels or feeds | **done (enforced in code)** | Preview `MARKETING_MODE=off` (DEPLOYMENT_GUIDE env names). `MARKETING_MODE=live` throws unless `APP_ENV=production` (`env.test.ts`). The code has no gtag, GTM, fbq or Meta references, and `/feeds/*` answers 404 (D-11; `e2e/marketplace/seo.spec.ts`; SEO review M6). |
+| 7 | No real email | **done (enforced in code)** | Staging without `EMAIL_SANDBOX_REDIRECT` uses the `outbox` driver, which stores mail and sends nothing (`server/email/index.ts`, BR-NOT-18). Preview has no `EMAIL_SANDBOX_REDIRECT` (`vercel env ls` names, T6-15). The email provider setup is founder item B-45. |
+| 8 | No SMS | **done** | No SMS integration exists; SMS is "later" in the notification preferences. |
+| 9 | No payments | **done** | No payment provider integration or key exists (Preview env names). Payment statuses are tracking records set by Finance staff, and no funds move (D-24). |
+| 10 | `./scripts/verify.sh all --base-url <staging>` PASS (with `wf-coverage.mjs --strict`, D1) | **pending** | The last finished run, 47440649595 at `277b651`, had 1,797 passed, 63 failed and 2,742 skipped. The failures were triaged and fixed in T6-22 (`427d80a`, `18bb97d`, `423b823`; TEST_RESULTS). The first run after the fixes, 47466373246 at `a342fd7`, was still running at the time of writing. A full run takes about 2.5 hours (auth pacing and one shared concurrency group). |
+| 11 | Journeys J1–J4 pass on staging (zero skipped journey tests, D1) | **pending** | J1–J4 passed locally and in remote mode against a local app (T6-16, TEST_RESULTS). They have not passed on staging yet. The proof is the strict coverage step of item 10. |
+| 12 | All 132 screens re-verified on staging (D1, B-108) | **pending** | In-scope screens: 126 (120 `in`, 5 tracking-only, 1 manual); 6 are deferred. The per-WF staging count comes from `wf-coverage.mjs` on the gate run. No WF-ID is claimed as staging-verified until that run passes. |
+| 13 | Security: no open critical / high findings | **not met** | `docs/reviews/M6/security.md`: CRITICAL=1 (S6-1) HIGH=0 after fixes. The code side is fixed (`277b651`). The founder must delete the old workflow artifacts and rotate the staging CI secrets (B-109). `pnpm audit`: 0 vulnerabilities at every severity. |
+| 14 | Lighthouse: performance ≥ 85, accessibility ≥ 95 on the key pages | **done for the four GOALS pages**; **pending** for the six-page gate | Home, search, product and buyer passed every staging run from 47434731424 on (mobile 94–100, a11y 100). The admin dashboard, added to the gate in M6, failed 3 of 4 runs (76–87). Fix `63f04f5` measured 100 locally; staging run 47466373223 was queued. `docs/PERFORMANCE_REPORT.md`. |
+| 15 | Review panel BLOCKING=0 | **done except security** | reviewer, ux-reviewer, accessibility, performance and seo all end BLOCKING=0 after T6-22. Security ends CRITICAL=1 (item 13). |
+| 16 | Monitoring and error tracking receiving events | **accepted gap** | Sentry and PostHog are not configured (`SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_*` not set; D-26 allows staging without them until keys exist). Available today: `vercel logs`, `vercel inspect` and `GET /api/health`. |
+| 17 | Scheduled jobs run on staging | **not met (founder, B-83)** | GitHub runs `staging-cron.yml` on a schedule only from the default branch (`main`), and dispatch answers 404 (T6-15). The cron routes run on staging only when the journeys call them. |
+| 18 | Production is not touched | **done** | `main` is never built (ignored build step, `git.deploymentEnabled.main=false`, `vercel-build.sh` refuses `VERCEL_ENV=production`). No domain or DNS change was made. |
+| 19 | Docs synced; CHANGELOG updated; FINAL_HANDOVER drafted | **done (T6-23 / T6-24)** | `node scripts/docs-check.mjs M6` PASS and `node scripts/trace-check.mjs all` PASS (TEST_RESULTS). FINAL_HANDOVER must be updated with the gate result. |
+| 20 | Post-merge step | **pending (after T6-25)** | Remove `rate-limits-purge` from `PENDING_ROUTES` in `.github/workflows/staging-cron.yml` and update the pin in `packages/shared/src/feature-flags.test.ts` (DEPLOYMENT_GUIDE "Scheduled jobs on staging"). |
+| 21 | Handover to the founder | **pending** | `docs/FINAL_HANDOVER.md` (draft). Open founder items: B-109 (critical), B-83, B-54 (`.env.example` name), B-107, B-108, B-45, B-96…B-106. |
