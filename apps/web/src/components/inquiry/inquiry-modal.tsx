@@ -1,7 +1,7 @@
 "use client";
 import { CheckCircle2, Send } from "lucide-react";
 import Link from "@/components/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   Button,
   Checkbox,
@@ -104,27 +104,42 @@ export interface InquiryModalProps {
 export function InquiryModal(props: InquiryModalProps) {
   const { open, onOpenChange, target } = props;
   const [sent, setSent] = useState<InquiryCreated | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  // What a close request must see is the form's state *now*, not as of the last parent render: a keystroke followed
+  // at once by Esc / Cancel / an outside click (a slow device, or one busy main thread) reached `requestClose` before
+  // the parent re-rendered with the form's `dirty` state, and the typed inquiry closed without the discard prompt
+  // (staging run 47467515090). The form reports in a layout effect, so these refs are current in the same commit.
+  const dirtyRef = useRef(false);
+  const busyRef = useRef(false);
+  const confirmRef = useRef(false);
+  const onDirtyChange = useCallback((d: boolean) => {
+    dirtyRef.current = d;
+  }, []);
+  const onBusyChange = useCallback((b: boolean) => {
+    busyRef.current = b;
+  }, []);
+  const showConfirm = (show: boolean) => {
+    confirmRef.current = show;
+    setConfirmClose(show);
+  };
 
   const lastFocus = useRef<HTMLElement | null>(null);
 
   const keepEditing = () => {
-    setConfirmClose(false);
+    showConfirm(false);
     // Back to where the visitor was in the form (it is unhidden on the next frame).
     requestAnimationFrame(() => lastFocus.current?.focus());
   };
 
   const requestClose = (next: boolean) => {
     if (next) return onOpenChange(true);
-    if (busy) return;
+    if (busyRef.current) return;
     // Esc or an outside click while the discard prompt shows means "keep editing" (the safe option).
-    if (confirmClose) return keepEditing();
-    if (dirty && !sent) {
+    if (confirmRef.current) return keepEditing();
+    if (dirtyRef.current && !sent) {
       lastFocus.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setConfirmClose(true);
+      showConfirm(true);
       return;
     }
     onOpenChange(false);
@@ -152,8 +167,8 @@ export function InquiryModal(props: InquiryModalProps) {
             <DiscardPrompt
               onKeepEditing={keepEditing}
               onDiscard={() => {
-                setConfirmClose(false);
-                setDirty(false);
+                showConfirm(false);
+                onDirtyChange(false);
                 onOpenChange(false);
               }}
             />
@@ -163,12 +178,12 @@ export function InquiryModal(props: InquiryModalProps) {
             <InquiryForm
               {...props}
               target={target}
-              onDirtyChange={setDirty}
-              onBusyChange={setBusy}
+              onDirtyChange={onDirtyChange}
+              onBusyChange={onBusyChange}
               onCancel={() => requestClose(false)}
               onSent={(c) => {
                 setSent(c);
-                setDirty(false);
+                onDirtyChange(false);
                 props.onSent?.(c);
               }}
             />
@@ -340,8 +355,9 @@ function InquiryForm({
   const uploading = items.some((i) => i.status === "uploading");
   const dirty = form.dirty || items.length > 0 || shareCard;
 
-  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
-  useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
+  // Layout effects: the modal's close check reads these in the same commit as the change (see InquiryModal).
+  useLayoutEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  useLayoutEffect(() => onBusyChange(busy), [busy, onBusyChange]);
   useEffect(() => {
     if (failure) alertRef.current?.focus();
   }, [failure]);
