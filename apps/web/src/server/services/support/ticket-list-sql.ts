@@ -2,14 +2,17 @@
 // statement (`sla-sql.ts`), so no ticket id list travels through bind parameters, `sla_asc` is sorted by PostgreSQL over
 // every matching ticket (LIMIT / OFFSET), and the eight saved-view counts are one `count(*) FILTER` statement.
 // Same rules as the Prisma filters this replaces:
-// - scope: the caller's category scope widened by escalations to the caller's teams (`supportScopeWhere`);
+// - scope: the caller's category scope (`ticketCategoryScopeSql`, the `can()` key) widened by escalations to the
+//   caller's teams;
+// - category filter: the DTO category (`ticketCategoryInSql`, the `ticketCategoryOf` mapping), so display-case rows match;
 // - views: my_open / unassigned / queue / urgent / sla_at_risk / pending_customer / resolved_7d / all;
 // - `q`: exact public id (upper-cased) or a case-insensitive substring of the subject, the requester's name or e-mail,
 //   the buyer company name or the supplier company's legal or brand name.
 import { Prisma } from "@tenzen/db";
 import { TICKET_VIEW_VALUES, type TicketView } from "@tenzen/shared";
 import type { SessionContext } from "../../session";
-import { callerTeams, staffTicketCategoryScope } from "../ticket-state";
+import { callerTeams, staffTicketCategoryScope, ticketCategoryScopeSql } from "../ticket-state";
+import { ticketCategoryInSql } from "../tickets";
 import { OPEN_STATUSES } from "./common";
 import { slaBucketSql } from "./sla-sql";
 import { likePattern } from "../like";
@@ -23,7 +26,7 @@ const statusIn = (values: readonly string[]) => Prisma.sql`status = ANY(${[...va
 export function supportScopeSql(ctx: SessionContext): Prisma.Sql {
   const scope = staffTicketCategoryScope(ctx.principal);
   if (scope === null) return TRUE;
-  const byCategory = Prisma.sql`category = ANY(${scope}::text[])`;
+  const byCategory = ticketCategoryScopeSql(scope);
   const teams = callerTeams(ctx.principal);
   if (!teams.length) return Prisma.sql`(${byCategory})`;
   return Prisma.sql`(${byCategory} OR EXISTS (SELECT 1 FROM ticket_escalations e
@@ -76,7 +79,7 @@ export function filterSql(f: TicketListFilters): Prisma.Sql[] {
   const parts: Prisma.Sql[] = [];
   if (f.status?.length) parts.push(statusIn(f.status));
   if (f.priority?.length) parts.push(Prisma.sql`priority = ANY(${[...f.priority]}::ticket_priority[])`);
-  if (f.category?.length) parts.push(Prisma.sql`category = ANY(${[...f.category]}::text[])`);
+  if (f.category?.length) parts.push(ticketCategoryInSql(f.category));
   if (f.assigneeId) parts.push(Prisma.sql`assignee_id = ${f.assigneeId}::uuid`);
   if (f.channel) parts.push(Prisma.sql`channel = ${f.channel}::ticket_channel`);
   if (f.q) parts.push(searchSql(f.q));

@@ -5,6 +5,7 @@
 // - breached: due < at; at risk: not breached and (due ≤ created_at or (due − at) ≤ 25 % of (due − created_at)).
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import { SLA_AT_RISK_SHARE } from "@tenzen/shared";
+import { ticketCategoryScopeSql } from "../ticket-state/category-sql";
 
 export const EFFECTIVE_DUE_SQL = Prisma.sql`(CASE WHEN first_responded_at IS NULL AND first_response_due IS NOT NULL THEN first_response_due ELSE resolution_due END)`;
 
@@ -28,7 +29,7 @@ export async function slaBucketIds(
   o: { categories?: string[] | null; priority?: string; assigneeId?: string } = {},
 ): Promise<string[]> {
   const parts: Prisma.Sql[] = [slaBucketSql(bucket, at)];
-  if (o.categories) parts.push(o.categories.length ? Prisma.sql`category = ANY(${o.categories}::text[])` : Prisma.sql`FALSE`);
+  if (o.categories) parts.push(ticketCategoryScopeSql(o.categories));
   if (o.priority) parts.push(Prisma.sql`priority = ${o.priority}::ticket_priority`);
   if (o.assigneeId) parts.push(Prisma.sql`assignee_id = ${o.assigneeId}::uuid`);
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM tickets WHERE ${Prisma.join(parts, " AND ")}`;
@@ -38,7 +39,7 @@ export async function slaBucketIds(
 /** Count of tickets in an SLA bucket (dashboard KPIs). */
 export async function slaBucketCount(tx: DbOrTx, bucket: SlaBucket, at: Date, o: { categories?: string[] | null; priority?: string } = {}): Promise<number> {
   const parts: Prisma.Sql[] = [slaBucketSql(bucket, at)];
-  if (o.categories) parts.push(o.categories.length ? Prisma.sql`category = ANY(${o.categories}::text[])` : Prisma.sql`FALSE`);
+  if (o.categories) parts.push(ticketCategoryScopeSql(o.categories));
   if (o.priority) parts.push(Prisma.sql`priority = ${o.priority}::ticket_priority`);
   const rows = await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM tickets WHERE ${Prisma.join(parts, " AND ")}`;
   return Number(rows[0]?.n ?? 0);

@@ -12,7 +12,7 @@
 //   calendar); the assignee and Support are notified (BR-NOT-13). Internal notes are never returned (BR-TKT-08).
 // - Timeline (CTO D9): creation writes `status_changed` (null → open), a reply writes `replied`.
 // - WF-084 auto-reply (D-10, FF_SUPPORT_SETTINGS; settings SSET-04): sent after commit through the sandboxed adapter.
-import type { DbOrTx, Prisma } from "@tenzen/db";
+import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
   can,
   type TICKET_CATEGORIES,
@@ -83,6 +83,26 @@ export function ticketCategoryOf(stored: string): TicketCategoryValue {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
   return CATEGORY_ALIASES[key] ?? "other";
+}
+
+/** SQL mirror of the `ticketCategoryOf` alias key (trim + lower case, `&` → `and`, non-alphanumeric runs → `_`). */
+const CATEGORY_KEY_SQL = Prisma.raw(
+  String.raw`regexp_replace(regexp_replace(replace(lower(category), '&', 'and'), '[^a-z0-9]+', '_', 'g'), '^_+|_+$', '', 'g')`,
+);
+
+/**
+ * `ticketCategoryOf(category)` is one of `values` (TKT-02 `category=` filter, escalation rules): display-case and
+ * spec 07 label rows match their TicketCategory value; `other` also matches every unknown label (the DTO's fallback).
+ */
+export function ticketCategoryInSql(values: readonly string[]): Prisma.Sql {
+  const wanted = new Set(values);
+  const keys = Object.entries(CATEGORY_ALIASES)
+    .filter(([, v]) => wanted.has(v))
+    .map(([k]) => k);
+  const parts: Prisma.Sql[] = [];
+  if (keys.length) parts.push(Prisma.sql`${CATEGORY_KEY_SQL} = ANY(${keys}::text[])`);
+  if (wanted.has("other")) parts.push(Prisma.sql`NOT (${CATEGORY_KEY_SQL} = ANY(${Object.keys(CATEGORY_ALIASES)}::text[]))`);
+  return parts.length ? Prisma.sql`(${Prisma.join(parts, " OR ")})` : Prisma.sql`FALSE`;
 }
 
 // ---- DTOs -------------------------------------------------------------------------------------------------------------

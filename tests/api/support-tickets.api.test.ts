@@ -4,7 +4,8 @@
 // transaction, and the read-only "view as" overlay (403 impersonation_read_only + `impersonation.write_refused`).
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { supportTicketMessagePageSchema, supportTicketMessageSchema, supportTicketPageSchema, supportTicketSchema, ticketEscalationSchema, type StaffRole } from "@tenzen/shared";
+import { Prisma } from "@tenzen/db";
+import { supportTicketMessagePageSchema, supportTicketMessageSchema, supportTicketPageSchema, supportTicketSchema, TICKET_CATEGORIES, ticketEscalationSchema, ticketScopeKey, type StaffRole } from "@tenzen/shared";
 import { DELETE as endImp, POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonation/route";
 import { GET as myTicket } from "../../apps/web/src/app/api/v1/me/tickets/[ticketId]/route";
 import { GET as dashboard } from "../../apps/web/src/app/api/v1/support/dashboard/route";
@@ -22,6 +23,8 @@ import { POST as bulk } from "../../apps/web/src/app/api/v1/support/tickets/bulk
 import { GET as list, POST as create } from "../../apps/web/src/app/api/v1/support/tickets/route";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { slaDueDates } from "../../apps/web/src/server/services/ticket-sla";
+import { TICKET_SCOPE_KEY_SQL } from "../../apps/web/src/server/services/ticket-state/category-sql";
+import { ticketCategoryInSql, ticketCategoryOf } from "../../apps/web/src/server/services/tickets";
 import { call, createUser, db, json, type Jar } from "./_helpers";
 import { staffWithout2fa } from "./_staff";
 import { setFlag } from "./_finance";
@@ -77,6 +80,66 @@ describe("TKT-02 / TKT-04 list, detail and category scope", () => {
     expect((await g(getTicket, `${T}/${ord.publicId}`, staff.verification.jar, tp(ord.publicId))).status).toBe(404);
     expect((await g(getTicket, `${T}/TKT-99999999`, staff.support.jar, tp("TKT-99999999"))).status).toBe(404);
     expect((await g(getTicket, `${T}/nope`, staff.support.jar, tp("nope"))).status).toBe(404);
+  });
+
+  it("WF-078: display-case stored categories (seed 'Verification', 'Product Listing') stay in scope, in the filter, queue and views", async () => {
+    const tag = `case-${randomUUID().slice(0, 6)}`;
+    const ver = await buyerTicket({ category: "Verification", subject: `${tag} verification` });
+    const pl = await buyerTicket({ category: "Product Listing", subject: `${tag} listing` });
+    const plDash = await buyerTicket({ category: " product-listing ", subject: `${tag} listing dash` });
+    const pay = await buyerTicket({ category: "Payment & settlement", subject: `${tag} payment` });
+    const near = await buyerTicket({ category: "Verifications", subject: `${tag} near miss` });
+    const ids = async (role: StaffRole, qs = "") => {
+      const res = await g(list, `${T}?q=${tag}&limit=50${qs}`, staff[role].jar);
+      expect(res.status, `${role} ${qs}`).toBe(200);
+      return supportTicketPageSchema.parse(await json(res)).items.map((i) => i.id).sort();
+    };
+    // Scope = exactly what the detail check (`can()`) opens: list and detail agree for every row.
+    expect(await ids("verification")).toEqual([ver.publicId]);
+    expect(await ids("moderator")).toEqual([pl.publicId, plDash.publicId].sort());
+    for (const [role, t, ok] of [
+      ["verification", ver, true],
+      ["verification", near, false],
+      ["verification", pl, false],
+      ["moderator", pl, true],
+      ["moderator", plDash, true],
+      ["moderator", ver, false],
+      ["moderator", pay, false],
+    ] as const) {
+      expect((await g(getTicket, `${T}/${t.publicId}`, staff[role].jar, tp(t.publicId))).status, `${role} ${t.category}`).toBe(ok ? 200 : 404);
+    }
+    // The DTO category is the normalised value.
+    const verBody = supportTicketSchema.parse(await json(await g(getTicket, `${T}/${ver.publicId}`, staff.verification.jar, tp(ver.publicId))));
+    expect(verBody.category).toBe("verification");
+
+    // `category=` filter matches the DTO category (`ticketCategoryOf`), whatever the stored case or label.
+    expect(await ids("support", "&category=verification")).toEqual([ver.publicId]);
+    expect(await ids("support", "&category=product_listing")).toEqual([pl.publicId, plDash.publicId].sort());
+    expect(await ids("support", "&category=payment_settlement")).toEqual([pay.publicId]);
+    expect(await ids("support", "&category=other")).toEqual([near.publicId]);
+    expect(await ids("support", "&category=order")).toEqual([]);
+    // Filter inside a scope never widens it.
+    expect(await ids("moderator", "&category=verification")).toEqual([]);
+    expect(await ids("verification", "&category=verification")).toEqual([ver.publicId]);
+
+    // Saved-view counts and the WF-080 queue use the same scope.
+    const body = await json(await g(list, `${T}?view=queue&q=${tag}`, staff.verification.jar));
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual([ver.publicId]);
+    expect(body.queue.byCategory.map((c: { category: string }) => c.category)).not.toContain("product_listing");
+    expect(body.queue.byCategory).toContainEqual({ category: "verification", unassigned: expect.any(Number) });
+  });
+
+  it("the SQL category keys equal their TypeScript counterparts (`ticketScopeKey`, `ticketCategoryOf`) on every label shape", async () => {
+    const labels = ["Verification", " verification ", "VERIFICATION", "Product Listing", "product-listing", "Product  -  listing", "product_listing",
+      "Payment & settlement", "Account & login", "Inquiry / RFQ", "Dispute-related", "Technical issue", "Verifications", "", "  ", "-x-", "Other"];
+    for (const label of labels) {
+      const [row] = await db.$queryRaw<{ scope: string }[]>(Prisma.sql`SELECT ${TICKET_SCOPE_KEY_SQL} AS scope FROM (SELECT ${label}::text AS category) t`);
+      expect(row!.scope, JSON.stringify(label)).toBe(ticketScopeKey(label));
+      for (const value of TICKET_CATEGORIES) {
+        const [hit] = await db.$queryRaw<{ ok: boolean }[]>(Prisma.sql`SELECT ${ticketCategoryInSql([value])} AS ok FROM (SELECT ${label}::text AS category) t`);
+        expect(hit!.ok, `${JSON.stringify(label)} in ${value}`).toBe(ticketCategoryOf(label) === value);
+      }
+    }
   });
 
   it("401 without a session, 403 for buyers, suppliers and staff without 2FA; 422 for bad filters", async () => {

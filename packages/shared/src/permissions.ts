@@ -145,8 +145,13 @@ export function isStaff(p: Pick<Principal, "staffRoles"> | null | undefined): bo
   return !!p && p.staffRoles.length > 0;
 }
 
-/** "Product listing" / "product-listing" / "product_listing" all compare equal. */
-const norm = (v: string | null | undefined) => (v ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+/**
+ * The ticket-category key the support scope compares: "Product listing" / "product-listing" / "product_listing" all
+ * compare equal. The server's SQL list scope (`ticketScopeKeySql`, apps/web ticket-state/category-sql.ts) is the same
+ * expression, so a scoped staff member lists exactly the tickets `can()` lets them open (WF-078).
+ */
+export const ticketScopeKey = (v: string | null | undefined): string => (v ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+const norm = ticketScopeKey;
 
 /**
  * `admin.audit.view` own-area entity types (spec 12 `Y*`, scope §7; contract AUD-01/02 "Own-area rule"). Every other

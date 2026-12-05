@@ -51,7 +51,11 @@ export function canManageTicket(ctx: Caller, _tk: Pick<TicketAccessRow, "categor
   return can(ctx.principal, "support.tickets.manage");
 }
 
-/** Category scope of a staff caller's ticket lists (TKT-02/13/15): null = every category. */
+/**
+ * Category scope of a staff caller's ticket lists (TKT-02/13/15): null = every category. Values are `ticketScopeKey`
+ * keys; lists compare them with `ticketCategoryScopeSql` / `ticketCategoryScopeWhere` (category-sql.ts), never with
+ * the raw column (stored categories may be display case, WF-078).
+ */
 export function staffTicketCategoryScope(p: Pick<Principal, "staffRoles" | "customPermissions">): string[] | null {
   if (p.customPermissions?.includes("support.tickets.view")) return null;
   const SCOPED: Partial<Record<StaffRole, string>> = { verification: "verification", moderator: "product_listing" };
@@ -62,12 +66,6 @@ export function staffTicketCategoryScope(p: Pick<Principal, "staffRoles" | "cust
     cats.push(c);
   }
   return [...new Set(cats)];
-}
-
-/** TKT-02 list scope (Prisma) for a staff caller. */
-export function staffTicketsWhere(p: Pick<Principal, "staffRoles" | "customPermissions">): Prisma.TicketWhereInput {
-  const scope = staffTicketCategoryScope(p);
-  return scope === null ? {} : { category: { in: scope } };
 }
 
 /** Message rows a reader may see: requesters never get internal notes (BR-TKT-08). */

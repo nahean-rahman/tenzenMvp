@@ -1,7 +1,8 @@
 // Support console tickets TKT-02…13 (WF-077…080; 07 "Ticket list", "Ticket detail", "Create ticket"; ADR-011 items 1
 // and 8; T5-11). Rules:
-// - Scope (spec 12, scope §7): `staffTicketsWhere` / `ticketReadVia` — Verification only `verification`, Moderator only
-//   `product_listing`, plus tickets escalated to the caller's team; out of scope → 404.
+// - Scope (spec 12, scope §7): `supportScopeSql` (list) / `ticketReadVia` (read) — Verification only `verification`,
+//   Moderator only `product_listing` (compared under the `can()` key, so display-case rows count), plus tickets
+//   escalated to the caller's team; out of scope → 404.
 // - Every status change goes through `moveTicket` (ticket-state; 409 outside WORKFLOWS, 403 for an actor not on the
 //   machine row) with its audit row and `ticket_events` row in the same transaction (BR-GEN-06, CTO D9). Non-status
 //   writes (reassign, priority, category, related, replies, escalations) are guarded updates with their own audit row.
@@ -39,7 +40,6 @@ import {
   notifyTicketAssignee,
   notifyTicketEscalated,
   notifyTicketRequester,
-  staffTicketCategoryScope,
   ticketReadVia,
   writeTicketEvent,
   type LockedTicket,
@@ -51,7 +51,6 @@ import {
   assertAssignable,
   assertManage,
   assertWork,
-  callerTeams,
   claimTicketAttachments,
   OPEN_STATUSES,
   readableTicket,
@@ -71,16 +70,8 @@ export const SUPPORT_REOPEN_WINDOW_DAYS = 30;
 
 // ---- Scope ----------------------------------------------------------------------------------------------------------
 
-/** TKT-02 list scope: the category scope, widened by escalations to the caller's teams. */
-export function supportScopeWhere(ctx: SessionContext): Prisma.TicketWhereInput {
-  const scope = staffTicketCategoryScope(ctx.principal);
-  if (scope === null) return {};
-  const teams = callerTeams(ctx.principal);
-  const byCategory: Prisma.TicketWhereInput = { category: { in: scope } };
-  return teams.length ? { OR: [byCategory, { escalations: { some: { targetTeam: { in: teams } } } }] } : byCategory;
-}
-
-const and = (...w: Prisma.TicketWhereInput[]): Prisma.TicketWhereInput => ({ AND: w.filter((x) => Object.keys(x).length > 0) });
+// TKT-02 list scope: `supportScopeSql` (ticket-list-sql.ts), the category scope under the `can()` key widened by
+// escalations to the caller's teams. Every TKT-02 statement (rows, view counts, the WF-080 queue) uses it.
 
 // ---- TKT-02 ---------------------------------------------------------------------------------------------------------
 
@@ -149,9 +140,10 @@ export async function listSupportTickets(ctx: SessionContext, q: SupportListQuer
 
 /** WF-080 with FF_TICKET_AUTO_ROUTING off (B-30): unassigned per category and the Assigned + Pending load per agent. */
 async function queueSummary(ctx: SessionContext) {
-  const scope = supportScopeWhere(ctx);
   const [groups, agents, loads] = await Promise.all([
-    db().ticket.groupBy({ by: ["category"], where: and(scope, { status: "open", assigneeId: null }), _count: { _all: true } }),
+    db().$queryRaw<{ category: string; n: number }[]>`
+      SELECT category, count(*)::int AS n FROM tickets
+       WHERE ${supportScopeSql(ctx)} AND status = 'open' AND assignee_id IS NULL GROUP BY category`,
     db().user.findMany({
       where: { status: "active", deletedAt: null, staffRoles: { some: {} } },
       select: { id: true, name: true },
@@ -162,7 +154,7 @@ async function queueSummary(ctx: SessionContext) {
   const byCategory = new Map<string, number>();
   for (const g of groups) {
     const c = ticketCategoryOf(g.category);
-    byCategory.set(c, (byCategory.get(c) ?? 0) + g._count._all);
+    byCategory.set(c, (byCategory.get(c) ?? 0) + g.n);
   }
   const load = new Map(loads.map((l) => [l.assigneeId!, l._count._all]));
   return {

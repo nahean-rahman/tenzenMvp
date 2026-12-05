@@ -13,16 +13,16 @@ import { db } from "../../db";
 import type { SessionContext } from "../../session";
 import { ticketCategoryOf } from "../tickets";
 import { SLA_TARGETS } from "../ticket-sla";
-import { staffTicketCategoryScope } from "../ticket-state";
+import { staffTicketCategoryScope, ticketCategoryScopeWhere } from "../ticket-state";
 import { dhakaDayStart, OPEN_STATUSES } from "./common";
 import { escalationDto, escalationSelect, summaryDtos } from "./dto";
 import { EFFECTIVE_DUE_SQL, slaBucketCount, slaBucketSql, slaSortKey } from "./sla-sql";
 
 const DAY_MS = 86_400_000;
 
-function scopeOf(ctx: SessionContext) {
+async function scopeOf(ctx: SessionContext) {
   const categories = staffTicketCategoryScope(ctx.principal);
-  return { categories, where: categories === null ? {} : { category: { in: categories } } } as const;
+  return { categories, where: await ticketCategoryScopeWhere(db(), categories) } as const;
 }
 
 async function avgFirstResponseMinutes(since: Date, extra: Prisma.Sql = Prisma.empty): Promise<number | null> {
@@ -36,7 +36,7 @@ const roundMinutes = (m: number | null | undefined): number | null => (m === nul
 
 export async function getSupportDashboard(ctx: SessionContext, q: { days: number }): Promise<SupportDashboard> {
   const at = now();
-  const { categories, where: scope } = scopeOf(ctx);
+  const { categories, where: scope } = await scopeOf(ctx);
   const since = new Date(dhakaDayStart(at).getTime() - (q.days - 1) * DAY_MS);
   const live = { status: { in: [...OPEN_STATUSES] } };
   const [open, unassigned, slaAtRisk, slaBreached, resolvedToday, avgFirst, mine, cats, created, resolved, esc] = await Promise.all([
