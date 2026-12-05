@@ -134,7 +134,7 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
     // This run's own fixtures, tagged with a unique token so the assertions below never depend on what other specs
     // (e.g. the M5 permission matrix, TKT-16) leave in the shared test DB: one out-of-category ticket never escalated,
     // and one out-of-category ticket escalated to the Verification team (scope §7: staff also read tickets escalated
-    // to their team; `supportScopeWhere` / `ticketReadVia`).
+    // to their team; `supportScopeSql` / `ticketReadVia`).
     const tag = `permver${randomUUID().slice(0, 8)}`;
     const ctx = await browser.newContext();
     const sp = await ctx.newPage();
