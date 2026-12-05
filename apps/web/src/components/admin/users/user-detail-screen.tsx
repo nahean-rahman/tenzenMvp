@@ -120,7 +120,7 @@ export function UserDetailScreen({
         </span>
       ),
     },
-    { id: "by", header: "By", mobile: "field", cell: (a) => a.actor.name },
+    { id: "by", header: "By", mobile: "field", cell: (a) => <span className="[overflow-wrap:anywhere]">{a.actor.name}</span> },
     {
       id: "object",
       header: "Object",

@@ -423,7 +423,7 @@ const moneyText = (m: { amountMinor: number; currency: string } | null) =>
 function Stack({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="t-body-strong break-words text-ink">{title}</span>
+      <span className="t-body-strong text-ink [overflow-wrap:anywhere]">{title}</span>
       {sub ? <span className="t-small text-ink-muted">{sub}</span> : null}
     </span>
   );
@@ -438,7 +438,7 @@ const signalsColumn: Column<Row> = {
 const assigneeColumn: Column<Row> = {
   id: "assignee",
   header: "Assignee",
-  cell: (r) => r.case.assignee?.name ?? <span className="text-ink-muted">Unassigned</span>,
+  cell: (r) => (r.case.assignee ? <span className="[overflow-wrap:anywhere]">{r.case.assignee.name}</span> : <span className="text-ink-muted">Unassigned</span>),
 };
 
 function columnsFor(kind: TradeKind): Column<Row>[] {

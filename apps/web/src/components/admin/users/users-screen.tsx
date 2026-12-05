@@ -235,13 +235,17 @@ function UsersPanel({
           <div className="flex min-w-0 flex-col">
             <Link
               href={`/admin/users/${u.id}`}
-              className="t-body-strong text-ink underline-offset-2 hover:underline focus-visible:shadow-focus"
+              // `anywhere` (not break-word) lowers the min-content width, so a long unbreakable name wraps instead of
+              // widening the table past its box at 1280 (T6-22).
+              className="t-body-strong text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:shadow-focus"
               data-testid="user-link"
             >
               {u.name}
             </Link>
-            {/* UX-29 (as UX-13 on WF-037): one line with an ellipsis and the full address on hover. */}
-            <span className="t-small block max-w-52 truncate text-ink-muted" title={u.email}>
+            {/* UX-29 (as UX-13 on WF-037): one line with an ellipsis and the full address on hover (the text itself is
+                whole for screen readers). T6-22: capped at 160 px so the widest row (Supplier, Not enrolled, Email
+                Unverified, View and the menu) still fits the table box at 1280. */}
+            <span className="t-small block max-w-40 truncate text-ink-muted" title={u.email}>
               {u.email}
             </span>
           </div>
@@ -254,9 +258,10 @@ function UsersPanel({
         mobile: "field",
         cell: (u) =>
           u.company ? (
-            // UX-34: a minimum width so company names wrap to two lines at most, not one word per line.
-            <span className="flex min-w-0 flex-col @3xl:min-w-32">
-              <span>{u.company.name}</span>
+            // UX-34: a minimum width so company names wrap to two lines at most, not one word per line (112 px since
+            // T6-22, so long test-namespace names can't push the row actions out of the box at 1280).
+            <span className="flex min-w-0 flex-col @3xl:min-w-28">
+              <span className="[overflow-wrap:anywhere]">{u.company.name}</span>
               <span className="t-mono-id text-ink-muted">{u.company.id}</span>
             </span>
           ) : u.type === "staff" ? (

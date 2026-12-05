@@ -238,10 +238,10 @@ export function AuditScreen({ initial, canExport }: { initial: AuditUrlState; ca
       mobile: "title",
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="font-semibold text-ink">{r.actor.name}</span>
+          <span className="font-semibold text-ink [overflow-wrap:anywhere]">{r.actor.name}</span>
           <span className="t-small text-ink-muted">{actorRoleLabel(r.actor.role)}</span>
           {r.impersonator ? (
-            <span className="t-small text-ink-muted" data-testid="audit-impersonator">
+            <span className="t-small text-ink-muted [overflow-wrap:anywhere]" data-testid="audit-impersonator">
               Viewed as by {r.impersonator.name}
             </span>
           ) : null}

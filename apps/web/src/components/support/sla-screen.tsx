@@ -162,7 +162,7 @@ function SlaDashboardBody({ d, days }: { d: SlaDashboard; days: number }) {
     { id: "priority", header: "Priority", mobile: "field", cell: (t) => <TicketPriorityBadge priority={t.priority} /> },
     { id: "status", header: "Status", mobile: "status", cell: (t) => <TicketStatusBadge status={t.status} /> },
     { id: "sla", header: "SLA", mobile: "field", cell: (t) => <SlaCell sla={t.sla} variant="text" /> },
-    { id: "assignee", header: "Assignee", showFrom: "5xl", cell: (t) => t.assignee?.name ?? <span className="text-ink-muted">Unassigned</span> },
+    { id: "assignee", header: "Assignee", showFrom: "5xl", cell: (t) => (t.assignee ? <span className="[overflow-wrap:anywhere]">{t.assignee.name}</span> : <span className="text-ink-muted">Unassigned</span>) },
   ];
   return (
     <>

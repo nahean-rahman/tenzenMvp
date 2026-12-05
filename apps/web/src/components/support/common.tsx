@@ -215,11 +215,11 @@ export function SlaCell({
 export function RequesterLine({ r }: { r: SupportTicketSummary["requester"] }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="t-body break-words text-ink">
+      <span className="t-body text-ink [overflow-wrap:anywhere]">
         {r.name} <Badge tone="neutral">{REQUESTER_KIND_LABELS[r.kind]}</Badge>
       </span>
       {r.companyName ? (
-        <span className="t-small break-words text-ink-muted">{r.companyName}</span>
+        <span className="t-small text-ink-muted [overflow-wrap:anywhere]">{r.companyName}</span>
       ) : null}
     </span>
   );
@@ -229,8 +229,8 @@ export function RequesterLine({ r }: { r: SupportTicketSummary["requester"] }) {
 export function Stack({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="t-body-strong break-words text-ink">{title}</span>
-      {sub ? <span className="t-small break-words text-ink-muted">{sub}</span> : null}
+      <span className="t-body-strong text-ink [overflow-wrap:anywhere]">{title}</span>
+      {sub ? <span className="t-small text-ink-muted [overflow-wrap:anywhere]">{sub}</span> : null}
     </span>
   );
 }
