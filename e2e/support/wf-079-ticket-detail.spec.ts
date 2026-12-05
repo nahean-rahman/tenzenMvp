@@ -435,12 +435,13 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await kb.getByRole("button", { name: "Search" }).click();
     const list = page.getByTestId("ticket-kb-list");
     await expect(list).toBeVisible();
-    // A11Y-6: below md the article title link's hit area is at least 44 px tall (a ::after around the text).
+    // A11Y-6: below md the article title link's hit area is at least 44 px tall. Since UX-M6-7 (94d8566) the link
+    // itself is that hit area (a block of min-h-11, no ::after box any more), so its own box is measured.
     if ((page.viewportSize()?.width ?? 1280) < 768) {
       const hit = await list
         .locator("[data-kb-article] :is(h2, h3, h4) a")
         .first()
-        .evaluate((a) => parseFloat(getComputedStyle(a, "::after").height));
+        .evaluate((a) => a.getBoundingClientRect().height);
       expect(hit).toBeGreaterThanOrEqual(44);
     }
     const insert = list.getByRole("button", { name: /^Insert link to ".+" into the reply$/ }).first();
