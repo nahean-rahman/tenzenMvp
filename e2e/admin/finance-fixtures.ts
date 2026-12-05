@@ -19,6 +19,7 @@ import type { OrderStatus, PaymentStatus, StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
 import { enrolledStaffSession } from "../auth/staff-api";
 import AxeBuilder from "@axe-core/playwright";
+import { authPost } from "../remote";
 
 export { db };
 
@@ -349,7 +350,7 @@ export async function staffPage(page: Page, roles: StaffRole[], tag = roles.join
 /** Signs a fictional (non-staff) account in on this page from its own client IP. */
 export async function userPage(page: Page, email: string) {
   await isolateClient(page);
-  const res = await page.request.post("/api/auth/sign-in/email", {
+  const res = await authPost(page.request, "/api/auth/sign-in/email", {
     data: { email, password: TEST_PASSWORD },
   });
   expect(res.status(), `sign-in for ${email}`).toBe(200);
@@ -399,7 +400,7 @@ export async function apiSession(email: string): Promise<APIRequestContext> {
       origin: new URL(use.baseURL ?? "http://localhost:3100").origin,
     },
   });
-  const res = await ctx.post("/api/auth/sign-in/email", {
+  const res = await authPost(ctx, "/api/auth/sign-in/email", {
     data: { email, password: TEST_PASSWORD },
   });
   expect(res.status(), `sign-in for ${email}`).toBe(200);

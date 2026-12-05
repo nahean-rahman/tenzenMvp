@@ -9,7 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { getDb, type PrismaClient } from "@tenzen/db";
 import type { StaffRole } from "@tenzen/shared";
 import { hashPassword } from "../../apps/web/src/server/password";
-import { REMOTE } from "../remote";
+import { REMOTE, submitAuthForm } from "../remote";
 
 export {
   expectNoAxeViolations,
@@ -211,7 +211,7 @@ export async function enrolStaffViaUi(
   await ready(page);
   await page.getByLabel("Work email").fill(email);
   await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
   const enrol = page.getByTestId("two-factor-enrol");
   await expect(
     enrol.getByRole("heading", { name: "Set Up Two-Factor Authentication" }),
@@ -220,8 +220,10 @@ export async function enrolStaffViaUi(
   await expect(enrol.getByTestId("totp-qr")).toBeVisible();
   const secret = (await enrol.getByTestId("totp-setup-key").textContent())!.replace(/\s+/g, "");
   expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
-  await enrol.getByLabel("Verification code").fill(totp(secret));
-  await enrol.getByRole("button", { name: "Verify & Turn On" }).click();
+  // The code is filled right before the submission: a remote run may wait for an auth slot first (30 s TOTP step).
+  await submitAuthForm(page, enrol.getByRole("button", { name: "Verify & Turn On" }), "/two-factor/verify-totp", () =>
+    enrol.getByLabel("Verification code").fill(totp(secret)),
+  );
   const codes = page.getByTestId("backup-codes");
   await expect(codes.getByRole("heading", { name: "Save Your Backup Codes" })).toBeVisible();
   const backupCodes = (
@@ -230,3 +232,4 @@ export async function enrolStaffViaUi(
   expect(backupCodes.length).toBeGreaterThan(0);
   return { secret, backupCodes };
 }
+

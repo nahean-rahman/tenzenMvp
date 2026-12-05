@@ -18,7 +18,7 @@ import {
   isMobile,
 } from "../design-system/helpers";
 import { SUPPLIER_OWNER, signIn } from "../shell/helpers";
-import { REMOTE } from "../remote";
+import { REMOTE, submitAuthForm } from "../remote";
 import {
   JOURNEY_NEEDS_HARNESS,
   JOURNEY_RUNNABLE,
@@ -171,7 +171,7 @@ test.describe("@J1 M2 discovery journey", () => {
       await expect(page.locator("html[data-auth-ready]")).toHaveCount(1);
       await page.getByLabel("Work email").fill(buyer.email);
       await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-      await page.getByRole("button", { name: "Sign In" }).click();
+      await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
 
       const modal = page.getByRole("dialog", { name: "Send inquiry" });
       await expect(modal).toBeVisible({ timeout: 15_000 });

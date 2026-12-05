@@ -18,7 +18,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext } from "@playwright/test";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { TEST_PASSWORD, createUser, db } from "../auth/helpers";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, authPost } from "../remote";
 
 const ONCE = "chromium-1280";
 const token = () => Array.from({ length: 16 }, () => String.fromCharCode(97 + randomInt(26))).join("");
@@ -45,7 +45,7 @@ async function newCtx(): Promise<APIRequestContext> {
 }
 async function userCtx(email: string) {
   const ctx = await newCtx();
-  const r = await ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
+  const r = await authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
   expect(r.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }

@@ -24,7 +24,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser, db, isolateClient, totp } from "../auth/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, REMOTE, authPost } from "../remote";
 
 const ONCE = "chromium-1280";
 const DAY = 86_400_000;
@@ -92,7 +92,7 @@ async function newCtx(): Promise<APIRequestContext> {
 
 async function userCtx(email: string) {
   const ctx = await newCtx();
-  const r = await ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
+  const r = await authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
   expect(r.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }
@@ -101,15 +101,15 @@ async function userCtx(email: string) {
 async function staffCtx(roles: StaffRole[], tag: string, enrol = true) {
   const u = await createUser({ tag, name: "Staff member (fictional)", staffRoles: roles });
   const ctx = await newCtx();
-  const s = await ctx.post("/api/auth/sign-in/email", {
+  const s = await authPost(ctx, "/api/auth/sign-in/email", {
     data: { email: u.email, password: TEST_PASSWORD, rememberMe: false, portal: "staff" },
   });
   expect(s.status(), "staff sign-in").toBe(200);
   if (enrol) {
-    const enable = await ctx.post("/api/auth/two-factor/enable", { data: { password: TEST_PASSWORD } });
+    const enable = await authPost(ctx, "/api/auth/two-factor/enable", { data: { password: TEST_PASSWORD } });
     expect(enable.status(), "two-factor enable").toBe(200);
     const secret = new URL(((await enable.json()) as { totpURI: string }).totpURI).searchParams.get("secret")!;
-    const verify = await ctx.post("/api/auth/two-factor/verify-totp", { data: { code: totp(secret) } });
+    const verify = await authPost(ctx, "/api/auth/two-factor/verify-totp", () => ({ data: { code: totp(secret) } }));
     expect(verify.status(), "two-factor verify").toBe(200);
   }
   return { ctx, user: u };

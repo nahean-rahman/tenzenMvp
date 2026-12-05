@@ -4,7 +4,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import { TEST_PASSWORD, db, isolateClient } from "../auth/helpers";
-import { REMOTE } from "../remote";
+import { REMOTE, authPost } from "../remote";
 import { createSupplier, jutebagsCategory } from "../supplier/helpers";
 
 /**
@@ -56,7 +56,7 @@ export async function apiSession(email: string): Promise<APIRequestContext> {
     },
   });
   const res = await signInPacing(() =>
-    ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } }),
+    authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } }),
   );
   expect(res.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
@@ -66,7 +66,7 @@ export async function apiSession(email: string): Promise<APIRequestContext> {
 export async function signInOn(page: Page, email: string) {
   await isolateClient(page);
   const res = await signInPacing(() =>
-    page.request.post("/api/auth/sign-in/email", {
+    authPost(page.request, "/api/auth/sign-in/email", {
       headers: { origin: baseOrigin() },
       data: { email, password: TEST_PASSWORD },
     }),

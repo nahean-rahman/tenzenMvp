@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { createUser, db, isolateClient, totp, TEST_PASSWORD } from "../auth/helpers";
 import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
-import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -464,7 +464,7 @@ test.describe("@WF-029 buyer settings journeys", () => {
     await page.getByTestId("two-factor-enable").click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("textbox", { name: "Password", exact: true }).fill("Another-Horse-77!");
-    await dialog.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, dialog.getByRole("button", { name: "Continue" }), "/two-factor/enable");
     const key = (await dialog.getByTestId("two-factor-setup-key").innerText()).replace(/\s/g, "");
     await dialog.getByTestId("two-factor-code").fill("000000");
     await dialog.getByTestId("two-factor-confirm").click();

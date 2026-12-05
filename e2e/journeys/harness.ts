@@ -9,7 +9,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser, isolateClient, latestOtp, totp } from "../auth/helpers";
 import { enrolledStaffSession } from "../auth/staff-api";
-import { REMOTE, harnessHeadersFirstPartyOnly } from "../remote";
+import { REMOTE, harnessHeadersFirstPartyOnly, authPost } from "../remote";
 
 const SECRET = process.env.TEST_SUPPORT_SECRET ?? "";
 /** Remote runs use the test-support API; it answers 404 unless the secret matches (never in production). */
@@ -90,15 +90,15 @@ export async function staffInto(page: Page, role: StaffRole, ns: string) {
     ...originOf(),
     "x-forwarded-for": `10.${randomInt(1, 255)}.${randomInt(0, 256)}.${randomInt(1, 255)}`,
   };
-  const signIn = await page.request.post("/api/auth/sign-in/email", {
+  const signIn = await authPost(page.request, "/api/auth/sign-in/email", {
     headers,
     data: { email: user.email, password: TEST_PASSWORD, rememberMe: false, portal: "staff" },
   });
   expect(signIn.status(), "staff sign-in").toBe(200);
-  const verify = await page.request.post("/api/auth/two-factor/verify-totp", {
+  const verify = await authPost(page.request, "/api/auth/two-factor/verify-totp", () => ({
     headers,
     data: { code: totp(secret) },
-  });
+  }));
   expect(verify.status(), "two-factor verify").toBe(200);
   return user;
 }

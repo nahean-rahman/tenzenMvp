@@ -30,7 +30,7 @@ import {
   type OrderStage,
   type SupplierFixture,
 } from "../buyer/m4-order-fixtures";
-import { REMOTE, TSUP_AVAILABLE } from "../remote";
+import { REMOTE, TSUP_AVAILABLE, authPost } from "../remote";
 import { baseOrigin, randomIp, token, verifiedJuteSupplier } from "./m3-helpers";
 
 /** Fixtures and time through the test-support API (see the header). */
@@ -115,7 +115,7 @@ export async function apiAs(email: string): Promise<APIRequestContext> {
   if (cached) return cached;
   const ctx = await newContext();
   const res = await paced(() =>
-    ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } }),
+    authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } }),
   );
   expect(res.status(), `sign-in for ${email}`).toBe(200);
   sessions.set(email, ctx);

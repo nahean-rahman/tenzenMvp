@@ -9,7 +9,7 @@ import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, isolateClient, ready as authReady } from "../auth/helpers";
 import { newStaffAccount, releaseStaffFixtures } from "../auth/staff-api";
 import { BUYER_OWNER, SUPPLIER_OWNER, signIn } from "../shell/helpers";
-import { NEEDS_STAFF_FIXTURE, NEEDS_DB, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, NEEDS_DB, REMOTE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
 import {
   makeBuyer,
   makeCategory,
@@ -336,7 +336,7 @@ test.describe("@WF-057 @WF-059 @WF-061 @WF-063 @WF-065 @WF-066 @WF-085 @WF-088 @
     await authReady(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     await expect(page.getByTestId("two-factor-enrol")).toBeVisible();
     const failures: string[] = [];
     for (const p of PAGES) {

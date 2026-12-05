@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_DB, NEEDS_FIXTURE_ACCOUNT, REMOTE } from "../remote";
+import { FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_DB, NEEDS_FIXTURE_ACCOUNT, REMOTE, submitAuthForm } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -86,14 +86,14 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill("not-the-password-1");
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
     const err = page.getByTestId("sign-in-error");
     await expect(err).toContainText("didn't match our records");
     await expect(err.getByRole("alert")).toBeVisible();
     // The same text for an unknown account (no account enumeration, BR-AUTH-06).
     await page.getByLabel("Work email").fill("nobody.at.all@example.test");
     await page.getByRole("textbox", { name: "Password", exact: true }).fill("not-the-password-1");
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
     await expect(err).toContainText("didn't match our records");
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
     await expectNoAxeViolations(page);
@@ -107,7 +107,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
     await expect(page).toHaveURL(/\/buyer\/orders$/);
     await expect(page.getByTestId("portal-topbar")).toBeVisible();
   });
@@ -121,7 +121,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
     await expect(page).toHaveURL(/\/buyer$/);
     // A protocol-relative next is dropped too (the signed-in visitor is sent on by /auth/continue).
     await page.goto(`/auth/sign-in?next=${encodeURIComponent("//evil.example/x")}`);
@@ -143,7 +143,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     const u = await createUser({ tag: "unverified", emailVerified: false });
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
     const err = page.getByTestId("sign-in-error");
     await expect(err).toContainText("Verify your email address");
     await err.getByRole("link", { name: "Verify Email" }).click();
@@ -188,7 +188,7 @@ test.describe("@WF-131 sign in (buyers and suppliers)", () => {
     await expect(page.getByText("Your password was changed.")).toBeVisible();
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(newPassword);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
     await expect(page).toHaveURL(/\/buyer$/);
 
     // A used link shows the expired state.

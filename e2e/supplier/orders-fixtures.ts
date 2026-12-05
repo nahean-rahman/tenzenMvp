@@ -13,6 +13,7 @@ import {
   signInFresh,
   type SupplierRole,
 } from "./helpers";
+import { authPost } from "../remote";
 
 export { db };
 
@@ -45,7 +46,7 @@ export async function apiSession(email: string): Promise<APIRequestContext> {
       origin: new URL(use.baseURL ?? "http://localhost:3100").origin,
     },
   });
-  const res = await ctx.post("/api/auth/sign-in/email", {
+  const res = await authPost(ctx, "/api/auth/sign-in/email", {
     data: { email, password: TEST_PASSWORD },
   });
   expect(res.status(), `sign-in for ${email}`).toBe(200);

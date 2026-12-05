@@ -14,7 +14,7 @@ import { expect, request, test, type APIRequestContext, type APIResponse, type P
 import { TEST_PASSWORD, isolateClient } from "../auth/helpers";
 import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
-import { REMOTE, TSUP_AVAILABLE } from "../remote";
+import { REMOTE, TSUP_AVAILABLE, authPost } from "../remote";
 
 export { TSUP_AVAILABLE };
 export const NEEDS_TSUP_SMOKE =
@@ -131,7 +131,7 @@ export async function releaseSmokeFixtures(): Promise<void> {
 /** A signed-in API session for a fixture account (the real sign-in endpoint). */
 export async function apiAs(email: string): Promise<APIRequestContext> {
   const ctx = await newContext();
-  const res = await paced(() => ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } }));
+  const res = await paced(() => authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } }));
   expect(res.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }
@@ -140,7 +140,7 @@ export async function apiAs(email: string): Promise<APIRequestContext> {
 export async function signInPage(page: Page, email: string): Promise<void> {
   await isolateClient(page);
   const res = await paced(() =>
-    page.request.post("/api/auth/sign-in/email", { headers: { origin: origin() }, data: { email, password: TEST_PASSWORD } }),
+    authPost(page.request, "/api/auth/sign-in/email", { headers: { origin: origin() }, data: { email, password: TEST_PASSWORD } }),
   );
   expect(res.status(), `sign-in for ${email}`).toBe(200);
 }

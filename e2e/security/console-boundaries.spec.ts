@@ -2,7 +2,7 @@
 // tests/api/permission-boundaries.api.test.ts; these checks prove the same boundaries hold for real page loads and
 // real browser requests (guards run in the layouts, not in the UI).
 import { expect, test, type Page } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
 import {
   TEST_PASSWORD,
   enrolStaffViaUi,
@@ -90,7 +90,7 @@ test.describe("@WF-057 staff without 2FA in this session", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     await expect(page.getByTestId("two-factor-enrol")).toBeVisible();
 
     for (const [path, consoleKind] of [

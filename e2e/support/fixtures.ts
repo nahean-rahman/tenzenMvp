@@ -11,6 +11,7 @@ import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, db, isolateClient } from "../auth/helpers";
 import { enrolledStaffSession, newBuyerAccount } from "../auth/staff-api";
 import { createSupplier } from "../supplier/helpers";
+import { authPost } from "../remote";
 
 export { db };
 
@@ -73,7 +74,7 @@ export async function userApi(email: string): Promise<APIRequestContext> {
     baseURL: use.baseURL!,
     extraHTTPHeaders: { ...(use.extraHTTPHeaders ?? {}), "x-forwarded-for": ip(), origin: originOf() },
   });
-  const res = await ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
+  const res = await authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
   expect(res.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }
@@ -81,7 +82,7 @@ export async function userApi(email: string): Promise<APIRequestContext> {
 /** Puts a non-staff user's session into `page` (own client IP). */
 export async function userPage(page: Page, email: string) {
   await isolateClient(page);
-  const res = await page.request.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
+  const res = await authPost(page.request, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
   expect(res.status(), `sign-in for ${email}`).toBe(200);
 }
 

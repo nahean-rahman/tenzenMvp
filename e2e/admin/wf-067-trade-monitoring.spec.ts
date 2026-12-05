@@ -14,7 +14,7 @@ import { expect, request, test, type APIRequestContext, type Browser, type Page 
 import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
-import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE, authPost } from "../remote";
 import { releaseStaffFixtures } from "../auth/staff-api";
 import { createSupplier } from "../supplier/helpers";
 import { auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
@@ -41,7 +41,7 @@ async function apiSession(email: string): Promise<APIRequestContext> {
       origin: new URL(use.baseURL ?? "http://localhost:3100").origin,
     },
   });
-  const res = await ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
+  const res = await authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
   expect(res.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }

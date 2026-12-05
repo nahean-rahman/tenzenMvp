@@ -7,7 +7,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { TEST_PASSWORD, isolateClient } from "../auth/helpers";
-import { NEEDS_TSUP, TSUP_AVAILABLE } from "../remote";
+import { NEEDS_TSUP, TSUP_AVAILABLE, authPost } from "../remote";
 
 const ONCE = "chromium-1280";
 const tsup = () => ({ "x-test-support-secret": process.env.TEST_SUPPORT_SECRET ?? "" });
@@ -45,7 +45,7 @@ async function visit(page: Page, url: string) {
 async function signInAs(page: Page, email: string) {
   await page.context().clearCookies();
   await isolateClient(page);
-  const r = await page.request.post("/api/auth/sign-in/email", { headers: origin(), data: { email, password: TEST_PASSWORD } });
+  const r = await authPost(page.request, "/api/auth/sign-in/email", { headers: origin(), data: { email, password: TEST_PASSWORD } });
   expect(r.status(), `sign-in ${email}`).toBe(200);
 }
 

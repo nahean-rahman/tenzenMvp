@@ -10,7 +10,7 @@ import { crc32 } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { baseUrl, createUser, isolateClient, siteUrl, TEST_PASSWORD } from "../auth/helpers";
 import { staffPage } from "../admin/fixtures";
-import { NEEDS_DB, REMOTE, getPacingRateLimit, gotoPacingRateLimit } from "../remote";
+import { NEEDS_DB, REMOTE, getPacingRateLimit, gotoPacingRateLimit, authPost, submitAuthForm } from "../remote";
 import {
   BUYER_OWNER,
   PDF_BYTES,
@@ -405,7 +405,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     await expect(page.locator("html[data-auth-ready]")).toHaveCount(1);
     await page.getByLabel("Work email").fill(buyer.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
 
     // Back on the product with the modal open; `resume` is dropped from the URL.
     const modal = page.getByRole("dialog", { name: "Send inquiry" });
@@ -576,7 +576,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
         role: "owner",
       },
     });
-    const login = await page.request.post("/api/auth/sign-in/email", {
+    const login = await authPost(page.request, "/api/auth/sign-in/email", {
       headers: originHeader(page),
       data: { email: u.email, password: TEST_PASSWORD },
     });
@@ -609,7 +609,7 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
   }) => {
     test.skip(REMOTE, NEEDS_DB);
     const u = await createUser({ tag: "pdp-save", buyerCompany: true });
-    const login = await page.request.post("/api/auth/sign-in/email", {
+    const login = await authPost(page.request, "/api/auth/sign-in/email", {
       headers: originHeader(page),
       data: { email: u.email, password: TEST_PASSWORD },
     });

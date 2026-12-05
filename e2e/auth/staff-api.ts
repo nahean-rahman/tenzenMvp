@@ -13,7 +13,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { REMOTE, TSUP_AVAILABLE } from "../remote";
+import { REMOTE, TSUP_AVAILABLE, authPost as pacedAuthPost } from "../remote";
 export { STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { TEST_PASSWORD, createUser, totp } from "./helpers";
 
@@ -30,8 +30,8 @@ function staffNamespace(tag: string): string {
 }
 
 /**
- * POST with the remote 429 policy. Auth calls (rate class `auth`, 10 / min per client IP) and test-support calls
- * (`write`, 60 / min per IP): remotely the edge sets the client IP itself, so every call of a run shares the runner's
+ * POST with the remote 429 policy, for test-support calls (`write`, 60 / min per IP; auth calls use the shared
+ * pacer, `authPost` below): remotely the edge sets the client IP itself, so every call of a run shares the runner's
  * budget, and a 429 waits for its Retry-After and retries, at most three times (the test timeout grows by the wait).
  * Locally the per-call X-Forwarded-For keeps tests apart and a 429 is returned as is (a real finding there).
  */
@@ -44,8 +44,9 @@ async function postPacing(req: APIRequestContext, path: string, headers: Record<
     await new Promise((r) => setTimeout(r, waitSec * 1000));
   }
 }
-const authPost = (page: Page, path: string, headers: Record<string, string>, data: unknown) =>
-  postPacing(page.request, path, headers, data);
+/** Auth calls are paced across workers and retried after a 429 by e2e/remote.ts `authPost` (one budget per path). */
+const authPost = (page: Page, path: string, headers: Record<string, string>, data: unknown | (() => unknown)) =>
+  pacedAuthPost(page.request, path, () => ({ headers, data: typeof data === "function" ? data() : data }));
 /** A test-support call from its own client IP (locally; remotely the edge decides). */
 const tsupPost = (req: APIRequestContext, path: string, data: unknown) =>
   postPacing(req, path, { ...tsupHeaders(), "x-forwarded-for": fakeIp() }, data);
@@ -134,7 +135,7 @@ async function tsupStaffSession(page: Page, roles: StaffRole[], tag: string) {
   });
   expect(signIn.status(), "staff sign-in").toBe(200);
   expect((await signIn.json()).twoFactorRedirect, "TOTP challenge for an enrolled staff member").toBe(true);
-  const verify = await authPost(page, "/api/auth/two-factor/verify-totp", headers, { code: totp(secret) });
+  const verify = await authPost(page, "/api/auth/two-factor/verify-totp", headers, () => ({ code: totp(secret) }));
   expect(verify.status(), "two-factor verify").toBe(200);
   return { id: user.id, email: user.email, password: TEST_PASSWORD, namespace: user.namespace as string | null };
 }

@@ -13,7 +13,7 @@ import { TEST_PASSWORD, db, ready as authReady } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { hydrated } from "../shell/helpers";
 import { pdfFile, pngFile, uploadInChecklist } from "../supplier/helpers";
-import { REMOTE } from "../remote";
+import { REMOTE, authPost } from "../remote";
 import {
   JOURNEY_NEEDS_HARNESS,
   JOURNEY_RUNNABLE,
@@ -373,7 +373,7 @@ test.describe("@J3 @J4 M1 supply-side journey", () => {
       await expect(dialog).toHaveCount(0);
       await expect(shown(admin.getByText("Suspended", { exact: true }))).toBeVisible();
       // The suspended account can no longer sign in.
-      const blocked = await admin.request.post("/api/auth/sign-in/email", {
+      const blocked = await authPost(admin.request, "/api/auth/sign-in/email", {
         headers: {
           origin: new URL(info.project.use.baseURL!).origin,
           "x-forwarded-for": "10.9.9.9",

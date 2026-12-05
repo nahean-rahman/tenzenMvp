@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { REMOTE, NEEDS_DB, NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { REMOTE, NEEDS_DB, NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -94,7 +94,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     const form = page.getByTestId("two-factor-form");
     await expect(form.getByRole("heading", { name: "Two-Factor Verification" })).toBeVisible();
     await expect(page).toHaveURL(/\/admin\/sign-in\?step=two-factor&next=%2Fadmin$/);
@@ -110,7 +110,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
 
     const good = totp(secret);
     await form.getByLabel("Verification code").fill(good === "000000" ? "111111" : "000000");
-    await form.getByRole("button", { name: "Verify & Sign In" }).click();
+    await submitAuthForm(page, form.getByRole("button", { name: "Verify & Sign In" }), "/two-factor/verify-totp");
     await expect(form.getByTestId("two-factor-error")).toContainText("didn't work");
     // UX WF-132 pattern: the rejected code stays, so no conflicting "Enter the 6-digit code" error.
     await expect(form.getByLabel("Verification code")).not.toHaveValue("");
@@ -125,7 +125,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await page.getByRole("button", { name: "Use a Backup Code" }).click();
     await page.getByLabel("Backup code").fill(backupCodes[0]!);
     await page.getByRole("checkbox", { name: "Trust this device for 30 days" }).click();
-    await page.getByRole("button", { name: "Verify & Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Verify & Sign In" }), "/two-factor/verify-backup-code");
     await expect(page).toHaveURL(/\/admin$/);
     await expect(page.getByTestId("permission-denied")).toHaveCount(0);
 
@@ -138,7 +138,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     await expect(page).toHaveURL(/\/admin$/);
   });
 
@@ -149,7 +149,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     const err = page.getByTestId("sign-in-error");
     await expect(err).toContainText("This sign-in is for Tenzen staff.");
     await expect(err.getByRole("link", { name: "Go to marketplace sign-in" })).toHaveAttribute(

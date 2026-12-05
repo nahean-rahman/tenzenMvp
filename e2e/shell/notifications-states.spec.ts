@@ -2,7 +2,7 @@
 // reference and Try Again, and opening an item (NTF-03 marks it read, then navigates to its link). (QA)
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_DB, NEEDS_FIXTURE_ACCOUNT, REMOTE } from "../remote";
+import { FIXTURE_ACCOUNTS_AVAILABLE, NEEDS_DB, NEEDS_FIXTURE_ACCOUNT, REMOTE, authPost } from "../remote";
 import { TEST_PASSWORD, db, isolateClient } from "../auth/helpers";
 import { newBuyerAccount, releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, hydrated } from "./helpers";
@@ -14,7 +14,7 @@ test.afterAll(async () => releaseStaffFixtures());
 async function signInFresh(page: Page) {
   await isolateClient(page);
   const u = await newBuyerAccount("ntfstate");
-  const res = await page.request.post("/api/auth/sign-in/email", {
+  const res = await authPost(page.request, "/api/auth/sign-in/email", {
     data: { email: u.email, password: TEST_PASSWORD },
   });
   expect(res.status()).toBe(200);

@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
-import { harnessHeadersFirstPartyOnly } from "../remote";
+import { harnessHeadersFirstPartyOnly, authPost } from "../remote";
 
 export {
   expectNoAxeViolations,
@@ -78,7 +78,7 @@ export const pngFile = (name = "factory-floor.png") => ({
 /** Signs a freshly created account in on this page (own client IP, so the auth rate limit never couples tests). */
 export async function signInFresh(page: Page, email: string) {
   await isolateClient(page);
-  const res = await page.request.post("/api/auth/sign-in/email", {
+  const res = await authPost(page.request, "/api/auth/sign-in/email", {
     data: { email, password: TEST_PASSWORD },
   });
   expect(res.status(), `sign-in for ${email}`).toBe(200);

@@ -3,7 +3,7 @@
 // focus (A11Y-04), staff enrolment wrong-code copy (A11Y-02), idle dialog wording/focus (A11Y-09),
 // verify-email heading (UX WF-132 nit). (Frontend, extending QA's suites.)
 import { expect, test } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
 import { TEST_PASSWORD, isolateClient, ready, totp } from "../auth/helpers";
 import { enrolledStaffSession, newStaffAccount, releaseStaffFixtures } from "../auth/staff-api";
 
@@ -186,14 +186,14 @@ test.describe("@WF-131 @WF-056 error summary and focus", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     const enrol = page.getByTestId("two-factor-enrol");
     await expect(enrol.getByTestId("totp-setup-key")).toBeVisible();
     const secret = (await enrol.getByTestId("totp-setup-key").textContent())!.replace(/\s+/g, "");
     const good = totp(secret);
     const code = enrol.getByLabel("Verification code");
     await code.fill(good === "000000" ? "111111" : "000000");
-    await enrol.getByRole("button", { name: "Verify & Turn On" }).click();
+    await submitAuthForm(page, enrol.getByRole("button", { name: "Verify & Turn On" }), "/two-factor/verify-totp");
     // A11Y-02: not "sign-in expired".
     await expect(enrol.getByTestId("enrol-error")).toContainText("That code didn't match");
     await expect(enrol.getByTestId("enrol-error")).not.toContainText("expired");
