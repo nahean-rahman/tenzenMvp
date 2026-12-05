@@ -2,11 +2,11 @@
 Owner: release-manager. Draft written 5 Dec 2026 by tech-writer (T6-24) at `a342fd7`; completed 5 Dec 2026 by tech-writer on `m6-hardening-staging` (`211090a` + docs) from the gate evidence the CTO ran in this session. Every number in this file comes from a command that was run; nothing pending is counted as done.
 
 **Status: ready for staging sign-off; not production-ready.**
-- Staging gate: GitHub Actions `e2e-preview` run 47505419563 (head `ba9ee71`, the M6 branch's Vercel preview on the staging database and environment) → `VERIFY all: PASS (5 checks, commit ba9ee71)`, and `wf-coverage.mjs --strict` (D1) green: J1–J4 with zero skips, 0 in-scope WF-IDs without a passed staging test.
-- Local gate: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit 58e411c)`.
-- Lighthouse six-page gate on staging: PASS (run 47495601048; also 47480643027).
+- Staging gate: GitHub Actions `e2e-preview` run 47521248247 (head `ffffa5a`, CI conclusion success, the M6 branch's Vercel preview on the staging database and environment) → `VERIFY all: PASS (5 checks, commit ffffa5a)`, and `wf-coverage.mjs --strict` (D1) green: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips, 0 in-scope WF-IDs without a passed staging test.
+- Local gate: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit d11f1f9)`.
+- Lighthouse six-page gate on staging: `LIGHTHOUSE GATE: PASS` (run 47521248246 at `ffffa5a`; earlier runs 47495601048 and 47480643027 also passed).
 - Security: `CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1`. S6-1 is closed (B-109 steps 1–2, `ba9ee71`). Every other M6 review report ends BLOCKING=0.
-- **Still pending:** the M6 merge into `develop` (the staging URL serves `develop` as of M5 until then), the post-merge `develop` verify. The re-run at `ffffa5a` (run 47521248247) passed.
+- **Still pending:** the M6 merge into `develop` (the staging URL serves `develop` as of M5 until then) and the post-merge steps (RELEASE_CHECKLIST item 22: `develop` build log incl. the renditions backfill, `develop` verify and Lighthouse, B-109 follow-up re-rotation).
 - Production blockers: see "Production-readiness assessment" at the end.
 
 ## URLs (staging, API base, API docs, repo) and branch/tag
@@ -66,12 +66,12 @@ Sources (all counted 5 Dec 2026 in this session, not estimated):
 - `docs/API_INVENTORY.md`: 448 rows; Scope `in` 355, `proposed` 74, `test-only` 7, `tracking-only` 5, `manual` 7; Status `done` 448; no row without tests.
 - `docs/FEATURE_INVENTORY.md`: 210 rows; Scope `in` 163, `proposed` 35, `deferred` 12.
 - `node scripts/trace-check.mjs M6` → `TRACE M6: PASS (wireframe files=132, screens 126/126 done, APIs 448/448 done)`.
-- Staging run 47505419563, `wf-coverage.mjs --strict` (D1, `docs/reviews/M6/qa.md`).
+- Staging run 47521248247, `wf-coverage.mjs --strict` (D1).
 
-| Item | Required | Implemented | Tested (local gate `58e411c`) | Verified on staging (D1, run 47505419563) |
+| Item | Required | Implemented | Tested (local gate `d11f1f9`) | Verified on staging (D1, run 47521248247) |
 |---|---|---|---|---|
-| Screens (WF-IDs) | 132 wireframes: 126 in scope (120 `in`, 5 tracking-only WF-020…023 and WF-054, 1 manual WF-052) + 6 deferred by ruling (WF-092, 093, 094, 096, 097, 104) | 126 / 126 Done in TRACEABILITY | 126 / 126 have a passing test tagged `@WF-xxx` (TRACE M6 126/126; e2e 3594 passed / 0 failed) | **126 / 126** in-scope WF-IDs have at least one passed staging test (0 with zero passed). For the 22 smoke-only WF-IDs the staging evidence is render-level (see "Limits of the remote evidence") |
-| APIs | 448 rows: 355 in, 74 proposed (behind off flags), 7 test-only, 5 tracking-only, 7 manual | 448 / 448 done | 448 / 448 list their tests (TRACE M6 448/448); API suite 1372 passed | exercised through the staging e2e run (1867 passed, 0 failed); there is no per-API staging count |
+| Screens (WF-IDs) | 132 wireframes: 126 in scope (120 `in`, 5 tracking-only WF-020…023 and WF-054, 1 manual WF-052) + 6 deferred by ruling (WF-092, 093, 094, 096, 097, 104) | 126 / 126 Done in TRACEABILITY | 126 / 126 have a passing test tagged `@WF-xxx` (TRACE M6 126/126; e2e 3599 passed / 0 failed) | **126 / 126** in-scope WF-IDs have at least one passed staging test (0 with zero passed). For the 22 smoke-only WF-IDs the staging evidence is render-level (see "Limits of the remote evidence") |
+| APIs | 448 rows: 355 in, 74 proposed (behind off flags), 7 test-only, 5 tracking-only, 7 manual | 448 / 448 done | 448 / 448 list their tests (TRACE M6 448/448); API suite 1372 passed | exercised through the staging e2e run (1866 passed, 0 failed); there is no per-API staging count |
 | Features | 210 rows: 163 in, 35 proposed, 12 deferred | see FEATURE_INVENTORY. Its status column was not back-filled for M0 and still carries "gate pending" labels from M3–M5, so screens and APIs are the reliable counts | — | — |
 | Journeys | 4: J1 buyer, J2 RFQ, J3 supplier, J4 admin (`docs/GOALS.md`) | 4 / 4 have tagged e2e tests | passed in the local gate | **4 / 4**: J1 6/6, J2 3/3, J3 6/6, J4 9/9 ran and passed, 0 skipped, 0 failed |
 
@@ -80,13 +80,13 @@ The status machines for Order, Inquiry, RFQ, Quotation, Dispute and Ticket follo
 ## Test evidence, security audit, performance report, deployment verification
 - **Local gates.**
   - M0–M5 were merged through `scripts/merge-milestone.sh` (PROGRAM_STATE: M0–M5 `verified`; PRs #5, #8, #9, #10, #25, #41).
-  - M6: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit 58e411c)`: lint, typecheck, unit 1974, migrations, API 1372, e2e 3594 passed / 0 failed (M0–M6 regression), TRACE M6 126/126 screens and 448/448 APIs, DOCS PASS (`docs/TEST_RESULTS.md`).
-  - Commits after `58e411c` (`9c7817f` app, `d53f660` tests, `325f90b` lockfile, `ffffa5a` CI/config) were not through a local `verify.sh M6`. The staging gate at `ba9ee71` covers `9c7817f` and `d53f660` for e2e, trace and docs; QA ran lint and typecheck on the changed files (pass). Unit and API were not re-run after `325f90b` (`docs/reviews/M6/qa.md` open item 2).
-- **Staging gate** (run 47505419563, `e2e-preview`, head `ba9ee71`): `VERIFY all: PASS (5 checks, commit ba9ee71)` — e2e, traceability, docs, staging-noindex, staging-health.
-  - Playwright: 1867 passed, 0 failed, 1 flaky (`@WF-120` upload test at 1280, passed on retry), 2742 skipped. The skips are remote-mode guards and by-design width guards; `--strict` counts any `NEEDS_*` journey skip as a failure, and there were none.
-  - `wf-coverage.mjs --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips; 126 in-scope WF-IDs, 0 with zero passed tests; 6 deferred.
-  - The job then failed at the pre-upload secret scan: the bypass header appeared in a failed request's error text in `results.json`. The upload was skipped and nothing was published. Fixed in `ffffa5a` (redaction before the scan; no HTML report on remote runs).
-  - Re-run at `ffffa5a` (run 47521248247): **PASS**. `VERIFY all: PASS (5 checks, commit ffffa5a)`: e2e, traceability, docs, staging-noindex, staging-health. Playwright 1866 passed, 0 failed, 2 flaky, 2742 skipped. `wf-coverage --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips, 0 in-scope WF-IDs without a passed test. Redaction replaced 5 bypass-header values; secret scan 0 hits; upload done. Lighthouse run 47521248246 at `ffffa5a` (mobile perf/a11y): home 100/100, search 97/100, product 98/100, buyer 99/100, supplier 100/100, admin 96/100, GATE PASS.
+  - M6: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit d11f1f9)`: lint, typecheck, unit 1974, migrations, API 1372, e2e 3599 passed / 0 failed (M0–M6 regression), TRACE M6 126/126 screens and 448/448 APIs, DOCS PASS (`docs/TEST_RESULTS.md`). `d11f1f9` includes `9c7817f`, `d53f660`, `325f90b` and `ffffa5a`.
+  - History: the earlier local gate `VERIFY M6: PASS (8 checks, commit 58e411c)` (e2e 3594 passed) predates those commits.
+- **Staging gate** (run 47521248247, `e2e-preview`, head `ffffa5a`, CI conclusion success): `VERIFY all: PASS (5 checks, commit ffffa5a)` — e2e, traceability, docs, staging-noindex, staging-health all passed.
+  - Playwright: 1866 passed, 0 failed, 2 flaky, 2742 skipped. The skips are remote-mode guards and by-design width guards; `--strict` counts any `NEEDS_*` journey skip as a failure, and there were none.
+  - `wf-coverage.mjs --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips; 0 in-scope WF-IDs without a passed test.
+  - Report handling: redaction replaced 5 values, the secret scan found 0 hits, and the upload was done.
+  - History: run 47505419563 (head `ba9ee71`) — its verify step passed (`VERIFY all: PASS (5 checks, commit ba9ee71)`; Playwright 1867 passed, 0 failed, 1 flaky `@WF-120`), but its CI conclusion was `failure` at the pre-upload secret-scan step: the bypass header appeared in a failed request's error text in `results.json`. The upload was skipped and nothing was published. That is why `ffffa5a` was made (redaction before the scan; no HTML report on remote runs).
 - **Limits of the remote evidence** (reviewer N-4, KNOWN_ISSUES "Remote evidence depth"):
   - For the WF-IDs whose only remote test is a staging smoke, the staging evidence is render-level only: the screen renders for its role with no error state, no overflow and a clean axe scan. Those smokes run at 1280 only (WF-004 also at 375).
   - Their workflows are proven by the local suites and the API tests.
@@ -96,22 +96,23 @@ The status machines for Order, Inquiry, RFQ, Quotation, Dispute and Ticket follo
   - S6-1 (CRITICAL) closed: code fix `277b651` plus B-109 steps 1–2 (`ba9ee71`: all earlier artifacts deleted, staging secrets rotated).
   - Open: S6-1R (MEDIUM, founder `audit_logs` review, B-109 step 3) and S6-4 (LOW, Dependabot alerts and CodeQL off, B-109 step 4; secret scanning with push protection is now on).
   - S6-5 fixed (`minimatch` 11.0.10, `325f90b`). `pnpm audit`: no known vulnerabilities.
-- **Performance** (`docs/PERFORMANCE_REPORT.md`): staging Lighthouse run 47495601048, mobile median, `LIGHTHOUSE GATE: PASS` (perf ≥ 85, a11y ≥ 95):
+- **Performance** (`docs/PERFORMANCE_REPORT.md`): staging Lighthouse run 47521248246 (`ffffa5a`), mobile median, `LIGHTHOUSE GATE: PASS` (perf ≥ 85, a11y ≥ 95):
 
   | Page | Perf | A11y |
   |---|---|---|
-  | home | 99 | 100 |
-  | search `/search?q=jute` | 96 | 100 |
-  | product PRD-5203 | 97 | 100 |
+  | home | 100 | 100 |
+  | search `/search?q=jute` | 97 | 100 |
+  | product PRD-5203 | 98 | 100 |
   | buyer dashboard | 99 | 100 |
   | supplier dashboard | 100 | 100 |
   | admin dashboard | 96 | 100 |
 
-  Run 47480643027 also passed. API p95 is within the ADR-006 budgets; bundle budget PASS.
+  History: runs 47495601048 (`d53f660`) and 47480643027 (`68b74b7`) also passed. API p95 is within the ADR-006 budgets; bundle budget PASS.
 - **Review panel** (`docs/reviews/M6/`): reviewer, ux-reviewer, accessibility, performance, seo and qa end BLOCKING=0 after fixes; security as above.
 - **Deployment verification** (DEPLOYMENT_GUIDE, T6-15):
-  - Migrations and the fictional seed on the staging DB are proven from `vercel inspect --logs` (m6 preview `eebe381`; `develop` `c53b7fc`). The build-log proof for `20261205100000_m6_payments_cleared_at_idx` is still to be read (RELEASE_CHECKLIST item 3).
-  - `staging-noindex` and `staging-health` passed in run 47505419563.
+  - Migrations and the fictional seed on the staging DB are proven from `vercel inspect --logs`. The build log of the gate deployment `tenzen-5qgdz4t4y` (`ffffa5a`) shows `26 migrations found in prisma/migrations` and `No pending migrations to apply.`, so `20261205100000_m6_payments_cleared_at_idx` is applied; then the seed (`seed: users 46`, products logged) and `Deployment completed` (RELEASE_CHECKLIST item 3). Earlier: m6 preview `eebe381`, `develop` `c53b7fc`.
+  - The renditions-backfill proof is still pending: it is checked in the `develop` build log after the merge (RELEASE_CHECKLIST item 4).
+  - `staging-noindex` and `staging-health` passed in run 47521248247.
   - Staging safety (DEPLOYMENT_GUIDE "Staging safety", DECISIONS): `MARKETING_MODE=off` on Preview and `live` refused outside production; no pixels or feeds (D-11); email uses the `outbox` driver (stored, never sent; B-45); no payment provider, payment statuses are Finance tracking records (D-24); no SMS integration; production builds blocked.
   - Checklist with per-item status and owners: `docs/RELEASE_CHECKLIST.md`.
 
@@ -148,8 +149,8 @@ The status machines for Order, Inquiry, RFQ, Quotation, Dispute and Ticket follo
   - **B-96…B-106.** M5 defaults behind off flags.
   - **B-84…B-95** and **B-49…B-59.** Earlier defaults, all listed in BLOCKERS.
 - **Test and CI issues:**
-  - `@WF-120` upload test (`e2e/design-system/upload.spec.ts:79`) is flaky at chromium-1280 (runs 47440649595 and 47505419563, passed on retry): should-fix, qa lane.
-  - CI report redaction (`ffffa5a`): remote runs redact the known secret values before the scan and write no HTML report, so the remote artifact holds `results.json` and `verify-output.log` only. Confirmation pending in run 47521248247.
+  - `@WF-120` upload test (`e2e/design-system/upload.spec.ts:79`) is flaky at chromium-1280 (runs 47440649595 and 47505419563, passed on retry; run 47521248247 had 2 flaky tests): should-fix, qa lane.
+  - CI report redaction (`ffffa5a`): remote runs redact the known secret values before the scan and write no HTML report, so the remote artifact holds `results.json` and `verify-output.log` only. Confirmed in run 47521248247: 5 values redacted, secret scan 0 hits, upload done.
 - **Open review notes** (non-blocking): UX-M6-4, A11Y-M6-07, SEO-M6-03/04, perf P5 (staging DB collation), reviewer N-3 (the export audit count is taken at start), and N-4 (above).
 - **Operational notes:**
   - A full staging e2e run takes about 2.5 hours.
@@ -196,4 +197,4 @@ Production blockers and known gaps:
 | 12 | Uploads are not virus-scanned | KNOWN_ISSUES |
 | 13 | Marketing (GA4, Meta, feeds) is deferred to after V1 (D-11). Any feed must make image URLs absolute | D-11, SEO review M6 |
 | 14 | Perf P5: the staging and production DB collation has not been checked for the prefix searches | KNOWN_ISSUES |
-| 15 | Release steps still pending for staging itself: the M6 merge, the post-merge `develop` verify, the `20261205100000` and renditions-backfill build-log proofs | RELEASE_CHECKLIST |
+| 15 | Release steps still pending for staging itself: the M6 merge and the post-merge steps (`develop` build log incl. the renditions-backfill proof, `develop` verify and Lighthouse, B-109 follow-up re-rotation) | RELEASE_CHECKLIST items 4, 21, 22 |

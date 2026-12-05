@@ -54,11 +54,11 @@
       "pr": "41"
     },
     "M6": {
-      "status": "in_progress",
+      "status": "pr-open",
       "attempts": 1,
       "branch": "m6-hardening-staging",
-      "updated": "2026-12-05T02:24:44.596Z",
-      "note": "panel + fixes done; staging gate pending; B-109 founder action (S6-1)"
+      "updated": "2026-12-05T15:42:50.653Z",
+      "note": "PR #46; release-manager READY"
     }
   }
 }
