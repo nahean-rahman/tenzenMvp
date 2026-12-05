@@ -51,7 +51,7 @@ case "$TARGET" in
       # Protected staging (Vercel Authentication): send the automation bypass header when the secret is in the
       # environment. Expanded by the inner shell, so the printed command never contains the value. Asserts unchanged.
       VB='${VERCEL_AUTOMATION_BYPASS_SECRET:+-H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" -H "x-vercel-skip-toolbar: 1"}'
-      [ -n "$BASE_URL" ] && step "staging-noindex" "curl -fsSI $VB '$BASE_URL' | grep -qi '^x-robots-tag:.*noindex' || curl -fsS $VB '$BASE_URL/robots.txt' | grep -qi 'Disallow: /'"
+      [ -n "$BASE_URL" ] && step "staging-noindex" "curl -fsSI $VB '$BASE_URL' | grep -qi '^x-robots-tag:.*noindex' && curl -fsS $VB '$BASE_URL/robots.txt' | grep -qiE '^Disallow: /[[:space:]]*\$'"
       [ -n "$BASE_URL" ] && step "staging-health" "curl -fsS $VB '$BASE_URL/api/health' | grep -q '\"db\":\"ok\"'"
     fi
     ;;

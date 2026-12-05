@@ -89,6 +89,12 @@ jobs:
           # Full verify.sh output goes to the log; a copy is uploaded as an artifact. pipefail keeps its exit code.
           set -o pipefail
           ./scripts/verify.sh "$TARGET" --base-url "$BASE_URL" 2>&1 | tee verify-output.log
+          # D1 (B-108 default): on the staging gate a journey counts only with zero skipped tests and a WF-ID only with
+          # at least one passed test. A missing or wrong TEST_SUPPORT_SECRET would make the trade journeys and smokes
+          # skip while verify.sh still passes, so the coverage report must also be strict (reviewer M6 SF-2).
+          if [ "$TARGET" = all ]; then
+            node scripts/wf-coverage.mjs playwright-report/results.json --strict 2>&1 | tee -a verify-output.log
+          fi
       - name: Scan the report for secrets before upload (security review M6 S6-1)
         id: scan
         if: always() && steps.gate.outputs.run == 'true'

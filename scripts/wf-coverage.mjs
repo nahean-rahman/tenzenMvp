@@ -71,15 +71,37 @@ function* walk(suite, inherited) {
   for (const child of suite.suites ?? []) yield* walk(child, here);
 }
 
-/** passed | failed | skipped | listed (a --list report has no results). */
+/**
+ * Skips that are by design for a project (the test runs at other widths, or once at one width) are "n/a", not skipped:
+ * D1 asks for zero skipped journey tests *at the widths each journey runs at*. Only these exact stated reasons qualify
+ * (e2e/journeys, e2e/staging-smoke); every other skip — above all a missing test-support secret (NEEDS_*) — still
+ * counts as skipped, so --strict fails on it.
+ */
+const BY_DESIGN_SKIP = [
+  /^journey runs at [\d ,]+(and \d+ )?px$/i,
+  /^M\d journeys run at [\d ,]+(and \d+)?$/i,
+  /^staging smoke runs at [\d /]+ only$/i,
+  /^API-level step: one width is enough$/i,
+  /^the order jobs are global: one run at a time$/i,
+];
+const skipReasons = (t) =>
+  [...(t.annotations ?? []), ...(t.results ?? []).flatMap((r) => r.annotations ?? [])]
+    .filter((a) => a.type === "skip")
+    .map((a) => String(a.description ?? "").trim());
+const byDesign = (t) => {
+  const reasons = skipReasons(t);
+  return reasons.length > 0 && reasons.every((d) => BY_DESIGN_SKIP.some((re) => re.test(d)));
+};
+
+/** passed | failed | skipped | na | listed (a --list report has no results). */
 function outcomeOf(t) {
-  if (!t.results || t.results.length === 0) return t.status === "skipped" && t.expectedStatus === "skipped" ? "skipped" : "listed";
-  if (t.status === "skipped") return "skipped";
+  if (!t.results || t.results.length === 0) return t.status === "skipped" && t.expectedStatus === "skipped" ? (byDesign(t) ? "na" : "skipped") : "listed";
+  if (t.status === "skipped") return byDesign(t) ? "na" : "skipped";
   if (t.status === "expected" || t.status === "flaky") return "passed";
   return "failed";
 }
 
-const empty = () => ({ passed: 0, failed: 0, skipped: 0, listed: 0 });
+const empty = () => ({ passed: 0, failed: 0, skipped: 0, na: 0, listed: 0 });
 const byId = new Map([...WF_IDS, ...JOURNEYS].map((id) => [id, empty()]));
 let total = 0;
 for (const suite of report.suites ?? []) {
