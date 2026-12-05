@@ -6,7 +6,7 @@ Owner: release-manager. Draft written 5 Dec 2026 by tech-writer (T6-24) at `a342
 - Local gate: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit 58e411c)`.
 - Lighthouse six-page gate on staging: PASS (run 47495601048; also 47480643027).
 - Security: `CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1`. S6-1 is closed (B-109 steps 1–2, `ba9ee71`). Every other M6 review report ends BLOCKING=0.
-- **Still pending:** the M6 merge into `develop` (the staging URL serves `develop` as of M5 until then), the post-merge `develop` verify, and the re-run at `ffffa5a` (run 47521248247).
+- **Still pending:** the M6 merge into `develop` (the staging URL serves `develop` as of M5 until then), the post-merge `develop` verify. The re-run at `ffffa5a` (run 47521248247) passed.
 - Production blockers: see "Production-readiness assessment" at the end.
 
 ## URLs (staging, API base, API docs, repo) and branch/tag
@@ -86,7 +86,7 @@ The status machines for Order, Inquiry, RFQ, Quotation, Dispute and Ticket follo
   - Playwright: 1867 passed, 0 failed, 1 flaky (`@WF-120` upload test at 1280, passed on retry), 2742 skipped. The skips are remote-mode guards and by-design width guards; `--strict` counts any `NEEDS_*` journey skip as a failure, and there were none.
   - `wf-coverage.mjs --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips; 126 in-scope WF-IDs, 0 with zero passed tests; 6 deferred.
   - The job then failed at the pre-upload secret scan: the bypass header appeared in a failed request's error text in `results.json`. The upload was skipped and nothing was published. Fixed in `ffffa5a` (redaction before the scan; no HTML report on remote runs).
-  - Re-run at `ffffa5a` (run 47521248247): **pending**. CTO fills in: `<VERIFY line, passed / failed / flaky / skipped, wf-coverage result, scan + upload result>`.
+  - Re-run at `ffffa5a` (run 47521248247): **PASS**. `VERIFY all: PASS (5 checks, commit ffffa5a)`: e2e, traceability, docs, staging-noindex, staging-health. Playwright 1866 passed, 0 failed, 2 flaky, 2742 skipped. `wf-coverage --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips, 0 in-scope WF-IDs without a passed test. Redaction replaced 5 bypass-header values; secret scan 0 hits; upload done. Lighthouse run 47521248246 at `ffffa5a` (mobile perf/a11y): home 100/100, search 97/100, product 98/100, buyer 99/100, supplier 100/100, admin 96/100, GATE PASS.
 - **Limits of the remote evidence** (reviewer N-4, KNOWN_ISSUES "Remote evidence depth"):
   - For the WF-IDs whose only remote test is a staging smoke, the staging evidence is render-level only: the screen renders for its role with no error state, no overflow and a clean axe scan. Those smokes run at 1280 only (WF-004 also at 375).
   - Their workflows are proven by the local suites and the API tests.
@@ -196,4 +196,4 @@ Production blockers and known gaps:
 | 12 | Uploads are not virus-scanned | KNOWN_ISSUES |
 | 13 | Marketing (GA4, Meta, feeds) is deferred to after V1 (D-11). Any feed must make image URLs absolute | D-11, SEO review M6 |
 | 14 | Perf P5: the staging and production DB collation has not been checked for the prefix searches | KNOWN_ISSUES |
-| 15 | Release steps still pending for staging itself: the M6 merge, the post-merge `develop` verify, the run 47521248247 result, the `20261205100000` and renditions-backfill build-log proofs | RELEASE_CHECKLIST |
+| 15 | Release steps still pending for staging itself: the M6 merge, the post-merge `develop` verify, the `20261205100000` and renditions-backfill build-log proofs | RELEASE_CHECKLIST |
