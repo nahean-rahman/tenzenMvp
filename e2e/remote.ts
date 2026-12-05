@@ -87,6 +87,60 @@ export async function gotoPacingRateLimit(page: Page, url: string): Promise<Resp
   }
 }
 
+/** The error reference a public catalogue page renders when its client is over the `public-read` budget. */
+const RATE_LIMITED_REF = "RATE-LIMITED";
+
+/** Remotely: when the runner's IP is over the `public-read` budget (a CATL home probe answers 429), wait it out. */
+async function waitPublicReadWindow(page: Page): Promise<void> {
+  const probe = await page.request.get("/api/v1/catalog/home");
+  if (probe.status() !== 429) return;
+  const waitSec = Math.min(Math.max(Number(probe.headers()["retry-after"]) || 60, 1), 61);
+  test.info().setTimeout(test.info().timeout + waitSec * 1000 + 15_000);
+  await sleep(waitSec * 1000);
+}
+
+/**
+ * Pages whose over-budget answer is NOT a 5xx: the category landing (WF-002) catches `PageRateLimitedError` and renders
+ * its own error state with reference RATE-LIMITED and status 200 (e2e/marketplace/page-read-budget.spec.ts). Remotely
+ * every request of the run shares the runner's IP (the edge sets X-Forwarded-For, so isolateClient does not isolate),
+ * and a burst of category tests at one width can spend the 120/min budget: `/c/<unknown>` then answers 200 with the
+ * error state instead of 404, and `/c/<slug>?pageSize=1` shows no pagination (staging gate run 47466373246).
+ * These helpers retry only when the answer carries the RATE-LIMITED reference, after the window, at most twice;
+ * locally (loopback clients are not counted) they are a plain request / navigation. The caller asserts the final answer.
+ */
+export async function getPageRead(
+  page: Page,
+  url: string,
+  options?: Parameters<APIRequestContext["get"]>[1],
+): Promise<APIResponse> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await page.request.get(url, options);
+    if (!REMOTE || attempt >= 2 || !(await res.text()).includes(RATE_LIMITED_REF)) return res;
+    await waitPublicReadWindow(page);
+  }
+}
+
+/** The current page (after a goto, click or reload) once it is not the RATE-LIMITED error state; see getPageRead. */
+export async function settlePageRead(page: Page): Promise<void> {
+  for (let attempt = 0; REMOTE && attempt < 2; attempt++) {
+    await page.waitForLoadState("load");
+    if ((await page.getByText(RATE_LIMITED_REF).count()) === 0) return;
+    await waitPublicReadWindow(page);
+    await page.reload();
+  }
+}
+
+/** page.goto for the pages getPageRead describes; returns the response of the last navigation. */
+export async function gotoPageRead(page: Page, url: string): Promise<Response | null> {
+  let res = await page.goto(url);
+  for (let attempt = 0; REMOTE && attempt < 2; attempt++) {
+    if ((await page.getByText(RATE_LIMITED_REF).count()) === 0) break;
+    await waitPublicReadWindow(page);
+    res = await page.goto(url);
+  }
+  return res;
+}
+
 /**
  * Harness-only request headers: the Vercel protection bypass and toolbar skip (playwright.config.ts) and the per-test
  * client IP (isolateClient). Playwright's extraHTTPHeaders go on EVERY request a page makes, cross-origin ones too.
