@@ -3,9 +3,11 @@ All notable changes are documented here ([Keep a Changelog](https://keepachangel
 
 ## [Unreleased] — M6 Hardening and staging release
 Branch `m6-hardening-staging`, not merged into `develop` yet. M6 adds no screens (all 132 WF-IDs plus `@J1`–`@J4` are in scope for re-verification on staging). Status at this entry (5 Dec 2026):
-- `node scripts/trace-check.mjs all` PASS (126/126 in-scope screens, 448/448 APIs).
-- The six review reports are in `docs/reviews/M6/`. All end BLOCKING=0 except security, which ends `CRITICAL=1` until the founder closes S6-1 (B-109).
-- The M6 gate (T6-25) has not passed. The first staging run after the T6-22 fixes was still running.
+- Local gate: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit 58e411c)` (unit 1974, API 1372, e2e 3594 passed / 0 failed for M0–M6, TRACE M6 126/126 screens and 448/448 APIs, DOCS PASS).
+- Staging gate: GitHub Actions `e2e-preview` run 47505419563 (head `ba9ee71`, M6 preview, staging DB) → `VERIFY all: PASS (5 checks, commit ba9ee71)`. Playwright 1867 passed, 0 failed, 1 flaky, 2742 skipped. `wf-coverage.mjs --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips; 0 of the 126 in-scope WF-IDs without a passed test. The job then stopped at the pre-upload secret scan (nothing was published), fixed in `ffffa5a`. The re-run at `ffffa5a` (run 47521248247) is pending.
+- Lighthouse on staging, six pages: GATE PASS (run 47495601048; also run 47480643027).
+- Review panel in `docs/reviews/M6/`: reviewer, ux-reviewer, accessibility, performance, seo and qa end BLOCKING=0; security ends `CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1` after the B-109 re-check.
+- Still pending: the M6 merge into `develop` and the post-merge `develop` verify.
 
 ### Added
 - **Remote test harness (ADR-012).** It lets the journeys and staff specs run against staging without database access:
@@ -33,7 +35,7 @@ Branch `m6-hardening-staging`, not merged into `develop` yet. M6 adds no screens
 - **Release switch removed (T6-00).** `FF_RELEASE_M5_MONEY_SUPPORT`, the `money` gate and every conditional on it were removed (`b82534e`, `d10f252`), so the M5 entry points are unconditional. No release switch remains, and the flag registry has no `release` kind (100 → 99 flags in the seed). Tests were rewritten, not deleted.
 - **Streamed exports.** The AUSR-07 user CSV and the STL-10 finance CSV stream in keyset pages (`77caee0`). The STL-10 XLSX streams as a deflated zip (`7cdc3b0`, performance P1).
 - **File URLs.** Public file URLs in DTOs are root-relative (same origin as the page), and the search query is emphasised at the already-loaded weight 600 (`4358a1f`, `0ae4afe`). Staging mobile Lighthouse for search went from 85 to 96 (runs 47415454599 → 47434731424).
-- **Dashboard first paint.** The admin (WF-058) and supplier (WF-035) dashboards render their LCP element in the first HTML (`63f04f5`). Measured locally at 100; the staging re-run is pending.
+- **Dashboard first paint.** The admin (WF-058) and supplier (WF-035) dashboards render their LCP element in the first HTML (`63f04f5`). Measured locally at 100; on staging (run 47495601048, mobile median) admin 96 and supplier 100.
 - **Build.** The preview seed and the renditions backfill run on `DATABASE_URL_UNPOOLED` (`e8ab3fb`). `develop` builds run the image-renditions backfill (`87d64d0`).
 - **UX and accessibility.**
   - Focus moves after a rejected submit only if focus has not moved since; this is the shared `deferFocus` guard (`775a624`).
@@ -52,18 +54,27 @@ Branch `m6-hardening-staging`, not merged into `develop` yet. M6 adds no screens
 - WF-020's checkout button label wraps inside the button at 375 px (`84192bb`).
 - The remote SEO specs sample only seeded records, so a deleted journey product in the cached sitemap no longer fails them (T6-18).
 - Remote e2e paces auth calls across workers and waits out 429s (`427d80a`). The WF-057 idle-warning specs move the page clock on deployed apps (`18bb97d`).
+- Long names and e-mails no longer widen the admin and support tables at 1280 (WF-059, `807df4e`).
+- Ticket category scope is compared under the `can()` key in the support list scopes and filters (WF-078, `4ff6e58`).
+- The page is inert while a Select list is open, so axe `aria-hidden-focus` no longer fires on WF-074 (`36b1c4c`).
+- The inquiry modal shows "Discard this inquiry?" on Esc right after typing (WF-006, `9c7817f`).
+- Remote e2e paces WF-002 category page loads past the shared public-read budget (`4ff26d5`) and waits for UPL-02 before the order document upload message (`d53f660`). Lighthouse has its own concurrency group (`68b74b7`).
 
 ### Security
-- **S6-1 (CRITICAL, open, B-109).** Failed-test traces in public workflow artifacts held staging CI secret values.
+- **S6-1 (CRITICAL), closed.** Failed-test traces in public workflow artifacts held staging CI secret values.
   - Code fix (`277b651`): no traces on remote runs, a secret scan before every artifact upload (`scripts/ci/scan-artifact-secrets.sh`), 3-day retention, and the URL redacted in the log.
-  - Still needed from the founder: rotate the secrets and delete the old artifacts.
+  - Founder actions B-109 steps 1–2 done (`ba9ee71`): every workflow artifact deleted and the staging secrets rotated. The security re-check closed S6-1 (`docs/reviews/M6/security.md`).
+  - Follow-up (`ffffa5a`): the remote e2e report is redacted before the scan, and remote runs write no HTML report, after the scan blocked the upload of run 47505419563.
+  - Still open: S6-1R (MEDIUM, founder reviews `audit_logs` rows with `test_support.%`, B-109 step 3) and S6-4 (LOW, Dependabot alerts and CodeQL off, B-109 step 4).
+- S6-5: `minimatch` pinned to 11.0.10 (`325f90b`).
 - TSUP ownership needs both trade parties (S6-2, `19331ff`). TSUP-07 ages dispute `created_at` / `investigation_started_at` (`a41bcee`).
 - `APP_ENV=production` requires an `https:` `APP_BASE_URL` (SEO-M6-01, `31648b4`).
-- `pnpm audit` reports 0 vulnerabilities at every severity.
+- `pnpm audit` reports no known vulnerabilities (after S6-5).
 
 ### Known issues
 See `docs/KNOWN_ISSUES.md` (rows marked "(M6)"), including:
-- S6-1 / S6-4 (B-109);
+- S6-1R / S6-4 (B-109 steps 3–4);
+- the `@WF-120` upload test flake at 1280 and the CI-report redaction note;
 - UX-M6-4 (WF-074 role and action-kind filters);
 - A11Y-M6-07;
 - SEO-M6-03/04;

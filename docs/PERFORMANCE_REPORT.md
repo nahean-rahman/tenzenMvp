@@ -1,9 +1,23 @@
 # Performance report
-Owner: performance. M6 sections written 5 Dec 2026 (tech-writer, T6-24) from the `lighthouse-staging.yml` run logs and `docs/reviews/M6/performance.md`. Only runs that actually happened are listed.
+Owner: performance. M6 sections written 5 Dec 2026 (tech-writer, T6-24) from the `lighthouse-staging.yml` run logs and `docs/reviews/M6/performance.md`; the final six-page gate runs (47480643027, 47495601048) were added 5 Dec 2026 for the M6 release docs from their run logs (`gh run view --log`). Only runs that actually happened are listed.
 
 **Targets (GOALS §M6):** Lighthouse on the homepage, search, product detail and buyer dashboard with performance ≥ 85 and accessibility ≥ 95. The CI gate (`scripts/lighthouse-staging.mjs`) applies the same bar to the mobile median of 3 runs. Since `487066a` (performance P2) it also covers the supplier and admin dashboards.
 
 ## Lighthouse on staging (M6)
+
+### Final gate result (M6 release)
+`lighthouse-staging.yml` run **47495601048** (5 Dec 2026, m6 preview at `d53f660`, staging DB), mobile median of 3 runs: **`LIGHTHOUSE GATE: PASS`**. Gate thresholds: performance ≥ 85 and accessibility ≥ 95 on every page. The earlier run 47480643027 (`68b74b7`, after the `63f04f5` admin fix) also passed every page.
+
+| Page | Perf (mobile median) | A11y | Gate |
+|---|---|---|---|
+| home `/` | 99 | 100 | pass |
+| search `/search?q=jute` | 96 | 100 | pass |
+| product PRD-5203 (`/p/men-s-cotton-pique-polo-shirt-220-gsm-PRD-5203`) | 97 | 100 | pass |
+| buyer dashboard `/buyer` | 99 | 100 | pass |
+| supplier dashboard `/supplier` | 100 | 100 | pass |
+| admin dashboard `/admin` | 96 | 100 | pass |
+
+### Run history
 How it runs: `lighthouse-staging.yml` runs on every successful Vercel deployment of `develop` or an `m<N>-*` branch (`deployment_status`), against that deployment's URL. It uses Lighthouse 13.7.0 with mobile simulated throttling (the gate, median of 3) and the desktop preset (informational), and passes the Vercel automation bypass. The table lists the mobile median. A11y is the same on mobile and desktop. Best practices (BP) is 100 on every page from run 47434731424 on (it was 77 in the baseline). SEO is 54–69 by design, because staging is noindex. The run log has no LCP, CLS or INP values, so they are left out, except the baseline search LCP that the performance review read from the report.
 
 | Date (UTC) | Run | Commit | Page | Perf mobile (runs) | Perf desktop | A11y | Gate |
@@ -22,6 +36,8 @@ How it runs: `lighthouse-staging.yml` runs on every successful Vercel deployment
 | 5 Dec 2026 | 47459075411 | `38414f8` | admin (other five pages pass: 98 / 96 / 95 / 96 / 91) | **76** (75/76/79) | 100 | 100 | **FAIL** |
 | 5 Dec 2026 | 47459691817 | `7a8b6e3` | admin (others: 99 / 97 / 99 / 99 / 94) | **80** (79/80/80) | 100 | 100 | **FAIL** |
 | 5 Dec 2026 | 47459923901 | `9038e94` | admin (others: 100 / 95 / 99 / 98 / 91) | 87 (84/87/87) | 100 | 100 | pass |
+| 5 Dec 2026 | 47480643027 (after `63f04f5`) | `68b74b7` | home / search / product / buyer / supplier / admin | 100 / 96 / 98 / 99 / 100 / 97 (admin runs 96/97/98) | 100 each | 100 | pass |
+| 5 Dec 2026 | 47495601048 (final) | `d53f660` | home / search / product / buyer / supplier / admin | 99 / 96 / 97 / 99 / 100 / 96 (admin runs 94/96/97) | 100 each | 100 | **pass** (`LIGHTHOUSE GATE: PASS`) |
 
 **What changed between the baseline and run 47434731424 (T6-10).**
 - The search card images used absolute URLs on the deployment's alias host. That host redirected through Vercel Authentication, which cost a cross-origin redirect per image and the 77 best-practices score.
@@ -33,7 +49,7 @@ How it runs: `lighthouse-staging.yml` runs on every successful Vercel deployment
 - Cause (`63f04f5`): the "Amounts are hidden for your role" notice was inserted above the KPI tiles only after ADASH-01 answered. On simulated mobile it became the LCP element (4.2 s) and pushed the tiles down (CLS 0.113).
 - `63f04f5` renders the notice and the masked card in the first HTML. It does the same for the WF-035 supplier heading, whose LCP waited for SUP-05.
 - Local production build after the fix (3 mobile runs each, from the commit): admin 82/83/83 → 100/100/100, supplier 88/88/89 → 100/100/100.
-- **The staging re-run after `63f04f5` has not finished:** run 47466373223 at `a342fd7` was queued behind the shared concurrency group at the time of writing. Until it passes, the six-page gate is not proven on staging. The four GOALS pages (home, search, product, buyer) passed every staging run.
+- **Confirmed on staging:** after `63f04f5` the admin dashboard measured 97 (run 47480643027, `68b74b7`) and 96 (run 47495601048, `d53f660`), and the supplier dashboard 100 in both. The six-page gate passed both runs. The four GOALS pages (home, search, product, buyer) passed every staging run.
 
 ## API latency (M6 re-check, ADR-006 budgets)
 Source: `docs/reviews/M6/performance.md` (performance review, 5 Dec 2026, at `738ac60`). Setup: local throwaway DB from `scripts/with-db.mjs` with 5,045 products, 200 calls per endpoint, server time from `Server-Timing`.
