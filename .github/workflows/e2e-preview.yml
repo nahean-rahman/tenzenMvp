@@ -5,6 +5,12 @@ name: e2e-preview
 # to the single step that needs it, never to the whole job (review M0 security L-4). Third-party actions are pinned
 # by full commit SHA. Deployment URLs are never printed here.
 on: deployment_status
+# One staging run at a time: every preview shares the staging database (ADR-002) and every remote request comes from
+# one runner IP, so two suites at once drain the same per-IP rate limits and fixtures (M6 run 47440649595: 63 failed,
+# mostly 429). Queued, not cancelled, so a gate run always finishes.
+concurrency:
+  group: staging-shared-db
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
