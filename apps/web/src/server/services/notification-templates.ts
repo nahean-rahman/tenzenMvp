@@ -21,6 +21,7 @@ import {
   unknownTemplatePlaceholders,
 } from "../notify/registry";
 import type { SessionContext } from "../session";
+import { containsText } from "./like";
 
 const CHANNELS = ["in_app", "email"] as const;
 type Channel = (typeof CHANNELS)[number];
@@ -67,7 +68,7 @@ export async function listNotificationTemplates(q: { eventKey?: string; channel?
   if (q.channel) and.push({ channel: q.channel });
   if (q.q) {
     const text = q.q.trim();
-    and.push({ OR: [{ eventKey: { contains: text, mode: "insensitive" } }, { subject: { contains: text, mode: "insensitive" } }] });
+    and.push({ OR: [{ eventKey: containsText(text) }, { subject: containsText(text) }] });
   }
   const rows = await db().notificationTemplate.findMany({
     where: { AND: and },

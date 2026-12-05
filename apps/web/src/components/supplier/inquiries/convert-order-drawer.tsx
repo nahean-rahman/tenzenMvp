@@ -6,6 +6,7 @@
 // a Draft order the buyer edits, submits or deletes (D6/D7); the inquiry becomes Converted to Order. Errors show on
 // blur and on submit, focus goes to the first invalid field, one Idempotency-Key per body. Unsaved changes are guarded
 // (closing the drawer, browser Back, links: useUnsavedChangesGuard, T4-15).
+import { deferFocus } from "@tenzen/ui/focus";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CURRENCIES, INCOTERMS, RFQ_PAYMENT_PREFERENCES, type Currency } from "@tenzen/shared";
@@ -223,9 +224,7 @@ export function ConvertOrderDrawer({
     setSubmitted(true);
     const bad = errors.findIndex((e) => Object.keys(e).length > 0);
     if (bad >= 0) {
-      requestAnimationFrame(() =>
-        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-      );
+      deferFocus(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]'));
       return;
     }
     const body = {

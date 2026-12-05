@@ -10,7 +10,8 @@
 // rule, the clearance boundary and view-as are their own specs (wf-071-099-finance-{two-person,clearance,impersonation}).
 import { expect, test, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import {
   DAY,
   api,
@@ -33,6 +34,9 @@ import {
   userPage,
 } from "./finance-fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 /** A11Y-1 (M5 accessibility): after an action removed its trigger, focus is on something in the page, never <body>. */
 const expectFocusKept = (page: Page) =>
   expect
@@ -45,7 +49,7 @@ const expectFocusKept = (page: Page) =>
     .toBe(true);
 
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 const OPS = "/admin/finance?tab=operations";
@@ -65,6 +69,7 @@ test.describe("@WF-099 finance dashboard", () => {
   test("@WF-099 Finance sees the tiles, needs attention, tools, and exports a CSV (range validated, audit-logged)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const w = await finWorld();
     const e = await eligible(w);
@@ -201,6 +206,7 @@ test.describe("@WF-071 settlement operations", () => {
   test("@WF-071 clearance queue views and search; Clear with a note → Payment Cleared → Completed (audit, notices)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(240_000);
     const w = await finWorld();
     const e = await eligible(w);
@@ -352,6 +358,7 @@ test.describe("@WF-071 settlement operations", () => {
   test("@WF-071 Record Receipt (validated), Hold with a reason, Release, and the payment drawer", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(240_000);
     const w = await finWorld();
     const aOrder = await finOrder(w, "processing");
@@ -456,6 +463,7 @@ test.describe("@WF-071 settlement operations", () => {
   test("@WF-071 Create Settlement → Approve → Mark Paid (payments Settled, supplier notified); Mark Failed → Retry", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(240_000);
     const w = await finWorld();
     const c1 = await cleared(w, { amount: 1_200_000n });
@@ -658,6 +666,7 @@ test.describe("@WF-071 @WF-099 permission denied", () => {
   test("@WF-071 @WF-099 operations, disputes, support, verification and moderator are denied in the UI and on the API", async ({
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(300_000);
     const w = await finWorld();
     const e = await eligible(w);
@@ -715,6 +724,7 @@ test.describe("@WF-071 @WF-099 permission denied", () => {
   test("@WF-071 @WF-099 buyer and supplier accounts (even Owners and supplier Finance) are denied", async ({
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const w = await finWorld();
     const e = await eligible(w);

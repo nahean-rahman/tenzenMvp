@@ -16,6 +16,8 @@ import {
   PermissionDenied,
   RadioGroup,
   Select,
+  cn,
+  tapTarget,
   useToast,
 } from "@tenzen/ui";
 import { describeFailure } from "@/components/shell/api-failure";
@@ -76,7 +78,12 @@ export function Stack({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   );
 }
 
-const linkCls = "text-brand-orange-ink underline underline-offset-2 hover:no-underline";
+// A11Y-6: a 44 px hit area below md (tapTarget) and the shared focus ring.
+const linkCls = cn(
+  "rounded-sm text-brand-orange-ink underline underline-offset-2 hover:no-underline",
+  "focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent",
+  tapTarget,
+);
 /** Inline text link in the brand style. */
 export function TextLink({
   href,

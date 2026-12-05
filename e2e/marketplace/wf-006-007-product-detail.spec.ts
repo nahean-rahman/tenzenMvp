@@ -10,7 +10,7 @@ import { crc32 } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { baseUrl, createUser, isolateClient, siteUrl, TEST_PASSWORD } from "../auth/helpers";
 import { staffPage } from "../admin/fixtures";
-import { NEEDS_DB, REMOTE, getPacingRateLimit, gotoPacingRateLimit } from "../remote";
+import { NEEDS_DB, REMOTE, getPacingRateLimit, gotoPacingRateLimit, authPost, submitAuthForm } from "../remote";
 import {
   BUYER_OWNER,
   PDF_BYTES,
@@ -405,7 +405,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     await expect(page.locator("html[data-auth-ready]")).toHaveCount(1);
     await page.getByLabel("Work email").fill(buyer.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
 
     // Back on the product with the modal open; `resume` is dropped from the URL.
     const modal = page.getByRole("dialog", { name: "Send inquiry" });
@@ -533,6 +533,36 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
     await expect(trigger).toBeFocused();
   });
 
+  test("@WF-006 Esc pressed right after typing still asks first (the close check sees the change at once)", async ({
+    page,
+  }) => {
+    // Staging run 47467515090: on a busy runner Esc reached the modal's close check before it saw the form's change,
+    // so a typed inquiry closed without the discard prompt. Here the keystroke and Esc are dispatched with only
+    // microtasks between them (no task for a deferred re-render to run in), as on a slow device.
+    await signIn(page, BUYER_MANAGER);
+    const p = (await detail(page, TIERED)).product;
+    await gotoPacingRateLimit(page, pathOf(p));
+    await hydrated(page);
+    await inquiryTrigger(page).click();
+    const modal = page.getByRole("dialog", { name: "Send inquiry" });
+    await expect(modal).toBeVisible();
+    const quantity = modal.getByTestId("inquiry-quantity");
+    await expect(quantity).toHaveValue("");
+    await quantity.evaluate(async (el: HTMLInputElement) => {
+      el.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "1500");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    const confirm = modal.getByRole("alertdialog", { name: "Discard this inquiry?" });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Keep Editing" }).click();
+    await expect(quantity).toHaveValue("1500");
+  });
+
   test("@WF-006 viewer, supplier-only and staff see Send Inquiry disabled with the reason", async ({
     page,
   }) => {
@@ -576,7 +606,7 @@ test.describe("@WF-006 @WF-007 send inquiry", () => {
         role: "owner",
       },
     });
-    const login = await page.request.post("/api/auth/sign-in/email", {
+    const login = await authPost(page.request, "/api/auth/sign-in/email", {
       headers: originHeader(page),
       data: { email: u.email, password: TEST_PASSWORD },
     });
@@ -609,7 +639,7 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
   }) => {
     test.skip(REMOTE, NEEDS_DB);
     const u = await createUser({ tag: "pdp-save", buyerCompany: true });
-    const login = await page.request.post("/api/auth/sign-in/email", {
+    const login = await authPost(page.request, "/api/auth/sign-in/email", {
       headers: originHeader(page),
       data: { email: u.email, password: TEST_PASSWORD },
     });

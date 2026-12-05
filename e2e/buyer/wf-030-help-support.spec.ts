@@ -4,8 +4,8 @@
 // axe and overflow. Ticket journeys create their own fictional buyer and skip remotely (NEEDS_DB).
 import { expect, test, type Page } from "@playwright/test";
 import { createUser, db, isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import {
   SUPPLIER_OWNER,
   expectNoAxeViolations,
@@ -15,6 +15,9 @@ import {
   signIn,
   signInFresh,
 } from "../supplier/helpers";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 const WIDE = "chromium-1280";
 
@@ -116,7 +119,7 @@ test.describe("@WF-030 my support tickets", () => {
   test("@WF-030 staff-only users are denied the requester screens and API (RTKT-01, 403)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_DB);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.skip(test.info().project.name !== WIDE, "role boundary, one width is enough");
     await isolateClient(page);
     await enrolledStaffSession(page, ["support"], "wf030-staff");

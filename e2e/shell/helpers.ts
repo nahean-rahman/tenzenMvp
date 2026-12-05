@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { DEV_ONLY_PASSWORD } from "../../packages/db/seed/identity";
+import { authPost } from "../remote";
 
 export {
   expectNoAxeViolations,
@@ -45,7 +46,7 @@ async function freshSession(email: string): Promise<Cookies> {
   try {
     // Own client IP per seed sign-in: the auth rate class allows 10 per minute per IP, and a full M0..M2 run signs in
     // more seed accounts than that within a minute (honoured locally; a deployed edge sets its own header).
-    const res = await ctx.post("/api/auth/sign-in/email", {
+    const res = await authPost(ctx, "/api/auth/sign-in/email", {
       headers: { "x-forwarded-for": `10.${randomInt(1, 255)}.${randomInt(0, 256)}.${randomInt(1, 255)}` },
       data: { email, password: seedPassword() },
     });

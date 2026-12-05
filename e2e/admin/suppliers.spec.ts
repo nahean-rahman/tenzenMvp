@@ -1,14 +1,19 @@
 // WF-061 Supplier Management list, filters and detail drawer (T1-27).
 import { expect, test } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { apiPost, auditRows, db, loaded, shown, makeSupplier, ready, staffPage } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.describe("@WF-061 supplier management", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-061 a moderator searches, filters and opens a supplier read-only; axe and no overflow", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["moderator"]);
     const s = await makeSupplier({ name: `E2E Moderator View ${Date.now().toString(36)} Ltd (fictional)` });
     await page.goto("/admin/suppliers");
@@ -49,6 +54,7 @@ test.describe("@WF-061 supplier management", () => {
   });
 
   test("@WF-061 filters narrow the list and the filtered-empty state clears them", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["support"]);
     const tag = Date.now().toString(36);
     const unverified = await makeSupplier({ level: "unverified", name: `E2E Filter ${tag} Unverified Ltd (fictional)` });
@@ -75,6 +81,7 @@ test.describe("@WF-061 supplier management", () => {
   });
 
   test("@WF-061 verification suspends and reactivates a supplier with a reason", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["verification"]);
     const s = await makeSupplier();
     await page.goto(`/admin/suppliers?q=${s.publicId}`);
@@ -99,6 +106,7 @@ test.describe("@WF-061 supplier management", () => {
   });
 
   test("@WF-061 finance views but cannot suspend (UI and API)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["finance"]);
     const s = await makeSupplier();
     await page.goto(`/admin/suppliers?q=${s.publicId}`);

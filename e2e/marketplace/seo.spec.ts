@@ -15,6 +15,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { isolateClient, requestUrl, siteAbs as abs, siteUrl } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { db, jutebagsCategory } from "../supplier/helpers";
+import { isSeededLoc } from "./seeded";
 
 const WIDE = "chromium-1280";
 
@@ -87,6 +88,16 @@ async function crawlSitemap(page: Page) {
     segments.set(new URL(s.loc).pathname.replace("/sitemaps/", ""), set.items);
   }
   return segments;
+}
+
+/**
+ * The entries of a segment a spec may sample: product and supplier segments yield only seeded records, because on a
+ * shared remote database a test-created record can still sit in the edge-cached segment (s-maxage=3600) after its spec
+ * deleted it (./seeded.ts, CI run 47397014703). A fresh record's presence is asserted by the fixture test below.
+ */
+function sampleable(segments: Map<string, { loc: string; lastmod: string | null }[]>, file: string) {
+  const items = segments.get(file) ?? [];
+  return /^(products|suppliers)-\d+\.xml$/.test(file) ? items.filter((u) => isSeededLoc(u.loc)) : items;
 }
 
 /** A fictional supplier with one product in the seeded Jute Bags leaf (same shape as the WF-006/WF-009 fixtures). */
@@ -227,7 +238,7 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-008 @WF-009 @WF-010 sitemap (ADR-007 
       "suppliers-0.xml",
       "help.xml",
       ...(segments.has("collections.xml") ? ["collections.xml"] : []),
-    ].flatMap((f) => (segments.get(f) ?? []).slice(0, 3).map((u) => u.loc));
+    ].flatMap((f) => sampleable(segments, f).slice(0, 3).map((u) => u.loc));
     expect(sample.length).toBeGreaterThan(8);
     for (const loc of sample) {
       // Each sampled page from its own client IP: since security M2 M-2 every SSR catalog page spends the per-IP
@@ -389,7 +400,7 @@ test.describe("@WF-002 @WF-003 @WF-006 @WF-008 canonical rules (ADR-007 §4)", (
   });
 
   test("@WF-006 a product with display parameters keeps its bare canonical", async ({ page }) => {
-    const products = (await crawlSitemap(page)).get("products-0.xml") ?? [];
+    const products = sampleable(await crawlSitemap(page), "products-0.xml");
     const loc = products[0]?.loc;
     expect(loc).toBeTruthy();
     await page.goto(`${requestUrl(loc!)}?currency=BDT`);
@@ -408,7 +419,7 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-009 structured data (ADR-007 §6)", (
     page,
   }) => {
     const segments = await crawlSitemap(page);
-    const first = (f: string) => segments.get(f)?.[0]?.loc;
+    const first = (f: string) => sampleable(segments, f)[0]?.loc;
     const product = first("products-0.xml");
     const supplier = first("suppliers-0.xml");
     const category = first("categories.xml");
@@ -487,7 +498,7 @@ test.describe("@WF-001 @WF-006 @WF-129 no analytics (D-11, BR-MKT-01)", () => {
   }) => {
     const requested: string[] = [];
     page.on("request", (r) => requested.push(r.url()));
-    const product = (await crawlSitemap(page)).get("products-0.xml")?.[0]?.loc;
+    const product = sampleable(await crawlSitemap(page), "products-0.xml")[0]?.loc;
     for (const path of [
       "/",
       "/c/jute-products",

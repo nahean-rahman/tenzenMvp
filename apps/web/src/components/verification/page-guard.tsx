@@ -24,7 +24,7 @@ export async function verificationPageAccess(
   const inConsole = r.ctx.workspaces.some((w) => w.kind === "admin");
   // Not in the Admin console at all: the layout already shows its own denied state.
   if (!inConsole) return { ok: false, element: null };
-  const home = consoleHomePath("admin", r.ctx.principal, r.ctx.rules.releaseGates);
+  const home = consoleHomePath("admin", r.ctx.principal);
   if (!r.ok) {
     return {
       ok: false,

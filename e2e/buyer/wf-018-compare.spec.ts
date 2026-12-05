@@ -10,7 +10,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, authPost } from "../remote";
 import {
   SUPPLIER_OWNER,
   createSupplier,
@@ -77,7 +77,7 @@ async function apiSession(page: Page, email: string): Promise<APIRequestContext>
       ...originHeader(page),
     },
   });
-  const res = await ctx.post("/api/auth/sign-in/email", {
+  const res = await authPost(ctx, "/api/auth/sign-in/email", {
     data: { email, password: TEST_PASSWORD },
   });
   expect(res.status(), `sign-in for ${email}`).toBe(200);

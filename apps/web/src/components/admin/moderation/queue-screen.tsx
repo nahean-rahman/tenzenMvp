@@ -157,7 +157,7 @@ function QueuePanel({
           <span className="flex min-w-0 flex-col">
             <Link
               href={`/admin/moderation/${p.productId}`}
-              className="t-body-strong text-ink underline-offset-2 hover:underline"
+              className="t-body-strong text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline"
               data-testid="queue-product-link"
             >
               {p.name}
@@ -443,7 +443,7 @@ function AppealsPanel() {
       mobile: "title",
       cell: (a) => (
         <span className="flex flex-col">
-          <Link href={`/admin/moderation/${a.product.id}`} className="t-body-strong text-ink underline-offset-2 hover:underline">
+          <Link href={`/admin/moderation/${a.product.id}`} className="t-body-strong text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline">
             {a.product.name}
           </Link>
           <RecordId id={a.product.id} className="text-ink-muted" />

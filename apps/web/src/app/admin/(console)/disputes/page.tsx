@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { adminPageAccess, param } from "@/components/admin/common/access";
 import { DeniedPage } from "@/components/admin/common/ui";
 import { AdminDisputesScreen } from "@/components/disputes/admin-list-screen";
-import { DISPUTE_STATUS_TABS, type DisputeStatusTab } from "@/components/disputes/views";
+import { DISPUTE_STATUS_TABS, fromSupport, type DisputeStatusTab } from "@/components/disputes/views";
 
 export const metadata: Metadata = { title: "Disputes | Admin Console | Tenzen.shop" };
 export const dynamic = "force-dynamic";
@@ -17,7 +17,10 @@ export default async function AdminDisputesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const access = await adminPageAccess("admin.disputes.view", [] as const);
+  const access = await adminPageAccess("admin.disputes.view", [
+    "admin.dashboard.view",
+    "console.support.access",
+  ] as const);
   if (!access.ok) return <DeniedPage resource="Disputes" />;
   const sp = await searchParams;
   const view = param(sp.view) === "board" ? "board" : "list";
@@ -32,6 +35,7 @@ export default async function AdminDisputesPage({
       statusTab={statusTab}
       initialQ={q}
       userId={access.userId}
+      fromSupport={fromSupport(access.caps)}
     />
   );
 }

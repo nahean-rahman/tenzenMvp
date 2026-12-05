@@ -19,7 +19,7 @@ import {
   siteAbs as abs,
   TEST_PASSWORD,
 } from "../auth/helpers";
-import { NEEDS_DB, REMOTE, getPacingRateLimit } from "../remote";
+import { NEEDS_DB, REMOTE, getPacingRateLimit, submitAuthForm } from "../remote";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -765,7 +765,7 @@ test.describe("@WF-009 supplier profile", () => {
     await expect(page.locator("html[data-auth-ready]")).toHaveCount(1);
     await page.getByLabel("Work email").fill(buyer.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
 
     const modal = page.getByRole("dialog", { name: "Send inquiry" });
     await expect(modal).toBeVisible({ timeout: 15_000 });

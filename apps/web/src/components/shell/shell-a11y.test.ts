@@ -52,17 +52,18 @@ describe("staff console nav follows spec 12 (UX WF-110/115)", () => {
     expect(labels("disputes")).not.toContain("Settings");
   });
   it("support console: the dashboard only for roles with support.dashboard.view", () => {
-    // T5-19 (D1, D8): New ticket, SLA & escalations and Dispute cases (→ /admin/disputes) join the support sidebar.
+    // T5-19 (D1, D8): New ticket, SLA & escalations and Disputes (→ /admin/disputes) join the support sidebar
+    // (named "Disputes" like the admin sidebar and the WF-072/073 breadcrumbs since UX-M6-5).
     expect(labels("support", "support")).toEqual([
       "Dashboard",
       "Tickets",
       "New ticket",
       "SLA & escalations",
       "Customer lookup",
-      "Dispute cases",
+      "Disputes",
       "Knowledge base",
     ]);
-    expect(labels("finance", "support")).toEqual(["Tickets", "Dispute cases", "Knowledge base"]);
+    expect(labels("finance", "support")).toEqual(["Tickets", "Disputes", "Knowledge base"]);
   });
   it("staff without a verified second factor see nothing gated", () => {
     expect(navFor(SIDEBARS.admin, { ...staff("super_admin"), twoFactorVerified: false })).toEqual(

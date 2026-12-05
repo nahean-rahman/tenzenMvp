@@ -1,4 +1,5 @@
 "use client";
+import { deferFocus } from "@tenzen/ui/focus";
 import { CircleAlert, CircleCheck, MailOpen, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -489,7 +490,7 @@ function RegisterForm({
     e.preventDefault();
     setTermsTouched(true);
     const ok = form.submitAttempt();
-    if (ok && !terms) requestAnimationFrame(() => termsRef.current?.focus());
+    if (ok && !terms) deferFocus(() => termsRef.current);
     if (!ok || !terms) return;
     setBusy(true);
     setFailure(null);

@@ -11,7 +11,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
-import { BUYER_OWNER, originHeader, pdfFile, pickOption, signIn, signInFresh } from "./helpers";
+import {
+  BUYER_OWNER,
+  chooseFileAndAwaitUpload,
+  originHeader,
+  pdfFile,
+  pickOption,
+  signIn,
+  signInFresh,
+} from "./helpers";
 import {
   apiSession,
   checkPage,
@@ -140,7 +148,7 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     const form = page.getByTestId("order-documents").getByRole("form", { name: "Add a document" });
     await form.getByRole("combobox", { name: "Document type" }).click();
     await page.getByRole("option", { name: "Proforma invoice", exact: true }).click();
-    await form.locator('input[type="file"]').setInputFiles(pdfFile(`pi-${w.tok}.pdf`));
+    await chooseFileAndAwaitUpload(page, form.locator('input[type="file"]'), pdfFile(`pi-${w.tok}.pdf`));
     await expect(form.getByText(`pi-${w.tok}.pdf uploaded.`)).toBeAttached();
     await form.getByRole("button", { name: "Add Document" }).click();
     await expect(page.getByRole("list", { name: "Order documents" })).toContainText(
@@ -312,7 +320,7 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
       0,
     );
     await page.getByRole("option", { name: "Packing list", exact: true }).click();
-    await form.locator('input[type="file"]').setInputFiles(pdfFile(`packing-${w.tok}.pdf`));
+    await chooseFileAndAwaitUpload(page, form.locator('input[type="file"]'), pdfFile(`packing-${w.tok}.pdf`));
     await expect(form.getByText(`packing-${w.tok}.pdf uploaded.`)).toBeAttached();
     await form.getByRole("button", { name: "Add Document" }).click();
     const logisticsList = page.getByRole("list", { name: "Order documents" });

@@ -14,12 +14,16 @@ import { expect, request, test, type APIRequestContext, type Browser, type Page 
 import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE, authPost } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { createSupplier } from "../supplier/helpers";
 import { auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 /** 16 random lower-case letters: a word no seed row contains. */
@@ -37,7 +41,7 @@ async function apiSession(email: string): Promise<APIRequestContext> {
       origin: new URL(use.baseURL ?? "http://localhost:3100").origin,
     },
   });
-  const res = await ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
+  const res = await authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
   expect(res.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }
@@ -156,6 +160,7 @@ const rowOf = (page: Page, id: string) =>
 
 test.describe("@WF-067 admin trade monitoring (T3-29)", () => {
   test("@WF-067 inquiries: seeded signals, filters, read-only thread without internal notes", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(150_000);
     const t = await trade({ inquiry: true });
     await staffPage(page, ["support"]);
@@ -224,6 +229,7 @@ test.describe("@WF-067 admin trade monitoring (T3-29)", () => {
   });
 
   test("@WF-067 operations: flag → clear flag, assign / unassign and add a staff note on an inquiry", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(150_000);
     const t = await trade({ inquiry: true });
     const ops = await staffPage(page, ["operations"]);
@@ -295,6 +301,7 @@ test.describe("@WF-067 admin trade monitoring (T3-29)", () => {
   });
 
   test("@WF-067 RFQs: seeded 0 quotes after 72h, remove an RFQ with a required reason → Removed", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(150_000);
     const t = await trade();
     await staffPage(page, ["super_admin"]);
@@ -351,6 +358,7 @@ test.describe("@WF-067 admin trade monitoring (T3-29)", () => {
   });
 
   test("@WF-067 quotations: list, detail with terms and source; moderator flags and clears only", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(150_000);
     const t = await trade({ quotation: true });
     await staffPage(page, ["moderator"]);
@@ -380,6 +388,7 @@ test.describe("@WF-067 admin trade monitoring (T3-29)", () => {
   });
 
   test("@WF-067 role matrix: actions only for roles that hold them; Finance denied", async ({ browser }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(240_000);
     const t = await trade();
     const expectations: { roles: StaffRole[]; flag: boolean; manage: boolean; suspend: boolean }[] = [

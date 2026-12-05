@@ -41,8 +41,6 @@ export interface NavItem {
    * denial (M3 D4). Hiding is a courtesy; every page and endpoint still checks on the server.
    */
   requires?: PermissionKey | readonly PermissionKey[];
-  /** D2 release switch the item's target ships behind; the item is hidden while it is off (see `gatedNav`). */
-  gate?: ReleaseGate;
 }
 export interface NavGroup {
   label: string;
@@ -93,7 +91,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/buyer/invoices",
           icon: "wallet",
           requires: "buyer.finance.view",
-          gate: "money",
         },
       ],
     },
@@ -113,7 +110,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           label: "Notifications",
           href: "/buyer/notifications",
           icon: "bell",
-          gate: "money",
         },
         {
           label: "Settings",
@@ -194,7 +190,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/supplier/finance",
           icon: "wallet",
           requires: "supplier.finance.view",
-          gate: "money",
         },
         {
           // WF-054 Payment History (SFIN-02, SFIN-03; D-03 tracking only).
@@ -202,7 +197,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/supplier/finance/payouts",
           icon: "clock",
           requires: "supplier.finance.view",
-          gate: "money",
         },
         {
           // Supplier invoices (INV-07, INV-08; WF-053).
@@ -210,7 +204,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/supplier/finance/invoices",
           icon: "file-text",
           requires: "supplier.finance.view",
-          gate: "money",
         },
       ],
     },
@@ -246,7 +239,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/supplier/support",
           icon: "help",
           requires: "support.tickets.own",
-          gate: "money",
         },
       ],
     },
@@ -260,7 +252,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/supplier/notifications",
           icon: "bell",
           requires: "account.profile.manage",
-          gate: "money",
         },
         {
           // `/supplier/settings/{profile,security,notifications}` (03 §D; F-SUP-09; M5 scope §9 D10). The page guards
@@ -270,7 +261,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           icon: "settings",
           match: "/supplier/settings",
           requires: "account.profile.manage",
-          gate: "money",
         },
       ],
     },
@@ -309,7 +299,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/disputes",
           icon: "scale",
           requires: "admin.disputes.view",
-          gate: "money",
         },
       ],
     },
@@ -387,7 +376,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/finance",
           icon: "wallet",
           requires: "admin.finance.view",
-          gate: "money",
         },
         {
           // WF-100 Invoices (INV-01).
@@ -395,7 +383,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/finance/invoices",
           icon: "file-text",
           requires: "admin.finance.view",
-          gate: "money",
         },
         {
           // WF-102 Settlements (STL-01…07).
@@ -403,7 +390,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/finance/settlements",
           icon: "check-square",
           requires: "admin.finance.view",
-          gate: "money",
         },
         {
           // Finance exceptions (STL-09).
@@ -411,7 +397,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/finance/exceptions",
           icon: "scale",
           requires: "admin.finance.view",
-          gate: "money",
         },
         {
           // WF-103 Payment Methods & Currency Rates (FX-02, FX-03).
@@ -419,7 +404,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/settings/currency",
           icon: "settings",
           requires: "admin.settings.fx_rates",
-          gate: "money",
         },
       ],
     },
@@ -431,7 +415,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/admin/audit",
           icon: "scroll",
           requires: "admin.audit.view",
-          gate: "money",
         },
         {
           // `/admin/settings` index (F-ADM-33; M5 scope §9 D12): the sections the caller's staff role opens.
@@ -440,7 +423,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           icon: "settings",
           match: "/admin/settings",
           requires: ADMIN_SETTINGS_KEYS,
-          gate: "money",
         },
       ],
     },
@@ -465,7 +447,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/tickets",
           icon: "ticket",
           requires: "support.tickets.view",
-          gate: "money",
         },
         {
           // Create a ticket on a customer's behalf (TKT-02 staff intake; `support.tickets.manage`).
@@ -473,7 +454,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/tickets/new",
           icon: "file-text",
           requires: "support.tickets.manage",
-          gate: "money",
         },
         {
           // WF-081 SLA dashboard and escalation rules (F-SUPP-06; view `support.dashboard.view`).
@@ -481,7 +461,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/sla",
           icon: "clock",
           requires: "support.dashboard.view",
-          gate: "money",
         },
       ],
     },
@@ -493,15 +472,14 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/search",
           icon: "search",
           requires: "support.lookup",
-          gate: "money",
         },
         {
           // M5 scope §9 D8: Support reaches the dispute list in the Admin console (WF-072, `admin.disputes.view`).
-          label: "Dispute cases",
+          // UX-M6-5: the same name as the admin sidebar, the WF-072/073 breadcrumbs and the wireframes.
+          label: "Disputes",
           href: "/admin/disputes",
           icon: "scale",
           requires: "admin.disputes.view",
-          gate: "money",
         },
       ],
     },
@@ -513,7 +491,6 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/kb",
           icon: "book",
           requires: "support.kb.view",
-          gate: "money",
         },
       ],
     },
@@ -526,25 +503,11 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
           href: "/support/settings",
           icon: "settings",
           requires: "support.settings.manage",
-          gate: "money",
         },
       ],
     },
   ],
 };
-
-/**
- * D2: drops items whose release switch is off (`gate`), then groups left empty. A missing value hides the item (the
- * caller passes the CFG-01 values, whose code defaults are in `SHIPPED_RELEASES`, packages/shared feature-flags.ts). The header, footer and menu use the same gates (`marketplaceGates`).
- */
-export function gatedNav(
-  groups: readonly NavGroup[],
-  gates: Partial<Record<ReleaseGate, boolean>> = {},
-): NavGroup[] {
-  return groups
-    .map((g) => ({ ...g, items: g.items.filter((it) => !it.gate || gates[it.gate] === true) }))
-    .filter((g) => g.items.length > 0);
-}
 
 /**
  * The sidebar for one caller: items whose `requires` key the principal does not hold are dropped, and so are groups
@@ -571,8 +534,6 @@ export const PORTAL_SEARCH: Record<
     param: string;
     placeholder: string;
     scope: string;
-    /** Release switch of the results page; the search is hidden while it is off (M3 D4). */
-    gate?: ReleaseGate;
     /** Key the results page guards with; the search is hidden for callers without it (M3 D4: no denial). */
     requires?: PermissionKey;
   }
@@ -600,24 +561,18 @@ export const PORTAL_SEARCH: Record<
     param: "q",
     placeholder: "Search customers, orders, RFQs, shipments",
     scope: "Search support records",
-    // F-SUPP-11 customer lookup `/support/search` is M5 (FF_RELEASE_M5_MONEY_SUPPORT); the page guards with
-    // `support.lookup` (Super Admin, Support), so other ticket workers get no search that ends in a denial (T5-19).
-    gate: "money",
+    // F-SUPP-11 customer lookup `/support/search` (M5); the page guards with `support.lookup` (Super Admin,
+    // Support), so other ticket workers get no search that ends in a denial (T5-19).
     requires: "support.lookup",
   },
 };
 
 /**
- * Whether the portal top-bar search shows: its results page must be released (no search that submits to a 404) and,
- * when a principal is given, open for it (no search that ends in a denial).
+ * Whether the portal top-bar search shows: when a principal is given, its results page must be open for it (no search
+ * that ends in a denial). Every results page is built (the M5 release switch was removed in T6-00).
  */
-export function portalSearchOn(
-  kind: WorkspaceKind,
-  gates: Partial<Record<ReleaseGate, boolean>> = {},
-  principal?: Principal | null,
-): boolean {
-  const { gate: g, requires } = PORTAL_SEARCH[kind];
-  if (g && gates[g] !== true) return false;
+export function portalSearchOn(kind: WorkspaceKind, principal?: Principal | null): boolean {
+  const { requires } = PORTAL_SEARCH[kind];
   return !requires || !principal || can(principal, requires);
 }
 
@@ -813,16 +768,11 @@ export function footerColumns(
 }
 
 /**
- * Release switches (D2; ADR-007 §8 amendment, M3 D4): `money` = FF_RELEASE_M5_MONEY_SUPPORT (M5 finance, disputes,
- * audit, admin settings and support console pages). The M3 quoting and M4 orders gates were removed in T5-00 (M5 scope
- * §9 D1): their inquiry, RFQ, quotation, order and shipment entry points are unconditional.
+ * Marketplace gates the public shell reads from CFG-01 flags (D-10 discovery flags). The D2 release switches were all
+ * removed once their milestones shipped (M3 quoting and M4 orders in T5-00, M5 money and support in T6-00), so the M5
+ * finance, dispute, audit, settings, notification and support entry points are unconditional.
  */
-export type ReleaseGate = "money";
-
-/** Marketplace gates the public shell reads from CFG-01 flags (D2 release switch, D-10 discovery flags). */
 export interface MarketplaceGates {
-  /** FF_RELEASE_M5_MONEY_SUPPORT: finance, disputes, audit, admin settings and support console pages (M3 D4). */
-  money: boolean;
   /** FF_FEATURED_SUPPLIERS_HUB: `/suppliers/featured` (WF-011). */
   featuredHub: boolean;
 }
@@ -831,24 +781,12 @@ export function marketplaceGates(
   features: Record<string, boolean> | null | undefined,
 ): MarketplaceGates {
   return {
-    money: features?.FF_RELEASE_M5_MONEY_SUPPORT === true,
     featuredHub: features?.FF_FEATURED_SUPPLIERS_HUB === true,
   };
 }
 
-/**
- * Exit of the Support dashboard's permission-denied state (staff who work tickets without `support.dashboard.view`).
- * The ticket queue is M5 (FF_RELEASE_M5_MONEY_SUPPORT); while it is off the exit is the Help Center, the same fallback
- * as the support Help link (M3 D4: no link to a page that is not built yet).
- */
-export function supportDeniedExit(gates: Partial<Record<ReleaseGate, boolean>> = {}): {
-  href: string;
-  label: string;
-} {
-  return gates.money === true
-    ? { href: "/support/tickets", label: "Go to the ticket queue" }
-    : { href: "/help", label: "Open the Help Center" };
-}
+/** Exit of the Support dashboard's permission-denied state (staff who work tickets without `support.dashboard.view`). */
+export const SUPPORT_DENIED_EXIT = { href: "/support/tickets", label: "Go to the ticket queue" } as const;
 
 /** Trust programmes shown in the footer (WF-116). Names only: partner logos wait for agreements and artwork. */
 export const TRUST_BADGES = [
@@ -859,18 +797,15 @@ export const TRUST_BADGES = [
 ] as const;
 
 /**
- * Notification centre route per workspace (NTF panel "View all" link); admin and support have none in spec 03. The
- * centres (F-NOT-01) ship with M5, so while FF_RELEASE_M5_MONEY_SUPPORT (`money`) is off there is none (null): the
- * panel stays, without the link (M3 D4: no visible link returns 404). On the marketplace (`kind` null) the link follows
+ * Notification centre route per workspace (NTF panel "View all" link); admin and support have none in spec 03, so the
+ * panel stays without the link there (M3 D4: no visible link returns 404). On the marketplace (`kind` null) the link follows
  * the caller (T5-19): a buyer member opens the buyer centre, a supplier-only member the supplier centre, anyone else
  * (staff) none, because each centre needs its own workspace. Without `viewer` the buyer centre is assumed.
  */
 export function notificationsHref(
   kind: WorkspaceKind | null,
-  gates: Partial<Record<ReleaseGate, boolean>> = {},
   viewer?: Pick<MarketplaceViewer, "buyerAccount" | "supplierMember">,
 ): string | null {
-  if (gates.money !== true) return null;
   if (kind === "supplier") return "/supplier/notifications";
   if (kind === "admin" || kind === "support") return null;
   if (kind === null && viewer) {
@@ -888,12 +823,10 @@ export function kindOfPath(pathname: string): WorkspaceKind | null {
 
 /**
  * Items in the avatar menu for a workspace (spec 03: Buyer dashboard, Orders, RFQs, Saved, Settings...). Orders and
- * RFQs are unconditional since the M3 and M4 release switches were removed (T5-00, M5 D1).
+ * RFQs are unconditional since the M3 and M4 release switches were removed (T5-00, M5 D1), Settings since the M5 switch
+ * was removed (T6-00).
  */
-export function accountLinks(
-  kind: WorkspaceKind,
-  gates: Partial<Record<ReleaseGate, boolean>> = {},
-): { label: string; href: string }[] {
+export function accountLinks(kind: WorkspaceKind): { label: string; href: string }[] {
   switch (kind) {
     case "buyer":
       return [
@@ -908,9 +841,9 @@ export function accountLinks(
         { label: "Supplier dashboard", href: "/supplier" },
         { label: "Orders", href: "/supplier/orders" },
         { label: "Products", href: "/supplier/products" },
-        // "Settings" opens /supplier/settings/profile (03 §D; M5 scope §9 D10), built in M5: shown while `money` is on.
-        // Every supplier role holds `account.profile.manage`, the key the page guards with.
-        ...(gates.money === true ? [{ label: "Settings", href: "/supplier/settings/profile" }] : []),
+        // "Settings" opens /supplier/settings/profile (03 §D; M5 scope §9 D10). Every supplier role holds
+        // `account.profile.manage`, the key the page guards with.
+        { label: "Settings", href: "/supplier/settings/profile" },
       ];
     case "admin":
       return [{ label: "Admin dashboard", href: "/admin" }];

@@ -16,6 +16,7 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "@tenzen/ui";
+import { focusFirstInvalid } from "@tenzen/ui/focus";
 import Link from "@/components/link";
 import type { Address } from "@/components/buyer/api";
 import { LoadFailure, PageSkeleton, useResource } from "@/components/supplier/states";
@@ -91,6 +92,7 @@ function ReviewForm({
   const [failure, setFailure] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const conflictRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
   // Bumped on each 409; the effect focuses the ConflictBanner after React has committed it (a requestAnimationFrame
   // from the failed save could run before the commit and find no banner).
   const [conflictFocus, setConflictFocus] = useState(0);
@@ -108,7 +110,11 @@ function ReviewForm({
     if (!address) e.address = "Choose where the goods ship to.";
     if (!incoterm) e.incoterm = "Choose an incoterm.";
     setErrors(e);
-    if (e.address || e.incoterm) return;
+    if (e.address || e.incoterm) {
+      // A11Y-M6-04: move focus to the first invalid control once the errors have rendered.
+      focusFirstInvalid(() => formRef.current);
+      return;
+    }
     if (changed === 0) {
       router.push(stepHref("confirm", order.id));
       return;
@@ -133,7 +139,7 @@ function ReviewForm({
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" data-testid="review-step">
+    <div ref={formRef} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" data-testid="review-step">
       <div className="flex min-w-0 flex-col gap-6">
         {conflict ? (
           <ConflictBanner ref={conflictRef} resource="this Draft order" onReload={onReload} />

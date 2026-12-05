@@ -9,7 +9,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, authPost } from "../remote";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -79,7 +79,7 @@ async function apiSession(page: Page, email: string): Promise<APIRequestContext>
     baseURL: use.baseURL,
     extraHTTPHeaders: { ...(use.extraHTTPHeaders ?? {}), "x-forwarded-for": ip(), ...originHeader(page) },
   });
-  const res = await ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
+  const res = await authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
   expect(res.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }

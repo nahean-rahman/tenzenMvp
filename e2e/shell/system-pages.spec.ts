@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { getDb } from "@tenzen/db";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, hydrated } from "./helpers";
 import { isolateClient } from "../auth/helpers";
+import { NEEDS_TSUP, REMOTE, TSUP_AVAILABLE } from "../remote";
 
 // Each test gets its own client IP (public-read rate class; parallel tests share one IP otherwise).
 test.beforeEach(async ({ page }) => {
@@ -76,8 +77,19 @@ test.describe("@WF-123 server error", () => {
   test("@WF-123 a failing route shows the 500 page with a reference, Try Again and Contact Support", async ({
     page,
   }) => {
-    // The forced-error route exists only when APP_ENV is test or development (local runs).
-    test.skip(!!process.env.PLAYWRIGHT_BASE_URL, "Forced-error route is local-only");
+    // The forced-error route throws locally (APP_ENV test or development) and on staging only for a request with a
+    // valid X-Test-Support-Secret (the TSUP guard, ADR-012 item 2; 404 otherwise, never in production). Remotely the
+    // header is added to this one navigation only (never to assets or third-party requests).
+    test.skip(REMOTE && !TSUP_AVAILABLE, NEEDS_TSUP);
+    if (REMOTE) {
+      await page.route(
+        (url) => url.pathname === "/__test/error",
+        (route) =>
+          route.continue({
+            headers: { ...route.request().headers(), "x-test-support-secret": process.env.TEST_SUPPORT_SECRET ?? "" },
+          }),
+      );
+    }
     const res = await page.goto("/__test/error");
     expect(res?.status()).toBe(500);
     const box = page.getByTestId("server-error");

@@ -8,6 +8,7 @@ import { db } from "../db";
 import { conflict, notFound, validationFailed, zodIssues } from "../http/errors";
 import type { SessionContext } from "../session";
 import { offsetCursor, readOffset } from "./paging";
+import { containsText, startsWithText } from "./like";
 
 type HsRow = Prisma.HsCodeGetPayload<{ include: { categories: { select: { categoryId: true } } } }>;
 const hsInclude = { categories: { select: { categoryId: true } } } as const;
@@ -54,9 +55,9 @@ function searchWhere(q?: string, categoryId?: string): Prisma.HsCodeWhereInput {
     ...(q
       ? {
           OR: [
-            { code: { startsWith: q.trim() } },
-            { code: { startsWith: digitsOf(q.trim()) } },
-            { description: { contains: q.trim(), mode: "insensitive" } },
+            { code: startsWithText(q.trim()) },
+            { code: startsWithText(digitsOf(q.trim())) },
+            { description: containsText(q.trim()) },
           ],
         }
       : {}),

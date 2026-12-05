@@ -36,6 +36,7 @@ import { db } from "./db";
 import { accountLockedEmail, sendEmail } from "./email";
 import { consumeRate } from "./http/rate-limit";
 import { clientIp, isSameOrigin, requestIdFrom } from "./http/route";
+import { retryOnce } from "./retry";
 import { resolveSession, type SessionContext } from "./session";
 
 /** "Locked until the password is reset" (BR-AUTH-07 without an approved duration). */
@@ -336,7 +337,7 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
     attemptKey = twoFactorAttemptsKey(pre.session.id);
     attempt = await bumpCounter(attemptKey);
     if (attempt > MAX_IN_SESSION_TWO_FACTOR_ATTEMPTS) {
-      return withHeaders(await endSessionForAttempts(pre, meta), requestId, await expiredSessionCookies(auth));
+      return withHeaders(await endSessionForAttempts(pre, meta, requestId), requestId, await expiredSessionCookies(auth));
     }
   }
 
@@ -570,7 +571,7 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
       const method = path.endsWith("backup-code") ? "backup_code" : "totp";
       if (!ok) {
         if (pre && attemptKey && attempt >= MAX_IN_SESSION_TWO_FACTOR_ATTEMPTS) {
-          res = await endSessionForAttempts(pre, meta);
+          res = await endSessionForAttempts(pre, meta, requestId);
           extraCookies.push(...(await expiredSessionCookies(auth)));
         }
         break;
@@ -790,27 +791,32 @@ function uuidV7(): string {
  * Parallel attempts all land here at once, so this never opens an interactive transaction (which can time out
  * waiting for a pooled connection and surface as a 500). The session delete and its audit row are ONE statement:
  * only the request that actually deletes the session writes the row, both commit together, and every other request
- * (session already gone) gets the same 401. A database error still answers 401: the attempt counter stays above
- * the limit, so the session can make no further attempts.
+ * (session already gone) gets the same 401. A failed statement is retried once (security M5 re-check L-1, reviewer
+ * N2); each failure is logged with the request id. If the retry fails too, the answer is still 401: the attempt
+ * counter stays above the limit, so the session can make no further attempts.
  */
 async function endSessionForAttempts(
   pre: SessionContext,
   meta: { ip: string | null; userAgent: string | null },
+  requestId: string,
 ): Promise<Response> {
   // The session's attempt counter is deliberately kept: requests still in flight for this session must keep
   // seeing a count above the limit. Clearing it let them start a fresh count and reach Better Auth, whose per-IP
   // rate limit then answered 429 instead of 401. The row names a session that no longer exists.
-  try {
-    const metadata = JSON.stringify({ attempts: MAX_IN_SESSION_TWO_FACTOR_ATTEMPTS, sessionId: pre.session.id });
-    await db().$executeRaw`
+  const metadata = JSON.stringify({ attempts: MAX_IN_SESSION_TWO_FACTOR_ATTEMPTS, sessionId: pre.session.id });
+  await retryOnce(
+    () => db().$executeRaw`
       WITH ended AS (DELETE FROM sessions WHERE id = ${pre.session.id}::uuid RETURNING id)
       INSERT INTO audit_logs (id, actor_id, actor_role, action, entity_type, entity_id, metadata, ip, user_agent)
       SELECT ${uuidV7()}::uuid, ${pre.user.id}::uuid, ${pre.isStaff ? "staff" : "self"},
              'auth.two_factor_attempts_exceeded', 'User', ${pre.user.id}::uuid, ${metadata}::jsonb,
              ${meta.ip}, ${meta.userAgent}
-      FROM ended`;
-  } catch (err) {
-    console.error("[auth] ending the session after too many 2FA attempts failed", err instanceof Error ? err.name : "error");
-  }
+      FROM ended`,
+    (err, attempt) =>
+      console.error(
+        `[${requestId}] ending the session after too many 2FA attempts failed (attempt ${attempt} of 2)`,
+        err instanceof Error ? err.name : "error",
+      ),
+  );
   return authError(401, "TWO_FACTOR_ATTEMPTS_EXCEEDED", "Too many incorrect codes. Sign in again to continue.");
 }

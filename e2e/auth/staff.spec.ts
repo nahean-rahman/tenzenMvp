@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { REMOTE, NEEDS_DB, NEEDS_STAFF_FIXTURE } from "../remote";
+import { REMOTE, NEEDS_DB, NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -11,6 +11,10 @@ import {
   ready,
   totp,
 } from "./helpers";
+import { newStaffAccount, releaseStaffFixtures } from "./staff-api";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
   test.beforeEach(async ({ page }) => {
@@ -80,8 +84,8 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
   test("@WF-057 a later staff sign-in asks for the code; wrong code, backup code and trusted device", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
-    const u = await createUser({ tag: "opscode", staffRoles: ["operations"] });
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
+    const u = await newStaffAccount(page, "operations", "opscode");
     const { secret, backupCodes } = await enrolStaffViaUi(page, "admin", u.email);
     await page.context().clearCookies();
 
@@ -90,7 +94,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     const form = page.getByTestId("two-factor-form");
     await expect(form.getByRole("heading", { name: "Two-Factor Verification" })).toBeVisible();
     await expect(page).toHaveURL(/\/admin\/sign-in\?step=two-factor&next=%2Fadmin$/);
@@ -106,7 +110,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
 
     const good = totp(secret);
     await form.getByLabel("Verification code").fill(good === "000000" ? "111111" : "000000");
-    await form.getByRole("button", { name: "Verify & Sign In" }).click();
+    await submitAuthForm(page, form.getByRole("button", { name: "Verify & Sign In" }), "/two-factor/verify-totp");
     await expect(form.getByTestId("two-factor-error")).toContainText("didn't work");
     // UX WF-132 pattern: the rejected code stays, so no conflicting "Enter the 6-digit code" error.
     await expect(form.getByLabel("Verification code")).not.toHaveValue("");
@@ -121,7 +125,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await page.getByRole("button", { name: "Use a Backup Code" }).click();
     await page.getByLabel("Backup code").fill(backupCodes[0]!);
     await page.getByRole("checkbox", { name: "Trust this device for 30 days" }).click();
-    await page.getByRole("button", { name: "Verify & Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Verify & Sign In" }), "/two-factor/verify-backup-code");
     await expect(page).toHaveURL(/\/admin$/);
     await expect(page.getByTestId("permission-denied")).toHaveCount(0);
 
@@ -134,7 +138,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     await expect(page).toHaveURL(/\/admin$/);
   });
 
@@ -145,7 +149,7 @@ test.describe("@WF-056 @WF-057 admin sign-in and two-factor", () => {
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     const err = page.getByTestId("sign-in-error");
     await expect(err).toContainText("This sign-in is for Tenzen staff.");
     await expect(err.getByRole("link", { name: "Go to marketplace sign-in" })).toHaveAttribute(
@@ -167,8 +171,8 @@ test.describe("@WF-076 support console sign-in", () => {
   test("@WF-076 support agent signs in with password + TOTP and reaches /support (no SSO)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
-    const u = await createUser({ tag: "agent", staffRoles: ["support"] });
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
+    const u = await newStaffAccount(page, "support", "agent");
     await page.goto("/support");
     await expect(page).toHaveURL(/\/support\/sign-in\?next=%2Fsupport$/);
     await ready(page);

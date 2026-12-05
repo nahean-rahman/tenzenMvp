@@ -51,6 +51,7 @@ import {
   type TradeContext,
 } from "./trade-state";
 import { uploadContentPath } from "./uploads";
+import { containsText } from "./like";
 
 /** FileObject.attached_type for RFQ attachments (ADR-009 item 2: `rfq_attachment` → `Rfq`). */
 export const RFQ_ATTACH_TYPE = "Rfq";
@@ -1089,7 +1090,7 @@ export async function listBuyerRfqs(
   const base: Prisma.RfqWhereInput = buyerRfqWhere(buyer.companyId);
   const text = q.q?.trim();
   const search: Prisma.RfqWhereInput = text
-    ? { OR: [{ publicId: { equals: text.toUpperCase() } }, { title: { contains: text, mode: "insensitive" } }] }
+    ? { OR: [{ publicId: { equals: text.toUpperCase() } }, { title: containsText(text) }] }
     : {};
   const filters: Prisma.RfqWhereInput[] = [base, search];
   if (q.tab) filters.push(anyOf(TAB_STATUSES[q.tab], at));

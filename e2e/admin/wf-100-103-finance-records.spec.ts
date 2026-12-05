@@ -10,7 +10,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import {
   DAY,
   PDF_BYTES,
@@ -37,8 +38,11 @@ import {
   userPage,
 } from "./finance-fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 const INVOICES = "/admin/finance/invoices";
@@ -61,6 +65,7 @@ test.describe("@WF-100 @WF-101 invoices", () => {
   test("@WF-100 @WF-101 list, filters and search; Record Invoice (validated, PDF upload) → the invoice record (audit)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(240_000);
     const w = await finWorld();
     const o = await finOrder(w, "delivered");
@@ -170,6 +175,7 @@ test.describe("@WF-100 @WF-101 invoices", () => {
   test("@WF-101 Record Payment Receipt from the invoice, payment details, history; not found; export", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(240_000);
     const w = await finWorld();
     const o = await finOrder(w, "in_transit");
@@ -255,6 +261,7 @@ test.describe("@WF-100 @WF-101 invoices", () => {
   test("@WF-100 @WF-101 Record Invoice from the order's own PI document (no new upload) → the invoice record", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const w = await finWorld();
     const o = await finOrder(w, "processing");
@@ -361,6 +368,7 @@ test.describe("@WF-102 settlements", () => {
   test("@WF-102 list filters (status with counts, awaiting second approval, search) and the settlement record with its actions", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(240_000);
     const w = await finWorld();
     const c1 = await cleared(w, { amount: 700_000n });
@@ -489,6 +497,7 @@ test.describe("@WF-102 settlements", () => {
   test("@WF-102 a supplier without a payout bank account: the record warns before the payout", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     const w = await finWorld({ bank: false });
     const c = await cleared(w, { amount: 400_000n });
@@ -511,6 +520,7 @@ test.describe("@WF-103 payment methods and currency rates", () => {
   test("@WF-103 Finance: methods read-only (card Not in V1), USD/BDT only, rate validation, Cancel; save (one project)", async ({
     page,
   }, info) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const me = await staffPage(page, ["finance"]);
     await open(page, CURRENCY);
@@ -598,6 +608,7 @@ test.describe("@WF-100 @WF-101 @WF-102 permission denied", () => {
   test("@WF-100 @WF-101 @WF-102 only Super Admin and Finance: other staff and party accounts are denied (UI and API)", async ({
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(300_000);
     const w = await finWorld();
     const c = await cleared(w);

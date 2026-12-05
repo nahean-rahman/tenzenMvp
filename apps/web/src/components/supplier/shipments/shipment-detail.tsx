@@ -6,6 +6,7 @@
 // CTO D4), the shipment details form (SSHP-04: carrier from CARR-01 or free text, tracking number, dates, route;
 // ADR-005 `version`, 409 → ConflictBanner), Add tracking event (SSHP-05 with the resulting order status, BR-ORD-13,
 // CTO D2) and Report delay (SSHP-06, BR-SHP-03). Unsaved edits are guarded on links, reload and browser Back (T4-15).
+import { deferFocus } from "@tenzen/ui/focus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OrderStatus } from "@tenzen/shared";
 import {
@@ -471,9 +472,7 @@ function AddEventCard({
     if (
       Object.keys(validateShipmentEvent(d, { now: at, latestAt: latestMinute(latestAt) })).length
     ) {
-      requestAnimationFrame(() =>
-        form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-      );
+      deferFocus(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]'));
       return;
     }
     setBusy(true);
@@ -642,9 +641,7 @@ function DetailsForm({
     setAttempted(true);
     setFailure(null);
     if (Object.keys(errors).length) {
-      requestAnimationFrame(() =>
-        form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-      );
+      deferFocus(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]'));
       return;
     }
     if (!dirty) return;
@@ -653,7 +650,7 @@ function DetailsForm({
     setBusy(false);
     if (!r.ok) {
       setFailure(r);
-      requestAnimationFrame(() => banner.current?.focus());
+      deferFocus(() => banner.current);
       return;
     }
     onDirty(false);

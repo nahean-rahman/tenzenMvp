@@ -290,6 +290,11 @@ export function CartStep({
                             }
                           : {})}
                         data-testid="checkout-supplier"
+                        // T6-16: long supplier names wrap inside the button (no horizontal scroll at 375, spec 10);
+                        // the full name stays visible and is the button's accessible name. `wrap` (UX-M6-1) keeps
+                        // vertical padding so the wrapped lines never touch the border.
+                        wrap
+                        className="max-w-full [overflow-wrap:anywhere]"
                       >
                         Checkout {o.supplier.name}
                       </Button>

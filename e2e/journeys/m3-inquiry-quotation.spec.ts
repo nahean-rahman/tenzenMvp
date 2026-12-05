@@ -8,26 +8,31 @@
 //   WF tags it walks.
 // Every fixture is new and fictional (a Verified supplier with one approved Jute Bags product, a buyer company);
 // pages are reached by URL, not by nav links (the M3 switch only adds entry points, ADR-007 §8).
-// Local only: remote runs skip with NEEDS_TRADE_FIXTURES (see ./m3-helpers.ts).
+// Local and remote (T6-16, ./trade.ts): the fixtures come from the test-support API (TSUP-03 trade_world) when
+// TEST_SUPPORT_SECRET is set, the run's database otherwise; the inquiry, quotation and order are created through the
+// real UI and checked through the product API (INQ-03, BQT-02, ORD-05/06), audit rows through AUD-01 and notices
+// through NTF-01 as each fixture user.
 import { expect, test, type Page } from "@playwright/test";
-import { createUser, db, isolateClient } from "../auth/helpers";
+import { isolateClient } from "../auth/helpers";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import {
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
   isMobile,
 } from "../design-system/helpers";
-import { REMOTE } from "../remote";
 import { rolePage } from "./harness";
+import { quotationIdOf, signInOn, token } from "./m3-helpers";
 import {
-  NEEDS_TRADE_FIXTURES,
+  NEEDS_TRADE_HARNESS,
+  TRADE_RUNNABLE,
+  apiAs,
   auditActions,
-  buyerCompanyOf,
-  noticesFor,
-  quotationIdOf,
-  signInOn,
-  token,
-  verifiedJuteSupplier,
-} from "./m3-helpers";
+  getJson,
+  notices,
+  releaseTrade,
+  staffApi,
+  tradeWorld,
+} from "./trade";
 
 const WIDTHS = ["chromium-375", "chromium-1280"];
 const DAY = 86_400_000;
@@ -44,8 +49,22 @@ const inquiryTrigger = (page: Page) =>
     ? page.getByTestId("sticky-action-bar").getByRole("button", { name: "Send Inquiry" })
     : page.getByTestId("pdp-send-inquiry");
 
+/** INQ-03 (buyer). */
+type Inquiry = { status: string; supplier: { id: string }; product: { id: string } | null };
+/** BQT-02 (buyer). */
+type Quotation = {
+  status: string;
+  source: { kind: string; inquiry: { id: string } | null; rfq: { id: string } | null };
+  supplier: { id: string };
+  total: { amountMinor: number; currency: string };
+  order: { id: string; status: string } | null;
+};
+
 test.describe("M3 inquiry → quotation journey", () => {
-  test.skip(REMOTE, NEEDS_TRADE_FIXTURES);
+  test.skip(!TRADE_RUNNABLE, NEEDS_TRADE_HARNESS);
+  // Trade namespaces first (their rows reference the staff fixtures), then the staff namespaces.
+  test.afterEach(releaseTrade);
+  test.afterAll(releaseStaffFixtures);
 
   test("@WF-006 @WF-007 @WF-019 @WF-044 @WF-045 @WF-047 @WF-118 buyer sends an inquiry from the product → supplier replies → sends a quotation from the inquiry → buyer accepts → ORD- Pending Supplier Acceptance", async ({
     page,
@@ -54,14 +73,16 @@ test.describe("M3 inquiry → quotation journey", () => {
     test.skip(!WIDTHS.includes(info.project.name), "journey runs at 375 and 1280 px");
     test.setTimeout(240_000);
     const tok = token();
-    const buyer = await createUser({
-      tag: `j-inq-${tok.slice(0, 6)}`,
-      name: "Sofia Romano (fictional)",
-      buyerCompany: true,
-    });
-    const buyerCompany = await buyerCompanyOf(buyer.id);
-    const supplier = await verifiedJuteSupplier(`j-inq-${tok.slice(0, 6)}`, true);
+    const w = await tradeWorld("j-inq");
+    const buyer = w.b.owner;
+    const buyerCompany = { id: w.b.companyId, name: w.b.name };
+    const supplier = w.s;
     const product = supplier.product!;
+    const buyerApi = await apiAs(buyer.email);
+    const supApi = await apiAs(supplier.owner.email);
+    // AUD-01 reads as a Super Admin.
+    const reader = (await staffApi("super_admin", "j-inq-reader")).api;
+    const inquiryOf = (id: string) => getJson<Inquiry>(buyerApi, `/api/v1/buyer/inquiries/${id}`);
     await isolateClient(page);
     await signInOn(page, buyer.email);
 
@@ -86,17 +107,13 @@ test.describe("M3 inquiry → quotation journey", () => {
     await done.getByTestId("inquiry-success-close").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    const inquiry = await db.inquiry.findUniqueOrThrow({
-      where: { publicId: inqId },
-      select: { id: true, status: true, supplierId: true, productId: true, buyerCompanyId: true },
-    });
-    expect(inquiry).toMatchObject({
+    // INQ-03 as the buyer (served only for the caller's own buyer company): Sent, to this supplier, for this product.
+    expect(await inquiryOf(inqId)).toMatchObject({
       status: "sent",
-      supplierId: supplier.companyId,
-      productId: product.id,
-      buyerCompanyId: buyerCompany.id,
+      supplier: { id: supplier.companyId },
+      product: { id: product.publicId },
     });
-    expect(await noticesFor(supplier.owner.id, "inquiry.received", inqId)).toHaveLength(1);
+    expect(await notices(supApi, "inquiry.received", inqId)).toHaveLength(1);
 
     // ---- 2. Supplier: /supplier/inquiries/:id → reply (SINQ-04 → Replied) ----------------------------------------
     const sup = await rolePage(browser);
@@ -112,9 +129,7 @@ test.describe("M3 inquiry → quotation journey", () => {
     await composer.getByRole("button", { name: "Send Reply" }).click();
     await expect(sup.getByTestId("inquiry-status")).toContainText("Replied", { timeout: 15_000 });
     await expect(sup.getByTestId("inquiry-thread")).toContainText(reply);
-    expect((await db.inquiry.findUniqueOrThrow({ where: { id: inquiry.id } })).status).toBe(
-      "replied",
-    );
+    expect((await inquiryOf(inqId)).status).toBe("replied");
 
     // ---- 3. Supplier: Send Quotation → composer prefilled from the inquiry → submit (SQT-02/05) ------------------
     await sup.getByTestId("inquiry-send-quotation").click();
@@ -136,27 +151,15 @@ test.describe("M3 inquiry → quotation journey", () => {
     await expect(sup.getByTestId("quotation-view").getByTestId("quotation-status")).toContainText(
       "Submitted",
     );
-    const quotation = await db.quotation.findFirstOrThrow({
-      where: { publicId: qtId, parentQuotationId: null },
-      select: {
-        id: true,
-        status: true,
-        inquiryId: true,
-        supplierId: true,
-        totalMinor: true,
-        currency: true,
-      },
-    });
+    const quotationOf = () => getJson<Quotation>(buyerApi, `/api/v1/buyer/quotations/${qtId}`);
+    const quotation = await quotationOf();
     expect(quotation).toMatchObject({
       status: "submitted",
-      inquiryId: inquiry.id,
-      supplierId: supplier.companyId,
-      totalMinor: 486_000n,
-      currency: "USD",
+      source: { kind: "inquiry", inquiry: { id: inqId } },
+      supplier: { id: supplier.companyId },
+      total: { amountMinor: 486_000, currency: "USD" },
     });
-    expect((await db.inquiry.findUniqueOrThrow({ where: { id: inquiry.id } })).status).toBe(
-      "quoted",
-    );
+    expect((await inquiryOf(inqId)).status).toBe("quoted");
     // The inquiry lists the quotation (WF-045).
     await sup.goto(`/supplier/inquiries/${inqId}`);
     await expect(sup.getByTestId(`inquiry-quotation-${qtId}`)).toContainText("Submitted");
@@ -187,36 +190,40 @@ test.describe("M3 inquiry → quotation journey", () => {
     await expect(acc).toBeHidden({ timeout: 15_000 });
     const after = Date.now();
 
-    // ---- 5. The order: a link to WF-026 in the UI (T4-36; plain text under D2 before), the row in the database -----
-    const order = await db.order.findFirstOrThrow({
-      where: { quotationId: quotation.id },
-      select: {
-        id: true,
-        publicId: true,
-        status: true,
-        buyerCompanyId: true,
-        supplierId: true,
-        totalMinor: true,
-        subtotalMinor: true,
-        currency: true,
-        acceptanceDeadline: true,
-        shipTo: true,
-      },
-    });
+    // ---- 5. The order: a link to WF-026 in the UI (T4-36; plain text under D2 before), ORD-05/06 as the buyer -------
+    // ORD-05: exactly one order of the buyer's company comes from this quotation.
+    const fromQuote = (
+      await getJson<{ items: { id: string; source: { kind: string; quotationId?: string | null } }[] }>(
+        buyerApi,
+        "/api/v1/buyer/orders?limit=100",
+      )
+    ).items.filter((o) => o.source.kind === "quotation" && o.source.quotationId === qtId);
+    expect(fromQuote).toHaveLength(1);
+    expect((await quotationOf()).order?.id).toBe(fromQuote[0]!.id);
+    // ORD-06 (served only for the caller's own buyer company).
+    const view = await getJson<{
+      id: string;
+      status: string;
+      supplier: { id: string };
+      total: { amountMinor: number; currency: string };
+      subtotal: { amountMinor: number; currency: string };
+      currency: string;
+      acceptanceDeadline: string | null;
+      shipTo: unknown;
+    }>(buyerApi, `/api/v1/buyer/orders/${fromQuote[0]!.id}`);
+    const order = { publicId: view.id, ...view };
     expect(order).toMatchObject({
       status: "pending_supplier_acceptance",
-      buyerCompanyId: buyerCompany.id,
-      supplierId: supplier.companyId,
-      totalMinor: quotation.totalMinor,
-      subtotalMinor: quotation.totalMinor,
+      supplier: { id: supplier.companyId },
+      total: quotation.total,
+      subtotal: quotation.total,
       currency: "USD",
     });
     expect(order.publicId).toMatch(/^ORD-\d+$/);
     expect(order.shipTo).toBeNull();
-    const deadline = order.acceptanceDeadline!.getTime();
+    const deadline = new Date(order.acceptanceDeadline!).getTime();
     expect(deadline).toBeGreaterThanOrEqual(before + 5 * DAY - 5_000);
     expect(deadline).toBeLessThanOrEqual(after + 5 * DAY + 5_000);
-    expect(await db.order.count({ where: { quotationId: quotation.id } })).toBe(1);
 
     const text = `${order.publicId} · Pending Supplier Acceptance`;
     await expect(page.getByTestId("inquiry-notice")).toContainText(text);
@@ -243,15 +250,13 @@ test.describe("M3 inquiry → quotation journey", () => {
     await expect(page.getByTestId("order-status")).toContainText("Pending Supplier Acceptance");
 
     // Audit rows for each quotation / order state change; both parties notified.
-    expect(await auditActions(quotation.id)).toEqual(
+    expect(await auditActions(reader, "Quotation", qtId)).toEqual(
       expect.arrayContaining(["quotation.submitted", "quotation.accepted"]),
     );
-    expect(await auditActions(order.id)).toEqual(["order.created"]);
-    expect(await noticesFor(buyer.id, "quotation.received", qtId)).toHaveLength(1);
-    expect(await noticesFor(supplier.owner.id, "quotation.accepted", qtId)).toHaveLength(1);
-    expect(
-      await noticesFor(supplier.owner.id, "order.created_supplier", order.publicId),
-    ).toHaveLength(1);
-    expect(await noticesFor(buyer.id, "order.created_buyer", order.publicId)).toHaveLength(1);
+    expect(await auditActions(reader, "Order", order.publicId)).toEqual(["order.created"]);
+    expect(await notices(buyerApi, "quotation.received", qtId)).toHaveLength(1);
+    expect(await notices(supApi, "quotation.accepted", qtId)).toHaveLength(1);
+    expect(await notices(supApi, "order.created_supplier", order.publicId)).toHaveLength(1);
+    expect(await notices(buyerApi, "order.created_buyer", order.publicId)).toHaveLength(1);
   });
 });

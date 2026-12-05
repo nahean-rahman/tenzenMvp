@@ -7,6 +7,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext } from "@playwright/test";
 import type { OrderStatus, PaymentStatus, StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser, db, totp } from "../auth/helpers";
+import { authPost } from "../remote";
 
 export { db };
 
@@ -78,7 +79,7 @@ export async function newCtx(): Promise<APIRequestContext> {
 
 export async function userCtx(email: string) {
   const ctx = await newCtx();
-  const r = await ctx.post("/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
+  const r = await authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } });
   expect(r.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }
@@ -86,21 +87,21 @@ export async function userCtx(email: string) {
 /** Signs a staff user in through Better Auth; `enrol` completes first-time TOTP (AUTH-09/10). */
 export async function staffSignIn(email: string, enrol = true) {
   const ctx = await newCtx();
-  const s = await ctx.post("/api/auth/sign-in/email", {
+  const s = await authPost(ctx, "/api/auth/sign-in/email", {
     data: { email, password: TEST_PASSWORD, rememberMe: false, portal: "staff" },
   });
   expect(s.status(), "staff sign-in").toBe(200);
   if (enrol) {
-    const enable = await ctx.post("/api/auth/two-factor/enable", {
+    const enable = await authPost(ctx, "/api/auth/two-factor/enable", {
       data: { password: TEST_PASSWORD },
     });
     expect(enable.status(), "two-factor enable").toBe(200);
     const secret = new URL(((await enable.json()) as { totpURI: string }).totpURI).searchParams.get(
       "secret",
     )!;
-    const verify = await ctx.post("/api/auth/two-factor/verify-totp", {
+    const verify = await authPost(ctx, "/api/auth/two-factor/verify-totp", () => ({
       data: { code: totp(secret) },
-    });
+    }));
     expect(verify.status(), "two-factor verify").toBe(200);
   }
   return ctx;

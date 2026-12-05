@@ -35,6 +35,7 @@ import {
 import { runTradeTransaction, type TradeContext } from "../trade-state";
 import { rederivedDueDates } from "./common";
 import { EFFECTIVE_DUE_SQL } from "./sla-sql";
+import { ticketCategoryInSql } from "../tickets";
 
 export const TICKET_SLA_JOB = "ticket-sla";
 export const TICKET_JOB_BATCH = 50;
@@ -189,7 +190,7 @@ function ruleMatchSql(rule: Rule, at: Date): Prisma.Sql {
       AND (${at}::timestamptz - created_at) >= (${due} - created_at) * ${used}::float8`);
   }
   if (rule.priorities.length) parts.push(Prisma.sql`priority = ANY(${rule.priorities}::ticket_priority[])`);
-  if (rule.category) parts.push(Prisma.sql`category = ${rule.category}`);
+  if (rule.category) parts.push(ticketCategoryInSql([rule.category]));
   parts.push(Prisma.sql`NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.entity_type = 'Ticket' AND a.entity_id = tickets.id AND a.action = 'escalation_rule.applied' AND a.metadata->>'ruleId' = ${rule.id})`);
   return Prisma.join(parts, " AND ");
 }

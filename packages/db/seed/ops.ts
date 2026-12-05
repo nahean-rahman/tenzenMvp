@@ -90,14 +90,9 @@ export const FEATURE_FLAGS = [
   "FF_VERIFICATION_SUBMIT_CHECK",
 ];
 
-/**
- * Release switches (M2 scope, CTO decision D2): entry points to later milestones' screens, off until that milestone
- * ships and re-tests the earlier screens. Release toggles, not business-rule flags; mirrored in @tenzen/shared
- * RELEASE_FLAGS. The shipped M3 quoting and M4 orders switches were removed in T5-00 (M5 scope §9 D1).
- */
-export const RELEASE_FEATURE_FLAGS = [
-  "FF_RELEASE_M5_MONEY_SUPPORT", // M3 CTO decision D4 (ADR-007 §8 amendment): M5 sidebar links
-];
+// Release switches (M2 scope, CTO decision D2) are no longer seeded: the M3 quoting and M4 orders switches were removed
+// in T5-00 (M5 scope §9 D1) and the M5 money and support switch in T6-00 (ADR-007 §8). Leftover rows in an existing
+// database are unknown keys, which the flag service ignores.
 
 /**
  * M3 proposed flags (scope §2/§9, B-68..B-75, B-78, B-79), all off. T3-08 registers the same keys in @tenzen/shared
@@ -666,17 +661,6 @@ export async function seedOps(db: Db): Promise<void> {
         key,
         enabled: false,
         description: "Proposed default off. See docs/BLOCKERS.md.",
-      })),
-    }),
-  );
-  await insertMany("feature flags (release)", RELEASE_FEATURE_FLAGS, (rows) =>
-    db.featureFlag.createMany({
-      skipDuplicates: true,
-      data: rows.map((key) => ({
-        id: uid(`ff:${key}`),
-        key,
-        enabled: false,
-        description: "Release switch (M2 decision D2, M3 decision D4): off until the target milestone ships.",
       })),
     }),
   );

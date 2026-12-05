@@ -1,5 +1,6 @@
 "use client";
 import { useId, useState, type FocusEvent } from "react";
+import { deferFocus } from "@tenzen/ui/focus";
 
 export type Validator<V> = (value: string, values: V) => string | null;
 
@@ -51,16 +52,9 @@ export function useForm<K extends string>(
   });
 
   const focusFirstInvalid = () => {
-    // After React commits the error state. The frame can arrive late (a busy main thread), so only move focus if
-    // the person hasn't moved it themselves in the meantime: stealing focus from the field they are now typing in
-    // sends the rest of their keystrokes into the invalid field instead (seen on WF-036: a new Trade License
-    // number landed at the end of the ERC number, and Save then sent the old Trade License number).
-    const from = typeof document === "undefined" ? null : document.activeElement;
-    requestAnimationFrame(() => {
-      const now = document.activeElement;
-      if (now !== from && now !== null && now !== document.body) return;
-      document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-    });
+    // After React commits the error state, and only if the person hasn't moved focus in the meantime (`deferFocus`,
+    // C6-10: a late frame once sent a new Trade License number into the ERC field on WF-036, `ec8d76a`).
+    deferFocus(() => document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]'));
   };
 
   /** Validates the given fields (default: all with a validator). True when they are all valid. */

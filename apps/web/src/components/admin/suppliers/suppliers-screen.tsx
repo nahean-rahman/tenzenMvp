@@ -118,7 +118,7 @@ export function SuppliersScreen({
         mobile: "title",
         cell: (s) => (
           <span className="flex min-w-0 flex-col @2xl:min-w-44">
-            <span className="t-body-strong text-ink">{s.brandName ?? s.legalName}</span>
+            <span className="t-body-strong text-ink [overflow-wrap:anywhere]">{s.brandName ?? s.legalName}</span>
             <RecordId id={s.id} className="text-ink-muted" />
           </span>
         ),

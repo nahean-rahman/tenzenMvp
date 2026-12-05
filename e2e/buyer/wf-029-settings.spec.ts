@@ -6,8 +6,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { createUser, db, isolateClient, totp, TEST_PASSWORD } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -17,6 +17,9 @@ import {
   signIn,
   signInFresh,
 } from "../supplier/helpers";
+
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
 
 const MANAGER = "jonas.weber@example.test"; // BUY-2001 manager
 const VIEWER = "lena.fischer@example.test"; // BUY-2001 viewer
@@ -174,7 +177,7 @@ test.describe("@WF-029 buyer settings", () => {
   });
 
   test("@WF-029 staff without a buyer company are denied", async ({ page }) => {
-    test.skip(REMOTE, NEEDS_DB);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.skip(test.info().project.name !== WIDE, "role boundary, one width is enough");
     await isolateClient(page);
     await enrolledStaffSession(page, ["support"], "wf029-staff");
@@ -461,7 +464,7 @@ test.describe("@WF-029 buyer settings journeys", () => {
     await page.getByTestId("two-factor-enable").click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("textbox", { name: "Password", exact: true }).fill("Another-Horse-77!");
-    await dialog.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, dialog.getByRole("button", { name: "Continue" }), "/two-factor/enable");
     const key = (await dialog.getByTestId("two-factor-setup-key").innerText()).replace(/\s/g, "");
     await dialog.getByTestId("two-factor-code").fill("000000");
     await dialog.getByTestId("two-factor-confirm").click();

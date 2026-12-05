@@ -11,17 +11,16 @@
 //   15. both sides see the clearance: the buyer opens the notice from the notification centre and lands on the order
 //       (Completed, payment Cleared); the supplier does the same and finds the payment Cleared in Finance (WF-053);
 //       the Finance dashboard (WF-099) reflects the cleared amount; the Admin dashboard (WF-058) shows live data.
-// Local only (trade fixtures and the database; remote skips with NEEDS_TRADE_FIXTURES). 375 / 768 / 1280.
+// Local and remote (T6-16): fixtures and "+3 days" through the test-support API when TEST_SUPPORT_SECRET is set, the
+// run's database otherwise (./trade.ts); every check reads the product API. 375 / 768 / 1280.
 import { expect, test } from "@playwright/test";
 import { formatDate } from "@tenzen/shared";
-import { REMOTE } from "../remote";
-import { NEEDS_TRADE_FIXTURES } from "./m3-helpers";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import {
   HOUR,
   auditOf,
   checkPage,
   clearanceClock,
-  db,
   inTransitOrder,
   notices,
   openNotice,
@@ -34,11 +33,15 @@ import {
   visit,
   write,
 } from "./m5-helpers";
+import { NEEDS_TRADE_HARNESS, TRADE_RUNNABLE, apiAs, releaseTrade, staffApi } from "./trade";
 
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_TRADE_FIXTURES);
+  test.skip(!TRADE_RUNNABLE, NEEDS_TRADE_HARNESS);
   qaWidthsOnly();
 });
+// Trade namespaces first (their rows reference the staff fixtures), then the staff namespaces.
+test.afterEach(releaseTrade);
+test.afterAll(releaseStaffFixtures);
 
 const OPS = "/admin/finance?tab=operations";
 
@@ -48,8 +51,10 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
   }) => {
     test.setTimeout(420_000);
     const w = await tradeWorld("j1");
+    // Reads through AORD-02 / PAY-09 / AUD-01 as a Super Admin (amounts unmasked).
+    const reader = (await staffApi("super_admin", "j1-reader")).api;
     const { orderId } = await inTransitOrder(w);
-    let st = await orderState(orderId);
+    let st = await orderState(reader, orderId);
     expect(st.status).toBe("in_transit");
     expect(st.payment.status).toBe("awaiting");
 
@@ -67,16 +72,16 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     await expect(buyer.getByTestId("order-notice")).toContainText("Delivery confirmed");
     await expect(buyer.getByTestId("order-status")).toContainText("Delivered");
     await expect(buyer.getByTestId("order-payment-status")).toContainText("Pending Clearance");
-    st = await orderState(orderId);
+    st = await orderState(reader, orderId);
     expect(st.status).toBe("delivered");
     expect(st.payment.status).toBe("pending_clearance");
     const eligibleAt = st.payment.clearanceEligibleAt!;
     expect(eligibleAt.getTime() - st.deliveryConfirmedAt!.getTime()).toBe(72 * HOUR);
     await expect(buyer.getByTestId("order-payment")).toContainText(formatDate(eligibleAt));
     await checkPage(buyer);
-    expect(await notices(w.s.owner.id, "order.delivery_confirmed_supplier", orderId)).toHaveLength(
-      1,
-    );
+    const supApi = await apiAs(w.s.owner.email);
+    const buyerApi = await apiAs(w.b.owner.email);
+    expect(await notices(supApi, "order.delivery_confirmed_supplier", orderId)).toHaveLength(1);
 
     // Finance before the clock moves: Upcoming with its date, nothing to clear, PAY-05 refuses (409 not_yet).
     const fin = await staffOn(browser, ["finance"], `J1 Finance ${w.tok.slice(0, 4)}`);
@@ -103,11 +108,11 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     );
     expect(early.status).toBe(409);
     expect(early.details?.blockedBy).toBe("not_yet");
-    expect((await orderState(orderId)).payment.status).toBe("pending_clearance");
+    expect((await orderState(reader, orderId)).payment.status).toBe("pending_clearance");
 
     // ---- +3 days ------------------------------------------------------------------------------------------------------
-    await clearanceClock(orderId, 3);
-    st = await orderState(orderId);
+    await clearanceClock(w, orderId, 3);
+    st = await orderState(reader, orderId);
     expect(st.payment.clearanceEligibleAt!.getTime() - st.deliveryConfirmedAt!.getTime()).toBe(
       72 * HOUR,
     );
@@ -127,7 +132,7 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     await fin.page.getByTestId("clear-dialog-confirm").click();
     await expect(fin.page.getByText("Payment cleared", { exact: true }).first()).toBeVisible();
     await expect(fin.page.getByTestId(`clear-${orderId}`)).toHaveCount(0);
-    st = await orderState(orderId);
+    st = await orderState(reader, orderId);
     expect(st.payment.status).toBe("cleared");
     expect(st.payment.clearedById).toBe(fin.user.id);
     expect(st.status).toBe("completed");
@@ -142,7 +147,7 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     expect(st.events.indexOf("status_changed:payment_cleared")).toBeLessThan(
       st.events.indexOf("status_changed:completed"),
     );
-    const orderAudit = await auditOf(st.id);
+    const orderAudit = await auditOf(reader, "Order", orderId);
     expect(orderAudit).toEqual(
       expect.arrayContaining([
         "order.delivered",
@@ -151,7 +156,7 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
         "order.completed",
       ]),
     );
-    const payAudit = await auditOf(st.payment.id);
+    const payAudit = await auditOf(reader, "Payment", st.payment.id);
     expect(payAudit).toEqual(["payment.created", "payment.pending_clearance", "payment.cleared"]);
     // Clearing twice is refused.
     expect(
@@ -162,14 +167,13 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     // BR-NOT-09: buyer members, supplier members and Finance are notified.
     const title = `Payment for order ${orderId} cleared`;
     await expect
-      .poll(() => notices(w.b.owner.id, "payment.cleared_buyer", orderId))
+      .poll(() => notices(buyerApi, "payment.cleared_buyer", orderId))
       .toHaveLength(1);
-    expect(await notices(w.s.owner.id, "payment.cleared_supplier", orderId)).toHaveLength(1);
+    expect(await notices(supApi, "payment.cleared_supplier", orderId)).toHaveLength(1);
+    // Finance is told: the clearing Finance user's own notification centre (NTF-01) holds the notice.
     expect(
-      await db.notification.count({
-        where: { type: "payment.cleared_finance", title },
-      }),
-    ).toBeGreaterThanOrEqual(1);
+      (await notices(fin.page.request, "payment.cleared_finance", orderId)).filter((n) => n.title === title),
+    ).toHaveLength(1);
 
     // WF-099: the Finance dashboard loads with live figures and the attention panel.
     await visit(fin.page, "/admin/finance");
@@ -184,13 +188,9 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     await expect(buyer.getByTestId("order-payment-status")).toContainText("Cleared");
     await expect(buyer.getByTestId("order-confirm-delivery")).toHaveCount(0);
     await checkPage(buyer);
-    expect(
-      (
-        await db.notification.findFirstOrThrow({
-          where: { userId: w.b.owner.id, type: "payment.cleared_buyer" },
-        })
-      ).readAt,
-    ).not.toBeNull();
+    const read = await notices(buyerApi, "payment.cleared_buyer", orderId);
+    expect(read).toHaveLength(1);
+    expect(read[0]!.readAt).not.toBeNull();
     await buyer.context().close();
 
     // Supplier: the notice opens its order (Completed, Cleared); Finance & Settlements lists the payment as Cleared.

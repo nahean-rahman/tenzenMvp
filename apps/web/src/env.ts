@@ -123,6 +123,11 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
       throw new Error("BANK_DETAILS_ENCRYPTION_KEY must differ from AUTH_SECRET");
     }
   }
+  // SEO-M6-01 (T6-22): production builds canonical, og:url, sitemap and robots URLs from APP_BASE_URL; a missing or
+  // non-https value would publish localhost or http URLs to crawlers. The value itself is never echoed.
+  if (e.APP_ENV === "production" && !(e.APP_BASE_URL && new URL(e.APP_BASE_URL).protocol === "https:")) {
+    missing.push("APP_BASE_URL (https)");
+  }
   if (missing.length > 0) {
     throw new Error(
       `Missing required environment variables for ${e.APP_ENV}: ${missing.join(", ")}`,

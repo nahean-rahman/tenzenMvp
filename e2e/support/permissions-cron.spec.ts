@@ -12,7 +12,8 @@ import { expect, test, type Browser } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { createUser, isolateClient } from "../auth/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import {
   apiWrite,
@@ -26,8 +27,11 @@ import {
   wideOnly,
 } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
   wideOnly();
 });
 
@@ -49,6 +53,7 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const mine = await seedTicket("product_listing", browser);
     const other = await seedTicket("payment_settlement", browser);
     await staffSession(page, ["moderator"], "perm-mod");
@@ -112,6 +117,7 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const mine = await seedTicket("verification", browser);
     await staffSession(page, ["verification"], "perm-ver-cat");
     await page.goto(`/support/tickets/${mine.id}`);
@@ -124,10 +130,11 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     // This run's own fixtures, tagged with a unique token so the assertions below never depend on what other specs
     // (e.g. the M5 permission matrix, TKT-16) leave in the shared test DB: one out-of-category ticket never escalated,
     // and one out-of-category ticket escalated to the Verification team (scope §7: staff also read tickets escalated
-    // to their team; `supportScopeWhere` / `ticketReadVia`).
+    // to their team; `supportScopeSql` / `ticketReadVia`).
     const tag = `permver${randomUUID().slice(0, 8)}`;
     const ctx = await browser.newContext();
     const sp = await ctx.newPage();
@@ -154,12 +161,22 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
       items: { id: string }[];
     };
     expect(mine.items.map((t) => t.id)).toEqual([escalated.id]);
+    // The list and the detail share one scope: seed TKT-8745 (readable above) is in Verification's queue too, found by
+    // its id so the check never depends on how many newer tickets other specs put ahead of it on page 1. Its stored
+    // category is the legacy display form "Verification", so this also pins that the list scope normalises the stored
+    // category the way the detail's `can()` and the DTO's `ticketCategoryOf` do.
+    const seedRow = (await (await page.request.get("/api/v1/support/tickets?limit=100&q=TKT-8745")).json()) as {
+      items: { id: string; category: string }[];
+    };
+    expect(seedRow.items.map((t) => [t.id, t.category])).toEqual([["TKT-8745", "verification"]]);
 
     // The whole queue: every row is a verification ticket or one escalated to the Verification team; any other
     // category without such an escalation is a scope leak. Seed TKT-8822 / TKT-8831 never appear.
     const list = (await (await page.request.get("/api/v1/support/tickets?limit=100")).json()) as {
       items: { id: string; category: string }[];
     };
+    // In M5 this held only when another test's fixture `verification` ticket happened to be created first
+    // (order-dependent); seed TKT-8745 itself was never listed. With TKT-8745 listed it holds in any order.
     expect(list.items.some((t) => t.category === "verification")).toBe(true);
     const ids = list.items.map((t) => t.id);
     expect(ids).not.toContain("TKT-8822");
@@ -176,6 +193,7 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
 
   for (const role of ["finance", "operations", "disputes"] as StaffRole[]) {
     test(`@WF-077 @WF-078 ${role}: the whole queue, but no dashboard, lookup, create, assign or SLA page`, async ({ page }) => {
+      test.skip(REMOTE, NEEDS_DB);
       await staffSession(page, [role], `perm-${role}`);
       expect((await page.request.get("/api/v1/support/tickets?limit=5")).status()).toBe(200);
       expect((await page.request.get("/api/v1/support/tickets/TKT-8822")).status()).toBe(200);
@@ -244,6 +262,7 @@ test.describe("@WF-077 @WF-078 CRON-07 ticket SLA job", () => {
   test("@WF-078 CRON-07 is Bearer-only; stamps at risk / breached / first response once; auto-closes after 5 days", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "cron");
     // A staff session is not a cron credential.
     expect((await page.request.get("/api/cron/ticket-sla")).status()).toBe(401);

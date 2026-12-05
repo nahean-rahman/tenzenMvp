@@ -7,7 +7,6 @@ import {
   supplierWorkspaceKey,
 } from "@/components/supplier/page-guard";
 import { SupplierOrderDetail } from "@/components/supplier/orders/order-detail";
-import { getFlags } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
 
 /** The record id in the tab title ("ORD-24031 · Order"); the screen adds the buyer once loaded. */
@@ -40,8 +39,7 @@ export default async function Page({
   if (r.status === "denied") return <SupplierPageDenied resource="orders" />;
   const [{ orderId }, sp] = await Promise.all([params, searchParams]);
   const id = decodeURIComponent(orderId).slice(0, 40);
-  // M5 entry points (T5-19, FF_RELEASE_M5_MONEY_SUPPORT): Report issue / dispute links; Payment History for finance.
-  const money = (await getFlags()).FF_RELEASE_M5_MONEY_SUPPORT;
+  // M5 entry points (T5-19): Report issue / dispute links; Payment History for finance.
   return (
     <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6">
       <Breadcrumbs
@@ -57,11 +55,8 @@ export default async function Page({
         readOnly={!!r.ctx.impersonation}
         workspaceKey={supplierWorkspaceKey(r.ctx)}
         openShipment={sp.ship === "1"}
-        disputeLinks={money}
         financeHref={
-          money && can(r.ctx.principal, "supplier.finance.view")
-            ? "/supplier/finance/payouts"
-            : null
+          can(r.ctx.principal, "supplier.finance.view") ? "/supplier/finance/payouts" : null
         }
       />
     </div>

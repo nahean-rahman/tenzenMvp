@@ -9,6 +9,7 @@ const prod = {
   AUTH_SECRET: real,
   CRON_SECRET: real,
   BANK_DETAILS_ENCRYPTION_KEY: "b".repeat(40),
+  APP_BASE_URL: "https://www.example.test",
 };
 
 describe("parseEnv", () => {
@@ -49,6 +50,26 @@ describe("parseEnv", () => {
   it("rejects invalid values by name without echoing them", () => {
     expect(() => parseEnv({ APP_ENV: "prod" })).toThrow(/APP_ENV/);
     expect(() => parseEnv({ MARKETING_MODE: "bogus" })).toThrow(/MARKETING_MODE/);
+  });
+  it("requires an https APP_BASE_URL in production (SEO-M6-01), not elsewhere; the value is never echoed", () => {
+    for (const APP_BASE_URL of [undefined, "", "http://www.example.test", "ftp://www.example.test"]) {
+      const err = (() => {
+        try {
+          parseEnv({ ...prod, APP_BASE_URL });
+          return null;
+        } catch (e) {
+          return (e as Error).message;
+        }
+      })();
+      expect(err, `APP_BASE_URL=${APP_BASE_URL}`).toMatch(/Missing required environment variables for production: APP_BASE_URL \(https\)/);
+      if (APP_BASE_URL) expect(err).not.toContain(APP_BASE_URL);
+    }
+    expect(() => parseEnv({ ...prod, APP_BASE_URL: "not a url" })).toThrow(/APP_BASE_URL/);
+    expect(parseEnv(prod).APP_BASE_URL).toBe("https://www.example.test");
+    // Staging and local keep it optional (the deployment URL or localhost is used there).
+    expect(parseEnv({ ...prod, APP_ENV: "staging", APP_BASE_URL: undefined }).APP_BASE_URL).toBeUndefined();
+    expect(parseEnv({ ...prod, APP_ENV: "staging", APP_BASE_URL: "http://localhost:3100" }).APP_BASE_URL).toBe("http://localhost:3100");
+    expect(parseEnv({}).APP_BASE_URL).toBeUndefined();
   });
   it("requires APP_ENV=production to run on a Vercel production deployment only (M-6)", () => {
     const noVercelEnv = { ...prod, VERCEL_ENV: undefined };

@@ -1,11 +1,11 @@
 // T5-09 unit tests for the pure finance helpers: USD conversion at an order's stored rate (PAY-09), the export date
 // range rule (STL-10 / SFIN-05: inclusive UTC days, at most 366), and the XLSX writer (STL-10 `format=xlsx`).
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import { Prisma } from "@tenzen/db";
 import { describe, expect, it } from "vitest";
 import { type ApiError } from "../../http/errors";
 import { toUsdMinor } from "./payments";
-import { xlsx } from "./reports";
+import { xlsx, xlsxChunks } from "./reports";
 import { exportRange } from "./supplier-finance";
 
 describe("toUsdMinor (PAY-09 amountUsd at orders.fx_rate_to_usd)", () => {
@@ -35,19 +35,28 @@ describe("exportRange (366-day cap, inclusive UTC days)", () => {
   });
 });
 
-/** Reads the STORED (or deflated) entries of a zip produced by buildZip. */
+/**
+ * Reads a zip through its central directory (T6-22: the XLSX is now streamed with data descriptors, so the local
+ * headers carry no sizes; reading them as before would see empty entries). Checks CRC-32 and size of every entry.
+ */
 function unzip(buf: Buffer): Map<string, string> {
   const out = new Map<string, string>();
-  let o = 0;
-  while (buf.readUInt32LE(o) === 0x04034b50) {
-    const method = buf.readUInt16LE(o + 8);
-    const size = buf.readUInt32LE(o + 18);
-    const nameLen = buf.readUInt16LE(o + 26);
-    const extra = buf.readUInt16LE(o + 28);
-    const name = buf.subarray(o + 30, o + 30 + nameLen).toString("utf8");
-    const data = buf.subarray(o + 30 + nameLen + extra, o + 30 + nameLen + extra + size);
-    out.set(name, (method === 0 ? data : inflateRawSync(data)).toString("utf8"));
-    o += 30 + nameLen + extra + size;
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  let p = buf.readUInt32LE(eocd + 16);
+  for (let i = 0; i < buf.readUInt16LE(eocd + 10); i++) {
+    const method = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
+    const csize = buf.readUInt32LE(p + 20);
+    const size = buf.readUInt32LE(p + 24);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+    p += 46 + nameLen + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(start, start + csize);
+    const data = method === 0 ? raw : inflateRawSync(raw);
+    expect([data.length, crc32(data) >>> 0]).toEqual([size, crc]);
+    out.set(name, data.toString("utf8"));
   }
   return out;
 }
@@ -64,5 +73,29 @@ describe("xlsx (STL-10 format=xlsx)", () => {
     expect(sheet).toContain("&lt;b&gt;&amp;&quot;x&quot;");
     expect(sheet).not.toContain("<f>"); // never a formula
     expect(files.get("xl/workbook.xml")).toContain('name="settlements"');
+  });
+
+  it("streams (T6-22): the same sheet whatever the batching; every entry deflated with a data descriptor", async () => {
+    const rows = [["h1", "h2"], ...Array.from({ length: 7 }, (_, i) => [`r${i}`, `v<${i}>`])];
+    const collect = async (batches: string[][][]) => {
+      const parts: Buffer[] = [];
+      for await (const c of xlsxChunks(batches, "clearances")) parts.push(c);
+      return Buffer.concat(parts);
+    };
+    const whole = await collect([rows]);
+    const paged = await collect([rows.slice(0, 1), [], rows.slice(1, 3), rows.slice(3)]);
+    const sheet = unzip(whole).get("xl/worksheets/sheet1.xml")!;
+    expect(unzip(paged).get("xl/worksheets/sheet1.xml")).toBe(sheet);
+    expect(sheet).toBe(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+        rows
+          .map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => `<c r="${"AB"[ci]}${ri + 1}" t="inlineStr"><is><t xml:space="preserve">${v.replace("<", "&lt;").replace(">", "&gt;")}</t></is></c>`).join("")}</row>`)
+          .join("") +
+        `</sheetData></worksheet>`,
+    );
+    // Local headers: bit 3 (data descriptor) + bit 11 (UTF-8), deflate, CRC and sizes zero (they follow the data).
+    expect(whole.readUInt16LE(6)).toBe(0x0808);
+    expect(whole.readUInt16LE(8)).toBe(8);
+    expect([whole.readUInt32LE(14), whole.readUInt32LE(18), whole.readUInt32LE(22)]).toEqual([0, 0, 0]);
   });
 });

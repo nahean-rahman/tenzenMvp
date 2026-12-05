@@ -6,6 +6,7 @@
 // stale_version offers reload or keep-my-changes). `?draft=RFQ-…` reopens a draft (also the INQ-08 "Convert to RFQ"
 // prefill), `?supplier=SUP-…` pre-selects an invite (WF-009 "Request Custom RFQ", BR-RFQ-03), `?category=<slug>` and
 // `?q=` carry the M2 "Post RFQ" context; `?quantity=` / `?destination=` the home RFQ band's fields. Heavy islands (rich text, uploads, invite search) load lazily (C2).
+import { deferFocus } from "@tenzen/ui/focus";
 import {
   ArrowLeft,
   ArrowRight,
@@ -490,8 +491,9 @@ function RfqWizard({
   const focusField = (k: FieldKey) => {
     const s = FIELD_STEP[k];
     setStep(s);
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
+    // Two frames: the step change renders first. Not if the person has moved focus since (C6-10).
+    deferFocus(
+      () => {
         const box = formRef.current?.querySelector<HTMLElement>(`[data-field="${k}"]`);
         const label = box?.querySelector<HTMLLabelElement>("label[for]");
         const target =
@@ -499,9 +501,9 @@ function RfqWizard({
           box?.querySelector<HTMLElement>(
             "input,textarea,button,[contenteditable='true'],[role='radio']",
           );
-        target?.focus();
-        box?.scrollIntoView({ block: "center" });
-      }),
+        return target;
+      },
+      { frames: 2, then: (el) => el.closest<HTMLElement>("[data-field]")?.scrollIntoView({ block: "center" }) },
     );
   };
   const showErrors = (e: Errors) => {

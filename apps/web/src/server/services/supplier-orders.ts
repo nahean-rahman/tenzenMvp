@@ -69,6 +69,7 @@ import { addDocumentLocked } from "./order-documents";
 import { assertOrderUploads, attachOrderUploads } from "./order-uploads";
 import { effectiveStatusCounts, effectiveStatusWhere, overdueAcceptanceWhere, partyOrderDocuments, trackingUrlOf } from "./order-views";
 import { runTradeTransaction, type TradeContext } from "./trade-state";
+import { containsText } from "./like";
 
 type ListQuery = z.infer<typeof supplierOrdersQuerySchema>;
 
@@ -451,9 +452,9 @@ function listWhere(supplierId: string, q: ListQuery, withStatus: boolean, at: Da
     const text = q.q.trim();
     and.push({
       OR: [
-        { publicId: { contains: text, mode: "insensitive" } },
-        { buyerCompany: { name: { contains: text, mode: "insensitive" } } },
-        { items: { some: { name: { contains: text, mode: "insensitive" } } } },
+        { publicId: containsText(text) },
+        { buyerCompany: { name: containsText(text) } },
+        { items: { some: { name: containsText(text) } } },
       ],
     });
   }

@@ -1,15 +1,20 @@
 // WF-063 Product moderation queue and WF-064 moderation detail / action panel (T1-28). Each journey moderates its
 // own freshly created pending listing, so the viewport projects never decide the same product.
 import { expect, test } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { apiPost, auditRows, db, loaded, makePendingProduct, ready, shown, staffPage } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.describe("@WF-063 moderation queue", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-063 a moderator finds a pending listing, filters and quick-approves it; axe and no overflow", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["moderator"]);
     const { product, name } = await makePendingProduct("queue");
     await page.goto("/admin/moderation");

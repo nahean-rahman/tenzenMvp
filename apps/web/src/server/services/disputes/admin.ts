@@ -57,6 +57,7 @@ import {
   messageSelect,
 } from "./dto";
 import { insertEvidence } from "./party";
+import { containsText } from "../like";
 
 type ListQuery = z.infer<typeof adminListDisputesQuerySchema>;
 type MessagesQuery = z.infer<typeof adminListDisputeMessagesQuerySchema>;
@@ -79,7 +80,7 @@ export async function listAdminDisputes(ctx: SessionContext, q: ListQuery) {
   if (q.buyerId) filters.push({ order: { buyerCompany: { publicId: q.buyerId } } });
   if (q.q) {
     const s = q.q.trim();
-    const has = { contains: s, mode: "insensitive" as const };
+    const has = containsText(s);
     filters.push({
       OR: [
         { publicId: has },

@@ -1954,6 +1954,8 @@ model Payment {
 
   @@index([orderId])
   @@index([status, clearanceEligibleAt])
+  // T6-22 (performance P4): STL-10 clearances export / report keyset order (cleared_at, id) over a cleared_at range.
+  @@index([clearedAt, id])
   @@index([clearedById])
   @@index([recordedById])
   @@index([heldById])

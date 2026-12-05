@@ -293,7 +293,7 @@ async function Subline({ type, qs, q }: { type: SearchType; qs: string; q: strin
       <p className="t-body-lg text-ink">
         {q ? (
           <>
-            {what} {n === 1 ? "matches" : "match"} “<strong>{q}</strong>”.
+            {what} {n === 1 ? "matches" : "match"} “<strong className="font-semibold">{q}</strong>”.
           </>
         ) : (
           <>{what} on Tenzen.</>

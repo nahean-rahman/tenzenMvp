@@ -2,8 +2,9 @@
 // Every trade fixture (buyer company, suppliers, products, RFQs, inquiries, quotations, orders) is new and fictional
 // (16-letter tokens) in the run's throwaway database; seed rows are only read (RFQ-8821 / RFQ-8822 are never touched).
 import { randomInt, randomUUID } from "node:crypto";
-import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, request, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import { TEST_PASSWORD, db, isolateClient } from "../auth/helpers";
+import { REMOTE, authPost } from "../remote";
 import { createSupplier, jutebagsCategory } from "../supplier/helpers";
 
 /**
@@ -28,6 +29,21 @@ export const randomIp = () => `10.${randomInt(1, 255)}.${randomInt(0, 256)}.${ra
 export const baseOrigin = () =>
   new URL(test.info().project.use.baseURL ?? "http://localhost:3100").origin;
 
+/**
+ * Sign-in with the remote 429 policy: remotely every sign-in of a run comes from the runner's IP (auth limit 10 / min),
+ * so a 429 waits for its Retry-After and retries, at most three times (the test timeout grows by the wait). Locally the
+ * per-call client IP keeps tests apart and a 429 is returned as is (a real finding there).
+ */
+async function signInPacing(call: () => Promise<APIResponse>): Promise<APIResponse> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await call();
+    if (!REMOTE || res.status() !== 429 || attempt >= 3) return res;
+    const waitSec = Math.min(Math.max(Number(res.headers()["retry-after"]) || 60, 1), 61);
+    test.info().setTimeout(test.info().timeout + waitSec * 1000 + 5_000);
+    await new Promise((r) => setTimeout(r, waitSec * 1000));
+  }
+}
+
 /** A signed-in API session for a fictional account (own client IP: the auth rate limit is per IP). */
 export async function apiSession(email: string): Promise<APIRequestContext> {
   const use = test.info().project.use;
@@ -39,9 +55,9 @@ export async function apiSession(email: string): Promise<APIRequestContext> {
       origin: baseOrigin(),
     },
   });
-  const res = await ctx.post("/api/auth/sign-in/email", {
-    data: { email, password: TEST_PASSWORD },
-  });
+  const res = await signInPacing(() =>
+    authPost(ctx, "/api/auth/sign-in/email", { data: { email, password: TEST_PASSWORD } }),
+  );
   expect(res.status(), `sign-in for ${email}`).toBe(200);
   return ctx;
 }
@@ -49,10 +65,12 @@ export async function apiSession(email: string): Promise<APIRequestContext> {
 /** Signs `email` in on `page` through the real sign-in endpoint (its own client IP). */
 export async function signInOn(page: Page, email: string) {
   await isolateClient(page);
-  const res = await page.request.post("/api/auth/sign-in/email", {
-    headers: { origin: baseOrigin() },
-    data: { email, password: TEST_PASSWORD },
-  });
+  const res = await signInPacing(() =>
+    authPost(page.request, "/api/auth/sign-in/email", {
+      headers: { origin: baseOrigin() },
+      data: { email, password: TEST_PASSWORD },
+    }),
+  );
   expect(res.status(), `sign-in for ${email}`).toBe(200);
 }
 

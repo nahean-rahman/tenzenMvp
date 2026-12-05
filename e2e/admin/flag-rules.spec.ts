@@ -1,15 +1,20 @@
 // WF-090 Automated flagging rules editor (T1-28; D-09 rule-based, no scoring). FF_FLAG_RULE_EXTRAS is off by default,
 // so "Warn sender" and "Test on Last 30 Days" are absent (BR-PRD-22 proposed, B-51).
 import { expect, test } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { apiPost, auditRows, db, loaded, ready, shown, staffPage, unique } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.describe("@WF-090 flagging rules editor", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-090 verification creates a keyword rule, disables it and deletes it; axe and no overflow", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["verification"]);
     await page.goto("/admin/settings/verification");
     await ready(page);

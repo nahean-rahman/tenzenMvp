@@ -1,13 +1,13 @@
 // T1-00 (UX R2 N1): the workspace switcher sends each staff role to the first console page its role can see, so no
 // role lands on a dashboard it is denied (Support Agent → not /admin, Finance → not /support). M3 D4 (ADR-007 §8
-// amendment): homes skip pages behind an off release switch. M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT ships on, so
-// ticket-only staff now open the ticket queue /support/tickets (before T5-19 they opened the Help Center; the expected
+// amendment): homes skipped pages behind an off release switch. M5 D1 (T5-19): the M5 release switch ships on (removed
+// in T6-00), so ticket-only staff now open the ticket queue /support/tickets (before T5-19 they opened the Help Center; the expected
 // behaviour changed by D1).
 import { expect, test } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
 import { hydrated } from "./helpers";
 
 /**
@@ -26,7 +26,8 @@ const HOMES: Record<StaffRole, { admin: string; support: string }> = {
 };
 
 test.describe("@WF-115 role-specific console home (T1-00)", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
+  test.afterAll(async () => releaseStaffFixtures());
   test.beforeEach(async ({ page }, info) => {
     test.skip(info.project.name !== "chromium-1280", "Runs once (chromium-1280)");
     await isolateClient(page);

@@ -44,7 +44,7 @@ async function settlementRow() {
   const stl = r.body!.id as string;
   const user = await db.user.findUniqueOrThrow({
     where: { id: fin.user.id },
-    select: { id: true, name: true },
+    select: { id: true, name: true, email: true },
   });
   return { stl, actor: user, w };
 }
@@ -107,15 +107,54 @@ test.describe("@WF-074 audit logs", () => {
     expect(items.every((i) => i.actor.id === actor.id)).toBe(true);
     await expect(rows(page)).toHaveCount(items.length);
 
-    // Action filter through the form (exact name, and a group prefix), in the URL.
+    // UX-7: action group and entity type are lists, the actor is found by name (AUSR-01), all in the URL.
     await page.goto("/admin/audit");
     await listed(page);
-    await page.getByTestId("audit-filter-action").fill("settlement.created");
+    // A11Y-M6-03: fewer than 2 characters is a field error (aria-invalid, role=alert); the hint stays.
+    await page.getByTestId("audit-actor-search").fill("a");
+    await page.getByTestId("audit-actor-find").click();
+    await expect(page.getByTestId("audit-actor-search")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("audit-filters").getByRole("alert")).toHaveText(
+      "Type at least 2 characters of the name or e-mail.",
+    );
+    await expect(page.getByTestId("audit-filters")).toContainText("Search people by name or e-mail.");
+    // Seeded staff share display names: find by the unique e-mail, the result shows name and e-mail.
+    await page.getByTestId("audit-actor-search").fill(actor.email);
+    await page.getByTestId("audit-actor-find").click();
+    // A11Y-M6-02: the result count is announced politely.
+    await expect(page.getByTestId("audit-actor-status")).toHaveText("1 person found");
+    await expect(page.getByTestId("audit-actor-status")).toHaveAttribute("role", "status");
+    await expect(page.getByTestId("audit-actor-search")).not.toHaveAttribute("aria-invalid", "true");
+    await page
+      .getByTestId("audit-actor-results")
+      .getByRole("button", { name: new RegExp(actor.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })
+      .click();
+    await expect(page.getByTestId("audit-actor-chosen")).toContainText(actor.name!);
+    // UX-M6-2 / A11Y-M6-01: focus moves to "Change Actor", not <body>; the choice is announced.
+    await expect(page.getByTestId("audit-actor-change")).toBeFocused();
+    await expect(page.getByTestId("audit-actor-status")).toHaveText(`Actor set to ${actor.name}`);
+    if (info.project.name === "chromium-1280") await expectNoAxeViolations(page);
+    await page.getByTestId("audit-filter-action").getByRole("combobox").click();
+    // A11Y-M6-03 follow-up: the page stays clean with a Select open.
+    await expect(page.getByRole("option", { name: "Settlements" })).toBeVisible();
+    if (info.project.name === "chromium-1280") await expectNoAxeViolations(page);
+    await page.getByRole("option", { name: "Settlements" }).click();
+    await page.getByTestId("audit-filter-type").getByRole("combobox").click();
+    await page.getByRole("option", { name: "Settlement", exact: true }).click();
     await page.getByTestId("audit-filter-entity").fill(stl);
     await page.getByTestId("audit-apply").click();
-    await expect(page).toHaveURL(/action=settlement\.created/);
+    await expect(page).toHaveURL(/action=settlement\./);
+    await expect(page).toHaveURL(/type=Settlement/);
+    await expect(page).toHaveURL(new RegExp(`actor=${actor.id}`));
     await expect(page).toHaveURL(new RegExp(`entity=${stl}`));
+    await expect(page.getByTestId("audit-chips")).toContainText("Action: Settlements");
     await listed(page);
+    await expect(rows(page)).toHaveCount(1);
+    // An exact action from a link shows as its label in the list and the chip.
+    await page.goto(`/admin/audit?action=settlement.created&entity=${stl}`);
+    await listed(page);
+    await expect(page.getByTestId("audit-filter-action")).toContainText("Settlement created");
+    await expect(page.getByTestId("audit-chips")).toContainText("Action: Settlement created");
     await expect(rows(page)).toHaveCount(1);
     await page.goto(`/admin/audit?action=order.&entity=${stl}`);
     await listed(page);

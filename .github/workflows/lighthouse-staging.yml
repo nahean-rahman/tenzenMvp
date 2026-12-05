@@ -1,0 +1,89 @@
+name: lighthouse-staging
+# Lighthouse gate (T6-13, decision D4) on each successful Vercel deployment of `develop` or a milestone branch
+# (`m<N>-<name>`), with the same gate as e2e-preview.yml. Triggered by deployment_status, not workflow_dispatch: GitHub
+# dispatches only workflows that exist on the default branch `main`, which agents never touch (R1, B-83).
+# Pages: / (WF-001), /search?q=jute (WF-003), a seeded product page (WF-006), /buyer signed in as the seeded buyer
+# (WF-024), /supplier as the seeded supplier owner (WF-035), /admin as a 2FA-enrolled Operations staff fixture from the
+# test-support API (WF-058; TSUP-03/05, namespace reset with TSUP-04 at the end). Presets: mobile (Lighthouse default) = the gate (performance >= 85, accessibility >= 95, median of 3);
+# desktop = informational. SEO is informational (staging is noindex). Logic: scripts/lighthouse-staging.mjs.
+# Secrets are exposed only to the step that needs them; deployment URLs are not printed; actions pinned by full SHA.
+on: deployment_status
+# One Lighthouse run at a time (own group: sharing the e2e group let a newer pending e2e run cancel a pending
+# Lighthouse run). Every preview shares the staging database (ADR-002) and every remote request comes from
+# one runner IP, so two suites at once drain the same per-IP rate limits and fixtures (M6 run 47440649595: 63 failed,
+# mostly 429). Queued, not cancelled, so a gate run always finishes.
+concurrency:
+  group: staging-lighthouse
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  lighthouse:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+    steps:
+      - name: Gate on branch and secrets
+        id: gate
+        env:
+          DEPLOY_REF_RAW: ${{ github.event.deployment.ref }}
+          DEPLOY_SHA: ${{ github.event.deployment.sha }}
+          HAS_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
+          HAS_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD != '' }}
+          HAS_TSUP: ${{ secrets.STAGING_TEST_SUPPORT_SECRET != '' }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Vercel reports deployment.ref as the commit SHA: resolve the branch whose head is that commit (as e2e-preview).
+          DEPLOY_REF="$DEPLOY_REF_RAW"
+          if [[ "$DEPLOY_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            DEPLOY_REF="$(gh api "repos/$REPO/commits/$DEPLOY_SHA/branches-where-head" --jq '[.[].name | select(. == "develop" or test("^m[0-9]+-"))][0] // ""')"
+          fi
+          echo "Resolved deployment branch: ${DEPLOY_REF:-<none>}"
+          if [[ "$DEPLOY_REF" != "develop" && ! "$DEPLOY_REF" =~ ^m[0-9]+-[A-Za-z0-9._-]+$ ]]; then
+            echo "Deployment ref is not develop or a milestone branch; skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_BYPASS" != "true" ] || [ "$HAS_PASSWORD" != "true" ] || [ "$HAS_TSUP" != "true" ]; then
+            echo "VERCEL_AUTOMATION_BYPASS_SECRET, STAGING_SEED_USER_PASSWORD or STAGING_TEST_SUPPORT_SECRET not set; skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: steps.gate.outputs.run == 'true'
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: steps.gate.outputs.run == 'true'
+        # Chrome for Lighthouse is Playwright's Chromium (same pinned @playwright/test as the e2e suite).
+        run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - name: Lighthouse (mobile gate + desktop) on home, search, product, buyer, supplier and admin dashboards
+        if: steps.gate.outputs.run == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
+          TEST_SUPPORT_SECRET: ${{ secrets.STAGING_TEST_SUPPORT_SECRET }}
+          LH_RUNS: "3"
+          LH_OUT: lighthouse-reports
+        run: node scripts/lighthouse-staging.mjs
+      - name: Scan the reports for secrets before upload (security review M6 S6-1)
+        id: scan
+        if: always() && steps.gate.outputs.run == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
+          TEST_SUPPORT_SECRET: ${{ secrets.STAGING_TEST_SUPPORT_SECRET }}
+        run: ./scripts/ci/scan-artifact-secrets.sh lighthouse-reports
+      - if: always() && steps.gate.outputs.run == 'true' && steps.scan.outcome == 'success'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: lighthouse-reports
+          path: lighthouse-reports
+          if-no-files-found: ignore
+          retention-days: 3

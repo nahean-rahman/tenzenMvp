@@ -33,7 +33,6 @@ import {
   assertInquiryUploads,
   attachInquiryUploads,
   inquiryMessageDto,
-  likePattern,
   messagePreview,
   recordMessageHits,
   shownSide,
@@ -56,6 +55,7 @@ import {
 } from "./trade-access";
 import { notifyTrade } from "./trade-notify";
 import { TRADE_SIDE_EFFECTS, applySideEffect, lockInquiry, move, runTradeTransaction, type TradeContext } from "./trade-state";
+import { likePattern } from "./like";
 
 type Tab = (typeof BUYER_INQUIRY_TABS)[number];
 type InquiryAccess = Prisma.InquiryGetPayload<{ select: typeof inquiryAccessSelect }>;

@@ -71,3 +71,15 @@ export function withMaskMarkers(
   }
   return copy;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The object reference shown in the list (UX-7): the public ID (ORD-24009) when there is one; an internal UUID is
+ * shortened to its first 8 characters (`#3f9a2c1b`, the full ID stays in the detail drawer and the timeline filter).
+ */
+export function entityRefText(r: { entityPublicId?: string | null; entityId?: string | null }): string {
+  if (r.entityPublicId) return r.entityPublicId;
+  if (!r.entityId) return "—";
+  return UUID_RE.test(r.entityId) ? `#${r.entityId.slice(0, 8)}` : r.entityId;
+}

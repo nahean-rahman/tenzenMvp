@@ -124,6 +124,8 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261203100000_m5_money_trust_support", // T5-04, scope §6 S1–S10, ADR-011
       "20261204100000_m5_custom_role_refused_keys", // T5-28, M5 security review S3
       "20261204200000_m5_perf_indexes", // T5-28, M5 performance review P2-7 / P3-8
+      "20261205000000_m6_role_statement_timeout", // T6-08, KNOWN_ISSUES Perf S7 (role-level statement_timeout)
+      "20261205100000_m6_payments_cleared_at_idx", // T6-22, performance P4 (STL-10 clearances keyset index)
     ]);
   });
 

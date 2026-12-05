@@ -7,7 +7,7 @@ import { SlaIndicator, TicketPriorityBadge } from "./case-status";
 import { DefaultLink, type LinkComponent } from "./link";
 import { LoadingRegion, Skeleton, SkeletonText } from "./skeleton";
 import { EmptyState, ErrorState } from "./states";
-import { focusRing } from "./ui-classes";
+import { focusRing, tapTarget } from "./ui-classes";
 
 /** An unassigned ticket in a queue column (TKT-02 row fields the board shows). */
 export interface QueueTicket {
@@ -150,7 +150,7 @@ export function QueueBoard({
                             <Link
                               href={t.href}
                               className={cn(
-                                "t-small flex min-w-0 flex-col rounded-sm text-ink hover:underline",
+                                "t-small flex min-w-0 flex-col justify-center rounded-sm text-ink hover:underline max-md:min-h-11",
                                 focusRing,
                               )}
                             >
@@ -183,6 +183,7 @@ export function QueueBoard({
                           href={g.href}
                           className={cn(
                             "t-small self-start rounded-sm font-semibold text-ink underline",
+                            tapTarget,
                             focusRing,
                           )}
                         >

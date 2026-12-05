@@ -23,3 +23,12 @@ export const DISPUTE_TABS: readonly DisputeTab[] = ["case", "mediation", "resolu
 
 export const disputeHref = (id: string, tab?: DisputeTab) =>
   `/admin/disputes/${encodeURIComponent(id)}${tab && tab !== "case" ? `?tab=${tab}` : ""}`;
+
+/**
+ * UX-10 (M5 UX review 10): Support agents open the dispute list from the Support sidebar (scope §9 D8), which lands
+ * them in the Admin console. For staff whose home is the Support console (no Admin dashboard), the dispute pages'
+ * breadcrumb starts at "Support console" so the way back is visible.
+ */
+export function fromSupport(caps: { "admin.dashboard.view": boolean; "console.support.access": boolean }): boolean {
+  return !caps["admin.dashboard.view"] && caps["console.support.access"];
+}

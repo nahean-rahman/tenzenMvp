@@ -17,6 +17,7 @@ import {
 } from "@tenzen/shared";
 import {
   Badge,
+  Breadcrumbs,
   Button,
   Card,
   Checkbox,
@@ -64,11 +65,14 @@ export function AdminDisputesScreen({
   statusTab,
   initialQ,
   userId,
+  fromSupport = false,
 }: {
   view: DisputeListView;
   statusTab: DisputeStatusTab;
   initialQ: string | undefined;
   userId: string;
+  /** UX-10: a Support agent reached this from the Support sidebar; the breadcrumb leads back to their console. */
+  fromSupport?: boolean;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Filters>(NO_FILTERS);
@@ -136,6 +140,16 @@ export function AdminDisputesScreen({
       data-testid="disputes-screen"
     >
       <PageHeader
+        breadcrumb={
+          fromSupport ? (
+            <div data-testid="dispute-support-breadcrumb">
+              <Breadcrumbs
+                linkComponent={Link}
+                items={[{ label: "Support console", href: "/support" }, { label: "Disputes" }]}
+              />
+            </div>
+          ) : undefined
+        }
         title={view === "board" ? "Dispute Case Board" : "Dispute Management"}
         subtitle="Open disputes hold payment clearance until they are resolved."
         actions={
@@ -258,7 +272,8 @@ export function AdminDisputesScreen({
                 data-testid="dispute-search"
               />
             </FormField>
-            <Button type="submit" variant="outline" data-testid="dispute-search-submit">
+            <Button type="submit" variant="secondary" data-testid="dispute-search-submit">
+              <Search aria-hidden="true" size={16} />
               Search
             </Button>
           </form>

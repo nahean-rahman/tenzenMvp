@@ -111,11 +111,14 @@ export function AdminDisputeScreen({
   id,
   tab,
   escalationRouting,
+  fromSupport = false,
 }: {
   id: string;
   tab: DisputeTab;
   /** FF_ESCALATION_ROUTING (B-96): escalation picks a Super Admin. */
   escalationRouting: boolean;
+  /** UX-10: a Support agent's breadcrumb starts at the Support console. */
+  fromSupport?: boolean;
 }) {
   const { res, reload, set } = useResource(() => getAdminDispute(id), [id]);
   const msgs = useResource(() => loadAllMessages(id), [id]);
@@ -147,7 +150,11 @@ export function AdminDisputeScreen({
         breadcrumb={
           <Breadcrumbs
             linkComponent={Link}
-            items={[{ label: "Disputes", href: "/admin/disputes" }, { label: d.id }]}
+            items={[
+              ...(fromSupport ? [{ label: "Support console", href: "/support" }] : []),
+              { label: "Disputes", href: "/admin/disputes" },
+              { label: d.id },
+            ]}
           />
         }
         title={d.id}
@@ -355,7 +362,7 @@ function ActionsCard({
               onClick={() => setPending("assign")}
               data-testid="action-assign"
             >
-              {d.owner ? "Reassign" : "Assign Owner"}
+              {d.owner ? "Reassign Owner" : "Assign Owner"}
             </Button>
           ) : null}
           {a.startInvestigation ? (

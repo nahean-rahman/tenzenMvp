@@ -15,6 +15,7 @@ import { ApiError, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { maskAuditAmounts, type FinanceCaller } from "./finance-access";
 import { decodeCursor, encodeCursor } from "./uploads";
+import { startsWithText } from "./like";
 
 /** AUD-03: at most this many rows per export (422 `limit_reached` above it). */
 export const AUDIT_EXPORT_MAX_ROWS = 50_000;
@@ -61,7 +62,7 @@ export function auditWhere(scope: AuditScope, f: AuditFilters): Prisma.AuditLogW
   const and: Prisma.AuditLogWhereInput[] = [];
   if (!scope.full) and.push({ entityType: { in: scope.entityTypes } });
   if (f.actorId) and.push({ actorId: f.actorId });
-  if (f.action) and.push(f.action.endsWith(".") ? { action: { startsWith: f.action } } : { action: f.action });
+  if (f.action) and.push(f.action.endsWith(".") ? { action: startsWithText(f.action) } : { action: f.action });
   if (f.entityType) and.push({ entityType: f.entityType });
   if (f.entityId) {
     and.push(

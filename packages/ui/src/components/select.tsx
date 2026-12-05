@@ -1,7 +1,9 @@
 "use client";
 import * as S from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
+import { useEffect, useState } from "react";
 import { cn } from "../cn";
+import { inertOutside } from "../lib/inert-outside";
 import { useFieldProps } from "./field";
 import { controlBase, controlBorder } from "./ui-classes";
 
@@ -42,6 +44,13 @@ export function Select({
   className,
   ...aria
 }: SelectProps) {
+  // While the list is open Radix hides the rest of the page with aria-hidden and traps focus, but the hidden controls
+  // stay focusable (axe aria-hidden-focus). Making them inert matches the modal behaviour for every Select (A11Y-M6-03).
+  // Keyed on the open state as well as the content node: Radix's composed refs do not reliably report the detach on
+  // close, while the open flag does; the cleanup runs in the close commit, before Radix returns focus to the trigger.
+  const [open, setOpen] = useState(false);
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  useEffect(() => (open && content ? inertOutside(content) : undefined), [open, content]);
   const f = useFieldProps({
     id: aria.id,
     "aria-describedby": aria["aria-describedby"],
@@ -50,6 +59,8 @@ export function Select({
   });
   return (
     <S.Root
+      open={open}
+      onOpenChange={setOpen}
       {...(value !== undefined ? { value } : {})}
       {...(defaultValue !== undefined ? { defaultValue } : {})}
       {...(onValueChange ? { onValueChange } : {})}
@@ -78,6 +89,7 @@ export function Select({
         {/* Layer scale: page popovers sit above the Dialog/Drawer overlay (80) and panel (90), below toasts (100), so a
             Select inside a Dialog opens on top of it and stays clickable. */}
         <S.Content
+          ref={setContent}
           position="popper"
           sideOffset={4}
           className="tz-menu z-[95] max-h-72 min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-line bg-surface-raised shadow-raised"

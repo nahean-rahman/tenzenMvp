@@ -3,13 +3,16 @@
 // 2FA-enrolled through the real Better Auth endpoints. Mutating tests use their own fixture case (helpers.ts), so the
 // five viewport projects never share data; the seeded SUP-1015..1021 cases are only read.
 import { expect, test, type Page } from "@playwright/test";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { db, isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, hydrated } from "../shell/helpers";
 import { apiPost, caseReady, makeCase, seededCaseId, shown } from "./helpers";
 
-test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
+test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
 test.beforeEach(async ({ page }) => {
   await isolateClient(page);
@@ -139,6 +142,7 @@ test.describe("@WF-062 @WF-086 seeded cases (read-only)", () => {
 
 test.describe("@WF-062 case detail: triage", () => {
   test("@WF-062 inline PDF and image viewer, start review, then request more information", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await reviewer(page, "triage");
     const c = await makeCase({ tag: "triage", status: "submitted" });
     await page.goto(`/admin/verification/${c.caseId}`);
@@ -212,6 +216,7 @@ test.describe("@WF-062 case detail: triage", () => {
   });
 
   test("@WF-062 escalate needs a reason and an assignee", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await reviewer(page, "escalate");
     const c = await makeCase({ tag: "escalate", status: "in_review", assigneeUserId: me.id });
     await page.goto(`/admin/verification/${c.caseId}`);
@@ -232,6 +237,7 @@ test.describe("@WF-062 case detail: triage", () => {
 
 test.describe("@WF-086 compliance review", () => {
   test("@WF-086 approve: every required document, then the level (badge granted)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await reviewer(page, "approve");
     const c = await makeCase({ tag: "approve", status: "in_review", assigneeUserId: me.id });
     await page.goto(`/admin/verification/${c.caseId}/review`);
@@ -264,6 +270,7 @@ test.describe("@WF-086 compliance review", () => {
   });
 
   test("@WF-086 reject with a reason code and a comment; compliance note", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await reviewer(page, "reject");
     const c = await makeCase({ tag: "reject", status: "in_review", assigneeUserId: me.id });
     await page.goto(`/admin/verification/${c.caseId}/review`);
@@ -297,6 +304,7 @@ test.describe("@WF-086 compliance review", () => {
   });
 
   test("@WF-086 legal-field re-review: approving applies the held changes to the live profile", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await reviewer(page, "rereview");
     const c = await makeCase({
       tag: "rereview",
@@ -331,6 +339,7 @@ test.describe("@WF-086 compliance review", () => {
 
 test.describe("@WF-088 verification audit trail", () => {
   test("@WF-088 cross-supplier trail with search, event, reviewer and date filters", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await reviewer(page, "audit");
     const c = await makeCase({ tag: "audit", status: "submitted" });
     // A real decision through the API, so the trail has an event for this supplier.

@@ -12,10 +12,8 @@ import {
   PORTAL_SEARCH,
   SIDEBARS,
   portalSearchOn,
-  gatedNav,
   marketplaceGates,
   navFor,
-  type MarketplaceGates,
   type NavGroup,
 } from "./nav-config";
 import { NotificationsButton } from "./notifications";
@@ -80,7 +78,7 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
     getMarketplaceViewer(),
   ]);
   const config = cfg.ok ? cfg.data : null;
-  // D2 release switch and D-10 flags from CFG-01: off when the config read failed.
+  // D-10 flags from CFG-01: off when the config read failed.
   const gates = marketplaceGates(config?.features);
   const collections = await getCollectionLinks(config?.features.FF_COLLECTIONS === true);
   return (
@@ -111,7 +109,7 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Help link per app. The support knowledge base (WF-082) is M5: while FF_RELEASE_M5_MONEY_SUPPORT is off, /help. */
+/** Help link per app: the support console opens its knowledge base (WF-082). */
 const HELP: Record<WorkspaceKind, string> = {
   buyer: "/help",
   supplier: "/help",
@@ -125,17 +123,14 @@ function PortalTopBar({
   config,
   signInHref,
   nav,
-  gates,
   searchOn,
 }: {
   kind: WorkspaceKind;
   me: Me;
   config: PublicConfig | null;
   signInHref: string;
-  /** `portalSearchOn` for this caller: released and its results page open to the caller's role. */
+  /** `portalSearchOn` for this caller: its results page is open to the caller's role. */
   searchOn: boolean;
-  /** D2 release switches: the avatar menu hides Orders / RFQs while they are off. */
-  gates: MarketplaceGates;
   /**
    * The caller's sidebar groups, or null when the guard denied the whole workspace: then the bar is minimal (logo,
    * help, account menu to switch or sign out) with no app chip, search or menu, so nothing of the area shows.
@@ -192,16 +187,16 @@ function PortalTopBar({
             </span>
           ) : null}
           {nav ? (
-            <NotificationsButton workspace={kind} signInHref={signInHref} gates={gates} />
+            <NotificationsButton workspace={kind} signInHref={signInHref} />
           ) : null}
           <Link
-            href={kind === "support" && !gates.money ? "/help" : HELP[kind]}
+            href={HELP[kind]}
             aria-label="Help"
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-md text-ink hover:bg-neutral-100 focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent max-md:hidden"
           >
             <CircleHelp aria-hidden="true" size={20} />
           </Link>
-          <AccountMenu me={me} signInHref={signInHref} gates={gates} />
+          <AccountMenu me={me} signInHref={signInHref} />
         </div>
       </div>
     </header>
@@ -230,10 +225,8 @@ export async function PortalShell({
   const me = access.me;
   const allowed = access.status === "ok";
   const signInHref = signInPath(kind, path);
-  // D2 (review UX-6): links to pages behind an off release switch are hidden, as in the marketplace header and footer.
-  const gates = marketplaceGates(config?.features);
   // Spec 12: staff see only the console areas their role holds (shared can(), the same rule the server enforces).
-  const nav = allowed ? navFor(gatedNav(SIDEBARS[kind], gates), access.principal) : null;
+  const nav = allowed ? navFor(SIDEBARS[kind], access.principal) : null;
   return (
     <ToastProvider>
       <SearchProvider>
@@ -246,8 +239,7 @@ export async function PortalShell({
           config={config}
           signInHref={signInHref}
           nav={nav}
-          gates={gates}
-          searchOn={portalSearchOn(kind, gates, access.principal)}
+          searchOn={portalSearchOn(kind, access.principal)}
         />
         <div className="flex min-h-[calc(100dvh-64px)]">
           {nav ? <Sidebar groups={nav} appLabel={APP_LABEL[kind]} /> : null}

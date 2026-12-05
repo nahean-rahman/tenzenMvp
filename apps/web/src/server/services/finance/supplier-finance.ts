@@ -29,6 +29,7 @@ import {
 import { offsetCursor, readOffset } from "../paging";
 import { toCsv } from "../verification-review";
 import { dayRange, iso, utcDay, type Ctx } from "./common";
+import { containsText } from "../like";
 
 const DAY = 86_400_000;
 
@@ -121,7 +122,7 @@ export async function listSupplierPayments(ctx: Ctx, q: { status?: PaymentStatus
   const and: Prisma.PaymentWhereInput[] = [supplierPaymentsWhere(m.companyId)];
   if (q.status?.length) and.push({ status: { in: q.status } });
   if (q.q) {
-    const s = { contains: q.q.trim(), mode: "insensitive" as const };
+    const s = containsText(q.q.trim());
     and.push({ OR: [{ order: { publicId: s } }, { order: { buyerCompany: { name: s } } }] });
   }
   const rows = await db().payment.findMany({

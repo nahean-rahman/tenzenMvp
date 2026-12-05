@@ -3,9 +3,11 @@
 // focus (A11Y-04), staff enrolment wrong-code copy (A11Y-02), idle dialog wording/focus (A11Y-09),
 // verify-email heading (UX WF-132 nit). (Frontend, extending QA's suites.)
 import { expect, test } from "@playwright/test";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
-import { TEST_PASSWORD, createUser, isolateClient, ready, totp } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE, submitAuthForm } from "../remote";
+import { TEST_PASSWORD, isolateClient, openWithIdleWarning, ready, totp } from "../auth/helpers";
+import { enrolledStaffSession, newStaffAccount, releaseStaffFixtures } from "../auth/staff-api";
+
+test.afterAll(async () => releaseStaffFixtures());
 import {
   BUYER_OWNER,
   expectNoAxeViolations,
@@ -74,7 +76,7 @@ test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
   test("@WF-110 finance sees its areas (Finance, Disputes, Audit, Settings since M5 D1), not Verification or Moderation; verification the reverse", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.skip(
       isMobile(page),
       "Same groups in the drawer; the role matrix is unit tested (shell-a11y.test.ts)",
@@ -84,8 +86,8 @@ test.describe("@WF-110 staff navigation follows the role (spec 12)", () => {
     await page.goto("/admin");
     await hydrated(page);
     const side = page.getByTestId("portal-sidebar");
-    // ADR-007 §8 amendment (T3-30): /admin/finance ships in M5. M5 D1 (T5-19): FF_RELEASE_M5_MONEY_SUPPORT ships on,
-    // so Finance staff now see Disputes, the Finance group (Finance, Invoices, Settlements, Exceptions, Payments & FX),
+    // ADR-007 §8 amendment (T3-30): /admin/finance ships in M5. M5 D1 (T5-19): the M5 release switch ships on (removed
+    // in T6-00), so Finance staff now see Disputes, the Finance group (Finance, Invoices, Settlements, Exceptions, Payments & FX),
     // Audit logs and Settings next to Dashboard, Users, Suppliers, Orders and Shipments (M4, T4-36). Before T5-19 this
     // asserted the Finance link absent; the expected behaviour changed by D1. Each item renders for them (no denial,
     // no 404).
@@ -176,22 +178,22 @@ test.describe("@WF-131 @WF-056 error summary and focus", () => {
   test("@WF-057 enrolment: a wrong code says it didn't match and keeps it; Back to Sign In focuses the heading", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.skip(isMobile(page), "Keyboard/focus journey; runs on desktop widths");
     await isolateClient(page);
-    const u = await createUser({ tag: "enrolwrong", staffRoles: ["operations"] });
+    const u = await newStaffAccount(page, "operations", "enrolwrong");
     await page.goto("/admin/sign-in");
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     const enrol = page.getByTestId("two-factor-enrol");
     await expect(enrol.getByTestId("totp-setup-key")).toBeVisible();
     const secret = (await enrol.getByTestId("totp-setup-key").textContent())!.replace(/\s+/g, "");
     const good = totp(secret);
     const code = enrol.getByLabel("Verification code");
     await code.fill(good === "000000" ? "111111" : "000000");
-    await enrol.getByRole("button", { name: "Verify & Turn On" }).click();
+    await submitAuthForm(page, enrol.getByRole("button", { name: "Verify & Turn On" }), "/two-factor/verify-totp");
     // A11Y-02: not "sign-in expired".
     await expect(enrol.getByTestId("enrol-error")).toContainText("That code didn't match");
     await expect(enrol.getByTestId("enrol-error")).not.toContainText("expired");
@@ -220,11 +222,12 @@ test.describe("@WF-057 idle warning", () => {
   test("@WF-057 the dialog states the time left in its description and focuses Stay Signed In (A11Y-09)", async ({
     page,
   }) => {
-    test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+    test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     await isolateClient(page);
     await enrolledStaffSession(page, ["operations"], "idle-a11y");
-    // Same test hook as staff-idle-timeout.spec.ts: a 1799 s warning lead opens the warning almost at once.
-    await page.goto("/admin?tzIdleWarning=1799");
+    // Same test hook as staff-idle-timeout.spec.ts: a 1799 s warning lead opens the warning almost at once (a page
+    // clock moved forward to 1 minute before the limit on a deployed app, which ignores the hook).
+    await openWithIdleWarning(page, "/admin", "tzIdleWarning=1799");
     const d = page.getByRole("alertdialog", { name: "Your session is about to end" });
     await expect(d).toBeVisible();
     await expect(d).toHaveAccessibleDescription(

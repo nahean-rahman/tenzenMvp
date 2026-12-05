@@ -4,6 +4,7 @@
 // optional B/L ≤ 20 MB, BR-FILE-02), Mark ready for shipment (SORD-09) and Report delay (SSHP-06, BR-SHP-03). Every
 // dialog traps focus and returns it to its trigger (Dialog), keeps its fields on a failure and moves focus to the
 // first field that needs attention.
+import { deferFocus } from "@tenzen/ui/focus";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SHIPMENT_METHODS } from "@tenzen/shared";
 import {
@@ -52,9 +53,7 @@ import { firstField } from "@/lib/first-field";
 
 /** Focuses the first invalid control inside `root` (after React has rendered the errors). */
 function focusFirstInvalid(root: HTMLElement | null) {
-  requestAnimationFrame(() =>
-    root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]')?.focus(),
-  );
+  deferFocus(() => root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]'));
 }
 
 /**

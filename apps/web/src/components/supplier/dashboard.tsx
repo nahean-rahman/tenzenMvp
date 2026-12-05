@@ -58,6 +58,28 @@ function StatCard({
   );
 }
 
+function DashboardHeader({
+  firstName,
+  companyName,
+  action,
+}: {
+  firstName: string;
+  companyName: string;
+  action?: ReactNode;
+}) {
+  return (
+    <header className="flex flex-wrap items-start justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="t-h1 text-ink">Welcome back, {firstName}</h1>
+        <p className="t-body-lg mt-1 text-ink-muted">
+          Here is what needs your attention at {companyName} today.
+        </p>
+      </div>
+      {action}
+    </header>
+  );
+}
+
 /** WF-035 Supplier Portal Dashboard (SUP-05). Revenue chart and announcements are not built (B-38, flags off). */
 export function SupplierDashboard({
   firstName,
@@ -69,7 +91,16 @@ export function SupplierDashboard({
   canAddProduct: boolean;
 }) {
   const { res, reload } = useResource(getDashboard);
-  if (res.state === "loading") return <PageSkeleton label="Loading your dashboard" cards={3} />;
+  // The heading needs no dashboard data, so it renders in the first HTML (it is the page's LCP element on phones);
+  // only the figures below wait for SUP-05.
+  if (res.state === "loading") {
+    return (
+      <div className="flex flex-col gap-6">
+        <DashboardHeader firstName={firstName} companyName={companyName} />
+        <PageSkeleton label="Loading your dashboard" cards={3} heading={false} />
+      </div>
+    );
+  }
   if (res.state === "error") {
     return (
       <LoadFailure
@@ -89,22 +120,20 @@ export function SupplierDashboard({
 
   return (
     <div className="flex flex-col gap-6" data-testid="supplier-dashboard">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="t-h1 text-ink">Welcome back, {firstName}</h1>
-          <p className="t-body-lg mt-1 text-ink-muted">
-            Here is what needs your attention at {companyName} today.
-          </p>
-        </div>
-        {canAddProduct && !registrationOpen ? (
-          <Button asChild variant="primary" size="lg">
-            <Link href="/supplier/products/new" data-testid="dashboard-add-product">
-              <Plus aria-hidden="true" size={18} />
-              Add Product
-            </Link>
-          </Button>
-        ) : null}
-      </header>
+      <DashboardHeader
+        firstName={firstName}
+        companyName={companyName}
+        action={
+          canAddProduct && !registrationOpen ? (
+            <Button asChild variant="primary" size="lg">
+              <Link href="/supplier/products/new" data-testid="dashboard-add-product">
+                <Plus aria-hidden="true" size={18} />
+                Add Product
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
 
       {registrationOpen ? (
         <InlineAlert

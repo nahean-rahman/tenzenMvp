@@ -1,13 +1,200 @@
 # Final handover
-<!-- TEMPLATE -->
-Owner: release-manager. Remove the TEMPLATE marker only when this file holds real content (see the docs-sync skill).
+Owner: release-manager. Draft written 5 Dec 2026 by tech-writer (T6-24) at `a342fd7`; completed 5 Dec 2026 by tech-writer on `m6-hardening-staging` (`211090a` + docs) from the gate evidence the CTO ran in this session. Every number in this file comes from a command that was run; nothing pending is counted as done.
+
+**Status: ready for staging sign-off; not production-ready.**
+- Staging gate: GitHub Actions `e2e-preview` run 47521248247 (head `ffffa5a`, CI conclusion success, the M6 branch's Vercel preview on the staging database and environment) → `VERIFY all: PASS (5 checks, commit ffffa5a)`, and `wf-coverage.mjs --strict` (D1) green: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips, 0 in-scope WF-IDs without a passed staging test.
+- Local gate: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit d11f1f9)`.
+- Lighthouse six-page gate on staging: `LIGHTHOUSE GATE: PASS` (run 47521248246 at `ffffa5a`; earlier runs 47495601048 and 47480643027 also passed).
+- Security: `CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1`. S6-1 is closed (B-109 steps 1–2, `ba9ee71`). Every other M6 review report ends BLOCKING=0.
+- **Still pending:** the M6 merge into `develop` (the staging URL serves `develop` as of M5 until then) and the post-merge steps (RELEASE_CHECKLIST item 22: `develop` build log incl. the renditions backfill, `develop` verify and Lighthouse, B-109 follow-up re-rotation).
+- Production blockers: see "Production-readiness assessment" at the end.
 
 ## URLs (staging, API base, API docs, repo) and branch/tag
+| What | Value |
+|---|---|
+| Staging (D-26) | `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`: the Vercel Preview branch URL of `develop`, behind Vercel Authentication, noindex (`X-Robots-Tag: noindex` header and robots.txt `Disallow: /`, both checked by `verify.sh` `staging-noindex`). It serves M5 (`c53b7fc`, PR #41) until the M6 PR is merged. |
+| M6 preview | `https://tenzen-mvp-git-m6-hardening-staging-nahean-rahman-s-projects.vercel.app` (branch pattern from DEPLOYMENT_GUIDE; same staging database and environment). The M6 staging gate ran against this branch's preview deployment. |
+| API base | `/api/v1` on the staging host. Also `/api/auth/*` (Better Auth), `/api/health`, `/api/cron/*` (needs `CRON_SECRET`) and `/api/test-support/*` (staging and test only, secret header, 404 in production) |
+| API contract | [`docs/api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1, `info.version` `1.0.0-m6`, 448 operations); inventory [`docs/API_INVENTORY.md`](API_INVENTORY.md); guide [`docs/API_REFERENCE.md`](API_REFERENCE.md). A rendered `/api/docs` page is **planned**, not built. |
+| Repository | `https://github.com/nahean-rahman/tenzenMvp` (public) |
+| Branches | `develop` = staging; milestone branch `m6-hardening-staging` (PR to `develop` pending); `main` belongs to the founder, is never built and was never pushed by agents |
+| Tag | none (no release tag created) |
+
 ## Confirmed architecture
+As built, with the decisions that govern it:
+- **ADR-001 (stack).**
+  - One Next.js 16 App Router app (TypeScript, React 19) with four route groups: marketplace + buyer, `/supplier`, `/admin`, `/support`.
+  - A pnpm workspace with `apps/web`, `packages/ui`, `packages/db` and `packages/shared`.
+  - Tailwind CSS v4 from `design/tokens`, with Radix primitives.
+  - Route handlers under `/api/v1` against an OpenAPI-first contract, with Zod schemas shared with the UI.
+  - PostgreSQL 16 with Prisma 7 (Neon on staging), Better Auth (email + password, email OTP, mandatory staff TOTP, 30-minute staff idle timeout), and a private Vercel Blob store.
+  - Tests: Vitest, Playwright and axe-core.
+  - Where the build differs from the ADR text:
+    - Lighthouse runs through its Node API in `scripts/lighthouse-staging.mjs`, not through Lighthouse CI (T6-13).
+    - Sentry is not configured.
+    - Staging email uses the outbox driver, not a sandbox redirect (B-45).
+- **ADR-002 (environments, amended by D-26).**
+  - `develop` deploys to the Vercel Preview environment on the Hobby plan. All previews share the free Neon database `tenzen-staging`.
+  - Staging runs with `APP_ENV=staging`, `ROBOTS_NOINDEX=true` and `MARKETING_MODE=off`.
+  - Production builds are blocked in three ways (DEPLOYMENT_GUIDE).
+  - Jobs: Hobby allows only daily cron and Vercel Cron runs only on production, so the jobs are meant to run from `staging-cron.yml` in GitHub Actions. That workflow does not run yet (B-83).
+- **ADR-012 (remote test harness).**
+  - Staging has no controllable clock.
+  - Remote journeys create namespaced fixtures (TSUP-03), age only their own rows (TSUP-07), call the real cron routes with `CRON_SECRET`, read two stored facts (TSUP-08) and reset their namespace (TSUP-04).
+  - Audit rows are never deleted.
+  - Test-support answers 404 in production.
+- Other ADRs:
+
+  | ADR | Topic |
+  |---|---|
+  | ADR-003 | Local PostgreSQL without Docker |
+  | ADR-004 | Private file storage |
+  | ADR-005 | Optimistic concurrency |
+  | ADR-006 | Search and visibility |
+  | ADR-007 | SEO; the §8 release switches are all removed |
+  | ADR-008 | Trade state machines |
+  | ADR-009 | Private trade file reads |
+  | ADR-010 | Orders and shipments |
+  | ADR-011 | Money, disputes and support |
+
+  The architecture overview is in `docs/SYSTEM_ARCHITECTURE.md`.
+
 ## Counts (required / implemented / tested / verified): screens, features, APIs, workflows
+Sources (all counted 5 Dec 2026 in this session, not estimated):
+- `docs/WIREFRAME_INVENTORY.md`: 132 WF rows; Scope `in` 120, `tracking-only` 5, `manual` 1, `deferred` 6; Status `done` 126, `todo` 6 (the deferred rows).
+- `docs/TRACEABILITY.md`: 132 WF rows; Status `Done` 126, `todo` 6; every Done row lists tests; the 6 `todo` rows (WF-092, 093, 094, 096, 097, 104) have no tests and no route.
+- `docs/API_INVENTORY.md`: 448 rows; Scope `in` 355, `proposed` 74, `test-only` 7, `tracking-only` 5, `manual` 7; Status `done` 448; no row without tests.
+- `docs/FEATURE_INVENTORY.md`: 210 rows; Scope `in` 163, `proposed` 35, `deferred` 12.
+- `node scripts/trace-check.mjs M6` → `TRACE M6: PASS (wireframe files=132, screens 126/126 done, APIs 448/448 done)`.
+- Staging run 47521248247, `wf-coverage.mjs --strict` (D1).
+
+| Item | Required | Implemented | Tested (local gate `d11f1f9`) | Verified on staging (D1, run 47521248247) |
+|---|---|---|---|---|
+| Screens (WF-IDs) | 132 wireframes: 126 in scope (120 `in`, 5 tracking-only WF-020…023 and WF-054, 1 manual WF-052) + 6 deferred by ruling (WF-092, 093, 094, 096, 097, 104) | 126 / 126 Done in TRACEABILITY | 126 / 126 have a passing test tagged `@WF-xxx` (TRACE M6 126/126; e2e 3599 passed / 0 failed) | **126 / 126** in-scope WF-IDs have at least one passed staging test (0 with zero passed). For the 22 smoke-only WF-IDs the staging evidence is render-level (see "Limits of the remote evidence") |
+| APIs | 448 rows: 355 in, 74 proposed (behind off flags), 7 test-only, 5 tracking-only, 7 manual | 448 / 448 done | 448 / 448 list their tests (TRACE M6 448/448); API suite 1372 passed | exercised through the staging e2e run (1866 passed, 0 failed); there is no per-API staging count |
+| Features | 210 rows: 163 in, 35 proposed, 12 deferred | see FEATURE_INVENTORY. Its status column was not back-filled for M0 and still carries "gate pending" labels from M3–M5, so screens and APIs are the reliable counts | — | — |
+| Journeys | 4: J1 buyer, J2 RFQ, J3 supplier, J4 admin (`docs/GOALS.md`) | 4 / 4 have tagged e2e tests | passed in the local gate | **4 / 4**: J1 6/6, J2 3/3, J3 6/6, J4 9/9 ran and passed, 0 skipped, 0 failed |
+
+The status machines for Order, Inquiry, RFQ, Quotation, Dispute and Ticket follow `docs/WORKFLOWS.md`, and every transition writes an audit row (BR-GEN-08).
+
 ## Test evidence, security audit, performance report, deployment verification
+- **Local gates.**
+  - M0–M5 were merged through `scripts/merge-milestone.sh` (PROGRAM_STATE: M0–M5 `verified`; PRs #5, #8, #9, #10, #25, #41).
+  - M6: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit d11f1f9)`: lint, typecheck, unit 1974, migrations, API 1372, e2e 3599 passed / 0 failed (M0–M6 regression), TRACE M6 126/126 screens and 448/448 APIs, DOCS PASS (`docs/TEST_RESULTS.md`). `d11f1f9` includes `9c7817f`, `d53f660`, `325f90b` and `ffffa5a`.
+  - History: the earlier local gate `VERIFY M6: PASS (8 checks, commit 58e411c)` (e2e 3594 passed) predates those commits.
+- **Staging gate** (run 47521248247, `e2e-preview`, head `ffffa5a`, CI conclusion success): `VERIFY all: PASS (5 checks, commit ffffa5a)` — e2e, traceability, docs, staging-noindex, staging-health all passed.
+  - Playwright: 1866 passed, 0 failed, 2 flaky, 2742 skipped. The skips are remote-mode guards and by-design width guards; `--strict` counts any `NEEDS_*` journey skip as a failure, and there were none.
+  - `wf-coverage.mjs --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips; 0 in-scope WF-IDs without a passed test.
+  - Report handling: redaction replaced 5 values, the secret scan found 0 hits, and the upload was done.
+  - History: run 47505419563 (head `ba9ee71`) — its verify step passed (`VERIFY all: PASS (5 checks, commit ba9ee71)`; Playwright 1867 passed, 0 failed, 1 flaky `@WF-120`), but its CI conclusion was `failure` at the pre-upload secret-scan step: the bypass header appeared in a failed request's error text in `results.json`. The upload was skipped and nothing was published. That is why `ffffa5a` was made (redaction before the scan; no HTML report on remote runs).
+- **Limits of the remote evidence** (reviewer N-4, KNOWN_ISSUES "Remote evidence depth"):
+  - For the WF-IDs whose only remote test is a staging smoke, the staging evidence is render-level only: the screen renders for its role with no error state, no overflow and a clean axe scan. Those smokes run at 1280 only (WF-004 also at 375).
+  - Their workflows are proven by the local suites and the API tests.
+  - Remote auth calls are paced and wait out 429s. A rate-limit regression would therefore show as a slow run, not as a failure.
+- **Security** (`docs/SECURITY_AUDIT.md`, `docs/reviews/M6/security.md`):
+  - Final line after the re-check at `ba9ee71`: `SECURITY: CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1`.
+  - S6-1 (CRITICAL) closed: code fix `277b651` plus B-109 steps 1–2 (`ba9ee71`: all earlier artifacts deleted, staging secrets rotated).
+  - Open: S6-1R (MEDIUM, founder `audit_logs` review, B-109 step 3) and S6-4 (LOW, Dependabot alerts and CodeQL off, B-109 step 4; secret scanning with push protection is now on).
+  - S6-5 fixed (`minimatch` 11.0.10, `325f90b`). `pnpm audit`: no known vulnerabilities.
+- **Performance** (`docs/PERFORMANCE_REPORT.md`): staging Lighthouse run 47521248246 (`ffffa5a`), mobile median, `LIGHTHOUSE GATE: PASS` (perf ≥ 85, a11y ≥ 95):
+
+  | Page | Perf | A11y |
+  |---|---|---|
+  | home | 100 | 100 |
+  | search `/search?q=jute` | 97 | 100 |
+  | product PRD-5203 | 98 | 100 |
+  | buyer dashboard | 99 | 100 |
+  | supplier dashboard | 100 | 100 |
+  | admin dashboard | 96 | 100 |
+
+  History: runs 47495601048 (`d53f660`) and 47480643027 (`68b74b7`) also passed. API p95 is within the ADR-006 budgets; bundle budget PASS.
+- **Review panel** (`docs/reviews/M6/`): reviewer, ux-reviewer, accessibility, performance, seo and qa end BLOCKING=0 after fixes; security as above.
+- **Deployment verification** (DEPLOYMENT_GUIDE, T6-15):
+  - Migrations and the fictional seed on the staging DB are proven from `vercel inspect --logs`. The build log of the gate deployment `tenzen-5qgdz4t4y` (`ffffa5a`) shows `26 migrations found in prisma/migrations` and `No pending migrations to apply.`, so `20261205100000_m6_payments_cleared_at_idx` is applied; then the seed (`seed: users 46`, products logged) and `Deployment completed` (RELEASE_CHECKLIST item 3). Earlier: m6 preview `eebe381`, `develop` `c53b7fc`.
+  - The renditions-backfill proof is still pending: it is checked in the `develop` build log after the merge (RELEASE_CHECKLIST item 4).
+  - `staging-noindex` and `staging-health` passed in run 47521248247.
+  - Staging safety (DEPLOYMENT_GUIDE "Staging safety", DECISIONS): `MARKETING_MODE=off` on Preview and `live` refused outside production; no pixels or feeds (D-11); email uses the `outbox` driver (stored, never sent; B-45); no payment provider, payment statuses are Finance tracking records (D-24); no SMS integration; production builds blocked.
+  - Checklist with per-item status and owners: `docs/RELEASE_CHECKLIST.md`.
+
 ## Monitoring configuration
+- **Not configured:** Sentry (`SENTRY_DSN`) and PostHog (`NEXT_PUBLIC_POSTHOG_*`). D-26 allows staging to run without them until keys exist. No alerting is set up.
+- **Available today:**
+  - `vercel logs <deployment-url>` and `vercel inspect --logs`.
+  - `GET /api/health`, which returns `{"status":"ok","db":"ok",…}` or 503.
+  - GitHub Actions results for `ci`, `security`, `e2e-preview` and `lighthouse-staging`.
+  - Audit rows (AUD-01 in the admin console) for every state change, test-support call, purge and export.
+
 ## Staging test accounts (location in password manager; no secrets here)
+- **Who they are:** 46 fictional seed users on `@example.test`, covering buyers, suppliers and every staff role. They are listed in `docs/DATABASE_SCHEMA.md` "Seed accounts" and defined in `packages/db/seed/` (sample data per `docs/spec/11-sample-data.md`; `database/seed/` holds the seed assets and README).
+- **Password:** one shared staging password. It is kept in the founder's password manager, as the Vercel Preview variable `SEED_USER_PASSWORD` and as the GitHub Actions secret `STAGING_SEED_USER_PASSWORD`. It was rotated under B-109 step 2 (`ba9ee71`), and B-109 follow-up (b) rotates it once more after the M6 merge. The value is never written to the repository or to chat.
+- **Staff 2FA:**
+  - Staff need TOTP. Seeded staff accounts are not enrolled on staging; enrolment happens at the first sign-in.
+  - CI uses throwaway test-support staff fixtures instead.
+- **Access to the host:** staging is behind Vercel Authentication. Reviewers need access to the Vercel team, or the automation bypass (CI only).
+
 ## Known issues and blockers
+- Full lists: [`docs/KNOWN_ISSUES.md`](KNOWN_ISSUES.md) and [`docs/BLOCKERS.md`](BLOCKERS.md).
+- **Founder items that matter for this release:**
+  - **B-109** (security S6-1 / S6-1R / S6-4). Steps 1–2 are done (`ba9ee71`: every earlier workflow artifact deleted; the bypass, `TEST_SUPPORT_SECRET`, `CRON_SECRET` and the seed user password rotated with their GitHub copies), which closed S6-1. Open:
+    - step 3: review staging `audit_logs` rows with action `test_support.%` and the `example.test` staff users since 29 Nov 2026 (S6-1R, medium);
+    - step 4: turn on Dependabot alerts and CodeQL, and consider making the repository private (S6-4, low);
+    - follow-ups: do not redeploy `develop` before the M6 merge; after the merge, rotate `TEST_SUPPORT_SECRET`, `CRON_SECRET` and `SEED_USER_PASSWORD` once more, then redeploy `develop`.
+  - **B-83.** The staging cron schedule never runs, because GitHub schedules run only from the default branch `main`, and dispatch answers 404. Fix: set the default branch to `develop`.
+  - **B-107** (issue #43). A refund in a Failed settlement: logged only, behaviour unchanged.
+  - **B-108** (issue #44). The meaning of "re-verified on staging". The CTO adopted the proposed default as D1, which the staging gate applied.
+  - **B-54.** `.env.example` still lacks the name `TEST_SUPPORT_SECRET`.
+  - **B-45.** Email provider and sender domain.
+  - **B-55.** Several proposed rules are enforced under a "strictest reading" policy without founder confirmation.
+  - **B-103.** The $50,000 two-person bar applies per batch (the aggregate flag is off).
+  - **B-96…B-106.** M5 defaults behind off flags.
+  - **B-84…B-95** and **B-49…B-59.** Earlier defaults, all listed in BLOCKERS.
+- **Test and CI issues:**
+  - `@WF-120` upload test (`e2e/design-system/upload.spec.ts:79`) is flaky at chromium-1280 (runs 47440649595 and 47505419563, passed on retry; run 47521248247 had 2 flaky tests): should-fix, qa lane.
+  - CI report redaction (`ffffa5a`): remote runs redact the known secret values before the scan and write no HTML report, so the remote artifact holds `results.json` and `verify-output.log` only. Confirmed in run 47521248247: 5 values redacted, secret scan 0 hits, upload done.
+- **Open review notes** (non-blocking): UX-M6-4, A11Y-M6-07, SEO-M6-03/04, perf P5 (staging DB collation), reviewer N-3 (the export audit count is taken at start), and N-4 (above).
+- **Operational notes:**
+  - A full staging e2e run takes about 2.5 hours.
+  - A 2FA verify that returns 429 still counts toward the 5-attempt limit.
+
 ## Maintenance and operations
+- **Deploy:** merge a PR into `develop`. Vercel builds it with `scripts/vercel-build.sh`: generate, `prisma migrate deploy` on the unpooled URL, the idempotent fictional seed with guarded repairs, the renditions backfill (on `develop` builds), then `next build`.
+- **Rollback:** revert on a branch and open a PR into `develop`. Migrations are forward-only, so write a fix migration (DEPLOYMENT_GUIDE "Rollback procedure").
+- **CI on every staging deployment:**
+  - `e2e-preview.yml` runs `verify.sh all --base-url` and then `wf-coverage.mjs --strict`.
+  - `lighthouse-staging.yml` runs the six-page gate.
+  - Both share the `staging-shared-db` concurrency group.
+  - Remote reports are redacted (`scripts/ci/redact-artifact-secrets.mjs`, `ffffa5a`), then pass a secret scan before upload (the scan is the gate), and are kept 3 days. Remote runs write no HTML report.
+  - `security.yml` runs on PRs and weekly.
+- **Jobs:**
+  - `staging-cron.yml` lists CRON-01/02/03/04/05/07/08/09/10 and the `staging-flags` guard. It needs B-83 before it runs.
+  - **Post-merge step for M6:** remove `rate-limits-purge` from `PENDING_ROUTES` and update the pin in `packages/shared/src/feature-flags.test.ts`.
+- **Secrets:**
+  - They are kept only in Vercel and GitHub and are set with `scripts/ops/staging-secrets.sh`, which prints names only.
+  - Agents never read `.env*` files and never print a secret value.
+- **Docs:**
+  - `docs/PROJECT_STATUS.md` and `docs/PROGRAM_STATE.json` hold the program state.
+  - `node scripts/docs-check.mjs <M>` and `node scripts/trace-check.mjs <M>` are the documentation gates.
+- **Resilience and session recovery:** `docs/OPERATIONS_RESILIENCE.md`.
+
 ## Production-readiness assessment (explicit gaps)
+**V1 is ready for staging sign-off. It is not production-ready.** Production is out of V1 scope: V1 targets a verified staging URL, and only the founder can create a production environment. Staging sign-off rests on the M6 gate evidence above, after the M6 merge and the post-merge `develop` verify.
+
+Production blockers and known gaps:
+
+| # | Gap | Source |
+|---|---|---|
+| 1 | SEO-17: draft legal pages (`/legal/*`, D-19 placeholders) and DRAFT help articles would be indexable and listed in the sitemap in production | KNOWN_ISSUES (SEO-17 / SEO-M6-05), SEO review M6 |
+| 2 | No production environment, domain, DNS or database. `APP_ENV=production` must be set with an `https:` `APP_BASE_URL`, or the app refuses to start (`31648b4`); `MARKETING_MODE` must be decided | DEPLOYMENT_GUIDE "Production" |
+| 3 | S6-1R: the founder's review of staging `audit_logs` rows with `test_support.%` is still open | B-109 step 3, SECURITY_AUDIT |
+| 4 | S6-4: Dependabot alerts and CodeQL are off; the repository is public | B-109 step 4, SECURITY_AUDIT |
+| 5 | Open founder blockers: B-83 (no scheduled jobs on staging; no production scheduler decided), B-107 (refund in a Failed settlement), B-108 (meaning of staging re-verification; D1 adopted by the CTO), B-54 (`.env.example` name), B-109 steps 3–4 | BLOCKERS |
+| 6 | Unapproved business rules: 119 rules are `proposed` in BUSINESS_RULES; 74 proposed API rows and 35 proposed features sit behind off flags (B-49…B-106); B-55 rules are enforced under a "strictest reading" policy without founder confirmation | BUSINESS_RULES, API_INVENTORY, FEATURE_INVENTORY, BLOCKERS |
+| 7 | Email: no verified sending domain or live provider setup; staging uses the outbox (B-45). The per-company invitation cap (M1 L-5) is needed before live email | B-45, SECURITY_AUDIT |
+| 8 | Payments: no payment provider. Statuses are tracking records set by Finance, and no funds move (D-24). Live payments need a new integration, ADR and founder approval | D-24 |
+| 9 | Monitoring: no Sentry or PostHog, no alerting | D-26 |
+| 10 | Finance controls: the two-person bar applies per batch (B-103, medium); any two holders of `admin.finance.settle` satisfy it (B-106) | SECURITY_AUDIT |
+| 11 | Open low security items: M1 L-1 (bank-detail change needs no re-auth), L-3 rest, L-4 (invite token in the URL), L-6a (CDN cache after detach); M2 L-6/L-7 caps (B-67); M4 L-2 reminder cooldown (B-89); M5 S7 (B-19, flag off) | SECURITY_AUDIT |
+| 12 | Uploads are not virus-scanned | KNOWN_ISSUES |
+| 13 | Marketing (GA4, Meta, feeds) is deferred to after V1 (D-11). Any feed must make image URLs absolute | D-11, SEO review M6 |
+| 14 | Perf P5: the staging and production DB collation has not been checked for the prefix searches | KNOWN_ISSUES |
+| 15 | Release steps still pending for staging itself: the M6 merge and the post-merge steps (`develop` build log incl. the renditions-backfill proof, `develop` verify and Lighthouse, B-109 follow-up re-rotation) | RELEASE_CHECKLIST items 4, 21, 22 |

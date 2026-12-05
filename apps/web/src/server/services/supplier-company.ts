@@ -29,7 +29,6 @@ import {
 import type { z } from "zod";
 import { actorOf, audit, transition, type RequestMeta } from "../audit";
 import { BANK_ENC_KEY_VERSION, decryptField, encryptField, last4Of } from "../bank-crypto";
-import { primaryBaseUrl } from "../base-url";
 import { now } from "../clock";
 import { bumpVersion, versionedUpdate } from "../concurrency";
 import { db } from "../db";
@@ -86,13 +85,14 @@ function legalLocked(c: CaseRow | null): boolean {
 
 /**
  * Display URL of a stored profile image path (review M1 R2): an upload is shown with the URL `servingUrls` picked
- * (public UPL-09 only while the company is public, else the authorised UPL-05 path); other stored URLs unchanged.
+ * (public UPL-09 only while the company is public, else the authorised UPL-05 path); other stored URLs unchanged
+ * (root-relative paths stay root-relative, T6-10: same origin as the page).
  */
 const fileUrl = (path: string | null, urls: Map<string, string>): string | null => {
   if (!path) return null;
   const id = uploadIdOf(path);
   if (id && urls.has(id)) return urls.get(id)!;
-  return path.startsWith("/") ? `${primaryBaseUrl()}${path}` : path;
+  return path;
 };
 const uploadIdOf = (path: string): string | null => {
   const m = /\/api\/v1\/files\/([0-9a-f-]{36})$/i.exec(path);
@@ -504,7 +504,7 @@ async function writeCatalogs(tx: DbOrTx, companyId: string, catalogs: { uploadId
   }
 }
 
-async function writeBank(tx: DbOrTx, companyId: string, input: BankInput, userId: string) {
+export async function writeBank(tx: DbOrTx, companyId: string, input: BankInput, userId: string) {
   await tx.supplierBankAccount.updateMany({
     where: { supplierId: companyId, isPrimary: true, deletedAt: null },
     data: { isPrimary: false, deletedAt: now() },

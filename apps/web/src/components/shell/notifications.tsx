@@ -12,7 +12,7 @@ import {
   unreadCount,
 } from "./client-api";
 import { safeInternalPath, timeAgo } from "./format";
-import { notificationsHref, type MarketplaceGates, type MarketplaceViewer } from "./nav-config";
+import { notificationsHref, type MarketplaceViewer } from "./nav-config";
 import type { AppNotification, ApiResult, NotificationPage, WorkspaceKind } from "./types";
 
 type Load =
@@ -35,7 +35,6 @@ const toLoad = (r: ApiResult<NotificationPage>): Load =>
 export function NotificationsButton({
   workspace,
   signInHref,
-  gates,
   viewer,
 }: {
   workspace?: WorkspaceKind | undefined;
@@ -43,8 +42,6 @@ export function NotificationsButton({
   viewer?: Pick<MarketplaceViewer, "buyerAccount" | "supplierMember"> | undefined;
   /** Where "Sign in again" goes when the session has expired. */
   signInHref: string;
-  /** D2 release switches: "View all" (the M5 notification centre) shows only while `money` is on. */
-  gates?: Partial<MarketplaceGates> | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState<number | null>(null);
@@ -91,7 +88,7 @@ export function NotificationsButton({
     void load();
   };
 
-  const centre = notificationsHref(workspace ?? null, gates, viewer);
+  const centre = notificationsHref(workspace ?? null, viewer);
 
   const openItem = async (n: AppNotification) => {
     setOpen(false);

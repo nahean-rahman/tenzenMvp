@@ -7,7 +7,8 @@
 // responses (KB-08), and the loading / error / not-found / session-expired states. Every state change writes an
 // audit row (BR-GEN-06). Runs at 375, 768 and 1280.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import {
   apiWrite,
@@ -27,6 +28,9 @@ import {
   wideOnly,
 } from "./fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 /** A11Y-1 (M5 accessibility): after an action removed its trigger, focus is on something in the page, never <body>. */
 const expectFocusKept = (page: Page) =>
   expect
@@ -39,7 +43,7 @@ const expectFocusKept = (page: Page) =>
     .toBe(true);
 
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 const detail = (page: Page) => page.getByTestId("support-ticket-detail");
@@ -60,6 +64,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 assign an Open ticket to an agent: Assigned, assignee shown, audited (TKT-06, BR-TKT-10)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "assign");
     const buyer = await makeBuyer("assign");
     const t = await createTicket(page, buyer, { subject: "Cannot add a second delivery address" });
@@ -73,6 +78,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await expect(page.getByTestId("ticket-pending")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
 
+    await expect(page.getByTestId("ticket-assign")).toHaveText("Assign Ticket"); // UX-11: verb + object
     await page.getByTestId("ticket-assign").click();
     const dialog = page.getByRole("dialog", { name: `Assign ${t.id}` });
     await expect(dialog).toBeVisible();
@@ -84,6 +90,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await expect(toast(page, `${t.id} assigned to ${me.name}`)).toBeVisible();
     await expect(detail(page)).toHaveAttribute("data-status", "assigned");
     await expect(page.getByTestId("ticket-assignee")).toHaveText(me.name);
+    await expect(page.getByTestId("ticket-assign")).toHaveText("Reassign Ticket");
     await expect(page.getByTestId("ticket-pending")).toBeVisible();
     await expect(page.getByTestId("ticket-resolve")).toBeVisible();
 
@@ -97,6 +104,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
     page,
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "reply");
     const supplier = await makeSupplierOwner("reply");
     const api = await userApi(supplier.email);
@@ -153,6 +161,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 Mark Pending pauses the SLA; Resume and a requester reply restart it (BR-TKT-03, BR-TKT-13)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "pending");
     const buyer = await makeBuyer("pending");
     const api = await userApi(buyer.email);
@@ -207,6 +216,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 resolve needs a type and a summary; the resolution shows and the SLA stops (BR-TKT-04)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "resolve");
     const buyer = await makeBuyer("resolve");
     const t = await createTicket(page, buyer, { category: "order", assigneeId: me.id });
@@ -250,6 +260,7 @@ test.describe("@WF-079 ticket detail journeys", () => {
   test("@WF-079 reopen within 30 days returns to Assigned; after 30 days a new linked ticket opens (BR-TKT-06)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const me = await staffSession(page, ["support"], "reopen");
     const buyer = await makeBuyer("reopen");
     const t = await createTicket(page, buyer, { assigneeId: me.id });
@@ -424,6 +435,15 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await kb.getByRole("button", { name: "Search" }).click();
     const list = page.getByTestId("ticket-kb-list");
     await expect(list).toBeVisible();
+    // A11Y-6: below md the article title link's hit area is at least 44 px tall. Since UX-M6-7 (94d8566) the link
+    // itself is that hit area (a block of min-h-11, no ::after box any more), so its own box is measured.
+    if ((page.viewportSize()?.width ?? 1280) < 768) {
+      const hit = await list
+        .locator("[data-kb-article] :is(h2, h3, h4) a")
+        .first()
+        .evaluate((a) => a.getBoundingClientRect().height);
+      expect(hit).toBeGreaterThanOrEqual(44);
+    }
     const insert = list.getByRole("button", { name: /^Insert link to ".+" into the reply$/ }).first();
     const label = (await insert.getAttribute("aria-label"))!;
     const title = /^Insert link to "(.+)" into the reply$/.exec(label)![1]!;

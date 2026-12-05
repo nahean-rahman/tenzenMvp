@@ -71,9 +71,16 @@ export function KbArticleCard({
             compact ? "t-small font-semibold" : "t-body-strong",
           )}
         >
+          {/*
+           * UX-M6-7: a title can wrap onto several lines at 375, where tapTarget's centred ::after box misplaces the
+           * hit area of an inline link. Below md the link is a block of at least 44 px instead (ui-classes note).
+           */}
           <Link
             href={a.href}
-            className={cn("rounded-sm [overflow-wrap:anywhere] hover:underline", focusRing)}
+            className={cn(
+              "rounded-sm [overflow-wrap:anywhere] hover:underline max-md:block max-md:min-h-11",
+              focusRing,
+            )}
           >
             {a.title}
           </Link>

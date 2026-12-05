@@ -69,6 +69,7 @@ import {
   type TradeContext,
 } from "./trade-state";
 import { uploadContentPath } from "./uploads";
+import { containsText } from "./like";
 
 export const QUOTATION_ATTACH_TYPE = "Quotation";
 const ATTACH_PURPOSE = "quotation_attachment";
@@ -1177,7 +1178,7 @@ export async function listSupplierQuotations(ctx: SessionContext, q: SupplierQuo
   if (q.rfqId) filters.push({ rfq: { publicId: q.rfqId } });
   if (q.inquiryId) filters.push({ inquiry: { publicId: q.inquiryId } });
   if (q.q) {
-    const contains = { contains: q.q, mode: "insensitive" as const };
+    const contains = containsText(q.q);
     filters.push({
       OR: [
         { publicId: contains },

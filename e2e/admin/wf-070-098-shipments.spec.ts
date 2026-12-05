@@ -10,13 +10,17 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, expectTableFitsBox } from "../design-system/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import { pdfFile } from "../supplier/helpers";
 import { apiPost, auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
 import { isoDay, makeOrder, makeShipment, parties, token } from "./order-fixtures";
 
+// T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseStaffFixtures());
+
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
 
 async function open(page: Page, path: string) {
@@ -80,6 +84,7 @@ test.describe("@WF-070 shipment monitoring", () => {
   test("@WF-070 tabs with counts, exception column, top causes, no on-time chart, search and empty states", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const f = await monitorFixture();
     await staffPage(page, ["operations"]);
@@ -159,6 +164,7 @@ test.describe("@WF-070 shipment monitoring", () => {
   test("@WF-070 roles: Finance and Support read; Verification and Moderator are denied (page and API)", async ({
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const f = await monitorFixture();
     for (const role of ["finance", "support"] as const) {
@@ -226,6 +232,7 @@ test.describe("@WF-098 shipment detail", () => {
   test("@WF-098 detail sections, nudge supplier, ops note, put order on hold (with audit rows)", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const p = await parties();
     const o = await makeOrder(p, "in_transit");
@@ -290,6 +297,7 @@ test.describe("@WF-098 shipment detail", () => {
   test("@WF-098 Mark delivered needs evidence; the order steps to Delivered; then nudge the buyer to confirm", async ({
     page,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const p = await parties();
     const o = await makeOrder(p, "ready_for_shipment");
@@ -337,6 +345,7 @@ test.describe("@WF-098 shipment detail", () => {
   test("@WF-098 roles: Disputes may only hold; Finance reads only; server refuses their manage calls", async ({
     browser,
   }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const p = await parties();
     const o = await makeOrder(p, "in_transit");
@@ -367,6 +376,7 @@ test.describe("@WF-098 shipment detail", () => {
   });
 
   test("@WF-098 spec 10 states: loading, error with Try Again, not found", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(120_000);
     const p = await parties();
     const o = await makeOrder(p, "shipped");

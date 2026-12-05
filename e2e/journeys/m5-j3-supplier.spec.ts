@@ -12,17 +12,17 @@
 //   13. the supplier follows it: Scheduled → Processing → Paid on its settlement record, the notice opens it with the
 //       reference and the bank's last four digits, Payment History (WF-054) lists it and the order shows Settled;
 //   the audit timeline (WF-074) holds every settlement step with its actor.
-// Local only (trade fixtures and the database). 375 / 768 / 1280.
-import { expect, test, type Page } from "@playwright/test";
+// Local and remote (T6-16): fixtures and "+3 days" through the test-support API when TEST_SUPPORT_SECRET is set, the
+// run's database otherwise (./trade.ts); every check reads the product API. The two approvers are two Finance fixtures.
+// 375 / 768 / 1280.
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { formatDate } from "@tenzen/shared";
-import { REMOTE } from "../remote";
-import { NEEDS_TRADE_FIXTURES } from "./m3-helpers";
+import { releaseStaffFixtures } from "../auth/staff-api";
 import {
   auditOf,
   checkPage,
   clearanceClock,
   confirmDeliveryApi,
-  db,
   inTransitOrder,
   notices,
   openNotice,
@@ -36,11 +36,38 @@ import {
   visit,
   write,
 } from "./m5-helpers";
+import {
+  NEEDS_TRADE_HARNESS,
+  TRADE_RUNNABLE,
+  apiAs,
+  auditRows,
+  getJson,
+  releaseTrade,
+  staffApi,
+} from "./trade";
 
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_TRADE_FIXTURES);
+  test.skip(!TRADE_RUNNABLE, NEEDS_TRADE_HARNESS);
   qaWidthsOnly();
 });
+// Trade namespaces first (their rows reference the staff fixtures), then the staff namespaces.
+test.afterEach(releaseTrade);
+test.afterAll(releaseStaffFixtures);
+
+/** STL-03 (Finance / Super Admin): the settlement with its items and approvers. */
+type Settlement = {
+  id: string;
+  status: string;
+  requiresSecondApproval: boolean;
+  gross: { amountMinor: number } | null;
+  bankLast4: string | null;
+  payoutReference?: string | null;
+  firstApprovedBy: { id: string | null } | null;
+  secondApprovedBy: { id: string | null } | null;
+  items: { paymentId: string | null }[];
+};
+const settlement = (reader: APIRequestContext, id: string) =>
+  getJson<Settlement>(reader, `/api/v1/admin/finance/settlements/${id}`);
 
 const OPS = "/admin/finance?tab=operations";
 const usd = (minor: bigint) =>
@@ -59,17 +86,19 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
   }) => {
     test.setTimeout(480_000);
     const w = await tradeWorld("j3");
+    // Reads through AORD-02 / PAY-09 / STL-01/03 / AUD-01 as a Super Admin (amounts unmasked).
+    const reader = (await staffApi("super_admin", "j3-reader")).api;
     // 40,000 bags: the order (and its payment) is over $50,000.
     const { orderId } = await inTransitOrder(w, 40_000);
     await confirmDeliveryApi(w, orderId);
-    let st = await orderState(orderId);
+    let st = await orderState(reader, orderId);
     expect(st.status).toBe("delivered");
     expect(st.payment.status).toBe("pending_clearance");
     const amount = st.payment.amountMinor;
     expect(amount).toBeGreaterThan(5_000_000n);
-    expect(await notices(w.s.owner.id, "order.delivery_confirmed_supplier", orderId)).toHaveLength(
-      1,
-    );
+    const supApi = await apiAs(w.s.owner.email);
+    const buyerApi = await apiAs(w.b.owner.email);
+    expect(await notices(supApi, "order.delivery_confirmed_supplier", orderId)).toHaveLength(1);
 
     // ---- The supplier follows the clearance (WF-053) ------------------------------------------------------------------
     const sup = await userOn(browser, w.s.owner.email);
@@ -97,7 +126,7 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
     );
 
     // ---- +3 days; 11b. Finance clears it -------------------------------------------------------------------------------
-    await clearanceClock(orderId, 3);
+    await clearanceClock(w, orderId, 3);
     const fin1 = await staffOn(browser, ["finance"], `J3 Finance One ${w.tok.slice(0, 4)}`);
     await visit(fin1.page, `${OPS}&view=eligible`);
     await fin1.page.getByTestId("clearance-search").fill(orderId);
@@ -107,13 +136,13 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
     await expect(fin1.page.getByRole("dialog")).toContainText(usd(amount));
     await fin1.page.getByTestId("clear-dialog-confirm").click();
     await expect(fin1.page.getByText("Payment cleared", { exact: true }).first()).toBeVisible();
-    st = await orderState(orderId);
+    st = await orderState(reader, orderId);
     expect([st.status, st.payment.status]).toEqual(["completed", "cleared"]);
 
     // The supplier's notice opens its order: Cleared.
     const cleared = `Payment for order ${orderId} cleared`;
     await expect
-      .poll(() => notices(w.s.owner.id, "payment.cleared_supplier", orderId))
+      .poll(() => notices(supApi, "payment.cleared_supplier", orderId))
       .toHaveLength(1);
     await openNotice(sup, "/supplier/notifications", cleared, `/supplier/orders/${orderId}`);
     await expect(sup.getByTestId("order-payment")).toContainText("Cleared");
@@ -137,14 +166,17 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
         .getByText("It is over $50,000, so two Finance approvals are needed.", { exact: true })
         .first(),
     ).toBeVisible();
-    const s = await db.settlement.findFirstOrThrow({
-      where: { supplierId: w.s.companyId },
-      include: { items: true },
-    });
+    // STL-01 by supplier: the supplier's one settlement.
+    const list = await getJson<{ items: { id: string }[] }>(
+      reader,
+      `/api/v1/admin/finance/settlements?supplierId=${w.s.companyId}&limit=100`,
+    );
+    expect(list.items).toHaveLength(1);
+    const s = { publicId: list.items[0]!.id, ...(await settlement(reader, list.items[0]!.id)) };
     expect(s).toMatchObject({
       status: "scheduled",
       requiresSecondApproval: true,
-      grossMinor: amount,
+      gross: { amountMinor: Number(amount) },
       bankLast4: "4417",
     });
     expect(s.items.map((i) => i.paymentId)).toEqual([st.payment.id]);
@@ -180,9 +212,7 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
       `/api/v1/admin/finance/settlements/${s.publicId}/approve`,
     );
     expect([twice.status, twice.reason]).toEqual([409, "second_approver_required"]);
-    expect((await db.settlement.findUniqueOrThrow({ where: { id: s.id } })).status).toBe(
-      "scheduled",
-    );
+    expect((await settlement(reader, s.publicId)).status).toBe("scheduled");
 
     // Second approval by another Finance user from the settlements list (WF-102) → Processing.
     const fin2 = await staffOn(browser, ["finance"], `J3 Finance Two ${w.tok.slice(0, 4)}`);
@@ -199,11 +229,11 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
     await expect(
       fin2.page.getByText(`${s.publicId} approved`, { exact: true }).first(),
     ).toBeVisible();
-    let row = await db.settlement.findUniqueOrThrow({ where: { id: s.id } });
+    let row = await settlement(reader, s.publicId);
     expect(row).toMatchObject({
       status: "processing",
-      firstApprovedById: fin1.user.id,
-      secondApprovedById: fin2.user.id,
+      firstApprovedBy: { id: fin1.user.id },
+      secondApprovedBy: { id: fin2.user.id },
     });
 
     // The supplier sees Processing.
@@ -226,21 +256,25 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
       fin2.page.getByText(`${s.publicId} marked paid`, { exact: true }).first(),
     ).toBeVisible();
     await checkPage(fin2.page);
-    row = await db.settlement.findUniqueOrThrow({ where: { id: s.id } });
+    row = await settlement(reader, s.publicId);
     expect([row.status, row.payoutReference]).toEqual(["paid", reference]);
-    st = await orderState(orderId);
+    st = await orderState(reader, orderId);
     expect(st.payment.status).toBe("settled");
     expect(st.status).toBe("completed");
 
     // BR-NOT-09 / BR-FIN-06: supplier, buyer and Finance notified.
     const paidTitle = `Settlement ${s.publicId} paid`;
     await expect
-      .poll(() => notices(w.s.owner.id, "settlement.paid_supplier", s.publicId))
+      .poll(() => notices(supApi, "settlement.paid_supplier", s.publicId))
       .toHaveLength(1);
-    expect(await notices(w.b.owner.id, "settlement.paid_buyer", orderId)).toHaveLength(1);
-    expect(
-      await db.notification.count({ where: { type: "settlement.paid_finance", title: paidTitle } }),
-    ).toBeGreaterThanOrEqual(1);
+    expect(await notices(buyerApi, "settlement.paid_buyer", orderId)).toHaveLength(1);
+    // Finance is told: both approvers' notification centres (NTF-01) hold the notice.
+    for (const f of [fin1, fin2])
+      expect(
+        (await notices(f.page.request, "settlement.paid_finance", s.publicId)).filter(
+          (n) => n.title === paidTitle,
+        ),
+      ).toHaveLength(1);
 
     // ---- 13. The supplier follows it to Paid ---------------------------------------------------------------------------
     await openNotice(
@@ -284,11 +318,7 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
 
     // ---- Audit (WF-074): every settlement step, with its actor ---------------------------------------------------------
     const sa = await staffOn(browser, ["super_admin"], `J3 Admin ${w.tok.slice(0, 4)}`);
-    const rows = await db.auditLog.findMany({
-      where: { entityPublicId: s.publicId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { action: true, actorId: true },
-    });
+    const rows = await auditRows(reader, { entityId: s.publicId });
     expect(rows.map((r) => r.action)).toEqual([
       "settlement.created",
       "settlement.first_approved",
@@ -301,7 +331,7 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
       fin2.user.id,
       fin2.user.id,
     ]);
-    expect(await auditOf(st.payment.id)).toEqual(
+    expect(await auditOf(reader, "Payment", st.payment.id)).toEqual(
       expect.arrayContaining(["payment.pending_clearance", "payment.cleared", "payment.settled"]),
     );
     await visit(sa.page, `/admin/audit?type=Settlement&entity=${s.publicId}&range=all`);

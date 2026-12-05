@@ -206,7 +206,7 @@ describe("R2 / M-1: product files are served to the people who may see the produ
     // Approved and public: the cacheable public URL.
     expect((await call(modApprove, `/api/v1/admin/moderation/products/${p.id}/approve`, { jar: moderator.jar, params: { productId: p.id }, body: {} })).status).toBe(200);
     const live = await json(await call(getProduct, `/api/v1/supplier/products/${p.id}`, { jar: A.owner.jar, params: { productId: p.id } }));
-    expect(live.images[0].url).toMatch(new RegExp(`^https?://[^/]+/api/v1/files/${image.uploadId}$`));
+    expect(live.images[0].url).toBe(`/api/v1/files/${image.uploadId}`); // T6-10: root-relative, same origin as the page
   });
 
   it("M-1: a revision image attaches to the revision (UPL-09 404); approval moves it to the product, rejection releases it", async () => {

@@ -5,6 +5,12 @@ name: e2e-preview
 # to the single step that needs it, never to the whole job (review M0 security L-4). Third-party actions are pinned
 # by full commit SHA. Deployment URLs are never printed here.
 on: deployment_status
+# One staging run at a time: every preview shares the staging database (ADR-002) and every remote request comes from
+# one runner IP, so two suites at once drain the same per-IP rate limits and fixtures (M6 run 47440649595: 63 failed,
+# mostly 429). Queued, not cancelled, so a gate run always finishes.
+concurrency:
+  group: staging-shared-db
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -68,6 +74,8 @@ jobs:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
           TEST_SUPPORT_SECRET: ${{ secrets.STAGING_TEST_SUPPORT_SECRET }}
+          # Journeys call the real /api/cron/* routes with Authorization: Bearer $CRON_SECRET (ADR-012 H6, T6-11).
+          CRON_SECRET: ${{ secrets.STAGING_CRON_SECRET }}
           # Site URL the SEO assertions compare against (e2e/auth/helpers.ts siteUrl()); requests still go to BASE_URL.
           E2E_SITE_URL: ${{ steps.gate.outputs.site_url }}
           DEPLOY_BRANCH: ${{ steps.gate.outputs.branch }}
@@ -80,10 +88,40 @@ jobs:
           else
             M=$(node -e 'const s=require("./docs/PROGRAM_STATE.json").milestones;const v=Object.keys(s).filter(k=>s[k].status==="verified");console.log(v.length?v[v.length-1]:"M0")')
           fi
-          ./scripts/verify.sh "$M" --base-url "$BASE_URL"
-      - if: always() && steps.gate.outputs.run == 'true'
+          # M6 is the staging gate (D5, T6-12): `all` = the M6 e2e scope (all milestones) plus the staging-noindex and
+          # staging-health checks. workflow_dispatch is not usable here (R1: it needs the file on `main`).
+          TARGET="$M"; [ "$M" = M6 ] && TARGET=all
+          echo "verify.sh target: $TARGET"
+          # Full verify.sh output goes to the log; a copy is uploaded as an artifact. pipefail keeps its exit code.
+          set -o pipefail
+          ./scripts/verify.sh "$TARGET" --base-url "$BASE_URL" 2>&1 | tee verify-output.log
+          # D1 (B-108 default): on the staging gate a journey counts only with zero skipped tests and a WF-ID only with
+          # at least one passed test. A missing or wrong TEST_SUPPORT_SECRET would make the trade journeys and smokes
+          # skip while verify.sh still passes, so the coverage report must also be strict (reviewer M6 SF-2).
+          if [ "$TARGET" = all ]; then
+            node scripts/wf-coverage.mjs playwright-report/results.json --strict 2>&1 | tee -a verify-output.log
+          fi
+      - name: Scan the report for secrets before upload (security review M6 S6-1)
+        id: scan
+        if: always() && steps.gate.outputs.run == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
+          TEST_SUPPORT_SECRET: ${{ secrets.STAGING_TEST_SUPPORT_SECRET }}
+          CRON_SECRET: ${{ secrets.STAGING_CRON_SECRET }}
+        run: |
+          # The deployment URL is not printed in uploaded files (S6-3).
+          [ -f verify-output.log ] && sed -i "s#${BASE_URL}#<deployment-url>#g" verify-output.log
+          # A failed API request puts its headers (the bypass secret) into the error text of results.json: redact the
+          # known values first; the scan below stays the gate (run 47505419563 caught one and skipped the upload).
+          node scripts/ci/redact-artifact-secrets.mjs playwright-report verify-output.log
+          ./scripts/ci/scan-artifact-secrets.sh playwright-report verify-output.log
+      - if: always() && steps.gate.outputs.run == 'true' && steps.scan.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: playwright-report
-          path: playwright-report
+          path: |
+            playwright-report
+            verify-output.log
           if-no-files-found: ignore
+          retention-days: 3

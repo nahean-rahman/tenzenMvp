@@ -525,6 +525,12 @@ describe("KbArticleCard", () => {
     );
     expect(html).toMatch(/<\/a><\/h3>/);
   });
+  it("UX-M6-7: below md the (possibly wrapping) title link is a 44 px block, not a centred ::after box", () => {
+    const html = render(h(KbArticleCard, { article }));
+    const link = /<a [^>]*class="([^"]*)"/.exec(html)?.[1] ?? "";
+    expect(link.split(" ")).toEqual(expect.arrayContaining(["max-md:block", "max-md:min-h-11"]));
+    expect(link).not.toContain("max-md:after:");
+  });
   it("compact hides the excerpt", () => {
     expect(render(h(KbArticleCard, { article, variant: "compact" }))).not.toContain(
       "Confirm delivery from the order page.",

@@ -4,6 +4,7 @@
 import type { LookupResult, LookupType } from "@tenzen/shared";
 import { LOOKUP_TYPE_VALUES } from "@tenzen/shared";
 import { db } from "../../db";
+import { containsText } from "../like";
 
 const PER_GROUP = 5;
 
@@ -12,8 +13,8 @@ const link = (type: LookupType, id: string) => (type === "ticket" ? `/support/ti
 export async function supportLookup(q: { q: string; types?: LookupType[] }): Promise<LookupResult> {
   const text = q.q.trim();
   const id = text.toUpperCase();
-  const ci = { contains: text, mode: "insensitive" as const };
-  const idMatch = { contains: id, mode: "insensitive" as const };
+  const ci = containsText(text);
+  const idMatch = containsText(id);
   const types = q.types?.length ? LOOKUP_TYPE_VALUES.filter((t) => q.types!.includes(t)) : [...LOOKUP_TYPE_VALUES];
   const run: Record<LookupType, () => Promise<LookupResult["groups"][number]["items"]>> = {
     buyer: async () =>

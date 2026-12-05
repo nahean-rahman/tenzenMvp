@@ -10,7 +10,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, submitAuthForm } from "../remote";
 import {
   SUPPLIER_OWNER,
   expectNoAxeViolations,
@@ -307,7 +307,7 @@ test.describe("@WF-014 @WF-015 RFQ create wizard (T3-22)", () => {
     await expect(page.locator("html[data-auth-ready]")).toHaveCount(1);
     await page.getByLabel("Work email").fill(buyer.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
 
     await expect(page).toHaveURL(new RegExp(`/buyer/rfqs/new\\?supplier=${supplier.publicId}$`), {
       timeout: 15_000,

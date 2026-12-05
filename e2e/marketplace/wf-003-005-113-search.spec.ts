@@ -9,7 +9,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, isolateClient, siteAbs } from "../auth/helpers";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, submitAuthForm } from "../remote";
 import {
   db,
   expectNoAxeViolations,
@@ -525,7 +525,7 @@ async function uiSignIn(page: Page, email: string) {
   await expect(page).toHaveURL(/\/auth\/sign-in/);
   await page.getByLabel("Work email").fill(email);
   await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-  await page.getByRole("button", { name: "Sign In" }).click();
+  await submitAuthForm(page, page.getByRole("button", { name: "Sign In" }));
 }
 
 test.describe("@WF-005 product card actions", () => {

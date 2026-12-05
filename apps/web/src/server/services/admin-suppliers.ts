@@ -35,6 +35,7 @@ import {
   runTradeTransaction,
   type TradeContext,
 } from "./trade-state";
+import { containsText } from "./like";
 
 type Q<T extends z.ZodType> = z.infer<T>;
 type CompanyRow = Prisma.SupplierCompanyGetPayload<object>;
@@ -71,8 +72,8 @@ function listWhere(q: Q<typeof adminSuppliersExportQuerySchema>): Prisma.Supplie
   }
   if (q.q) {
     where.OR = [
-      { legalName: { contains: q.q, mode: "insensitive" } },
-      { brandName: { contains: q.q, mode: "insensitive" } },
+      { legalName: containsText(q.q) },
+      { brandName: containsText(q.q) },
       { publicId: q.q.toUpperCase() },
     ];
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rangeBounds, withMaskMarkers } from "./filters";
+import { entityRefText, rangeBounds, withMaskMarkers } from "./filters";
 
 describe("WF-074 audit filters", () => {
   const at = new Date(2026, 10, 24, 15, 30);
@@ -24,5 +24,14 @@ describe("WF-074 audit filters", () => {
     expect(out).toEqual({ amountMinor: { masked: true }, items: [{ totalMinor: { masked: true }, sku: "A" }], status: "paid" });
     expect(after.amountMinor).toBeNull();
     expect(withMaskMarkers(null, "after", ["after.a"])).toBeNull();
+  });
+});
+
+describe("WF-074 object reference (UX-7)", () => {
+  it("prefers the public ID, shortens an internal UUID and keeps other IDs", () => {
+    expect(entityRefText({ entityPublicId: "ORD-24009", entityId: "3f9a2c1b-0000-4000-8000-000000000001" })).toBe("ORD-24009");
+    expect(entityRefText({ entityPublicId: null, entityId: "3f9a2c1b-0000-4000-8000-000000000001" })).toBe("#3f9a2c1b");
+    expect(entityRefText({ entityPublicId: null, entityId: "fx.usd_bdt" })).toBe("fx.usd_bdt");
+    expect(entityRefText({ entityPublicId: null, entityId: null })).toBe("—");
   });
 });

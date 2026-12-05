@@ -93,7 +93,7 @@ export function MarketplaceHeader({
           </span>
           {me ? (
             <>
-              <NotificationsButton signInHref={signInHref} gates={gates} viewer={viewer} />
+              <NotificationsButton signInHref={signInHref} viewer={viewer} />
               {viewer.messages ? (
                 <Link
                   href="/buyer/inquiries"
@@ -103,7 +103,7 @@ export function MarketplaceHeader({
                   <MessageSquare aria-hidden="true" size={20} />
                 </Link>
               ) : null}
-              <AccountMenu me={me} signInHref={signInHref} gates={gates} />
+              <AccountMenu me={me} signInHref={signInHref} />
             </>
           ) : (
             <>

@@ -3,6 +3,7 @@
 // lookup, UPL `ticket_attachment`). Channel ∈ Email, Phone, Chat, Internal (BR-TKT-12; `web` is self-service only).
 // Requester: an active user found by name or e-mail; workspace (buyer / supplier company) is optional and checked by
 // the server. Optional related record (order / shipment / RFQ / inquiry ID), priority (default Medium), assignee.
+import { deferFocus } from "@tenzen/ui/focus";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
@@ -92,7 +93,7 @@ export function TicketNewScreen({
     if (att.uploading) errs.attachments = "Wait for the attachments to finish uploading.";
     setErrors(errs);
     if (Object.keys(errs).length || !requester || !channel || !category) {
-      requestAnimationFrame(() => errorRef.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
+      deferFocus(() => errorRef.current?.querySelector<HTMLElement>("[aria-invalid='true']"));
       return;
     }
     const body: SupportTicketCreateInput = {
@@ -121,7 +122,7 @@ export function TicketNewScreen({
     if (r.status === 422 && r.issues.length) {
       const fe = fieldErrors(r);
       setErrors(fe);
-      requestAnimationFrame(() => errorRef.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
+      deferFocus(() => errorRef.current?.querySelector<HTMLElement>("[aria-invalid='true']"));
       if (Object.keys(fe).some((k) => ["requesterUserId", "workspace", "channel", "category", "priority", "subject", "description", "related.id", "id", "type", "assigneeId", "attachmentUploadIds"].includes(k)))
         return;
     }

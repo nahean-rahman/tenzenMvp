@@ -1,4 +1,5 @@
 "use client";
+import { deferFocus } from "@tenzen/ui/focus";
 import {
   addChild,
   archiveNode,
@@ -190,7 +191,7 @@ function ConflictDemo() {
             variant="primary"
             onClick={() => {
               setConflict(true);
-              requestAnimationFrame(() => bannerRef.current?.focus());
+              deferFocus(() => bannerRef.current);
             }}
           >
             Save Changes

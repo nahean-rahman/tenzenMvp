@@ -5,7 +5,7 @@
 //     `staff.sign_in.refused` audit row is written;
 // (c) the verify-email screen states the code lifetime from CFG-01 auth.otpExpiryMinutes.
 import { expect, test } from "@playwright/test";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, submitAuthForm } from "../remote";
 import {
   TEST_PASSWORD,
   createUser,
@@ -75,7 +75,7 @@ test.describe("@WF-056 @WF-076 staff password reset returns to the console", () 
       // The new password works on the console sign-in (first sign-in → mandatory TOTP enrolment).
       await page.getByLabel("Work email").fill(u.email);
       await page.getByRole("textbox", { name: "Password", exact: true }).fill(newPassword);
-      await page.getByRole("button", { name: "Continue" }).click();
+      await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
       await expect(page.getByTestId("two-factor-enrol")).toBeVisible();
       expect(
         await db.auditLog.count({ where: { entityId: u.id, action: "auth.password_reset" } }),
@@ -97,7 +97,7 @@ test.describe("@WF-056 non-staff accounts are refused on the console sign-in", (
     await ready(page);
     await page.getByLabel("Work email").fill(u.email);
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await submitAuthForm(page, page.getByRole("button", { name: "Continue" }));
     const err = page.getByTestId("sign-in-error");
     await expect(err).toContainText("didn't match a staff account");
     await expect(err).toContainText("This sign-in is for Tenzen staff.");

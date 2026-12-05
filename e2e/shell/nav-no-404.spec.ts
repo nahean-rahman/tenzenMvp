@@ -13,17 +13,17 @@
 // six M4 nav targets its permissions allow (buyer Orders + Shipments, supplier Orders + Shipping, admin Orders +
 // Shipments) and they must render.
 //
-// M5 (T5-19, ADR-007 §8 M5 amendment, CTO D1): FF_RELEASE_M5_MONEY_SUPPORT ships on, so each role must also SEE every M5
+// M5 (T5-19, ADR-007 §8 M5 amendment, CTO D1): the M5 release switch ships on (removed in T6-00), so each role must also SEE every M5
 // nav target its permissions allow (buyer Invoices + Notifications; supplier Finance, Payment history, Invoices,
 // Support, Notifications, Settings; admin Disputes, Finance and its sub-pages, Payments & FX, Audit logs, Settings;
-// support Tickets, New ticket, SLA, Customer lookup, Knowledge base, Team & settings, Dispute cases) and they must
+// support Tickets, New ticket, SLA, Customer lookup, Knowledge base, Team & settings, Disputes) and they must
 // render. This replaces the M4-era assertion "no visible link to an M5 page": the expected behaviour changed by D1, the
 // check was not loosened (every target is still loaded and must not 404 or deny).
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { roleGrants, type PermissionKey, type RoleCode, type StaffRole } from "@tenzen/shared";
 import { isolateClient } from "../auth/helpers";
-import { enrolledStaffSession } from "../auth/staff-api";
-import { REMOTE, NEEDS_STAFF_FIXTURE } from "../remote";
+import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { BUYER_OWNER, SUPPLIER_OWNER, getMe, hydrated, isMobile, signIn } from "./helpers";
 
 type Who =
@@ -296,12 +296,13 @@ async function deadEnd(page: Page, path: string): Promise<string | null> {
 }
 
 test.describe("@WF-110 @WF-111 @WF-114 @WF-115 @WF-116 no visible nav link is a dead end (M3 D4, M4 D11, M5 D1)", () => {
+  test.afterAll(async () => releaseStaffFixtures());
   for (const who of PEOPLE) {
     test(`@WF-110 ${who.label}: every visible nav target renders (no 404, no denial)`, async ({
       page,
     }) => {
       test.setTimeout(300_000);
-      if ("staff" in who) test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+      if ("staff" in who) test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
       await isolateClient(page);
       if ("seed" in who) await signIn(page, who.seed);
       if ("staff" in who) await enrolledStaffSession(page, [who.staff], `nav404-${who.staff}`);

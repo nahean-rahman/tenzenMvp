@@ -7,7 +7,7 @@
 import { randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { isolateClient, siteAbs } from "../auth/helpers";
-import { NEEDS_DB, REMOTE } from "../remote";
+import { NEEDS_DB, REMOTE, getPageRead, gotoPageRead, settlePageRead } from "../remote";
 import {
   BUYER_OWNER,
   db,
@@ -261,7 +261,7 @@ test.describe("@WF-002 category landing", () => {
       page,
       `/api/v1/catalog/products?category=${cat.slug}&pageSize=24&facets=false`,
     );
-    const res = await page.goto(`/c/${cat.slug}`);
+    const res = await gotoPageRead(page, `/c/${cat.slug}`);
     expect(res?.status()).toBe(200);
     expect(res?.headers()["x-robots-tag"]).toContain("noindex");
     const root = page.getByTestId("category-page");
@@ -320,7 +320,7 @@ test.describe("@WF-002 category landing", () => {
     // UX-3: supplier-card "Send Inquiry" is the orange outline (spec 02 orange budget). UX-1: the logo is not hidden
     // under the cover. UX-2: the verification badge is not clipped in the 2-column grid at 375.
     const cat = await richRoot(page);
-    await page.goto(`/c/${cat.slug}`);
+    await gotoPageRead(page, `/c/${cat.slug}`);
     const product = page.getByTestId("results-region").getByRole("article").first();
     await expect(product.getByRole("button", { name: /^Save / })).toBeVisible();
     const contact = product.getByRole("button", { name: "Contact Supplier" });
@@ -380,7 +380,7 @@ test.describe("@WF-002 category landing", () => {
     page,
   }) => {
     const cat = await richRoot(page);
-    await page.goto(`/c/${cat.slug}`);
+    await gotoPageRead(page, `/c/${cat.slug}`);
     const root = page.getByTestId("category-page");
     let panel = root.getByTestId("facet-panel").first();
     if (isMobile(page)) {
@@ -419,12 +419,13 @@ test.describe("@WF-002 category landing", () => {
     test.skip(test.info().project.name !== WIDE, "navigation states, one width is enough");
     const cat = await richRoot(page);
     const sub = cat.children.find((c) => c.productCount > 0)!;
-    await page.goto(`/c/${cat.slug}`);
+    await gotoPageRead(page, `/c/${cat.slug}`);
     await page
       .getByTestId("category-subcategories")
       .getByRole("link", { name: new RegExp(sub.name) })
       .click();
     await expect(page).toHaveURL(new RegExp(`/c/${cat.slug}/${sub.slug}$`));
+    await settlePageRead(page);
     await expect(page.getByRole("heading", { level: 1, name: sub.name })).toBeVisible();
     const crumbs = await jsonLd(page, "jsonld-breadcrumbs");
     expect((crumbs.itemListElement as { name: string }[]).map((i) => i.name)).toEqual([
@@ -434,12 +435,12 @@ test.describe("@WF-002 category landing", () => {
     ]);
 
     // A sub-category reached by its bare slug redirects to the canonical path (308).
-    const direct = await page.request.get(`/c/${sub.slug}`, { maxRedirects: 0 });
+    const direct = await getPageRead(page, `/c/${sub.slug}`, { maxRedirects: 0 });
     expect(direct.status()).toBe(308);
     expect(direct.headers().location).toContain(`/c/${cat.slug}/${sub.slug}`);
 
     // Numbered pages with real links (pageSize keeps the seed small enough to page).
-    await page.goto(`/c/${cat.slug}?pageSize=1`);
+    await gotoPageRead(page, `/c/${cat.slug}?pageSize=1`);
     const pages = page.getByRole("navigation", { name: `${cat.name} result pages` });
     await expect(pages).toBeVisible();
     await expect(pages.getByRole("link", { name: "Next page" })).toHaveAttribute(
@@ -448,18 +449,19 @@ test.describe("@WF-002 category landing", () => {
     );
     await pages.getByRole("link", { name: "Next page" }).click();
     await expect(page).toHaveURL(/page=2/);
+    await settlePageRead(page);
     await expect(page.getByTestId("results-region").getByRole("article")).toHaveCount(1);
-    await page.goto(`/c/${cat.slug}?pageSize=1&page=100`);
+    await gotoPageRead(page, `/c/${cat.slug}?pageSize=1&page=100`);
     await expect(page.getByTestId("category-past-end")).toBeVisible();
 
     // A filter value the API rejects is dropped with a warning (validation state), not an error page.
-    const bad = await page.goto(`/c/${cat.slug}?supplierType=exporter`);
+    const bad = await gotoPageRead(page, `/c/${cat.slug}?supplierType=exporter`);
     expect(bad?.status()).toBe(200);
     await expect(page.getByTestId("category-invalid-filters")).toBeVisible();
     await expect(page.getByTestId("results-region").getByRole("article").first()).toBeVisible();
 
     // Filtered empty: Clear Filters.
-    await page.goto(`/c/${cat.slug}?moqMin=99999999`);
+    await gotoPageRead(page, `/c/${cat.slug}?moqMin=99999999`);
     await expect(page.getByTestId("no-results")).toBeVisible();
     await page.getByRole("button", { name: "Clear Filters" }).click();
     await expect(page).toHaveURL(new RegExp(`/c/${cat.slug}$`));
@@ -469,7 +471,7 @@ test.describe("@WF-002 category landing", () => {
   test("@WF-002 unknown and hidden categories are 404; an empty category says so", async ({
     page,
   }) => {
-    expect((await page.request.get("/c/no-such-category-zz9")).status()).toBe(404);
+    expect((await getPageRead(page, "/c/no-such-category-zz9")).status()).toBe(404);
     test.skip(REMOTE, NEEDS_DB);
     test.skip(test.info().project.name !== WIDE, "data states, one width is enough");
     const tag = randomBytes(4).toString("hex");
@@ -491,9 +493,9 @@ test.describe("@WF-002 category landing", () => {
       },
     });
     try {
-      expect((await page.request.get(`/c/furniture/${hidden.slug}`)).status()).toBe(404);
-      expect((await page.request.get(`/c/${hidden.slug}`)).status()).toBe(404);
-      const res = await page.goto(`/c/furniture/${empty.slug}`);
+      expect((await getPageRead(page, `/c/furniture/${hidden.slug}`)).status()).toBe(404);
+      expect((await getPageRead(page, `/c/${hidden.slug}`)).status()).toBe(404);
+      const res = await gotoPageRead(page, `/c/furniture/${empty.slug}`);
       expect(res?.status()).toBe(200);
       await expect(page.getByTestId("category-empty")).toContainText(
         `No products in ${empty.name} yet`,

@@ -2,16 +2,20 @@
 // real app and database with freshly created staff (2FA enrolled) and fictional buyers; role boundaries prove what
 // each staff role is offered, and the server refusals behind them.
 import { expect, test } from "@playwright/test";
-import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, isMobile } from "../design-system/helpers";
 import { createUser } from "../auth/helpers";
+import { namespacedEmail, releaseStaffFixtures } from "../auth/staff-api";
+
+test.afterAll(async () => releaseStaffFixtures());
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { apiPost, auditRows, db, loaded, shown, makeBuyer, ready, staffPage } from "./fixtures";
 
 test.describe("@WF-059 user management list", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-059 super admin sees the directory with tabs, filters and actions; axe and no overflow", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["super_admin"]);
     const buyer = await makeBuyer("list");
     await page.goto("/admin/users");
@@ -46,6 +50,7 @@ test.describe("@WF-059 user management list", () => {
   });
 
   test("@WF-059 operations suspends a buyer with a reason and named confirmation, then reactivates", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["operations"]);
     const buyer = await makeBuyer("suspend");
     await page.goto(`/admin/users?q=${encodeURIComponent(buyer.email)}`);
@@ -88,7 +93,8 @@ test.describe("@WF-059 user management list", () => {
     await page.getByTestId("invite-submit").click();
     await expect(page.getByTestId("error-summary")).toBeVisible();
     await expect(form.getByText("Choose at least one role.")).toBeVisible();
-    const email = `adm-invite.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@example.test`;
+    // Remotely the invitee address is in a tracked TSUP namespace, so TSUP-04 removes the revoked invitation.
+    const email = namespacedEmail("invitee", "adm-invite", `adm-invite.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@example.test`);
     await page.getByTestId("invite-name").fill("Invitee (fictional)");
     await page.getByTestId("invite-email").fill(email);
     await form.getByRole("checkbox", { name: /Moderator/ }).click();
@@ -109,6 +115,7 @@ test.describe("@WF-059 user management list", () => {
   });
 
   test("@WF-059 roles without suspend or staff management get a read-only directory", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["finance"]);
     await makeBuyer("ro");
     await page.goto("/admin/users");
@@ -141,9 +148,10 @@ test.describe("@WF-059 @WF-060 customers are denied", () => {
 });
 
 test.describe("@WF-060 user detail and read-only impersonation", () => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
   test("@WF-060 support views as a buyer read-only, writes are refused, End Session returns to the user", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["support"]);
     const buyer = await makeBuyer("imp");
     await page.goto(`/admin/users/${buyer.id}`);
@@ -187,6 +195,7 @@ test.describe("@WF-060 user detail and read-only impersonation", () => {
   });
 
   test("@WF-060 moderator, verification, finance and operations cannot impersonate (UI and API)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     const buyer = await makeBuyer("noimp");
     for (const role of ["moderator", "verification", "finance", "operations"] as const) {
       await page.context().clearCookies();
@@ -211,6 +220,7 @@ test.describe("@WF-060 user detail and read-only impersonation", () => {
   });
 
   test("@WF-060 super admin changes a staff member's roles and deactivates the account", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     test.skip(isMobile(page) && page.viewportSize()!.width < 390, "one mobile width covers the dialogs");
     await staffPage(page, ["super_admin"]);
     const created = await createUser({ tag: "adm-staff-target", name: "Staff Target (fictional)", staffRoles: ["support"] });

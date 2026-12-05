@@ -25,8 +25,8 @@ export default async function AdminSystemSettingsPage() {
     return <DeniedPage resource="System Settings" hint="Only Super Admins change system settings. Ask a Super Admin if you need access." />;
   }
   const flags = await getFlags();
-  // Support settings (WF-084) is a D-10 screen behind FF_SUPPORT_SETTINGS and the M5 release switch.
-  const supportOn = flags.FF_SUPPORT_SETTINGS && flags.FF_RELEASE_M5_MONEY_SUPPORT;
+  // Support settings (WF-084) is a D-10 screen behind FF_SUPPORT_SETTINGS.
+  const supportOn = flags.FF_SUPPORT_SETTINGS;
   return (
     <SystemSettingsScreen
       caps={{

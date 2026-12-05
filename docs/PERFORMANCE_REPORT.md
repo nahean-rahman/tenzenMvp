@@ -1,9 +1,83 @@
 # Performance report
-<!-- TEMPLATE -->
-Owner: performance. Remove the TEMPLATE marker only when this file holds real content (see the docs-sync skill).
+Owner: performance. M6 sections written 5 Dec 2026 (tech-writer, T6-24) from the `lighthouse-staging.yml` run logs and `docs/reviews/M6/performance.md`; the six-page gate runs (47480643027, 47495601048, and the final run 47521248246) were added 5 Dec 2026 for the M6 release docs from their run logs (`gh run view --log`). Only runs that actually happened are listed.
 
-| Date | Commit | URL | Page | Perf (mobile) | Perf (desktop) | A11y | LCP | CLS | INP |
-|---|---|---|---|---|---|---|---|---|---|
+**Targets (GOALS §M6):** Lighthouse on the homepage, search, product detail and buyer dashboard with performance ≥ 85 and accessibility ≥ 95. The CI gate (`scripts/lighthouse-staging.mjs`) applies the same bar to the mobile median of 3 runs. Since `487066a` (performance P2) it also covers the supplier and admin dashboards.
+
+## Lighthouse on staging (M6)
+
+### Final gate result (M6 release)
+`lighthouse-staging.yml` run **47521248246** (5 Dec 2026, m6 preview at `ffffa5a`, staging DB), mobile median of 3 runs: **`LIGHTHOUSE GATE: PASS`**. Gate thresholds: performance ≥ 85 and accessibility ≥ 95 on every page. History: the earlier runs 47495601048 (`d53f660`) and 47480643027 (`68b74b7`, after the `63f04f5` admin fix) also passed every page.
+
+| Page | Perf (mobile median) | A11y | Gate |
+|---|---|---|---|
+| home `/` | 100 | 100 | pass |
+| search `/search?q=jute` | 97 | 100 | pass |
+| product PRD-5203 (`/p/men-s-cotton-pique-polo-shirt-220-gsm-PRD-5203`) | 98 | 100 | pass |
+| buyer dashboard `/buyer` | 99 | 100 | pass |
+| supplier dashboard `/supplier` | 100 | 100 | pass |
+| admin dashboard `/admin` | 96 | 100 | pass |
+
+### Run history
+How it runs: `lighthouse-staging.yml` runs on every successful Vercel deployment of `develop` or an `m<N>-*` branch (`deployment_status`), against that deployment's URL. It uses Lighthouse 13.7.0 with mobile simulated throttling (the gate, median of 3) and the desktop preset (informational), and passes the Vercel automation bypass. The table lists the mobile median. A11y is the same on mobile and desktop. Best practices (BP) is 100 on every page from run 47434731424 on (it was 77 in the baseline). SEO is 54–69 by design, because staging is noindex. The run log has no LCP, CLS or INP values, so they are left out, except the baseline search LCP that the performance review read from the report.
+
+| Date (UTC) | Run | Commit | Page | Perf mobile (runs) | Perf desktop | A11y | Gate |
+|---|---|---|---|---|---|---|---|
+| 4 Dec 2026 | 47415454599 (T6-20 baseline) | `6fc25a9` | home `/` | 100 (100/100/100) | 100 | 100 | pass |
+| 4 Dec 2026 | 47415454599 | `6fc25a9` | search `/search?q=jute` | **85** (85/85/96); simulated LCP 4.4 s | 100 | 100 | pass (at the bar) |
+| 4 Dec 2026 | 47415454599 | `6fc25a9` | product `…-PRD-5203` | 100 | 100 | 100 | pass |
+| 4 Dec 2026 | 47415454599 | `6fc25a9` | buyer `/buyer` | 100 | 100 | 100 | pass |
+| 4 Dec 2026 | 47434731424 (after T6-10) | `738ac60` | home | 98 (97/98/99) | 100 | 100 | pass |
+| 4 Dec 2026 | 47434731424 | `738ac60` | search | 96 (94/96/98) | 100 | 100 | pass |
+| 4 Dec 2026 | 47434731424 | `738ac60` | product | 97 (94/97/97) | 100 | 100 | pass |
+| 4 Dec 2026 | 47434731424 | `738ac60` | buyer | 94 (93/94/96) | 100 | 100 | pass |
+| 4 Dec 2026 | 47440649546 (6 pages, P2) | `277b651` | home / search / product / buyer | 99 / 96 / 98 / 97 | 100 each | 100 | pass |
+| 4 Dec 2026 | 47440649546 | `277b651` | supplier `/supplier` | 90 (90/90/92) | 99 | 100 | pass |
+| 4 Dec 2026 | 47440649546 | `277b651` | admin `/admin` | **82** (80/82/82) | 100 | 100 | **FAIL** |
+| 5 Dec 2026 | 47459075411 | `38414f8` | admin (other five pages pass: 98 / 96 / 95 / 96 / 91) | **76** (75/76/79) | 100 | 100 | **FAIL** |
+| 5 Dec 2026 | 47459691817 | `7a8b6e3` | admin (others: 99 / 97 / 99 / 99 / 94) | **80** (79/80/80) | 100 | 100 | **FAIL** |
+| 5 Dec 2026 | 47459923901 | `9038e94` | admin (others: 100 / 95 / 99 / 98 / 91) | 87 (84/87/87) | 100 | 100 | pass |
+| 5 Dec 2026 | 47480643027 (after `63f04f5`) | `68b74b7` | home / search / product / buyer / supplier / admin | 100 / 96 / 98 / 99 / 100 / 97 (admin runs 96/97/98) | 100 each | 100 | pass |
+| 5 Dec 2026 | 47495601048 | `d53f660` | home / search / product / buyer / supplier / admin | 99 / 96 / 97 / 99 / 100 / 96 (admin runs 94/96/97) | 100 each | 100 | pass (`LIGHTHOUSE GATE: PASS`) |
+| 5 Dec 2026 | 47521248246 (final gate) | `ffffa5a` | home / search / product / buyer / supplier / admin | 100 / 97 / 98 / 99 / 100 / 96 | — | 100 | **pass** (`LIGHTHOUSE GATE: PASS`) |
+
+**What changed between the baseline and run 47434731424 (T6-10).**
+- The search card images used absolute URLs on the deployment's alias host. That host redirected through Vercel Authentication, which cost a cross-origin redirect per image and the 77 best-practices score.
+- `4358a1f` made the public file URLs root-relative (same origin as the page), and `0ae4afe` emphasised the query at weight 600, which the page has already loaded (Inter 700 is no longer fetched).
+- Search went from 85 to 96 and best practices from 77 to 100. The search LCP is still the first card image. Its remaining render delay comes from React's batched reveal of streamed Suspense content (KNOWN_ISSUES "Search LCP render delay").
+
+**Admin dashboard (WF-058).**
+- With the gate extended to six pages, the admin dashboard measured 76–87 on staging in four runs (median per run). The bar is 85, so it failed three of the four runs.
+- Cause (`63f04f5`): the "Amounts are hidden for your role" notice was inserted above the KPI tiles only after ADASH-01 answered. On simulated mobile it became the LCP element (4.2 s) and pushed the tiles down (CLS 0.113).
+- `63f04f5` renders the notice and the masked card in the first HTML. It does the same for the WF-035 supplier heading, whose LCP waited for SUP-05.
+- Local production build after the fix (3 mobile runs each, from the commit): admin 82/83/83 → 100/100/100, supplier 88/88/89 → 100/100/100.
+- **Confirmed on staging:** after `63f04f5` the admin dashboard measured 97 (run 47480643027, `68b74b7`), 96 (run 47495601048, `d53f660`) and 96 (run 47521248246, `ffffa5a`), and the supplier dashboard 100 in all three. The six-page gate passed all three runs. The four GOALS pages (home, search, product, buyer) passed every staging run.
+
+## API latency (M6 re-check, ADR-006 budgets)
+Source: `docs/reviews/M6/performance.md` (performance review, 5 Dec 2026, at `738ac60`). Setup: local throwaway DB from `scripts/with-db.mjs` with 5,045 products, 200 calls per endpoint, server time from `Server-Timing`.
+
+| Endpoint | Budget p95 (ms) | Server p50 / p95 (ms) | Within budget |
+|---|---|---|---|
+| CATL-02 search with `q` + facets | ≤ 300 | 20.1 / 29.8 | yes |
+| CATL-02 browse + facets | ≤ 300 | 13.3 / 28.8 | yes |
+| SRCH-01 suggest | ≤ 150 | 17.1 / 29.2 | yes |
+
+Other M6 measurements:
+- 7 performance-related API test files, 45 tests, all passing.
+- The streamed CSV export handles 50k rows in 400 ms with bounded memory.
+- CRON-10 uses an index and is bounded (5,000-row batches).
+- LIKE escaping (`50a85c6`) does not stop the indexes from being used.
+- The 5 s role-level `statement_timeout` (T6-08) leaves migrations, the seed and the cron, export and purge statements unaffected (migrations and the seed opt out; the others are short and bounded).
+
+Fixed after the review (T6-22):
+- P1: the STL-10 XLSX is streamed as a deflated zip (`7cdc3b0`). Before, a 50k-row file was 58 MB and exceeded Vercel's 4.5 MB response limit at about 3,900 rows.
+- P3: the seed and the backfill run on the unpooled URL (`e8ab3fb`).
+- P4: index `payments (cleared_at, id)` (`e917465`).
+
+Still open: P5, the staging DB collation check for the prefix btree scans (KNOWN_ISSUES). Not measured: the latency of the Neon staging round trip under load.
+
+## Bundle budget (M6)
+`node scripts/bundle-budget.mjs`: **PASS** at the M6 performance review (`738ac60`): `/` 264.2 / 295 KB, `/search` 275.1 / 300 KB, PDP 275.5 / 305 KB (gzip first-load JS / budget). The Turbopack `minChunkSize` 10 KB setting is kept (T6-10; KNOWN_ISSUES).
+
 ## API latency (p95) with seeded volume
 
 ### M2 catalog and search (T2-10, backend measurement, 30 Nov 2026, commit 08d0d80)

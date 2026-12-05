@@ -6,18 +6,84 @@
 // row: put on hold → release, force status, extend the acceptance deadline, cancel before Processing; flag and clear
 // flag; ops note; the role matrix (Operations everything; Disputes hold / release and notes only; Finance and Support
 // read only; a buyer denied) with server 403s; spec 10 states (loading, error with Try Again, not found). Every
-// fixture is new and fictional in the run's throwaway database.
+// fixture is new and fictional.
+//
+// Two sources for the order, one set of assertions (T6-19):
+// - with the test-support API (remote preview / staging, or a local run that exports TEST_SUPPORT_SECRET): a TSUP-03
+//   trade_world whose order is driven to the stage through the real product API (accept creates the `awaiting`
+//   payment row, BR-PAY-01); the order status, deadline and audit rows are read back through AORD-02 and AUD-01 as
+//   the signed-in staff member; TSUP-04 removes the namespaces in afterAll;
+// - otherwise: rows written into the run's throwaway database (./order-fixtures.ts) and read back from it, as before.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
-import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE, TSUP_AVAILABLE } from "../remote";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
+import { releaseSmokeFixtures, tradeOrder, tradeWorld, type TradeStage } from "../staging-smoke/harness";
 import { apiPost, auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
 import { isoDay, makeOrder, makePayment, makeShipment, parties } from "./order-fixtures";
 
 test.beforeEach(() => {
-  test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
+  test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 });
+
+// TSUP-04: this worker's trade and staff namespaces (no-op without the test-support API).
+test.afterAll(async () => releaseSmokeFixtures());
+
+const VIA_API = TSUP_AVAILABLE;
+
+interface OpsOrder {
+  publicId: string;
+  buyerName: string;
+  supplierName: string;
+  itemName: string;
+  shipmentPublicId: string | null;
+}
+
+/**
+ * An order in `stage` with fictional parties: through the trade API with the test-support API, else in the database
+ * (one line of 2,000 jute bags, $2,500.00; an In Transit shipment due in 10 days; `payment` adds the awaiting row).
+ */
+async function opsOrder(stage: TradeStage, opts: { payment?: boolean } = {}): Promise<OpsOrder> {
+  if (VIA_API) {
+    const w = await tradeWorld("wf069");
+    const o = await tradeOrder(w, stage);
+    return { publicId: o.orderId, buyerName: w.buyer.name, supplierName: w.supplier.name, itemName: w.product.name, shipmentPublicId: o.shipmentId };
+  }
+  const p = await parties();
+  const o = await makeOrder(p, stage);
+  const s = stage === "in_transit" ? await makeShipment(o.id, "in_transit", { eta: isoDay(10) }) : null;
+  if (opts.payment) await makePayment(o.id, "awaiting");
+  return {
+    publicId: o.publicId,
+    buyerName: p.buyerName,
+    supplierName: p.supplierName,
+    itemName: `Jute shopping bags ${p.tok} (fictional)`,
+    shipmentPublicId: s?.publicId ?? null,
+  };
+}
+
+/** AORD-02 as the page's staff member. */
+async function adminOrder(page: Page, publicId: string) {
+  const res = await page.request.get(`/api/v1/admin/orders/${publicId}`);
+  expect(res.status(), await res.text()).toBe(200);
+  return (await res.json()) as { status: string; acceptanceDeadline: string | null; total: { amountMinor: number; currency: string } };
+}
+
+/** The order total as the console formats it ($2,500.00 for the database fixture). */
+async function totalText(page: Page, publicId: string) {
+  if (!VIA_API) return "$2,500.00";
+  const { total } = await adminOrder(page, publicId);
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: total.currency }).format(total.amountMinor / 100);
+}
+
+/** Audit rows of `action` for the order: the database locally, AUD-01 as the page's staff member otherwise. */
+async function auditCount(page: Page, action: string, publicId: string) {
+  if (!VIA_API) return (await auditRows(action, { entityPublicId: publicId })).length;
+  const res = await page.request.get(`/api/v1/admin/audit-logs?action=${encodeURIComponent(action)}&entityId=${publicId}`);
+  expect(res.status(), await res.text()).toBe(200);
+  return ((await res.json()) as { items: { action: string }[] }).items.filter((i) => i.action === action).length;
+}
 
 async function open(page: Page, path: string) {
   await page.goto(path);
@@ -43,8 +109,8 @@ async function rolePage(browser: Browser, roles: StaffRole[]) {
 }
 
 const status = (page: Page) => page.getByTestId("order-status");
-const dbStatus = async (publicId: string) =>
-  (await db.order.findUniqueOrThrow({ where: { publicId } })).status;
+const dbStatus = async (page: Page, publicId: string) =>
+  VIA_API ? (await adminOrder(page, publicId)).status : (await db.order.findUniqueOrThrow({ where: { publicId } })).status;
 const reason = "Checked with both parties by phone (fictional)";
 
 /** Fill the dialog's reason and confirm (OrderActionDialog / ReasonDialog). */
@@ -60,26 +126,24 @@ test.describe("@WF-069 admin order detail", () => {
     page,
   }) => {
     test.setTimeout(180_000);
-    const p = await parties();
-    const o = await makeOrder(p, "in_transit");
-    const s = await makeShipment(o.id, "in_transit", { eta: isoDay(10) });
-    await makePayment(o.id, "awaiting");
+    const o = await opsOrder("in_transit", { payment: true });
     await staffPage(page, ["operations"]);
+    const total = await totalText(page, o.publicId);
     await open(page, `/admin/orders/${o.publicId}`);
     await expect(page).toHaveTitle(new RegExp(`${o.publicId} \\| Order Operations`));
     await expect(page.getByRole("heading", { level: 1, name: o.publicId })).toBeVisible();
     await expect(status(page)).toContainText("In Transit");
-    await expect(page.getByTestId("order-buyer")).toContainText(p.buyerName);
+    await expect(page.getByTestId("order-buyer")).toContainText(o.buyerName);
     await expect(page.getByTestId("order-buyer")).toContainText("Lena Fischer (fictional)");
-    await expect(page.getByTestId("order-supplier")).toContainText(p.supplierName);
-    await expect(page.getByTestId("order-total")).toContainText("$2,500.00");
-    await expect(shown(page.getByText(`Jute shopping bags ${p.tok} (fictional)`))).toBeVisible();
-    await expect(page.getByTestId(`shipment-link-${s.publicId}`)).toHaveAttribute(
+    await expect(page.getByTestId("order-supplier")).toContainText(o.supplierName);
+    await expect(page.getByTestId("order-total")).toContainText(total);
+    await expect(shown(page.getByText(o.itemName))).toBeVisible();
+    await expect(page.getByTestId(`shipment-link-${o.shipmentPublicId}`)).toHaveAttribute(
       "href",
-      `/admin/shipments/${s.publicId}`,
+      `/admin/shipments/${o.shipmentPublicId}`,
     );
     await expect(page.getByTestId("payment-masked")).toBeVisible();
-    await expect(page.getByTestId("order-payment")).not.toContainText("$2,500.00");
+    await expect(page.getByTestId("order-payment")).not.toContainText(total);
     await expect(page.getByTestId("linked-records")).toContainText(
       "No disputes or support tickets",
     );
@@ -97,8 +161,8 @@ test.describe("@WF-069 admin order detail", () => {
     // A11Y-03 (T4-43): Put On Hold is no longer offered; focus moves to the new status, not <body>.
     await expect(page.locator('[data-testid="order-detail"] [data-testid="order-status"]')).toBeFocused();
     await expect(page.getByTestId("hold-alert")).toContainText(reason);
-    expect(await dbStatus(o.publicId)).toBe("on_hold");
-    expect((await auditRows("order.on_hold", { entityPublicId: o.publicId })).length).toBe(1);
+    expect(await dbStatus(page, o.publicId)).toBe("on_hold");
+    expect(await auditCount(page, "order.on_hold", o.publicId)).toBe(1);
 
     // Release → back to In Transit; audit order.released.
     await page.getByTestId("action-release").click();
@@ -106,8 +170,8 @@ test.describe("@WF-069 admin order detail", () => {
     await confirmWithReason(page);
     await expect(status(page)).toContainText("In Transit");
     await expect(page.getByTestId("hold-alert")).toHaveCount(0);
-    expect(await dbStatus(o.publicId)).toBe("in_transit");
-    expect((await auditRows("order.released", { entityPublicId: o.publicId })).length).toBe(1);
+    expect(await dbStatus(page, o.publicId)).toBe("in_transit");
+    expect(await auditCount(page, "order.released", o.publicId)).toBe(1);
     await expect(page.getByTestId("order-activity").locator("li").first()).toBeVisible();
 
     // Ops note (staff only).
@@ -120,7 +184,7 @@ test.describe("@WF-069 admin order detail", () => {
     await expect(page.getByTestId("ops-note")).toContainText(
       "Supplier promised the B/L copy by Friday (fictional).",
     );
-    expect((await auditRows("order.note_added", { entityPublicId: o.publicId })).length).toBe(1);
+    expect(await auditCount(page, "order.note_added", o.publicId)).toBe(1);
 
     // Flag → Flagged chip → clear.
     await page.getByTestId("order-flag").click();
@@ -138,8 +202,8 @@ test.describe("@WF-069 admin order detail", () => {
       "data-flag-status",
       "cleared",
     );
-    expect((await auditRows("order.flagged", { entityPublicId: o.publicId })).length).toBe(1);
-    expect((await auditRows("order.flag_cleared", { entityPublicId: o.publicId })).length).toBe(1);
+    expect(await auditCount(page, "order.flagged", o.publicId)).toBe(1);
+    expect(await auditCount(page, "order.flag_cleared", o.publicId)).toBe(1);
     await checkPage(page);
   });
 
@@ -147,8 +211,7 @@ test.describe("@WF-069 admin order detail", () => {
     page,
   }) => {
     test.setTimeout(120_000);
-    const p = await parties();
-    const o = await makeOrder(p, "pending_supplier_acceptance");
+    const o = await opsOrder("pending_supplier_acceptance");
     await staffPage(page, ["super_admin"]);
     await open(page, `/admin/orders/${o.publicId}`);
     await expect(page.getByTestId("order-deadline")).toContainText("Auto-cancels on");
@@ -159,26 +222,25 @@ test.describe("@WF-069 admin order detail", () => {
     await dialog.getByLabel("New acceptance deadline").fill(target);
     await confirmWithReason(page);
     await expect(page.getByText("Acceptance deadline extended").first()).toBeVisible();
-    const row = await db.order.findUniqueOrThrow({ where: { publicId: o.publicId } });
-    expect(row.acceptanceDeadline?.toISOString().slice(0, 10)).toBe(target);
-    expect(
-      (await auditRows("order.deadline_extended", { entityPublicId: o.publicId })).length,
-    ).toBe(1);
+    const deadline = VIA_API
+      ? (await adminOrder(page, o.publicId)).acceptanceDeadline
+      : (await db.order.findUniqueOrThrow({ where: { publicId: o.publicId } })).acceptanceDeadline?.toISOString();
+    expect(deadline?.slice(0, 10)).toBe(target);
+    expect(await auditCount(page, "order.deadline_extended", o.publicId)).toBe(1);
 
     await page.getByTestId("action-cancel").click();
     await expect(page.getByRole("alertdialog")).toContainText("The order moves to Cancelled");
     await checkPage(page);
     await confirmWithReason(page);
     await expect(status(page)).toContainText("Cancelled");
-    expect(await dbStatus(o.publicId)).toBe("cancelled");
-    expect((await auditRows("order.cancelled", { entityPublicId: o.publicId })).length).toBe(1);
+    expect(await dbStatus(page, o.publicId)).toBe("cancelled");
+    expect(await auditCount(page, "order.cancelled", o.publicId)).toBe(1);
     await expect(page.getByTestId("action-cancel")).toHaveCount(0);
   });
 
   test("@WF-069 force status change with a reason (audit before / after)", async ({ page }) => {
     test.setTimeout(120_000);
-    const p = await parties();
-    const o = await makeOrder(p, "processing");
+    const o = await opsOrder("processing");
     await staffPage(page, ["operations"]);
     await open(page, `/admin/orders/${o.publicId}`);
     await page.getByTestId("action-force_status").click();
@@ -194,22 +256,19 @@ test.describe("@WF-069 admin order detail", () => {
     await page.getByRole("option", { name: "Ready for Shipment", exact: true }).click();
     await confirmWithReason(page);
     await expect(status(page)).toContainText("Ready for Shipment");
-    expect(await dbStatus(o.publicId)).toBe("ready_for_shipment");
-    const audit = await auditRows("order.status_forced", { entityPublicId: o.publicId });
-    expect(audit.length).toBe(1);
+    expect(await dbStatus(page, o.publicId)).toBe("ready_for_shipment");
+    expect(await auditCount(page, "order.status_forced", o.publicId)).toBe(1);
   });
 
   test("@WF-069 roles: Finance sees amounts read-only, Disputes holds only, Support reads only, buyers denied", async ({
     browser,
   }) => {
     test.setTimeout(240_000);
-    const p = await parties();
-    const o = await makeOrder(p, "processing");
-    await makePayment(o.id, "awaiting");
+    const o = await opsOrder("processing", { payment: true });
 
     const fin = await rolePage(browser, ["finance"]);
     await open(fin, `/admin/orders/${o.publicId}`);
-    await expect(fin.getByTestId("payment-amount")).toContainText("$2,500.00");
+    await expect(fin.getByTestId("payment-amount")).toContainText(await totalText(fin, o.publicId));
     await expect(fin.getByTestId("payment-masked")).toHaveCount(0);
     await expect(fin.getByTestId("no-actions")).toBeVisible();
     await expect(fin.getByTestId("order-flag")).toHaveCount(0);
@@ -262,8 +321,7 @@ test.describe("@WF-069 admin order detail", () => {
 
   test("@WF-069 spec 10 states: loading, error with Try Again, not found", async ({ page }) => {
     test.setTimeout(120_000);
-    const p = await parties();
-    const o = await makeOrder(p, "accepted");
+    const o = await opsOrder("accepted");
     await staffPage(page, ["operations"]);
     let release: () => void = () => {};
     const held = new Promise<void>((r) => (release = r));

@@ -53,6 +53,7 @@ import {
   type RfqAccessRow,
   type RfqSupplier,
 } from "./trade-access";
+import { containsText } from "./like";
 
 type Flags = Record<FlagKey, boolean>;
 type ResponseStatus = (typeof SUPPLIER_RFQ_RESPONSE_STATUSES)[number];
@@ -384,7 +385,7 @@ export async function listSupplierRfqs(ctx: SessionContext, q: SupplierRfqsQuery
   if (q.responseStatus?.length) and.push(await responseStatusWhere(c, q.responseStatus, at));
   const text = q.q?.trim();
   if (text) {
-    and.push({ OR: [{ publicId: { equals: text.toUpperCase() } }, { title: { contains: text, mode: "insensitive" } }] });
+    and.push({ OR: [{ publicId: { equals: text.toUpperCase() } }, { title: containsText(text) }] });
   }
 
   const rows = await db().rfq.findMany({

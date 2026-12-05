@@ -1,13 +1,13 @@
 # Tenzen.shop V1 — OpenAPI 3.1 contract (contract-first; see docs/API_REFERENCE.md and docs/API_INVENTORY.md).
-# Owner: api-architect. M0-M5 operations are fully specified (M3: T3-02, T3-03; M4: T4-02; M5: T5-02 finance + admin platform, T5-03 disputes + support).
+# Owner: api-architect. M0-M5 operations are fully specified (M3: T3-02, T3-03; M4: T4-02; M5: T5-02 finance + admin platform, T5-03 disputes + support). M6 (T6-03, ADR-012): TSUP-03/04 trade extensions, TSUP-07/08, CRON-10.
 # /api/test-support/* (tag "Test support", x-internal) is a NON-PRODUCTION e2e harness (T1-01): 404 unless APP_ENV is test|staging and X-Test-Support-Secret matches.
 # Keep x-api-id values in sync with docs/API_INVENTORY.md.
 openapi: "3.1.0"
 info:
   title: Tenzen.shop V1 API
-  version: "1.0.0-m5"
+  version: "1.0.0-m6"
   summary: "B2B marketplace API: marketplace/buyer, supplier portal, admin and support consoles."
-  description: "Contract-first API for Tenzen.shop V1 (ADR-001: Next.js Route Handlers under /api/v1, Zod validation shared with the UI).\n\nConventions (errors, auth, pagination, idempotency, money, dates, IDs, rate limits) are described in docs/API_REFERENCE.md.\n\nInventory with one row per operation: docs/API_INVENTORY.md. Extensions on every operation: x-api-id, x-milestone, x-scope, x-detail (full | outline), x-wf-ids, x-roles, x-ownership, x-entities, x-audit, x-idempotency, x-rate-limit, x-feature-flag (endpoint served only while the flag is on; 404 otherwise; a list = served while any listed flag is on), x-behaviour-flags (flags that change the behaviour of an always-served endpoint, including the release switch FF_RELEASE_M5_MONEY_SUPPORT; the M3 quoting and M4 orders switches were removed in T5-00, M5 scope §9 D1), x-public-visibility (the endpoint applies the single public-visibility predicate BR-DISC-05 / ADR-006 §9), x-permission (ROLES_AND_PERMISSIONS key), x-audit-event (AuditLog action names written), x-non-production / x-internal (test-support harness, never served in production, stripped from the public reference).\n\nM0, M1, M2, M3 and M4 operations are fully specified (M3: inquiries and RFQs in T3-02; quotations BQT-01…09, SQT-01…14, trade monitoring ATRD-01…14 and CRON-02/03 in T3-03; M4 in T4-02: ORD-01…14, BDASH-01, SORD-01…12, SINQ-08, BSHP-01…03, CARR-01, SSHP-01…07, AORD-01…13, ASHP-01…07, CRON-04/05, per the CTO decisions D1–D12 of 2 Dec 2026). M5 part 1 (T5-02, 4 Dec 2026, CTO decisions D1–D16 of the M5 scope and ADR-011) is fully specified: finance PAY-01…09, STL-01…10, INV-01…10, SFIN-01…05, FX-02/03, CRON-06; admin platform ADASH-01, AUD-01…03, SET-01/02, ROLE-01…04, NTPL-01/02, ORD-15, NTF-01 `type`. M5 part 2 (T5-03) is fully specified: disputes DSP-01…10, ADSP-01…13, CRON-08; support TKT-01…16, SLA-01…07, SSET-01…04, KB-01…11, CRON-07; upload purposes `dispute_evidence`, `invoice_document`, `ticket_attachment`. Every operation is at x-detail full.\n\nBetter Auth serves /api/auth/*; only the subset used by Tenzen is documented and its error shape differs (BetterAuthError). The wrapper serves exactly the documented M0 operations (AUTH-01..11, plus the e-mailed reset link GET /api/auth/reset-password/{token}); every other /api/auth path answers 404 NOT_FOUND and a documented path with the wrong method 405 METHOD_NOT_ALLOWED (with Allow). AUTH-12..15 are served from M2 (AUTH-13 strips session tokens; AUTH-14 takes a session id). A POST whose Origin is not this deployment's origin answers 403 INVALID_ORIGIN."
+  description: "Contract-first API for Tenzen.shop V1 (ADR-001: Next.js Route Handlers under /api/v1, Zod validation shared with the UI).\n\nConventions (errors, auth, pagination, idempotency, money, dates, IDs, rate limits) are described in docs/API_REFERENCE.md.\n\nInventory with one row per operation: docs/API_INVENTORY.md. Extensions on every operation: x-api-id, x-milestone, x-scope, x-detail (full | outline), x-wf-ids, x-roles, x-ownership, x-entities, x-audit, x-idempotency, x-rate-limit, x-feature-flag (endpoint served only while the flag is on; 404 otherwise; a list = served while any listed flag is on), x-behaviour-flags (flags that change the behaviour of an always-served endpoint, no release switch is left: the M3 quoting and M4 orders switches were removed in T5-00 (M5 scope §9 D1) and the M5 money and support switch in T6-00), x-public-visibility (the endpoint applies the single public-visibility predicate BR-DISC-05 / ADR-006 §9), x-permission (ROLES_AND_PERMISSIONS key), x-audit-event (AuditLog action names written), x-non-production / x-internal (test-support harness, never served in production, stripped from the public reference).\n\nM0, M1, M2, M3 and M4 operations are fully specified (M3: inquiries and RFQs in T3-02; quotations BQT-01…09, SQT-01…14, trade monitoring ATRD-01…14 and CRON-02/03 in T3-03; M4 in T4-02: ORD-01…14, BDASH-01, SORD-01…12, SINQ-08, BSHP-01…03, CARR-01, SSHP-01…07, AORD-01…13, ASHP-01…07, CRON-04/05, per the CTO decisions D1–D12 of 2 Dec 2026). M5 part 1 (T5-02, 4 Dec 2026, CTO decisions D1–D16 of the M5 scope and ADR-011) is fully specified: finance PAY-01…09, STL-01…10, INV-01…10, SFIN-01…05, FX-02/03, CRON-06; admin platform ADASH-01, AUD-01…03, SET-01/02, ROLE-01…04, NTPL-01/02, ORD-15, NTF-01 `type`. M5 part 2 (T5-03) is fully specified: disputes DSP-01…10, ADSP-01…13, CRON-08; support TKT-01…16, SLA-01…07, SSET-01…04, KB-01…11, CRON-07; upload purposes `dispute_evidence`, `invoice_document`, `ticket_attachment`. Every operation is at x-detail full. M6 (T6-03, 5 Dec 2026, ADR-012) adds the remote test harness contracts (TSUP-03 trade fixture kinds and `label`, TSUP-04 trade reset, TSUP-07 age rows, TSUP-08 facts; TSUP-06 is not used) and CRON-10 (rate_limits purge, carry-over C6-8).\n\nBetter Auth serves /api/auth/*; only the subset used by Tenzen is documented and its error shape differs (BetterAuthError). The wrapper serves exactly the documented M0 operations (AUTH-01..11, plus the e-mailed reset link GET /api/auth/reset-password/{token}); every other /api/auth path answers 404 NOT_FOUND and a documented path with the wrong method 405 METHOD_NOT_ALLOWED (with Allow). AUTH-12..15 are served from M2 (AUTH-13 strips session tokens; AUTH-14 takes a session id). A POST whose Origin is not this deployment's origin answers 403 INVALID_ORIGIN."
   x-machine-audit-events:
     - name: order.payment_cleared
       writtenBy: [PAY-05, CRON-06]
@@ -7312,6 +7312,42 @@ paths:
       x-permission: "none (cron secret)"
       x-audit-event: [saved_search.alerted]
       x-public-visibility: BR-DISC-05
+  /api/cron/rate-limits-purge:
+    get:
+      operationId: cronRateLimitsPurge
+      summary: "Purge stale rate_limits rows (C6-8)"
+      tags: [Cron]
+      description: "M6 carry-over C6-8 (security L-2, reviewer N1; free-tier storage, D-26). Deletes every `rate_limits` row whose `last_request` (epoch milliseconds) is older than `now − RATE_LIMIT_RETENTION` (7 days), whatever its key: the `/api/v1` fixed windows (`v1:<class>:<subject>`), the Better Auth rows, and the Tenzen auth counters `tz:signin-fail:*`, `tz:otp-resend:*`, `tz:lock-mail:*` and `tz:2fa-session:*`. 7 days is longer than the longest counter window (24 h, `tz:lock-mail`) and the longest session a key can be bound to (7 days with remember-me), so a purge never re-opens a window that is still running or resets the in-session second-factor attempt count of a session that can still be used. Rows touched within the retention are never deleted. Not a business rule: no row of any spec 06 entity changes.\n\nInvoked with `Authorization: Bearer $CRON_SECRET` (wrong or missing → 401); a pure function of its clock (`now`; `CronNow` honoured only in development and test, ignored on staging and production). Deletes in batches of 5,000 rows by ascending `id` (`DELETE … WHERE id IN (SELECT id … ORDER BY id LIMIT 5000)`, each batch its own short statement under the statement timeout), at most 40 batches and no new batch after 40 s; the next run removes the rest. Idempotent: a second run at the same clock deletes nothing. Writes one audit row `rate_limit.purged` (actor kind system; metadata `{ deleted, cutoff, batches }`) per run that deleted at least one row, never the keys (they hold session ids and e-mail hashes). `CronResult`: `processed` = `affected` = rows deleted; `affectedIds` is omitted (keys are never returned). On staging it joins `staging-cron.yml` (T6-15).\n\nPermission: `none (cron secret)`. Audit: `rate_limit.purged`.\n\nOwnership: Authorization: Bearer CRON_SECRET; no user context."
+      security:
+        - cronSecret: []
+      parameters:
+        - $ref: "#/components/parameters/CronNow"
+      responses:
+        "200":
+          description: "Job ran"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CronResult"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      x-api-id: CRON-10
+      x-milestone: M6
+      x-scope: in
+      x-detail: full
+      x-wf-ids: []
+      x-roles: [cron]
+      x-ownership: "Authorization: Bearer CRON_SECRET; no user context"
+      x-entities: [RateLimit, AuditLog]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: none
+      x-permission: "none (cron secret)"
+      x-audit-event: [rate_limit.purged]
   /api/test-support/outbox/latest:
     get:
       operationId: testSupportLatestEmail
@@ -7421,7 +7457,7 @@ paths:
       operationId: testSupportCreateFixture
       summary: "NON-PRODUCTION: create a named fixture set in a namespace"
       tags: [Test support]
-      description: "Same guard as TSUP-01 (404 otherwise). Creates fictional records (D-20, spec 11 style, labelled `[TEST]`) for one e2e run under `namespace`, so parallel runs on the shared staging database do not collide. Every created user gets an `@example.test` address `<role>.<namespace>@example.test`, a verified email and the caller-chosen `password` (not stored or logged anywhere else; never returned). Fixtures: `buyer` (buyer owner + company); `supplier_owner` (supplier owner, onboarding complete, case not_started); `supplier_verified` (as supplier_owner, case approved at level verified, company active); `supplier_team` (supplier_verified plus one member per supplier role); `staff` (one staff user per role in `staffRoles`, TOTP not enrolled; enrol with TSUP-05). M2 discovery fixtures (T2-28 / T2-30): `supplier_catalog` (owner `catalog-owner`; supplier active at level verified with a public profile; `productCount` approved products, default 3, max 6; the last product of two or more has a `pending_review` revision with another name, which the public never sees, BR-PRD-03); `supplier_suspended` (owner `suspended-owner`; supplier suspended at level verified; one approved product: CATL-03 answers the `supplier_suspended` notice state, the profile, lists, search and UPL-09 answer 404 or leave it out, BR-SUP-01/02); `supplier_unverified_active` (owner `unverified-owner`; supplier active but `unverified`; one approved product: 404 while FF_UNVERIFIED_PRODUCT_PAGE is off, the unverified notice while it is on, never listed, BR-DISC-13); `buyer_team` (one buyer company with `buyer-team-owner`, `buyer-team-manager` and `buyer-team-viewer`). Every fixture product is approved, in `categorySlug` (default: the first active public leaf category; 422 `not_found` for an unknown slug, 409 `no_public_category` when there is none) and has three stored PNG images (1200×900, 1000×1000, 900×1200; BR-PRD-04) written through the environment's storage driver as public `product_image` uploads attached to the product, so UPL-09 serves them while the product is public (503 `storage_unavailable` without a driver). Product and supplier names, keywords and the supplier's main products carry `searchTerm`, one word unique to the namespace, so a search for it returns exactly the public fixture products of the namespace. Creating a fixture that already exists in the namespace returns 409 `already_exists`; reset first with TSUP-04. Stored files of a failed create are removed.\n\nPermission: `none (test-support secret header)`. Audit: `test_support.fixture_created`.\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); writes only example.test fixture records in the namespace."
+      description: "Same guard as TSUP-01 (404 otherwise). Creates fictional records (D-20, spec 11 style, labelled `[TEST]`) for one e2e run under `namespace`, so parallel runs on the shared staging database do not collide. Every created user gets an `@example.test` address `<role>.<namespace>@example.test`, a verified email and the caller-chosen `password` (not stored or logged anywhere else; never returned). Fixtures: `buyer` (buyer owner + company); `supplier_owner` (supplier owner, onboarding complete, case not_started); `supplier_verified` (as supplier_owner, case approved at level verified, company active); `supplier_team` (supplier_verified plus one member per supplier role); `staff` (one staff user per role in `staffRoles`, TOTP not enrolled; enrol with TSUP-05). M2 discovery fixtures (T2-28 / T2-30): `supplier_catalog` (owner `catalog-owner`; supplier active at level verified with a public profile; `productCount` approved products, default 3, max 6; the last product of two or more has a `pending_review` revision with another name, which the public never sees, BR-PRD-03); `supplier_suspended` (owner `suspended-owner`; supplier suspended at level verified; one approved product: CATL-03 answers the `supplier_suspended` notice state, the profile, lists, search and UPL-09 answer 404 or leave it out, BR-SUP-01/02); `supplier_unverified_active` (owner `unverified-owner`; supplier active but `unverified`; one approved product: 404 while FF_UNVERIFIED_PRODUCT_PAGE is off, the unverified notice while it is on, never listed, BR-DISC-13); `buyer_team` (one buyer company with `buyer-team-owner`, `buyer-team-manager` and `buyer-team-viewer`). Every fixture product is approved, in `categorySlug` (default: the first active public leaf category; 422 `not_found` for an unknown slug, 409 `no_public_category` when there is none) and has three stored PNG images (1200×900, 1000×1000, 900×1200; BR-PRD-04) written through the environment's storage driver as public `product_image` uploads attached to the product, so UPL-09 serves them while the product is public (503 `storage_unavailable` without a driver). Product and supplier names, keywords and the supplier's main products carry `searchTerm`, one word unique to the namespace, so a search for it returns exactly the public fixture products of the namespace. Creating a fixture that already exists in the namespace (same `fixture` and `label`) returns 409 `already_exists`; reset first with TSUP-04. Stored files of a failed create are removed.\n\n**M6 trade fixtures (T6-03, ADR-012 item 4, scope §3.2 H1)** for the remote M3–M5 journeys (J1–J4). Each is written through the product's services and validators where one exists, otherwise with the same invariants, in one transaction (stored files after it, as above):\n- `trade_buyer` (`trade-buyer-owner`, `trade-buyer-manager`, `trade-buyer-viewer`): one buyer company named `Hamburg <searchTerm> Home GmbH (fictional)` (country DE) with the three users as owner, manager and viewer, and one `ship_to` address labelled `Hamburg warehouse` (Hafenstrasse 1 (fictional), 20457 Hamburg, DE, contact `Lena Fischer (fictional)`).\n- `trade_supplier` (`trade-supplier-owner`): an active supplier at level `verified` (case approved, onboarding complete, public profile) named `Rupsha <searchTerm> Jute Mills Ltd (fictional)` (legal and brand name), main category = the `categorySlug` category, export market EU. With `withProduct` (default true): one approved, publicly visible product `[TEST] Jute tote <searchTerm>` in that category (range USD 1.50–2.10, MOQ 500 pc, made to order, lead time 30 days, FOB, EU, three stored images as above). With `bankAccount` (default true): one primary payout bank account stored the normal way (bank `Fictional Bank`, account name and number encrypted with the bank-details key, only `last4` = `4417` readable; D-25 J4), so its settlements carry `bankLast4` 4417.\n- `trade_world`: `trade_buyer` and `trade_supplier` in one call (the remote form of e2e `tradeWorld`, `buyerCompany` + `supplierWithProduct`).\nOrders, RFQs, quotations, inquiries, disputes, tickets and settlements are **not** fixtures: journeys create and drive them through the product API with these users' sessions (ORD-01…03, SORD-03/06/09, SSHP-02/05, RFQ-01/02, SQT-01/05, BQT-06, DSP-01, TKT-01, PAY-05, STL-…), so every state change keeps its audit row and notices; time moves with TSUP-07. `label` (every kind, optional, 1–12 lower-case letters or digits) lets one namespace hold several fixtures of one kind (two Finance staff for the BR-FIN-04 second approval, a second supplier for an RFQ, one trade world per test): addresses become `<prefix>-<label>.<namespace>@example.test` and `searchTerm` gains the label. Every user has a display name (`users[].name`; staff `<Role> <label> (fictional)`). The response adds `trade` for the trade kinds (company public ids and names, `shipToAddressId`, `productId`, `bankLast4`).\n\nPermission: `none (test-support secret header)`. Audit: `test_support.fixture_created`.\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); writes only example.test fixture records in the namespace."
       security:
         - testSupportSecret: []
       requestBody:
@@ -7440,7 +7476,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: fixture already exists in this namespace (already_exists), or no active public leaf category exists for a product fixture without categorySlug (no_public_category)"
+          description: "Conflict: fixture already exists in this namespace with this label (already_exists), or no active public leaf category exists for a product fixture without categorySlug (no_public_category)"
           content:
             application/json:
               schema:
@@ -7450,7 +7486,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
-          description: "A product fixture was requested and no storage driver is configured for this environment (storage_unavailable)"
+          description: "A product fixture (including trade_supplier / trade_world with withProduct) was requested and no storage driver is configured for this environment (storage_unavailable)"
           content:
             application/json:
               schema:
@@ -7462,7 +7498,7 @@ paths:
       x-wf-ids: []
       x-roles: [test-support]
       x-ownership: "X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); writes only example.test fixture records in the namespace"
-      x-entities: [User, BuyerCompany, SupplierCompany, Membership, StaffRole, VerificationCase, Product, ProductRevision, ProductImage, Upload]
+      x-entities: [User, BuyerCompany, SupplierCompany, Membership, StaffRole, VerificationCase, Product, ProductRevision, ProductImage, Upload, Address, SupplierBankAccount]
       x-audit: "yes"
       x-idempotency: "no"
       x-rate-limit: write
@@ -7475,7 +7511,7 @@ paths:
       operationId: testSupportResetFixtures
       summary: "NON-PRODUCTION: delete every fixture record of a namespace"
       tags: [Test support]
-      description: "Same guard as TSUP-01 (404 otherwise). Deletes users, sessions, companies, memberships, invitations, products (with their images and revisions), verification cases, documents, uploads (and their stored files, after the commit) and outbox emails created for `namespace` (users whose address ends `.<namespace>@example.test`, and records owned by their companies). It also deletes what an M2 discovery run leaves around them: inquiries to or from the namespace's companies or created by its users, with their messages; tickets its users raised; saved searches of its users; saved items and recently viewed rows of its users, and those of any user that point at the namespace's products or suppliers. Never touches seed data from database/seed or records outside the namespace. AuditLog rows are append-only (spec 06 §13) and are kept. Idempotent: resetting an empty namespace returns zero counts.\n\nPermission: `none (test-support secret header)`. Audit: `test_support.fixtures_reset`.\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace fixture records only."
+      description: "Same guard as TSUP-01 (404 otherwise). Deletes users, sessions, companies, memberships, invitations, products (with their images and revisions), verification cases, documents, uploads (and their stored files, after the commit) and outbox emails created for `namespace` (users whose address ends `.<namespace>@example.test`, and records owned by their companies). It also deletes what an M2 discovery run leaves around them: inquiries to or from the namespace's companies or created by its users, with their messages; tickets its users raised; saved searches of its users; saved items and recently viewed rows of its users, and those of any user that point at the namespace's products or suppliers. Never touches seed data from database/seed or records outside the namespace. AuditLog rows are append-only (spec 06 §13) and are kept. Idempotent: resetting an empty namespace returns zero counts.\n\n**M6 trade reset (T6-03, ADR-012 items 3 and 5, scope §3.2 H2).** Namespace N owns: its users (`*.N@example.test`); the companies all of whose members are N's users, with their addresses and payout bank accounts; RFQs of an N buyer company (with invites and dismissals); quotations whose supplier company **and** buyer company are N-owned (revision snapshots first, then heads); orders whose buyer company **and** supplier company are N-owned (T6-22, security S6-2: an order or quotation with a counterparty outside N is that counterparty's record, so it is never deleted and, because it references N, the reset answers 409 `shared_record`), with their items, `order_events`, documents, order-thread messages, shipments (+ `shipment_events`, exceptions), payments (+ receipts) and invoices (+ files); disputes of those orders (+ `dispute_events`, messages, evidence and its uploads); tickets raised by N's users (+ messages, `ticket_events`, escalations); settlement items of N payments and settlements **all of whose items** are N-owned; staff trade notes, trade cases and flag hits on N records; notifications and idempotency keys of N's users. All of it is deleted in one transaction in foreign-key order (the backend derives the exact order from the schema, e.g. payments before disputes because of `payments.refund_dispute_id`), then the existing identity, catalogue and inquiry rows; blobs go after the commit (security L-6b). If a row outside N still references an N row (a settlement that also holds other suppliers' payments, another requester's ticket merged into an N ticket, a record outside N whose actor column points at an N user), nothing at all is deleted and the reset answers 409 `shared_record` with `details.entity` and `details.ids` (public ids where the entity has one): never a partial delete of a shared row. **`audit_logs` rows are never deleted or updated (BR-GEN-08)**; their `actor_id` / `entity_id` have no foreign key and stay as detached history. Notifications of users outside N that mention N's records (seeded staff, for example) are those users' history and are kept. `deleted` lists the count per table (snake_case table names, e.g. `orders`, `settlement_items`).\n\nPermission: `none (test-support secret header)`. Audit: `test_support.fixtures_reset`.\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace fixture records only."
       security:
         - testSupportSecret: []
       requestBody:
@@ -7493,6 +7529,12 @@ paths:
                 $ref: "#/components/schemas/TestSupportResetResult"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: "A row outside the namespace references a namespace row (shared_record, with details.entity and details.ids); nothing was deleted"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "422":
           $ref: "#/components/responses/ValidationFailed"
         "429":
@@ -7504,7 +7546,7 @@ paths:
       x-wf-ids: []
       x-roles: [test-support]
       x-ownership: "X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace fixture records only"
-      x-entities: [User, BuyerCompany, SupplierCompany, Membership, Invitation, Product, ProductRevision, ProductImage, VerificationCase, Document, Upload, EmailOutbox, Inquiry, Message, Ticket, SavedItem, SavedSearch, RecentView]
+      x-entities: [User, BuyerCompany, SupplierCompany, Membership, Invitation, Product, ProductRevision, ProductImage, VerificationCase, Document, Upload, EmailOutbox, Inquiry, Message, Ticket, SavedItem, SavedSearch, RecentView, Address, SupplierBankAccount, Rfq, Quotation, Order, OrderItem, OrderEvent, Shipment, ShipmentEvent, Payment, Invoice, Settlement, SettlementItem, Dispute, DisputeEvent, Evidence, TicketMessage, TicketEvent, TicketEscalation, Notification]
       x-audit: "yes"
       x-idempotency: "yes"
       x-rate-limit: write
@@ -7552,6 +7594,96 @@ paths:
       x-rate-limit: write
       x-permission: "none (test-support secret header)"
       x-audit-event: [test_support.totp_enrolled]
+      x-non-production: true
+      x-internal: true
+  /api/test-support/age:
+    post:
+      operationId: testSupportAgeRows
+      summary: "NON-PRODUCTION: move a namespace's own timestamps into the past"
+      tags: [Test support]
+      description: "Same guard as TSUP-01 (404 otherwise). T6-03, ADR-012 item 6 (scope §3.2 H3); replaces the journeys' Prisma backdating. There is no controllable clock on staging (ADR-010 item 6 amendment): the deadlines, auto-confirm, clearance and SLA rules are judged against stored timestamps, so a journey reaches \"+N days\" for **its own rows only** by subtracting `hours` from them and then calling the real `/api/cron/*` route at the server clock with `CRON_SECRET` (ADR-012 item 8), or by reading the record (read-time predicates).\n\n`target` is one record (`{ entity, ref }`) or `\"all\"` together with `entities` (every N-owned row of those entities). `ref` is the public id for `orders` (ORD-), `rfqs` (RFQ-), `quotations` (QT-, the head row; revision snapshots are history and are not shifted), `disputes` (DSP-) and `tickets` (TKT-); the order's ORD- id for `payments` (the order's payment rows); the document uuid for `documents` (verification documents). Ownership is ADR-012 item 3 (T6-22, security S6-2): orders and quotations only when **both** the buyer and the supplier company are N-owned, payments and disputes through their order, RFQs through the buyer company, tickets through the requester, documents through the supplier company. A ref that does not exist or is not N-owned → 404 (never 403); seed data and other namespaces are never touched.\n\nOnly these **non-null** columns move, by exactly `hours` (the allow-list constant `TEST_SUPPORT_AGE_COLUMNS` in `@tenzen/shared`):\n- `orders`: `acceptance_deadline`, `submitted_at`, `accepted_at`, `delivered_at`, `auto_confirm_due_at`, `delivery_confirmed_at`, `clearance_eligible_at`, `status_changed_at`\n- `payments`: `clearance_eligible_at`, `received_at`\n- `rfqs`: `deadline`, `published_at`\n- `quotations`: `valid_until` (a date: whole days, `floor(hours / 24)`; unchanged below 24 h), `submitted_at`\n- `disputes`: `first_response_due`, `resolved_at`, `created_at`, `investigation_started_at`\n- `tickets`: `first_response_due`, `resolution_due`, `resolved_at`, `sla_paused_at`, `created_at`, and with each ticket its `ticket_messages.created_at` (CRON-07 refuses to auto-close a ticket whose requester wrote after `resolved_at`, `support/jobs.ts`; moving `resolved_at` alone would turn earlier messages into later ones)\n- `documents`: `expires_at` (a date: whole days, as `valid_until`)\nNothing else moves: no status, version, amount, id, `updated_at`, `*_events` row or `audit_logs` row, and no rule runs (the next read or cron run decides). Aged rows get internally consistent but artificial histories (ADR-012 consequences). Hours: integer 1–2160 (≤ 90 days per call; call again to go further). In one transaction; a ref that disappears meanwhile → 404 and nothing moves. An entity outside the list, `hours` out of range, `entities` missing with `all` or present with one record → 422 `VALIDATION_FAILED` (the shared error model has no 400; ADR-012's \"400\" is this 422).\n\nRecipes: CRON-04 boundary = age the pending order 119 h (deadline 1 h ahead: not cancelled) then 2 h; CRON-05 = 167 h + 2 h on a delivered order; clearance (BR-PAY-03) = the order and `payments` of that order by the same hours (keeps `clearance_eligible_at` = confirmation + 72 h); CRON-08 = the dispute 167 h + 2 h after Resolved; CRON-07 auto-close = the ticket 119 h + 2 h after Resolved; CRON-03 = the RFQ past its deadline; CRON-02 = the quotation `(validity days + 1) × 24` h.\n\nPermission: `none (test-support secret header)`. Audit: `test_support.rows_aged` (one row per call: namespace, entity, refs, hours, counts).\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace-owned rows only (ADR-012 item 3)."
+      security:
+        - testSupportSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestSupportAgeRequest"
+      responses:
+        "200":
+          description: Rows aged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestSupportAgeResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: TSUP-07
+      x-milestone: M6
+      x-scope: test-only
+      x-detail: full
+      x-wf-ids: []
+      x-roles: [test-support]
+      x-ownership: "X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace-owned rows only (ADR-012 item 3)"
+      x-entities: [Order, Payment, Rfq, Quotation, Dispute, Ticket, TicketMessage, Document]
+      x-audit: "yes"
+      x-idempotency: "no"
+      x-rate-limit: write
+      x-permission: "none (test-support secret header)"
+      x-audit-event: [test_support.rows_aged]
+      x-non-production: true
+      x-internal: true
+  /api/test-support/facts:
+    get:
+      operationId: testSupportReadFacts
+      summary: "NON-PRODUCTION: read the few stored facts no product API exposes"
+      tags: [Test support]
+      description: "Same guard as TSUP-01 (404 otherwise). T6-03, ADR-012 item 7 (scope §3.2 H5): the **last resort** for journey assertions. Journeys assert through the product API with fixture sessions (NTF-01 for notices, AUD-01/02 for audit rows as a TSUP-03 `staff` Super Admin enrolled with TSUP-05, ORD-05/AORD-02 for order state and timeline, ASHP-02 for shipments, PAY-01/03 for payments, STL-01/03 for settlements, ADSP-02 for disputes, TKT-04 for tickets, RFQ-04 / BQT-02 / SQT-03 / INQ-03 for RFQs, quotations and inquiries). This operation returns only facts the M3–M5 journeys assert that none of those serves:\n- `order.clearanceEligibleAt`: the `orders.clearance_eligible_at` column set with the payment's by ORD-08 / CRON-05 (BR-PAY-03). Reads show the payment's value (the source of truth, ADR-011 item 2), never the order's copy, so their agreement is only visible here.\n- `order.shipments[].deliveryEvidenceCount`: the number of files in `shipments.delivery_evidence_file_ids` after ASHP-05 (BR-SHP-08). The `Shipment` read does not list delivery evidence and its files are readable by staff only through UPL-05 with an upload id the journey does not know.\nRead-only; the order must be N-owned (ADR-012 item 3), else 404; no PII, amounts or secrets. Fields are added here only with a recorded reason.\n\nPermission: `none (test-support secret header)`. Audit: `test_support.facts_read` (namespace, order id).\n\nOwnership: X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace-owned order only."
+      security:
+        - testSupportSecret: []
+      parameters:
+        - name: namespace
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^ns-[a-z0-9][a-z0-9-]{1,36}$"
+        - name: order
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/OrderId"
+      responses:
+        "200":
+          description: Facts of the order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestSupportFacts"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: TSUP-08
+      x-milestone: M6
+      x-scope: test-only
+      x-detail: full
+      x-wf-ids: []
+      x-roles: [test-support]
+      x-ownership: "X-Test-Support-Secret = TEST_SUPPORT_SECRET and APP_ENV in (test, staging); namespace-owned order only"
+      x-entities: [Order, Shipment]
+      x-audit: yes (access)
+      x-idempotency: safe
+      x-rate-limit: write
+      x-permission: "none (test-support secret header)"
+      x-audit-event: [test_support.facts_read]
       x-non-production: true
       x-internal: true
   /api/v1/catalog/home:
@@ -13398,7 +13530,7 @@ paths:
       x-rate-limit: read
       x-permission: buyer.orders.view
       x-audit-event: []
-      x-behaviour-flags: [FF_SUPPLIER_REVIEWS, FF_RELEASE_M5_MONEY_SUPPORT]
+      x-behaviour-flags: [FF_SUPPLIER_REVIEWS]
     patch:
       operationId: updateOrderDraft
       summary: "Edit Draft (lines, ship-to, incoterm, payment terms)"
@@ -22195,7 +22327,7 @@ components:
       type: string
       format: uri-reference
       maxLength: 2048
-      description: "How to show an uploaded file (review M1 R2). The absolute public UPL-09 URL (`…/api/v1/files/{uploadId}`) only while UPL-09 would serve it (public file, attached, owner public: an approved live product of an active supplier, an active company, an active visible category). Otherwise the relative authorised UPL-05 path `/api/v1/uploads/{uploadId}/content` (session cookie; 302 to a short-lived URL), e.g. drafts, pending / rejected / archived products, open revisions (security M-1), pending or suspended companies and appeal attachments."
+      description: "How to show an uploaded file (review M1 R2). The root-relative public UPL-09 URL (`/api/v1/files/{uploadId}`, same origin as the page; T6-10 `4358a1f` — og:image, JSON-LD, sitemap and email make it absolute) only while UPL-09 would serve it (public file, attached, owner public: an approved live product of an active supplier, an active company, an active visible category). Otherwise the relative authorised UPL-05 path `/api/v1/uploads/{uploadId}/content` (session cookie; 302 to a short-lived URL), e.g. drafts, pending / rejected / archived products, open revisions (security M-1), pending or suspended companies and appeal attachments."
     ErrorCode:
       type: string
       enum:
@@ -22679,7 +22811,7 @@ components:
           properties: {}
           additionalProperties:
             type: boolean
-          description: "Feature flags visible to clients (D-10 flags: FF_COLLECTIONS, FF_FEATURED_SUPPLIERS_HUB, FF_SAVED_SEARCHES, FF_PRODUCT_CSV_IMPORT, FF_MODERATION_APPEALS, FF_HS_CODE_MAPPING, FF_SLA_ESCALATION_RULES, FF_KB_EDITOR, FF_SUPPORT_SETTINGS), the proposed-rule flags the UI reads, and the release switch FF_RELEASE_M5_MONEY_SUPPORT (CTO decision D2 / M3 D4: off until M5 ships; it hides entry points, never a business rule; the M3 quoting and M4 orders switches were removed in T5-00, M5 scope §9 D1, and leftover rows for them are ignored). The server still enforces every flag itself."
+          description: "Feature flags visible to clients (D-10 flags: FF_COLLECTIONS, FF_FEATURED_SUPPLIERS_HUB, FF_SAVED_SEARCHES, FF_PRODUCT_CSV_IMPORT, FF_MODERATION_APPEALS, FF_HS_CODE_MAPPING, FF_SLA_ESCALATION_RULES, FF_KB_EDITOR, FF_SUPPORT_SETTINGS), and the proposed-rule flags the UI reads. No release switch is left (the M3 quoting and M4 orders switches were removed in T5-00, M5 scope §9 D1, and the M5 money and support switch in T6-00); leftover FF_RELEASE_* rows are ignored. The server still enforces every flag itself."
         staffIdleTimeoutSeconds:
           type: integer
           const: 1800
@@ -26613,7 +26745,7 @@ components:
       properties:
         fixture:
           type: string
-          enum: [buyer, supplier_owner, supplier_verified, supplier_team, staff, supplier_catalog, supplier_suspended, supplier_unverified_active, buyer_team]
+          enum: [buyer, supplier_owner, supplier_verified, supplier_team, staff, supplier_catalog, supplier_suspended, supplier_unverified_active, buyer_team, trade_buyer, trade_supplier, trade_world]
         namespace:
           type: string
           pattern: "^ns-[a-z0-9][a-z0-9-]{1,36}$"
@@ -26639,7 +26771,19 @@ components:
           type: string
           maxLength: 80
           pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
-          description: "Product fixtures only (supplier_catalog, supplier_suspended, supplier_unverified_active; 422 otherwise): category of the products; any existing category, so a hidden one gives the hidden-category case. Default: the first active public leaf category."
+          description: "Product fixtures only (supplier_catalog, supplier_suspended, supplier_unverified_active, and trade_supplier / trade_world, where it is also the supplier's main category; 422 otherwise): category of the products; any existing category, so a hidden one gives the hidden-category case. Default: the first active public leaf category."
+        label:
+          type: string
+          pattern: "^[a-z0-9]{1,12}$"
+          description: "M6 (T6-03), every fixture kind: tells apart several fixtures of one kind in one namespace. Addresses become <prefix>-<label>.<namespace>@example.test, searchTerm gains the label, and 409 already_exists is per (fixture, label)."
+        withProduct:
+          type: boolean
+          default: true
+          description: "trade_supplier and trade_world only (422 otherwise): create the one approved product (with stored images)"
+        bankAccount:
+          type: boolean
+          default: true
+          description: "trade_supplier and trade_world only (422 otherwise): create the primary payout bank account (last 4 = 4417, encrypted like SUP bank details)"
       additionalProperties: false
     TestSupportFixture:
       type: object
@@ -26662,6 +26806,12 @@ components:
               role:
                 type: string
                 description: "Membership role (owner, manager, …) or staff role"
+              name:
+                type: string
+                description: "Display name (M6, T6-03); staff: `<Role> <label> (fictional)`, so two staff of one role are told apart on screens"
+              companyId:
+                type: [string, "null"]
+                description: "M6 (T6-03): public id (BUY- or SUP-) of the user's company in this fixture; null for staff"
         companies:
           type: array
           items:
@@ -26731,7 +26881,57 @@ components:
                 description: "What CATL-03 shows: available; supplier_suspended notice; 404 while FF_UNVERIFIED_PRODUCT_PAGE is off, else the supplier_unverified notice"
         searchTerm:
           type: [string, "null"]
-          description: "One word unique to the namespace (`tsup` + the namespace without `ns-` and hyphens) carried by every fixture product and product-fixture supplier; null for fixtures without products"
+          description: "One word unique to the namespace (`tsup` + the namespace without `ns-` and hyphens, + the label when one is given) carried by every fixture product and product-fixture supplier, and by the trade fixtures' company names; null for other fixtures without products"
+        trade:
+          anyOf:
+            - $ref: "#/components/schemas/TestSupportTradeFixture"
+            - type: "null"
+          description: "M6 (T6-03): present for trade_buyer, trade_supplier and trade_world; null or absent otherwise"
+    TestSupportTradeFixture:
+      type: object
+      description: "What a remote journey needs to drive a trade through the product API (ORD-01 supplierId / productId, ORD-03 shipToAddressId, STL bankLast4)."
+      required: [buyer, supplier]
+      properties:
+        buyer:
+          anyOf:
+            - type: object
+              required: [companyId, name, shipToAddressId]
+              properties:
+                companyId:
+                  type: string
+                  description: Public id (BUY-)
+                name:
+                  type: string
+                  description: "`Hamburg <searchTerm> Home GmbH (fictional)`"
+                shipToAddressId:
+                  $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: "trade_buyer and trade_world; null for trade_supplier"
+        supplier:
+          anyOf:
+            - type: object
+              required: [companyId, name, slug, productId, productPath, bankLast4]
+              properties:
+                companyId:
+                  type: string
+                  description: Public id (SUP-)
+                name:
+                  type: string
+                  description: "`Rupsha <searchTerm> Jute Mills Ltd (fictional)`"
+                slug:
+                  type: string
+                productId:
+                  type: [string, "null"]
+                  description: "Public id (PRD-) of the approved product; null when withProduct is false"
+                productPath:
+                  type: [string, "null"]
+                  description: "/p/<slug>-<PRD id>; null when withProduct is false"
+                bankLast4:
+                  type: [string, "null"]
+                  pattern: "^[0-9]{4}$"
+                  description: "4417; null when bankAccount is false"
+            - type: "null"
+          description: "trade_supplier and trade_world; null for trade_buyer"
     TestSupportResetRequest:
       type: object
       required: [namespace]
@@ -26775,6 +26975,103 @@ components:
           type: array
           items:
             type: string
+    TestSupportAgeEntity:
+      type: string
+      enum: [orders, payments, rfqs, quotations, disputes, tickets, documents]
+      description: "TSUP-07 allow-listed tables (ADR-012 item 6); the shifted columns per table are TEST_SUPPORT_AGE_COLUMNS in @tenzen/shared"
+    TestSupportAgeRequest:
+      type: object
+      required: [namespace, target, hours]
+      properties:
+        namespace:
+          type: string
+          pattern: "^ns-[a-z0-9][a-z0-9-]{1,36}$"
+        target:
+          oneOf:
+            - type: object
+              required: [entity, ref]
+              properties:
+                entity:
+                  $ref: "#/components/schemas/TestSupportAgeEntity"
+                ref:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: "Public id (ORD-, RFQ-, QT-, DSP-, TKT-); for payments the ORD- id of the order; for documents the document uuid"
+              additionalProperties: false
+            - const: all
+          description: "One N-owned record, or \"all\" N-owned rows of `entities`"
+        entities:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestSupportAgeEntity"
+          minItems: 1
+          uniqueItems: true
+          description: "Required when target is \"all\"; not allowed otherwise (422)"
+        hours:
+          type: integer
+          minimum: 1
+          maximum: 2160
+          description: "Subtracted from every allow-listed non-null column (date columns: floor(hours / 24) days)"
+      additionalProperties: false
+    TestSupportAgeResult:
+      type: object
+      required: [namespace, hours, rows, records]
+      properties:
+        namespace:
+          type: string
+        hours:
+          type: integer
+        rows:
+          type: object
+          properties: {}
+          additionalProperties:
+            type: integer
+          description: "Rows updated per table (orders, payments, rfqs, quotations, disputes, tickets, ticket_messages, documents)"
+        records:
+          type: array
+          maxItems: 500
+          description: "The aged records with the columns that actually moved (a null column, or a date column under 24 h, is not listed)"
+          items:
+            type: object
+            required: [entity, ref, columns]
+            properties:
+              entity:
+                $ref: "#/components/schemas/TestSupportAgeEntity"
+              ref:
+                type: string
+              columns:
+                type: array
+                items:
+                  type: string
+    TestSupportFacts:
+      type: object
+      required: [namespace, order]
+      properties:
+        namespace:
+          type: string
+        order:
+          type: object
+          required: [id, clearanceEligibleAt, shipments]
+          properties:
+            id:
+              $ref: "#/components/schemas/OrderId"
+            clearanceEligibleAt:
+              type: [string, "null"]
+              format: date-time
+              description: "orders.clearance_eligible_at (the order's copy; the payment's value is in AORD-02 / PAY-03)"
+            shipments:
+              type: array
+              items:
+                type: object
+                required: [id, deliveryEvidenceCount]
+                properties:
+                  id:
+                    $ref: "#/components/schemas/ShipmentId"
+                  deliveryEvidenceCount:
+                    type: integer
+                    minimum: 0
+                    description: "Files in shipments.delivery_evidence_file_ids (ASHP-05)"
     StockType:
       type: string
       enum: [in_stock, made_to_order]

@@ -31,6 +31,7 @@
     "embedded-postgres": "16.15.0-beta.19",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
+    "lighthouse": "13.7.0",
     "pg": "8.23.1",
     "prettier": "3.10.1",
     "tsx": "4.23.15",

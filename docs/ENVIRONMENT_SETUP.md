@@ -43,6 +43,8 @@ pnpm dev                              # http://localhost:3000
 | `./scripts/verify.sh ci` | The CI gate: lint, typecheck, unit, migrations, API, docs, traceability structure |
 | `pnpm build && node scripts/bundle-budget.mjs` | First-load JS budget for key public routes (CI job `bundle-budget`; budgets in `scripts/bundle-budget.json`) |
 | `./scripts/verify.sh M<N> [--base-url URL]` | Milestone gate, including cumulative e2e |
+| `node scripts/wf-coverage.mjs [playwright-report/results.json] [--strict]` | Per WF-001…WF-132 and `@J1`…`@J4`: tests ran / passed / skipped / failed in a Playwright JSON report (written by every `pnpm e2e` run). `--strict` fails when an in-scope WF-ID has no passing test (the staging D1 gate) |
+| `BASE_URL=<url> SEED_USER_PASSWORD=… TEST_SUPPORT_SECRET=… node scripts/lighthouse-staging.mjs` | Lighthouse gate on the six staging pages (mobile perf ≥ 85, a11y ≥ 95); `LH_RUNS` sets the runs per page (default 3). Values come from your shell environment |
 
 ## Environment variables (names only)
 Values are never committed and never printed. Local development needs none of them. Set real values in Vercel (staging) or GitHub secrets (CI). See `.env.example` and `apps/web/src/env.ts`.
@@ -51,11 +53,12 @@ Values are never committed and never printed. Local development needs none of th
 
 Test and CI only: `E2E_GREP`, `PLAYWRIGHT_BASE_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`, `TEST_SUPPORT_SECRET` (M1; also set on staging for remote e2e, never in production).
 
-GitHub Actions secret names: `VERCEL_AUTOMATION_BYPASS_SECRET`, `STAGING_SEED_USER_PASSWORD`, and from M1 `STAGING_TEST_SUPPORT_SECRET` and `STAGING_CRON_SECRET` (created by `scripts/ops/staging-secrets.sh`; pending, B-54). `.env.example` does not list `BANK_DETAILS_ENCRYPTION_KEY` and `TEST_SUPPORT_SECRET` yet (B-54).
+GitHub Actions secret names: `VERCEL_AUTOMATION_BYPASS_SECRET`, `STAGING_SEED_USER_PASSWORD`, and from M1 `STAGING_TEST_SUPPORT_SECRET` and `STAGING_CRON_SECRET` (created by `scripts/ops/staging-secrets.sh`; all four exist since 5 Dec 2026, `gh secret list`, T6-11). `.env.example` lists `BANK_DETAILS_ENCRYPTION_KEY` but still not `TEST_SUPPORT_SECRET` (B-54, agents may not edit `.env*`). The staging secrets are due for rotation by the founder (B-109, security S6-1).
 
 Rules enforced in code:
 - `APP_ENV` is one of `development`, `test`, `staging`, `production`.
 - `MARKETING_MODE` is `off`, `test` or `live`; `live` throws unless `APP_ENV=production`.
+- `APP_ENV=production` requires an `https:` `APP_BASE_URL` (the canonical origin; SEO-M6-01, `31648b4`).
 - `ROBOTS_NOINDEX` defaults to true unless `APP_ENV=production`. When true, every response carries `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows everything.
 - In development and test only, `DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET` and `BANK_DETAILS_ENCRYPTION_KEY` fall back to fixed dev-only values. Staging and production reject missing or dev-only secrets, and an `AUTH_SECRET` or `BANK_DETAILS_ENCRYPTION_KEY` under 32 characters.
 - `BANK_DETAILS_ENCRYPTION_KEY` must differ from `AUTH_SECRET` (supplier bank details are encrypted with their own key, D-25 J4).
