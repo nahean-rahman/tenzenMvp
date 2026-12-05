@@ -62,3 +62,27 @@ SECURITY: CRITICAL=1 HIGH=0 MEDIUM=0 LOW=3
 | S6-4 | Open (founder: repository settings) | B-109 |
 
 After fixes: SECURITY: CRITICAL=1 HIGH=0 MEDIUM=0 LOW=1. S6-1 stays open until the founder rotates the secrets and deletes the old artifacts.
+
+## Re-check after B-109 (5 Dec 2026)
+Reviewer: `security` subagent, read-only, at `ba9ee71`. Artifacts were checked by API metadata only; no artifact contents and no secret values were read.
+
+- **S6-1: CRITICAL closed.**
+  - The founder deleted all 208 earlier artifacts and rotated the staging secrets at 09:34–09:35Z (`ba9ee71`, B-109 steps 1–2).
+  - The CTO verified: 0 artifacts created before the rotation remain, and the GitHub secret list shows all four secrets updated.
+  - The only artifacts left were uploaded after the fix and passed the pre-upload secret scan, which also refuses any zip (trace).
+  - The code fix is re-verified in the tree: traces are off on remote runs; the scan precedes every upload and covers all secrets; retention is 3 days.
+- **S6-1R: MEDIUM residual, open (founder step 3).** During the exposure window, anyone holding both leaked values could have created a namespaced staff fixture with 2FA. Rotating the secrets does not delete such an account.
+  - Why MEDIUM: staging sits behind Vercel Authentication and the bypass is revoked; the data is fictional; staff sessions idle out after 30 minutes.
+  - Fix: review `audit_logs` rows with action `test_support.%` and the `example.test` staff users since 29 Nov 2026 against the CI runs, then reset any namespace that no CI run created.
+- **S6-4: LOW, partly fixed.** Secret scanning and push protection are now on. Dependabot alerts and CodeQL are still off, and the repository is public.
+- **S6-5: LOW, new, fixed.** `minimatch` 11.0.8 (GHSA-3924-r96c-gp9w), dev/lint only. Fixed by pinning `minimatch` to 11.0.10 in `pnpm-workspace.yaml`; after the change `pnpm audit` reports "No known vulnerabilities found".
+- **Commits since the first review show no new issues:**
+  - `4ff6e58`: the ticket list now uses the same category scope as the detail check, with bound keys and no injection. It can only show rows the detail check already allows.
+  - `19331ff`: orders and quotations need both parties to be namespace-owned.
+  - `a9316ba`: the forced-error route is refused outside staging/test and otherwise needs the exact test-support guard.
+  - `7cdc3b0`: escaping and authorization run before the XLSX stream starts.
+  - `31648b4`: an https APP_BASE_URL is required.
+  - `9c7817f`, `36b1c4c`: UI only.
+- **Dependencies:** `pnpm audit --prod` reports 0 vulnerabilities.
+
+After the re-check, with S6-5 fixed: SECURITY: CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1

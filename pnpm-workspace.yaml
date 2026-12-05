@@ -16,5 +16,7 @@ allowBuilds:
 overrides:
   effect: 3.22.4
   "@vercel/cli-config>zod": 4.6.7
-  "minimatch@10": 11.0.8
+  # minimatch 11.0.8 has a low ReDoS advisory (GHSA-3924-r96c-gp9w, security M6 S6-5); dev/lint only. 11.0.10 is patched.
+  "minimatch@10": 11.0.10
+  "minimatch@11": 11.0.10
   cross-spawn: ^7.1.0
