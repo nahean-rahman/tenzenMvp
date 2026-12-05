@@ -8,11 +8,12 @@ name: lighthouse-staging
 # desktop = informational. SEO is informational (staging is noindex). Logic: scripts/lighthouse-staging.mjs.
 # Secrets are exposed only to the step that needs them; deployment URLs are not printed; actions pinned by full SHA.
 on: deployment_status
-# One staging run at a time: every preview shares the staging database (ADR-002) and every remote request comes from
+# One Lighthouse run at a time (own group: sharing the e2e group let a newer pending e2e run cancel a pending
+# Lighthouse run). Every preview shares the staging database (ADR-002) and every remote request comes from
 # one runner IP, so two suites at once drain the same per-IP rate limits and fixtures (M6 run 47440649595: 63 failed,
 # mostly 429). Queued, not cancelled, so a gate run always finishes.
 concurrency:
-  group: staging-shared-db
+  group: staging-lighthouse
   cancel-in-progress: false
 permissions:
   contents: read
