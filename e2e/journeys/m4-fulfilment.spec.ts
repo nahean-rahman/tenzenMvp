@@ -34,7 +34,7 @@ import {
   isMobile,
 } from "../design-system/helpers";
 import { hydrated } from "../shell/helpers";
-import { pdfFile, pickOption } from "../supplier/helpers";
+import { chooseFileAndAwaitUpload, pdfFile, pickOption } from "../supplier/helpers";
 import { choose, isoDay } from "../supplier/shipments-fixtures";
 import { rolePage } from "./harness";
 import { signInOn, token } from "./m3-helpers";
@@ -311,7 +311,7 @@ test.describe("M4 fulfilment journey", () => {
     const form = sup.getByTestId("order-documents").getByRole("form", { name: "Add a document" });
     await form.getByRole("combobox", { name: "Document type" }).click();
     await sup.getByRole("option", { name: "Proforma invoice", exact: true }).click();
-    await form.locator('input[type="file"]').setInputFiles(pdfFile(`pi-${tok}.pdf`));
+    await chooseFileAndAwaitUpload(sup, form.locator('input[type="file"]'), pdfFile(`pi-${tok}.pdf`));
     await expect(form.getByText(`pi-${tok}.pdf uploaded.`)).toBeAttached();
     await form.getByRole("button", { name: "Add Document" }).click();
     await expect(sup.getByRole("list", { name: "Order documents" })).toContainText(

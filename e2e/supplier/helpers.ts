@@ -4,7 +4,7 @@
 // supplier in the run's throwaway database and skip themselves remotely (NEEDS_DB, ../remote.ts).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
 import { harnessHeadersFirstPartyOnly, authPost } from "../remote";
 
@@ -381,6 +381,26 @@ export async function invitationPath(email: string): Promise<string> {
   const m = /\/auth\/invite\/[A-Za-z0-9_-]+/.exec(text);
   if (!m) throw new Error(`no invitation link for ${email}`);
   return m[0];
+}
+
+/**
+ * Chooses a file in a design-system FileUpload and waits for the app's own upload to finish: UPL-02 `complete` must
+ * answer 2xx. Against a deployed app the upload is three remote calls (UPL-01 intent, the Blob PUT, UPL-02), which
+ * outlasted the 5 s expect timeout on staging (run 47467515090, m4-fulfilment at 1440), so this waits on the request
+ * itself with a timeout sized for remote uploads. The caller still asserts the "<name> uploaded." announcement.
+ */
+export async function chooseFileAndAwaitUpload(
+  page: Page,
+  input: Locator,
+  file: { name: string; mimeType: string; buffer: Buffer },
+) {
+  const completed = page.waitForResponse(
+    (r) => r.request().method() === "POST" && /\/api\/v1\/uploads\/[^/]+\/complete$/.test(new URL(r.url()).pathname),
+    { timeout: 60_000 },
+  );
+  await input.setInputFiles(file);
+  const res = await completed;
+  expect(res.status(), `UPL-02 complete for ${file.name}`).toBe(200);
 }
 
 /** Picks an option of a design-system Select (Radix) by its trigger's accessible name. */
