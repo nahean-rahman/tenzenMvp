@@ -161,12 +161,22 @@ test.describe("@WF-077 @WF-078 @WF-079 @WF-080 support console permission bounda
       items: { id: string }[];
     };
     expect(mine.items.map((t) => t.id)).toEqual([escalated.id]);
+    // The list and the detail share one scope: seed TKT-8745 (readable above) is in Verification's queue too, found by
+    // its id so the check never depends on how many newer tickets other specs put ahead of it on page 1. Its stored
+    // category is the legacy display form "Verification", so this also pins that the list scope normalises the stored
+    // category the way the detail's `can()` and the DTO's `ticketCategoryOf` do.
+    const seedRow = (await (await page.request.get("/api/v1/support/tickets?limit=100&q=TKT-8745")).json()) as {
+      items: { id: string; category: string }[];
+    };
+    expect(seedRow.items.map((t) => [t.id, t.category])).toEqual([["TKT-8745", "verification"]]);
 
     // The whole queue: every row is a verification ticket or one escalated to the Verification team; any other
     // category without such an escalation is a scope leak. Seed TKT-8822 / TKT-8831 never appear.
     const list = (await (await page.request.get("/api/v1/support/tickets?limit=100")).json()) as {
       items: { id: string; category: string }[];
     };
+    // In M5 this held only when another test's fixture `verification` ticket happened to be created first
+    // (order-dependent); seed TKT-8745 itself was never listed. With TKT-8745 listed it holds in any order.
     expect(list.items.some((t) => t.category === "verification")).toBe(true);
     const ids = list.items.map((t) => t.id);
     expect(ids).not.toContain("TKT-8822");
