@@ -95,10 +95,13 @@ export interface DashboardInitial {
 
 export function AdminDashboardScreen({
   firstName,
+  amountsMasked,
   initial,
   links,
 }: {
   firstName: string;
+  /** Whether ADASH-01 masks amounts for this caller (same server rule); used until the response says so itself. */
+  amountsMasked: boolean;
   initial: DashboardInitial;
   links: DashboardLinks;
 }) {
@@ -213,7 +216,13 @@ export function AdminDashboardScreen({
           />
         )
       ) : (
-        <DashboardBody data={data} loading={loading} links={links} onRetry={() => void dash.reload()} />
+        <DashboardBody
+          data={data}
+          masked={data ? data.masked : amountsMasked}
+          loading={loading}
+          links={links}
+          onRetry={() => void dash.reload()}
+        />
       )}
     </div>
   );
@@ -221,11 +230,13 @@ export function AdminDashboardScreen({
 
 function DashboardBody({
   data,
+  masked,
   loading,
   links,
   onRetry,
 }: {
   data: AdminDashboard | null;
+  masked: boolean;
   loading: boolean;
   links: DashboardLinks;
   onRetry: () => void;
@@ -253,7 +264,7 @@ function DashboardBody({
 
   return (
     <>
-      {data?.masked ? (
+      {masked ? (
         <div data-testid="dash-masked-notice">
           <InlineAlert tone="info" title="Amounts are hidden for your role">
             Gross trade value and clearance amounts need the Finance amounts permission. Counts are shown in full.
@@ -303,7 +314,7 @@ function DashboardBody({
           Growth &amp; volume
         </h2>
         <div className="grid gap-4 @container lg:grid-cols-2">
-          {data?.masked ? (
+          {masked ? (
             <Card className="flex flex-col gap-2" data-testid="chart-gmv-masked">
               <h3 className="t-h4 text-ink">Gross trade value</h3>
               <MaskedAmount amountMinor={null} masked />

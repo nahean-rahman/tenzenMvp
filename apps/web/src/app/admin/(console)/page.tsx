@@ -3,6 +3,7 @@ import { DASHBOARD_RANGE_VALUES, can, type DashboardRange } from "@tenzen/shared
 import { param } from "@/components/admin/common/access";
 import { AdminDashboardScreen } from "@/components/admin/dashboard/dashboard-screen";
 import { requirePermission } from "@/server/guards";
+import { mayViewStaffFinanceAmounts } from "@/server/services/finance-access/mask";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,9 @@ export default async function AdminDashboardPage({
   return (
     <AdminDashboardScreen
       firstName={firstName}
+      // ADASH-01 masks amounts by the same rule; knowing it here renders the masked notice and the masked GMV card in
+      // the first HTML instead of inserting them above the KPI tiles when the data arrives (layout shift, late LCP).
+      amountsMasked={!mayViewStaffFinanceAmounts(r.ctx)}
       initial={{
         range,
         from: range === "custom" && from && ISO_DATE.test(from) ? from : null,

@@ -51,13 +51,24 @@ export function useResource<T>(load: () => Promise<ApiResult<T>>) {
 }
 
 /** Skeleton for a portal page while its data loads (WF-128). */
-export function PageSkeleton({ label, cards = 2 }: { label: string; cards?: number }) {
+export function PageSkeleton({
+  label,
+  cards = 2,
+  heading = true,
+}: {
+  label: string;
+  cards?: number;
+  /** false when the page already renders its real heading above the skeleton. */
+  heading?: boolean;
+}) {
   return (
     <LoadingRegion label={label} className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2" aria-hidden="true">
-        <Skeleton className="h-8 w-64 max-w-full" />
-        <Skeleton className="h-4 w-96 max-w-full" />
-      </div>
+      {heading ? (
+        <div className="flex flex-col gap-2" aria-hidden="true">
+          <Skeleton className="h-8 w-64 max-w-full" />
+          <Skeleton className="h-4 w-96 max-w-full" />
+        </div>
+      ) : null}
       {Array.from({ length: cards }, (_, i) => (
         <SkeletonCard key={i} />
       ))}
