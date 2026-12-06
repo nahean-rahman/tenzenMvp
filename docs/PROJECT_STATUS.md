@@ -1,7 +1,7 @@
 # Project status
 
-- **Current milestone:** M6 Hardening and staging release is **pr-open** (5 Dec 2026): build, tests, review panel (all BLOCKING=0; security CRITICAL=0 HIGH=0), docs, staging gate and release-manager (RELEASE: READY) done; PR #46 into `develop` is open and `./scripts/merge-milestone.sh M6` is next.
-- **Branch:** `m6-hardening-staging` (pushed), PR #46 → `develop`. PROGRAM_STATE M6 = `pr-open`.
+- **Current milestone:** M6 Hardening and staging release is **verified and merged** (5 Dec 2026): PR #46 squash `6dbf8c5` into `develop`; `develop` is deployed to the staging URL and verified there. All milestones M0–M6 are verified. V1 is verified on staging; founder sign-off is pending; not production-ready (docs/FINAL_HANDOVER.md).
+- **Branch:** `chore/m6-post-merge` (from `develop` @ `6dbf8c5`): CRON-10 out of PENDING_ROUTES (`4d55dfc`) and post-merge docs. PROGRAM_STATE M6 = `verified`.
 - **Done:**
   - **M6 build and tests (5 Dec 2026):**
     - T6-00 removed the release-switch mechanism (`b82534e`, `d10f252`).
@@ -49,6 +49,6 @@
   - Staging (develop, `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`, Vercel Authentication): deploy READY at `2ce13e9`; `/api/health` → `{"status":"ok","db":"ok","version":"2ce13e9"}`; `x-robots-tag: noindex, nofollow`; unauthenticated request → 302; unknown `/api` POST → 404 (checked 30 Nov 2026 03:13 UTC)
 
 - **In progress:** T6-22 (waiting for the serialised staging gate) and T6-24 (release-manager assessment after the gate). Staging gate run e2e-preview `47466373246` (head `a342fd7`) is running; a run for `af557a0` is queued; Lighthouse `47466373223` is queued (six pages).
-- **Next task:** run `./scripts/merge-milestone.sh M6` (it re-runs verify.sh M6, watches the PR #46 checks, merges). Then the post-merge steps in RELEASE_CHECKLIST item 22 / docs/reviews/M6/release-manager.md §5: check the develop deployment logs, the develop e2e-preview `VERIFY all` and Lighthouse runs, remove `rate-limits-purge` from PENDING_ROUTES (+ feature-flags.test.ts pin), rebase or close PR #42.
-- **Blockers:** B-109 steps 3–4 (founder: audit-row review S6-1R MEDIUM, Dependabot/CodeQL S6-4 LOW) and the follow-up re-rotation after the merge; B-83, B-107, B-108, B-54, B-45 open (not staging blockers). S6-1 CRITICAL is closed (`ba9ee71`).
-- **Last verify:** staging gate e2e-preview run 47521248247 (`ffffa5a`): `VERIFY all: PASS (5 checks, commit ffffa5a)`, 1866 passed / 0 failed / 2 flaky, wf-coverage --strict J1–J4 complete. Lighthouse run 47521248246 GATE PASS (home 100/100, search 97/100, product 98/100, buyer 99/100). Local `./scripts/verify.sh M6`: `VERIFY M6: PASS (8 checks, commit d11f1f9)` (5 Dec 2026).
+- **Next task:** merge PR `chore/m6-post-merge` into `develop` once its checks pass; then rebase or close PR #42 (`chore/m5-post-merge`). After the founder finishes B-109 (audit-row review, Dependabot/CodeQL, re-rotation of the test-support/cron/seed secrets), redeploy `develop` and re-read its e2e-preview `VERIFY all` and Lighthouse runs. Wait for founder sign-off; production stays out of scope.
+- **Blockers (founder):** B-109 step 3 (S6-1R MEDIUM), step 4 (S6-4 LOW), follow-up (b) re-rotation; SF-6 governance (B-02 vs B-82, branch protection); B-83 (staging cron schedule), B-107, B-108, B-54, B-45. None blocks the staging release.
+- **Last verify:** `develop` @ `6dbf8c5` on the staging URL: e2e-preview run 47571452874 `VERIFY all: PASS (5 checks, commit 6dbf8c5)` (1867 passed, 0 failed, 1 flaky; wf-coverage --strict J1 6/6, J2 3/3, J3 6/6, J4 9/9, 0 WF-IDs without a pass; secret scan 0 hits). Lighthouse run 47571452831 GATE PASS (mobile perf/a11y: home 99/100, search 97/100, product 98/100, buyer 99/100, supplier 100/100, admin 96/100). Build log: 26 migrations, none pending; seed applied; renditions backfill failed 0. `merge-milestone.sh M6`: `VERIFY M6: PASS (8 checks, commit da868cd)`, `MERGE M6: MERGED PR #46 into develop` (5 Dec 2026).

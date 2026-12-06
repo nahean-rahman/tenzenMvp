@@ -1,13 +1,20 @@
 # Changelog
 All notable changes are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/), [SemVer](https://semver.org/)).
 
-## [Unreleased] — M6 Hardening and staging release
-Branch `m6-hardening-staging`, not merged into `develop` yet. M6 adds no screens (all 132 WF-IDs plus `@J1`–`@J4` are in scope for re-verification on staging). Status at this entry (5 Dec 2026):
-- Local gate: `./scripts/verify.sh M6` → `VERIFY M6: PASS (8 checks, commit 58e411c)` (unit 1974, API 1372, e2e 3594 passed / 0 failed for M0–M6, TRACE M6 126/126 screens and 448/448 APIs, DOCS PASS).
-- Staging gate: GitHub Actions `e2e-preview` run 47505419563 (head `ba9ee71`, M6 preview, staging DB) → `VERIFY all: PASS (5 checks, commit ba9ee71)`. Playwright 1867 passed, 0 failed, 1 flaky, 2742 skipped. `wf-coverage.mjs --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips; 0 of the 126 in-scope WF-IDs without a passed test. The job then stopped at the pre-upload secret scan (nothing was published), fixed in `ffffa5a`. The re-run at `ffffa5a` (run 47521248247) is pending.
-- Lighthouse on staging, six pages: GATE PASS (run 47495601048; also run 47480643027).
+## [Unreleased]
+Branch `chore/m6-post-merge` (from `develop` at `6dbf8c5`), not merged into `develop` yet.
+
+### Changed
+- **Staging cron.** CRON-10 `rate-limits-purge` is removed from `PENDING_ROUTES` in `.github/workflows/staging-cron.yml` now that M6 is on `develop`, and the pin in `packages/shared/src/feature-flags.test.ts` is updated (`4d55dfc`; unit test 16/16 passed). No cron route is pending any more. The workflow still needs B-83 before it runs on a schedule.
+
+## M6 Hardening and staging release — released to staging on 5 Dec 2026 (merged into `develop` as `6dbf8c5`, PR #46, squash)
+Branch `m6-hardening-staging`, merged by `./scripts/merge-milestone.sh M6`. M6 adds no screens (all 132 WF-IDs plus `@J1`–`@J4` are in scope for re-verification on staging). Release evidence:
+- Merge: `VERIFY M6: PASS (8 checks, commit da868cd)` (lint, typecheck, unit, migrations, api, e2e, traceability, docs), CI checks green, state commit `8ba39eb` ("chore(program): M6 verified"), `MERGE M6: MERGED PR #46 into develop` (squash `6dbf8c5`). Earlier local gates: `VERIFY M6: PASS (8 checks, commit d11f1f9)` (unit 1974, API 1372, e2e 3599 passed / 0 failed for M0–M6, TRACE M6 126/126 screens and 448/448 APIs, DOCS PASS) and `58e411c`.
+- Staging deployment: `develop` at `6dbf8c5` (target `preview`, aliased to the staging URL). Build log: 26 migrations, none pending; fictional seed (`seed: users 46`, `seed: products 15`); renditions backfill `scanned 211, updated 196 (392 renditions), already complete 15, failed 0`.
+- Staging gate on `develop`: GitHub Actions `e2e-preview` run 47571452874 (`6dbf8c5`) → `VERIFY all: PASS (5 checks, commit 6dbf8c5)` (e2e, traceability, docs, staging-noindex, staging-health). Playwright 1867 passed, 0 failed, 1 flaky, 2742 skipped. `wf-coverage.mjs --strict`: J1 6/6, J2 3/3, J3 6/6, J4 9/9 with zero skips; 0 of the 126 in-scope WF-IDs without a passed test. Redaction replaced 5 values; secret scan 0 hits. Pre-merge: runs 47556083718 (`8ba39eb`), 47521248247 (`ffffa5a`) and 47505419563 (`ba9ee71`, stopped at the pre-upload secret scan, fixed in `ffffa5a`) passed verify.
+- Lighthouse on staging, six pages: `LIGHTHOUSE GATE: PASS` on `develop` (run 47571452831; also runs 47521248246, 47495601048 and 47480643027).
 - Review panel in `docs/reviews/M6/`: reviewer, ux-reviewer, accessibility, performance, seo and qa end BLOCKING=0; security ends `CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1` after the B-109 re-check.
-- Still pending: the M6 merge into `develop` and the post-merge `develop` verify.
+- Status: V1 verified on staging; founder sign-off pending; not production-ready. Open founder items: B-109 steps 3–4 and follow-up (b) (re-rotate the test-support, cron and seed secrets, redeploy `develop`, re-verify), SF-6 governance, B-83, B-107, B-108, B-54, B-45 (`docs/RELEASE_CHECKLIST.md`).
 
 ### Added
 - **Remote test harness (ADR-012).** It lets the journeys and staff specs run against staging without database access:
@@ -15,7 +22,7 @@ Branch `m6-hardening-staging`, not merged into `develop` yet. M6 adds no screens
   - TSUP-07 ages a namespace's own timestamps, then the real `/api/cron/*` routes run at real time with `CRON_SECRET`.
   - TSUP-08 reads two stored facts that no product API serves (T6-03, T6-04: `695042d`, `3ad490c`).
   - Test-support stays 404 in production.
-- **CRON-10** `/api/cron/rate-limits-purge` deletes `rate_limits` rows idle for more than 7 days, including `tz:2fa-session:*` (`bda1b30`). It is in `staging-cron.yml` and stays in `PENDING_ROUTES` until the M6 merge.
+- **CRON-10** `/api/cron/rate-limits-purge` deletes `rate_limits` rows idle for more than 7 days, including `tz:2fa-session:*` (`bda1b30`). It is in `staging-cron.yml`; it was in `PENDING_ROUTES` until the M6 merge (removed in `4d55dfc`, see [Unreleased]).
 - **Remote e2e coverage.**
   - 37 staff spec files run remotely on TSUP fixtures (T6-17).
   - J1–J4 and the M3/M4 journeys run remotely (T6-16).
