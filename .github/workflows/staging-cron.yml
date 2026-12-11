@@ -36,9 +36,9 @@ jobs:
           # non-200 (401, 500, timeout) still fails. Remove a route from this list once its milestone is on `develop`
           # (M3: CRON-02/03 landed with the M3 merge, T3-17. M4: CRON-04/05 stay pending until the M4 merge; T4-45
           # removes them from this list after the merge, B-83 note in T4-12. M5: CRON-07/08 landed with the M5 merge,
-          # PR #41 `c53b7fc`, and were removed from this list then, C6-2. M6: CRON-10 rate-limits-purge (T6-06) stays
-          # pending until the M6 merge; remove it from this list after that merge.)
-          PENDING_ROUTES: "rate-limits-purge"
+          # PR #41 `c53b7fc`, and were removed from this list then, C6-2. M6: CRON-10 rate-limits-purge (T6-06) landed
+          # with the M6 merge, PR #46 `6dbf8c5`, and was removed from this list then.) Nothing is pending now.
+          PENDING_ROUTES: ""
         run: |
           if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
             echo "STAGING_CRON_SECRET or VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0

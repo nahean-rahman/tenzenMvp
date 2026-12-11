@@ -237,9 +237,9 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(keys).toEqual(expect.arrayContaining(m4));
     // The M5 release switch shipped on (T5-19) and was removed (T6-00): no removed switch may be listed.
     for (const key of REMOVED_RELEASES) expect(keys).not.toContain(key);
-    // M5 is on `develop` (PR #41), so CRON-07/08 are no longer pending (C6-2): only CRON-10 (M6, T6-06), which is
-    // not on `develop` until the M6 merge, may 404; a 404 from any other route fails the run (T5-28, review R8).
-    expect(wf).toMatch(/PENDING_ROUTES: "rate-limits-purge"\n/);
+    // M5 (PR #41) and M6 (PR #46, `6dbf8c5`) are on `develop`, so no cron route is pending any more: a 404 from any
+    // route, including CRON-10 rate-limits-purge, fails the run (T5-28, review R8; M6 post-merge).
+    expect(wf).toMatch(/PENDING_ROUTES: ""\n/);
     expect(wf).toMatch(
       /for route in [^;]*\borders-auto-cancel orders-auto-confirm \\\n\s+ticket-sla disputes-auto-close rate-limits-purge; do/,
     );
