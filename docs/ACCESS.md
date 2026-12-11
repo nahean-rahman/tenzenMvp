@@ -12,15 +12,14 @@ Last verified: **11 Dec 2026** (names, plans, connections and billing read from 
 ## Founder actions
 **Required now: none.** Every essential access item is in place and verified below. Development continues without waiting.
 
-**Needs your decision (spending):**
-1. **Approve the running monthly cost** (see "Budget"): Vercel Pro $20 + usage, Neon Launch usage (staging + dev databases) and the Observability Plus add-on. The approved cap is $50/month (E1). Reply "approved" or set a different cap.
-2. **Observability Plus:** keep it (30-day searchable logs and queries; $5.56 of events were billed 30 Nov–10 Dec, mostly during the heavy test days) or turn it off in Vercel → Settings → Billing → Observability Plus (basic Observability and runtime logs stay included in Pro). The CTO recommends keeping it while V1 is being signed off.
-3. **Spend limit (recommended, 1 minute):** Vercel → Settings → Billing → Spend Management → set a monthly limit, e.g. $50, with a notification at 75%. Claude cannot set billing controls.
+**Spending: approved by the founder on 11 Dec 2026** ("Approve as is"): Vercel Pro + Observability Plus + Neon Launch usage, within the $50/month cap (see "Budget").
+
+**Recommended (1 minute, optional):** Vercel → Settings → Billing → Spend Management → set a monthly limit of $50 with a notification at 75%. Claude cannot change billing controls.
 
 **Optional, whenever you choose (nothing is blocked by them):**
-4. Make the repository private again once GitHub billing is fixed: `gh repo edit nahean-rahman/tenzenMvp --visibility private --accept-visibility-change-consequences`. While Actions billing is broken, a private repo stops CI, so fix billing first (github.com → Settings → Billing and plans → Payment information).
-5. Business rules: the open `founder` items in `docs/BLOCKERS.md` (B-04 … B-108). They are business decisions. Their proposed defaults sit behind flags that are off, so they block nothing.
-6. Deferred services (D-30 §4), only if you later want them: Resend sending domain (B-45), Sentry DSN, PostHog key, GitHub Pro (branch protection), GitHub Advanced Security (CodeQL on a private repo).
+1. Make the repository private again once GitHub billing is fixed: `gh repo edit nahean-rahman/tenzenMvp --visibility private --accept-visibility-change-consequences`. While Actions billing is broken, a private repo stops CI, so fix billing first (github.com → Settings → Billing and plans → Payment information).
+2. Business rules: the open `founder` items in `docs/BLOCKERS.md` (B-04 … B-108). They are business decisions. Their proposed defaults sit behind flags that are off, so they block nothing.
+3. Deferred services (D-30 §4), only if you later want them: Resend sending domain (B-45), Sentry DSN, PostHog key, GitHub Pro (branch protection), GitHub Advanced Security (CodeQL on a private repo).
 
 **What you will never be asked to do:** paste a secret into chat, run a local database, keep the Mac logged in or powered for the app to work.
 
