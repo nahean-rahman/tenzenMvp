@@ -2,18 +2,17 @@ name: staging-cron
 # Vercel Cron only invokes production deployments, and staging is the Preview branch URL of `develop` (ADR-002, D-26).
 # This workflow calls the staging cron routes on a schedule instead. Secrets are step-scoped and never printed; the
 # URL is the fixed staging URL. Skips cleanly until the founder has run scripts/ops/staging-secrets.sh (B-54).
-# B-83: GitHub runs `schedule` only from the default branch (`main`, founder-owned, no workflow files), so until the
-# founder resolves B-83 the schedule below never fires. Run the jobs by hand instead (needs the B-54 secrets):
-#   gh workflow run staging-cron.yml --ref develop
+# B-83 (resolved 11 Dec 2026): the repository default branch is now `develop`, so this schedule fires daily and the
+# workflow can also be run by hand: gh workflow run staging-cron.yml
 # The gate does not depend on these runs: CRON-04/05 are covered locally with the controllable clock, and every write
 # applies the effective deadline (ADR-010 item 6). First CRON-04 run on staging cancels every M3 staging order still
 # Pending Supplier Acceptance after 5 days (C11, expected).
-# M5 (T5-31): CRON-07 ticket SLA and CRON-08 disputes auto-close join the run (same B-83 manual-run caveat; the gate
-# covers them locally). CRON-06 `clearance-eligibility` is NOT called: it 404s unless the proposed FF_AUTO_CLEAR (B-14)
+# M5 (T5-31): CRON-07 ticket SLA and CRON-08 disputes auto-close join the run (the gate also covers them locally).
+# CRON-06 `clearance-eligibility` is NOT called: it 404s unless the proposed FF_AUTO_CLEAR (B-14)
 # is on, and eligibility is a query predicate (M5 CTO D2), so there is nothing to schedule while the flag is off.
 on:
   schedule:
-    # Hobby allows daily cron only (D-26), so every job shares one daily run:
+    # One daily run (every job's rule is a read-time predicate, so daily is enough; ADR-008 §6, ADR-010 item 7):
     # CRON-01 document expiry, CRON-09 saved-search alerts (D-10), CRON-02 quotation expiry and CRON-03 RFQ expiry
     # (ADR-008 §6: writes already treat overdue rows as expired, so daily is enough), CRON-04 orders auto-cancel
     # (5 days, BR-ORD-05) and CRON-05 orders auto-confirm (7 days, BR-ORD-16) (ADR-010 item 7: writes apply the
