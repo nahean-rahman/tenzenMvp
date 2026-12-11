@@ -1,13 +1,13 @@
 # Release checklist (staging)
 Owner: release-manager. Drafted 5 Dec 2026 by tech-writer (T6-24) at `a342fd7`; updated 5 Dec 2026 by tech-writer for the M6 release on `m6-hardening-staging` (`211090a` + docs); updated 6 Dec 2026 by tech-writer on `chore/m6-post-merge` with the post-merge evidence the CTO collected (M6 merged into `develop` as `6dbf8c5`, PR #46). Each status says what was actually run and links the evidence. Nothing here is marked done unless it was run. Open items name their owner.
 
-**Overall: V1 verified on staging (`develop`); every release item is done; founder sign-off pending; not production-ready.** Updated 11 Dec 2026 (CTO): items 17, 18, 22, 23 for the cloud-first ruling D-30 / ADR-013 and the closed post-merge steps.
+**Overall: V1 verified on staging (`develop`); every release item is done; founder sign-off pending; not production-ready.** Updated 11 Dec 2026 (CTO): items 17, 18, 22, 23 for the cloud-first ruling D-30 / ADR-013 and the closed post-merge steps. Re-verified on staging after the cloud-first merge: `e2e-preview` run 48754598065 on `fdad481` (PR #48, cloud-first): `VERIFY all: PASS (5 checks, commit fdad481)`, Playwright 1867 passed, 0 failed, 1 flaky, 2742 skipped (remote guards); `wf-coverage --strict`: every journey fully passed, 0 in-scope WF-IDs without a passed test; `lighthouse-staging` run 48754598167 success; `staging-monitor` run 48755458815: `HTTP 200, status=ok, db=ok, version=fdad481`. Spending approved by the founder (11 Dec 2026).
 - Merge: `./scripts/merge-milestone.sh M6` → `VERIFY M6: PASS (8 checks, commit da868cd)`, CI checks green, state commit `8ba39eb` ("chore(program): M6 verified"), `MERGE M6: MERGED PR #46 into develop` (squash `6dbf8c5`, 5 Dec 2026).
 - Staging gate on `develop`: `e2e-preview` run 47571452874 (`deployment_status`, `6dbf8c5`): `VERIFY all: PASS (5 checks, commit 6dbf8c5)`, with `wf-coverage.mjs --strict` green (D1).
 - Lighthouse on `develop`: run 47571452831 (`6dbf8c5`), `LIGHTHOUSE GATE: PASS`.
 - Pre-merge gates: `e2e-preview` run 47556083718 on `8ba39eb` (`VERIFY all: PASS (5 checks, commit 8ba39eb)`); M6 preview run 47521248247 (`ffffa5a`); local `VERIFY M6: PASS (8 checks, commit d11f1f9)`.
 - Security: `CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1` (S6-1 closed). Every other M6 review report ends BLOCKING=0.
-- **Still open (founder):** sign-off; the spending approval (`docs/ACCESS.md`); S6-4 remainder; B-107, B-108 and the proposed business rules. Nothing is open for the CTO.
+- **Still open (founder):** sign-off; S6-4 remainder; B-107, B-108 and the proposed business rules. Nothing is open for the CTO.
 - Not production-ready (FINAL_HANDOVER "Production-readiness assessment").
 
 Status key: **done** = checked with evidence; **pending** = not run or not finished; **not met** = checked and failing or missing; **accepted** = a known gap allowed by a decision.
