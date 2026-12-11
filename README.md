@@ -25,35 +25,33 @@ API: `/api/v1/*` (OpenAPI 3.1 contract in `docs/api/openapi.yaml`, 146 operation
 - Next.js 16 (App Router), React 19 and TypeScript, in a pnpm workspace
 - Tailwind CSS v4 generated from `design/tokens`, with Radix primitives
 - Zod schemas shared by the API and the UI
-- PostgreSQL 16 with Prisma 7: Neon on staging, embedded locally, `postgres:16` in CI
+- PostgreSQL 16 with Prisma 7: Neon `tenzen-dev` for development and `tenzen-staging` for staging (cloud-first, ADR-013); a throwaway PostgreSQL per test run locally, `postgres:16` in CI
 - Better Auth: email and password, email OTP, TOTP for staff
-- Vercel Blob (private store) for files
+- Vercel Blob (private stores `tenzen-dev-files` and `tenzen-staging-files`) for files
 - Vitest, Playwright and axe-core for tests
 
-Decisions and versions: `docs/DECISIONS.md` (ADR-001 to ADR-005, D-01 to D-27) and `docs/TECHNOLOGY_STACK.md`.
+Decisions and versions: `docs/DECISIONS.md` (ADR-001 to ADR-013, D-01 to D-30) and `docs/TECHNOLOGY_STACK.md`.
 
 ## Quick start
-Requirements: Node.js 22 or newer (CI uses 24) and pnpm 12. Docker is not needed. Details: `docs/ENVIRONMENT_SETUP.md`.
+Requirements: Node.js 22 or newer (CI uses 24), pnpm 12 and the Vercel CLI (`vercel login` once). Docker is not needed. Development is cloud-first (D-30, ADR-013): the machine keeps no database, and `pnpm dev` runs against the cloud development database (Neon `tenzen-dev`) and Blob store (`tenzen-dev-files`). Details: `docs/ENVIRONMENT_SETUP.md`.
 
 ```bash
-./scripts/setup.sh                    # or the manual steps below
-pnpm install
-node scripts/db-local.mjs start       # embedded PostgreSQL 16 on 127.0.0.1:54329
-pnpm db:generate
-pnpm db:migrate:deploy                # apply migrations to the dev database
-pnpm db:seed                          # fictional seed data (accounts on @example.test)
-pnpm exec playwright install chromium
-pnpm dev                              # http://localhost:3000
+vercel login                          # once
+./scripts/setup.sh                    # install, prisma generate, playwright chromium, vercel link, env pull, dev migrate
+pnpm env:pull                         # Vercel Development env -> .vercel/.env.development.local (git-ignored)
+pnpm db:dev:migrate                   # apply migrations to the cloud dev database
+pnpm db:dev:seed                      # fictional seed data into tenzen-dev (accounts on @example.test; idempotent)
+pnpm dev                              # http://localhost:3000 against the cloud dev database
 ```
 
-Local development needs no environment variables. Seed accounts (`@example.test`) and their roles are listed in `docs/DATABASE_SCHEMA.md` ("Seed accounts"); in development the seed uses a documented dev-only password, and staff accounts enrol TOTP at their first sign-in. `.env.example` lists the variable names used on staging; values are never committed.
+Development reads its variables from the Vercel Development environment (`pnpm env:pull`); never put them in `apps/web/.env*` (`pnpm e2e` refuses to run if such a file exists). Seed accounts (`@example.test`) and their roles are listed in `docs/DATABASE_SCHEMA.md` ("Seed accounts"); in development the seed uses a documented dev-only password, and staff accounts enrol TOTP at their first sign-in. `.env.example` lists the variable names used on staging; values are never committed. Automated tests need no cloud access: they start a throwaway PostgreSQL per run (`scripts/with-db.mjs`).
 
 ## Tests and verification
 | Command | What it runs |
 |---|---|
 | `pnpm lint` / `pnpm typecheck` | ESLint (0 warnings) and strict TypeScript |
 | `pnpm test:unit` | Vitest unit tests (`packages/*/src`, `apps/web/src`) |
-| `pnpm test:api` | Vitest API tests against a fresh, real PostgreSQL database |
+| `pnpm test:api` | Vitest API tests against a fresh, real, throwaway PostgreSQL database |
 | `pnpm db:migrate:check` | migrations apply cleanly to an empty database, with no drift |
 | `pnpm e2e` | Playwright against a production build at 5 widths (375, 390, 768, 1280, 1440), with axe checks |
 | `./scripts/verify.sh M<N>` (or `all`) | the milestone gate: everything above plus the e2e tests for this milestone and all earlier ones, traceability and docs checks |

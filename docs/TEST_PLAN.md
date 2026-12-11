@@ -48,14 +48,14 @@ Current selection sizes (`program.mjs tags`, 29 Nov 2026): M0 24 tags, M1 51, M2
 ## Environments and data
 - **Local / CI database.**
   - Each `pnpm test:api`, `pnpm db:migrate:check` and local `pnpm e2e` run creates a uniquely named throwaway database with every migration applied, and drops it afterwards (`scripts/with-db.mjs`).
-  - Locally the server is embedded PostgreSQL 16 (ADR-003). In CI it is the `postgres:16` service container.
+  - Locally `with-db.mjs` starts a private PostgreSQL 16 server for the run (`embedded-postgres`, in an OS temp directory on a free `127.0.0.1` port) and deletes it afterwards; nothing persists between runs (ADR-013). In CI it is the `postgres:16` service container. Tests never use the cloud development database `tenzen-dev`.
   - `with-db.mjs` refuses non-local hosts, so tests can never create databases on Neon.
 - **Seed.**
   - E2E runs seed the throwaway database with the fictional spec-11 data (`packages/db/seed`, D-20). Accounts use `@example.test`, with the password from `SEED_USER_PASSWORD` (dev-only constant in development and test).
   - API tests create their own fixtures through helpers in `tests/api/_helpers.ts`.
 - **Time.** Time-based rules use the injectable clock (`setClock` / `advanceClock`). It is disabled on staging and production. The M4 and M5 jobs (auto-cancel, auto-confirm, clearance) will be tested by moving this clock.
 - **Email.** The outbox driver stores messages in `email_outbox`. Tests read OTPs and reset links from it, and no email is sent.
-- **Files.** The local storage driver (`.local/uploads`, HMAC-signed URLs) is used when `BLOB_READ_WRITE_TOKEN` is absent.
+- **Files.** The local storage driver (`.local/uploads`, HMAC-signed URLs) is used when `BLOB_READ_WRITE_TOKEN` is absent and `APP_ENV=test`; it is allowed in automated tests only. `pnpm e2e` refuses to run locally if any `apps/web/.env*` file other than `.env.example` exists, so a local build never sees cloud credentials.
 - **Staging runs.**
   - `PLAYWRIGHT_BASE_URL=<url>` (or `verify.sh M<N> --base-url <url>`) skips the local database and server.
   - Deployments are behind Vercel Authentication, so Playwright sends `x-vercel-protection-bypass` when `VERCEL_AUTOMATION_BYPASS_SECRET` is set.

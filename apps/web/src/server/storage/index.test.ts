@@ -16,9 +16,10 @@ describe("storage driver selection (review M0 N4)", () => {
     }
   });
 
-  it("falls back to the local disk only in development and test", () => {
-    expect(selectStorage({ APP_ENV: "development", BLOB_READ_WRITE_TOKEN: undefined })).toBe(localDriver);
+  it("falls back to the local disk only in automated tests (ADR-013: development uses Vercel Blob)", () => {
     expect(selectStorage({ APP_ENV: "test", BLOB_READ_WRITE_TOKEN: undefined })).toBe(localDriver);
+    expect(localDriverAllowed({ APP_ENV: "development" })).toBe(false);
+    expect(() => selectStorage({ APP_ENV: "development", BLOB_READ_WRITE_TOKEN: undefined })).toThrow(StorageUnavailableError);
     expect(localDriverAllowed({ APP_ENV: "staging" })).toBe(false);
     expect(localDriverAllowed({ APP_ENV: "production" })).toBe(false);
   });

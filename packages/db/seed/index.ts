@@ -16,7 +16,6 @@ import { seedQuoting } from "./quoting";
 import { seedSupply } from "./supply";
 import { seedTrade } from "./trade";
 
-const LOCAL_DEV_URL = "postgresql://postgres:postgres@localhost:54329/tenzen_dev";
 
 async function raiseCounters(db: Db): Promise<void> {
   // Keep id_counter above every seeded public id so server-issued IDs never collide with seed IDs.
@@ -50,7 +49,10 @@ async function main(): Promise<void> {
   const appEnv = process.env.APP_ENV ?? "development";
   if (appEnv === "production") throw new Error("seed: refusing to run with APP_ENV=production");
   resolveSeedPassword(); // fail fast on staging without SEED_USER_PASSWORD
-  const db = getDb(process.env.DATABASE_URL ?? LOCAL_DEV_URL);
+  // ADR-013: no local fallback. Development seeds the cloud `tenzen-dev` database (`pnpm db:dev:seed`), tests a
+  // throwaway database (scripts/with-db.mjs), staging its Neon database from vercel-build.sh.
+  if (!process.env.DATABASE_URL) throw new Error("seed: DATABASE_URL is not set (run `pnpm env:pull`, then `pnpm db:dev:seed`)");
+  const db = getDb(process.env.DATABASE_URL);
   console.log(`seed: fictional sample data (docs/spec/11), APP_ENV=${appEnv}`);
   try {
     await seedIdentity(db);

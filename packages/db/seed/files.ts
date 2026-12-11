@@ -1,7 +1,8 @@
 // Seed file bytes through the storage driver of the environment (ADR-004), so seeded documents are openable through
 // UPL-05 exactly like uploaded ones. Mirrors apps/web/src/server/storage selectStorage():
 // - BLOB_READ_WRITE_TOKEN set (staging on Vercel, vercel-build.sh) -> Vercel Blob, private store;
-// - APP_ENV development / test -> local disk under <repo>/.local/uploads (what the app's local driver reads);
+// - APP_ENV test -> local disk under <repo>/.local/uploads (what the app's local driver reads; automated tests only,
+//   ADR-013: development has the `tenzen-dev-files` Blob token from the Vercel Development environment);
 // - anything else -> no driver: files are not written and the caller keeps documents on the shared sample row.
 // Idempotent: local files are rewritten with the same bytes; blobs that already exist are left alone.
 import { createHash } from "node:crypto";
@@ -18,7 +19,7 @@ export type SeedDriver = "local" | "blob";
 export function seedStorageDriver(env: NodeJS.ProcessEnv = process.env): SeedDriver | null {
   if (env.BLOB_READ_WRITE_TOKEN) return "blob";
   const appEnv = env.APP_ENV ?? "development";
-  return appEnv === "development" || appEnv === "test" ? "local" : null;
+  return appEnv === "test" ? "local" : null;
 }
 
 function repoRoot(): string {

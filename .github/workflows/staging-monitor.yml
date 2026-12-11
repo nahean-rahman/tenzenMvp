@@ -1,0 +1,67 @@
+name: staging-monitor
+# Uptime and database monitoring for the staging URL (D-30 / ADR-013: Sentry and other paid monitoring are deferred).
+# Every 2 hours it calls HLTH-01 `/api/health` through the Vercel protection bypass. If staging is down or its database
+# check fails three times in a row, it opens (or comments on) one GitHub issue labelled `staging-down`, which notifies the
+# repository owner by e-mail. When staging is healthy again it closes that issue. Errors and request logs themselves are
+# in Vercel Observability / runtime logs (docs/DEPLOYMENT_GUIDE.md "Monitoring and logs").
+# Scheduled runs need this file on the default branch, which is `develop` since 11 Dec 2026 (B-83 resolved).
+on:
+  schedule:
+    - cron: "7 */2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: staging-monitor
+  cancel-in-progress: false
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check staging health
+        id: check
+        env:
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          STAGING_URL: https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app
+        run: |
+          if [ -z "$BYPASS" ]; then echo "VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; echo "result=skipped" >> "$GITHUB_OUTPUT"; exit 0; fi
+          result=down; detail=""
+          for attempt in 1 2 3; do
+            body=$(curl -sS --max-time 30 -H "x-vercel-protection-bypass: $BYPASS" -w '\n%{http_code}' "$STAGING_URL/api/health" 2>&1) || true
+            code=$(printf '%s' "$body" | tail -n1)
+            json=$(printf '%s' "$body" | sed '$d')
+            status=$(printf '%s' "$json" | jq -r '.status // empty' 2>/dev/null || true)
+            db=$(printf '%s' "$json" | jq -r '.db // empty' 2>/dev/null || true)
+            version=$(printf '%s' "$json" | jq -r '.version // empty' 2>/dev/null || true)
+            detail="HTTP $code, status=${status:-?}, db=${db:-?}, version=${version:-?}"
+            echo "attempt $attempt: $detail"
+            if [ "$code" = 200 ] && [ "$status" = ok ] && [ "$db" = ok ]; then result=up; break; fi
+            [ "$attempt" -lt 3 ] && sleep 20
+          done
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          echo "detail=$detail" >> "$GITHUB_OUTPUT"
+      - name: Open or update the staging-down issue
+        if: steps.check.outputs.result == 'down'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DETAIL: ${{ steps.check.outputs.detail }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create staging-down --color B60205 --description "Staging health check failing" 2>/dev/null || true
+          n=$(gh issue list --label staging-down --state open --json number -q '.[0].number')
+          msg="Staging health check failed 3 times: $DETAIL. Run: $RUN_URL. Check Vercel deployments and runtime logs (docs/DEPLOYMENT_GUIDE.md \"Monitoring and logs\")."
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$msg"; else gh issue create --title "Staging is down or degraded" --label staging-down --body "$msg"; fi
+          exit 1
+      - name: Close the staging-down issue when healthy
+        if: steps.check.outputs.result == 'up'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DETAIL: ${{ steps.check.outputs.detail }}
+        run: |
+          for n in $(gh issue list --label staging-down --state open --json number -q '.[].number'); do
+            gh issue close "$n" --comment "Staging is healthy again: $DETAIL."
+          done

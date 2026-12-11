@@ -26,6 +26,9 @@ export default defineConfig({
         test: {
           name: "unit",
           environment: "node",
+          // ADR-013: the app has no built-in database URL any more. Unit tests never connect; code that reads getEnv()
+          // only needs a syntactically valid value. The `.invalid` host (RFC 2606) can never resolve.
+          env: { DATABASE_URL: process.env.DATABASE_URL ?? "postgresql://unit-tests.invalid/none" },
           include: ["packages/*/src/**/*.test.ts", "apps/web/src/**/*.test.ts"],
           exclude: ["**/*.api.test.ts", "**/node_modules/**"],
         },

@@ -2,7 +2,8 @@
 // - `blob`: @vercel/blob with a short-lived client token for the browser upload. The store is PRIVATE (ADR-004):
 //   every object is put with access "private" and only ever reached through a presigned GET minted by UPL-05
 //   after the permission + ownership check, or streamed by the public-image route for visibility=public.
-// - `local`: files under <repo>/.local/uploads for development and test when BLOB_READ_WRITE_TOKEN is absent.
+// - `local`: files under <repo>/.local/uploads for automated tests only (APP_ENV=test) when BLOB_READ_WRITE_TOKEN is
+//   absent. Development uses the Vercel Blob store `tenzen-dev-files` from the Development environment (ADR-013).
 //   Uploads use an HMAC-signed PUT URL; downloads an HMAC-signed GET URL (5 min). Only APP_ENV development/test:
 //   staging and production run on Vercel, whose disk is ephemeral, so without a Blob token uploads answer 503
 //   `storage_unavailable` instead of silently losing files (review M0 N4).
@@ -230,10 +231,10 @@ export class StorageUnavailableError extends ApiError {
 
 /** The local disk driver is for development and test only (never staging or production, N4). */
 export function localDriverAllowed(env: Pick<Env, "APP_ENV"> = getEnv()): boolean {
-  return env.APP_ENV === "development" || env.APP_ENV === "test";
+  return env.APP_ENV === "test";
 }
 
-/** Blob when a token is configured; local disk in development/test; otherwise 503 storage_unavailable. */
+/** Blob when a token is configured; local disk in automated tests; otherwise 503 storage_unavailable. */
 export function selectStorage(env: Pick<Env, "APP_ENV" | "BLOB_READ_WRITE_TOKEN"> = getEnv()): StorageDriver {
   if (env.BLOB_READ_WRITE_TOKEN) return blobDriver;
   if (localDriverAllowed(env)) return localDriver;

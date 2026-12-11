@@ -4,11 +4,12 @@ import { parseEnv } from "./env";
 
 const real = "x".repeat(40);
 const secret = "t".repeat(40);
+const db = { DATABASE_URL: "postgresql://u:p@h/db" }; // ADR-013: no database fallback in test either
 
 describe("TEST_SUPPORT_SECRET", () => {
   it("is optional and passed through for test and staging", () => {
-    expect(parseEnv({ APP_ENV: "test" }).TEST_SUPPORT_SECRET).toBeUndefined();
-    expect(parseEnv({ APP_ENV: "test", TEST_SUPPORT_SECRET: secret }).TEST_SUPPORT_SECRET).toBe(secret);
+    expect(parseEnv({ ...db, APP_ENV: "test" }).TEST_SUPPORT_SECRET).toBeUndefined();
+    expect(parseEnv({ ...db, APP_ENV: "test", TEST_SUPPORT_SECRET: secret }).TEST_SUPPORT_SECRET).toBe(secret);
     const staging = parseEnv({
       APP_ENV: "staging",
       DATABASE_URL: "postgresql://u:p@h/db",

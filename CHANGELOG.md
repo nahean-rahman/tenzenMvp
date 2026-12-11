@@ -2,10 +2,17 @@
 All notable changes are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/), [SemVer](https://semver.org/)).
 
 ## [Unreleased]
-Branch `chore/m6-post-merge` (from `develop` at `6dbf8c5`), not merged into `develop` yet.
+Branch `chore/cloud-first-infra` (from `develop` at `5a6fe9c`): cloud-first infrastructure, founder ruling D-30, ADR-013 (11 Dec 2026).
 
 ### Changed
-- **Staging cron.** CRON-10 `rate-limits-purge` is removed from `PENDING_ROUTES` in `.github/workflows/staging-cron.yml` now that M6 is on `develop`, and the pin in `packages/shared/src/feature-flags.test.ts` is updated (`4d55dfc`; unit test 16/16 passed). No cron route is pending any more. The workflow still needs B-83 before it runs on a schedule.
+- **Development runs in the cloud.** The Vercel Development environment has its own Neon database `tenzen-dev` and private Blob store `tenzen-dev-files` (region sin1), connected to Development only. New scripts: `pnpm env:pull` (writes `.vercel/.env.development.local`), `pnpm db:dev:migrate`, `pnpm db:dev:seed`; `pnpm dev` loads the pulled env through `scripts/with-dev-env.mjs`.
+- **No local database.** `scripts/db-local.mjs`, `pnpm db:local`, the root `pnpm db:seed` and `with-db.mjs --keep` are removed. `scripts/with-db.mjs` now starts a private, throwaway PostgreSQL server per run in an OS temp directory on a free port and deletes it afterwards (CI keeps `postgres:16`). `DATABASE_URL` is required in every environment (no `localhost:54329` fallback in `env.ts`, `prisma.config.ts` or the seed). The local file driver is test-only. `scripts/e2e.mjs` refuses a local run while any `apps/web/.env*` file exists, so cloud credentials never reach a test build.
+- **Scheduled jobs and monitoring.** The default branch is now `develop`, so `staging-cron.yml` runs daily (B-83 resolved; run 48743966801: all 9 routes 200). New `staging-monitor.yml`: `/api/health` every 2 hours; opens or closes a `staging-down` issue.
+- **Security.** Dependabot alerts enabled. B-109 step 3 (S6-1R) closed with audit-log evidence.
+- **Docs.** D-30 and ADR-013 (ADR-003 superseded); `docs/ACCESS.md` rewritten (founder actions, environments, plans and budget); CLAUDE.md, ORCHESTRATION, setup, deployment, architecture, stack, test-plan and schema docs updated; FEATURE_INVENTORY statuses re-synced from the evidence; stale M3/M5 gate rows in TEST_RESULTS corrected.
+
+### Changed (merged in PR #47, `5a6fe9c`)
+- **Staging cron.** CRON-10 `rate-limits-purge` is removed from `PENDING_ROUTES` in `.github/workflows/staging-cron.yml` now that M6 is on `develop`, and the pin in `packages/shared/src/feature-flags.test.ts` is updated (`4d55dfc`; unit test 16/16 passed). No cron route is pending any more.
 
 ## M6 Hardening and staging release — released to staging on 5 Dec 2026 (merged into `develop` as `6dbf8c5`, PR #46, squash)
 Branch `m6-hardening-staging`, merged by `./scripts/merge-milestone.sh M6`. M6 adds no screens (all 132 WF-IDs plus `@J1`–`@J4` are in scope for re-verification on staging). Release evidence:

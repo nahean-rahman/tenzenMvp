@@ -32,6 +32,19 @@ Never invent business rules or requirements. If something is not covered:
 <!-- Locked by ADR-001 during kickoff. Do not change without a new ADR approved by the founder. -->
 See `docs/DECISIONS.md#ADR-001` and `docs/TECHNOLOGY_STACK.md`.
 
+## Infrastructure: cloud-first (D-30, ADR-013)
+- Every persistent service and all data live in Vercel: the app and `/api/v1` on project `tenzen-mvp`, PostgreSQL on Neon through the Vercel Marketplace, files in private Vercel Blob stores. Access, plans and budget are in `docs/ACCESS.md`.
+- Environments are isolated. Each resource is connected to exactly one Vercel environment:
+  - **Development:** Neon `tenzen-dev` + Blob `tenzen-dev-files`.
+  - **Preview = staging (`develop`):** Neon `tenzen-staging` + Blob `tenzen-staging-files`.
+  - **Production:** nothing connected; out of scope.
+- The Mac is for coding, agents, debugging, temporary tests and GitHub. **Never create a local PostgreSQL database, a persistent local data store or local hosting.**
+  - Develop: `pnpm env:pull`, then `pnpm db:dev:migrate`, `pnpm db:dev:seed`, `pnpm dev`. All of them use the cloud Development environment.
+  - Test: `scripts/with-db.mjs` creates a throwaway PostgreSQL server per run and deletes it afterwards. CI uses `postgres:16`.
+  - Pulled env files go in `.vercel/` only. Never put them in `apps/web/.env*`: Next.js would load them into test builds, and `scripts/e2e.mjs` refuses to run if one exists.
+- Deploy and test incrementally: every push builds a Vercel Preview. `develop` (the default branch) is staging, checked by `e2e-preview`, `lighthouse-staging`, `staging-cron` (daily) and `staging-monitor` (every 2 h).
+- Optional services are deferred and must never block work (D-30 §4): GitHub Pro, GitHub Advanced Security, Sentry, Resend, PostHog, automatic Mac login, power-failure recovery. Use the alternatives listed in ADR-013.
+
 ## Fixed domain rules (from spec; do not change)
 - Order: Draft → Pending Supplier Acceptance → Accepted → Processing → Ready for Shipment → Shipped → In Transit → Delivered → Payment Cleared → Completed. Side states: Cancelled, Rejected, On Hold. Disputed is a flag, not a state.
 - Inquiry: Sent → Awaiting Supplier → Replied → Quoted → Closed.
@@ -85,7 +98,8 @@ Never mark a test, screen, API or workflow as passing without having run it in t
 ## Hard limits (founder approval required)
 The PreToolUse hooks in `scripts/hooks/` also enforce these limits.
 - No production deploys or promotions. No changes to the live tenzen.shop site, its DNS or the production database.
-- No new paid services or plan upgrades beyond the budget in `docs/DECISIONS.md`.
+- No new paid services, seats, add-ons or plan upgrades beyond those in use (D-30: Vercel Pro, Neon Launch) and the budget in `docs/DECISIONS.md` / `docs/ACCESS.md`. Creating a usage-billed resource inside an existing installation (e.g. a Neon branch or database for isolation) is allowed when it is recorded in `docs/ACCESS.md`.
+- Never connect a development or staging resource to the Production environment, or a production resource to Preview or Development.
 - No real payments, real customer emails or SMS, or live ad pixels or feeds from staging. Staging is `noindex`.
 - No destructive git operations (force-push, history rewrite) and no pushes or merges to `main`.
 - No installing skills, plugins or MCP servers outside the procedure in `.claude/skills/tooling-discovery/`.

@@ -11,7 +11,7 @@
       "Bash(gh auth status *)", "Bash(gh secret list *)",
       "Bash(pnpm *)", "Bash(npm *)", "Bash(npx *)", "Bash(node *)", "Bash(corepack *)",
       "Bash(./mvnw *)", "Bash(./gradlew *)", "Bash(java -version)",
-      "Bash(docker compose *)", "Bash(docker ps *)", "Bash(psql *)", "Bash(curl *)", "Bash(jq *)",
+      "Bash(psql *)", "Bash(curl *)", "Bash(jq *)",
       "Bash(./scripts/verify.sh *)", "Bash(./scripts/merge-milestone.sh *)", "Bash(./scripts/setup.sh *)",
       "Bash(vercel whoami)", "Bash(vercel ls *)", "Bash(vercel inspect *)", "Bash(vercel logs *)",
       "Bash(vercel env ls *)", "Bash(vercel link *)", "Bash(vercel deploy)", "Bash(vercel deploy --prebuilt)",

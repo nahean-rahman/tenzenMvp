@@ -1,5 +1,5 @@
 # Technology stack
-Owner: solution-architect (versions maintained by devops-engineer). Decisions: ADR-001 (stack), ADR-002 (environments), ADR-003 (local database) in `docs/DECISIONS.md`.
+Owner: solution-architect (versions maintained by devops-engineer). Decisions: ADR-001 (stack), ADR-002 (environments), ADR-013 (cloud-first environments, supersedes ADR-003) and D-30 (cloud-first development) in `docs/DECISIONS.md`.
 
 Dependency policy (decision F2): npm only; exact pinned versions (no `^` or `~`); every pinned version was published at least 14 days before 29 Nov 2026 (checked with `npm view <pkg> time --json`, cutoff 15 Nov 2026); official vendor or at least 100k weekly downloads; no open critical advisory. Exact versions are recorded in `pnpm-lock.yaml`.
 
@@ -14,15 +14,17 @@ Dependency policy (decision F2): npm only; exact pinned versions (no `^` or `~`)
 | UI | React | 19.3.1 | ADR-001 | react.dev |
 | Styling | Tailwind CSS v4 (CSS-first) | 4.3.5 | ADR-001 | tailwindcss.com/docs |
 | Validation | Zod (shared schemas) | 4.6.7 | ADR-001 | zod.dev |
-| Database | PostgreSQL (Neon on staging, `postgres:16` in CI, embedded locally) | 16 | ADR-001/002/003 | neon.com/docs |
+| Database | PostgreSQL on Neon via the Vercel Marketplace (Launch plan): `tenzen-dev` for development, `tenzen-staging` for staging; tests use a throwaway server (below) or `postgres:16` in CI | 16 | ADR-001/002/013 | neon.com/docs |
 | ORM and migrations | Prisma with the `pg` driver adapter | 7.10.1 | ADR-001 | prisma.io/docs |
 | Unit and API tests | Vitest (projects `unit` and `api`) | 5.1.0 | ADR-001 | vitest.dev |
 | E2E tests | Playwright (chromium, viewports 375, 390, 768, 1280, 1440) | 1.65.1 | ADR-001 | playwright.dev |
 | Lint and format | ESLint flat config, typescript-eslint, eslint-config-next, Prettier | 9.39.5, 8.72.2, 16.4.6, 3.10.1 | ADR-001 | eslint.org, typescript-eslint.io |
-| Local database | `embedded-postgres` (PostgreSQL 16 binaries, no Docker) | 16.15.0-beta.19 | ADR-003 | github.com/leinelissen/embedded-postgres |
+| Test database (throwaway) | `embedded-postgres` (PostgreSQL 16 binaries, no Docker): a private server per test run in an OS temp directory, deleted afterwards (`scripts/with-db.mjs`) | 16.15.0-beta.19 | ADR-013 | github.com/leinelissen/embedded-postgres |
 | Authentication | Better Auth (email + password, emailOTP, twoFactor plugins; Prisma adapter; database rate limiting) | 1.7.25 | ADR-001 | better-auth.com/docs |
-| File storage | Vercel Blob (private store, client tokens, presigned GET) | 2.9.0 | ADR-001, ADR-004 | vercel.com/docs/storage/vercel-blob |
-| Email, cron, monitoring | Resend (HTTP API via `fetch`, no SDK), Vercel Cron, Sentry | not installed (Resend needs no package) | ADR-001 | added by the milestone that needs them |
+| File storage | Vercel Blob (private stores `tenzen-dev-files` and `tenzen-staging-files`, client tokens, presigned GET) | 2.9.0 | ADR-001, ADR-004, ADR-013 | vercel.com/docs/storage/vercel-blob |
+| Email | Resend (HTTP API via `fetch`, no SDK); deferred by D-30, staging uses the email outbox driver | no package | ADR-001, D-30 | resend.com/docs |
+| Scheduled jobs | GitHub Actions `staging-cron.yml` (Vercel Cron invokes production deployments only) | — | D-26, ADR-008 | docs.github.com/actions |
+| Monitoring and logs | Vercel runtime logs and Observability (Pro, Observability Plus), request ids, `/api/health`, `staging-monitor.yml`; Sentry deferred (D-30) | — | D-30 | vercel.com/docs/observability |
 
 ## Direct dependencies and why
 
@@ -37,7 +39,7 @@ Root `package.json` (all dev dependencies)
 | `prettier` | 3.10.1 | Formatting. |
 | `vitest` | 5.1.0 | Unit and API test runner. |
 | `@playwright/test` | 1.65.1 | End-to-end tests. |
-| `embedded-postgres` | 16.15.0-beta.19 | Real PostgreSQL for dev, API tests and e2e without Docker (ADR-003). Upstream publishes only `-beta.N` tags; the number before `-beta` is the PostgreSQL version. Pulls the platform binary package `@embedded-postgres/<os>-<arch>`. |
+| `embedded-postgres` | 16.15.0-beta.19 | Real, throwaway PostgreSQL for API tests, migration checks and e2e on the coding machine, without Docker (ADR-013; development uses the cloud `tenzen-dev` database). Upstream publishes only `-beta.N` tags; the number before `-beta` is the PostgreSQL version. Pulls the platform binary package `@embedded-postgres/<os>-<arch>`. |
 | `pg` | 8.23.1 | Node driver used by the DB helper scripts in `scripts/`. |
 | `tsx` | 4.23.15 | Runs TypeScript entry files (seed). |
 | `@types/node` | 24.19.2 | Node typings (24.19.3 and later are under 14 days old). |

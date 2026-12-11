@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEV_ONLY_AUTH_SECRET, LOCAL_DEV_DATABASE_URL, parseEnv } from "./env";
+import { DEV_ONLY_AUTH_SECRET, parseEnv } from "./env";
 
 const real = "x".repeat(40);
 const prod = {
@@ -13,15 +13,19 @@ const prod = {
 };
 
 describe("parseEnv", () => {
-  it("falls back to dev-only values in development", () => {
-    const e = parseEnv({});
+  it("falls back to dev-only secrets in development, but never to a database (ADR-013)", () => {
+    const e = parseEnv({ DATABASE_URL: "postgresql://u:p@dev.example.test/db" });
     expect(e.APP_ENV).toBe("development");
-    expect(e.DATABASE_URL).toBe(LOCAL_DEV_DATABASE_URL);
+    expect(e.DATABASE_URL).toBe("postgresql://u:p@dev.example.test/db");
     expect(e.AUTH_SECRET).toBe(DEV_ONLY_AUTH_SECRET);
     expect(e.ROBOTS_NOINDEX).toBe(true);
   });
+  it("requires DATABASE_URL in development and test, with a pull hint in development (ADR-013)", () => {
+    expect(() => parseEnv({})).toThrow(/Missing required environment variables for development: DATABASE_URL.*pnpm env:pull/);
+    expect(() => parseEnv({ APP_ENV: "test" })).toThrow(/Missing required environment variables for test: DATABASE_URL$/);
+  });
   it("treats empty strings as unset", () => {
-    expect(parseEnv({ DATABASE_URL: "" }).DATABASE_URL).toBe(LOCAL_DEV_DATABASE_URL);
+    expect(() => parseEnv({ DATABASE_URL: "" })).toThrow(/DATABASE_URL/);
   });
   it("requires real values in staging and production", () => {
     expect(() => parseEnv({ APP_ENV: "staging" })).toThrow(
@@ -69,7 +73,7 @@ describe("parseEnv", () => {
     // Staging and local keep it optional (the deployment URL or localhost is used there).
     expect(parseEnv({ ...prod, APP_ENV: "staging", APP_BASE_URL: undefined }).APP_BASE_URL).toBeUndefined();
     expect(parseEnv({ ...prod, APP_ENV: "staging", APP_BASE_URL: "http://localhost:3100" }).APP_BASE_URL).toBe("http://localhost:3100");
-    expect(parseEnv({}).APP_BASE_URL).toBeUndefined();
+    expect(parseEnv({ DATABASE_URL: "postgresql://u:p@dev.example.test/db" }).APP_BASE_URL).toBeUndefined();
   });
   it("requires APP_ENV=production to run on a Vercel production deployment only (M-6)", () => {
     const noVercelEnv = { ...prod, VERCEL_ENV: undefined };
@@ -99,6 +103,6 @@ describe("parseEnv on Vercel fails closed (M-6)", () => {
     expect(e.AUTH_SECRET).toBe(real);
   });
   it("still allows the local development fallback off Vercel", () => {
-    expect(parseEnv({ VERCEL: "0" }).APP_ENV).toBe("development");
+    expect(parseEnv({ VERCEL: "0", DATABASE_URL: "postgresql://u:p@dev.example.test/db" }).APP_ENV).toBe("development");
   });
 });

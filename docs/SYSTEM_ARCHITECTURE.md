@@ -1,5 +1,5 @@
 # System architecture
-Owner: solution-architect (kept in sync by tech-writer). State as of M1 merged into `develop` (`a3196e6`); M2 design added on `m2-discovery` (30 Nov 2026). The stack is decided in ADR-001, and the related decisions are ADR-002 (environments), ADR-003 (local PostgreSQL), ADR-004 (private file storage), ADR-005 (optimistic concurrency), ADR-006 (search and the public-visibility predicate), ADR-007 (SEO and public rendering) and D-26 (free tiers). All of them are in `docs/DECISIONS.md`. Versions are in `docs/TECHNOLOGY_STACK.md`.
+Owner: solution-architect (kept in sync by tech-writer). State as of M1 merged into `develop` (`a3196e6`); M2 design added on `m2-discovery` (30 Nov 2026). The stack is decided in ADR-001, and the related decisions are ADR-002 (environments), ADR-013 (cloud-first environments, supersedes ADR-003), ADR-004 (private file storage), ADR-005 (optimistic concurrency), ADR-006 (search and the public-visibility predicate), ADR-007 (SEO and public rendering) D-26 (staging hosting) and D-30 (cloud-first infrastructure). All of them are in `docs/DECISIONS.md`. Versions are in `docs/TECHNOLOGY_STACK.md`.
 
 Sections describe what exists in the code now. Anything not built yet is marked **planned** with its milestone.
 
@@ -12,16 +12,17 @@ flowchart LR
   staff([Staff: admin / support<br/>7 staff roles, TOTP]) --> web
   visitor([Visitor]) --> web
 
-  subgraph vercel[Vercel Hobby · project tenzen-mvp · Preview env = staging]
+  subgraph vercel[Vercel Pro · project tenzen-mvp · Preview env = staging]
     web[Next.js 16 app<br/>apps/web<br/>pages + /api/v1 + /api/auth + /api/health<br/>+ /api/cron + /api/test-support non-prod]
   end
 
-  web -->|Prisma 7 + pg adapter| neon[(Neon PostgreSQL 16<br/>tenzen-staging, free)]
+  web -->|Prisma 7 + pg adapter| neon[(Neon PostgreSQL 16<br/>tenzen-staging, Launch plan)]
   web -->|@vercel/blob, private store| blob[(Vercel Blob<br/>tenzen-staging-files)]
   web -.->|Resend HTTP API, staging redirect only<br/>not active until EMAIL_SANDBOX_REDIRECT set, B-45| resend[Resend]
-  gha[GitHub Actions<br/>ci · security · e2e-preview · staging-cron] -->|x-vercel-protection-bypass| web
+  gha[GitHub Actions<br/>ci · security · e2e-preview · staging-cron · staging-monitor] -->|x-vercel-protection-bypass| web
   gha -->|staging-cron: daily GET /api/cron/documents-expiry<br/>with STAGING_CRON_SECRET; skips until B-54| web
-  web -.->|planned, no-op until keys exist| obs[Sentry / PostHog test project]
+  web -->|runtime logs, request ids| obs[Vercel Observability]
+  gha -->|staging-monitor: GET /api/health every 2 h| web
 ```
 
 Production is out of V1 scope. `main` is never built, and no domain points at this app (see `docs/DEPLOYMENT_GUIDE.md`).
@@ -42,7 +43,7 @@ The repo is a pnpm workspace with one Next.js app and three packages. Dependenci
 | `packages/shared` | Zod schemas shared by API and UI (`schemas/`), the permission matrix (`permissions.ts`, `permission-data.ts`, from spec 12), status machines, workspace rules (D-13), feature-flag registry, upload rules (D-25 J5), auth policy constants, ID / money / date helpers. | I/O. It is pure and unit-tested. |
 | `packages/db` | Prisma schema (63 models) and migrations (`prisma/`), generated client, `writeAudit()`, human-ID allocation (`ids.ts`), fictional seed (`seed/`). | HTTP concerns. |
 | `packages/ui` | Design-system components on Radix primitives, Tailwind v4 theme generated from `design/tokens`, self-hosted fonts, status-badge mapping. See `docs/DESIGN_SYSTEM.md`. | Data fetching. |
-| `scripts/` | `verify.sh` gate, `program.mjs`, `docs-check.mjs`, `trace-check.mjs`, `db-local.mjs`, `with-db.mjs`, `e2e.mjs`, `migrate-check.mjs`, `vercel-build.sh`, `ops/` founder scripts, `hooks/` (Claude Code guard hooks). | Application code. |
+| `scripts/` | `verify.sh` gate, `program.mjs`, `docs-check.mjs`, `trace-check.mjs`, `with-db.mjs` (throwaway test database per run), `with-dev-env.mjs` (loads the pulled Vercel Development env for `pnpm dev` and `pnpm db:dev:*`), `setup.sh`, `e2e.mjs`, `migrate-check.mjs`, `vercel-build.sh`, `ops/` founder scripts, `hooks/` (Claude Code guard hooks). | Application code. |
 
 ## Request, auth and session flow
 
@@ -176,7 +177,7 @@ sequenceDiagram
 ## Storage and files (ADR-004)
 - **Drivers.** `apps/web/src/server/storage/index.ts` has two:
   - `blob`: `@vercel/blob`, used when `BLOB_READ_WRITE_TOKEN` is set.
-  - `local`: files under `.local/uploads` with HMAC-signed PUT/GET URLs. `APP_ENV` development and test only. Staging and production never fall back to it (Vercel's disk is ephemeral): without a Blob token UPL-01 answers 503 `storage_unavailable` and the local-content endpoints are 404 (review M0 N4).
+  - `local`: files under `.local/uploads` with HMAC-signed PUT/GET URLs, for automated tests only (`APP_ENV=test`; development uses the Blob store `tenzen-dev-files`, ADR-013). Development, staging and production never fall back to it (Vercel's disk is ephemeral): without a Blob token UPL-01 answers 503 `storage_unavailable` and the local-content endpoints are 404 (review M0 N4).
 - **Upload flow.**
   1. UPL-01 creates an intent and validates purpose, MIME type and size (D-25 J5: images ≤ 10 MB jpg/png/webp, documents ≤ 20 MB pdf).
   2. The browser PUTs the bytes with a client token bound to that upload.
@@ -200,11 +201,11 @@ Templates live in `email/templates.ts`.
 ## Environments (local, preview, staging, production-not-in-V1)
 | Environment | `APP_ENV` | Database | Files | Email | Notes |
 |---|---|---|---|---|---|
-| Local dev | `development` | embedded PostgreSQL 16 on `127.0.0.1:54329` (`scripts/db-local.mjs`, ADR-003) | local driver | outbox | `pnpm dev` on :3000 |
-| Local tests | `test` | fresh throwaway DB per run (`scripts/with-db.mjs`), migrated, seeded for e2e | local driver | outbox | Playwright builds and starts the app on :3100 |
-| CI (GitHub Actions) | `test` | `postgres:16` service container. `with-db.mjs` creates databases only on local hosts | local driver | outbox | `./scripts/verify.sh ci` |
-| Preview / staging (Vercel Hobby) | `staging` | Neon `tenzen-staging` (free), shared by `develop` and milestone previews | private Blob store `tenzen-staging-files` | outbox (Resend redirect once B-45 is closed) | `develop` branch URL is staging (D-26). Vercel Authentication on every deployment; automation uses the protection-bypass header. Build runs migrate + seed + build (`scripts/vercel-build.sh`) |
-| Production | — | — | — | — | Not in V1. Blocked by the ignored-build step, `git.deploymentEnabled.main=false`, and `vercel-build.sh` refusing `VERCEL_ENV=production` |
+| Development (Vercel Development env, D-30 / ADR-013) | `development` | Neon `tenzen-dev` (sin1, connected to Development only) | private Blob store `tenzen-dev-files` (sin1, Development only) | outbox | `pnpm dev` on :3000 on the coding machine, with the env pulled by `pnpm env:pull` (`scripts/with-dev-env.mjs`). The machine keeps no database |
+| Local tests | `test` | throwaway PostgreSQL 16 server per run (`scripts/with-db.mjs`, `embedded-postgres` in an OS temp dir, deleted afterwards; ADR-013), migrated, seeded for e2e | local test driver (`.local/uploads`, `APP_ENV=test` only) | outbox | Playwright builds and starts the app on :3100 |
+| CI (GitHub Actions) | `test` | `postgres:16` service container. `with-db.mjs` creates databases only on local hosts | local test driver | outbox | `./scripts/verify.sh ci` |
+| Preview / staging (Vercel Pro) | `staging` | Neon `tenzen-staging` (iad1, Preview only), shared by `develop` and milestone previews | private Blob store `tenzen-staging-files` | outbox (Resend redirect once B-45 is closed) | `develop` branch URL is staging (D-26). Vercel Authentication on every deployment; automation uses the protection-bypass header. Build runs migrate + seed + build (`scripts/vercel-build.sh`) |
+| Production | — | none yet (would need its own Neon resource and Blob store connected to Production only) | — | — | Not in V1. Blocked by the ignored-build step, `git.deploymentEnabled.main=false`, and `vercel-build.sh` refusing `VERCEL_ENV=production` |
 
 `apps/web/src/env.ts` validates environment variables at startup. On staging and production, missing or dev-only secrets fail fast, as does an `AUTH_SECRET` or `BANK_DETAILS_ENCRYPTION_KEY` under 32 characters. `BANK_DETAILS_ENCRYPTION_KEY` must differ from `AUTH_SECRET`. `TEST_SUPPORT_SECRET` is refused when `APP_ENV=production`. `MARKETING_MODE=live` is rejected unless `APP_ENV=production`.
 
@@ -229,5 +230,5 @@ Templates live in `email/templates.ts`.
 - CI security job: osv-scanner, `pnpm audit --audit-level high`, Dependabot, TruffleHog (F5).
 
 ## Observability
-- **Now:** every API response carries `X-Request-Id`, and unexpected errors are logged with that id (`vercel logs`). HLTH-01 is used for liveness and DB checks.
-- **Planned:** Sentry (`SENTRY_DSN`) and PostHog test project (D-12). Not installed yet, and a no-op until the keys exist (D-26).
+- **Now:** every API response carries `X-Request-Id`, and unexpected errors are logged with that id (`[req-id]`) in the Vercel runtime logs and Vercel Observability (Pro, Observability Plus). HLTH-01 is used for liveness and DB checks. `.github/workflows/staging-monitor.yml` calls it on staging every 2 hours and opens (or closes) a GitHub issue labelled `staging-down`. Details: `docs/DEPLOYMENT_GUIDE.md` "Monitoring and logs".
+- **Deferred (D-30):** Sentry (`SENTRY_DSN`) and the PostHog test project (D-12). Not installed, and a no-op until keys exist.

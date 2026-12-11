@@ -67,8 +67,9 @@ describe("BANK_DETAILS_ENCRYPTION_KEY environment rules", () => {
     BANK_DETAILS_ENCRYPTION_KEY: "b".repeat(40),
   };
   it("falls back to the dev-only key in development and test only", () => {
-    expect(parseEnv({}).BANK_DETAILS_ENCRYPTION_KEY).toBe(DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY);
-    expect(parseEnv({ APP_ENV: "test" }).BANK_DETAILS_ENCRYPTION_KEY).toBe(DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY);
+    const db = { DATABASE_URL: "postgresql://u:p@h/db" }; // ADR-013: no database fallback
+    expect(parseEnv({ ...db }).BANK_DETAILS_ENCRYPTION_KEY).toBe(DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY);
+    expect(parseEnv({ ...db, APP_ENV: "test" }).BANK_DETAILS_ENCRYPTION_KEY).toBe(DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY);
   });
   it("is required on Vercel / staging (fails closed by name, never by value)", () => {
     const without: Record<string, string | undefined> = { ...staging, BANK_DETAILS_ENCRYPTION_KEY: undefined };

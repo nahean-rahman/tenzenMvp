@@ -6,8 +6,9 @@ import { z } from "zod";
  */
 
 // Fixed, NON-SECRET values that exist only so local dev/test works without extra setup.
-// They are rejected outside development/test.
-export const LOCAL_DEV_DATABASE_URL = "postgresql://postgres:postgres@localhost:54329/tenzen_dev";
+// They are rejected outside development/test. There is no database fallback (ADR-013, D-30 cloud-first): development
+// reads DATABASE_URL from the Vercel Development environment (`pnpm env:pull` -> Neon `tenzen-dev`), and tests get a
+// throwaway database from scripts/with-db.mjs.
 export const DEV_ONLY_AUTH_SECRET = "dev-only-auth-secret-not-for-staging-or-production-0000";
 export const DEV_ONLY_CRON_SECRET = "dev-only-cron-secret-not-for-staging-or-production-0000";
 export const DEV_ONLY_BANK_DETAILS_ENCRYPTION_KEY = "dev-only-bank-details-key-not-for-staging-or-production-00";
@@ -90,14 +91,14 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   }
 
   const missing: string[] = [];
-  const need = (name: string, value: string | undefined, devDefault: string): string => {
+  const need = (name: string, value: string | undefined, devDefault?: string): string => {
     if (value) return value;
-    if (local) return devDefault;
+    if (local && devDefault !== undefined) return devDefault;
     missing.push(name);
     return "";
   };
 
-  const DATABASE_URL = need("DATABASE_URL", e.DATABASE_URL, LOCAL_DEV_DATABASE_URL);
+  const DATABASE_URL = need("DATABASE_URL", e.DATABASE_URL);
   const AUTH_SECRET = need("AUTH_SECRET", e.AUTH_SECRET, DEV_ONLY_AUTH_SECRET);
   const CRON_SECRET = need("CRON_SECRET", e.CRON_SECRET, DEV_ONLY_CRON_SECRET);
   const BANK_DETAILS_ENCRYPTION_KEY = need(
@@ -129,8 +130,9 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     missing.push("APP_BASE_URL (https)");
   }
   if (missing.length > 0) {
+    const hint = e.APP_ENV === "development" ? " (run `pnpm env:pull` to fetch the Vercel Development environment)" : "";
     throw new Error(
-      `Missing required environment variables for ${e.APP_ENV}: ${missing.join(", ")}`,
+      `Missing required environment variables for ${e.APP_ENV}: ${missing.join(", ")}${hint}`,
     );
   }
   // Production configuration only on a Vercel production deployment (which vercel-build.sh refuses to build).
