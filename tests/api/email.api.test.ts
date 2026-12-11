@@ -18,7 +18,7 @@ const msg = { to: "customer@example.test", ...notificationEmail({ title: "Order 
 
 describe("email drivers", () => {
   it("test env always uses the outbox, even with a provider key", async () => {
-    expect(selectEmailDriver(parseEnv({ APP_ENV: "test", EMAIL_PROVIDER_API_KEY: "re_test_dummy" })).name).toBe("outbox");
+    expect(selectEmailDriver(parseEnv({ APP_ENV: "test", DATABASE_URL: process.env.DATABASE_URL, EMAIL_PROVIDER_API_KEY: "re_test_dummy" })).name).toBe("outbox");
     const r = await outboxDriver.send(msg);
     const row = await db.emailOutbox.findUniqueOrThrow({ where: { id: r.outboxId } });
     expect(row).toMatchObject({ toEmail: "customer@example.test", status: "queued", template: "notification" });
