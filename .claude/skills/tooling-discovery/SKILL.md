@@ -36,7 +36,7 @@ Fill the "Needed for" column from `docs/DECISIONS.md` (ADR-001 decides Java or n
 | Git + GitHub CLI | OS package manager / cli.github.com | official |
 | Node LTS + pnpm (via corepack) | nodejs.org / corepack | official |
 | JDK 21+ and Maven/Gradle wrapper (only if ADR-001 uses Spring Boot) | Eclipse Temurin / project wrapper | official |
-| PostgreSQL client + Docker (local test DB) | OS package manager / docker.com | official |
+| PostgreSQL client (optional; tests use a throwaway `embedded-postgres` server per run, no Docker and no persistent local database, ADR-013) | OS package manager | official |
 | Vercel CLI | `npm i -g vercel` | official |
 | Playwright + browsers | `pnpm dlx playwright install --with-deps` | official |
 | Lint/format/typecheck, OpenAPI tooling, test runners | project devDependencies (lockfile) | pinned in repo |
@@ -45,7 +45,7 @@ Fill the "Needed for" column from `docs/DECISIONS.md` (ADR-001 decides Java or n
 | Vercel MCP `https://mcp.vercel.com` (OAuth) | Vercel docs | official, **guarded by hook** |
 | Playwright MCP `@playwright/mcp` | Microsoft | official |
 | GitHub MCP (optional; `gh` CLI usually suffices) | GitHub | official |
-| Neon MCP / Sentry MCP (optional) | vendor docs | official, verify URL in vendor docs first |
+| Neon MCP / Sentry MCP (optional; Sentry itself is deferred by D-30) | vendor docs | official, verify URL in vendor docs first |
 | Claude Code plugins/skills | `/plugin marketplace add anthropics/claude-plugins-official`, then browse | official marketplace first |
 
 ## 3. Evaluate before installing (anything not "official")

@@ -47,6 +47,7 @@ Specialists may not spawn further subagents. Only the CTO delegates.
   - an unapproved business rule that blocks a whole workflow
   - a scope conflict not covered by `DECISIONS.md`
 - A blocker never stops independent work. Re-order tasks around it.
+- Consolidate founder-facing items (access, spending, business decisions) in `docs/ACCESS.md` "Founder actions" and `docs/BLOCKERS.md`, never as ad-hoc questions. Optional infrastructure (D-30 §4) is never a blocker.
 
 ## Context recovery
 - State lives in git, not in the conversation:

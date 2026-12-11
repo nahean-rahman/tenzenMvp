@@ -24,7 +24,7 @@ Owner: devops-engineer (via tooling-discovery). Remove the TEMPLATE marker only 
 | pnpm | CLI (Homebrew) | 12.23.0 | brew `pnpm` | official | machine | package manager (F1) | `pnpm --version` → 12.23.0 | 29 Nov 2026 |
 | libpq (psql) | CLI (Homebrew) | keg-only | brew `libpq` | official | machine | PostgreSQL client (F1) | `brew install libpq` → installed | 29 Nov 2026 |
 | shellcheck | CLI (Homebrew) | latest bottle | brew `shellcheck` | official | machine | lint shell scripts (F1) | `brew install shellcheck` → installed | 29 Nov 2026 |
-| embedded-postgres | npm devDependency | pinned in pnpm-lock.yaml | npm | ≥100k weekly downloads (2.3M) | project | local PostgreSQL without Docker (ADR-003) | `scripts/db-local.mjs status` | 29 Nov 2026 |
+| embedded-postgres | npm devDependency | pinned in pnpm-lock.yaml | npm | ≥100k weekly downloads (2.3M) | project | throwaway PostgreSQL server per test run, without Docker (`scripts/with-db.mjs`; ADR-013, no persistent local database) | `pnpm db:migrate:check` | 29 Nov 2026 |
 | Playwright browsers | project | per `@playwright/test` | `pnpm exec playwright install chromium` | official | project | E2E tests | `pnpm e2e` | 29 Nov 2026 |
 
 No Claude Code plugins or extra skills were installed (F4). Docker and a JDK are not used (F1).

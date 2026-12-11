@@ -1,7 +1,14 @@
 # Project status
 
 - **Current milestone:** M6 Hardening and staging release is **verified and merged** (5 Dec 2026): PR #46 squash `6dbf8c5` into `develop`; `develop` is deployed to the staging URL and verified there. All milestones M0–M6 are verified. V1 is verified on staging; founder sign-off is pending; not production-ready (docs/FINAL_HANDOVER.md).
-- **Branch:** `chore/m6-post-merge` (from `develop` @ `6dbf8c5`): CRON-10 out of PENDING_ROUTES (`4d55dfc`) and post-merge docs. PROGRAM_STATE M6 = `verified`.
+- **Branch:** `chore/cloud-first-infra` (from `develop` @ `5a6fe9c`): cloud-first infrastructure (founder ruling D-30, ADR-013). PROGRAM_STATE M0–M6 = `verified`.
+- **Cloud-first infrastructure (11 Dec 2026, D-30 / ADR-013):**
+  - Development moved to the cloud: Neon `tenzen-dev` (sin1) and private Blob `tenzen-dev-files` (sin1), connected to the Vercel Development environment only. `pnpm env:pull`, `pnpm db:dev:migrate` (26 migrations applied), `pnpm db:dev:seed`, `pnpm dev`.
+  - The persistent local PostgreSQL (`scripts/db-local.mjs`, `.local/pg`, `tenzen_dev`) is removed. Tests use a throwaway server per run (`scripts/with-db.mjs`); the app has no database fallback; local file storage is test-only; local e2e refuses `apps/web/.env*`.
+  - Repository default branch = `develop` (B-83 resolved; `staging-cron` run 48743966801: 9/9 routes 200). New `staging-monitor.yml` (health every 2 h, `staging-down` issue). Dependabot alerts on.
+  - B-109 step 3 / S6-1R closed (all 72,109 IP-bearing audit rows since 29 Nov inside CI run windows). PR #47 merged (`5a6fe9c`), PR #42 closed (superseded).
+  - Docs: DECISIONS (D-30, ADR-013), ACCESS (rewritten: founder actions, environments, budget), CLAUDE.md, ORCHESTRATION, setup/deployment/architecture docs, FEATURE_INVENTORY statuses re-synced (167 done), TEST_RESULTS, RELEASE_CHECKLIST, FINAL_HANDOVER, SECURITY_AUDIT, BLOCKERS, KNOWN_ISSUES.
+  - Checks on this branch: lint, typecheck, unit 1975/1975, API 1372/1372, migrate-check OK, sample e2e 57/57 on the throwaway database.
 - **Done:**
   - **M6 build and tests (5 Dec 2026):**
     - T6-00 removed the release-switch mechanism (`b82534e`, `d10f252`).
@@ -49,6 +56,6 @@
   - Staging (develop, `https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app`, Vercel Authentication): deploy READY at `2ce13e9`; `/api/health` → `{"status":"ok","db":"ok","version":"2ce13e9"}`; `x-robots-tag: noindex, nofollow`; unauthenticated request → 302; unknown `/api` POST → 404 (checked 30 Nov 2026 03:13 UTC)
 
 - **In progress:** T6-22 (waiting for the serialised staging gate) and T6-24 (release-manager assessment after the gate). Staging gate run e2e-preview `47466373246` (head `a342fd7`) is running; a run for `af557a0` is queued; Lighthouse `47466373223` is queued (six pages).
-- **Next task:** merge PR `chore/m6-post-merge` into `develop` once its checks pass; then rebase or close PR #42 (`chore/m5-post-merge`). After the founder finishes B-109 (audit-row review, Dependabot/CodeQL, re-rotation of the test-support/cron/seed secrets), redeploy `develop` and re-read its e2e-preview `VERIFY all` and Lighthouse runs. Wait for founder sign-off; production stays out of scope.
+- **Next task:** merge PR `chore/cloud-first-infra` into `develop` once CI is green, then check the `develop` redeploy (`e2e-preview`, `lighthouse-staging`) and the first scheduled `staging-monitor` / `staging-cron` runs. No engineering work is open. Waiting for the founder: sign-off, the spending approval (`docs/ACCESS.md` "Founder actions") and the proposed business rules. Production stays out of scope.
 - **Blockers (founder):** B-109 step 3 (S6-1R MEDIUM), step 4 (S6-4 LOW), follow-up (b) re-rotation; SF-6 governance (B-02 vs B-82, branch protection); B-83 (staging cron schedule), B-107, B-108, B-54, B-45. None blocks the staging release.
 - **Last verify:** `develop` @ `6dbf8c5` on the staging URL: e2e-preview run 47571452874 `VERIFY all: PASS (5 checks, commit 6dbf8c5)` (1867 passed, 0 failed, 1 flaky; wf-coverage --strict J1 6/6, J2 3/3, J3 6/6, J4 9/9, 0 WF-IDs without a pass; secret scan 0 hits). Lighthouse run 47571452831 GATE PASS (mobile perf/a11y: home 99/100, search 97/100, product 98/100, buyer 99/100, supplier 100/100, admin 96/100). Build log: 26 migrations, none pending; seed applied; renditions backfill failed 0. `merge-milestone.sh M6`: `VERIFY M6: PASS (8 checks, commit da868cd)`, `MERGE M6: MERGED PR #46 into develop` (5 Dec 2026).
