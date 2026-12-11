@@ -231,4 +231,5 @@ Templates live in `email/templates.ts`.
 
 ## Observability
 - **Now:** every API response carries `X-Request-Id`, and unexpected errors are logged with that id (`[req-id]`) in the Vercel runtime logs and Vercel Observability (Pro, Observability Plus). HLTH-01 is used for liveness and DB checks. `.github/workflows/staging-monitor.yml` calls it on staging every 2 hours and opens (or closes) a GitHub issue labelled `staging-down`. Details: `docs/DEPLOYMENT_GUIDE.md` "Monitoring and logs".
-- **Deferred (D-30):** Sentry (`SENTRY_DSN`) and the PostHog test project (D-12). Not installed, and a no-op until keys exist.
+- **Product analytics (BR-MKT-03/05):** `server/analytics` sends 10 key-action events (onboarding, inquiry, RFQ publish, quotation submit/accept, order submit/accept, shipment, delivery confirmation, dispute) from the route wrapper (`analyticsEvent` route option) after a successful write, via `after()`, to the PostHog capture API. It sends only with `NEXT_PUBLIC_POSTHOG_KEY` + `MARKETING_MODE=test` + `APP_ENV=staging`, never personal data.
+- **Deferred (D-30):** Sentry (`SENTRY_DSN`) and the PostHog test project itself (D-12), so analytics is a no-op today.

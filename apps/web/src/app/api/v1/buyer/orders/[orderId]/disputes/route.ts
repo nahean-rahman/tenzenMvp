@@ -12,6 +12,7 @@ export const POST = route(
     body: await openDispute(session, "buyer", orderParam(params.orderId), body, { ip, userAgent }),
   }),
   {
+    analyticsEvent: "dispute_opened",
     auth: "user",
     permission: "buyer.disputes.manage",
     body: disputeCreateSchema,

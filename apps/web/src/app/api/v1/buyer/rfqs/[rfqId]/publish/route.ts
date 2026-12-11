@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 export const POST = route(
   async ({ session, params, ip, userAgent }) => ({ body: await publishRfq(session, rfqParam(params.rfqId), { ip, userAgent }) }),
-  { auth: "user", permission: "buyer.rfqs.write", rateLimit: "write", operationId: "publishRfq", idempotency: "optional" },
+  { analyticsEvent: "rfq_published", auth: "user", permission: "buyer.rfqs.write", rateLimit: "write", operationId: "publishRfq", idempotency: "optional" },
 );

@@ -2,6 +2,9 @@
 All notable changes are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/), [SemVer](https://semver.org/)).
 
 ## [Unreleased]
+### Added
+- **Key-action analytics (BR-MKT-03, BR-MKT-05, F-MKT-01; spec 13 DoD).** `apps/web/src/server/analytics` sends 10 server-side events (`buyer_onboarded`, `inquiry_sent`, `rfq_published`, `quotation_submitted`, `quotation_accepted`, `order_submitted`, `order_accepted`, `shipment_created`, `delivery_confirmed`, `dispute_opened`) through the PostHog capture API after a key route succeeds (new `analyticsEvent` route option, sent with `after()`). It is active only with `NEXT_PUBLIC_POSTHOG_KEY`, `MARKETING_MODE=test` and `APP_ENV=staging`, carries no personal data, and is a no-op today (PostHog deferred, D-30). No SDK and no client script.
+
 Branch `chore/cloud-first-infra` (from `develop` at `5a6fe9c`): cloud-first infrastructure, founder ruling D-30, ADR-013 (11 Dec 2026).
 
 ### Changed

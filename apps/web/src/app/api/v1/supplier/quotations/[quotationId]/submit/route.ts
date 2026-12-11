@@ -8,5 +8,5 @@ export const POST = route(
   async ({ session, params, ip, userAgent }) => ({
     body: await submitQuotation(session, quotationParam(params.quotationId), { ip, userAgent }),
   }),
-  { auth: "user", permission: "supplier.quotations.write", rateLimit: "write" },
+  { analyticsEvent: "quotation_submitted", auth: "user", permission: "supplier.quotations.write", rateLimit: "write" },
 );

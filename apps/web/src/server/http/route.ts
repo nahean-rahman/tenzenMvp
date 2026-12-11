@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { can, type PermissionKey } from "@tenzen/shared";
 import type { z } from "zod";
+import { track, type KeyActionEvent } from "../analytics";
 import { trustedAppOrigins } from "../base-url";
 import { IDLE_REMAINING_HEADER, idleRemainingSeconds, resolveSession, type SessionContext } from "../session";
 import { ApiError, errorBody, forbidden, toApiError, unauthenticated, zodIssues, validationFailed } from "./errors";
@@ -55,6 +56,21 @@ export interface RouteOptions<B, Q> {
    * context carries `impersonation`) and may write. Every other route sees the target user, read-only.
    */
   impersonationControl?: boolean;
+  /**
+   * BR-MKT-05: a key action. After the handler succeeds (2xx) the wrapper records this analytics event for the acting
+   * user (server/analytics; a no-op unless PostHog is configured on staging, BR-MKT-03). Never for replays, errors or
+   * impersonated sessions.
+   */
+  analyticsEvent?: KeyActionEvent;
+}
+
+function recordKeyAction(event: KeyActionEvent | undefined, session: SessionContext | null, status: number): void {
+  if (!event || !session || session.impersonation || status < 200 || status >= 300) return;
+  try {
+    track(event, { distinctId: session.user.id, workspace: session.isStaff ? "staff" : session.activeWorkspace?.kind });
+  } catch (e) {
+    console.warn(`[analytics] ${event} skipped: ${e instanceof Error ? e.message : "error"}`);
+  }
 }
 
 export type RouteResult = Response | { status?: number; body?: unknown; headers?: Record<string, string> };
@@ -278,10 +294,12 @@ export function route<B, Q>(
           // immutable headers (e.g. Response.redirect); the id is still in server logs
         }
         if (idempotencyId) await abandonIdempotent(idempotencyId);
+        recordKeyAction(opts.analyticsEvent, session, result.status);
         return result;
       }
       const status = result.status ?? 200;
       if (idempotencyId) await completeIdempotent(idempotencyId, status, result.body ?? null);
+      recordKeyAction(opts.analyticsEvent, session, status);
       return jsonResponse(result.body ?? null, status, requestId, { ...result.headers, ...sessionHeaders });
     } catch (err) {
       if (idempotencyId) await abandonIdempotent(idempotencyId).catch(() => undefined);

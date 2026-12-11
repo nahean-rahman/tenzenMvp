@@ -11,6 +11,7 @@ export const POST = route(
     body: await onboardBuyer(session, body, { ip, userAgent }),
   }),
   {
+    analyticsEvent: "buyer_onboarded",
     auth: "user",
     permission: "account.profile.manage",
     body: buyerOnboardingSchema,

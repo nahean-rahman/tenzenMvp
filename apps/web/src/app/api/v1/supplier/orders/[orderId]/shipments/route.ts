@@ -11,6 +11,7 @@ export const POST = route(
     body: await createSupplierShipment(session, orderParam(params.orderId), body, { ip, userAgent }),
   }),
   {
+    analyticsEvent: "shipment_created",
     auth: "user",
     permission: "supplier.shipments.write",
     body: shipmentCreateSchema,
