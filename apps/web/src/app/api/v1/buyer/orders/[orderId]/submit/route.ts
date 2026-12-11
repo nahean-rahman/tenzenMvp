@@ -10,6 +10,7 @@ export const POST = route(
     body: await submitDraft(session, orderParam(params.orderId), body, { ip, userAgent }),
   }),
   {
+    analyticsEvent: "order_submitted",
     auth: "user",
     permission: "buyer.orders.place",
     body: orderSubmitRequestSchema,

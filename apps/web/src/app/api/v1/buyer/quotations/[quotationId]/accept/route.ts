@@ -11,6 +11,7 @@ export const POST = route(
     body: await acceptQuotation(session, quotationParam(params.quotationId), { ip, userAgent }),
   }),
   {
+    analyticsEvent: "quotation_accepted",
     auth: "user",
     permission: "buyer.quotations.accept",
     rateLimit: "write",

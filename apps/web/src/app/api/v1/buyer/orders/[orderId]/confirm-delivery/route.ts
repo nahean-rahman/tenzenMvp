@@ -10,6 +10,7 @@ export const POST = route(
     body: await confirmBuyerDelivery(session, orderParam(params.orderId), body, { ip, userAgent }),
   }),
   {
+    analyticsEvent: "delivery_confirmed",
     auth: "user",
     permission: "buyer.orders.confirm_delivery",
     body: confirmDeliveryRequestSchema,

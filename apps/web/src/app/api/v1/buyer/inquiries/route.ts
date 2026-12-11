@@ -15,6 +15,7 @@ export const POST = route(
     body: await createInquiry(session, body, { ip, userAgent }),
   }),
   {
+    analyticsEvent: "inquiry_sent",
     auth: "user",
     permission: "buyer.inquiries.write",
     body: inquiryCreateSchema,

@@ -8,5 +8,5 @@ export const dynamic = "force-dynamic";
 
 export const POST = route(
   async ({ session, params, ip, userAgent }) => ({ body: await acceptSupplierOrder(session, params.orderId, { ip, userAgent }) }),
-  { auth: "user", permission: "supplier.orders.decide", rateLimit: "write", operationId: "acceptOrder", idempotency: "required" },
+  { analyticsEvent: "order_accepted", auth: "user", permission: "supplier.orders.decide", rateLimit: "write", operationId: "acceptOrder", idempotency: "required" },
 );
