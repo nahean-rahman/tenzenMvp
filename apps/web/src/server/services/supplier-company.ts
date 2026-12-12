@@ -41,6 +41,7 @@ import { notifyStaff } from "./verification-notify";
 import { quotedUserText, type PendingNotificationEmail } from "../notify/registry";
 import { getFlags } from "../flags";
 import { queueBankChangedAlert, sendBankChangedEmails } from "./finance/bank-alerts";
+import { assertSuspendedSupplierMayWrite } from "./supplier-suspension";
 
 type BankInput = z.infer<typeof bankAccountInputSchema>;
 type LegalInput = z.infer<typeof supplierLegalSchema>;
@@ -900,6 +901,7 @@ export async function getSupplierCompany(ctx: SessionContext) {
 type LegalSnapshot = { legalName: string; legal: ReturnType<typeof legalDto> };
 
 export async function updateSupplierCompany(ctx: SessionContext, input: SupplierCompanyUpdateInput, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "company_profile"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierMembership(ctx);
   const legalFields = SUPPLIER_LEGAL_FIELDS.filter((f) => input[f] !== undefined);
   if (legalFields.length && !holds(ctx, m, "supplier.company.legal.manage")) {

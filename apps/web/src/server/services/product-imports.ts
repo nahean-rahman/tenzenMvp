@@ -37,6 +37,7 @@ import {
   type ProductState,
 } from "./products";
 import { refOf } from "./uploads";
+import { assertSuspendedSupplierMayWrite } from "./supplier-suspension";
 
 export const MAX_IMPORT_ROWS = 500;
 const ATTR_PREFIX = "attr:";
@@ -306,6 +307,7 @@ export async function productImportTemplate(categoryId: string): Promise<string>
 // ---- PRD-12 -------------------------------------------------------------------------------------------------------
 
 export async function createProductImport(ctx: SessionContext, input: z.infer<typeof productImportCreateSchema>, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierOf(ctx);
   const f = await db().fileObject.findFirst({
     where: { id: input.uploadId, ownerId: ctx.user.id, purpose: "product_import_csv", status: "ready", attachedId: null, deletedAt: null },
@@ -432,6 +434,7 @@ export async function getProductImport(ctx: SessionContext, id: string) {
 }
 
 export async function commitProductImport(ctx: SessionContext, id: string, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierOf(ctx);
   const i = await loadImport(ctx, id);
   const row = await db().$transaction(

@@ -41,6 +41,7 @@ import { recordProductHits } from "./flag-rules";
 import { servingUrls } from "./uploads";
 import { offsetCursor, readOffset } from "./paging";
 import { containsText } from "./like";
+import { assertSuspendedSupplierMayWrite } from "./supplier-suspension";
 
 // ---- types --------------------------------------------------------------------------------------------------------
 
@@ -951,6 +952,7 @@ export async function listSupplierProducts(ctx: SessionContext, q: z.infer<typeo
 // ---- PRD-02 -------------------------------------------------------------------------------------------------------
 
 export async function createSupplierProduct(ctx: SessionContext, input: ProductInput, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierOf(ctx);
   return db().$transaction(async (tx) => {
     const s = applyInput(emptyState(input.name!, input.categoryId!), input);
@@ -970,6 +972,7 @@ export async function getSupplierProduct(ctx: SessionContext, publicId: string) 
 // ---- PRD-04 -------------------------------------------------------------------------------------------------------
 
 export async function updateSupplierProduct(ctx: SessionContext, publicId: string, input: ProductUpdateInput, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierOf(ctx);
   const { version, ...fields } = input;
   const touched = touchedOf(input);
@@ -1210,6 +1213,7 @@ export async function archiveSupplierProduct(
   body: Partial<z.infer<typeof reasonRequestSchema>>,
   meta: RequestMeta,
 ) {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   return db().$transaction(async (tx) => {
     const p = await loadOwned(tx, ctx, publicId);
     await archiveInTx(tx, ctx, p, body.reason ?? null, meta);
@@ -1218,6 +1222,7 @@ export async function archiveSupplierProduct(
 }
 
 export async function unarchiveSupplierProduct(ctx: SessionContext, publicId: string, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const flags = await getFlags();
   return db().$transaction(async (tx) => {
     const p = await loadOwned(tx, ctx, publicId);
@@ -1243,6 +1248,7 @@ export async function unarchiveSupplierProduct(ctx: SessionContext, publicId: st
 // ---- PRD-08 -------------------------------------------------------------------------------------------------------
 
 export async function deleteSupplierProduct(ctx: SessionContext, publicId: string, meta: RequestMeta): Promise<void> {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   await db().$transaction(async (tx) => {
     const p = await loadOwned(tx, ctx, publicId);
     if (p.status !== "draft") {
@@ -1270,6 +1276,7 @@ export async function deleteSupplierProduct(ctx: SessionContext, publicId: strin
 // ---- PRD-09 -------------------------------------------------------------------------------------------------------
 
 export async function duplicateSupplierProduct(ctx: SessionContext, publicId: string, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierOf(ctx);
   return db().$transaction(async (tx) => {
     const p = await loadOwned(tx, ctx, publicId);
@@ -1349,6 +1356,7 @@ export async function getSupplierProductHistory(ctx: SessionContext, publicId: s
 // ---- PRD-11 -------------------------------------------------------------------------------------------------------
 
 export async function bulkSupplierProducts(ctx: SessionContext, body: z.infer<typeof productBulkSchema>, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "products"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const results: { id: string; ok: boolean; error: { code: string; message: string } | null }[] = [];
   for (const id of body.productIds) {
     try {
