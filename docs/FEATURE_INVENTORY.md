@@ -187,7 +187,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-DEF-04 | Return / refund request | buyer | M4 | WF-096 | D-06 | deferred | — | deferred (D-06) |
 | F-DEF-05 | Return / refund management | admin | M4 | WF-097 | D-06 | deferred | — | deferred (D-06) |
 | F-FIN-01 | Buyer invoices & payment status | buyer | M5 | WF-028 | 04 §11, 09 Invoice/Payment | in | — | done |
-| F-FIN-02 | Buyer payment-receipt upload for Finance reconciliation | buyer | M5 | WF-028 | WF only (B-19) | proposed | FF_PAYMENT_RECEIPTS | built behind the flag (off): INV-09/10 answer 404; no receipts panel; the flag-on path has no test |
+| F-FIN-02 | Buyer payment-receipt upload for Finance reconciliation | buyer | M5 | WF-028 | WF only (B-19) | proposed | FF_PAYMENT_RECEIPTS | built 12 Dec 2026 (D-31 approved; FF_PAYMENT_RECEIPTS, ready to switch on): payment_receipt upload, INV-10 form and Download Receipt on WF-028 / WF-023; API-tested on and off (tests/api/finance-d31.api.test.ts), e2e/buyer/wf-026-028-d31-finance.spec.ts passed locally |
 | F-FIN-03 | Supplier finance & settlements (tiles, order payments, settlement history/detail, invoices, explainer) | supplier | M5 | WF-053 | 05 §12 | in | — | done |
 | F-FIN-04 | Supplier payment & settlement history (no payout request) | supplier | M5 | WF-054 | 05 §12, D-03 | in | — | done |
 | F-FIN-05 | Clearance eligibility (confirmed + 3 days, no open dispute, not on hold): a query predicate read by the clearance queue, no job (M5 CTO D2; CRON-06 only with FF_AUTO_CLEAR, B-14) | platform | M5 | — | 08 §B, CLAUDE.md, M5 CTO D2 | in | — | done |
@@ -199,7 +199,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-ADM-25 | Invoices list & filters | admin | M5 | WF-100 | 06 §11 | in | — | done |
 | F-ADM-26 | Invoice detail / PDF viewer | admin | M5 | WF-101 | 06 §11 | in | — | done |
 | F-ADM-27 | Settlement reconciliation screen (settlement records and approvals; matching is F-ADM-28) | admin | M5 | WF-102 | 06 §11 | in | — | done |
-| F-ADM-28 | Bank-statement import, line matching, manual adjustments | admin | M5 | WF-102, WF-071, WF-053 | WF only (B-18) | proposed | FF_BANK_RECONCILIATION | partly built behind the flag (off): STL-08 reconcile only (API-tested on and off); no bank-statement import, line matching or adjustments |
+| F-ADM-28 | Bank-statement import, line matching, manual adjustments | admin | M5 | WF-102, WF-071, WF-053 | WF only (B-18) | proposed | FF_BANK_RECONCILIATION | built 12 Dec 2026 (D-31 approved; FF_BANK_RECONCILIATION, ready to switch on): ADJ- adjustments (STL-11/12), CSV import and manual matching (STL-13…16), STL-08 stored, SFIN-06 ledger; API-tested on and off; e2e wf-071-102-d31-finance and wf-053-d31-ledger passed locally |
 | F-ADM-29 | FX display rates (USD/BDT) and off-platform payment methods list | admin | M5 | WF-103 | D-07 | in | — | done |
 | F-ADM-30 | Finance exports (CSV/XLSX by date range) | admin | M5 | WF-071, WF-100 | 06 §11 | in | — | done |
 | F-DEF-06 | Chargebacks / refunds / dispute ledger | admin | M5 | WF-104 | D-08 | deferred | — | deferred (D-08) |
