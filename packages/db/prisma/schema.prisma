@@ -1523,6 +1523,9 @@ model Inquiry {
   orders     Order[]     @relation("Order_inquiry")
 
   @@index([buyerCompanyId, status])
+  // B-67 (b) daily inquiry limits (INQ-01): rolling 24-hour counts per buyer company and per buyer company + supplier.
+  @@index([buyerCompanyId, createdAt])
+  @@index([buyerCompanyId, supplierId, createdAt])
   @@index([supplierId, status])
   @@index([productId])
   @@index([lastMessageAt])

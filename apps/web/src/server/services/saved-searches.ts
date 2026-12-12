@@ -9,8 +9,9 @@
 //   FF_SUPPLIER_METRICS) and the category (must be public, BR-DISC-05). page, pageSize and facets are never stored.
 // - A `filter_set` carries no `q`; alerts only for `kind = search` and `type = products` (CRON-09 counts products).
 // - Every write is audited (BR-GEN-07; the proposed exemption BR-GEN-23 / B-65 is not approved).
-import type { Prisma } from "@tenzen/db";
+import type { DbOrTx, Prisma } from "@tenzen/db";
 import {
+  SAVED_SEARCH_LIMITS,
   catalogProductsQuerySchema,
   catalogSuppliersQuerySchema,
   searchQuerySchema,
@@ -24,7 +25,7 @@ import { loadVisibility, publicCategoryWhere } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
 import { getFlags } from "../flags";
-import { notFound, validationFailed, type ValidationIssue } from "../http/errors";
+import { ApiError, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
 import { decodeCursor, encodeCursor } from "./uploads";
 
@@ -196,6 +197,31 @@ export async function listSavedSearches(
   };
 }
 
+// ---- B-67 (a) limits ------------------------------------------------------------------------------------------------
+
+/**
+ * B-67 (a), approved D-31: at most 25 saved searches per user, 10 of them with alerts. Runs inside the write transaction
+ * after a per-user advisory lock, so parallel requests cannot pass the cap together. 429 RATE_LIMITED with a reason;
+ * no Retry-After, because the cap frees up only when the user deletes a search or turns its alerts off.
+ */
+async function assertSavedSearchLimits(tx: DbOrTx, userId: string, adding: { search: boolean; alert: boolean }) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`saved-search:${userId}`}))`;
+  const where = { userId, deletedAt: null };
+  if (adding.search && (await tx.savedSearch.count({ where })) >= SAVED_SEARCH_LIMITS.total) {
+    throw new ApiError("RATE_LIMITED", `You can keep up to ${SAVED_SEARCH_LIMITS.total} saved searches. Delete one to save a new search.`, {
+      reason: "saved_search_limit",
+      limit: SAVED_SEARCH_LIMITS.total,
+    });
+  }
+  if (adding.alert && (await tx.savedSearch.count({ where: { ...where, alertsEnabled: true } })) >= SAVED_SEARCH_LIMITS.withAlerts) {
+    throw new ApiError(
+      "RATE_LIMITED",
+      `Alerts can be on for up to ${SAVED_SEARCH_LIMITS.withAlerts} saved searches. Turn alerts off on another search first.`,
+      { reason: "saved_search_alert_limit", limit: SAVED_SEARCH_LIMITS.withAlerts },
+    );
+  }
+}
+
 // ---- SAVE-05 ----------------------------------------------------------------------------------------------------------
 
 export async function createSavedSearch(ctx: SessionContext, input: SavedSearchCreateInput, meta: RequestMeta) {
@@ -206,6 +232,7 @@ export async function createSavedSearch(ctx: SessionContext, input: SavedSearchC
   ];
   if (issues.length) throw validationFailed(issues);
   const row = await db().$transaction(async (tx) => {
+    await assertSavedSearchLimits(tx, ctx.user.id, { search: true, alert: input.alertsEnabled === true });
     const created = await tx.savedSearch.create({
       data: {
         userId: ctx.user.id,
@@ -277,6 +304,9 @@ export async function updateSavedSearch(
   }
 
   const row = await db().$transaction(async (tx) => {
+    if (input.alertsEnabled === true && !current.alertsEnabled) {
+      await assertSavedSearchLimits(tx, ctx.user.id, { search: false, alert: true });
+    }
     const r = await tx.savedSearch.updateMany({ where: { id, userId: ctx.user.id, deletedAt: null }, data });
     if (r.count !== 1) throw notFound("Saved search");
     await audit(tx, {

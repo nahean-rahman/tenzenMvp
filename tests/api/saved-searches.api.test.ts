@@ -316,3 +316,35 @@ describe("SAVE-04..07 authorization and flag", () => {
     expect((await call(list, P, { jar: b.jar })).status).toBe(200);
   });
 });
+
+describe("saved search limits (B-67 (a), approved D-31, no flag)", () => {
+  it("25 saved searches per user, 10 with alerts: 429 saved_search_limit / saved_search_alert_limit, nothing written", async () => {
+    const b = await createBuyer("ss-limit");
+    const created: string[] = [];
+    for (let i = 0; i < 10; i++) created.push((await make(b.jar, { name: `Alert ${i}`, alertsEnabled: true })).id);
+    const eleventhAlert = await call(create, P, { jar: b.jar, body: productSearch({ name: "Alert 11", alertsEnabled: true }) });
+    expect(eleventhAlert.status).toBe(429);
+    expect((await json(eleventhAlert)).error).toMatchObject({
+      code: "RATE_LIMITED",
+      details: { reason: "saved_search_alert_limit", limit: 10 },
+    });
+
+    for (let i = 0; i < 15; i++) created.push((await make(b.jar, { name: `Plain ${i}` })).id);
+    const twentySixth = await call(create, P, { jar: b.jar, body: productSearch({ name: "One too many" }) });
+    expect(twentySixth.status).toBe(429);
+    expect((await json(twentySixth)).error.details).toMatchObject({ reason: "saved_search_limit", limit: 25 });
+    expect(await db.savedSearch.count({ where: { userId: b.id, deletedAt: null } })).toBe(25);
+
+    // Turning alerts on for an 11th search is refused too; turning one off frees a slot.
+    const plain = created[10]!;
+    const on = await patch(b.jar, plain, { alertsEnabled: true });
+    expect(on.status).toBe(429);
+    expect((await json(on)).error.details.reason).toBe("saved_search_alert_limit");
+    expect((await patch(b.jar, created[0]!, { alertsEnabled: false })).status).toBe(200);
+    expect((await patch(b.jar, plain, { alertsEnabled: true })).status).toBe(200);
+
+    // Deleting a search frees a slot.
+    expect((await del(b.jar, created[24]!)).status).toBe(204);
+    await make(b.jar, { name: "Fits again" });
+  });
+});
