@@ -782,6 +782,14 @@ async function recordFailedSignIn(
   meta: { ip: string | null; userAgent: string | null },
 ): Promise<boolean> {
   return db().$transaction(async (tx) => {
+    // B-24 / BR-AUTH-07 (D-31): a timed lock that has run out starts a fresh count of 5 attempts. Without this the
+    // count stayed at 5 after expiry and the next single wrong password locked the account again, which is stricter
+    // than the approved rule and makes it easier to keep someone else locked out. The until-reset lock (flag off)
+    // never expires here, so it is unaffected.
+    await tx.user.updateMany({
+      where: { id: userId, lockedUntil: { lte: now() } },
+      data: { failedLoginCount: 0, lockedUntil: null },
+    });
     const { failedLoginCount: count } = await tx.user.update({
       where: { id: userId },
       data: { failedLoginCount: { increment: 1 } },

@@ -128,6 +128,27 @@ describe("sign-in rules", () => {
     expect(lockMs).toBeLessThanOrEqual(15 * 60_000 + 60_000);
   });
 
+  it("an expired 15-minute lock gives 5 fresh attempts, not 1 (BR-AUTH-07, B-24 approved D-31)", async () => {
+    const row = await lockAfterFiveFailures("relock");
+    // The lock ran out (simulated: lockedUntil in the past); the count is still >= 5 from the locked period.
+    await db.user.update({ where: { id: row.id }, data: { lockedUntil: new Date(Date.now() - 1000) } });
+    const jar = new Jar();
+    const wrong = () => authCall("/sign-in/email", { jar, body: { email: row.email, password: "wrong-password-2" } });
+    expect((await wrong()).status).toBe(401);
+    let after = await db.user.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after.failedLoginCount).toBe(1);
+    expect(after.lockedUntil).toBeNull();
+    for (let i = 0; i < 3; i++) expect((await wrong()).status).toBe(401);
+    after = await db.user.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after.failedLoginCount).toBe(4);
+    expect(after.lockedUntil).toBeNull();
+    // The fifth fresh failure locks again: a second lock audit row.
+    expect((await wrong()).status).toBe(401);
+    after = await db.user.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    expect(await db.auditLog.count({ where: { entityId: row.id, action: "auth.account_locked" } })).toBe(2);
+  });
+
   it("FF_AUTH_POLICY off: the lock lasts until a password reset (BR-AUTH-07, B-24)", async () => {
     // Off branch kept on purpose: production keeps approved flags off, and there the lock has no approved duration.
     await withFlag("FF_AUTH_POLICY", false, async () => {
