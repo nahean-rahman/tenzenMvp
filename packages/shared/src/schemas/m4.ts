@@ -151,6 +151,10 @@ export const SHIPMENT_DELAY_REASONS = [
 export type ShipmentDelayReason = (typeof SHIPMENT_DELAY_REASONS)[number];
 /** components/schemas/ShipmentExceptionType (BR-SHP-02). */
 export const SHIPMENT_EXCEPTION_TYPES = ["customs_hold", "lost", "damaged"] as const;
+/** components/schemas/ShipmentExceptionSeverity (WF-098 Low / Medium / High; B-32 incident records). */
+export const SHIPMENT_EXCEPTION_SEVERITIES = ["low", "medium", "high"] as const;
+/** components/schemas/ShipmentExceptionEventKind (WF-098 Incident Timeline, D-31 B-32). */
+export const SHIPMENT_EXCEPTION_EVENT_KINDS = ["opened", "updated", "comment", "resolved"] as const;
 /** components/schemas/OrderSourceKind */
 export const ORDER_SOURCE_KINDS = ["quotation", "direct", "inquiry", "reorder"] as const;
 /** components/schemas/OrderActor `kind`. */
@@ -469,16 +473,27 @@ export const markDeliveredRequestSchema = z.strictObject({
   deliveredAt: isoDateTime.optional(),
   reason,
 });
-/** components/schemas/ShipmentExceptionCreate (ASHP-06, flagged). */
+/** WF-098 "Impact" line of an incident (free text, FF_SHIPMENT_INCIDENTS). */
+const incidentImpact = z.string().trim().min(3).max(500);
+/** components/schemas/ShipmentExceptionCreate (ASHP-06, flagged; `impact`, `severity` and evidence need FF_SHIPMENT_INCIDENTS). */
 export const shipmentExceptionCreateSchema = z.strictObject({
   type: z.enum(SHIPMENT_EXCEPTION_TYPES),
   note: z.string().trim().min(3).max(2000),
+  impact: incidentImpact.optional(),
+  severity: z.enum(SHIPMENT_EXCEPTION_SEVERITIES).optional(),
   evidenceUploadIds: uploadIds(5).optional(),
 });
-/** components/schemas/ShipmentExceptionUpdate (ASHP-07, flagged; at least one field). */
+export type ShipmentExceptionCreateInput = z.infer<typeof shipmentExceptionCreateSchema>;
+/**
+ * components/schemas/ShipmentExceptionUpdate (ASHP-07, flagged; at least one field). `impact`, `severity` and `comment`
+ * (a WF-098 timeline entry) exist on EXC- incidents only (FF_SHIPMENT_INCIDENTS).
+ */
 export const shipmentExceptionUpdateSchema = z
   .strictObject({
     note: z.string().trim().min(3).max(2000).optional(),
+    impact: incidentImpact.optional(),
+    severity: z.enum(SHIPMENT_EXCEPTION_SEVERITIES).optional(),
+    comment: z.string().trim().min(3).max(1000).optional(),
     status: z.enum(["resolved"]).optional(),
     resolutionNote: z.string().trim().min(3).max(1000).optional(),
   })
@@ -1112,6 +1127,10 @@ export const shipmentActionsSchema = z.strictObject({
   addNote: z.boolean(),
   markDelivered: z.boolean(),
   hold: z.boolean(),
+  /** ASHP-06 (staff, while served): set the Exception flag / open an incident. */
+  openException: z.boolean().optional(),
+  /** ASHP-07 (staff, while served): update or resolve the open exception. */
+  resolveException: z.boolean().optional(),
 });
 /** components/schemas/ShipmentEventEntry (BR-SHP-07). */
 export const shipmentEventEntrySchema = z.strictObject({
@@ -1124,12 +1143,23 @@ export const shipmentEventEntrySchema = z.strictObject({
   author: z.string().nullable().optional(),
   recordedAt: isoDateTime,
 });
-/** components/schemas/ShipmentException (ASHP-06/07, flagged). */
+/** components/schemas/ShipmentExceptionEvent (WF-098 Incident Timeline, oldest first). */
+export const shipmentExceptionEventSchema = z.strictObject({
+  id: uuidSchema,
+  kind: z.enum(SHIPMENT_EXCEPTION_EVENT_KINDS),
+  note: z.string().nullable().optional(),
+  actor: actorRefSchema,
+  occurredAt: isoDateTime,
+});
+/** components/schemas/ShipmentException (ASHP-06/07, flagged; `impact`, `severity`, `timeline` on EXC- incidents). */
 export const shipmentExceptionSchema = z.strictObject({
   id: exceptionIdSchema.nullable().optional(),
   type: z.enum(SHIPMENT_EXCEPTION_TYPES),
   status: z.enum(["open", "resolved"]),
   note: z.string(),
+  impact: z.string().nullable().optional(),
+  severity: z.enum(SHIPMENT_EXCEPTION_SEVERITIES).optional(),
+  timeline: z.array(shipmentExceptionEventSchema).optional(),
   evidence: z.array(tradeAttachmentSchema).optional(),
   createdBy: actorRefSchema,
   createdAt: isoDateTime,
@@ -1145,6 +1175,8 @@ export const shipmentSchema = shipmentSummarySchema.extend({
   buyerInfo: orderBuyerInfoSchema.nullable().optional(),
   notes: z.array(internalNoteSchema).nullable().optional(),
   incidents: z.array(shipmentExceptionSchema).nullable().optional(),
+  /** ASHP-02: the open shipment Exception flag (BR-ORD-33 / BR-SHP-09), while ASHP-06/07 are served; null when none. */
+  exceptionFlag: shipmentExceptionSchema.nullable().optional(),
   actions: shipmentActionsSchema,
 });
 export type Shipment = z.infer<typeof shipmentSchema>;

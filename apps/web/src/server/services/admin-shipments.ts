@@ -11,7 +11,7 @@
 //   are attached to the shipment in the same transaction.
 // - ASHP-03 nudge and ASHP-04 note write non-status columns / records under the order + shipment locks
 //   (`lockShipmentGraph`), each with its audit row and a staff-only `order_events` row.
-// - ASHP-06 / ASHP-07 are proposed (BR-SHP-09 B-32 FF_SHIPMENT_INCIDENTS, BR-ORD-33 B-84 FF_ORDER_EXCEPTION_RULES): the
+// - ASHP-06 / ASHP-07 (approved D-31: BR-SHP-09 B-32 FF_SHIPMENT_INCIDENTS, BR-ORD-33 B-84 FF_ORDER_EXCEPTION_RULES): the
 //   routes are served only while either flag is on (404 while both are off).
 import type { DbOrTx, Prisma } from "@tenzen/db";
 import {
@@ -406,6 +406,8 @@ const exceptionSelect = {
   type: true,
   status: true,
   description: true,
+  impact: true,
+  severity: true,
   evidenceFileIds: true,
   createdAt: true,
   resolvedAt: true,
@@ -417,16 +419,40 @@ type ExceptionRow = Prisma.ShipmentExceptionGetPayload<{ select: typeof exceptio
 
 const formerStaff = { id: null, name: "Former staff member", kind: "staff" as const, role: null };
 
+/** WF-098 Incident Timeline rows of the given incidents, oldest first (one query). */
+async function incidentTimelines(client: DbOrTx, ids: readonly string[]) {
+  const rows = ids.length
+    ? await client.shipmentExceptionEvent.findMany({
+        where: { exceptionId: { in: [...ids] } },
+        orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
+        select: { id: true, exceptionId: true, kind: true, note: true, occurredAt: true, actor: { select: { id: true, name: true } } },
+      })
+    : [];
+  const by = new Map<string, typeof rows>();
+  for (const r of rows) by.set(r.exceptionId, [...(by.get(r.exceptionId) ?? []), r]);
+  return by;
+}
+
 async function incidentDtos(client: DbOrTx, rows: readonly ExceptionRow[]) {
   const files = await tradeAttachments(
     client,
     rows.flatMap((r) => r.evidenceFileIds),
   );
+  const timelines = await incidentTimelines(client, rows.map((r) => r.id));
   return rows.map((r) => ({
     id: r.publicId,
     type: r.type as never,
     status: r.status,
     note: r.description,
+    impact: r.impact,
+    severity: r.severity,
+    timeline: (timelines.get(r.id) ?? []).map((e) => ({
+      id: e.id,
+      kind: e.kind as "opened" | "updated" | "comment" | "resolved",
+      note: e.note,
+      actor: staffRef(e.actor) ?? formerStaff,
+      occurredAt: e.occurredAt.toISOString(),
+    })),
     evidence: r.evidenceFileIds
       .map((id) => files.get(id))
       .filter((x): x is NonNullable<typeof x> => !!x),
@@ -507,6 +533,8 @@ export async function getAdminShipment(ctx: Ctx, publicId: string) {
         }),
       )
     : null;
+  const served = exceptionsServed(flags);
+  const openIncident = !!incidents?.some((i) => i.status === "open");
   const logos = await logosOf(client, [r]);
   const photo = order.deliveryPhotoFileId
     ? ((await tradeAttachments(client, [order.deliveryPhotoFileId])).get(
@@ -583,6 +611,8 @@ export async function getAdminShipment(ctx: Ctx, publicId: string) {
     buyerInfo: await orderBuyerIdentity(client, "staff", o),
     notes: notes.map(tradeNoteDto),
     incidents,
+    // BR-ORD-33 / BR-SHP-09: the open Exception flag with its reason, while ASHP-06/07 are served.
+    exceptionFlag: served && r.exceptionType ? flagOnlyDto(r) : null,
     actions: {
       update: false,
       addEvent: false,
@@ -603,6 +633,9 @@ export async function getAdminShipment(ctx: Ctx, publicId: string) {
         !["on_hold", "cancelled", "rejected"].includes(o.status),
       // AORD-06 on the shipment's order, by the AdminOrderActions `hold` rule (T4-35b).
       hold,
+      // ASHP-06 / ASHP-07 (B-84 FF_ORDER_EXCEPTION_RULES, B-32 FF_SHIPMENT_INCIDENTS): one open exception at a time.
+      openException: manage && served && !r.exceptionType && !openIncident,
+      resolveException: manage && served && (!!r.exceptionType || openIncident),
     },
   };
 }
@@ -876,32 +909,42 @@ function flagOnlyDto(
   };
 }
 
+/** `impact`, `severity`, `comment` and evidence belong to EXC- incident records (FF_SHIPMENT_INCIDENTS). */
+function refuseIncidentFields(input: Record<string, unknown>, keys: readonly string[]): void {
+  const off = keys.filter((k) => input[k] !== undefined && !(Array.isArray(input[k]) && (input[k] as unknown[]).length === 0));
+  if (off.length) {
+    throw validationFailed(
+      off.map((k) => ({ path: k, code: "incidents_off", message: "This is kept only on incident records." })),
+    );
+  }
+}
+
 /**
- * ASHP-06: sets the shipment Exception flag (customs hold, lost, damaged; BR-SHP-02) and, with FF_SHIPMENT_INCIDENTS
- * on, opens an `EXC-…` incident with optional evidence. A shipment with an open exception is 409 `already_exists`.
- * Not a status change.
+ * ASHP-06: sets the shipment Exception flag (customs hold, lost, damaged; BR-SHP-02) with a reason (BR-ORD-33, B-84)
+ * and, with FF_SHIPMENT_INCIDENTS on (BR-SHP-09, B-32), opens an `EXC-…` incident with severity, impact, optional
+ * evidence and its first timeline row (`opened`). A shipment with an open exception is 409 `already_exists`. Not a
+ * status change.
  */
 export async function openShipmentException(
   ctx: Ctx,
   publicId: string,
-  input: { type: "customs_hold" | "lost" | "damaged"; note: string; evidenceUploadIds?: string[] },
+  input: {
+    type: "customs_hold" | "lost" | "damaged";
+    note: string;
+    impact?: string;
+    severity?: "low" | "medium" | "high";
+    evidenceUploadIds?: string[];
+  },
   meta: RequestMeta,
 ) {
   assertOrderWriteAllowed(ctx);
   const row = await findAdminShipment(ctx, publicId);
   const flags = await getFlags();
+  if (!flags.FF_SHIPMENT_INCIDENTS) refuseIncidentFields(input, ["impact", "severity", "evidenceUploadIds"]);
   const evidence = flags.FF_SHIPMENT_INCIDENTS ? (input.evidenceUploadIds ?? []) : [];
-  if (!flags.FF_SHIPMENT_INCIDENTS && input.evidenceUploadIds?.length) {
-    throw validationFailed([
-      {
-        path: "evidenceUploadIds",
-        code: "incidents_off",
-        message: "Evidence is kept only on incident records.",
-      },
-    ]);
-  }
   await assertOrderUploads(db(), ctx.user.id, "delivery_evidence", evidence, "evidenceUploadIds", true);
   const note = input.note.trim();
+  const impact = input.impact?.trim() || null;
   return runTradeTransaction(
     async (t) => {
       const g = await lockShipmentGraph(t, row.id);
@@ -938,10 +981,15 @@ export async function openShipmentException(
             shipmentId: row.id,
             type: input.type,
             description: note,
+            impact,
+            ...(input.severity ? { severity: input.severity } : {}),
             evidenceFileIds: evidence,
             openedById: ctx.user.id,
           },
           select: exceptionSelect,
+        });
+        await t.tx.shipmentExceptionEvent.create({
+          data: { exceptionId: incident.id, kind: "opened", note, actorId: ctx.user.id, occurredAt: t.at },
         });
         await attachOrderUploads(t.tx, ctx.user.id, "delivery_evidence", evidence, row.id);
       }
@@ -952,7 +1000,11 @@ export async function openShipmentException(
         entityId: row.id,
         entityPublicId: row.publicId,
         before: { exceptionType: null },
-        after: { exceptionType: input.type, incidentId: incident?.publicId ?? null },
+        after: {
+          exceptionType: input.type,
+          incidentId: incident?.publicId ?? null,
+          ...(incident ? { severity: incident.severity, impact } : {}),
+        },
         metadata: { note, evidence: evidence.length },
         meta,
       });
@@ -963,22 +1015,32 @@ export async function openShipmentException(
 }
 
 /**
- * ASHP-07: updates the note or resolves (`status = resolved` + `resolutionNote`), which clears the shipment Exception
- * flag. `exceptionId` is an `EXC-…` id (FF_SHIPMENT_INCIDENTS on, else 404) or `current` for the flag-only form. A
- * resolved exception is 409.
+ * ASHP-07: updates the reason or resolves (`status = resolved` + `resolutionNote`), which clears the shipment Exception
+ * flag. `exceptionId` is an `EXC-…` id (FF_SHIPMENT_INCIDENTS on, else 404) or `current` for the flag-only form. On an
+ * incident, `impact` / `severity` / `note` changes add an `updated` timeline row, `comment` a `comment` row and the
+ * resolution a `resolved` row (resolving `current` resolves the open incidents too). A resolved exception is 409.
  */
 export async function updateShipmentException(
   ctx: Ctx,
   publicId: string,
   exceptionId: string,
-  input: { note?: string; status?: "resolved"; resolutionNote?: string },
+  input: {
+    note?: string;
+    impact?: string;
+    severity?: "low" | "medium" | "high";
+    comment?: string;
+    status?: "resolved";
+    resolutionNote?: string;
+  },
   meta: RequestMeta,
 ) {
   assertOrderWriteAllowed(ctx);
   const row = await findAdminShipment(ctx, publicId);
   const flags = await getFlags();
   if (exceptionId !== "current" && !flags.FF_SHIPMENT_INCIDENTS) throw notFound("Exception");
+  if (exceptionId === "current") refuseIncidentFields(input, ["impact", "severity", "comment"]);
   const resolving = input.status === "resolved";
+  const resolutionNote = input.resolutionNote?.trim() ?? null;
   const alreadyResolved = () =>
     conflict("invalid_state_transition", "This exception is already resolved.", {
       entity: "shipment",
@@ -1004,26 +1066,28 @@ export async function updateShipmentException(
         exceptionSetAt: null,
         exceptionSetById: null,
       };
+      const timeline = (exceptionId: string, kind: "updated" | "comment" | "resolved", note: string | null) =>
+        t.tx.shipmentExceptionEvent.create({ data: { exceptionId, kind, note, actorId: ctx.user.id, occurredAt: t.at } });
       let dto;
       if (exceptionId === "current") {
         if (!s.exceptionType) throw alreadyResolved();
         if (resolving) {
           await t.tx.shipment.update({ where: { id: row.id }, data: clear });
           if (t.flags.FF_SHIPMENT_INCIDENTS) {
-            await t.tx.shipmentException.updateMany({
+            const open = await t.tx.shipmentException.findMany({
               where: { shipmentId: row.id, status: "open" },
-              data: {
-                status: "resolved",
-                resolvedAt: t.at,
-                resolvedById: ctx.user.id,
-                resolutionNote: input.resolutionNote?.trim() ?? null,
-              },
+              select: { id: true },
             });
+            await t.tx.shipmentException.updateMany({
+              where: { id: { in: open.map((o) => o.id) } },
+              data: { status: "resolved", resolvedAt: t.at, resolvedById: ctx.user.id, resolutionNote },
+            });
+            for (const o of open) await timeline(o.id, "resolved", resolutionNote);
           }
           dto = flagOnlyDto(s, {
             by: { id: ctx.user.id, name: ctx.user.name ?? "" },
             at: t.at,
-            note: input.resolutionNote?.trim() ?? null,
+            note: resolutionNote,
           });
         } else {
           const u = await t.tx.shipment.update({
@@ -1045,28 +1109,39 @@ export async function updateShipmentException(
         });
         if (!inc) throw notFound("Exception");
         if (inc.status === "resolved") throw alreadyResolved();
-        const updated = await t.tx.shipmentException.update({
+        const changes: string[] = [];
+        if (input.note && input.note.trim() !== inc.description) changes.push("note");
+        if (input.impact && input.impact.trim() !== inc.impact) changes.push("impact");
+        if (input.severity && input.severity !== inc.severity) changes.push("severity");
+        await t.tx.shipmentException.update({
           where: { id: inc.id },
           data: {
             ...(input.note ? { description: input.note.trim() } : {}),
+            ...(input.impact ? { impact: input.impact.trim() } : {}),
+            ...(input.severity ? { severity: input.severity } : {}),
             ...(resolving
-              ? {
-                  status: "resolved" as const,
-                  resolvedAt: t.at,
-                  resolvedById: ctx.user.id,
-                  resolutionNote: input.resolutionNote?.trim() ?? null,
-                }
+              ? { status: "resolved" as const, resolvedAt: t.at, resolvedById: ctx.user.id, resolutionNote }
               : {}),
           },
-          select: exceptionSelect,
         });
+        // The reason on the shipment flag follows the incident's description.
+        if (input.note && s.exceptionType) {
+          await t.tx.shipment.update({ where: { id: row.id }, data: { exceptionReason: input.note.trim() } });
+        }
+        if (changes.length) {
+          const what = changes.map((c) => (c === "note" ? "description" : c)).join(", ");
+          await timeline(inc.id, "updated", `Changed ${what}.`);
+        }
+        if (input.comment) await timeline(inc.id, "comment", input.comment.trim());
         if (resolving) {
+          await timeline(inc.id, "resolved", resolutionNote);
           const stillOpen = await t.tx.shipmentException.count({
             where: { shipmentId: row.id, status: "open" },
           });
           if (!stillOpen) await t.tx.shipment.update({ where: { id: row.id }, data: clear });
         }
-        dto = (await incidentDtos(t.tx, [updated]))[0]!;
+        const fresh = await t.tx.shipmentException.findUniqueOrThrow({ where: { id: inc.id }, select: exceptionSelect });
+        dto = (await incidentDtos(t.tx, [fresh]))[0]!;
       }
       await audit(t.tx, {
         actor: actorOf(ctx),
@@ -1076,7 +1151,14 @@ export async function updateShipmentException(
         entityPublicId: row.publicId,
         before: { exceptionType: s.exceptionType },
         after: { status: resolving ? "resolved" : "open" },
-        metadata: { exceptionId, noteChanged: !!input.note, resolved: resolving },
+        metadata: {
+          exceptionId,
+          noteChanged: !!input.note,
+          resolved: resolving,
+          ...(input.impact ? { impactChanged: true } : {}),
+          ...(input.severity ? { severity: input.severity } : {}),
+          ...(input.comment ? { comment: true } : {}),
+        },
         meta,
       });
       return dto;

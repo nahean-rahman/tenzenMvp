@@ -5,8 +5,10 @@
 // status (never amounts on shipment surfaces), documents and the staff-only ops notes. Every button follows the
 // server's ASHP-02 `actions` (T4-35b): Nudge supplier (`nudgeSupplier`), Nudge buyer to confirm (`nudgeBuyer`), Add
 // ops note, Mark delivered with 1–5 evidence files and a reason (BR-ORD-15, CTO D2) (admin.shipments.manage: Super
-// Admin, Operations), and Put order on hold (`hold`: AORD-06, admin.orders.hold incl. Disputes). The supplier and buyer
-// conversation is the order thread on WF-069.
+// Admin, Operations), and Put order on hold (`hold`: AORD-06, admin.orders.hold incl. Disputes). Set / Resolve Exception
+// (ASHP-06/07; `openException` / `resolveException`) with FF_ORDER_EXCEPTION_RULES (B-84) or FF_SHIPMENT_INCIDENTS
+// (B-32: the EXC- incident detail with type, severity, impact, evidence and timeline; see ./exceptions). The supplier
+// and buyer conversation is the order thread on WF-069.
 import Link from "next/link";
 import { useRef, useState } from "react";
 import {
@@ -43,6 +45,7 @@ import {
 } from "../orders/api";
 import { Field, orderHref, partyLine, shipmentHref } from "../orders/shared";
 import { ShipmentExceptions } from "./list-screen";
+import { ExceptionsCard, OpenExceptionDialog, ResolveExceptionDialog } from "./exceptions";
 import { firstField } from "@/lib/first-field";
 
 export function ShipmentDetailScreen({ shipmentId }: { shipmentId: string }) {
@@ -68,7 +71,7 @@ export function ShipmentDetailScreen({ shipmentId }: { shipmentId: string }) {
   );
 }
 
-type Act = "nudge_supplier" | "nudge_buyer" | "mark_delivered" | "hold";
+type Act = "nudge_supplier" | "nudge_buyer" | "mark_delivered" | "hold" | "open_exception" | "resolve_exception";
 
 function ShipmentDetail({ s, onChanged }: { s: Shipment; onChanged: (next?: Shipment) => void }) {
   const toast = useToast();
@@ -79,6 +82,8 @@ function ShipmentDetail({ s, onChanged }: { s: Shipment; onChanged: (next?: Ship
     { key: "nudge_buyer", label: "Nudge Buyer to Confirm", show: a.nudgeBuyer },
     { key: "mark_delivered", label: "Mark Delivered", show: a.markDelivered },
     { key: "hold", label: "Put Order On Hold", show: a.hold },
+    { key: "open_exception", label: "Set Exception", show: a.openException === true },
+    { key: "resolve_exception", label: "Resolve Exception", show: a.resolveException === true },
   ];
   const visible = buttons.filter((b) => b.show);
   const buyerName = s.buyerInfo?.company.name ?? s.buyer?.companyName ?? null;
@@ -158,6 +163,8 @@ function ShipmentDetail({ s, onChanged }: { s: Shipment; onChanged: (next?: Ship
             label={`Status history of ${s.id}`}
             headingLevel={2}
           />
+
+          <ExceptionsCard s={s} onChanged={() => onChanged()} />
 
           <Card
             as="section"
@@ -337,6 +344,30 @@ function ShipmentDetail({ s, onChanged }: { s: Shipment; onChanged: (next?: Ship
             toast.toast({ tone: "success", title: "Marked delivered", description: s.id });
             setAct(null);
             onChanged(res.data.shipment);
+            focusStatus();
+          }}
+        />
+      ) : null}
+      {act === "open_exception" ? (
+        <OpenExceptionDialog
+          s={s}
+          onClose={() => setAct(null)}
+          onDone={(e) => {
+            toast.toast({ tone: "success", title: e.id ? `Incident ${e.id} opened` : "Exception set", description: s.id });
+            setAct(null);
+            onChanged();
+            focusStatus();
+          }}
+        />
+      ) : null}
+      {act === "resolve_exception" ? (
+        <ResolveExceptionDialog
+          s={s}
+          onClose={() => setAct(null)}
+          onDone={() => {
+            toast.toast({ tone: "success", title: "Exception resolved", description: s.id });
+            setAct(null);
+            onChanged();
             focusStatus();
           }}
         />

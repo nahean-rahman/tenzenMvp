@@ -421,19 +421,39 @@ describe("ASHP-06 / ASHP-07 exceptions (FF_ORDER_EXCEPTION_RULES / FF_SHIPMENT_I
 
   it("404 while both flags are off", async () => {
     const { shipment } = await withShipment("in_transit", "in_transit");
-    expect((await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs" })).status).toBe(404);
-    expect((await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved" })).status).toBe(404);
+    await withFlag("FF_ORDER_EXCEPTION_RULES", false, async () => {
+      await withFlag("FF_SHIPMENT_INCIDENTS", false, async () => {
+        expect((await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs" })).status).toBe(404);
+        expect((await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved" })).status).toBe(404);
+        const d = shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId)));
+        expect(d.actions).toMatchObject({ openException: false, resolveException: false });
+        expect(d.exceptionFlag).toBeNull();
+      });
+    });
   });
 
   it("FF_ORDER_EXCEPTION_RULES: flag-only exception, one at a time, resolve via `current`, signal shown", async () => {
     const { shipment } = await withShipment("in_transit", "in_transit");
+    await withFlag("FF_SHIPMENT_INCIDENTS", false, async () => {
     await withFlag("FF_ORDER_EXCEPTION_RULES", true, async () => {
+      // WF-098 actions: Operations may set the flag; Finance (view only) may not.
+      expect(shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId))).actions).toMatchObject({ openException: true, resolveException: false });
+      expect(shipmentSchema.parse(await json(await detail(S("finance").jar, shipment.publicId))).actions).toMatchObject({ openException: false, resolveException: false });
+      // Incident fields need FF_SHIPMENT_INCIDENTS (422 incidents_off), nothing written.
+      const off = await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs", impact: "ETA +3 days" });
+      expect(off.status).toBe(422);
+      expect((await json(off)).error.details.issues[0]).toMatchObject({ path: "impact", code: "incidents_off" });
+      expect(await auditActions(shipment.id)).toEqual([]);
       expect((await open(S("finance").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs" })).status).toBe(403);
       const r = await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs" });
       expect(r.status).toBe(201);
       expect(shipmentExceptionSchema.parse(await json(r))).toMatchObject({ id: null, type: "customs_hold", status: "open" });
       expect((await open(S("operations").jar, shipment.publicId, { type: "lost", note: "Container missing" })).status).toBe(409);
-      expect(shipmentSchema.parse(await json(await detail(S("support").jar, shipment.publicId))).exception).toBe("customs_hold");
+      const flagged = shipmentSchema.parse(await json(await detail(S("support").jar, shipment.publicId)));
+      expect(flagged.exception).toBe("customs_hold");
+      expect(flagged.exceptionFlag).toMatchObject({ id: null, type: "customs_hold", status: "open", note: "Held at Hamburg customs" });
+      expect(shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId))).actions).toMatchObject({ openException: false, resolveException: true });
+      expect((await patch(S("operations").jar, shipment.publicId, "current", { comment: "Broker called" })).status).toBe(422);
       expect((await patch(S("operations").jar, shipment.publicId, "current", { note: "Broker contacted" })).status).toBe(200);
       const res = await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved", resolutionNote: "Released by customs" });
       expect(res.status).toBe(200);
@@ -441,6 +461,47 @@ describe("ASHP-06 / ASHP-07 exceptions (FF_ORDER_EXCEPTION_RULES / FF_SHIPMENT_I
       expect((await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved" })).status).toBe(409);
       expect((await patch(S("operations").jar, shipment.publicId, "EXC-1001", { status: "resolved" })).status).toBe(404);
       expect(await auditActions(shipment.id)).toEqual(["shipment.exception_opened", "shipment.exception_updated", "shipment.exception_updated"]);
+      expect(shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId))).exceptionFlag).toBeNull();
+    });
+    });
+  });
+
+  it("FF_SHIPMENT_INCIDENTS (B-32): type, severity, impact, evidence and a timeline (opened, updated, comment, resolved)", async () => {
+    const { shipment } = await withShipment("in_transit", "in_transit");
+    await withFlag("FF_SHIPMENT_INCIDENTS", true, async () => {
+      const r = await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held for inspection at Hamburg", severity: "high", impact: "ETA 03 → 06 Dec (+3 days)" });
+      expect(r.status).toBe(201);
+      const exc = shipmentExceptionSchema.parse(await json(r));
+      expect(exc).toMatchObject({ type: "customs_hold", severity: "high", impact: "ETA 03 → 06 Dec (+3 days)", status: "open" });
+      expect(exc.timeline!.map((e) => [e.kind, e.note])).toEqual([["opened", "Held for inspection at Hamburg"]]);
+      expect(exc.timeline![0]!.actor).toMatchObject({ id: S("operations").id, kind: "staff" });
+      // Defaults: severity medium, no impact.
+      const u1 = await patch(S("operations").jar, shipment.publicId, exc.id!, { severity: "medium", impact: "ETA +2 days" });
+      expect(u1.status).toBe(200);
+      const u2 = await patch(S("operations").jar, shipment.publicId, exc.id!, { comment: "Carrier notice received" });
+      expect(u2.status).toBe(200);
+      expect((await patch(S("finance").jar, shipment.publicId, exc.id!, { comment: "Not allowed" })).status).toBe(403);
+      const d = shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId)));
+      expect(d.incidents![0]).toMatchObject({ id: exc.id, severity: "medium", impact: "ETA +2 days" });
+      expect(d.incidents![0]!.timeline!.map((e) => e.kind)).toEqual(["opened", "updated", "comment"]);
+      expect(d.actions).toMatchObject({ openException: false, resolveException: true });
+      const res = await patch(S("operations").jar, shipment.publicId, exc.id!, { status: "resolved", resolutionNote: "Released by customs" });
+      const done = shipmentExceptionSchema.parse(await json(res));
+      expect(done.timeline!.map((e) => [e.kind, e.note])).toEqual([
+        ["opened", "Held for inspection at Hamburg"],
+        ["updated", "Changed impact, severity."],
+        ["comment", "Carrier notice received"],
+        ["resolved", "Released by customs"],
+      ]);
+      expect(await db.shipmentExceptionEvent.count({ where: { exception: { publicId: exc.id! } } })).toBe(4);
+      expect(shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId))).actions).toMatchObject({ openException: true, resolveException: false });
+      // Resolving through `current` resolves the open incident too, with its timeline row.
+      const again = shipmentExceptionSchema.parse(await json(await open(S("operations").jar, shipment.publicId, { type: "lost", note: "Container not found at port" })));
+      expect(again.severity).toBe("medium");
+      expect((await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved", resolutionNote: "Found at the depot" })).status).toBe(200);
+      const inc = await db.shipmentException.findFirstOrThrow({ where: { publicId: again.id! }, include: { events: true } });
+      expect(inc.status).toBe("resolved");
+      expect(inc.events.map((e) => e.kind).sort()).toEqual(["opened", "resolved"]);
     });
   });
 
