@@ -39,7 +39,15 @@ import { db } from "../db";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { SessionContext } from "../session";
 import { auditMetadata, requestActor } from "../audit";
-import { canReadQuotation, canReadRfq, inquiryMessageReadVia, messageSideOf, rfqAccessSelect } from "./trade-access";
+import {
+  canReadQuotation,
+  canReadRfq,
+  inquiryMessageReadVia,
+  messageSideOf,
+  quotationMessageReadVia,
+  quotationMessageSideOf,
+  rfqAccessSelect,
+} from "./trade-access";
 import { isOrderFilePurpose, orderFileReadVia } from "./order-access";
 import { disputeFileReadVia } from "./dispute-access";
 import { invoiceFileReadVia, paymentReceiptFileReadVia } from "./finance-access/files";
@@ -296,14 +304,24 @@ export async function attachedEntityReadVia(ctx: SessionContext, f: FileRow): Pr
     }
     // M2 INQ-01 inquiry attachments (BR-FILE-03), ADR-009 item 2: the file must be listed on that inquiry message, and
     // who may read it is decided only by trade-access (both parties for normal messages, staff with admin.trade.view;
-    // internal notes (BR-INQ-09) only the supplier team; held messages the sender's side and staff). Messages of other
+    // internal notes (BR-INQ-09) only the supplier team; held messages the sender's side and staff). Quotation-thread
+    // messages (B-71, BR-RFQ-18; ADR-009 amendment, D-31) are decided by trade-access quotationMessageReadVia. Other
     // thread types stay unreadable until an amendment covers them.
     case "Message": {
       const m = await db().message.findFirst({
-        where: { id: f.attachedId, threadType: "inquiry", deletedAt: null, attachmentFileIds: { has: f.id } },
+        where: { id: f.attachedId, threadType: { in: ["inquiry", "quotation"] }, deletedAt: null, attachmentFileIds: { has: f.id } },
         select: { threadType: true, threadId: true, isInternal: true, heldAt: true, deletedAt: true },
       });
       if (!m) return null;
+      if (m.threadType === "quotation") {
+        const q = await db().quotation.findFirst({
+          where: { id: m.threadId, parentQuotationId: null },
+          select: { supplierId: true, buyerCompanyId: true, status: true, rfqId: true, parentQuotationId: true },
+        });
+        const qSide = q ? await quotationMessageSideOf(db(), f.attachedId) : null;
+        if (!q || !qSide) return null;
+        return viaOf(quotationMessageReadVia(ctx, q, { ...m, side: qSide }));
+      }
       const inq = await db().inquiry.findFirst({
         where: { id: m.threadId, deletedAt: null },
         select: { buyerCompanyId: true, supplierId: true, heldAt: true, deletedAt: true },

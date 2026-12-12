@@ -9,9 +9,10 @@
 // - Staff: `admin.trade.view`.
 // - Other suppliers (for example another supplier on the same RFQ): never.
 // A revision snapshot (`parent_quotation_id` set) is judged by its head: pass the head's status and parties.
-import { Prisma } from "@tenzen/db";
+import { Prisma, type DbOrTx } from "@tenzen/db";
 import { can } from "@tenzen/shared";
 import type { SessionContext } from "../../session";
+import type { MessageSide } from "./inquiry";
 
 /** The quotation (head) columns the predicate reads. */
 export interface QuotationAccessRow {
@@ -53,8 +54,8 @@ export function buyerQuotationsWhere(buyerCompanyId: string): Prisma.QuotationWh
 // One thread per non-draft RFQ head quotation (`messages.thread_type = quotation`, `thread_id` = the head row). An
 // inquiry quotation has no thread of its own (it uses the inquiry thread). Readers are the quotation's readers through
 // the supplier or buyer arm above (BQT-08 / SQT-13); there are no internal notes, and a message held by a D-09 rule
-// (FF_TRADE_HOLD, B-70) is returned to neither party until released. Files of these messages are NOT served by UPL-05
-// (uploads.ts reads only inquiry-thread messages) until ADR-009 is amended to cover them.
+// (FF_TRADE_HOLD, B-70) is returned to neither party until released. Files of these messages are served by UPL-05
+// through quotationMessageReadVia (ADR-009 amendment, D-31).
 
 /** Does this head quotation have a B-71 thread? RFQ quotations only, never a draft or a revision snapshot. */
 export function quotationHasThread(q: { rfqId: string | null; status: string; parentQuotationId?: string | null }): boolean {
@@ -88,4 +89,33 @@ export function visibleQuotationMessageSql(m = "m", q = "q"): Prisma.Sql {
   const Q = qIdent(q);
   return Prisma.sql`${M}.thread_type = 'quotation' AND ${M}.thread_id = ${Q}.id AND ${M}.deleted_at IS NULL
     AND ${M}.is_internal = false AND ${M}.held_at IS NULL`;
+}
+
+/** The side of one quotation-thread message (as quotationMessageSideSql), or null when it is not one. */
+export async function quotationMessageSideOf(tx: DbOrTx, messageId: string): Promise<MessageSide | null> {
+  const rows = await tx.$queryRaw<{ side: MessageSide }[]>`
+    SELECT ${quotationMessageSideSql("m", "q")} AS side
+      FROM messages m JOIN quotations q ON q.id = m.thread_id
+     WHERE m.id = ${messageId}::uuid AND m.thread_type = 'quotation'`;
+  return rows[0]?.side ?? null;
+}
+
+/**
+ * Who may read one quotation-thread message and its files (UPL-05 `inquiry_attachment` on a quotation thread; ADR-009
+ * amendment, D-31): the head must have a thread (quotationHasThread); the message is not deleted and never internal;
+ * a normal message → the quoting supplier (`supplier.quotations.view`), the addressed buyer (`buyerCanReadQuotation`,
+ * never a draft) and staff (`admin.trade.view`); a held message (FF_TRADE_HOLD) → the sender's side and staff only,
+ * until ATRD-13 releases it (ADR-008 §8).
+ */
+export function quotationMessageReadVia(
+  ctx: Pick<SessionContext, "principal">,
+  q: QuotationAccessRow & { rfqId: string | null; parentQuotationId?: string | null },
+  m: { isInternal: boolean; heldAt: Date | null; deletedAt: Date | null; side: MessageSide },
+): QuotationReadVia | null {
+  if (!quotationHasThread(q) || m.deletedAt || m.isInternal) return null;
+  const supplier = can(ctx.principal, "supplier.quotations.view", { supplierCompanyId: q.supplierId });
+  if (supplier && (!m.heldAt || m.side === "supplier")) return "supplier";
+  if (buyerCanReadQuotation(ctx, q) && (!m.heldAt || m.side === "buyer")) return "buyer";
+  if (can(ctx.principal, "admin.trade.view")) return "staff";
+  return null;
 }

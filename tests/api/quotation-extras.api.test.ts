@@ -8,7 +8,8 @@
 //   audit `quotation.message_sent`, no notification, inquiry quotation / draft / other company → 404, roles, suspended
 //   supplier 403, impersonation 403, Idempotency-Key, attachments (BR-FILE-03: 422 / 409), D-09 message rules (flag;
 //   with FF_TRADE_HOLD hold → returned to neither party), `actions.message` on SQT-03 / BQT-02 (RFQ quotations only),
-//   and the ADR-009 condition before FF_RFQ_MESSAGES may go on: UPL-05 does not serve quotation-thread files (404).
+//   and UPL-05 for quotation-thread files (ADR-009 amendment, D-31): both parties' quotation readers and staff; a held
+//   message's files only the sender's side and staff.
 // Fixtures carry 16-letter random tokens; nothing relies on seed rows or test order.
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -403,7 +404,7 @@ describe("BQT-08/09 + SQT-13/14 quotation thread (FF_RFQ_MESSAGES on)", () => {
     });
   });
 
-  it("attachments (BR-FILE-03) and the ADR-009 gate: UPL-05 serves no quotation-thread file to the other party, staff or teammates", async () => {
+  it("attachments (BR-FILE-03) and UPL-05 (ADR-009 amendment): quotation readers of both parties and staff read thread files; logistics and other companies 404", async () => {
     const w = await world();
     const q = await rfqQuotation(w);
     await withFlag("FF_RFQ_MESSAGES", true, async () => {
@@ -422,15 +423,22 @@ describe("BQT-08/09 + SQT-13/14 quotation thread (FF_RFQ_MESSAGES on)", () => {
       await db.fileObject.update({ where: { id: wrong.id }, data: { purpose: "quotation_attachment" } });
       expect((await sSend(w.supSales.jar, q.publicId, { body: "wrong", attachmentUploadIds: [wrong.id] })).status).toBe(422);
 
-      // ADR-009 is not amended for quotation threads yet: the buyer, staff and the sender's teammates all get 404;
-      // only the uploader (owner path) reads it. This must hold before FF_RFQ_MESSAGES may go on.
+      // ADR-009 amendment (D-31, B-71): trade-access quotationMessageReadVia decides. The addressed buyer's quotation
+      // readers, the quoting supplier's quotation readers and staff (admin.trade.view) read it; supplier logistics (no
+      // supplier.quotations.view) and another supplier do not.
       const support = await staffWith2fa(["support"]);
-      for (const jar of [w.owner.jar, w.viewer.jar, support.jar, w.supViewer.jar, w.supOwner.jar]) expect(await readFile(jar, file.id)).toBe(404);
-      expect(await readFile(w.supSales.jar, file.id)).toBe(302);
+      for (const jar of [w.owner.jar, w.viewer.jar, support.jar, w.supViewer.jar, w.supOwner.jar, w.supSales.jar]) {
+        expect(await readFile(jar, file.id)).toBe(302);
+      }
+      expect(await readFile(w.supLogistics.jar, file.id)).toBe(404);
+      const other = await world();
+      expect(await readFile(other.supOwner.jar, file.id)).toBe(404);
+      expect(await readFile(other.owner.jar, file.id)).toBe(404);
 
       const buyerFile = await messageUpload(w.manager.id);
       expect((await bSend(w.manager.jar, q.publicId, { body: `PO draft ${T}`, attachmentUploadIds: [buyerFile.id] })).status).toBe(201);
-      for (const jar of [w.supSales.jar, w.supOwner.jar, support.jar, w.owner.jar]) expect(await readFile(jar, buyerFile.id)).toBe(404);
+      for (const jar of [w.supSales.jar, w.supOwner.jar, support.jar, w.owner.jar]) expect(await readFile(jar, buyerFile.id)).toBe(302);
+      expect(await readFile(w.supLogistics.jar, buyerFile.id)).toBe(404);
     });
   });
 
@@ -458,8 +466,15 @@ describe("BQT-08/09 + SQT-13/14 quotation thread (FF_RFQ_MESSAGES on)", () => {
           expect((await db.message.findUniqueOrThrow({ where: { id: hj.message.id } })).heldAt).not.toBeNull();
           expect(ids(await json(await bList(w.owner.jar, q.publicId)))).not.toContain(hj.message.id);
           expect(ids(await json(await sList(w.supSales.jar, q.publicId)))).not.toContain(hj.message.id);
+          // A held message's files: the sender's side and staff only, until ATRD-13 releases it.
+          const file = await messageUpload(w.supSales.id);
+          const withFile = await json(await sSend(w.supSales.jar, q.publicId, { body: `see ${kw}`, attachmentUploadIds: [file.id] }));
+          expect((await db.message.findUniqueOrThrow({ where: { id: withFile.message.id } })).heldAt).not.toBeNull();
+          expect(await readFile(w.owner.jar, file.id)).toBe(404);
+          expect(await readFile(w.supOwner.jar, file.id)).toBe(302);
+          expect(await readFile((await staffWith2fa(["support"])).jar, file.id)).toBe(302);
           const a = (await auditRows(q.id)).filter((r) => r.action === "quotation.message_sent");
-          expect(a.at(-1)!.after).toMatchObject({ messageId: hj.message.id, held: true });
+          expect(a.find((r) => (r.after as Json).messageId === hj.message.id)!.after).toMatchObject({ messageId: hj.message.id, held: true });
         });
       });
     } finally {

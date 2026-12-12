@@ -131,7 +131,7 @@ export function FlagsPanel({
                   {f.resolutionNote ? ` · ${f.resolutionNote}` : ""}
                 </p>
               ) : null}
-              {actions.clearFlag && f.status === "open" && !f.holding ? (
+              {actions.clearFlag && f.status === "open" ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -165,10 +165,14 @@ export function FlagsPanel({
           open
           onOpenChange={(o) => !o && setClearing(null)}
           title={`Clear this flag on ${recordId}?`}
+          releases={clearing.holding}
           onConfirm={async (note) => {
             const r = await clearFlag(KIND_PATH[kind], recordId, clearing.id, note ? { note } : {});
             if (!r.ok) return r;
-            toast.toast({ tone: "success", title: "Flag cleared" });
+            toast.toast({
+              tone: "success",
+              title: clearing.holding ? "Flag cleared and content released" : "Flag cleared",
+            });
             setClearing(null);
             onChanged();
             return null;
@@ -270,11 +274,14 @@ function ClearFlagDialog({
   open,
   onOpenChange,
   title,
+  releases = false,
   onConfirm,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   title: string;
+  /** The flag holds content: clearing it releases that content (B-70 edge c, D-31). */
+  releases?: boolean;
   onConfirm: (note: string) => Promise<ApiFailure | null>;
 }) {
   const [note, setNote] = useState("");
@@ -292,7 +299,11 @@ function ClearFlagDialog({
       open={open}
       onOpenChange={(o) => !busy && onOpenChange(o)}
       title={title}
-      description="The flag is marked cleared with your name. Nobody is notified."
+      description={
+        releases
+          ? "This flag is holding content for review. Clearing it releases the content: the other party sees it and the held notifications are sent now."
+          : "The flag is marked cleared with your name. Nobody is notified."
+      }
       size="sm"
       mobileSheet="auto"
       footer={
@@ -553,6 +564,87 @@ export function HeldPanel({
           const r = await closeHeld(path, recordId, reason);
           if (!r.ok) return r;
           toast.toast({ tone: "success", title: `${recordId} closed` });
+          onChanged();
+          return null;
+        }}
+      />
+    </InlineAlert>
+  );
+}
+
+/**
+ * Held thread messages (FF_TRADE_HOLD, B-70): each held message of the inquiry thread or the B-71 quotation thread with
+ * Release (ATRD-13: delivered, plus the notices its sending endpoint deferred) and Close Held (ATRD-14: hidden, the
+ * sender told why). Shown only while the server offers `releaseMessages`.
+ */
+export function HeldMessagesPanel({
+  messages,
+  actions,
+  onChanged,
+}: {
+  messages: readonly { id: string; body: string; side: string; sender: ActorRef | null; heldAt: string | null; createdAt: string }[];
+  actions: TradeActions;
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [dialog, setDialog] = useState<{ kind: "release" | "close"; id: string } | null>(null);
+  const held = messages.filter((m) => m.heldAt);
+  if (!actions.releaseMessages || held.length === 0) return null;
+  const sideLabel = (side: string) => (side === "buyer" ? "Buyer" : side === "supplier" ? "Supplier" : "Participant");
+  return (
+    <InlineAlert
+      tone="warning"
+      title={held.length === 1 ? "1 message is held for review" : `${held.length} messages are held for review`}
+    >
+      <p>The other party can&apos;t see a held message and its notifications wait until it is released.</p>
+      <ul className="mt-3 flex flex-col gap-3" data-testid="held-messages">
+        {held.map((m) => (
+          <li key={m.id} className="flex flex-col gap-2 rounded-md border border-line bg-surface p-3" data-testid="held-message" data-message-id={m.id}>
+            <p className="t-small text-ink-muted">
+              {sideLabel(m.side)}
+              {m.sender ? ` · ${m.sender.name}` : ""} · <DateText value={m.createdAt} />
+            </p>
+            <p className="t-body break-words text-ink">{m.body}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" onClick={() => setDialog({ kind: "release", id: m.id })} data-testid="release-held-message">
+                Release
+              </Button>
+              <Button size="sm" variant="danger" onClick={() => setDialog({ kind: "close", id: m.id })} data-testid="close-held-message">
+                Close Held
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={dialog?.kind === "release"}
+        onOpenChange={(o) => !o && setDialog(null)}
+        title="Release this message?"
+        description="It becomes visible to the other party and the held notifications are sent now."
+        confirmLabel="Release"
+        onConfirm={async () => {
+          if (!dialog) return;
+          const r = await releaseHeld("messages", dialog.id);
+          if (!r.ok) throw new Error(failureText(r));
+          toast.toast({ tone: "success", title: "Message released" });
+          setDialog(null);
+          onChanged();
+        }}
+      />
+      <StaffReasonDialog
+        open={dialog?.kind === "close"}
+        onOpenChange={(o) => !o && setDialog(null)}
+        title="Close this held message?"
+        description="The message is hidden and never delivered. The sender is told why; the other party never sees it."
+        confirmLabel="Close Held"
+        tone="danger"
+        testId="close-held-message-dialog"
+        onConfirm={async (reason) => {
+          if (!dialog) return null;
+          const r = await closeHeld("messages", dialog.id, reason);
+          if (!r.ok) return r;
+          toast.toast({ tone: "success", title: "Message closed" });
+          setDialog(null);
           onChanged();
           return null;
         }}
