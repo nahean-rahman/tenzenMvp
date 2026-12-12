@@ -20,7 +20,7 @@ import {
   TEST_PASSWORD,
 } from "../auth/helpers";
 import { NEEDS_DB, REMOTE, getPacingRateLimit, submitAuthForm } from "../remote";
-import { expectCardMetrics, type CardMetrics } from "./supplier-metrics";
+import { expectCardMetrics, expectDetailMetrics, type CardMetrics, type DetailMetrics } from "./supplier-metrics";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -61,6 +61,7 @@ interface Profile {
   name: string;
   state: string;
   publicProductCount: number;
+  metrics?: DetailMetrics | null;
   documents: { title: string; downloadUrl: string }[];
   certificationBadges: { name: string; downloadUrl: string | null }[];
   contact: {
@@ -518,10 +519,10 @@ test.describe("@WF-009 supplier profile", () => {
       `(${p.publicProductCount})`,
     );
     await expect(root.getByTestId("profile-overview")).toContainText(`About ${p.name}`);
-    // Trust panel: badge, metrics "—" (B-23), no trust score, verification timeline.
+    // Trust panel: badge, the API's metrics (B-23, "—" until CRON-11 computes one), no trust score, timeline.
     const trust = root.getByTestId("trust-panel");
     await expect(trust).toContainText("Trust & Verification");
-    await expect(trust).toContainText("—");
+    await expectDetailMetrics(trust, p.metrics);
     await expect(root).not.toContainText(/Trust Score|\/ 100|★/);
     await expect(trust).toContainText("Verification timeline");
     // BR-ACC-10: guests never see contact details.
