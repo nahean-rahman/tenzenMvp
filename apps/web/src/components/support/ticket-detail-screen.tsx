@@ -54,6 +54,8 @@ import {
   type UploadItem,
 } from "@tenzen/ui";
 import { attachmentState, TicketAttachments } from "@/components/buyer/ticket-attachments";
+import { startImpersonation } from "@/components/admin/common/api";
+import { ReasonDialog } from "@/components/admin/common/ui";
 import {
   assignTicket,
   unassignTicket,
@@ -127,6 +129,8 @@ export interface TicketDetailProps {
   canManage: boolean;
   /** support.kb.manage + FF_KB_EDITOR: "Edit" on KB suggestions. */
   canEditKb: boolean;
+  /** admin.users.impersonate: "View as Requester" (IMP-01, read-only; B-46 leaves Support no Admin user page). */
+  canImpersonate?: boolean;
 }
 
 type ActionDialog =
@@ -464,6 +468,16 @@ function Loaded({
                       : ""}
                   </>
                 }
+              />
+            ) : null}
+            {props.canImpersonate &&
+            (t.requesterDetail.kind === "buyer" || t.requesterDetail.kind === "supplier") &&
+            t.requesterDetail.accountStatus === "active" ? (
+              <ViewAsRequester
+                userId={t.requesterDetail.userId}
+                name={t.requesterDetail.name}
+                workspaceKind={t.requesterDetail.kind}
+                ticketId={t.id}
               />
             ) : null}
           </SidePanel>
@@ -1590,5 +1604,52 @@ function EscalateDialog({
       </FormField>
       <FormError failure={failure} testId="escalate-error" next={next} />
     </ActionDialog>
+  );
+}
+
+/**
+ * IMP-01 from the Support console (CLAUDE.md: Super Admin and Support may impersonate, read-only, audit-logged). With
+ * FF_SUPPORT_NO_ADMIN_CONSOLE (B-46, D-31) a support-only agent has no Admin user page, so the requester panel offers
+ * the same read-only view here. The server checks `admin.users.impersonate`, 2FA and the target again.
+ */
+function ViewAsRequester({
+  userId,
+  name,
+  workspaceKind,
+  ticketId,
+}: {
+  userId: string;
+  name: string;
+  workspaceKind: "buyer" | "supplier";
+  ticketId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)} data-testid="ticket-view-as">
+        View as Requester (Read-only)
+      </Button>
+      <ReasonDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`View as ${name}?`}
+        description="You see their workspace exactly as they do, read-only. Every change is blocked, the session ends after 30 minutes and it is audit-logged with your reason."
+        confirmLabel="Start Read-only View"
+        reasonLabel="Reason for viewing"
+        reasonHint={`For example: checking the issue in ticket ${ticketId}. Recorded in the audit log.`}
+        testId="ticket-view-as-dialog"
+        onConfirm={async (reason) => {
+          const r = await startImpersonation({ targetUserId: userId, workspaceKind, reason });
+          if (!r.ok) return r;
+          // Full navigation: the next server render resolves the read-only overlay and shows the banner.
+          window.location.href = r.data.workspace?.homePath ?? "/";
+          return null;
+        }}
+      >
+        <InlineAlert tone="info" title="Read-only">
+          Actions are disabled while you view as this user. Use End Session in the banner to come back.
+        </InlineAlert>
+      </ReasonDialog>
+    </>
   );
 }

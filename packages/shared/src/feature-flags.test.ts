@@ -219,10 +219,10 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("staging", [{ key: "FF_SUPPLIER_METRICS", enabled: true }]).FF_SUPPLIER_METRICS).toBe(true);
   });
 
-  it("FF_SEARCH_RANKING_BOOSTS is a proposed flag, off everywhere (ADR-006 §6, BR-DISC-20, B-66)", () => {
-    expect(flagKind("FF_SEARCH_RANKING_BOOSTS")).toBe("proposed");
+  it("FF_SEARCH_RANKING_BOOSTS is approved (D-31): on outside production, off in production (ADR-006 §6, BR-DISC-20, B-66)", () => {
+    expect(flagKind("FF_SEARCH_RANKING_BOOSTS")).toBe("approved");
     for (const env of ["development", "test", "staging", "production"] as const)
-      expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(false);
+      expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(env !== "production");
   });
 
   it("staging: only the D-10 and D-31 approved flags are on by default (M2 scope §2; release switches removed in T5-00 and T6-00)", () => {

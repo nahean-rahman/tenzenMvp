@@ -129,6 +129,34 @@ test.describe("@WF-079 ticket detail journeys", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("@WF-079 View as Requester: a support-only agent starts the read-only view from the ticket (IMP-01, B-46)", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    await staffSession(page, ["support"], "viewas");
+    const buyer = await makeBuyer("viewas");
+    const t = await createTicket(page, buyer, { subject: "My dashboard shows the wrong totals" });
+
+    await openTicket(page, t.id);
+    const button = page.getByTestId("ticket-view-as");
+    await expect(button).toHaveText("View as Requester (Read-only)");
+    await button.click();
+    await expect(page.getByRole("heading", { name: `View as ${buyer.name}?` })).toBeVisible();
+    await page.getByTestId("ticket-view-as-dialog-reason").fill(`Fictional e2e: checking ${t.id}`);
+    await expectNoAxeViolations(page);
+    await page.getByTestId("ticket-view-as-dialog-confirm").click();
+
+    await expect(page).toHaveURL(/\/buyer$/);
+    const banner = page.getByTestId("impersonation-banner");
+    await expect(banner).toContainText(`You are viewing as ${buyer.name}`);
+    const started = await db.auditLog.findMany({ where: { action: "impersonation.started" }, select: { metadata: true } });
+    expect(
+      started.some((r) => (r.metadata as { reason?: string } | null)?.reason === `Fictional e2e: checking ${t.id}`),
+    ).toBe(true);
+    await page.getByTestId("impersonation-end").click();
+    await expect(page.getByTestId("impersonation-banner")).toHaveCount(0);
+  });
+
   test("@WF-079 reply and internal note: the requester sees the reply, never the note (TKT-09, BR-TKT-08)", async ({
     page,
     browser,
