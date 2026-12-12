@@ -2143,6 +2143,9 @@ model VerificationCase {
   // Legal-field changes made after approval, held until re-review (BR-VER-08): { field: { from, to } }.
   // Only these fields go back to review; the live profile keeps the approved values until approval.
   pendingChanges      Json?              @map("pending_changes")
+  // WF-086 Data Match (B-22 / BR-VER-17, approved D-31; VCASE-15): per field the value the reviewer read off the
+  // document and the reviewer's mark: { field: { documentValue, mark: "match" | "check" | null, markedById, markedAt } }.
+  dataMatch           Json               @default("{}") @map("data_match")
   notes               String?
   createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)

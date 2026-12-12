@@ -5186,6 +5186,60 @@ paths:
       x-rate-limit: write
       x-audit-event: [verification_case.escalated, verification_case.assigned]
       x-permission: admin.verification.review
+  /api/v1/admin/verification/cases/{caseId}/data-match:
+    put:
+      operationId: adminUpdateVerificationDataMatch
+      summary: Record a Data Match row (reviewer value and Match / Check)
+      tags: [Verification console]
+      description: "WF-086 Data Match (B-22 / BR-VER-17, approved D-31). Manual comparison only: no OCR and no registry lookup, and nothing is compared automatically. For one `field` the reviewer records `documentValue` (what the document shows, typed by the reviewer) and/or `mark` (`match` or `check`; null clears it). The supplier-entered value shown beside it comes from the company profile (`supplier.legalName`, `supplier.legal.*`, `supplier.address`). Allowed while the case is `in_review`, `info_requested` or `escalated` (`allowedActions` contains `data_match`); any other status answers 409 `invalid_state_transition`. Sending the values already stored changes nothing and writes no audit row. Answers the case detail with `dataMatch`.\n\nPermission: `admin.verification.review`. Audit: `verification_case.data_match_updated` (before / after: field, documentValue, mark).\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataMatchUpdate"
+      responses:
+        "200":
+          description: Saved; the case detail with the updated `dataMatch`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationCaseDetail"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: the case is not in review"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: VCASE-15
+      x-milestone: M1
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-086]
+      x-roles: ["staff:super_admin", "staff:verification"]
+      x-ownership: staff role check only (cross-tenant console)
+      x-entities: [VerificationCase]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: write
+      x-audit-event: [verification_case.data_match_updated]
+      x-permission: admin.verification.review
   /api/v1/admin/verification/cases/{caseId}/notes:
     post:
       operationId: adminAddComplianceNote
@@ -25329,6 +25383,39 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FlagHit"
+    DataMatchField:
+      type: string
+      description: "WF-086 Data Match rows (B-22)"
+      enum: [legal_name, trade_license_number, trade_license_expiry, tin_bin, erc_number, registration_number, address]
+    DataMatchUpdate:
+      type: object
+      description: "VCASE-15 body: one row; send documentValue, mark or both (null clears)"
+      additionalProperties: false
+      required: [field]
+      properties:
+        field:
+          $ref: "#/components/schemas/DataMatchField"
+        documentValue:
+          type: [string, "null"]
+          maxLength: 300
+        mark:
+          type: [string, "null"]
+          enum: [match, check, null]
+    DataMatchRow:
+      type: object
+      required: [documentValue, mark, markedBy, markedAt]
+      properties:
+        documentValue:
+          type: [string, "null"]
+          description: "What the document shows, typed by the reviewer"
+        mark:
+          type: [string, "null"]
+          enum: [match, check, null]
+        markedBy:
+          $ref: "#/components/schemas/ActorRef"
+        markedAt:
+          type: string
+          format: date-time
     VerificationCaseDetail:
       type: object
       required: [id, status, supplier, checklist, documents, notes, allowedActions]
@@ -25373,7 +25460,14 @@ components:
           type: array
           items:
             type: string
-            enum: [assign, approve, reject, request_info, escalate, note]
+            enum: [assign, approve, reject, request_info, escalate, note, data_match]
+        dataMatch:
+          type: object
+          description: "WF-086 Data Match rows the reviewer recorded (VCASE-15, B-22), keyed by DataMatchField; fields not yet recorded are absent"
+          propertyNames:
+            $ref: "#/components/schemas/DataMatchField"
+          additionalProperties:
+            $ref: "#/components/schemas/DataMatchRow"
         pendingChanges:
           description: >-
             Legal changes held for re-review after approval (BR-VER-08, written by SUP-02). Keys are the changed
@@ -26994,6 +27088,7 @@ components:
         - verification_case.approved
         - verification_case.rejected
         - verification_case.reopened
+        - verification_case.data_match_updated
         - verification_document.uploaded
         - verification_document.replaced
         - verification_document.deleted

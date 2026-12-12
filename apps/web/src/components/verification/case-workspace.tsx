@@ -32,7 +32,7 @@ import {
   type StaffUser,
   type VerificationDocument,
 } from "./api";
-import { AssignPanel, DecisionPanel, DocumentDecisions, NotesPanel, type WriteHandlers } from "./case-actions";
+import { AssignPanel, DataMatchPanel, DecisionPanel, DocumentDecisions, NotesPanel, type WriteHandlers } from "./case-actions";
 import { DocumentViewer } from "./document-viewer";
 import {
   auditActionLabel,
@@ -333,9 +333,9 @@ export function CaseWorkspace({
               <Card as="section" aria-labelledby="data-match-h">
                 <CardHeader
                   title={<span id="data-match-h">Data Match</span>}
-                  subtitle="Supplier-entered legal details against the document details."
+                  subtitle="Type what each document shows and mark it Match or Check against what the supplier entered."
                 />
-                <DataMatch c={c} />
+                <DataMatchPanel caseDetail={c} handlers={handlers} />
               </Card>
               {pending ? (
                 <Card as="section" aria-labelledby="pending-h" data-testid="pending-changes">
@@ -431,73 +431,6 @@ function Summary({ label, value }: { label: string; value: ReactNode }) {
     <div className="flex min-w-0 flex-col gap-1">
       <dt className="t-label-caps text-ink-muted uppercase">{label}</dt>
       <dd className="t-body m-0 break-words text-ink">{value}</dd>
-    </div>
-  );
-}
-
-/** WF-086 "Data Match": what the supplier entered (SUP-02 legal fields) against what the document carries. */
-function DataMatch({ c }: { c: CaseDetail }) {
-  const of = (kind: string) => c.documents.filter((d) => d.kind === kind).at(-1);
-  const rows: { field: string; submitted: string | undefined; doc: string | undefined | null; hasDoc: boolean }[] = [];
-  const tl = of("trade_license");
-  rows.push({ field: "Trade License number", submitted: c.supplier.legal?.tradeLicense?.number, doc: tl?.number, hasDoc: !!tl });
-  rows.push({
-    field: "Trade License expiry",
-    submitted: c.supplier.legal?.tradeLicense?.expiresAt ? dateText(c.supplier.legal.tradeLicense.expiresAt) : undefined,
-    doc: tl?.expiresAt ? dateText(tl.expiresAt) : undefined,
-    hasDoc: !!tl,
-  });
-  const tin = of("tin_bin");
-  rows.push({ field: "TIN / BIN", submitted: c.supplier.legal?.tinBin, doc: tin?.number, hasDoc: !!tin });
-  const erc = of("erc");
-  if (erc || c.supplier.legal?.erc || c.levelRequested === "verified_exporter" || c.levelRequested === "audited") {
-    rows.push({ field: "ERC number", submitted: c.supplier.legal?.erc?.number, doc: erc?.number, hasDoc: !!erc });
-  }
-  rows.push({ field: "Registration number", submitted: c.supplier.legal?.registrationNumber, doc: undefined, hasDoc: false });
-
-  const norm = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, "").toUpperCase();
-  return (
-    // UX-38: below 512 px of its own width (375 and 768 viewports) each row stacks into a label/value card (field,
-    // then Submitted and Document), like the WF-042 error table, so nothing scrolls sideways inside the card.
-    <div className="relative @container" data-testid="data-match">
-      <table className="w-full border-collapse text-left">
-        <caption className="sr-only">Data match between supplier details and documents</caption>
-        <thead className="@max-lg:sr-only">
-          <tr className="border-b border-line">
-            <th scope="col" className="t-label-caps py-2 pr-3 text-ink-muted uppercase">Field</th>
-            <th scope="col" className="t-label-caps py-2 pr-3 text-ink-muted uppercase">Submitted</th>
-            <th scope="col" className="t-label-caps py-2 text-ink-muted uppercase">Document</th>
-          </tr>
-        </thead>
-        <tbody className="@max-lg:flex @max-lg:flex-col @max-lg:gap-2">
-          {rows.map((r) => {
-            const status = !r.submitted || !r.doc ? "missing" : norm(r.submitted) === norm(r.doc) ? "match" : "check";
-            return (
-              <tr
-                key={r.field}
-                className="border-b border-line last:border-b-0 @max-lg:flex @max-lg:flex-col @max-lg:gap-1 @max-lg:rounded-md @max-lg:border @max-lg:p-3 @max-lg:last:border-b"
-                data-match={status}
-                data-testid="data-match-row"
-              >
-                <th scope="row" className="t-body py-2 pr-3 font-normal text-ink @max-lg:p-0 @max-lg:font-semibold">
-                  {r.field}
-                </th>
-                <td className="t-body py-2 pr-3 text-ink @max-lg:p-0">
-                  <span className="t-small text-ink-muted @lg:hidden">Submitted: </span>
-                  {r.submitted || <span className="text-ink-muted">Not entered</span>}
-                </td>
-                <td className="t-body py-2 text-ink @max-lg:p-0">
-                  <span className="inline-flex flex-wrap items-center gap-2">
-                    <span className="t-small text-ink-muted @lg:hidden">Document: </span>
-                    {r.doc || <span className="text-ink-muted">{r.hasDoc ? "Not on document" : "No document field"}</span>}
-                    {status === "match" ? <Badge tone="success">Match</Badge> : status === "check" ? <Badge tone="warning">Check</Badge> : null}
-                  </span>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
     </div>
   );
 }

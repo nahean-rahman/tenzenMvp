@@ -12,6 +12,7 @@ import { POST as approve } from "../../apps/web/src/app/api/v1/admin/verificatio
 import { POST as reject } from "../../apps/web/src/app/api/v1/admin/verification/cases/[caseId]/reject/route";
 import { POST as escalate } from "../../apps/web/src/app/api/v1/admin/verification/cases/[caseId]/escalate/route";
 import { POST as addNote } from "../../apps/web/src/app/api/v1/admin/verification/cases/[caseId]/notes/route";
+import { PUT as dataMatch } from "../../apps/web/src/app/api/v1/admin/verification/cases/[caseId]/data-match/route";
 import { GET as history } from "../../apps/web/src/app/api/v1/admin/verification/cases/[caseId]/history/route";
 import { GET as expiring } from "../../apps/web/src/app/api/v1/admin/verification/documents/route";
 import { GET as auditTrail } from "../../apps/web/src/app/api/v1/admin/verification/audit/route";
@@ -109,7 +110,8 @@ describe("VCASE-03 case detail", () => {
     const body = await json(res);
     expect(body).toMatchObject({ id: vcase.id, status: "in_review", supplier: { id: company.publicId }, notes: [] });
     expect(body.documents).toHaveLength(1);
-    expect(body.allowedActions).toEqual(["assign", "approve", "reject", "request_info", "escalate", "note"]);
+    expect(body.allowedActions).toEqual(["assign", "approve", "reject", "request_info", "escalate", "data_match", "note"]);
+    expect(body.dataMatch).toEqual({});
     expect(body.supplier.bankAccount).toBeNull();
     expect((await json(await call(getCase, C(vcase.id).path, { jar: moderator.jar, params: C(vcase.id).params }))).allowedActions).toEqual([]);
     const missing = randomUUID();
@@ -286,7 +288,7 @@ describe("VCASE-09 escalate", () => {
     expect((await post(escalate, vcase.id, "/escalate", reviewer.jar, { reason: "Possible duplicate company", assigneeUserId: moderator.id })).status).toBe(422);
     const res = await post(escalate, vcase.id, "/escalate", reviewer.jar, { reason: "Possible duplicate company", assigneeUserId: sa.id });
     expect(res.status).toBe(200);
-    expect(await json(res)).toMatchObject({ status: "escalated", assignee: { id: sa.id }, allowedActions: ["assign", "approve", "reject", "note"] });
+    expect(await json(res)).toMatchObject({ status: "escalated", assignee: { id: sa.id }, allowedActions: ["assign", "approve", "reject", "data_match", "note"] });
     expect(await db.auditLog.count({ where: { entityId: vcase.id, action: { in: ["verification_case.escalated", "verification_case.assigned"] } } })).toBe(2);
     await approveVerifiedSet(company.id, vcase.id);
     expect((await post(approve, vcase.id, "/approve", sa.jar, { level: "verified" })).status).toBe(200);
@@ -392,5 +394,56 @@ describe("UPL-05 for verification documents", () => {
     const stranger = await createSupplier("vc-stranger");
     expect((await call(uploadContent, path, { jar: stranger.jar, params })).status).toBe(404);
     expect((await call(uploadContent, path, { jar: finance.jar, params })).status).toBe(404);
+  });
+});
+
+describe("VCASE-15 Data Match (WF-086, B-22 / BR-VER-17, approved D-31)", () => {
+  const put = (id: string, jar: Jar, body: unknown) => call(dataMatch, C(id, "/data-match").path, { method: "PUT", jar, params: C(id).params, body });
+
+  it("the reviewer records the document value and Match / Check per field; one audit row per change; the case detail returns it", async () => {
+    const { vcase } = await caseIn("in_review");
+    const first = await put(vcase.id, reviewer.jar, { field: "erc_number", documentValue: "ERC 260 441 210 RP", mark: "match" });
+    expect(first.status).toBe(200);
+    const body = await json(first);
+    expect(body.dataMatch.erc_number).toMatchObject({
+      documentValue: "ERC 260 441 210 RP",
+      mark: "match",
+      markedBy: { id: reviewer.id, name: "Rita Reviewer" },
+    });
+    // Nothing is compared automatically: a different value marked Match stays Match, the reviewer decides.
+    const addr = await json(await put(vcase.id, sa.jar, { field: "address", documentValue: "Mahigonj, Rangpur", mark: "check" }));
+    expect(addr.dataMatch.address).toMatchObject({ documentValue: "Mahigonj, Rangpur", mark: "check", markedBy: { id: sa.id } });
+    expect(addr.dataMatch.erc_number.mark).toBe("match");
+    // Changing only the mark keeps the value; the same values again write nothing.
+    const remark = await json(await put(vcase.id, reviewer.jar, { field: "address", mark: "match" }));
+    expect(remark.dataMatch.address).toMatchObject({ documentValue: "Mahigonj, Rangpur", mark: "match" });
+    expect((await put(vcase.id, reviewer.jar, { field: "address", mark: "match" })).status).toBe(200);
+    const rows = await db.auditLog.findMany({ where: { entityId: vcase.id, action: "verification_case.data_match_updated" }, orderBy: { createdAt: "asc" } });
+    expect(rows).toHaveLength(3);
+    expect(rows[2]).toMatchObject({ before: { field: "address", mark: "check" }, after: { field: "address", mark: "match", documentValue: "Mahigonj, Rangpur" } });
+    // Clearing the mark.
+    expect((await json(await put(vcase.id, reviewer.jar, { field: "address", mark: null }))).dataMatch.address.mark).toBeNull();
+    const detail = await json(await call(getCase, C(vcase.id).path, { jar: moderator.jar, params: C(vcase.id).params }));
+    expect(Object.keys(detail.dataMatch).sort()).toEqual(["address", "erc_number"]);
+    expect(detail.allowedActions).not.toContain("data_match");
+  });
+
+  it("409 when the case is not in review; 403 for view-only staff; 422 on an unknown field or an empty change; 404 unknown case", async () => {
+    for (const status of ["submitted", "approved", "rejected", "not_started"] as const) {
+      const { vcase } = await caseIn(status);
+      const r = await put(vcase.id, reviewer.jar, { field: "tin_bin", mark: "check" });
+      expect(r.status, status).toBe(409);
+      expect((await json(r)).error.details.reason).toBe("invalid_state_transition");
+    }
+    const { vcase } = await caseIn("escalated");
+    expect((await put(vcase.id, moderator.jar, { field: "tin_bin", mark: "check" })).status).toBe(403);
+    expect((await put(vcase.id, finance.jar, { field: "tin_bin", mark: "check" })).status).toBe(403);
+    expect((await put(vcase.id, reviewer.jar, { field: "ocr_value", mark: "check" })).status).toBe(422);
+    expect((await put(vcase.id, reviewer.jar, { field: "tin_bin" })).status).toBe(422);
+    expect((await put(vcase.id, reviewer.jar, { field: "tin_bin", mark: "maybe" })).status).toBe(422);
+    const missing = randomUUID();
+    expect((await put(missing, reviewer.jar, { field: "tin_bin", mark: "check" })).status).toBe(404);
+    expect(await db.auditLog.count({ where: { entityId: vcase.id, action: "verification_case.data_match_updated" } })).toBe(0);
+    expect((await put(vcase.id, reviewer.jar, { field: "tin_bin", documentValue: "123456789012", mark: "check" })).status).toBe(200);
   });
 });

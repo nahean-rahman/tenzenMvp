@@ -269,6 +269,37 @@ test.describe("@WF-086 compliance review", () => {
     await expect(page.getByTestId("case-history")).toContainText("Approved");
   });
 
+  test("@WF-086 Data Match: the reviewer types the document value and marks Match / Check (B-22, VCASE-15)", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    const me = await reviewer(page, "datamatch");
+    const c = await makeCase({ tag: "datamatch", status: "in_review", assigneeUserId: me.id, registrationNo: "C-889911" });
+    await page.goto(`/admin/verification/${c.caseId}/review`);
+    await hydrated(page);
+    await caseReady(page);
+    const panel = page.getByTestId("data-match");
+    const legal = panel.locator('[data-testid="data-match-row"][data-field="legal_name"]');
+    // Supplier-entered value beside an empty reviewer field: nothing is compared automatically.
+    await expect(legal.getByTestId("data-match-submitted")).toContainText("E2E Verify datamatch");
+    await expect(legal).toHaveAttribute("data-match", "unmarked");
+    await legal.getByTestId("data-match-document-input").fill("E2E Verify Datamatch Ltd");
+    await legal.getByTestId("data-match-mark-check").click();
+    await expect(legal).toHaveAttribute("data-match", "check");
+    await expect(legal.getByTestId("data-match-mark-check")).toHaveAttribute("aria-pressed", "true");
+    await expect(legal.getByTestId("data-match-marked-by")).toBeVisible();
+    const reg = panel.locator('[data-testid="data-match-row"][data-field="registration_number"]');
+    await reg.getByTestId("data-match-document-input").fill("C-889911");
+    await reg.getByTestId("data-match-mark-match").click();
+    await expect(reg).toHaveAttribute("data-match", "match");
+    const row = await db.verificationCase.findUniqueOrThrow({ where: { id: c.caseId } });
+    expect(row.dataMatch).toMatchObject({
+      legal_name: { documentValue: "E2E Verify Datamatch Ltd", mark: "check", markedById: me.id },
+      registration_number: { documentValue: "C-889911", mark: "match" },
+    });
+    await expect(page.getByTestId("case-history")).toContainText("Data match updated");
+    await expectNoHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+  });
+
   test("@WF-086 reject with a reason code and a comment; compliance note", async ({ page }) => {
     test.skip(REMOTE, NEEDS_DB);
     const me = await reviewer(page, "reject");

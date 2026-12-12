@@ -129,6 +129,8 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261205100000_m6_payments_cleared_at_idx", // T6-22, performance P4 (STL-10 clearances keyset index)
       "20261212200000_d31_orders", // D-31: B-87 drops shipments_one_per_order_uq; B-32 incident impact + timeline
       "20261212300000_d31_discovery_trust", // D-31: B-60 search_logs, B-23 supplier_reviews, B-64 (a) users.units
+      "20261212400000_abuse_limit_indexes", // D-31, B-67 daily inquiry limits (INQ-01 indexes)
+      "20261212400000_verification_data_match", // D-31, B-22 WF-086 Data Match (VCASE-15)
       "20261212500000_d31_finance", // D-31 B-13 / B-18 / B-97 finance (ledger adjustments, bank lines, payment close)
     ]);
   });

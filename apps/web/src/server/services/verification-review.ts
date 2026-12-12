@@ -5,12 +5,16 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
+  DATA_MATCH_FIELDS,
   VERIFICATION_AUDIT_ACTIONS,
   can,
+  type DataMatchField,
+  type DataMatchMark,
   type VerificationLevelValue,
   type assignRequestSchema,
   type caseApproveSchema,
   type caseRejectSchema,
+  type dataMatchUpdateSchema,
   type documentDecisionSchema,
   type escalateSchema,
   type noteCreateSchema,
@@ -151,8 +155,50 @@ function allowedActions(ctx: SessionContext, c: CaseRow): string[] {
   if (s === "in_review" || s === "escalated") out.push("approve", "reject");
   if (s === "in_review") out.push("request_info");
   if (s === "in_review" || s === "info_requested") out.push("escalate");
+  if ((DATA_MATCH_STATUSES as readonly string[]).includes(s)) out.push("data_match");
   out.push("note");
   return out;
+}
+
+/** Case statuses in which the reviewer fills in Data Match (VCASE-15): while the case is being reviewed. */
+const DATA_MATCH_STATUSES = ["in_review", "info_requested", "escalated"] as const;
+
+type DataMatchEntry = { documentValue: string | null; mark: DataMatchMark | null; markedById: string; markedAt: string };
+
+function dataMatchOf(c: CaseRow): Partial<Record<DataMatchField, DataMatchEntry>> {
+  const raw = c.dataMatch;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Partial<Record<DataMatchField, DataMatchEntry>> = {};
+  for (const f of DATA_MATCH_FIELDS) {
+    const v = (raw as Record<string, unknown>)[f];
+    if (v && typeof v === "object" && !Array.isArray(v)) out[f] = v as DataMatchEntry;
+  }
+  return out;
+}
+
+/** components/schemas/DataMatchRow map: the reviewer's value and mark per field, with who marked it last. */
+async function dataMatchDto(tx: DbOrTx, c: CaseRow) {
+  const rows = dataMatchOf(c);
+  const ids = [...new Set(Object.values(rows).map((r) => r!.markedById))];
+  const names = new Map(
+    (ids.length ? await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : []).map((u) => [u.id, u.name]),
+  );
+  return Object.fromEntries(
+    Object.entries(rows).map(([f, r]) => [
+      f,
+      {
+        documentValue: r!.documentValue,
+        mark: r!.mark,
+        markedBy: actorRef(names.has(r!.markedById) ? { id: r!.markedById, name: names.get(r!.markedById)! } : null) ?? {
+          id: null,
+          name: "Former staff member",
+          kind: "staff" as const,
+          role: "staff",
+        },
+        markedAt: r!.markedAt,
+      },
+    ]),
+  );
 }
 
 function noteDto(n: Prisma.InternalNoteGetPayload<{ include: { author: { select: { id: true; name: true } } } }>) {
@@ -197,6 +243,7 @@ async function caseDetail(tx: DbOrTx, ctx: SessionContext, caseId: string) {
     flags: flags.get(c.supplierId) ?? [],
     allowedActions: allowedActions(ctx, c),
     pendingChanges: c.pendingChanges ?? null,
+    dataMatch: await dataMatchDto(tx, c),
   };
 }
 
@@ -759,6 +806,51 @@ export async function escalateVerificationCase(ctx: SessionContext, caseId: stri
       body: body.reason,
       link: `/admin/verification/${c.id}`,
       data: { caseId: c.id },
+    });
+  });
+}
+
+// ---- VCASE-15 Data Match ------------------------------------------------------------------------------------------
+
+/**
+ * WF-086 Data Match (B-22 / BR-VER-17, approved D-31): the reviewer types the value the document shows for one field
+ * and marks it Match or Check. Manual comparison only: no OCR, no registry lookup, and nothing is compared
+ * automatically. Allowed while the case is in review (in_review, info_requested, escalated); 409 otherwise.
+ * One audit row per change (`verification_case.data_match_updated`); sending the same values again writes nothing.
+ */
+export async function updateDataMatch(ctx: SessionContext, caseId: string, body: Q<typeof dataMatchUpdateSchema>, meta: RequestMeta) {
+  const actor = actorOf(ctx);
+  return caseWrite(ctx, caseId, async (tx, c) => {
+    await tx.$queryRaw`SELECT id FROM verification_cases WHERE id = ${c.id}::uuid FOR UPDATE`;
+    const locked = await loadCase(tx, c.id);
+    if (!(DATA_MATCH_STATUSES as readonly string[]).includes(locked.status)) {
+      throw conflict("invalid_state_transition", "Data match can be filled in only while the case is in review.", {
+        currentStatus: locked.status,
+        attemptedAction: "data_match",
+      });
+    }
+    const rows = dataMatchOf(locked);
+    const prev = rows[body.field] ?? null;
+    const next = {
+      documentValue: body.documentValue !== undefined ? body.documentValue || null : (prev?.documentValue ?? null),
+      mark: body.mark !== undefined ? body.mark : (prev?.mark ?? null),
+    };
+    if (prev && prev.documentValue === next.documentValue && prev.mark === next.mark) return;
+    if (!prev && next.documentValue === null && next.mark === null) return;
+    const entry: DataMatchEntry = { ...next, markedById: ctx.user.id, markedAt: now().toISOString() };
+    await tx.verificationCase.update({
+      where: { id: c.id },
+      data: { dataMatch: { ...rows, [body.field]: entry } as Prisma.InputJsonValue },
+    });
+    await audit(tx, {
+      actor,
+      action: "verification_case.data_match_updated",
+      entityType: "VerificationCase",
+      entityId: c.id,
+      entityPublicId: c.publicId,
+      before: { field: body.field, documentValue: prev?.documentValue ?? null, mark: prev?.mark ?? null },
+      after: { field: body.field, ...next },
+      meta,
     });
   });
 }
