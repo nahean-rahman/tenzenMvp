@@ -18,7 +18,7 @@ Last verified: **11 Dec 2026** (names, plans, connections and billing read from 
 
 **Optional, whenever you choose (nothing is blocked by them):**
 1. Make the repository private again once GitHub billing is fixed: `gh repo edit nahean-rahman/tenzenMvp --visibility private --accept-visibility-change-consequences`. While Actions billing is broken, a private repo stops CI, so fix billing first (github.com → Settings → Billing and plans → Payment information).
-2. Business rules: the open `founder` items in `docs/BLOCKERS.md` (B-04 … B-108). They are business decisions. Their proposed defaults sit behind flags that are off, so they block nothing.
+2. Business rules: **done** — the founder approved every proposed default on 12 Dec 2026 (D-31) and all of them are built. Only B-03 content (logo, official contact details) remains, as labelled placeholders.
 3. Deferred services (D-30 §4), only if you later want them: Resend sending domain (B-45), Sentry DSN, PostHog key, GitHub Pro (branch protection), GitHub Advanced Security (CodeQL on a private repo).
 
 **What you will never be asked to do:** paste a secret into chat, run a local database, keep the Mac logged in or powered for the app to work.
