@@ -450,7 +450,7 @@ export async function postBuyerInquiryMessage(
 
 // ---- INQ-06 read receipts -----------------------------------------------------------------------------------------
 
-export async function markBuyerInquiryRead(ctx: SessionContext, publicId: string, meta: RequestMeta) {
+export async function markBuyerInquiryRead(ctx: SessionContext, publicId: string, _meta: RequestMeta) {
   const row = await readable(ctx, publicId);
   const at = now();
   return db().$transaction(async (tx) => {
@@ -460,18 +460,7 @@ export async function markBuyerInquiryRead(ctx: SessionContext, publicId: string
        WHERE id IN (
          SELECT m.id FROM inquiries i JOIN messages m ON ${otherPartyMessageSql("buyer", "m", "i")}
           WHERE i.id = ${row.id}::uuid AND m.read_at IS NULL)`;
-    // CTO D6 / B-76: BR-GEN-24 (no audit for read receipts) is proposed, so the row is written while markedCount > 0.
-    if (marked > 0) {
-      await audit(tx, {
-        actor: actorOf(ctx, "buyer"),
-        action: "inquiry.read",
-        entityType: "Inquiry",
-        entityId: row.id,
-        entityPublicId: row.publicId,
-        after: { markedCount: marked },
-        meta,
-      });
-    }
+    // BR-GEN-24 (B-76, approved D-31): read receipts are per-user UI state and write no audit row.
     const current = await tx.inquiry.findUniqueOrThrow({ where: { id: row.id }, select: { status: true } });
     return { inquiryId: row.publicId, markedCount: marked, status: current.status };
   });

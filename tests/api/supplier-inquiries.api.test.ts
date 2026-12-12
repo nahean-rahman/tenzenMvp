@@ -377,9 +377,9 @@ describe("SINQ-04 reply", () => {
     // Read-only still works (B-25 off-behaviour).
     expect((await get(detail, w.supOwner.jar, inq.publicId)).status).toBe(200);
     expect((await post(markRead, w.supOwner.jar, inq.publicId, "/read")).status).toBe(200);
-    // Nothing but the read receipt and, with B-05 approved (FF_INQUIRY_STATUS_AUTOMATION on), the system's
-    // Sent → Awaiting Supplier move on first open; no refused write left a row.
-    expect(await auditRows(inq.id).then((a) => a.filter((x) => x.action !== "inquiry.read").map((x) => [x.action, x.actorRole]))).toEqual([
+    // Nothing but, with B-05 approved (FF_INQUIRY_STATUS_AUTOMATION on), the system's Sent → Awaiting Supplier move on
+    // first open (the read receipt itself is not audited, BR-GEN-24); no refused write left a row.
+    expect(await auditRows(inq.id).then((a) => a.map((x) => [x.action, x.actorRole]))).toEqual([
       ["inquiry.awaiting_supplier", "system"],
     ]);
   });
@@ -572,9 +572,8 @@ describe("SINQ-05 read receipts", () => {
       expect(await db.message.count({ where: { threadId: inq.id, senderId: w.supSales.id, readAt: { not: null } } })).toBe(0);
       expect((await json(await post(markRead, w.supViewer.jar, inq.publicId, "/read"))).markedCount).toBe(0);
     });
-    const audits = await auditRows(inq.id);
-    expect(audits.map((a) => a.action)).toEqual(["inquiry.read"]);
-    expect(audits[0]!.actorRole).toBe("supplier:viewer");
+    // BR-GEN-24 (B-76, approved D-31): read receipts write no audit row.
+    expect(await auditRows(inq.id)).toEqual([]);
     const bm = await json(await bGet(buyerMessages, w.owner.jar, inq.publicId, "/messages"));
     expect(bm.items.filter((m: { side: string; readAt: string | null }) => m.side === "buyer" && m.readAt)).toHaveLength(2);
 
@@ -589,8 +588,8 @@ describe("SINQ-05 read receipts", () => {
       expect((await json(await post(markRead, w.supLogistics.jar, auto.publicId, "/read"))).status).toBe("awaiting_supplier");
     });
     const autoAudits = await auditRows(auto.id);
-    expect(autoAudits.map((a) => a.action)).toEqual(["inquiry.read", "inquiry.awaiting_supplier"]);
-    expect(autoAudits[1]!.actorRole).toBe("system");
+    expect(autoAudits.map((a) => a.action)).toEqual(["inquiry.awaiting_supplier"]);
+    expect(autoAudits[0]!.actorRole).toBe("system");
   });
 });
 

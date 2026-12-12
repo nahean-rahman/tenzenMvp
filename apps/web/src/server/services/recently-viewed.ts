@@ -5,10 +5,10 @@
 //   the product is public again). Only products in CATL-03 state `available` (= BR-DISC-05 public) are recorded.
 // - BR-DISC-19 (approved D-31, FF_GUEST_RECENTLY_VIEWED, B-63): the guest-history merge (`items`) is accepted only while
 //   the flag is on; off, `items` is 422 and the strip is for signed-in buyers only.
-// - Every recorded view writes `recent_view.recorded` (BR-GEN-07; the exemption BR-GEN-23 / B-65 is open).
+// - A recorded view writes no audit row: per-user discovery state (BR-GEN-23, B-65, approved D-31).
 import { Prisma } from "@tenzen/db";
 import type { RecentViewCreateInput } from "@tenzen/shared";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import type { RequestMeta } from "../audit";
 import { loadFxTable } from "../catalog/fx";
 import { isProductPublic, loadVisibility, publicProductWhere } from "../catalog/visibility";
 import { now } from "../clock";
@@ -18,8 +18,6 @@ import { validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
 import { displayCurrency, productCards } from "./catalog/cards";
 import { decodeCursor, encodeCursor } from "./uploads";
-
-const ENTITY = "RecentView";
 
 // ---- RECV-01 ----------------------------------------------------------------------------------------------------------
 
@@ -103,7 +101,7 @@ async function publicProducts(publicIds: readonly string[]): Promise<Map<string,
   return new Map(rows.filter((p) => isProductPublic(p, p.supplier, vis)).map((p) => [p.publicId, p.id]));
 }
 
-export async function recordRecentView(ctx: SessionContext, input: RecentViewCreateInput, meta: RequestMeta) {
+export async function recordRecentView(ctx: SessionContext, input: RecentViewCreateInput, _meta: RequestMeta) {
   const at = now();
   let views: { publicId: string; viewedAt: Date }[];
   let skipUnavailable = false;
@@ -136,7 +134,6 @@ export async function recordRecentView(ctx: SessionContext, input: RecentViewCre
   if (!skipUnavailable && !uuidOf.has(views[0]!.publicId)) {
     throw validationFailed([{ path: "productId", code: "unavailable", message: "This product is not available." }]);
   }
-  const actor = actorOf(ctx, "buyer");
   const write = () => db().$transaction(async (tx) => {
     for (const v of views) {
       const productId = uuidOf.get(v.publicId);
@@ -145,18 +142,8 @@ export async function recordRecentView(ctx: SessionContext, input: RecentViewCre
       const existing = await tx.recentView.findUnique({ where: key, select: { id: true, viewedAt: true } });
       // Keep the later time (a merged browser view older than the stored one changes nothing and is not recorded).
       if (existing && existing.viewedAt >= v.viewedAt) continue;
-      const row = existing
-        ? await tx.recentView.update({ where: key, data: { viewedAt: v.viewedAt }, select: { id: true } })
-        : await tx.recentView.create({ data: { userId: ctx.user.id, productId, viewedAt: v.viewedAt }, select: { id: true } });
-      await audit(tx, {
-        actor,
-        action: "recent_view.recorded",
-        entityType: ENTITY,
-        entityId: row.id,
-        before: existing ? { viewedAt: existing.viewedAt.toISOString() } : undefined,
-        after: { productId: v.publicId, viewedAt: v.viewedAt.toISOString() },
-        meta,
-      });
+      if (existing) await tx.recentView.update({ where: key, data: { viewedAt: v.viewedAt }, select: { id: true } });
+      else await tx.recentView.create({ data: { userId: ctx.user.id, productId, viewedAt: v.viewedAt }, select: { id: true } });
     }
   });
   try {

@@ -451,9 +451,8 @@ describe("INQ-06 read receipts", () => {
     // The buyer's own first message stays unread for the supplier.
     expect(await db.message.count({ where: { threadId: inq.id, senderId: w.owner.id, readAt: { not: null } } })).toBe(0);
     expect((await json(await post(markRead, w.viewer.jar, inq.publicId, "/read"))).markedCount).toBe(0);
-    const audits = await auditRows(inq.id);
-    expect(audits.map((a) => a.action)).toEqual(["inquiry.read"]);
-    expect(audits[0]!.actorRole).toBe("buyer:viewer");
+    // BR-GEN-24 (B-76, approved D-31): read receipts are per-user UI state, so no audit row is written.
+    expect(await auditRows(inq.id)).toEqual([]);
     const msgs = await json(await get(messages, w.owner.jar, inq.publicId, "/messages"));
     expect(msgs.items.filter((m: { side: string; readAt: string | null }) => m.side === "supplier" && m.readAt)).toHaveLength(2);
 

@@ -27,7 +27,7 @@ const recordView = (jar: Jar | undefined, body: unknown) => call(record, R, { ja
 const ids = (body: unknown) => (body as { items: { itemId: string }[] }).items.map((i) => i.itemId);
 
 describe("SAVE-02 save", () => {
-  it("owner, manager and viewer save products and suppliers (201, audit row); a repeat is 200 with the same row and no new audit", async () => {
+  it("owner, manager and viewer save products and suppliers (201, no audit row per BR-GEN-23); a repeat is 200 with the same row", async () => {
     const { owner, manager, viewer } = await buyerTeam();
     const p = await product();
     const s = await supplierCo();
@@ -36,11 +36,13 @@ describe("SAVE-02 save", () => {
       expect(res.status).toBe(201);
       const body = await json(res);
       expect(body).toMatchObject({ itemType: "product", itemId: p.publicId, product: { id: p.publicId, name: p.name }, supplier: null });
-      expect(await db.auditLog.count({ where: { entityId: body.id, action: "saved_item.created", actorId: m.id } })).toBe(1);
+      // BR-GEN-23 (B-65, approved D-31): per-user discovery state, no audit row.
+      expect(await db.auditLog.count({ where: { entityId: body.id } })).toBe(0);
+      expect(await db.savedItem.findUniqueOrThrow({ where: { id: body.id } })).toMatchObject({ userId: m.id, itemType: "product" });
       const again = await saveIt(m.jar, "product", p.publicId);
       expect(again.status).toBe(200);
       expect((await json(again)).id).toBe(body.id);
-      expect(await db.auditLog.count({ where: { entityId: body.id } })).toBe(1);
+      expect(await db.auditLog.count({ where: { entityId: body.id } })).toBe(0);
       const sup = await json(await saveIt(m.jar, "supplier", s.publicId));
       expect(sup).toMatchObject({ itemType: "supplier", itemId: s.publicId, product: null, supplier: { id: s.publicId, verificationLevel: "verified" } });
       expect(sup.supplier).not.toHaveProperty("contactEmail");
@@ -191,15 +193,14 @@ describe("SAVE-01 list", () => {
 });
 
 describe("SAVE-03 unsave", () => {
-  it("removes own saved item with an audit row (also when the item is no longer public); again → 404", async () => {
+  it("removes own saved item without an audit row (BR-GEN-23; also when the item is no longer public); again → 404", async () => {
     const b = await createBuyer("unsave");
     const p = await product();
     const saved = await json(await saveIt(b.jar, "product", p.publicId));
     await db.product.update({ where: { id: p.id }, data: { status: "archived", archivedAt: new Date() } });
     expect((await unsaveIt(b.jar, saved.id)).status).toBe(204);
     expect(await db.savedItem.count({ where: { id: saved.id } })).toBe(0);
-    const a = await db.auditLog.findFirstOrThrow({ where: { entityId: saved.id, action: "saved_item.deleted" } });
-    expect(a).toMatchObject({ actorId: b.id, before: expect.objectContaining({ itemType: "product", itemId: p.publicId }) });
+    expect(await db.auditLog.count({ where: { entityId: saved.id } })).toBe(0);
     expect((await unsaveIt(b.jar, saved.id)).status).toBe(404);
   });
 
@@ -220,7 +221,7 @@ describe("SAVE-03 unsave", () => {
 });
 
 describe("RECV-02 record a view", () => {
-  it("upserts (user, product) with viewed_at = now and an audit row per recorded view", async () => {
+  it("upserts (user, product) with viewed_at = now and writes no audit row (BR-GEN-23)", async () => {
     const { viewer } = await buyerTeam();
     const p = await product();
     expect((await recordView(viewer.jar, { productId: p.publicId })).status).toBe(204);
@@ -229,9 +230,8 @@ describe("RECV-02 record a view", () => {
     const second = await db.recentView.findUniqueOrThrow({ where: { userId_productId: { userId: viewer.id, productId: p.id } } });
     expect(second.id).toBe(first.id);
     expect(second.viewedAt.getTime()).toBeGreaterThanOrEqual(first.viewedAt.getTime());
-    const audits = await db.auditLog.findMany({ where: { entityId: first.id, action: "recent_view.recorded" } });
-    expect(audits.length).toBeGreaterThanOrEqual(1);
-    expect(audits[0]).toMatchObject({ actorId: viewer.id, entityType: "RecentView" });
+    expect(await db.auditLog.count({ where: { entityId: first.id } })).toBe(0);
+    expect(await db.auditLog.count({ where: { actorId: viewer.id, action: "recent_view.recorded" } })).toBe(0);
   });
 
   it("422 `unavailable` for non-public products and unknown ids; nothing recorded", async () => {

@@ -1,5 +1,5 @@
-// INQ-06 POST: mark the supplier messages of the thread read; `buyer.inquiries.view` (Viewers may mark read); audit
-// `inquiry.read` when markedCount > 0 (B-76 default); impersonation 403 (route wrapper); write rate limit.
+// INQ-06 POST: mark the supplier messages of the thread read; `buyer.inquiries.view` (Viewers may mark read); no
+// audit row (BR-GEN-24, B-76, approved D-31); impersonation 403 (route wrapper); write rate limit.
 import { route } from "@/server/http/route";
 import { inquiryParam, markBuyerInquiryRead } from "@/server/services/buyer-inquiries";
 

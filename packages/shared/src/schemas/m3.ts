@@ -562,15 +562,14 @@ export const TRADE_TRANSITION_AUDIT_EVENTS = [
   ...QUOTATION_TRANSITION_AUDIT_EVENTS,
 ] as const;
 /**
- * Plain-write audit actions (no status change, BR-GEN-07; ADR-008 item 2.2), including the B-76 items (read receipts,
- * RFQ saves) that stay audited under the proposed default (BR-GEN-24, CTO D6), the hold release / hide moves
+ * Plain-write audit actions (no status change, BR-GEN-07; ADR-008 item 2.2). Read receipts and RFQ save / unsave /
+ * not-interested are not audited (BR-GEN-24, B-76, approved D-31). Also the hold release / hide moves
  * (FF_TRADE_HOLD), the flag moves and `order.created` on accept (ADR-008 item 4.6, CTO D2).
  */
 export const TRADE_WRITE_AUDIT_EVENTS = [
   "inquiry.created",
   "inquiry.message_sent",
   "inquiry.internal_note_added",
-  "inquiry.read",
   "inquiry.quotation_requested",
   "inquiry.reported",
   "inquiry.assigned",
@@ -582,10 +581,6 @@ export const TRADE_WRITE_AUDIT_EVENTS = [
   "rfq.updated",
   "rfq.deadline_extended",
   "rfq.deleted",
-  "rfq.saved",
-  "rfq.unsaved",
-  "rfq.dismissed",
-  "rfq.dismissal_undone",
   "rfq.flagged",
   "rfq.flag_cleared",
   "rfq.released",

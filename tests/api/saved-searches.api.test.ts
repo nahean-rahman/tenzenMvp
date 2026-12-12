@@ -40,7 +40,7 @@ const issuePaths = async (res: Response) =>
   ((await json(res)).error.details.issues as { path: string }[]).map((i) => i.path);
 
 describe("SAVE-05 create", () => {
-  it("owner, manager and viewer save a search (201) with an audit row; the list returns it", async () => {
+  it("owner, manager and viewer save a search (201) without an audit row (BR-GEN-23); the list returns it", async () => {
     const { owner, manager, viewer } = await buyerTeam();
     for (const m of [owner, manager, viewer]) {
       const body = await make(m.jar, { alertsEnabled: true });
@@ -53,9 +53,9 @@ describe("SAVE-05 create", () => {
         lastRunAt: null,
         lastSeenAt: null,
       });
-      const a = await db.auditLog.findFirstOrThrow({ where: { entityId: body.id, action: "saved_search.created" } });
-      expect(a).toMatchObject({ actorId: m.id, entityType: "SavedSearch" });
-      expect(a.actorRole).toMatch(/^buyer:/);
+      // BR-GEN-23 (B-65, approved D-31): per-user discovery state, no audit row.
+      expect(await db.auditLog.count({ where: { entityId: body.id } })).toBe(0);
+      expect(await db.savedSearch.findUniqueOrThrow({ where: { id: body.id } })).toMatchObject({ userId: m.id, alertsEnabled: true });
     }
   });
 
@@ -225,11 +225,13 @@ describe("SAVE-06 update", () => {
     expect(seen.newMatchCount).toBe(0);
     expect(new Date(seen.lastSeenAt).getTime()).toBeGreaterThanOrEqual(before - 1000);
 
-    const rows = await db.auditLog.findMany({ where: { entityId: s.id, action: "saved_search.updated" }, orderBy: { createdAt: "asc" } });
-    expect(rows).toHaveLength(3);
-    expect(rows[0]!.before).toEqual({ name: "Jute bags under 5000 MOQ" });
-    expect(rows[0]!.after).toEqual({ name: "Renamed" });
-    expect(rows[2]!.after).toMatchObject({ newMatchCount: 0 });
+    // BR-GEN-23 (B-65, approved D-31): updates are stored but not audited.
+    expect(await db.auditLog.count({ where: { entityId: s.id } })).toBe(0);
+    expect(await db.savedSearch.findUniqueOrThrow({ where: { id: s.id } })).toMatchObject({
+      name: "Renamed",
+      alertsEnabled: true,
+      newMatchCount: 0,
+    });
   });
 
   it("422 for an empty body, markSeen false, alerts on a filter set, or a query the kind does not allow", async () => {
@@ -269,12 +271,12 @@ describe("SAVE-06 update", () => {
 });
 
 describe("SAVE-07 delete", () => {
-  it("soft-deletes with an audit row; a second delete is 404", async () => {
+  it("soft-deletes without an audit row (BR-GEN-23); a second delete is 404", async () => {
     const b = await createBuyer("ss-del");
     const s = await make(b.jar);
     expect((await del(b.jar, s.id)).status).toBe(204);
     expect((await db.savedSearch.findUniqueOrThrow({ where: { id: s.id } })).deletedAt).not.toBeNull();
-    expect(await db.auditLog.count({ where: { entityId: s.id, action: "saved_search.deleted", actorId: b.id } })).toBe(1);
+    expect(await db.auditLog.count({ where: { entityId: s.id } })).toBe(0);
     expect((await del(b.jar, s.id)).status).toBe(404);
   });
 });

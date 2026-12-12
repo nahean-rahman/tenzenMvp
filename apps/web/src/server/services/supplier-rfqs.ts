@@ -13,15 +13,13 @@
 // - Buyer summary without contact (BR-RFQ-13): country, business type, member-since year (detail), emailVerified.
 //   No buyer company name, people, email, phone, address or website ever leaves this module.
 // - Writes (SRFQ-03…06): owner / manager / sales (`supplier.rfqs.write`, route); a suspended company is 403
-//   `supplier_suspended` (B-25 off-behaviour); impersonation is refused by the route wrapper. A real change writes one
-//   audit row on the RFQ (`rfq.saved|unsaved|dismissed|dismissal_undone`; BR-GEN-07, B-76 default, CTO D6); a no-op
-//   writes none. Nothing here changes an RFQ or quotation status.
+//   `supplier_suspended` (B-25 off-behaviour); impersonation is refused by the route wrapper. They are per-user
+//   UI state and write no audit row (BR-GEN-24, B-76, approved D-31). Nothing here changes an RFQ or quotation status.
 import { Prisma } from "@tenzen/db";
 import {
   effectiveQuotationStatus,
   effectiveRfqStatus,
   roleGrants,
-  tradeAuditEntityType,
   type FlagKey,
   type PermissionKey,
   type QuotationStatus,
@@ -31,7 +29,7 @@ import {
   type SUPPLIER_RFQ_SORTS,
   type SUPPLIER_RFQ_VIEWS,
 } from "@tenzen/shared";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import type { RequestMeta } from "../audit";
 import { loadVisibility } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
@@ -456,28 +454,16 @@ async function visibleRfq(c: Caller, publicId: string) {
 const isUniqueViolation = (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 
 /** SRFQ-03: save for the calling user (`saved_items`, unique per user). */
-export async function saveSupplierRfq(ctx: SessionContext, publicId: string, meta: RequestMeta) {
+export async function saveSupplierRfq(ctx: SessionContext, publicId: string, _meta: RequestMeta) {
   const c = await supplierWriter(ctx);
   const rfq = await visibleRfq(c, publicId);
   const key = { userId: c.userId, itemType: "rfq" as const, itemId: rfq.id };
   const existing = await db().savedItem.findUnique({ where: { userId_itemType_itemId: key } });
   if (!existing) {
     try {
-      await db().$transaction(async (tx) => {
-        const row = await tx.savedItem.create({ data: key });
-        await audit(tx, {
-          actor: actorOf(ctx, "supplier"),
-          action: "rfq.saved",
-          entityType: tradeAuditEntityType("rfq.saved"),
-          entityId: rfq.id,
-          entityPublicId: rfq.publicId,
-          after: { saved: true },
-          metadata: { savedItemId: row.id, supplierId: c.companyId },
-          meta,
-        });
-      });
+      await db().savedItem.create({ data: key });
     } catch (err) {
-      // A concurrent save of the same RFQ by the same user won the unique race: already saved, no second audit row.
+      // A concurrent save of the same RFQ by the same user won the unique race: already saved.
       if (!isUniqueViolation(err)) throw err;
     }
   }
@@ -485,30 +471,15 @@ export async function saveSupplierRfq(ctx: SessionContext, publicId: string, met
 }
 
 /** SRFQ-04: remove the calling user's saved row. */
-export async function unsaveSupplierRfq(ctx: SessionContext, publicId: string, meta: RequestMeta) {
+export async function unsaveSupplierRfq(ctx: SessionContext, publicId: string, _meta: RequestMeta) {
   const c = await supplierWriter(ctx);
   const rfq = await visibleRfq(c, publicId);
-  await db().$transaction(async (tx) => {
-    const rows = await tx.savedItem.findMany({ where: { userId: c.userId, itemType: "rfq", itemId: rfq.id }, select: { id: true } });
-    const { count } = await tx.savedItem.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
-    if (count === 0) return;
-    await audit(tx, {
-      actor: actorOf(ctx, "supplier"),
-      action: "rfq.unsaved",
-      entityType: tradeAuditEntityType("rfq.unsaved"),
-      entityId: rfq.id,
-      entityPublicId: rfq.publicId,
-      before: { saved: true },
-      after: { saved: false },
-      metadata: { savedItemId: rows[0]!.id, supplierId: c.companyId },
-      meta,
-    });
-  });
+  await db().savedItem.deleteMany({ where: { userId: c.userId, itemType: "rfq", itemId: rfq.id } });
   return { rfqId: rfq.publicId, saved: false };
 }
 
 /** SRFQ-05: Not interested (per user while FF_RFQ_FEED_RULES is off, per company when on; B-72). */
-export async function dismissSupplierRfq(ctx: SessionContext, publicId: string, meta: RequestMeta) {
+export async function dismissSupplierRfq(ctx: SessionContext, publicId: string, _meta: RequestMeta) {
   const c = await supplierWriter(ctx);
   const flags = await getFlags();
   const scope = flags.FF_RFQ_FEED_RULES ? ("company" as const) : ("user" as const);
@@ -516,21 +487,9 @@ export async function dismissSupplierRfq(ctx: SessionContext, publicId: string, 
   const already = await db().rfqDismissal.findFirst({ where: { rfqId: rfq.id, ...dismissalScope(c, flags) }, select: { id: true } });
   if (!already) {
     try {
-      await db().$transaction(async (tx) => {
-        const row = await tx.rfqDismissal.create({ data: { rfqId: rfq.id, supplierId: c.companyId, userId: c.userId } });
-        await audit(tx, {
-          actor: actorOf(ctx, "supplier"),
-          action: "rfq.dismissed",
-          entityType: tradeAuditEntityType("rfq.dismissed"),
-          entityId: rfq.id,
-          entityPublicId: rfq.publicId,
-          after: { dismissed: true, scope },
-          metadata: { rfqDismissalId: row.id, supplierId: c.companyId },
-          meta,
-        });
-      });
+      await db().rfqDismissal.create({ data: { rfqId: rfq.id, supplierId: c.companyId, userId: c.userId } });
     } catch (err) {
-      // Same user, same RFQ, concurrent request (unique rfq + user): already dismissed, no second audit row.
+      // Same user, same RFQ, concurrent request (unique rfq + user): already dismissed.
       if (!isUniqueViolation(err)) throw err;
     }
   }
@@ -538,24 +497,9 @@ export async function dismissSupplierRfq(ctx: SessionContext, publicId: string, 
 }
 
 /** SRFQ-06 (FF_RFQ_FEED_RULES on; the route answers 404 while off): undo the company's dismissal. */
-export async function undoDismissSupplierRfq(ctx: SessionContext, publicId: string, meta: RequestMeta) {
+export async function undoDismissSupplierRfq(ctx: SessionContext, publicId: string, _meta: RequestMeta) {
   const c = await supplierWriter(ctx);
   const rfq = await visibleRfq(c, publicId);
-  await db().$transaction(async (tx) => {
-    const rows = await tx.rfqDismissal.findMany({ where: { rfqId: rfq.id, supplierId: c.companyId }, select: { id: true } });
-    const { count } = await tx.rfqDismissal.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
-    if (count === 0) return;
-    await audit(tx, {
-      actor: actorOf(ctx, "supplier"),
-      action: "rfq.dismissal_undone",
-      entityType: tradeAuditEntityType("rfq.dismissal_undone"),
-      entityId: rfq.id,
-      entityPublicId: rfq.publicId,
-      before: { dismissed: true },
-      after: { dismissed: false, scope: "company" },
-      metadata: { rfqDismissalIds: rows.map((r) => r.id), supplierId: c.companyId },
-      meta,
-    });
-  });
+  await db().rfqDismissal.deleteMany({ where: { rfqId: rfq.id, supplierId: c.companyId } });
   return { rfqId: rfq.publicId, dismissed: false, scope: "company" as const };
 }

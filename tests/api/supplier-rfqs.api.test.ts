@@ -444,7 +444,7 @@ describe("SRFQ-01/02 per-supplier response status (05 §8 + rejected / expired /
 });
 
 describe("SRFQ-03/04 save (per user)", () => {
-  it("save → saved list for that user only; repeat is a no-op without audit; unsave; audit rows rfq.saved / rfq.unsaved", async () => {
+  it("save → saved list for that user only; repeat is a no-op; unsave; no audit rows (BR-GEN-24)", async () => {
     const r = await makeRfq();
     const s1 = await save(m.sales!.jar, r.publicId);
     expect(s1.status).toBe(200);
@@ -456,14 +456,14 @@ describe("SRFQ-03/04 save (per user)", () => {
     expect(card.saved).toBe(true);
     expect((await json(await detail(m.owner!.jar, r.publicId))).saved).toBe(false);
 
-    const rows = await audits(r.id);
-    expect(rows.map((a) => a.action)).toEqual(["rfq.saved"]);
-    expect(rows[0]).toMatchObject({ actorId: m.sales!.id, entityPublicId: r.publicId });
+    // BR-GEN-24 (B-76, approved D-31): per-user UI state, no audit row.
+    expect(await audits(r.id)).toEqual([]);
+    expect(await db.savedItem.count({ where: { userId: m.sales!.id, itemType: "rfq", itemId: r.id } })).toBe(1);
 
     const u1 = await unsave(m.sales!.jar, r.publicId);
     expect(await json(u1)).toEqual({ rfqId: r.publicId, saved: false });
     expect(await json(await unsave(m.sales!.jar, r.publicId))).toEqual({ rfqId: r.publicId, saved: false });
-    expect((await audits(r.id)).map((a) => a.action)).toEqual(["rfq.saved", "rfq.unsaved"]);
+    expect(await audits(r.id)).toEqual([]);
     expect(await db.savedItem.count({ where: { itemType: "rfq", itemId: r.id } })).toBe(0);
   });
 
@@ -477,7 +477,7 @@ describe("SRFQ-03/04 save (per user)", () => {
 });
 
 describe("SRFQ-05/06 Not interested (B-72)", () => {
-  it("flag off: hides for the marking user only, scope user, audited once; dismissed=true is 422; undo is 404", async () => {
+  it("flag off: hides for the marking user only, scope user, not audited (BR-GEN-24); dismissed=true is 422; undo is 404", async () => {
     await withFlag("FF_RFQ_FEED_RULES", false, async () => {
       const r = await makeRfq();
       const res = await dismiss(m.sales!.jar, r.publicId);
@@ -490,15 +490,14 @@ describe("SRFQ-05/06 Not interested (B-72)", () => {
       expect((await json(await detail(m.owner!.jar, r.publicId))).dismissed).toBe(false);
       expect((await feed(m.sales!.jar, "&dismissed=true")).status).toBe(422);
       expect((await undo(m.sales!.jar, r.publicId)).status).toBe(404);
-      const rows = await audits(r.id);
-      expect(rows.map((a) => a.action)).toEqual(["rfq.dismissed"]);
-      expect(rows[0]!.actorId).toBe(m.sales!.id);
+      expect(await audits(r.id)).toEqual([]);
+      expect(await db.rfqDismissal.count({ where: { rfqId: r.id, userId: m.sales!.id } })).toBe(1);
       // Dismissing changes nothing on the RFQ.
       expect((await db.rfq.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("published");
     });
   });
 
-  it("flag on: hides for the whole company, dismissed=true lists it, a colleague undoes it (audited), repeat undo is a no-op", async () => {
+  it("flag on: hides for the whole company, dismissed=true lists it, a colleague undoes it (not audited), repeat undo is a no-op", async () => {
     await withFlag("FF_RFQ_FEED_RULES", true, async () => {
       const r = await makeRfq();
       expect(await json(await dismiss(m.sales!.jar, r.publicId))).toEqual({ rfqId: r.publicId, dismissed: true, scope: "company" });
@@ -524,10 +523,8 @@ describe("SRFQ-05/06 Not interested (B-72)", () => {
       expect(await json(u)).toEqual({ rfqId: r.publicId, dismissed: false, scope: "company" });
       expect(await json(await undo(m.owner!.jar, r.publicId))).toMatchObject({ dismissed: false });
       expect(await feedIds(m.sales!.jar, "&view=all")).toContain(r.publicId);
-      expect((await audits(r.id)).map((a) => [a.action, a.actorId])).toEqual([
-        ["rfq.dismissed", m.sales!.id],
-        ["rfq.dismissal_undone", m.owner!.id],
-      ]);
+      expect(await audits(r.id)).toEqual([]);
+      expect(await db.rfqDismissal.count({ where: { rfqId: r.id } })).toBe(0);
       // Viewer / logistics / finance cannot undo.
       expect((await undo(m.viewer!.jar, r.publicId)).status).toBe(403);
     });

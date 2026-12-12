@@ -8522,7 +8522,7 @@ paths:
       operationId: saveItem
       summary: Save a product or supplier
       tags: [Saved and recent]
-      description: "Set-style: saving an item that is already saved returns 200 with the existing row; a new save returns 201. Only items that pass BR-DISC-05 can be saved (422 `unavailable` on `itemId` otherwise). A guest is sent through the auth modal first and the save resumes after sign-in (BR-AUTH-16).\n\nAudit (BR-GEN-07; the proposed exemption BR-GEN-23 / B-65 is not approved): every new save writes `saved_item.created`; a repeat that changes nothing writes no row.\n\nPermission: `account.saved.manage`. Audit: `saved_item.created`.\n\nOwnership: saved_item.user_id := caller."
+      description: "Set-style: saving an item that is already saved returns 200 with the existing row; a new save returns 201. Only items that pass BR-DISC-05 can be saved (422 `unavailable` on `itemId` otherwise). A guest is sent through the auth modal first and the save resumes after sign-in (BR-AUTH-16).\n\nNo audit row: saved items are per-user discovery state (BR-GEN-23, B-65, approved D-31).\n\nPermission: `account.saved.manage`. Audit: none (BR-GEN-23).\n\nOwnership: saved_item.user_id := caller."
       requestBody:
         required: true
         content:
@@ -8558,18 +8558,18 @@ paths:
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "saved_item.user_id := caller"
       x-entities: [SavedItem]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-permission: account.saved.manage
-      x-audit-event: [saved_item.created]
+      x-audit-event: []
       x-public-visibility: BR-DISC-05
   /api/v1/me/saved-items/{savedItemId}:
     delete:
       operationId: unsaveItem
       summary: Unsave
       tags: [Saved and recent]
-      description: "Removes the caller's saved item (hard delete). Another user's id, or an id already removed, is 404; the UI treats 404 as \"not saved\". Works even when the item is no longer public.\n\nPermission: `account.saved.manage`. Audit: `saved_item.deleted` (BR-GEN-07; B-65 open).\n\nOwnership: saved_item.user_id = caller."
+      description: "Removes the caller's saved item (hard delete). Another user's id, or an id already removed, is 404; the UI treats 404 as \"not saved\". Works even when the item is no longer public.\n\nPermission: `account.saved.manage`. Audit: none (BR-GEN-23, B-65, approved D-31).\n\nOwnership: saved_item.user_id = caller."
       parameters:
         - name: savedItemId
           in: path
@@ -8595,11 +8595,11 @@ paths:
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "saved_item.user_id = caller"
       x-entities: [SavedItem]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-permission: account.saved.manage
-      x-audit-event: [saved_item.deleted]
+      x-audit-event: []
   /api/v1/me/saved-searches:
     get:
       operationId: listSavedSearches
@@ -8649,7 +8649,7 @@ paths:
       operationId: createSavedSearch
       summary: Save this search or filter set (D-10, flag FF_SAVED_SEARCHES)
       tags: [Saved and recent]
-      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\n\"Save this search\" on WF-003 and the WF-113 overlay, and \"New saved search\" on WF-013. `query` is validated with the same shared schema as the CATL-02 (`type: products`) or CATL-05 (`type: suppliers`) query parameters, so a stored query always replays; `page`, `pageSize` and `facets` are not stored. A `filter_set` must not contain `q`. `alertsEnabled` is allowed only for `kind = search` and `type = products` (BR-DISC-17 counts newly published products).\n\nPermission: `account.saved.manage`. Audit: `saved_search.created` (BR-GEN-07; B-65 open).\n\nOwnership: saved_search.user_id := caller."
+      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\n\"Save this search\" on WF-003 and the WF-113 overlay, and \"New saved search\" on WF-013. `query` is validated with the same shared schema as the CATL-02 (`type: products`) or CATL-05 (`type: suppliers`) query parameters, so a stored query always replays; `page`, `pageSize` and `facets` are not stored. A `filter_set` must not contain `q`. `alertsEnabled` is allowed only for `kind = search` and `type = products` (BR-DISC-17 counts newly published products).\n\nPermission: `account.saved.manage`. Audit: none (BR-GEN-23, B-65, approved D-31). B-67: at most 25 saved searches per user, 10 with alerts (429 `RATE_LIMITED`, reason `saved_search_limit` / `saved_search_alert_limit`, nothing written).\n\nOwnership: saved_search.user_id := caller."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -8685,18 +8685,18 @@ paths:
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "saved_search.user_id := caller"
       x-entities: [SavedSearch]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: key-optional
       x-rate-limit: write
       x-feature-flag: FF_SAVED_SEARCHES
       x-permission: account.saved.manage
-      x-audit-event: [saved_search.created]
+      x-audit-event: []
   /api/v1/me/saved-searches/{savedSearchId}:
     patch:
       operationId: updateSavedSearch
       summary: Rename, change query, toggle alerts or mark new matches seen (D-10, flag FF_SAVED_SEARCHES)
       tags: [Saved and recent]
-      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nWF-013 Rename, alert toggle and \"Run\" (the UI opens the stored query and sends `markSeen: true`, which sets `lastSeenAt = now` and `newMatchCount = 0`). Same validation as SAVE-05. A saved search has one owner, so it carries no ADR-005 version (last write wins).\n\nPermission: `account.saved.manage`. Audit: `saved_search.updated` (BR-GEN-07; B-65 open).\n\nOwnership: saved_search.user_id = caller."
+      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nWF-013 Rename, alert toggle and \"Run\" (the UI opens the stored query and sends `markSeen: true`, which sets `lastSeenAt = now` and `newMatchCount = 0`). Same validation as SAVE-05. A saved search has one owner, so it carries no ADR-005 version (last write wins).\n\nPermission: `account.saved.manage`. Audit: none (BR-GEN-23, B-65, approved D-31). Turning alerts on for an 11th search answers 429 `RATE_LIMITED` reason `saved_search_alert_limit` (B-67).\n\nOwnership: saved_search.user_id = caller."
       parameters:
         - name: savedSearchId
           in: path
@@ -8734,17 +8734,17 @@ paths:
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "saved_search.user_id = caller"
       x-entities: [SavedSearch]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-feature-flag: FF_SAVED_SEARCHES
       x-permission: account.saved.manage
-      x-audit-event: [saved_search.updated]
+      x-audit-event: []
     delete:
       operationId: deleteSavedSearch
       summary: Delete a saved search or filter set (D-10, flag FF_SAVED_SEARCHES)
       tags: [Saved and recent]
-      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nSoft delete (`deleted_at`); a deleted search no longer alerts. Another user's id, or one already deleted, is 404.\n\nPermission: `account.saved.manage`. Audit: `saved_search.deleted` (BR-GEN-07; B-65 open).\n\nOwnership: saved_search.user_id = caller."
+      description: "D-10 proposed screen: served only while feature flag `FF_SAVED_SEARCHES` is on; otherwise 404 NOT_FOUND.\n\nSoft delete (`deleted_at`); a deleted search no longer alerts. Another user's id, or one already deleted, is 404.\n\nPermission: `account.saved.manage`. Audit: none (BR-GEN-23, B-65, approved D-31).\n\nOwnership: saved_search.user_id = caller."
       parameters:
         - name: savedSearchId
           in: path
@@ -8770,12 +8770,12 @@ paths:
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "saved_search.user_id = caller"
       x-entities: [SavedSearch]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-feature-flag: FF_SAVED_SEARCHES
       x-permission: account.saved.manage
-      x-audit-event: [saved_search.deleted]
+      x-audit-event: []
   /api/v1/me/recently-viewed:
     get:
       operationId: listRecentlyViewed
@@ -8820,7 +8820,7 @@ paths:
       operationId: recordProductView
       summary: Record a product view (upsert)
       tags: [Saved and recent]
-      description: "Called by the product page (WF-006) for a signed-in buyer. BR-DISC-03: upserts the (user, product) RecentView with `viewed_at = now`. Only products in CATL-03 state `available` are recorded (422 `unavailable` on `productId` otherwise). Callers without a buyer membership get 403; the page simply skips the call for them.\n\nGuest merge (BR-DISC-19, FF_GUEST_RECENTLY_VIEWED, B-63): while the flag is on, the body may instead carry `items` (at most 10 browser-stored views with their `viewedAt`, not in the future) right after sign-in; each is upserted keeping the later `viewedAt`. While the flag is off, `items` is 422.\n\nAudit (BR-GEN-07; the exemption BR-GEN-23 / B-65 is open): each recorded view writes `recent_view.recorded` (one row per product per call).\n\nPermission: `account.saved.manage`. Audit: `recent_view.recorded`.\n\nOwnership: recent_view.user_id := caller."
+      description: "Called by the product page (WF-006) for a signed-in buyer. BR-DISC-03: upserts the (user, product) RecentView with `viewed_at = now`. Only products in CATL-03 state `available` are recorded (422 `unavailable` on `productId` otherwise). Callers without a buyer membership get 403; the page simply skips the call for them.\n\nGuest merge (BR-DISC-19, FF_GUEST_RECENTLY_VIEWED, B-63): while the flag is on, the body may instead carry `items` (at most 10 browser-stored views with their `viewedAt`, not in the future) right after sign-in; each is upserted keeping the later `viewedAt`. While the flag is off, `items` is 422.\n\nNo audit row: recently viewed is per-user discovery state (BR-GEN-23, B-65, approved D-31).\n\nPermission: `account.saved.manage`. Audit: none (BR-GEN-23).\n\nOwnership: recent_view.user_id := caller."
       requestBody:
         required: true
         content:
@@ -8846,11 +8846,11 @@ paths:
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "recent_view.user_id := caller"
       x-entities: [RecentView]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-permission: account.saved.manage
-      x-audit-event: [recent_view.recorded]
+      x-audit-event: []
       x-public-visibility: BR-DISC-05
       x-behaviour-flags: [FF_GUEST_RECENTLY_VIEWED]
   /api/v1/buyer/company:
@@ -9753,7 +9753,7 @@ paths:
       operationId: markBuyerInquiryRead
       summary: "Mark the thread read"
       tags: [Inquiries]
-      description: "Sets `read_at = now()` on every supplier message of the thread that is still unread (internal notes are never touched). Read state is per message, so one member reading marks it read for the company. Repeating the call is a no-op (`markedCount: 0`).\n\nAudit (CTO D6 clarification): an AuditLog row `inquiry.read` is written whenever `markedCount > 0` (BR-GEN-07). The exemption for read receipts is BR-GEN-24, proposed (B-76); until the founder approves it the row is written. Impersonation is read-only: 403 `impersonation_read_only` (the staff member's reading does not mark messages read).\n\nPermission: `buyer.inquiries.view` (Viewers may mark read). Audit: `inquiry.read`.\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
+      description: "Sets `read_at = now()` on every supplier message of the thread that is still unread (internal notes are never touched). Read state is per message, so one member reading marks it read for the company. Repeating the call is a no-op (`markedCount: 0`).\n\nNo audit row: read receipts are per-user UI state (BR-GEN-24, B-76, approved D-31). Impersonation is read-only: 403 `impersonation_read_only` (the staff member's reading does not mark messages read).\n\nPermission: `buyer.inquiries.view` (Viewers may mark read). Audit: none (BR-GEN-24).\n\nOwnership: inquiry.buyer_company_id = caller's active buyer company."
       parameters:
         - name: inquiryId
           in: path
@@ -9783,11 +9783,11 @@ paths:
       x-roles: ["buyer:owner", "buyer:manager", "buyer:viewer"]
       x-ownership: "inquiry.buyer_company_id = caller's active buyer company"
       x-entities: [Message]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-permission: buyer.inquiries.view
-      x-audit-event: [inquiry.read]
+      x-audit-event: []
   /api/v1/buyer/inquiries/{inquiryId}/request-quotation:
     post:
       operationId: requestInquiryQuotation
@@ -10208,7 +10208,7 @@ paths:
       operationId: markSupplierInquiryRead
       summary: "Mark the thread read"
       tags: [Inquiries]
-      description: "Sets `read_at = now()` on every buyer message of the thread that is still unread. Repeating is a no-op (`markedCount: 0`). With FF_INQUIRY_STATUS_AUTOMATION on (BR-INQ-13 proposed, B-05) the first read by a supplier member moves `sent` → `awaiting_supplier` (system transition `supplier_opened`, audit `inquiry.awaiting_supplier`, ADR-008); off, status never changes here.\n\nAudit (CTO D6 clarification): an AuditLog row `inquiry.read` whenever `markedCount > 0` (BR-GEN-07; exemption BR-GEN-24 proposed, B-76). Impersonation is read-only: 403 `impersonation_read_only`.\n\nPermission: `supplier.inquiries.view`. Audit: `inquiry.read` (+ `inquiry.awaiting_supplier` with the flag on).\n\nOwnership: inquiry.supplier_id = caller's active supplier company."
+      description: "Sets `read_at = now()` on every buyer message of the thread that is still unread. Repeating is a no-op (`markedCount: 0`). With FF_INQUIRY_STATUS_AUTOMATION on (BR-INQ-13 proposed, B-05) the first read by a supplier member moves `sent` → `awaiting_supplier` (system transition `supplier_opened`, audit `inquiry.awaiting_supplier`, ADR-008); off, status never changes here.\n\nNo audit row for the read receipt itself (BR-GEN-24, B-76, approved D-31). Impersonation is read-only: 403 `impersonation_read_only`.\n\nPermission: `supplier.inquiries.view`. Audit: `inquiry.awaiting_supplier` with the flag on only (the read receipt is not audited, BR-GEN-24).\n\nOwnership: inquiry.supplier_id = caller's active supplier company."
       parameters:
         - name: inquiryId
           in: path
@@ -10242,7 +10242,7 @@ paths:
       x-idempotency: "yes"
       x-rate-limit: write
       x-permission: supplier.inquiries.view
-      x-audit-event: [inquiry.read, inquiry.awaiting_supplier]
+      x-audit-event: [inquiry.awaiting_supplier]
       x-behaviour-flags: [FF_INQUIRY_STATUS_AUTOMATION]
   /api/v1/supplier/inquiries/{inquiryId}/assign:
     post:
@@ -11232,7 +11232,7 @@ paths:
       operationId: saveSupplierRfq
       summary: "Save the RFQ"
       tags: [RFQs]
-      description: "WF-046 \"Save RFQ\". Saves the RFQ for the **calling user** (`saved_items`, `item_type = rfq`, unique per user; B-72 default and off-behaviour alike). Saving an already saved RFQ is a no-op (200, no audit row). Roles (CTO D6, spec 12 \"Inquiries & RFQs\": Logistics and Viewer have view only): owner, manager, sales. Audit (CTO D6 clarification): an AuditLog row is written on every change (BR-GEN-07); the exemption BR-GEN-24 is proposed (B-76) and only the founder can drop it. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: `rfq.saved`.\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
+      description: "WF-046 \"Save RFQ\". Saves the RFQ for the **calling user** (`saved_items`, `item_type = rfq`, unique per user; B-72 default and off-behaviour alike). Saving an already saved RFQ is a no-op (200). Roles (CTO D6, spec 12 \"Inquiries & RFQs\": Logistics and Viewer have view only): owner, manager, sales. No audit row: per-user UI state (BR-GEN-24, B-76, approved D-31). A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: none (BR-GEN-24).\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
       parameters:
         - name: rfqId
           in: path
@@ -11262,16 +11262,16 @@ paths:
       x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
       x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
       x-entities: [SavedItem]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-permission: supplier.rfqs.write
-      x-audit-event: [rfq.saved]
+      x-audit-event: []
     delete:
       operationId: unsaveSupplierRfq
       summary: "Unsave the RFQ"
       tags: [RFQs]
-      description: "Removes the calling user's saved row. Not saved → no-op (200 `saved: false`, no audit row). An RFQ the company can no longer see (RFQ_VISIBLE fails) is 404; its saved row is simply no longer listed. Roles (CTO D6, spec 12 \"Inquiries & RFQs\": Logistics and Viewer have view only): owner, manager, sales. Audit (CTO D6 clarification): an AuditLog row is written on every change (BR-GEN-07); the exemption BR-GEN-24 is proposed (B-76) and only the founder can drop it. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: `rfq.unsaved`.\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
+      description: "Removes the calling user's saved row. Not saved → no-op (200 `saved: false`). An RFQ the company can no longer see (RFQ_VISIBLE fails) is 404; its saved row is simply no longer listed. Roles (CTO D6, spec 12 \"Inquiries & RFQs\": Logistics and Viewer have view only): owner, manager, sales. No audit row: per-user UI state (BR-GEN-24, B-76, approved D-31). A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: none (BR-GEN-24).\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
       parameters:
         - name: rfqId
           in: path
@@ -11301,17 +11301,17 @@ paths:
       x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
       x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
       x-entities: [SavedItem]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-permission: supplier.rfqs.write
-      x-audit-event: [rfq.unsaved]
+      x-audit-event: []
   /api/v1/supplier/rfqs/{rfqId}/not-interested:
     post:
       operationId: dismissSupplierRfq
       summary: "Mark Not interested"
       tags: [RFQs]
-      description: "WF-046 \"Not interested\" (05 §8). Stores an `rfq_dismissals` row (S2) and hides the RFQ from the feed (SRFQ-01). FF_RFQ_FEED_RULES (BR-RFQ-19 proposed, B-72) **off**: Matching = the RFQ category is one of the company's main categories (exact); Not interested hides the RFQ for the marking user only (no undo); `buyer.emailVerified` is null (the card shows country and type only). **On**: Matching also covers ancestor categories; Not interested hides it for the whole company and can be undone (SRFQ-06, `dismissed=true` lists them); `buyer.emailVerified` shows \"Email verified\". Already dismissed → no-op (200, no audit row). Dismissing does not change the RFQ or any quotation and is not shown to the buyer. Audit (CTO D6 clarification): an AuditLog row is written on every change (BR-GEN-07); the exemption BR-GEN-24 is proposed (B-76) and only the founder can drop it. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: `rfq.dismissed`.\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
+      description: "WF-046 \"Not interested\" (05 §8). Stores an `rfq_dismissals` row (S2) and hides the RFQ from the feed (SRFQ-01). FF_RFQ_FEED_RULES (BR-RFQ-19 proposed, B-72) **off**: Matching = the RFQ category is one of the company's main categories (exact); Not interested hides the RFQ for the marking user only (no undo); `buyer.emailVerified` is null (the card shows country and type only). **On**: Matching also covers ancestor categories; Not interested hides it for the whole company and can be undone (SRFQ-06, `dismissed=true` lists them); `buyer.emailVerified` shows \"Email verified\". Already dismissed → no-op (200). Dismissing does not change the RFQ or any quotation and is not shown to the buyer. No audit row: per-user UI state (BR-GEN-24, B-76, approved D-31). A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: none (BR-GEN-24).\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
       parameters:
         - name: rfqId
           in: path
@@ -11341,17 +11341,17 @@ paths:
       x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
       x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
       x-entities: [RfqDismissal]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-permission: supplier.rfqs.write
-      x-audit-event: [rfq.dismissed]
+      x-audit-event: []
       x-behaviour-flags: [FF_RFQ_FEED_RULES]
     delete:
       operationId: undoDismissSupplierRfq
       summary: "Undo Not interested"
       tags: [RFQs]
-      description: "Proposed (BR-RFQ-19, B-72): served only while feature flag `FF_RFQ_FEED_RULES` is on; otherwise 404 NOT_FOUND.\n\nRemoves the company's `rfq_dismissals` row so the RFQ shows in the feeds again (undo from the `dismissed=true` \"Hidden\" filter of SRFQ-01). Any member with the permission may undo a dismissal made by a colleague (per company). Not dismissed → no-op (200 `dismissed: false`, no audit row). Audit (CTO D6 clarification): an AuditLog row is written on every change (BR-GEN-07); the exemption BR-GEN-24 is proposed (B-76) and only the founder can drop it. A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: `rfq.dismissal_undone`.\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
+      description: "Proposed (BR-RFQ-19, B-72): served only while feature flag `FF_RFQ_FEED_RULES` is on; otherwise 404 NOT_FOUND.\n\nRemoves the company's `rfq_dismissals` row so the RFQ shows in the feeds again (undo from the `dismissed=true` \"Hidden\" filter of SRFQ-01). Any member with the permission may undo a dismissal made by a colleague (per company). Not dismissed → no-op (200 `dismissed: false`). No audit row: per-user UI state (BR-GEN-24, B-76, approved D-31). A member of a suspended supplier company gets 403 `supplier_suspended` (ROLES \"Suspended supplier company\"; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off-behaviour, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`. \n\nPermission: `supplier.rfqs.write`. Audit: none (BR-GEN-24).\n\nOwnership: RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)."
       parameters:
         - name: rfqId
           in: path
@@ -11381,12 +11381,12 @@ paths:
       x-roles: ["supplier:owner", "supplier:manager", "supplier:sales"]
       x-ownership: "RFQ_VISIBLE: rfq visible to caller's supplier (status published, quotes_received or shortlisted, or the supplier already quoted on it; visibility all_verified → supplier active / exporters_only → Verified Exporter or higher / invited → supplier invited)"
       x-entities: [RfqDismissal]
-      x-audit: "yes"
+      x-audit: "no"
       x-idempotency: "yes"
       x-rate-limit: write
       x-feature-flag: FF_RFQ_FEED_RULES
       x-permission: supplier.rfqs.write
-      x-audit-event: [rfq.dismissal_undone]
+      x-audit-event: []
   /api/v1/buyer/quotations:
     get:
       operationId: listBuyerQuotations
@@ -19244,7 +19244,7 @@ paths:
       operationId: adminAssignDispute
       summary: "Assign owner"
       tags: [Disputes]
-      description: "06 §12 \"Assign owner\" (WORKFLOWS: guarded non-status update). Allowed in `open`, `investigating`, `waiting_info` (else 409 `invalid_state_transition`, attemptedAction `assign`). `ownerId` must be an active staff user holding `admin.disputes.manage` (422 `not_assignable`). Sets `owner_id`, `assigned_at`; the same owner again is a no-op (200, no audit row). Audit `dispute.assigned`; `dispute_events` `assigned` (staff-only). Notice: none. Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: yes.\n\nPermission: `admin.disputes.manage`. Audit: `dispute.assigned`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "06 §12 \"Assign owner\" (WORKFLOWS: guarded non-status update). Allowed in `open`, `investigating`, `waiting_info` (else 409 `invalid_state_transition`, attemptedAction `assign`). `ownerId` must be an active staff user holding `admin.disputes.manage` (422 `not_assignable`). Sets `owner_id`, `assigned_at`; the same owner again is a no-op (200). Audit `dispute.assigned`; `dispute_events` `assigned` (staff-only). Notice: none. Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: yes.\n\nPermission: `admin.disputes.manage`. Audit: `dispute.assigned`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: disputeId
           in: path
@@ -20149,7 +20149,7 @@ paths:
       operationId: supportAssignTicket
       summary: "Assign (Open -> Assigned)"
       tags: [Support]
-      description: "WF-079 \"Assign\" and WF-080 manual assignment (BR-TKT-10; automatic routing only with FF_TICKET_AUTO_ROUTING, BR-TKT-16, B-30). `support.tickets.manage` (scope §3 fix; `ticketMachine` `assign` actor). `open → assigned` (`assign`); on `assigned` / `pending` a reassignment is a guarded non-status update; `resolved` / `closed` → 409 `invalid_state_transition`. The assignee must be an active staff user holding `support.tickets.work` whose scope covers the ticket category (422 `not_assignable`); the same assignee again is a no-op (200, no audit row). Audit `ticket.assigned`; `ticket_events` `assigned` (metadata `assigneeName`). Notice: the new assignee (in-app, `ticket.status`). Runs in one transaction (ADR-011 item 1; tickets take no trade lock, ticket merge locks both tickets in ascending id): the status re-read, a status-guarded update with `version` + 1 (count 1, else 409 `concurrent_update`), the audit row and the `ticket_events` row in the same transaction (BR-GEN-06, CTO D9). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity = ticket`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched `ticketMachine` row is 403. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: yes.\n\nPermission: `support.tickets.manage`. Audit: `ticket.assigned`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "WF-079 \"Assign\" and WF-080 manual assignment (BR-TKT-10; automatic routing only with FF_TICKET_AUTO_ROUTING, BR-TKT-16, B-30). `support.tickets.manage` (scope §3 fix; `ticketMachine` `assign` actor). `open → assigned` (`assign`); on `assigned` / `pending` a reassignment is a guarded non-status update; `resolved` / `closed` → 409 `invalid_state_transition`. The assignee must be an active staff user holding `support.tickets.work` whose scope covers the ticket category (422 `not_assignable`); the same assignee again is a no-op (200). Audit `ticket.assigned`; `ticket_events` `assigned` (metadata `assigneeName`). Notice: the new assignee (in-app, `ticket.status`). Runs in one transaction (ADR-011 item 1; tickets take no trade lock, ticket merge locks both tickets in ascending id): the status re-read, a status-guarded update with `version` + 1 (count 1, else 409 `concurrent_update`), the audit row and the `ticket_events` row in the same transaction (BR-GEN-06, CTO D9). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity = ticket`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched `ticketMachine` row is 403. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: yes.\n\nPermission: `support.tickets.manage`. Audit: `ticket.assigned`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: ticketId
           in: path
