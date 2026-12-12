@@ -221,12 +221,20 @@ describe("PRD-12..14 CSV import", () => {
     expect(big.errors[0].message).toContain("500");
   }, 60_000);
 
-  it("an unverified company can't import products for review (403 supplier_not_verified)", async () => {
+  it("an unverified company imports products for review only with FF_UNVERIFIED_SUPPLIER_LISTING (B-09); off → 403 supplier_not_verified", async () => {
     const U = await verifiedSupplier({ level: "unverified" });
+    // Off branch, kept for production (approved flags stay off there, D-31).
+    await withFlag("FF_UNVERIFIED_SUPPLIER_LISTING", false, async () => {
+      const f = await csvUpload(U.owner.id, U.company.id, await submitCsv(U.owner.id, U.company.id));
+      const res = await call(createImport, I, { jar: U.owner.jar, body: { uploadId: f.id, categoryId: category.id } });
+      expect(res.status).toBe(403);
+      expect((await json(res)).error.details.reason).toBe("supplier_not_verified");
+    });
+    // On (B-09 approved, the default outside production): unverified suppliers may submit products for moderation.
     const f = await csvUpload(U.owner.id, U.company.id, await submitCsv(U.owner.id, U.company.id));
     const res = await call(createImport, I, { jar: U.owner.jar, body: { uploadId: f.id, categoryId: category.id } });
-    expect(res.status).toBe(403);
-    expect((await json(res)).error.details.reason).toBe("supplier_not_verified");
+    expect(res.status).toBe(202);
+    expect(await json(res)).toMatchObject({ status: "ready", rowsTotal: 5, rowsValid: 1 });
   });
 
   it("a file with no valid rows fails; a missing header fails; another user's upload is 422; sales 403; 401", async () => {

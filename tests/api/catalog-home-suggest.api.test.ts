@@ -234,7 +234,9 @@ describe("BR-DISC-05: every public read goes through the one predicate", () => {
       inSearch: false,
       inSupplierList: false,
       inSuggest: false,
-      pdpState: 404,
+      // B-61 (a) approved (D-31, FF_UNVERIFIED_PRODUCT_PAGE on outside production): the page opens with the grey
+      // notice but stays out of search, related lists and the sitemap. Off (production) it is 404 (catalog-detail).
+      pdpState: "supplier_unverified",
       inRelated: false,
       profileStatus: "unverified",
       catalogTotal: 0,

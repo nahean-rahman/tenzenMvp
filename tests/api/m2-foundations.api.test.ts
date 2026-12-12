@@ -568,7 +568,7 @@ describe("UPL-09 follows BR-DISC-05 (CTO decision D11a)", () => {
     expect(await served(img)).toBe(404);
   });
 
-  it("company assets: served for a listable supplier only (BR-DISC-14 proposed and off)", async () => {
+  it("company assets: served for a listable supplier; for an unverified one only with FF_UNVERIFIED_PROFILE_MEDIA (BR-DISC-14, B-61 approved D-31)", async () => {
     const s = await createSupplier("upl09-logo");
     const logo = await uploadPng(s.jar, "company_logo");
     await db.fileObject.update({
@@ -580,6 +580,14 @@ describe("UPL-09 follows BR-DISC-05 (CTO decision D11a)", () => {
       where: { id: s.company.id },
       data: { verificationLevel: "unverified" },
     });
+    // On (the default outside production since D-31): the unverified profile keeps its logo.
+    expect(await served(logo)).toBe(200);
+    // Off (production keeps approved flags off): only a listable supplier's assets are served.
+    await withFlag("FF_UNVERIFIED_PROFILE_MEDIA", false, async () => {
+      expect(await served(logo)).toBe(404);
+    });
+    // Suspended: never served, whatever the flag.
+    await db.supplierCompany.update({ where: { id: s.company.id }, data: { status: "suspended" } });
     expect(await served(logo)).toBe(404);
   });
 

@@ -108,7 +108,8 @@ describe("SAVE-05 create", () => {
       [{ query: { type: "products", yearsInBusiness: ["10+"] } }, "query.yearsInBusiness"],
       [{ query: { type: "suppliers", moqMax: 10 } }, "query.moqMax"],
       [{ query: { type: "suppliers", employeeRange: ["lots"] } }, "query.employeeRange.0"],
-      [{ query: { type: "products", supplierType: ["exporter"] } }, "query.supplierType.0"],
+      // FF_SUPPLIER_TYPE_BUCKETS on (B-63 (a) approved, D-31): stored-only types don't replay; off case below.
+      [{ query: { type: "products", supplierType: ["buying_house"] } }, "query.supplierType.0"],
       [{ query: { type: "suppliers", responseRateMin: 90 } }, "query.responseRateMin"],
       [{ query: { type: "products", sort: "response_rate_desc" } }, "query.sort"],
       [{ query: { type: "products", category: "no-such-category" } }, "query.category"],
@@ -125,6 +126,12 @@ describe("SAVE-05 create", () => {
       expect(res.status, JSON.stringify(over)).toBe(422);
       if (path) expect(await issuePaths(res), JSON.stringify(over)).toContain(path);
     }
+    // Off (production keeps approved flags off): the `exporter` bucket would not replay.
+    await withFlag("FF_SUPPLIER_TYPE_BUCKETS", false, async () => {
+      const res = await call(create, P, { jar: b.jar, body: productSearch({ query: { type: "products", supplierType: ["exporter"] } }) });
+      expect(res.status).toBe(422);
+      expect(await issuePaths(res)).toContain("query.supplierType.0");
+    });
     expect(await db.savedSearch.count({ where: { userId: b.id } })).toBe(0);
   });
 

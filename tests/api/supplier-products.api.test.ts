@@ -215,13 +215,16 @@ describe("PRD-05 submit", () => {
   it("BR-PRD-17: an unverified supplier gets 403 supplier_not_verified unless FF_UNVERIFIED_SUPPLIER_LISTING is on", async () => {
     const U = await verifiedSupplier({ level: "unverified" });
     const p = await completeDraft(U);
-    const denied = await call(submitProduct, at(p.id, "/submit"), { jar: U.owner.jar, params: { productId: p.id } });
-    expect(denied.status).toBe(403);
-    expect((await json(denied)).error.details.reason).toBe("supplier_not_verified");
-    await withFlag("FF_UNVERIFIED_SUPPLIER_LISTING", true, async () => {
-      const ok = await call(submitProduct, at(p.id, "/submit"), { jar: U.owner.jar, params: { productId: p.id } });
-      expect(ok.status).toBe(200);
+    // Off branch, kept for production (approved flags stay off there, D-31): level ≥ Verified is required.
+    await withFlag("FF_UNVERIFIED_SUPPLIER_LISTING", false, async () => {
+      const denied = await call(submitProduct, at(p.id, "/submit"), { jar: U.owner.jar, params: { productId: p.id } });
+      expect(denied.status).toBe(403);
+      expect((await json(denied)).error.details.reason).toBe("supplier_not_verified");
     });
+    // On (B-09 approved, the default outside production): an unverified supplier submits for moderation.
+    const ok = await call(submitProduct, at(p.id, "/submit"), { jar: U.owner.jar, params: { productId: p.id } });
+    expect(ok.status).toBe(200);
+    expect((await json(ok)).status).toBe("pending_review");
   });
 
   it("401, 403 viewer, 404 other tenant", async () => {

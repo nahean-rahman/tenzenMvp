@@ -56,7 +56,12 @@ describe("CATL-05 supplier discovery", () => {
   it("filters: verification, type, division, district, area, category (main or public product), markets, certifications, years, employees", async () => {
     const q = `q=${T}`;
     expect(names((await search(`${q}&verification=audited`)).body)).toEqual(["Alpha Jute"]);
-    expect(names((await search(`${q}&supplierType=trader`)).body)).toEqual(["Bravo Knit"]);
+    // FF_SUPPLIER_TYPE_BUCKETS on (B-63 (a) approved, D-31): Trader = trader + buying_house.
+    expect(names((await search(`${q}&supplierType=trader`)).body).sort()).toEqual(["Bravo Knit", "Charlie Leather"]);
+    // Off (production keeps approved flags off): the stored type only.
+    await withFlag("FF_SUPPLIER_TYPE_BUCKETS", false, async () => {
+      expect(names((await search(`${q}&supplierType=trader`)).body)).toEqual(["Bravo Knit"]);
+    });
     expect(names((await search(`${q}&division=Khulna`)).body)).toEqual(["Alpha Jute"]);
     expect(names((await search(`${q}&district=Savar`)).body)).toEqual(["Charlie Leather"]);
     expect(names((await search(`${q}&area=Tongi`)).body)).toEqual(["Bravo Knit"]);
@@ -95,9 +100,14 @@ describe("CATL-05 supplier discovery", () => {
   });
 
   it("422: flag-gated sort / responseRateMin / exporter bucket while off; invalid values", async () => {
-    for (const qs of ["sort=response_rate_desc", "responseRateMin=90", "supplierType=exporter", "responseRateMin=80", "yearsInBusiness=2-4", "employeeRange=7", "page=0"]) {
+    // supplierType=buying_house: with FF_SUPPLIER_TYPE_BUCKETS on (B-63 (a), D-31) only the three buckets are valid.
+    for (const qs of ["sort=response_rate_desc", "responseRateMin=90", "supplierType=buying_house", "responseRateMin=80", "yearsInBusiness=2-4", "employeeRange=7", "page=0"]) {
       expect((await search(qs)).res.status, qs).toBe(422);
     }
+    // Off (production keeps approved flags off): the `exporter` bucket does not exist.
+    await withFlag("FF_SUPPLIER_TYPE_BUCKETS", false, async () => {
+      expect((await search("supplierType=exporter")).res.status).toBe(422);
+    });
   });
 
   it("FF_SUPPLIER_METRICS on: responseRateMin=90 and response_rate_desc apply", async () => {

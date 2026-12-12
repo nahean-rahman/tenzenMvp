@@ -283,7 +283,8 @@ describe("CATL-02 search and listing", () => {
       "page=0",
       "page=101",
       "pageSize=49",
-      "supplierType=exporter",
+      // FF_SUPPLIER_TYPE_BUCKETS on (B-63 (a) approved, D-31): only the three buckets; stored-only values are 422.
+      "supplierType=buying_house",
       "sort=response_rate_desc",
       "moqMin=10&moqMax=5",
       "priceMin=10&priceMax=5",
@@ -296,6 +297,12 @@ describe("CATL-02 search and listing", () => {
       expect(res.status, qs).toBe(422);
       expect(body.error.code).toBe("VALIDATION_FAILED");
     }
+    // Off (production keeps approved flags off): the four stored types only, so the `exporter` bucket is 422.
+    await withFlag("FF_SUPPLIER_TYPE_BUCKETS", false, async () => {
+      const { res, body } = await search("supplierType=exporter");
+      expect(res.status).toBe(422);
+      expect(body.error.code).toBe("VALIDATION_FAILED");
+    });
     const { body } = await search(`category=${hidden.slug}`);
     expect(body.error.details.issues[0]).toMatchObject({ path: "category", code: "unknown_category" });
   });
