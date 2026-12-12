@@ -203,7 +203,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-ADM-29 | FX display rates (USD/BDT) and off-platform payment methods list | admin | M5 | WF-103 | D-07 | in | — | done |
 | F-ADM-30 | Finance exports (CSV/XLSX by date range) | admin | M5 | WF-071, WF-100 | 06 §11 | in | — | done |
 | F-DEF-06 | Chargebacks / refunds / dispute ledger | admin | M5 | WF-104 | D-08 | deferred | — | deferred (D-08) |
-| F-DSP-01 | Dispute intake (buyer and supplier) with evidence | buyer/supplier | M5 | WF-105 | 06 §12, 08 §J; B-104, B-105 (approved D-31, no flag) | in | — | done; 12 Dec 2026: the supplier window starts at Accepted (B-104) and a claim above the order total is 422 `exceeds_order_total` (B-105) (tests/api/disputes-party, order-dispute-links) |
+| F-DSP-01 | Dispute intake (buyer and supplier) with evidence | buyer/supplier | M5 | WF-105 | 06 §12, 08 §J; B-104, B-105 (approved D-31, no flag) | in | — | done; 12 Dec 2026: the supplier window starts at Accepted (B-104) and a claim above the order total is 422 `exceeds_order_total` (B-105) (tests/api/disputes-party, order-dispute-links). D-31 (B-31): "Target first response: 48 hours." shown ungated |
 | F-DSP-02 | Dispute list / case board (shared admin implementation) | admin | M5 | WF-072, WF-106 | 06 §12, D-13 | in | — | done |
 | F-DSP-03 | Dispute detail & case actions (evidence, timeline, assign, request info, escalate) | admin | M5 | WF-073, WF-107 | 06 §12, D-13 | in | — | done. D-31 (B-31): priority (ADSP-14) and first-response target ungated; FF_DISPUTE_MEDIATION stays off |
 | F-DSP-04 | Mediation / resolution workspace (3-way thread, internal notes, record decision) | admin | M5 | WF-108 | 06 §12 | in | — | done |
