@@ -19166,7 +19166,7 @@ paths:
       operationId: adminListDisputes
       summary: "Dispute queue"
       tags: [Disputes]
-      description: "WF-072 / WF-106 `/admin/disputes` (`?view=board` is a UI layout of the same data; D-13 one implementation). 06 §12 columns: id, order, buyer, supplier, category, amount at stake, status, owner, age (from `openedAt`), escalated; priority and first-response due only with FF_DISPUTE_MEDIATION (B-31). Filters: `status` (repeatable), `category`, `ownerId`, `unassigned`, `escalated`, `orderId`, `supplierId`, `buyerId`, `q` (DSP- / ORD- id, company names). Sort `created_asc` (oldest first, default), `created_desc`, `updated_desc`. `statusCounts` for the other filters. Support reaches it from the Support sidebar (scope §9 D8). Amounts (claimed, refund, clearance held, payment) are `null` with `masked: true` without `admin.finance.amounts.view` (Operations, Support; BR-FIN-11; staff user's own key during view-as, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.disputes.view`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "WF-072 / WF-106 `/admin/disputes` (`?view=board` is a UI layout of the same data; D-13 one implementation). 06 §12 columns: id, order, buyer, supplier, category, amount at stake, status, owner, age (from `openedAt`), escalated; priority and first-response due (BR-DSP-14, B-31 approved D-31, ungated). Filters: `status` (repeatable), `category`, `ownerId`, `unassigned`, `escalated`, `orderId`, `supplierId`, `buyerId`, `q` (DSP- / ORD- id, company names). Sort `created_asc` (oldest first, default), `created_desc`, `updated_desc`. `statusCounts` for the other filters. Support reaches it from the Support sidebar (scope §9 D8). Amounts (claimed, refund, clearance held, payment) are `null` with `masked: true` without `admin.finance.amounts.view` (Operations, Support; BR-FIN-11; staff user's own key during view-as, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.disputes.view`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: status
           in: query
@@ -19343,6 +19343,56 @@ paths:
       x-rate-limit: write
       x-permission: admin.disputes.manage
       x-audit-event: [dispute.assigned]
+  /api/v1/admin/disputes/{disputeId}/priority:
+    post:
+      operationId: adminSetDisputePriority
+      summary: "Set priority (Low / Medium / High)"
+      tags: [Disputes]
+      description: "BR-DSP-14 (B-31, approved D-31; no flag). Disputes staff set the priority; every dispute opens Medium with a first-response target 48 hours after opening (`firstResponseDue`, shown on WF-105 and the admin views). Guarded non-status update, allowed in `open`, `investigating`, `waiting_info` (else 409 `invalid_state_transition`, attemptedAction `set_priority`); the same priority again is a no-op without an audit row. FF_DISPUTE_MEDIATION is not involved: it gates only the private mediation channels and shared proposals (WF-108, ADSP-13).\n\nPermission: `admin.disputes.manage`. Audit: `dispute.priority_changed` (before / after priority); a staff-only `priority_changed` timeline entry.\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: disputeId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/DisputeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisputePriorityRequest"
+      responses:
+        "200":
+          description: Priority set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDispute"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: ADSP-14
+      x-milestone: M5
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-073, WF-105, WF-107]
+      x-roles: ["staff:super_admin", "staff:disputes"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [Dispute, DisputeEvent]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: write
+      x-permission: admin.disputes.manage
+      x-audit-event: [dispute.priority_changed]
   /api/v1/admin/disputes/{disputeId}/start-investigation:
     post:
       operationId: adminStartDisputeInvestigation
@@ -36921,7 +36971,7 @@ components:
     DisputePriority:
       type: string
       enum: [low, medium, high]
-      description: "BR-DSP-14 proposed (B-31, FF_DISPUTE_MEDIATION): returned only with the flag on"
+      description: "BR-DSP-14 (B-31, approved D-31, ungated): set by Disputes staff (ADSP-14); every dispute opens medium"
     DisputeSide:
       type: string
       enum: [buyer, supplier, staff]
@@ -37297,7 +37347,7 @@ components:
         firstResponseDue:
           type: [string, "null"]
           format: date-time
-          description: "Only with FF_DISPUTE_MEDIATION (B-31, 48 h target); null otherwise"
+          description: "BR-DSP-14 (B-31, approved D-31, ungated): 48 h after opening; null only on disputes opened before D-31"
         updatedAt:
           type: string
           format: date-time
@@ -37463,6 +37513,13 @@ components:
               type: integer
               minimum: 1
       description: "WF-073 / WF-107 case detail (06 §12). Messages come from ADSP-10"
+    DisputePriorityRequest:
+      type: object
+      required: [priority]
+      properties:
+        priority:
+          $ref: "#/components/schemas/DisputePriority"
+      additionalProperties: false
     DisputeAssignRequest:
       type: object
       required: [ownerId]

@@ -212,6 +212,9 @@ export const getAdminDispute = (id: string) =>
 const A = (id: string, tail: string) => `/api/v1/admin/disputes/${enc(id)}/${tail}`;
 
 /** ADSP-03 assign owner. */
+/** ADSP-14 priority Low / Medium / High (BR-DSP-14, B-31; ungated). */
+export const setDisputePriority = (id: string, priority: "low" | "medium" | "high") =>
+  request<AdminDispute>(A(id, "priority"), { body: { priority } });
 export const assignDispute = (id: string, body: DisputeAssignRequestInput) =>
   request<AdminDispute>(A(id, "assign"), { body, idempotent: true });
 /** ADSP-04 Open → Investigating. */

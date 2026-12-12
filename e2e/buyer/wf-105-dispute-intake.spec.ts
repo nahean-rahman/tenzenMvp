@@ -67,8 +67,9 @@ test.describe("@WF-105 buyer dispute intake", () => {
       "holds the supplier's payment clearance",
     );
     await expect(page.getByTestId("intake-blocked")).toHaveCount(0);
-    // Hidden by ruling: 48 h target (B-31) and "Request a Return Instead" (D-06).
-    await expect(page.getByText(/48 ?h/)).toHaveCount(0);
+    // BR-DSP-14 (B-31, approved D-31, ungated): the 48 h first-response target is shown. "Request a Return Instead"
+    // stays hidden by ruling (D-06).
+    await expect(page.getByTestId("dispute-first-response-target")).toHaveText("Target first response: 48 hours.");
     await expect(page.getByText("Request a Return Instead")).toHaveCount(0);
 
     // Validation before any request.

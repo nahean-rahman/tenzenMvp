@@ -60,6 +60,7 @@ import {
   requestDisputeInfo,
   resolveDispute,
   resumeDispute,
+  setDisputePriority,
   startInvestigation,
   type AdminDispute,
   type ApiFailure,
@@ -220,7 +221,7 @@ export function AdminDisputeScreen({
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-6">
-          <StatusCard d={d} />
+          <StatusCard d={d} onChanged={refresh} />
           <ActionsCard
             d={d}
             onChanged={refresh}
@@ -235,7 +236,65 @@ export function AdminDisputeScreen({
 
 // ---- Side: status rail and actions ------------------------------------------------------------------------------------
 
-function StatusCard({ d }: { d: AdminDispute }) {
+const PRIORITY_OPTIONS = [
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+] as const;
+
+/**
+ * BR-DSP-14 (B-31, approved D-31, ungated): the priority Disputes staff set (ADSP-14; editable while they may assign,
+ * i.e. `admin.disputes.manage` on an open dispute) and the 48 h first-response target (WF-105).
+ */
+function TriageFields({ d, onChanged }: { d: AdminDispute; onChanged: (next?: AdminDispute) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const priority = d.priority ?? "medium";
+  const label = PRIORITY_OPTIONS.find((o) => o.value === priority)?.label ?? priority;
+  const due = d.firstResponseDue ? new Date(d.firstResponseDue) : null;
+  const [renderedAt] = useState(() => Date.now());
+  const overdue = !!due && due.getTime() < renderedAt && (d.status === "open" || d.status === "investigating");
+  const change = async (v: string) => {
+    if (v === priority) return;
+    setBusy(true);
+    const r = await setDisputePriority(d.id, v as "low" | "medium" | "high");
+    setBusy(false);
+    if (!r.ok) {
+      toast.toast({ tone: "error", title: "Couldn't change the priority", description: describeFailure(r) });
+      return;
+    }
+    toast.toast({ tone: "success", title: `Priority set to ${PRIORITY_OPTIONS.find((o) => o.value === v)?.label ?? v}` });
+    onChanged(r.data);
+  };
+  return (
+    <>
+      <Field label="Priority" testId="dispute-priority">
+        {d.actions.assign ? (
+          <Select
+            name="priority"
+            aria-label="Priority"
+            value={priority}
+            onValueChange={(v) => void change(v)}
+            disabled={busy}
+            options={PRIORITY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            data-testid="dispute-priority-select"
+          />
+        ) : (
+          <span data-testid="dispute-priority-value">{label}</span>
+        )}
+      </Field>
+      {due ? (
+        <Field label="First response due" testId="dispute-first-response">
+          <DateText value={d.firstResponseDue!} />
+          <span className="t-small block text-ink-muted">Target: 48 hours from opening</span>
+          {overdue ? <Badge tone="warning">Overdue</Badge> : null}
+        </Field>
+      ) : null}
+    </>
+  );
+}
+
+function StatusCard({ d, onChanged }: { d: AdminDispute; onChanged: (next?: AdminDispute) => void }) {
   const hid = useId();
   return (
     <Card
@@ -270,6 +329,7 @@ function StatusCard({ d }: { d: AdminDispute }) {
             </span>
           ) : null}
         </Field>
+        <TriageFields d={d} onChanged={onChanged} />
         <Field label="Age">{ageText(d.openedAt)}</Field>
         {d.status === "waiting_info" && d.infoRequestedFrom ? (
           <Field label="Waiting for">The {d.infoRequestedFrom}</Field>

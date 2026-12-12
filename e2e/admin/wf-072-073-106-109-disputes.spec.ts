@@ -311,6 +311,13 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     await expect(page.getByTestId("dispute-notices")).toContainText("Disputes team");
     await open(page, `/admin/disputes/${id}`);
 
+    // ADSP-14 (BR-DSP-14, B-31 approved D-31, ungated): Medium by default with the 48 h first-response target; set High.
+    await expect(page.getByTestId("dispute-first-response")).toContainText("Target: 48 hours from opening");
+    await page.getByRole("combobox", { name: "Priority" }).click();
+    await page.getByRole("option", { name: "High", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Notifications" }).getByText("Priority set to High")).toBeVisible();
+    expect((await disputeRow(id)).priority).toBe("high");
+
     // ADSP-03 assign to a named colleague.
     await page.getByTestId("action-assign").click();
     const assign = page.getByTestId("assign-dialog");

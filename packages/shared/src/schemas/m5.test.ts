@@ -111,6 +111,7 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "ADSP-11": { path: M5.disputeParamsSchema },
   "ADSP-12": { path: M5.disputeParamsSchema },
   "ADSP-13": { path: M5.disputeParamsSchema },
+  "ADSP-14": { path: M5.disputeParamsSchema },
   "NTPL-01": { query: M5.adminListNotificationTemplatesQuerySchema },
   "NTPL-02": { path: M5.templateParamsSchema },
   "TKT-01": { query: M5.supportGetDashboardQuerySchema },
@@ -165,9 +166,9 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
 };
 
 describe("M5 operations are all covered", () => {
-  // D-31: finance PAY-10/11, STL-11…16, SFIN-06 (+9) and TKT-17 unassign (B-30) (+1).
-  it("the contract has 123 M5 operations, split over the four packages (D-31)", () => {
-    expect(M5_OPS).toHaveLength(123);
+  // D-31: finance PAY-10/11, STL-11…16, SFIN-06 (+9), TKT-17 unassign (B-30) and ADSP-14 priority (B-31) (+2).
+  it("the contract has 124 M5 operations, split over the four packages (D-31)", () => {
+    expect(M5_OPS).toHaveLength(124);
     expect(Object.keys(PARAMS).sort()).toEqual(M5_OPS.map((o) => o.id).sort());
   });
 

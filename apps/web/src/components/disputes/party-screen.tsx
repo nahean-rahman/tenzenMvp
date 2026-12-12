@@ -564,7 +564,9 @@ function IntakeForm({
           <InlineAlert tone="warning">
             {side === "buyer"
               ? "Opening a dispute holds the supplier's payment clearance for this order until it is resolved."
-              : "Opening a dispute holds payment clearance for this order until it is resolved."}
+              : "Opening a dispute holds payment clearance for this order until it is resolved."}{" "}
+            {/* BR-DSP-14 (B-31, approved D-31, WF-105). */}
+            <span data-testid="dispute-first-response-target">Target first response: 48 hours.</span>
           </InlineAlert>
         </div>
         {formError ? (
