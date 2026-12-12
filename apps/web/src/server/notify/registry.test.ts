@@ -164,7 +164,7 @@ describe("M3 trade templates", () => {
       "quotation.rejected": "quotation.decision",
       "order.created_buyer": "order.status",
       "order.created_supplier": "order.status",
-      "rfq.expired_buyer": "quotation.decision",
+      "rfq.expired_buyer": "quotation.received", // B-80 (approved D-31)
       "rfq.expired_supplier": "rfq.matching",
       "quotation.not_selected": "quotation.decision",
       "quotation.withdrawn": "quotation.received",

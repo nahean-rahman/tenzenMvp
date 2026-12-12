@@ -572,7 +572,8 @@ export const NOTIFICATION_TEMPLATES = {
   // quotation on it (event `rfq.matching`), as the CRON-03 contract and scope §7 list them. `quotation.decision` has no
   // buyer preference switch, so buyers always get this notice on both channels until B-80 is ruled on.
   "rfq.expired_buyer": {
-    event: "quotation.decision",
+    // B-80 (approved D-31): the buyer's switch "Quotations and RFQ deadlines" (buyer key quotation.received).
+    event: "quotation.received",
     category: "rfqs",
     workspace: "buyer",
     render: (p: RfqNoticeParams) => ({

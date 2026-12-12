@@ -31,7 +31,11 @@ export const EVENT_LABELS: Record<
   "inquiry.received": { label: "New inquiries", hint: "A buyer sends your company an inquiry." },
   "inquiry.replied": { label: "Inquiry replies", hint: "A supplier replies to your inquiry." },
   "rfq.matching": { label: "Matching RFQs", hint: "A new RFQ matches your categories." },
-  "quotation.received": { label: "New quotations", hint: "A supplier quotes on your RFQ." },
+  // B-80 (approved D-31): this buyer switch also carries the RFQ-expired notice (CRON-03).
+  "quotation.received": {
+    label: "Quotations and RFQ deadlines",
+    hint: "A supplier quotes on your RFQ, or your RFQ's deadline passes.",
+  },
   "quotation.decision": {
     label: "Quotation decisions",
     hint: "A quotation is accepted, rejected or not selected.",

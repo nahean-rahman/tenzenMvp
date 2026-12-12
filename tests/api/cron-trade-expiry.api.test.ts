@@ -388,6 +388,25 @@ describe("CRON-03 rfqs-expire", () => {
     expect((await notices("rfq.expired_supplier", "rfqId", r.publicId)).map((n) => n.userId).sort()).toEqual([p.supplierUserId, other.userId].sort());
   });
 
+  it("B-80: the buyer RFQ-expired notice follows the buyer switch quotation.received (\"Quotations and RFQ deadlines\")", async () => {
+    const q = await party();
+    // The buyer turns the switch off for both channels; a quotation.decision row (supplier key) no longer matters.
+    await db.notificationPreference.create({
+      data: { userId: q.buyerUserId, eventKey: "quotation.received", inAppEnabled: false, emailEnabled: false },
+    });
+    const muted = await makeRfq(q, "published", new Date("2007-03-01T00:00:00Z"));
+    expect((await runR("2007-03-01T00:00:00Z")).affectedIds).toContain(muted.publicId);
+    expect(await notices("rfq.expired_buyer", "rfqId", muted.publicId)).toHaveLength(0);
+    const buyerEmail = (await db.user.findUniqueOrThrow({ where: { id: q.buyerUserId } })).email;
+    expect(await db.emailOutbox.count({ where: { toEmail: buyerEmail } })).toBe(0);
+
+    // Switch back on (in-app only): the notice is delivered in-app again.
+    await db.notificationPreference.updateMany({ where: { userId: q.buyerUserId, eventKey: "quotation.received" }, data: { inAppEnabled: true } });
+    const heard = await makeRfq(q, "published", new Date("2007-04-01T00:00:00Z"));
+    await runR("2007-04-01T00:00:00Z");
+    expect((await notices("rfq.expired_buyer", "rfqId", heard.publicId)).map((n) => n.userId)).toEqual([q.buyerUserId]);
+  });
+
   it(`more than ${TRADE_LOCK_BATCH} due RFQs in one run; a locked RFQ is skipped and taken on the next run`, async () => {
     const deadline = new Date("2006-09-01T00:00:00Z");
     const n = TRADE_LOCK_BATCH + 5;
