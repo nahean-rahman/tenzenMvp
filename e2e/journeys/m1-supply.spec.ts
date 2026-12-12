@@ -12,7 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { TEST_PASSWORD, db, ready as authReady } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { hydrated } from "../shell/helpers";
-import { pdfFile, pngFile, uploadInChecklist } from "../supplier/helpers";
+import { pdfFile, pngFile, uploadFactoryEvidence, uploadInChecklist } from "../supplier/helpers";
 import { REMOTE, authPost } from "../remote";
 import {
   JOURNEY_NEEDS_HARNESS,
@@ -133,13 +133,7 @@ test.describe("@J3 @J4 M1 supply-side journey", () => {
       await card.getByLabel("Floor area (sq ft)").fill("40,000");
       await card.getByLabel("Monthly capacity").fill("25000");
       await choose(page, card, "Capacity unit", "Pieces");
-      const photos = await uploadInChecklist(
-        page,
-        "registration-factory-documents",
-        "factory_evidence",
-        pngFile(),
-      );
-      await expect(photos).toHaveAttribute("data-status", "pending_review");
+      await uploadFactoryEvidence(page);
       await card.getByRole("checkbox", { name: /Supplier Terms/ }).click();
       await card.getByRole("checkbox", { name: /Prohibited Items/ }).click();
       await card.getByRole("checkbox", { name: /Privacy Policy/ }).click();

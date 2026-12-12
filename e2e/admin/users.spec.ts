@@ -8,7 +8,7 @@ import { createUser } from "../auth/helpers";
 import { namespacedEmail, releaseStaffFixtures } from "../auth/staff-api";
 
 test.afterAll(async () => releaseStaffFixtures());
-import { BUYER_OWNER, signIn } from "../shell/helpers";
+import { BUYER_OWNER, flagEnabled, signIn } from "../shell/helpers";
 import { apiPost, auditRows, db, loaded, shown, makeBuyer, ready, staffPage } from "./fixtures";
 
 test.describe("@WF-059 user management list", () => {
@@ -26,8 +26,8 @@ test.describe("@WF-059 user management list", () => {
       await expect(page.getByRole("tab", { name: t, exact: true })).toBeVisible();
     }
     await expect(page.getByTestId("invite-staff")).toBeVisible();
-    // FF_EXTRA_EXPORTS is off by default (proposed export, B-53): no export button.
-    await expect(page.getByTestId("export-users")).toHaveCount(0);
+    // AUSR-07 export (B-27 / B-53): the button shows only while FF_EXTRA_EXPORTS is on (Super Admin).
+    await expect(page.getByTestId("export-users")).toHaveCount((await flagEnabled(page, "FF_EXTRA_EXPORTS")) ? 1 : 0);
 
     await page.getByTestId("users-search").fill(buyer.email);
     await page.getByTestId("users-search-submit").click();

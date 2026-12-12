@@ -150,3 +150,14 @@ export async function searchReady(page: Page) {
 
 /** Client components are interactive once the shell has hydrated (same marker). */
 export const hydrated = searchReady;
+
+/**
+ * Whether a feature flag is on for the deployment under test (CFG-01 `features`). Specs for flag-dependent UI assert
+ * the on or the off behaviour accordingly, so they keep passing when a flag is switched (D-31 flag releases).
+ */
+export async function flagEnabled(page: Page, key: string): Promise<boolean> {
+  const res = await page.request.get("/api/v1/config");
+  expect(res.status(), "CFG-01").toBe(200);
+  const cfg = (await res.json()) as { features?: Record<string, boolean> };
+  return cfg.features?.[key] === true;
+}

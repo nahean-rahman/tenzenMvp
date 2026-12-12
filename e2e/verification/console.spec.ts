@@ -6,7 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { db, isolateClient } from "../auth/helpers";
 import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
-import { expectNoAxeViolations, expectNoHorizontalOverflow, hydrated } from "../shell/helpers";
+import { expectNoAxeViolations, expectNoHorizontalOverflow, flagEnabled, hydrated } from "../shell/helpers";
 import { apiPost, caseReady, makeCase, seededCaseId, shown } from "./helpers";
 
 // T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
@@ -380,8 +380,8 @@ test.describe("@WF-088 verification audit trail", () => {
     await page.goto("/admin/verification/audit");
     await hydrated(page);
     await expect(page.getByRole("heading", { level: 1, name: "Verification Audit Trail" })).toBeVisible();
-    // FF_EXTRA_EXPORTS is proposed and off: no Export CSV (VCASE-14 is 404 meanwhile).
-    await expect(page.getByTestId("audit-export")).toHaveCount(0);
+    // Export CSV (VCASE-14) shows only while FF_EXTRA_EXPORTS is on (the route is 404 otherwise).
+    await expect(page.getByTestId("audit-export")).toHaveCount((await flagEnabled(page, "FF_EXTRA_EXPORTS")) ? 1 : 0);
     await expect(shown(page.getByTestId("audit-event"))).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);

@@ -7,9 +7,9 @@ import {
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
   pdfFile,
-  pngFile,
   signIn,
   signInFresh,
+  uploadFactoryEvidence,
   uploadInChecklist,
 } from "./helpers";
 
@@ -171,13 +171,7 @@ test.describe("@WF-031 @WF-032 @WF-033 supplier registration journey", () => {
     await expect(card.getByText("Choose the unit for the monthly capacity.")).toBeVisible();
     await pick(page, card, "Capacity unit", "Pieces");
     await card.getByLabel("Certifications held").fill("ISO 9001:2015, OEKO-TEX Standard 100");
-    const photos = await uploadInChecklist(
-      page,
-      "registration-factory-documents",
-      "factory_evidence",
-      pngFile(),
-    );
-    await expect(photos).toHaveAttribute("data-status", "pending_review");
+    await uploadFactoryEvidence(page);
 
     // Team invite (TEAM-02).
     const team = page.getByTestId("team-panel");
