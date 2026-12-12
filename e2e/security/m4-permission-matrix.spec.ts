@@ -5,10 +5,11 @@
 //      viewer, supplier owner / manager / sales / logistics / finance / viewer and every staff role (2FA verified).
 //      Holders get the success status on a record of their own (state-changing calls get a fresh fixture each), every
 //      other signed-in actor 403 `missing_permission` (`staff_only` on the console APIs), guests 401; SORD-08 runs
-//      twice (an order kind and a shipping kind, row 5); the proposed operations (ORD-14 FF_SUPPLIER_REVIEWS, AORD-09
-//      FF_ORDER_DOCUMENT_LOCKS, AORD-12 FF_SHIPMENT_REASSIGN, ASHP-06/07 FF_SHIPMENT_INCIDENTS +
-//      FF_ORDER_EXCEPTION_RULES, all off) 404 for every caller; the cron jobs 401 for every session (Bearer CRON_SECRET
-//      only) and for a wrong secret;
+//      twice (an order kind and a shipping kind, row 5); the operations D-31 approved (ORD-14 FF_SUPPLIER_REVIEWS B-23,
+//      AORD-09 FF_ORDER_DOCUMENT_LOCKS B-85, AORD-12 FF_SHIPMENT_REASSIGN B-86, ASHP-06/07 FF_SHIPMENT_INCIDENTS B-32 +
+//      FF_ORDER_EXCEPTION_RULES B-84) follow their keys like the rest; with B-85 a document locks on upload, so every
+//      SORD-08 / SSHP-07 holder uploads onto an order or shipment of its own; the cron jobs 401 for every session
+//      (Bearer CRON_SECRET only) and for a wrong secret;
 //   2. UPL-05 reads of the five order purposes per actor, plus a buyer and a supplier of other companies (ADR-009 item
 //      3 as amended by T4-07, ADR-010 item 9): `order_document`, `shipment_document`, `delivery_photo` and
 //      `order_message_attachment` 302 for both parties and every staff role, `delivery_evidence` only for staff holding
@@ -70,6 +71,7 @@ const staff = (rs: StaffRole[]): Actor[] => rs.map((r) => `staff:${r}` as const)
 // Key holders (scope §7 / ROLES_AND_PERMISSIONS "M4 endpoint keys" and permission rows).
 const B_VIEW: Actor[] = ["buyer:owner", "buyer:manager", "buyer:viewer"]; // buyer.orders.view, buyer.shipments.view
 const B_WRITE: Actor[] = ["buyer:owner", "buyer:manager"]; // buyer.orders.place, buyer.orders.confirm_delivery
+const B_REVIEW: Actor[] = ["buyer:owner", "buyer:manager"]; // buyer.reviews.write (ORD-14)
 const S_ALL = sup([...SUP_ROLES]); // supplier.orders.view, supplier.shipments.view
 const S_DECIDE = sup(["owner", "manager"]); // supplier.orders.decide
 const S_UPDATE = sup(["owner", "manager", "sales"]); // supplier.orders.update, supplier.inquiries.write
@@ -581,8 +583,8 @@ const convertBody = {
 
 interface Op {
   id: string;
-  /** Key holders, or "flag" for a proposed operation whose flag is off (404 for every caller). */
-  holders: Actor[] | "flag";
+  /** Key holders. */
+  holders: Actor[];
   /** Success status for a holder. */
   ok?: number;
   /** A console API (auth "staff"): non-staff are refused with `staff_only`. */
@@ -592,7 +594,6 @@ interface Op {
 }
 
 function expected(op: Op, actor: Actor): { status: number; reason?: string } {
-  if (op.holders === "flag") return { status: 404 };
   if (op.holders.includes(actor)) return { status: op.ok ?? 200 };
   if (actor === "guest") return { status: 401 };
   return {
@@ -637,7 +638,7 @@ async function runMatrix(ops: Op[], s: Sessions) {
     ACTORS.map(async (actor) => {
       for (const op of ops) {
         const want = expected(op, actor);
-        const holder = op.holders !== "flag" && op.holders.includes(actor);
+        const holder = op.holders.includes(actor);
         const r = await op.run(s.ctx.get(actor)!, holder, actor);
         checked++;
         const err =
@@ -678,7 +679,7 @@ const A = "/api/v1/admin";
 // ---- 1. API matrix -------------------------------------------------------------------------------------------------
 
 test.describe("@WF-020 @WF-022 @WF-023 @WF-024 @WF-025 @WF-026 @WF-027 @WF-095 M4 buyer order and shipment APIs × every role", () => {
-  test("@WF-020 @WF-022 @WF-023 @WF-024 @WF-025 @WF-026 @WF-027 @WF-095 ORD-01..13, BDASH-01, BSHP-01..03 and CARR-01 answer each actor per buyer.orders.* / buyer.shipments.view; ORD-14 404 with FF_SUPPLIER_REVIEWS off", async () => {
+  test("@WF-020 @WF-022 @WF-023 @WF-024 @WF-025 @WF-026 @WF-027 @WF-095 ORD-01..13, BDASH-01, BSHP-01..03, CARR-01 and ORD-14 answer each actor per buyer.orders.* / buyer.shipments.view / buyer.reviews.write (ORD-14: FF_SUPPLIER_REVIEWS, B-23)", async () => {
     test.setTimeout(420_000);
     const w = await world();
     const s = await sessions(w);
@@ -807,9 +808,17 @@ test.describe("@WF-020 @WF-022 @WF-023 @WF-024 @WF-025 @WF-026 @WF-027 @WF-095 M
           ),
       },
       {
-        id: "ORD-14 POST review (FF_SUPPLIER_REVIEWS off)",
-        holders: "flag",
-        run: (c) => call(c, "POST", `${B}/orders/${completed.publicId}/review`, { rating: 5 }),
+        // B-23 (FF_SUPPLIER_REVIEWS, approved D-31): one review per Completed order, so each holder reviews its own.
+        id: "ORD-14 POST review",
+        holders: B_REVIEW,
+        ok: 201,
+        run: async (c, h) =>
+          call(
+            c,
+            "POST",
+            `${B}/orders/${(h ? await order(w, "completed", { productId: w.product.id, confirmed: true }) : completed).publicId}/review`,
+            { rating: 5, comment: "On time and as described (fictional)." },
+          ),
       },
       {
         id: "BDASH-01 GET dashboard",
@@ -860,6 +869,7 @@ test.describe("@WF-020 @WF-022 @WF-023 @WF-024 @WF-025 @WF-026 @WF-027 @WF-095 M
       "pending_supplier_acceptance",
     );
     expect(await db.order.count({ where: { reorderedFromId: completed.id } })).toBe(0);
+    expect(await db.supplierReview.count({ where: { orderId: completed.id } })).toBe(0);
     // Only the two holders posted on the shared thread.
     expect(await db.message.count({ where: { threadType: "order", threadId: live.id } })).toBe(2);
   });
@@ -885,6 +895,10 @@ test.describe("@WF-045 @WF-049 @WF-050 @WF-051 @WF-052 M4 supplier order and shi
     await shipment(delivered.id, "delivered");
     await payment(delivered.id);
     const fresh = async (status: OrderStatus) => order(w, status);
+    // B-85 (FF_ORDER_DOCUMENT_LOCKS, approved D-31): an upload locks, a second upload of the same kind on the same owner
+    // is 409 document_locked, so each holder uploads onto a Processing order (or an In Transit shipment) of its own.
+    const docTarget = async (h: boolean) => (h ? await fresh("processing") : processing);
+    const shpDocTarget = async (h: boolean) => (h ? await withShipment("in_transit", "in_transit") : liveShp);
     const withShipment = async (status: OrderStatus, shp: ShipmentStatus) => {
       const o = await order(w, status);
       return shipment(o.id, shp);
@@ -966,11 +980,11 @@ test.describe("@WF-045 @WF-049 @WF-050 @WF-051 @WF-052 M4 supplier order and shi
         id: "SORD-08 POST document (pi: orders.update)",
         holders: S_UPDATE,
         ok: 201,
-        run: async (c, _h, a) => {
+        run: async (c, h, a) => {
           const f = a.startsWith("supplier:")
             ? (await file("order_document", s.user.get(a)!, sCo)).id
             : randomUUID();
-          return call(c, "POST", `${S}/orders/${processing.publicId}/documents`, {
+          return call(c, "POST", `${S}/orders/${(await docTarget(h)).publicId}/documents`, {
             uploadId: f,
             kind: "pi",
           });
@@ -980,11 +994,11 @@ test.describe("@WF-045 @WF-049 @WF-050 @WF-051 @WF-052 M4 supplier order and shi
         id: "SORD-08 POST document (packing_list: shipments.write)",
         holders: S_SHIP,
         ok: 201,
-        run: async (c, _h, a) => {
+        run: async (c, h, a) => {
           const f = a.startsWith("supplier:")
             ? (await file("order_document", s.user.get(a)!, sCo)).id
             : randomUUID();
-          return call(c, "POST", `${S}/orders/${processing.publicId}/documents`, {
+          return call(c, "POST", `${S}/orders/${(await docTarget(h)).publicId}/documents`, {
             uploadId: f,
             kind: "packing_list",
           });
@@ -1089,11 +1103,11 @@ test.describe("@WF-045 @WF-049 @WF-050 @WF-051 @WF-052 M4 supplier order and shi
         id: "SSHP-07 POST shipment document",
         holders: S_SHIP,
         ok: 201,
-        run: async (c, _h, a) => {
+        run: async (c, h, a) => {
           const f = a.startsWith("supplier:")
             ? (await file("shipment_document", s.user.get(a)!, sCo)).id
             : randomUUID();
-          return call(c, "POST", `${S}/shipments/${liveShp.publicId}/documents`, {
+          return call(c, "POST", `${S}/shipments/${(await shpDocTarget(h)).publicId}/documents`, {
             uploadId: f,
             kind: "bl",
           });
@@ -1122,19 +1136,25 @@ test.describe("@WF-045 @WF-049 @WF-050 @WF-051 @WF-052 M4 supplier order and shi
     expect(await db.shipment.findUniqueOrThrow({ where: { id: liveShp.id } })).toMatchObject({
       delayed: false,
     });
-    // Documents: the three order-kind holders, the three shipping-kind holders on the order; three B/Ls on the shipment.
-    expect(await db.document.count({ where: { ownerType: "order", ownerId: processing.id } })).toBe(
-      6,
+    // Documents: the holders uploaded onto records of their own (3 PIs, 3 packing lists, 3 B/Ls), each locked (B-85);
+    // the refused uploads added nothing to the shared order and shipment.
+    const holderIds = [...new Set([...S_UPDATE, ...S_SHIP])].map((a) => s.user.get(a)!);
+    const uploaded = await db.document.findMany({
+      where: { uploadedById: { in: holderIds }, ownerType: { in: ["order", "shipment"] } },
+      select: { ownerType: true, kind: true, locked: true },
+    });
+    expect(uploaded.map((d) => `${d.ownerType}:${d.kind}`).sort()).toEqual(
+      [...Array(3).fill("order:pi"), ...Array(3).fill("order:packing_list"), ...Array(3).fill("shipment:bl")].sort(),
     );
-    expect(await db.document.count({ where: { ownerType: "shipment", ownerId: liveShp.id } })).toBe(
-      3,
-    );
+    expect(uploaded.every((d) => d.locked)).toBe(true);
+    expect(await db.document.count({ where: { ownerType: "order", ownerId: processing.id } })).toBe(0);
+    expect(await db.document.count({ where: { ownerType: "shipment", ownerId: liveShp.id } })).toBe(0);
     expect(await db.message.count({ where: { threadType: "order", threadId: live.id } })).toBe(3);
   });
 });
 
 test.describe("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 M4 order and shipment operations × every role", () => {
-  test("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 AORD-01..08/10/11/13 and ASHP-01..05 answer each actor per admin.orders.* / admin.shipments.*; AORD-09/12 and ASHP-06/07 404 with their flags off; CRON-04/05 refuse every session", async () => {
+  test("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 AORD-01..13 and ASHP-01..07 answer each actor per admin.orders.* / admin.shipments.* (AORD-09 B-85, AORD-12 B-86, ASHP-06/07 B-32 + B-84); CRON-04/05 refuse every session", async () => {
     test.setTimeout(420_000);
     const w = await world();
     const s = await sessions(w);
@@ -1146,6 +1166,30 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 M4 order and shipment ope
     const held = await order(w, "on_hold", { onHoldFrom: "processing" });
     const sharedFlag = await orderFlag(processing.id, w.buyer.owner.id);
     const fresh = (status: OrderStatus) => order(w, status);
+    // B-85: a Processing order with one current locked PI (AORD-09 unlocks one document by id).
+    const lockedDoc = async (o: { id: string }) => {
+      const { d } = await document({ type: "order", id: o.id }, w.s.members.owner.id, w.s.id);
+      return db.document.update({ where: { id: d.id }, data: { locked: true } });
+    };
+    const sharedLocked = await lockedDoc(processing);
+    // B-86: an In Transit order with its shipment, moved to a fresh Processing order of the same parties.
+    const reassignable = async () => {
+      const o = await order(w, "in_transit");
+      return { o, shp: await shipment(o.id, "in_transit"), target: await fresh("processing") };
+    };
+    // B-32: a shipment with an open EXC- incident (as ASHP-06 leaves it).
+    const withIncident = async () => {
+      const shp = await shipment((await order(w, "in_transit")).id, "in_transit");
+      await db.shipment.update({
+        where: { id: shp.id },
+        data: { exceptionType: "customs_hold", exceptionReason: "Held at customs (fictional)", exceptionSetAt: new Date() },
+      });
+      const exc = await db.shipmentException.create({
+        data: { shipmentId: shp.id, type: "customs_hold", description: "Held at customs (fictional)" },
+      });
+      return { shp, exc };
+    };
+    const sharedIncident = await withIncident();
     const deliverable = async () => {
       const o = await order(w, "in_transit");
       await payment(o.id);
@@ -1234,12 +1278,18 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 M4 order and shipment ope
           ),
       },
       {
-        id: "AORD-09 POST unlock documents (FF_ORDER_DOCUMENT_LOCKS off)",
-        holders: "flag",
-        run: (c) =>
-          call(c, "POST", `${A}/orders/${processing.publicId}/unlock-documents`, {
+        // B-85 (FF_ORDER_DOCUMENT_LOCKS, approved D-31): admin.orders.intervene unlocks one current locked document.
+        id: "AORD-09 POST unlock documents",
+        holders: T_INTERVENE,
+        admin: true,
+        run: async (c, h) => {
+          const o = h ? await fresh("processing") : processing;
+          const d = h ? await lockedDoc(o) : sharedLocked;
+          return call(c, "POST", `${A}/orders/${o.publicId}/unlock-documents`, {
+            documentId: d.id,
             reason: "Supplier needs to fix the PI",
-          }),
+          });
+        },
       },
       {
         id: "AORD-10 POST flag",
@@ -1275,13 +1325,17 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 M4 order and shipment ope
           call(c, "POST", `${A}/orders/${live.publicId}/notes`, { body: `Matrix ops note ${w.t}` }),
       },
       {
-        id: "AORD-12 POST reassign shipment (FF_SHIPMENT_REASSIGN off)",
-        holders: "flag",
-        run: (c) =>
-          call(c, "POST", `${A}/orders/${live.publicId}/shipments/${liveShp.publicId}/reassign`, {
-            targetOrderId: processing.publicId,
-            reason: "Wrong order",
-          }),
+        // B-86 (FF_SHIPMENT_REASSIGN, approved D-31): admin.orders.intervene moves a shipment of its own fixture.
+        id: "AORD-12 POST reassign shipment",
+        holders: T_INTERVENE,
+        admin: true,
+        run: async (c, h) => {
+          const r = h ? await reassignable() : { o: live, shp: liveShp, target: processing };
+          return call(c, "POST", `${A}/orders/${r.o.publicId}/shipments/${r.shp.publicId}/reassign`, {
+            targetOrderId: r.target.publicId,
+            reason: "Wrong order (fictional)",
+          });
+        },
       },
       {
         id: "ASHP-01 GET shipments",
@@ -1334,22 +1388,29 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 M4 order and shipment ope
         },
       },
       {
-        id: "ASHP-06 POST exception (FF_SHIPMENT_INCIDENTS + FF_ORDER_EXCEPTION_RULES off)",
-        holders: "flag",
-        run: (c) =>
-          call(c, "POST", `${A}/shipments/${liveShp.publicId}/exceptions`, {
+        // B-32 / B-84 (FF_SHIPMENT_INCIDENTS + FF_ORDER_EXCEPTION_RULES, approved D-31): admin.shipments.manage opens
+        // one exception per shipment, so each holder opens it on a shipment of its own.
+        id: "ASHP-06 POST exception",
+        holders: T_SHIP_MANAGE,
+        admin: true,
+        ok: 201,
+        run: async (c, h) =>
+          call(c, "POST", `${A}/shipments/${(h ? await shipment((await order(w, "in_transit")).id, "in_transit") : liveShp).publicId}/exceptions`, {
             type: "customs_hold",
-            note: "Held at customs",
+            note: "Held at customs (fictional)",
           }),
       },
       {
-        id: "ASHP-07 PATCH exception (flags off)",
-        holders: "flag",
-        run: (c) =>
-          call(c, "PATCH", `${A}/shipments/${liveShp.publicId}/exceptions/EXC-1001`, {
+        id: "ASHP-07 PATCH exception",
+        holders: T_SHIP_MANAGE,
+        admin: true,
+        run: async (c, h) => {
+          const x = h ? await withIncident() : sharedIncident;
+          return call(c, "PATCH", `${A}/shipments/${x.shp.publicId}/exceptions/${x.exc.publicId}`, {
             status: "resolved",
-            resolutionNote: "Released",
-          }),
+            resolutionNote: "Released by customs (fictional)",
+          });
+        },
       },
     ];
     report("order and shipment operations", await runMatrix(ops, s), ops);
@@ -1374,7 +1435,11 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 M4 order and shipment ope
     expect(await db.shipment.findUniqueOrThrow({ where: { id: liveShp.id } })).toMatchObject({
       status: "in_transit",
       deliveryEvidenceFileIds: [],
+      orderId: live.id,
+      exceptionType: null,
     });
+    expect((await db.document.findUniqueOrThrow({ where: { id: sharedLocked.id } })).locked).toBe(true);
+    expect((await db.shipmentException.findUniqueOrThrow({ where: { id: sharedIncident.exc.id } })).status).toBe("open");
 
     // CRON-04/05: Authorization: Bearer CRON_SECRET only; a user or staff session (and a wrong secret) is 401.
     const failures: string[] = [];
@@ -2067,7 +2132,7 @@ test.describe("@WF-026 @WF-027 @WF-050 @WF-052 @WF-095 view-as is read-only on e
 });
 
 test.describe("@WF-068 @WF-069 @WF-070 @WF-098 staff without 2FA", () => {
-  test("@WF-068 @WF-069 @WF-070 @WF-098 a password-only Super Admin session is refused every M4 console API with two_factor_required (the flagged ones stay 404)", async () => {
+  test("@WF-068 @WF-069 @WF-070 @WF-098 a password-only Super Admin session is refused every M4 console API with two_factor_required (AORD-09/12 and ASHP-06/07 included since D-31)", async () => {
     test.setTimeout(120_000);
     const w = await world();
     const { ctx, user } = await staffCtx(["super_admin"], `m4mx-no2fa-${w.t.slice(0, 6)}`, false);
@@ -2120,21 +2185,12 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-098 staff without 2FA", () => {
         `${A}/shipments/${liveShp.publicId}/mark-delivered`,
         { evidenceUploadIds: [evidence.id], reason: "No 2FA attempt" },
       ],
-    ];
-    const failures: string[] = [];
-    for (const [id, method, url, data] of refused) {
-      const r = await call(ctx, method, url, data);
-      if (r.status !== 403 || r.reason !== "two_factor_required")
-        failures.push(
-          `${id} ${method} ${url}: ${r.status} ${r.reason}, expected 403 two_factor_required`,
-        );
-    }
-    for (const [id, method, url, data] of [
+      // Served since D-31 (B-85, B-86, B-32 / B-84): refused like every other console call.
       [
         "AORD-09",
         "POST",
         `${A}/orders/${processing.publicId}/unlock-documents`,
-        { reason: "No 2FA attempt" },
+        { documentId: randomUUID(), reason: "No 2FA attempt" },
       ],
       [
         "AORD-12",
@@ -2154,9 +2210,14 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-098 staff without 2FA", () => {
         `${A}/shipments/${liveShp.publicId}/exceptions/EXC-1001`,
         { status: "resolved" },
       ],
-    ] as Call[]) {
+    ];
+    const failures: string[] = [];
+    for (const [id, method, url, data] of refused) {
       const r = await call(ctx, method, url, data);
-      if (r.status !== 404) failures.push(`${id}: ${r.status}, expected 404 (flag off)`);
+      if (r.status !== 403 || r.reason !== "two_factor_required")
+        failures.push(
+          `${id} ${method} ${url}: ${r.status} ${r.reason}, expected 403 two_factor_required`,
+        );
     }
     expect(failures, failures.join("\n")).toEqual([]);
     expect(await db.order.findUniqueOrThrow({ where: { id: processing.id } })).toMatchObject({
@@ -2171,6 +2232,8 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-098 staff without 2FA", () => {
     expect(await db.shipment.findUniqueOrThrow({ where: { id: liveShp.id } })).toMatchObject({
       status: "in_transit",
       deliveryEvidenceFileIds: [],
+      orderId: live.id,
+      exceptionType: null,
     });
   });
 });

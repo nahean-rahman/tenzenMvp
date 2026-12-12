@@ -399,7 +399,7 @@ export async function settlement(
 
 /** A private file row as UPL-02 leaves it (`ready`, owned by the uploader). */
 export async function upload(
-  purpose: "dispute_evidence" | "invoice_document" | "ticket_attachment",
+  purpose: "dispute_evidence" | "invoice_document" | "ticket_attachment" | "payment_receipt",
   ownerId: string,
   company: { kind: "buyer" | "supplier"; id: string } | null = null,
 ) {

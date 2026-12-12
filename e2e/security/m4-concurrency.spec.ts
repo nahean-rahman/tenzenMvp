@@ -9,17 +9,19 @@
 //   4. AORD-06 Ops hold racing SORD-03 accept → either accept-then-hold (on hold from Accepted, one payment) or
 //      hold-then-refused accept (on hold from Pending, no payment); never a payment on an order held from Pending;
 //   5. ORD-08 confirm delivery by the buyer Owner and Manager at once → one confirmation, one Pending Clearance move,
-//      one supplier notice;
+//      one supplier notice (B-13, FF_PAYMENT_INSTALMENTS approved D-31: Pending Clearance needs the payment received in
+//      full, so Finance records the receipt through PAY-03 first, as the app's flow does);
 //   6. SSHP-05 the same shipment event posted twice at once (two supplier sessions) → one 201, one 409; the order
 //      steps to In Transit once (one order_events row, one audit row);
 //   7. CRON-04 and CRON-05 overlapping runs (a scheduler retry while the first run is still going) → every due order
-//      is cancelled / confirmed exactly once with one notice per party.
+//      is cancelled / confirmed exactly once with one notice per party (the confirmed orders' payments received in full
+//      through PAY-03 first, B-13).
 // Authorization and data, not layout: runs once (1280 px). Own fictional fixtures through the real API; the cron
 // fixtures live in a private 1991 window that no other spec's clock reaches before (the M4 journey's job step runs at
 // a 1993 clock and may legitimately process them first, so the job assertions are about "exactly once"). Skips
 // remotely: direct DB fixtures and the cron `now` clock (test/dev only).
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { db } from "../auth/helpers";
 import { enrolledStaffSession } from "../auth/staff-api";
@@ -89,6 +91,21 @@ async function rows(publicId: string) {
   return { ...o, payment: o.payments.map((p) => p.status), audit, events };
 }
 const count = (xs: string[], x: string) => xs.filter((y) => y === x).length;
+
+/**
+ * B-13 (FF_PAYMENT_INSTALMENTS, approved D-31): Pending Clearance needs the order's payment received in full, so a
+ * Finance session (`page`, enrolled staff) records the receipt through PAY-03 the way Finance does in the app.
+ */
+async function recordReceived(page: Page, orderId: string) {
+  const { payments } = await db.order.findUniqueOrThrow({ where: { publicId: orderId }, select: { payments: { select: { id: true } } } });
+  expect(payments, `${orderId} has its one awaiting payment`).toHaveLength(1);
+  const res = await page.request.post(`/api/v1/admin/finance/payments/${payments[0]!.id}/record-received`, {
+    headers: { origin: new URL(test.info().project.use.baseURL!).origin, "idempotency-key": randomUUID() },
+    data: { receivedAt: new Date(Date.now() - 60_000).toISOString(), reference: `TT-${token().slice(0, 8)}` },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  expect((await db.payment.findUniqueOrThrow({ where: { id: payments[0]!.id } })).status).toBe("received");
+}
 async function notices(userId: string, type: string, publicId: string) {
   const ns = await db.notification.findMany({ where: { userId, type }, select: { link: true, data: true, title: true, body: true } });
   return ns.filter((n) => [n.link ?? "", n.title, n.body ?? "", JSON.stringify(n.data ?? {})].some((s) => s.includes(publicId)))
@@ -212,11 +229,13 @@ test.describe("M4 races through the running app", () => {
     }
   });
 
-  test("@WF-095 ORD-08: Owner and Manager confirm the same delivery at once → one confirmation and one Pending Clearance move", async () => {
+  test("@WF-095 ORD-08: Owner and Manager confirm the same delivery at once → one confirmation and one Pending Clearance move", async ({ page }) => {
     test.setTimeout(240_000);
     const { b, s } = await world("m4r5");
+    await enrolledStaffSession(page, ["finance"], `m4r5fin-${token().slice(0, 6)}`);
     for (let round = 0; round < 3; round++) {
       const { orderId } = await placeOrder(b, s, "in_transit");
+      await recordReceived(page, orderId);
       const [owner, manager] = [await session(b.owner.email), await session(b.manager.email)];
       const rs = await Promise.all(
         [owner, manager].map((c) => call(c, `/api/v1/buyer/orders/${orderId}/confirm-delivery`, { condition: "good" })),
@@ -252,7 +271,7 @@ test.describe("M4 races through the running app", () => {
     }
   });
 
-  test("@WF-026 @WF-050 CRON-04 / CRON-05 overlapping runs cancel and confirm each due order exactly once", async ({ page }) => {
+  test("@WF-026 @WF-050 CRON-04 / CRON-05 overlapping runs cancel and confirm each due order exactly once", async ({ page, browser }) => {
     test.setTimeout(300_000);
     const { b, s } = await world("m4r7");
     const base = new Date("1991-03-01T06:00:00.000Z");
@@ -267,8 +286,13 @@ test.describe("M4 races through the running app", () => {
       pending.push(orderId);
     }
     const sup = await session(s.owner.email);
+    // Finance gets a browser context of its own: the cron calls below on `page` carry no session (Bearer only).
+    const use = test.info().project.use;
+    const finance = await browser.newPage({ baseURL: use.baseURL, extraHTTPHeaders: use.extraHTTPHeaders });
+    await enrolledStaffSession(finance, ["finance"], `m4r7fin-${token().slice(0, 6)}`);
     for (let i = 0; i < 3; i++) {
       const { orderId, shipmentId } = await placeOrder(b, s, "in_transit");
+      await recordReceived(finance, orderId);
       const ev = await call(sup, `/api/v1/supplier/shipments/${shipmentId}/events`, {
         status: "delivered",
         occurredAt: new Date().toISOString(),
@@ -280,6 +304,7 @@ test.describe("M4 races through the running app", () => {
       });
       delivered.push(orderId);
     }
+    await finance.context().close();
     const auth = { authorization: `Bearer ${process.env.CRON_SECRET || DEV_ONLY_CRON_SECRET}` };
     const runAll = (job: string, at: string) =>
       Promise.all(

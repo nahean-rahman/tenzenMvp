@@ -1,12 +1,13 @@
 // T3-34 QA: the M3 permission matrix through the running app, checked against docs/reviews/M3/scope.md §6 and
 // docs/ROLES_AND_PERMISSIONS.md "M3 endpoint keys" (the spec 12 keys win over API_INVENTORY scopes and wireframes):
-//   1. every M3 API (INQ-02..10, SINQ-01..07 + flagged 09..12, RFQ-01..10, SRFQ-01..06, BQT-01..09, SQT-01..14,
-//      ATRD-01..14, CRON-02/03) for each actor: guest, buyer owner / manager / viewer, supplier owner / manager / sales /
+//   1. every M3 API (INQ-02..10, SINQ-01..12, RFQ-01..10, SRFQ-01..06, BQT-01..09, SQT-01..14, ATRD-01..14,
+//      CRON-02/03) for each actor: guest, buyer owner / manager / viewer, supplier owner / manager / sales /
 //      logistics / finance / viewer and every staff role (2FA verified). Holders get the success status on a record
 //      of their own (state-changing calls get a fresh fixture each), every other signed-in actor 403
-//      `missing_permission` (`staff_only` on the console APIs), guests 401; flagged operations (FF_SAVED_REPLIES,
-//      FF_RFQ_FEED_RULES, FF_RFQ_MESSAGES, FF_QUOTATION_TEMPLATES, FF_TRADE_HOLD, all off) 404 for every caller
-//      (FF_QUOTATION_REASON_CODES and FF_TRADE_ESCALATION were approved by D-31: BQT-07 and ATRD-08 follow their keys); the cron jobs 401 for every session (Bearer CRON_SECRET only);
+//      `missing_permission` (`staff_only` on the console APIs), guests 401. D-31 approved the flags that once kept
+//      operations 404 (FF_SAVED_REPLIES B-73, FF_RFQ_FEED_RULES, FF_RFQ_MESSAGES B-71, FF_QUOTATION_TEMPLATES B-08,
+//      FF_TRADE_HOLD B-70, FF_QUOTATION_REASON_CODES B-74, FF_TRADE_ESCALATION B-75): those operations follow their
+//      keys like the rest; the cron jobs 401 for every session (Bearer CRON_SECRET only);
 //   2. UPL-05 reads of the three trade purposes per actor (ADR-009: 302 for the parties holding the purpose's view key
 //      and staff with admin.trade.view, 404 for everyone else, internal-note files never to the buyer or staff);
 //   3. ownership: buyer A on buyer B's inquiry / RFQ / quotation, another supplier on an inquiry or quotation, RFQs
@@ -374,8 +375,8 @@ async function openQuote(w: World) {
 
 interface Op {
   id: string;
-  /** Key holders, or "flag" for a proposed operation whose flag is off (404 for every caller). */
-  holders: Actor[] | "flag";
+  /** Key holders. */
+  holders: Actor[];
   /** Success status for a holder. */
   ok?: number;
   /** A console API (auth "staff"): non-staff are refused with `staff_only`. */
@@ -385,7 +386,6 @@ interface Op {
 }
 
 function expected(op: Op, actor: Actor): { status: number; reason?: string } {
-  if (op.holders === "flag") return { status: 404 };
   if (op.holders.includes(actor)) return { status: op.ok ?? 200 };
   if (actor === "guest") return { status: 401 };
   return { status: 403, reason: op.admin && !actor.startsWith("staff:") ? "staff_only" : "missing_permission" };
@@ -412,7 +412,7 @@ async function runMatrix(ops: Op[], ctxs: Map<Actor, APIRequestContext>) {
     ACTORS.map(async (actor) => {
       for (const op of ops) {
         const want = expected(op, actor);
-        const holder = op.holders !== "flag" && op.holders.includes(actor);
+        const holder = op.holders.includes(actor);
         const r = await op.run(ctxs.get(actor)!, holder);
         checked++;
         if (r.status !== want.status)
@@ -433,7 +433,7 @@ function report(label: string, out: { failures: string[]; checked: number }, ops
 // ---- 1. API matrix -------------------------------------------------------------------------------------------------
 
 test.describe("@WF-019 @WF-044 @WF-045 M3 inquiry APIs × every role", () => {
-  test("@WF-019 @WF-044 @WF-045 INQ-02..10 and SINQ-01..07 answer each actor per buyer/supplier.inquiries keys; SINQ-09..12 404 with FF_SAVED_REPLIES off", async () => {
+  test("@WF-019 @WF-044 @WF-045 INQ-02..10 and SINQ-01..12 answer each actor per buyer/supplier.inquiries keys (SINQ-09..12 saved replies: FF_SAVED_REPLIES, B-73)", async () => {
     test.setTimeout(300_000);
     const w = await world();
     const ctxs = await sessions(w);
@@ -442,6 +442,9 @@ test.describe("@WF-019 @WF-044 @WF-045 M3 inquiry APIs × every role", () => {
     const B = "/api/v1/buyer/inquiries";
     const S = "/api/v1/supplier/inquiries";
     const SR = "/api/v1/supplier/saved-replies";
+    // B-73 (FF_SAVED_REPLIES, approved D-31): supplier.inquiries.write; a holder edits / deletes a reply of its own company.
+    const savedReply = () => db.savedReply.create({ data: { supplierId: w.s.id, body: `Matrix saved reply ${token()} (fictional)` } });
+    const sharedReply = await savedReply();
     const ops: Op[] = [
       { id: "INQ-02 GET list", holders: B_VIEW, run: (c) => call(c, "GET", B) },
       { id: "INQ-03 GET detail", holders: B_VIEW, run: (c) => call(c, "GET", `${B}/${shared.publicId}`) },
@@ -487,25 +490,32 @@ test.describe("@WF-019 @WF-044 @WF-045 M3 inquiry APIs × every role", () => {
         run: (c) => call(c, "POST", `${S}/${shared.publicId}/assign`, { assigneeUserId: null }),
       },
       { id: "SINQ-07 POST close", holders: S_WRITE, run: async (c, h) => call(c, "POST", `${S}/${await target(h, "sent")}/close`) },
-      { id: "SINQ-09 GET saved replies (flag off)", holders: "flag", run: (c) => call(c, "GET", SR) },
-      { id: "SINQ-10 POST saved reply (flag off)", holders: "flag", run: (c) => call(c, "POST", SR, { body: "Thanks" }) },
+      { id: "SINQ-09 GET saved replies", holders: S_WRITE, run: (c) => call(c, "GET", SR) },
+      { id: "SINQ-10 POST saved reply", holders: S_WRITE, ok: 201, run: (c) => call(c, "POST", SR, { body: `Thanks ${token()}` }) },
       {
-        id: "SINQ-11 PATCH saved reply (flag off)",
-        holders: "flag",
-        run: (c) => call(c, "PATCH", `${SR}/${randomUUID()}`, { body: "x", version: 1 }),
+        id: "SINQ-11 PATCH saved reply",
+        holders: S_WRITE,
+        run: async (c, h) => call(c, "PATCH", `${SR}/${(h ? await savedReply() : sharedReply).id}`, { body: "Edited", version: 1 }),
       },
-      { id: "SINQ-12 DELETE saved reply (flag off)", holders: "flag", run: (c) => call(c, "DELETE", `${SR}/${randomUUID()}`) },
+      {
+        id: "SINQ-12 DELETE saved reply",
+        holders: S_WRITE,
+        ok: 204,
+        run: async (c, h) => call(c, "DELETE", `${SR}/${(h ? await savedReply() : sharedReply).id}`),
+      },
     ];
     report("inquiries", await runMatrix(ops, ctxs), ops);
     // The refused writes left the shared inquiry as it was: still Replied, no message from a refused actor.
     expect((await db.inquiry.findUniqueOrThrow({ where: { id: shared.id } })).status).toBe("replied");
     expect(await db.message.count({ where: { threadId: shared.id } })).toBe(1);
     expect(await db.flagHit.count({ where: { targetType: "inquiry", targetId: shared.id } })).toBe(0);
+    // The refused saved-reply writes left S's shared reply as it was.
+    expect(await db.savedReply.findUniqueOrThrow({ where: { id: sharedReply.id } })).toMatchObject({ version: 1, body: sharedReply.body });
   });
 });
 
 test.describe("@WF-014 @WF-015 @WF-016 @WF-017 @WF-018 @WF-046 M3 RFQ APIs × every role", () => {
-  test("@WF-014 @WF-015 @WF-016 @WF-017 @WF-018 @WF-046 RFQ-01..10 and SRFQ-01..05 answer each actor per buyer/supplier.rfqs keys; SRFQ-06 404 with FF_RFQ_FEED_RULES off", async () => {
+  test("@WF-014 @WF-015 @WF-016 @WF-017 @WF-018 @WF-046 RFQ-01..10 and SRFQ-01..06 answer each actor per buyer/supplier.rfqs keys (SRFQ-06: FF_RFQ_FEED_RULES)", async () => {
     test.setTimeout(300_000);
     const w = await world();
     const ctxs = await sessions(w);
@@ -565,11 +575,8 @@ test.describe("@WF-014 @WF-015 @WF-016 @WF-017 @WF-018 @WF-046 M3 RFQ APIs × ev
       { id: "SRFQ-03 PUT saved", holders: S_WRITE, run: (c) => call(c, "PUT", `${S}/${open.publicId}/saved`) },
       { id: "SRFQ-04 DELETE saved", holders: S_WRITE, run: (c) => call(c, "DELETE", `${S}/${open.publicId}/saved`) },
       { id: "SRFQ-05 POST not-interested", holders: S_WRITE, run: (c) => call(c, "POST", `${S}/${open.publicId}/not-interested`) },
-      {
-        id: "SRFQ-06 DELETE not-interested (flag off)",
-        holders: "flag",
-        run: (c) => call(c, "DELETE", `${S}/${open.publicId}/not-interested`),
-      },
+      // FF_RFQ_FEED_RULES (approved D-31): a holder undoes its company's Not interested; supplier.rfqs.write.
+      { id: "SRFQ-06 DELETE not-interested", holders: S_WRITE, run: (c) => call(c, "DELETE", `${S}/${open.publicId}/not-interested`) },
     ];
     report("rfqs", await runMatrix(ops, ctxs), ops);
     // The refused writes changed nothing on B's shared RFQs.
@@ -580,7 +587,7 @@ test.describe("@WF-014 @WF-015 @WF-016 @WF-017 @WF-018 @WF-046 M3 RFQ APIs × ev
 });
 
 test.describe("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 M3 quotation APIs × every role", () => {
-  test("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 BQT-01..07 and SQT-01..08 answer each actor per buyer/supplier.quotations keys; BQT-08/09 and SQT-09..14 404 with their flags off", async () => {
+  test("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 BQT-01..09 and SQT-01..14 answer each actor per buyer/supplier.quotations keys (BQT-08/09, SQT-13/14: FF_RFQ_MESSAGES B-71; SQT-09..12: FF_QUOTATION_TEMPLATES B-08)", async () => {
     test.setTimeout(300_000);
     const w = await world();
     const ctxs = await sessions(w);
@@ -595,6 +602,9 @@ test.describe("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 M3 quotation APIs × ever
     const S = "/api/v1/supplier/quotations";
     const T = "/api/v1/supplier/quotation-templates";
     const price = { amountMinor: 140, currency: "USD" };
+    // B-08 (FF_QUOTATION_TEMPLATES, approved D-31): supplier.quotations.write; a holder edits / deletes a template of its own.
+    const template = () => db.quotationTemplate.create({ data: { supplierId: w.s.id, name: `Matrix template ${token()}`, terms: {} } });
+    const sharedTemplate = await template();
     const ops: Op[] = [
       { id: "BQT-01 GET list", holders: B_VIEW, run: (c) => call(c, "GET", B) },
       { id: "BQT-02 GET detail", holders: B_VIEW, run: (c) => call(c, "GET", `${B}/${sharedQ.publicId}`) },
@@ -616,10 +626,12 @@ test.describe("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 M3 quotation APIs × ever
         holders: B_WRITE,
         run: async (c, h) => call(c, "DELETE", `${B}/${h ? (await shortlistedQuote(w)).publicId : sharedQ.publicId}/shortlist`),
       },
-      { id: "BQT-08 GET messages (FF_RFQ_MESSAGES off)", holders: "flag", run: (c) => call(c, "GET", `${B}/${sharedQ.publicId}/messages`) },
+      // B-71 (FF_RFQ_MESSAGES, approved D-31): the quotation thread; read with buyer.quotations.view, post with .respond.
+      { id: "BQT-08 GET messages", holders: B_VIEW, run: (c) => call(c, "GET", `${B}/${sharedQ.publicId}/messages`) },
       {
-        id: "BQT-09 POST message (FF_RFQ_MESSAGES off)",
-        holders: "flag",
+        id: "BQT-09 POST message",
+        holders: B_WRITE,
+        ok: 201,
         run: (c) => call(c, "POST", `${B}/${sharedQ.publicId}/messages`, { body: "Matrix message" }),
       },
       { id: "SQT-01 GET list", holders: S_QT_VIEW, run: (c) => call(c, "GET", S) },
@@ -649,18 +661,25 @@ test.describe("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 M3 quotation APIs × ever
           call(c, "POST", `${S}/${await sq(h, "revision_requested", sharedQ)}/revise`, { unitPrice: price }, idem()),
       },
       { id: "SQT-08 DELETE draft", holders: S_WRITE, ok: 204, run: async (c, h) => call(c, "DELETE", `${S}/${await sq(h, "draft")}`) },
-      { id: "SQT-09 GET templates (flag off)", holders: "flag", run: (c) => call(c, "GET", T) },
-      { id: "SQT-10 POST template (flag off)", holders: "flag", run: (c) => call(c, "POST", T, { name: "Matrix", terms: {} }) },
+      { id: "SQT-09 GET templates", holders: S_WRITE, run: (c) => call(c, "GET", T) },
+      { id: "SQT-10 POST template", holders: S_WRITE, ok: 201, run: (c) => call(c, "POST", T, { name: `Matrix ${token()}`, terms: {} }) },
       {
-        id: "SQT-11 PATCH template (flag off)",
-        holders: "flag",
-        run: (c) => call(c, "PATCH", `${T}/${randomUUID()}`, { version: 1, name: "Matrix" }),
+        id: "SQT-11 PATCH template",
+        holders: S_WRITE,
+        run: async (c, h) => call(c, "PATCH", `${T}/${(h ? await template() : sharedTemplate).id}`, { version: 1, name: `Matrix ${token()}` }),
       },
-      { id: "SQT-12 DELETE template (flag off)", holders: "flag", run: (c) => call(c, "DELETE", `${T}/${randomUUID()}`) },
-      { id: "SQT-13 GET messages (FF_RFQ_MESSAGES off)", holders: "flag", run: (c) => call(c, "GET", `${S}/${sharedQ.publicId}/messages`) },
       {
-        id: "SQT-14 POST message (FF_RFQ_MESSAGES off)",
-        holders: "flag",
+        id: "SQT-12 DELETE template",
+        holders: S_WRITE,
+        ok: 204,
+        run: async (c, h) => call(c, "DELETE", `${T}/${(h ? await template() : sharedTemplate).id}`),
+      },
+      // B-71: the supplier side reads with supplier.quotations.view and posts with supplier.quotations.write.
+      { id: "SQT-13 GET messages", holders: S_QT_VIEW, run: (c) => call(c, "GET", `${S}/${sharedQ.publicId}/messages`) },
+      {
+        id: "SQT-14 POST message",
+        holders: S_WRITE,
+        ok: 201,
         run: (c) => call(c, "POST", `${S}/${sharedQ.publicId}/messages`, { body: "Matrix message" }),
       },
     ];
@@ -671,11 +690,12 @@ test.describe("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 M3 quotation APIs × ever
     expect(await db.order.count({ where: { quotationId: sharedQ.id } })).toBe(0);
     expect(await db.quotation.findUniqueOrThrow({ where: { id: sharedDraft.id } })).toMatchObject({ status: "draft", editVersion: 1, quantity: 2000 });
     expect(await db.quotation.count({ where: { rfqId: open.id } })).toBe(0);
+    expect(await db.quotationTemplate.findUniqueOrThrow({ where: { id: sharedTemplate.id } })).toMatchObject({ version: 1, name: sharedTemplate.name });
   });
 });
 
 test.describe("@WF-067 M3 trade monitoring APIs × every role", () => {
-  test("@WF-067 ATRD-01..12 answer each actor per admin.trade.view / .flag / .manage (Finance none); ATRD-13/14 404 with FF_TRADE_HOLD off; CRON-02/03 refuse every session", async () => {
+  test("@WF-067 ATRD-01..14 answer each actor per admin.trade.view / .flag / .manage (Finance none; ATRD-13/14: FF_TRADE_HOLD B-70); CRON-02/03 refuse every session", async () => {
     test.setTimeout(300_000);
     const w = await world();
     const ctxs = await sessions(w);
@@ -695,6 +715,16 @@ test.describe("@WF-067 M3 trade monitoring APIs × every role", () => {
         },
       });
     const sharedFlag = await flag();
+    // B-70 (FF_TRADE_HOLD, approved D-31): an inquiry held by an open `hold` hit; each holder releases / closes its own.
+    const held = async () => {
+      const i = await inquiry(w);
+      const hit = await db.flagHit.create({
+        data: { targetType: "inquiry", targetId: i.id, ruleId: null, action: "hold", severity: "high", reason: `Matrix hold ${w.t}`, status: "open" },
+      });
+      await db.inquiry.update({ where: { id: i.id }, data: { heldAt: new Date(), holdFlagHitId: hit.id } });
+      return i.publicId;
+    };
+    const heldShared = await held();
     const TR = `/api/v1/admin/trade/inquiries/${inq.publicId}`;
     const ops: Op[] = [
       { id: "ATRD-01 GET inquiries", holders: T_VIEW, admin: true, run: (c) => call(c, "GET", "/api/v1/admin/inquiries") },
@@ -745,17 +775,29 @@ test.describe("@WF-067 M3 trade monitoring APIs × every role", () => {
         admin: true,
         run: async (c, h) => call(c, "POST", `${TR}/flags/${(h ? await flag() : sharedFlag).id}/clear`),
       },
-      { id: "ATRD-13 POST release (FF_TRADE_HOLD off)", holders: "flag", run: (c) => call(c, "POST", `${TR}/release`) },
       {
-        id: "ATRD-14 POST close-held (FF_TRADE_HOLD off)",
-        holders: "flag",
-        run: (c) => call(c, "POST", `${TR}/close-held`, { reason: "Spam" }),
+        id: "ATRD-13 POST release",
+        holders: T_MANAGE,
+        admin: true,
+        run: async (c, h) => call(c, "POST", `/api/v1/admin/trade/inquiries/${h ? await held() : heldShared}/release`),
+      },
+      {
+        id: "ATRD-14 POST close-held",
+        holders: T_MANAGE,
+        admin: true,
+        run: async (c, h) =>
+          call(c, "POST", `/api/v1/admin/trade/inquiries/${h ? await held() : heldShared}/close-held`, { reason: "Spam" }),
       },
     ];
     report("trade monitoring", await runMatrix(ops, ctxs), ops);
     // Refused writes changed nothing: the live RFQ is still Published, the shared flag still open.
     expect((await db.rfq.findUniqueOrThrow({ where: { id: live.id } })).status).toBe("published");
     expect((await db.flagHit.findUniqueOrThrow({ where: { id: sharedFlag.id } })).status).toBe("open");
+    // ... and the shared held inquiry is still held, open and its holding hit unresolved.
+    const stillHeld = await db.inquiry.findUniqueOrThrow({ where: { publicId: heldShared } });
+    expect(stillHeld.heldAt).not.toBeNull();
+    expect(stillHeld.status).toBe("replied");
+    expect((await db.flagHit.findUniqueOrThrow({ where: { id: stillHeld.holdFlagHitId! } })).status).toBe("open");
 
     // CRON-02/03: Authorization: Bearer CRON_SECRET only; a user or staff session (and a wrong secret) is 401.
     const failures: string[] = [];
@@ -1258,7 +1300,7 @@ test.describe("@WF-017 @WF-019 @WF-045 @WF-047 view-as is read-only on every M3 
 });
 
 test.describe("@WF-067 @WF-017 @WF-045 staff without 2FA", () => {
-  test("@WF-067 @WF-017 @WF-045 a password-only Super Admin session is refused every M3 console and trade API with two_factor_required (flagged ATRD-13/14 stay 404)", async () => {
+  test("@WF-067 @WF-017 @WF-045 a password-only Super Admin session is refused every M3 console and trade API with two_factor_required (ATRD-13/14 included, FF_TRADE_HOLD B-70)", async () => {
     test.setTimeout(120_000);
     const w = await world();
     const { ctx } = await staffCtx(["super_admin"], `m3mx-no2fa-${w.t.slice(0, 6)}`, false);
@@ -1283,6 +1325,9 @@ test.describe("@WF-067 @WF-017 @WF-045 staff without 2FA", () => {
       ["ATRD-12", "POST", `${TR}/flags/${randomUUID()}/clear`],
       // B-75 (FF_TRADE_ESCALATION, approved D-31): ATRD-08 is served, so it is refused like every other console write.
       ["ATRD-08", "POST", `${TR}/escalate`, { reason: "Needs a senior look" }],
+      // B-70 (FF_TRADE_HOLD, approved D-31): release / close-held are served, so they are refused like every console write.
+      ["ATRD-13", "POST", `${TR}/release`],
+      ["ATRD-14", "POST", `${TR}/close-held`, { reason: "Spam" }],
       ["INQ-02", "GET", "/api/v1/buyer/inquiries"],
       ["SQT-01", "GET", "/api/v1/supplier/quotations"],
       ["UPL-05 rfq_attachment", "GET", `/api/v1/uploads/${f.id}/content`],
@@ -1292,13 +1337,6 @@ test.describe("@WF-067 @WF-017 @WF-045 staff without 2FA", () => {
       const r = await call(ctx, method, url, data);
       if (r.status !== 403 || r.reason !== "two_factor_required")
         failures.push(`${id} ${method} ${url}: ${r.status} ${r.reason}, expected 403 two_factor_required`);
-    }
-    for (const [id, url, data] of [
-      ["ATRD-13", `${TR}/release`, undefined],
-      ["ATRD-14", `${TR}/close-held`, { reason: "Spam" }],
-    ] as const) {
-      const r = await call(ctx, "POST", url, data);
-      if (r.status !== 404) failures.push(`${id}: ${r.status}, expected 404 (flag off)`);
     }
     expect(failures, failures.join("\n")).toEqual([]);
     expect((await db.rfq.findUniqueOrThrow({ where: { id: live.id } })).status).toBe("published");
