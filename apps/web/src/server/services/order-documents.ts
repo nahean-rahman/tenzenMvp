@@ -430,7 +430,12 @@ export async function buyerOrderDocumentArchive(
 }
 
 // ---- AORD-09 (BR-ORD-34 approved D-31, FF_ORDER_DOCUMENT_LOCKS; the route answers 404 while off) ------------------
-export async function unlockOrderDocuments(ctx: SessionContext, publicId: string, input: { reason: string }, meta: RequestMeta): Promise<string> {
+export async function unlockOrderDocuments(
+  ctx: SessionContext,
+  publicId: string,
+  input: { documentId: string; reason: string },
+  meta: RequestMeta,
+): Promise<string> {
   assertOrderWriteAllowed(ctx);
   if (!can(ctx.principal, "admin.orders.intervene")) throw forbidden("missing_permission");
   const row = await db().order.findUnique({ where: { publicId }, select: { id: true, deletedAt: true } });
@@ -442,11 +447,19 @@ export async function unlockOrderDocuments(ctx: SessionContext, publicId: string
       const order = (await lockOrders(t, [row.id]))[0];
       if (!order || order.deletedAt) throw notFound("Order");
       const shipments = await t.tx.shipment.findMany({ where: { orderId: order.id }, select: { id: true } });
-      const where = { ...orderDocumentsWhere(order.id, shipments.map((s) => s.id)), locked: true };
-      const locked = await t.tx.document.findMany({ where, select: { id: true } });
-      if (!locked.length) throw new InvalidTransitionError("order", order.status, order.status, "unlock_documents");
-      await t.tx.document.updateMany({
-        where: { id: { in: locked.map((d) => d.id) } },
+      // B-85 (approved D-31): Operations unlock ONE document, the current live version of its kind; the supplier may
+      // then delete or replace it once (SORD-13 / SORD-14). Another order's document, or a deleted one, is 404.
+      const docWhere = orderDocumentsWhere(order.id, shipments.map((s) => s.id));
+      const doc = await t.tx.document.findFirst({
+        where: { ...docWhere, id: input.documentId },
+        select: { id: true, locked: true, supersededBy: { select: { id: true, deletedAt: true } } },
+      });
+      if (!doc) throw notFound("Document");
+      if (doc.supersededBy && doc.supersededBy.deletedAt === null) throw conflict("not_current", "Only the current version of a document can be unlocked.", { documentId: doc.id });
+      if (!doc.locked) throw new InvalidTransitionError("order", order.status, order.status, "unlock_documents");
+      const locked = [{ id: doc.id }];
+      await t.tx.document.update({
+        where: { id: doc.id },
         data: { locked: false, unlockedAt: t.at, unlockedById: ctx.user.id, unlockReason: input.reason },
       });
       await audit(t.tx, {
@@ -457,7 +470,7 @@ export async function unlockOrderDocuments(ctx: SessionContext, publicId: string
         entityPublicId: order.publicId,
         before: { locked: locked.length },
         after: { locked: 0, unlocked: locked.map((d) => d.id) },
-        metadata: { reason: input.reason },
+        metadata: { reason: input.reason, documentId: doc.id },
         meta,
       });
       await writeOrderEvent(t, {

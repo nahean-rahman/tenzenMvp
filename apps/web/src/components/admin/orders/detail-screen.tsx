@@ -35,11 +35,13 @@ import {
   OrderLinesTable,
   OrderStatusBadge,
   PaymentStatusBadge,
+  RadioGroup,
   RecordId,
   ShipmentStatusBadge,
   TicketStatusBadge,
   Textarea,
   countryName,
+  documentKindLabel,
   getStatus,
   reachedAtFromOrder,
   useToast,
@@ -59,7 +61,7 @@ import {
   holdOrder,
   reassignShipment,
   releaseHold,
-  unlockDocuments,
+  unlockDocument,
   type AdminOrder,
   type ApiResult,
   type OrderFlag,
@@ -643,8 +645,12 @@ function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
   const [action, setAction] = useState<Intervention | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const a = o.actions;
-  // BR-ORD-34 (FF_ORDER_DOCUMENT_LOCKS): documents carry `locked` only while the flag is on.
+  // BR-ORD-34 (FF_ORDER_DOCUMENT_LOCKS): documents carry `locked` only while the flag is on. Operations unlock ONE
+  // current document at a time (B-85 approved D-31).
+  const lockedDocs = o.documents.filter((d) => d.locked === true && d.current);
   const lockedCount = o.documents.filter((d) => d.locked === true).length;
+  const [unlockId, setUnlockId] = useState<string>("");
+  const chosen = lockedDocs.find((d) => d.id === unlockId) ?? lockedDocs[0];
   const buttons: { key: Intervention; label: string; show: boolean }[] = [
     { key: "hold", label: "Put On Hold", show: a.hold },
     { key: "release", label: "Release Hold", show: a.releaseHold },
@@ -704,8 +710,9 @@ function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
               className="w-full justify-center"
               onClick={() => setUnlocking(true)}
               data-testid="action-unlock_documents"
+              disabled={lockedDocs.length === 0}
             >
-              Unlock Documents
+              Unlock a Document
             </Button>
           ) : null}
         </div>
@@ -719,20 +726,35 @@ function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
       <ReasonDialog
         open={unlocking}
         onOpenChange={setUnlocking}
-        title={`Unlock the documents of ${o.id}?`}
-        description="The supplier may then delete or replace each unlocked document once. A document locks again when a new version is uploaded. The buyer keeps seeing every document that is not deleted."
-        confirmLabel="Unlock Documents"
+        title={`Unlock a document of ${o.id}?`}
+        description="The supplier may then delete or replace this document once. It locks again when a new version is uploaded. The buyer keeps seeing every document that is not deleted."
+        confirmLabel="Unlock Document"
         reasonHint="Why the supplier needs to correct a document. Recorded in the audit log and on the staff timeline."
         testId="unlock-dialog"
         onConfirm={async (reason) => {
-          const r = await unlockDocuments(o.id, { reason });
+          if (!chosen) return null;
+          const r = await unlockDocument(o.id, { documentId: chosen.id, reason });
           if (!r.ok) return r;
-          toast.toast({ tone: "success", title: "Documents unlocked", description: o.id });
+          toast.toast({ tone: "success", title: "Document unlocked", description: chosen.fileName });
           onChanged(r.data);
           focusAfter(() => document.querySelector<HTMLElement>('[data-testid="order-detail"] [data-testid="order-status"]'));
           return null;
         }}
-      />
+      >
+        {lockedDocs.length > 1 ? (
+          <FormField label="Document">
+            <RadioGroup
+              options={lockedDocs.map((d) => ({ value: d.id, label: `${documentKindLabel(d.kind, d.label)}: ${d.fileName}` }))}
+              value={chosen?.id ?? ""}
+              onValueChange={setUnlockId}
+            />
+          </FormField>
+        ) : chosen ? (
+          <p className="t-body text-ink" data-testid="unlock-document-name">
+            {chosen.fileName}
+          </p>
+        ) : null}
+      </ReasonDialog>
       <p className="t-small text-ink-muted">
         Every intervention needs a reason and is written to the audit log.
       </p>

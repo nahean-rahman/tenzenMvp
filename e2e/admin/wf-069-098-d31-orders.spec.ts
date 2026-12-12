@@ -65,7 +65,7 @@ async function lockedDocument(orderId: string, uploadedById: string) {
 }
 
 test.describe("@WF-069 D-31 order interventions", () => {
-  test("@WF-069 several shipments, Unlock Documents and Reassign Shipment (reason, audit, no status change)", async ({
+  test("@WF-069 several shipments, Unlock a Document and Reassign Shipment (reason, audit, no status change)", async ({
     page,
   }) => {
     test.skip(REMOTE, NEEDS_DB);
@@ -90,10 +90,12 @@ test.describe("@WF-069 D-31 order interventions", () => {
     await expect(page.getByTestId("locked-documents")).toContainText("1 document is locked.");
     await checkPage(page);
 
-    // Unlock Documents (AORD-09): a reason is required.
+    // Unlock a Document (AORD-09, B-85: one document): a reason is required.
+    await expect(page.getByTestId("action-unlock_documents")).toHaveText("Unlock a Document");
     await page.getByTestId("action-unlock_documents").click();
-    const unlock = page.getByRole("alertdialog", { name: `Unlock the documents of ${a.publicId}?` });
+    const unlock = page.getByRole("alertdialog", { name: `Unlock a document of ${a.publicId}?` });
     await expect(unlock).toBeVisible();
+    await expect(unlock.getByTestId("unlock-document-name")).toHaveText(doc.fileName ?? "proforma-invoice.pdf");
     await expectNoAxeViolations(page);
     await unlock.getByTestId("unlock-dialog-confirm").click();
     await expect(unlock.getByText(/at least 3 characters/)).toBeVisible();

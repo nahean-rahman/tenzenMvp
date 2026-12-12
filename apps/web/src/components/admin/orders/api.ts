@@ -167,7 +167,7 @@ export const releaseHold = (id: string, body: { reason: string }) =>
 export const cancelOrder = (id: string, body: { reason: string }) =>
   request<AdminOrder>(orderPath(id, "cancel"), { body, idempotent: true });
 /** AORD-09 (FF_ORDER_DOCUMENT_LOCKS, BR-ORD-34): unlocks the order's locked documents for one replacement. */
-export const unlockDocuments = (id: string, body: { reason: string }) =>
+export const unlockDocument = (id: string, body: { documentId: string; reason: string }) =>
   request<AdminOrder>(orderPath(id, "unlock-documents"), { body });
 /** AORD-12 (FF_SHIPMENT_REASSIGN, BR-SHP-11): moves a shipment to another order of the same buyer and supplier. */
 export const reassignShipment = (

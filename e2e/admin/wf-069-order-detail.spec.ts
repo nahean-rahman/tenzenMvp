@@ -148,7 +148,7 @@ test.describe("@WF-069 admin order detail", () => {
       "No disputes or support tickets",
     );
     await expect(page.getByTestId("action-cancel")).toHaveCount(0); // In Transit: cancel only before Processing.
-    await expect(page.getByText(/Unlock Documents|Reassign/)).toHaveCount(0);
+    await expect(page.getByText(/Unlock a Document|Reassign/)).toHaveCount(0);
     await checkPage(page);
 
     // Put on hold → On Hold with the alert; audit order.on_hold.

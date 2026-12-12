@@ -101,8 +101,9 @@ const del = (publicId: string, documentId: string, m: Member = sOwner) =>
 const replace = (publicId: string, documentId: string, uploadId: string, m: Member = sOwner) =>
   req(replaceDoc, `${docPath(publicId, documentId)}/replace`, { jar: m.jar, params: { orderId: publicId, documentId }, body: { uploadId } });
 const unlockPath = (publicId: string) => `/api/v1/admin/orders/${publicId}/unlock-documents`;
-const unlockOk = async (publicId: string) => {
-  const r = await req(unlock, unlockPath(publicId), { jar: ops.jar, params: { orderId: publicId }, body: { reason: "Supplier uploaded the wrong PI" } });
+/** AORD-09 unlocks ONE current locked document (B-85 approved D-31). */
+const unlockOk = async (publicId: string, documentId: string) => {
+  const r = await req(unlock, unlockPath(publicId), { jar: ops.jar, params: { orderId: publicId }, body: { documentId, reason: "Supplier uploaded the wrong PI" } });
   expect(r.status).toBe(200);
 };
 const unlockAction = async (m: Member, publicId: string) =>
@@ -121,7 +122,7 @@ describe("AORD-09 unlock documents and document locks (FF_ORDER_DOCUMENT_LOCKS, 
       const d2 = await addDoc(o.publicId, (await upload()).id);
       expect(d2.status).toBe(201);
       expect(d2.body).toMatchObject({ current: true });
-      expect((await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { reason: "Supplier uploaded the wrong PI" } })).status).toBe(404);
+      expect((await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { documentId: d2.body.id, reason: "Supplier uploaded the wrong PI" } })).status).toBe(404);
       // The endpoints do not exist while off, even for an unlocked document.
       expect((await del(o.publicId, d2.body.id)).status).toBe(404);
       expect((await replace(o.publicId, d2.body.id, (await upload()).id)).status).toBe(404);
@@ -139,9 +140,9 @@ describe("AORD-09 unlock documents and document locks (FF_ORDER_DOCUMENT_LOCKS, 
   it("flag on: uploads lock, a newer version needs no unlock, Ops unlock (audit + staff-only timeline) is Operations-only", async () => {
     const o = await order();
     await withFlag(LOCKS, true, async () => {
-      const none = await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { reason: "Nothing to unlock yet" } });
-      expect(none.status).toBe(409);
-      expect(none.body.error.details.attemptedAction).toBe("unlock_documents");
+      // No such document on this order: 404 (B-85: Operations unlock one named document).
+      const none = await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { documentId: "00000000-0000-7000-8000-000000000000", reason: "Nothing to unlock yet" } });
+      expect(none.status).toBe(404);
       expect(await unlockAction(ops, o.publicId)).toBe(false);
       const d1 = (await addDoc(o.publicId, (await upload()).id)).body;
       expect(d1.locked).toBe(true);
@@ -154,11 +155,21 @@ describe("AORD-09 unlock documents and document locks (FF_ORDER_DOCUMENT_LOCKS, 
       expect(d2.body).toMatchObject({ locked: true, current: true });
       expect(await db.document.findUniqueOrThrow({ where: { id: d2.body.id } })).toMatchObject({ version: 2, supersedesId: d1.id, locked: true });
       expect((await buyerList(o.publicId)).items.map((d) => [d.id, d.current, d.locked])).toEqual([[d2.body.id, true, true], [d1.id, false, true]]);
-      expect((await req(unlock, unlockPath(o.publicId), { jar: support.jar, params: { orderId: o.publicId }, body: { reason: "Wrong PI" } })).status).toBe(403);
-      expect((await req(unlock, unlockPath(o.publicId), { jar: sOwner.jar, params: { orderId: o.publicId }, body: { reason: "Wrong PI" } })).status).toBe(403);
-      const ok = await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { reason: "Supplier uploaded the wrong PI" } });
+      expect((await req(unlock, unlockPath(o.publicId), { jar: support.jar, params: { orderId: o.publicId }, body: { documentId: d2.body.id, reason: "Wrong PI" } })).status).toBe(403);
+      expect((await req(unlock, unlockPath(o.publicId), { jar: sOwner.jar, params: { orderId: o.publicId }, body: { documentId: d2.body.id, reason: "Wrong PI" } })).status).toBe(403);
+      // Only the current version can be unlocked: the superseded d1 is 409 not_current.
+      const old = await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { documentId: d1.id, reason: "Wrong PI" } });
+      expect(old.status).toBe(409);
+      expect(old.body.error.details.reason).toBe("not_current");
+      const ok = await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { documentId: d2.body.id, reason: "Supplier uploaded the wrong PI" } });
       expect(ok.status).toBe(200);
+      // Nothing current is locked any more, so the action is gone; d1 (history) stays locked.
       expect(adminOrderSchema.parse(ok.body)).toMatchObject({ id: o.publicId, actions: { unlockDocuments: false } });
+      expect(await db.document.findUniqueOrThrow({ where: { id: d1.id } })).toMatchObject({ locked: true });
+      // Unlocking it again is 409: it is no longer locked.
+      const again = await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { documentId: d2.body.id, reason: "Again" } });
+      expect(again.status).toBe(409);
+      expect(again.body.error.details.attemptedAction).toBe("unlock_documents");
       expect(await audits(o.id)).toContain("order.documents_unlocked");
       expect(await db.document.findUniqueOrThrow({ where: { id: d2.body.id } })).toMatchObject({ locked: false, unlockReason: "Supplier uploaded the wrong PI", unlockedById: ops.id });
       expect(await db.orderEvent.findFirstOrThrow({ where: { orderId: o.id, kind: "documents_unlocked" } })).toMatchObject({ visibility: "staff" });
@@ -182,11 +193,12 @@ describe("SORD-13 delete / SORD-14 replace (BR-ORD-34, FF_ORDER_DOCUMENT_LOCKS)"
         expect(r.status).toBe(409);
         expect(r.body.error.details).toMatchObject({ reason: "document_locked", documentId: d2.id });
       }
-      await unlockOk(o.publicId);
-      // Only the current version of a chain can be deleted or replaced.
+      await unlockOk(o.publicId, d2.id);
+      // Only the current version of a chain can be deleted or replaced: d1 is history and stays locked (the unlock
+      // was for d2 only), so it is refused.
       const early = await del(o.publicId, d1.id);
       expect(early.status).toBe(409);
-      expect(early.body.error.details.reason).toBe("not_current");
+      expect(early.body.error.details.reason).toBe("document_locked");
 
       // Replace: the replaced row is soft-deleted and leaves the history; the new row takes its place, locked.
       const f3 = await upload();
@@ -204,7 +216,7 @@ describe("SORD-13 delete / SORD-14 replace (BR-ORD-34, FF_ORDER_DOCUMENT_LOCKS)"
       expect((await del(o.publicId, d3.id)).body.error.details.reason).toBe("document_locked");
 
       // Delete: soft delete; the previous version is current again (and locked); a repeat is 404.
-      await unlockOk(o.publicId);
+      await unlockOk(o.publicId, d3.id);
       expect((await del(o.publicId, d3.id)).status).toBe(204);
       expect(await db.document.findUniqueOrThrow({ where: { id: d3.id } })).toMatchObject({ supersedesId: null, deletedAt: expect.any(Date) });
       expect(await db.document.findUniqueOrThrow({ where: { id: d1.id } })).toMatchObject({ locked: true, deletedAt: null });
@@ -238,7 +250,8 @@ describe("SORD-13 delete / SORD-14 replace (BR-ORD-34, FF_ORDER_DOCUMENT_LOCKS)"
       });
       expect(bl.status).toBe(201);
       const pi = (await addDoc(o.publicId, (await upload()).id)).body;
-      await unlockOk(o.publicId);
+      await unlockOk(o.publicId, pi.id);
+      await unlockOk(o.publicId, bl.body.id);
       // Logistics has no `supplier.orders.update`: a PI on the order is 403 missing_permission.
       const pi403 = await del(o.publicId, pi.id, sLogistics);
       expect(pi403.status).toBe(403);
@@ -258,8 +271,8 @@ describe("SORD-13 delete / SORD-14 replace (BR-ORD-34, FF_ORDER_DOCUMENT_LOCKS)"
     await withFlag(LOCKS, true, async () => {
       const d = (await addDoc(o.publicId, (await upload()).id)).body;
       const elsewhere = (await addDoc(other.publicId, (await upload()).id)).body;
-      await unlockOk(o.publicId);
-      await unlockOk(other.publicId);
+      await unlockOk(o.publicId, d.id);
+      await unlockOk(other.publicId, elsewhere.id);
       expect((await del(o.publicId, d.id, otherOwner)).status).toBe(404);
       expect((await replace(o.publicId, d.id, (await upload(otherOwner)).id, otherOwner)).status).toBe(404);
       expect((await del(o.publicId, elsewhere.id)).status).toBe(404);

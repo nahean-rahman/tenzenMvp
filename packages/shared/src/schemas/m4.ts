@@ -365,7 +365,7 @@ export function directOrderShippingOptions(lists: readonly (readonly string[])[]
 }
 /** components/schemas/OrderSubmitRequest (ORD-03). */
 export const orderSubmitRequestSchema = z.strictObject({ version: versionSchema });
-// components/schemas/ReasonRequest (ORD-07, SORD-04, AORD-06, AORD-08, AORD-09) and NoteCreate (AORD-11, ASHP-04,
+// components/schemas/ReasonRequest (ORD-07, SORD-04, AORD-06, AORD-08; AORD-09 takes DocumentUnlock since D-31) and NoteCreate (AORD-11, ASHP-04,
 // staff-only trade notes) are the M1 components: use `reasonRequestSchema` and `noteCreateSchema` from m1.ts.
 /** components/schemas/ConfirmDeliveryRequest (ORD-08). */
 export const confirmDeliveryRequestSchema = z.strictObject({
@@ -706,6 +706,8 @@ export const orderEventSchema = z.strictObject({
   occurredAt: isoDateTime,
 });
 /** components/schemas/OrderDocument */
+/** components/schemas/DocumentUnlock (AORD-09, BR-ORD-34 approved D-31): Operations unlock ONE current locked document. */
+export const documentUnlockRequestSchema = z.strictObject({ documentId: uuidSchema, reason: reasonText });
 export const orderDocumentSchema = z.strictObject({
   id: uuidSchema,
   kind: z.enum(ORDER_DOCUMENT_KINDS),

@@ -15904,9 +15904,9 @@ paths:
   /api/v1/admin/orders/{orderId}/unlock-documents:
     post:
       operationId: adminUnlockOrderDocuments
-      summary: "Unlock documents"
+      summary: "Unlock a document"
       tags: ["Order operations"]
-      description: "BR-ORD-34 (B-85 approved D-31; scope §3 inventory fix): served only while FF_ORDER_DOCUMENT_LOCKS is on; **404 while off**. With the flag on: order and shipment documents lock on upload; Unlock (reason) allows the supplier one delete (SORD-13) or replace (SORD-14) of the order's locked documents, after which the remaining / new document is locked again (a newer upload with SORD-08 never needs an unlock) (`unlocked_by_id`, `unlocked_at`, `unlock_reason`, scope §6 S8). An order without locked documents is 409 `invalid_state_transition` (attemptedAction `unlock_documents`). Manual intervention (BR-ORD-11): Operations or Super Admin, reason required, audit row with before / after. Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). `order_events` `documents_unlocked` (staff-only). Idempotency: guarded.\n\nPermission: `admin.orders.intervene`. Audit: `order.documents_unlocked`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "BR-ORD-34 (B-85 approved D-31; scope §3 inventory fix): served only while FF_ORDER_DOCUMENT_LOCKS is on; **404 while off**. With the flag on: order and shipment documents lock on upload; Operations unlock ONE document (`documentId`, the current version of its kind) with a reason, which allows the supplier one delete (SORD-13) or replace (SORD-14) of that document, after which the remaining / new document is locked again (a newer upload with SORD-08 never needs an unlock) (`unlocked_by_id`, `unlocked_at`, `unlock_reason`, scope §6 S8). A document of another order, or a deleted one, is 404; a superseded version is 409 `not_current`; a document that is not locked is 409 `invalid_state_transition` (attemptedAction `unlock_documents`). Manual intervention (BR-ORD-11): Operations or Super Admin, reason required, audit row with before / after. Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). `order_events` `documents_unlocked` (staff-only). Idempotency: guarded.\n\nPermission: `admin.orders.intervene`. Audit: `order.documents_unlocked`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: orderId
           in: path
@@ -15918,10 +15918,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ReasonRequest"
+              $ref: "#/components/schemas/DocumentUnlock"
       responses:
         "200":
-          description: "Documents unlocked"
+          description: "Document unlocked"
           content:
             application/json:
               schema:
@@ -23496,6 +23496,21 @@ components:
           minLength: 1
           maxLength: 5000
       additionalProperties: false
+    DocumentUnlock:
+      type: object
+      description: "AORD-09 (BR-ORD-34, B-85 approved D-31): the one current locked order or shipment document Operations unlock."
+      additionalProperties: false
+      required: [documentId, reason]
+      properties:
+        documentId:
+          type: string
+          format: uuid
+          description: "Document.id of the current version to unlock"
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 1000
+          description: "Required reason; stored in the audit log"
     ReasonRequest:
       type: object
       required: [reason]

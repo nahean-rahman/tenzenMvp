@@ -179,6 +179,7 @@ const SCHEMAS: Record<string, unknown> = {
   OrderDraftUpdate: m4.orderDraftUpdateSchema,
   OrderSubmitRequest: m4.orderSubmitRequestSchema,
   ReasonRequest: reasonRequestSchema,
+  DocumentUnlock: m4.documentUnlockRequestSchema,
   ConfirmDeliveryRequest: m4.confirmDeliveryRequestSchema,
   ConfirmDeliveryResult: m4.confirmDeliveryResultSchema,
   OrderMessagePage: m4.orderMessagePageSchema,
