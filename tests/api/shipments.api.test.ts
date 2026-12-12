@@ -275,10 +275,30 @@ describe("SSHP-02 create shipment (D4)", () => {
     const replay = await create(sLogistics.jar, o.publicId, body, key);
     expect(replay.status).toBe(201);
     expect(replay.headers.get("idempotent-replayed")).toBe("true");
-    const second = await create(sOwner.jar, o.publicId, createBody());
-    expect(second.status).toBe(409);
-    expectError(await json(second), "CONFLICT", "shipment_exists");
+    await withFlag("FF_MULTI_SHIPMENT", false, async () => {
+      const second = await create(sOwner.jar, o.publicId, createBody());
+      expect(second.status).toBe(409);
+      expectError(await json(second), "CONFLICT", "shipment_exists");
+    });
     expect(await db.shipment.count({ where: { orderId: o.id } })).toBe(1);
+  });
+
+  it("BR-SHP-12 (FF_MULTI_SHIPMENT on): a second shipment is 201 (no unique index); the order follows the least advanced shipment over HTTP", async () => {
+    await withFlag("FF_MULTI_SHIPMENT", true, async () => {
+      const o = await makeOrder("ready_for_shipment");
+      const r1 = await create(sOwner.jar, o.publicId, createBody());
+      const r2 = await create(sOwner.jar, o.publicId, createBody({ trackingNumber: "MSKU 778" }));
+      expect([r1.status, r2.status]).toEqual([201, 201]);
+      const [a, b] = [shipmentSchema.parse(await r1.json()), shipmentSchema.parse(await r2.json())];
+      expect(a.id).not.toBe(b.id);
+      expect(await db.shipment.count({ where: { orderId: o.id } })).toBe(2);
+      expect((await event(sOwner.jar, a.id, "picked_up")).status).toBe(201);
+      expect(await orderStatus(o.id)).toBe("ready_for_shipment");
+      const both = await event(sOwner.jar, b.id, "picked_up");
+      expect(both.status).toBe(201);
+      expect(shipmentEventResultSchema.parse(await both.json()).order).toMatchObject({ status: "shipped", steps: ["shipped"] });
+      expect(await orderStatus(o.id)).toBe("shipped");
+    });
   });
 
   it("free-text carrier without a template gives no link; no carrier at all or an inactive carrier is 422", async () => {

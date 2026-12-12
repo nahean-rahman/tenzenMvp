@@ -82,6 +82,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "order_events",
       "carriers",
       "shipment_exceptions",
+      "shipment_exception_events",
       "dispute_events",
       "ticket_events",
       "ticket_escalations",
@@ -126,6 +127,8 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261204200000_m5_perf_indexes", // T5-28, M5 performance review P2-7 / P3-8
       "20261205000000_m6_role_statement_timeout", // T6-08, KNOWN_ISSUES Perf S7 (role-level statement_timeout)
       "20261205100000_m6_payments_cleared_at_idx", // T6-22, performance P4 (STL-10 clearances keyset index)
+      "20261212200000_d31_orders", // D-31: B-87 drops shipments_one_per_order_uq; B-32 incident impact + timeline
+      "20261212300000_d31_discovery_trust", // D-31: B-60 search_logs, B-23 supplier_reviews, B-64 (a) users.units
       "20261212500000_d31_finance", // D-31 B-13 / B-18 / B-97 finance (ledger adjustments, bank lines, payment close)
     ]);
   });

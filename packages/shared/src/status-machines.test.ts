@@ -42,6 +42,7 @@ import {
   effectiveOrderStatus,
   orderLifecycleIndex,
   orderStatusForShipment,
+  orderStatusForShipments,
   orderStepsTo,
   paymentMachine,
   rowEnabled,
@@ -545,6 +546,18 @@ describe("M4 order machines (ADR-010 item 2)", () => {
     };
     expect(SHIPMENT_STATUSES).toHaveLength(11);
     for (const s of SHIPMENT_STATUSES) expect(orderStatusForShipment(s), s).toBe(expected[s]);
+  });
+
+  it("BR-SHP-12: several shipments → the least advanced one; one shipment → the single mapping", () => {
+    for (const s of SHIPMENT_STATUSES) expect(orderStatusForShipments([s]), s).toBe(orderStatusForShipment(s));
+    expect(orderStatusForShipments([])).toBeNull();
+    expect(orderStatusForShipments(["picked_up", "ready"])).toBe("ready_for_shipment");
+    expect(orderStatusForShipments(["picked_up", "departed"])).toBe("shipped");
+    expect(orderStatusForShipments(["delivered", "in_transit"])).toBe("in_transit");
+    expect(orderStatusForShipments(["delivered", "delivered"])).toBe("delivered");
+    // A booked shipment (no counterpart) keeps the order at Ready for Shipment while the other one moves on.
+    expect(orderStatusForShipments(["booked", "in_transit"])).toBe("ready_for_shipment");
+    expect(orderStatusForShipments(["booked", "preparing"])).toBeNull();
   });
 
   it("S3: stepping goes through every intermediate status, each a legal row with its step action", () => {

@@ -509,7 +509,9 @@ export function SupplierOrderDetail({
                 </p>
               ) : o.status === "ready_for_shipment" && act.createShipment ? (
                 <p className="t-body text-ink">
-                  Create the shipment, then add the tracking number and events on the shipment page.
+                  {o.shipments.length
+                    ? "Add another shipment if the goods travel in several consignments. The order moves on when every shipment has."
+                    : "Create the shipment, then add the tracking number and events on the shipment page."}
                 </p>
               ) : o.status === "delivered" && !o.delivery.confirmedAt ? (
                 <p className="t-body text-ink">
@@ -579,7 +581,7 @@ export function SupplierOrderDetail({
                     }}
                     data-testid="order-create-shipment"
                   >
-                    Create Shipment
+                    {o.shipments.length ? "Add Another Shipment" : "Create Shipment"}
                   </Button>
                 ) : null}
                 {act.remindBuyer ? (
@@ -714,9 +716,15 @@ export function SupplierOrderDetail({
             </dl>
           </Section>
 
-          <Section title="Shipment" testId="order-shipment">
+          <Section title={o.shipments.length > 1 ? `Shipments (${o.shipments.length})` : "Shipment"} testId="order-shipment">
+            {o.shipments.length > 1 ? (
+              // BR-SHP-12 (FF_MULTI_SHIPMENT): the order follows the least advanced shipment.
+              <p className="t-small text-ink-muted" data-testid="order-shipments-rule">
+                The order status follows the least advanced shipment.
+              </p>
+            ) : null}
             {o.shipments.length ? (
-              <ul className="flex flex-col gap-3">
+              <ul className="flex flex-col gap-3" data-testid="order-shipment-list">
                 {o.shipments.map((s) => (
                   <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex min-w-0 flex-col gap-1">

@@ -957,6 +957,24 @@ export function orderStatusForShipment(s: ShipmentStatus): OrderStatus | null {
   }
 }
 
+/**
+ * BR-SHP-12 (B-87, approved D-31; several shipments per order with FF_MULTI_SHIPMENT): the order status the order's
+ * shipments imply together = the LEAST advanced one, so the order is Shipped only when every shipment is at least
+ * Picked Up and Delivered only when every shipment is Delivered. A shipment without an order counterpart (`preparing`,
+ * `booked`) holds the order at Ready for Shipment while another shipment has moved on; when no shipment has a
+ * counterpart the result is null (the order stays where it is). One shipment → exactly `orderStatusForShipment`.
+ */
+export function orderStatusForShipments(statuses: readonly ShipmentStatus[]): OrderStatus | null {
+  const targets = statuses.map(orderStatusForShipment);
+  if (targets.every((t) => t === null)) return null;
+  let least: OrderStatus | null = null;
+  for (const t of targets) {
+    const s = t ?? "ready_for_shipment";
+    if (least === null || orderLifecycleIndex(s) < orderLifecycleIndex(least)) least = s;
+  }
+  return least;
+}
+
 /** The order machine action that steps the order INTO each status a shipment can drive it to (ADR-010 item 4). */
 export const ORDER_STEP_ACTIONS: Partial<Record<OrderStatus, string>> = {
   ready_for_shipment: "mark_ready",

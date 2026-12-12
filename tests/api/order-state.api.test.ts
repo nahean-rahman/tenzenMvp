@@ -320,6 +320,52 @@ describe("shipments: entry state, one per order, stepping", () => {
     expect((await failure(run((t) => createShipment(t, o.id, supplier("supplier.orders.update"), { method: "air" })))).status).toBe(403);
   });
 
+  it("BR-SHP-12 (FF_MULTI_SHIPMENT on): several shipments; the order follows the least advanced one; delivery is confirmed once", async () => {
+    const ON: MachineFlags = { FF_MULTI_SHIPMENT: true };
+    const o = await makeOrder("ready_for_shipment");
+    const ship = supplier("supplier.shipments.write", supplierLogistics);
+    const a = (await run((t) => createShipment(t, o.id, ship, { method: "sea_fcl" }), ON)).shipment;
+    const b = (await run((t) => createShipment(t, o.id, ship, { method: "air" }), ON)).shipment;
+    expect(await db.shipment.count({ where: { orderId: o.id } })).toBe(2);
+    expect((await events(o.id)).filter((e) => e.kind === "shipment_created")).toHaveLength(2);
+    // The first shipment picked up: the second is still Ready, so the order stays Ready for Shipment.
+    const r1 = await run((t) => recordShipmentEvent(t, a.id, ship, { status: "picked_up" }), ON);
+    expect(r1.orderSteps).toEqual([]);
+    expect((await orderRow(o.id)).status).toBe("ready_for_shipment");
+    // A booked shipment (no order counterpart) still holds the order at Ready for Shipment.
+    await run((t) => recordShipmentEvent(t, b.id, ship, { status: "booked" }), ON);
+    expect((await orderRow(o.id)).status).toBe("ready_for_shipment");
+    // Both at least Picked Up → Shipped.
+    const r2 = await run((t) => recordShipmentEvent(t, b.id, ship, { status: "picked_up" }), ON);
+    expect(r2.orderSteps).toEqual(["shipped"]);
+    // One delivered, the other departed: the order is Shipped (the least advanced), not Delivered.
+    const r3 = await run((t) => recordShipmentEvent(t, a.id, ship, { status: "delivered" }), ON);
+    expect(r3.orderSteps).toEqual([]);
+    await run((t) => recordShipmentEvent(t, b.id, ship, { status: "departed" }), ON);
+    expect((await orderRow(o.id)).status).toBe("shipped");
+    const r4 = await run((t) => recordShipmentEvent(t, b.id, ship, { status: "in_transit" }), ON);
+    expect(r4.orderSteps).toEqual(["in_transit"]);
+    expect((await orderRow(o.id)).status).toBe("in_transit");
+    expect(await auditActions(o.id)).toEqual(["order.shipped", "order.in_transit"]);
+    // The buyer confirms once per order: from In Transit the remaining shipment is delivered with it.
+    await makePayment(o.id, "awaiting");
+    await run((t) => confirmDelivery(t, o.id, buyer("buyer.orders.confirm_delivery"), { condition: "good" }), ON);
+    expect(await orderRow(o.id)).toMatchObject({ status: "delivered" });
+    expect((await orderRow(o.id)).deliveryConfirmedAt).not.toBeNull();
+    expect((await db.shipment.findMany({ where: { orderId: o.id } })).map((s) => s.status)).toEqual(["delivered", "delivered"]);
+    expect((await failure(run((t) => confirmDelivery(t, o.id, buyer("buyer.orders.confirm_delivery")), ON))).status).toBe(409);
+    expect((await events(o.id)).filter((e) => e.kind === "delivery_confirmed")).toHaveLength(1);
+    // Ops Mark delivered (ASHP-05) on one of two shipments: the order stays In Transit until the other is delivered.
+    const o2 = await makeOrder("in_transit");
+    const c = await makeShipment(o2.id, "in_transit");
+    const d = await makeShipment(o2.id, "arrived");
+    const m1 = await run((t) => markShipmentDelivered(t, c.id, ops("admin.shipments.manage"), { evidenceFileIds: [randomUUID()], reason: "POD from the carrier" }), ON);
+    expect(m1.orderSteps).toEqual([]);
+    expect((await orderRow(o2.id)).status).toBe("in_transit");
+    const m2 = await run((t) => markShipmentDelivered(t, d.id, ops("admin.shipments.manage"), { evidenceFileIds: [randomUUID()], reason: "POD from the carrier" }), ON);
+    expect(m2.orderSteps).toEqual(["delivered"]);
+  });
+
   it("S3: ready → delivered in one event steps the order through Shipped, In Transit, Delivered: three audit rows, three events, one buyer notice", async () => {
     const o = await makeOrder("ready_for_shipment");
     const s = await makeShipment(o.id, "ready");

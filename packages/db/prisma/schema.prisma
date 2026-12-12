@@ -900,6 +900,7 @@ model User {
   documentsUnlocked            Document[]               @relation("Document_unlockedBy")
   shipmentIncidentsOpened      ShipmentException[]      @relation("ShipmentException_openedBy")
   shipmentIncidentsResolved    ShipmentException[]      @relation("ShipmentException_resolvedBy")
+  shipmentIncidentEvents       ShipmentExceptionEvent[] @relation("ShipmentExceptionEvent_actor")
   paymentsHeld                 Payment[]                @relation("Payment_heldBy")
   paymentsClosed               Payment[]                @relation("Payment_closedBy")
   settlementsReconciled        Settlement[]             @relation("Settlement_reconciledBy")
@@ -3086,32 +3087,55 @@ model Carrier {
   @@map("carriers")
 }
 
-// M4 S9 (B-32, BR-SHP-09 / BR-GEN-20 proposed, FF_SHIPMENT_INCIDENTS): shipment incident records, EXC- ids.
-// Written only with the flag on; ships empty.
+// M4 S9 (B-32, BR-SHP-09 / BR-GEN-20 approved D-31, FF_SHIPMENT_INCIDENTS): shipment incident records, EXC- ids, with
+// type, severity and impact (D-31: `impact`, the WF-098 "Impact" line), evidence and a timeline
+// (ShipmentExceptionEvent). Written only with the flag on.
 model ShipmentException {
-  id              String                  @id @default(uuid(7)) @db.Uuid
-  publicId        String                  @unique @default(dbgenerated("next_public_id('EXC'::text)")) @map("public_id")
-  shipmentId      String                  @map("shipment_id") @db.Uuid
-  shipment        Shipment                @relation("ShipmentException_shipment", fields: [shipmentId], references: [id], onDelete: Cascade)
+  id              String                   @id @default(uuid(7)) @db.Uuid
+  publicId        String                   @unique @default(dbgenerated("next_public_id('EXC'::text)")) @map("public_id")
+  shipmentId      String                   @map("shipment_id") @db.Uuid
+  shipment        Shipment                 @relation("ShipmentException_shipment", fields: [shipmentId], references: [id], onDelete: Cascade)
   type            String
-  severity        FlagSeverity            @default(medium)
+  severity        FlagSeverity             @default(medium)
   description     String
-  status          ShipmentExceptionStatus @default(open)
-  evidenceFileIds String[]                @default([]) @map("evidence_file_ids") @db.Uuid
-  openedById      String?                 @map("opened_by_id") @db.Uuid
-  openedBy        User?                   @relation("ShipmentException_openedBy", fields: [openedById], references: [id], onDelete: SetNull)
-  resolvedAt      DateTime?               @map("resolved_at") @db.Timestamptz(3)
-  resolvedById    String?                 @map("resolved_by_id") @db.Uuid
-  resolvedBy      User?                   @relation("ShipmentException_resolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
-  resolutionNote  String?                 @map("resolution_note")
-  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// WF-098 "Impact" (free text, e.g. "ETA 03 → 06 Dec (+3 days)"; ≤ 500 chars, D-31 migration 20261212200000).
+  impact          String?
+  status          ShipmentExceptionStatus  @default(open)
+  evidenceFileIds String[]                 @default([]) @map("evidence_file_ids") @db.Uuid
+  openedById      String?                  @map("opened_by_id") @db.Uuid
+  openedBy        User?                    @relation("ShipmentException_openedBy", fields: [openedById], references: [id], onDelete: SetNull)
+  resolvedAt      DateTime?                @map("resolved_at") @db.Timestamptz(3)
+  resolvedById    String?                  @map("resolved_by_id") @db.Uuid
+  resolvedBy      User?                    @relation("ShipmentException_resolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote  String?                  @map("resolution_note")
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  events          ShipmentExceptionEvent[] @relation("ShipmentExceptionEvent_exception")
 
   @@index([shipmentId, createdAt])
   @@index([status, createdAt(sort: Desc)])
   @@index([openedById])
   @@index([resolvedById])
   @@map("shipment_exceptions")
+}
+
+// D-31 (B-32, BR-SHP-09, FF_SHIPMENT_INCIDENTS): the WF-098 "Incident Timeline" of one EXC- record. `opened` and
+// `resolved` come with ASHP-06 / ASHP-07; `updated` records a change of note, impact or severity; `comment` is an
+// Operations timeline entry (ASHP-07 `comment`, e.g. "Carrier notice received"). Staff-only, like the incident.
+model ShipmentExceptionEvent {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  exceptionId String            @map("exception_id") @db.Uuid
+  exception   ShipmentException @relation("ShipmentExceptionEvent_exception", fields: [exceptionId], references: [id], onDelete: Cascade)
+  /// opened | updated | comment | resolved (CHECK shipment_exception_events_kind_ck)
+  kind        String
+  note        String?
+  actorId     String?           @map("actor_id") @db.Uuid
+  actor       User?             @relation("ShipmentExceptionEvent_actor", fields: [actorId], references: [id], onDelete: SetNull)
+  occurredAt  DateTime          @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([exceptionId, occurredAt])
+  @@index([actorId])
+  @@map("shipment_exception_events")
 }
 
 model IdCounter {

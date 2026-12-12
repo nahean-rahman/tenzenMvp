@@ -238,7 +238,8 @@ export function OrderDetail({
     ? { cancel: false, confirmDelivery: false, reorder: false, message: false, submit: false, reportProblem: false, review: false }
     : o.actions;
   const lateCancel = o.effectiveStatus === "cancelled" && o.status !== "cancelled";
-  const shipment = o.shipments[0] ?? null;
+  // BR-SHP-12: with several shipments, Track Shipment opens the first one still on its way.
+  const shipment = o.shipments.find((s) => s.status !== "delivered") ?? o.shipments[0] ?? null;
   const showDelivery = ["in_transit", "delivered"].includes(o.status) || !!o.delivery.confirmedAt;
   const lastDelivered = [...o.timeline]
     .reverse()
@@ -503,47 +504,71 @@ export function OrderDetail({
             />
           </Card>
 
-          {shipment ? (
+          {o.shipments.length ? (
             <Card className="flex flex-col gap-3" data-testid="order-shipment">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="t-h2 text-ink">Shipping</h2>
-                <Button asChild variant="ghost" size="sm">
-                  <Link href={`/buyer/shipments/${shipment.id}`}>View tracking</Link>
-                </Button>
+                <h2 className="t-h2 text-ink">
+                  {o.shipments.length > 1 ? `Shipping (${o.shipments.length} shipments)` : "Shipping"}
+                </h2>
+                {o.shipments.length === 1 ? (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href={`/buyer/shipments/${o.shipments[0]!.id}`}>View tracking</Link>
+                  </Button>
+                ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <RecordId id={shipment.id} />
-                <ShipmentStatusBadge status={shipment.status} />
-                {shipment.delayed ? <ExceptionChip signal="shipment_delayed" /> : null}
-                {shipment.missingTracking ? <ExceptionChip signal="missing_tracking" /> : null}
-              </div>
-              <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
-                <Fact label="Method">{SHIPMENT_METHOD_LABELS[shipment.method]}</Fact>
-                <Fact label="Carrier">{shipment.carrierName ?? "Not added yet"}</Fact>
-                <Fact label="Tracking number">
-                  {shipment.trackingNumber ? (
-                    <span className="flex flex-col gap-0.5">
-                      <span className="t-mono-id [overflow-wrap:anywhere]">{shipment.trackingNumber}</span>
-                      {shipment.trackingUrl ? (
-                        <a href={shipment.trackingUrl} target="_blank" rel="noopener noreferrer" className={`t-small inline-flex items-center gap-1 ${linkClass}`}>
-                          Track on carrier site
-                          <ExternalLink aria-hidden="true" size={12} />
-                          <span className="sr-only">(opens in a new tab)</span>
-                        </a>
+              {o.shipments.length > 1 ? (
+                // BR-SHP-12 (FF_MULTI_SHIPMENT): the goods travel in several shipments; the order follows the least
+                // advanced one, and the delivery is confirmed once for the whole order.
+                <p className="t-small text-ink-muted" data-testid="order-shipments-rule">
+                  Your goods travel in {o.shipments.length} shipments. The order is shipped once every shipment has
+                  left and delivered once every shipment has arrived. You confirm the delivery once for the whole
+                  order.
+                </p>
+              ) : null}
+              <ul className="m-0 flex list-none flex-col gap-4 p-0">
+                {o.shipments.map((s) => (
+                  <li
+                    key={s.id}
+                    className={o.shipments.length > 1 ? "flex flex-col gap-3 rounded-md border border-line p-3" : "flex flex-col gap-3"}
+                    data-testid="order-shipment-item"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <RecordId id={s.id} />
+                      <ShipmentStatusBadge status={s.status} />
+                      {s.delayed ? <ExceptionChip signal="shipment_delayed" /> : null}
+                      {s.missingTracking ? <ExceptionChip signal="missing_tracking" /> : null}
+                      {o.shipments.length > 1 ? (
+                        <Link href={`/buyer/shipments/${s.id}`} className={`t-small ms-auto max-md:inline-flex max-md:min-h-11 max-md:items-center ${linkClass}`}>
+                          View tracking<span className="sr-only"> for {s.id}</span>
+                        </Link>
                       ) : null}
-                    </span>
-                  ) : (
-                    "Not added yet"
-                  )}
-                </Fact>
-                <Fact label={shipment.newEta ? "New ETA" : "ETA"}>
-                  {shipment.newEta ?? shipment.eta ? (
-                    <DateText value={dayInstant((shipment.newEta ?? shipment.eta) as string)} />
-                  ) : (
-                    "Not set"
-                  )}
-                </Fact>
-              </dl>
+                    </div>
+                    <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
+                      <Fact label="Method">{SHIPMENT_METHOD_LABELS[s.method]}</Fact>
+                      <Fact label="Carrier">{s.carrierName ?? "Not added yet"}</Fact>
+                      <Fact label="Tracking number">
+                        {s.trackingNumber ? (
+                          <span className="flex flex-col gap-0.5">
+                            <span className="t-mono-id [overflow-wrap:anywhere]">{s.trackingNumber}</span>
+                            {s.trackingUrl ? (
+                              <a href={s.trackingUrl} target="_blank" rel="noopener noreferrer" className={`t-small inline-flex items-center gap-1 ${linkClass}`}>
+                                Track on carrier site
+                                <ExternalLink aria-hidden="true" size={12} />
+                                <span className="sr-only">(opens in a new tab)</span>
+                              </a>
+                            ) : null}
+                          </span>
+                        ) : (
+                          "Not added yet"
+                        )}
+                      </Fact>
+                      <Fact label={s.newEta ? "New ETA" : "ETA"}>
+                        {s.newEta ?? s.eta ? <DateText value={dayInstant((s.newEta ?? s.eta) as string)} /> : "Not set"}
+                      </Fact>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
             </Card>
           ) : null}
 

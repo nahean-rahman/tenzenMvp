@@ -163,6 +163,15 @@ export const releaseHold = (id: string, body: { reason: string }) =>
 /** AORD-08 */
 export const cancelOrder = (id: string, body: { reason: string }) =>
   request<AdminOrder>(orderPath(id, "cancel"), { body, idempotent: true });
+/** AORD-09 (FF_ORDER_DOCUMENT_LOCKS, BR-ORD-34): unlocks the order's locked documents for one replacement. */
+export const unlockDocuments = (id: string, body: { reason: string }) =>
+  request<AdminOrder>(orderPath(id, "unlock-documents"), { body });
+/** AORD-12 (FF_SHIPMENT_REASSIGN, BR-SHP-11): moves a shipment to another order of the same buyer and supplier. */
+export const reassignShipment = (
+  id: string,
+  shipmentId: string,
+  body: { targetOrderId: string; reason: string },
+) => request<AdminOrder>(orderPath(id, `shipments/${enc(shipmentId)}/reassign`), { body });
 /** AORD-10 */
 export const addFlag = (id: string, body: { type: OrderFlagType; note: string }) =>
   request<OrderFlag>(orderPath(id, "flags"), { body });

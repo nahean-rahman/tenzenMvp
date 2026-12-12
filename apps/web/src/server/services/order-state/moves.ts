@@ -16,7 +16,7 @@ import {
   assertTransitionBy,
   effectiveOrderStatus,
   orderMachine,
-  orderStatusForShipment,
+  orderStatusForShipments,
   orderStepsTo,
   paymentMachine,
   shipmentMachine,
@@ -259,8 +259,9 @@ export async function moveShipment(t: TradeContext, row: LockedShipment, m: Ship
 }
 
 /**
- * BR-ORD-13 with stepping (ADR-010 item 4, S3, CTO D4): the order follows its shipment to
- * `orderStatusForShipment(shipment.status)` through EVERY lifecycle status in between, each step its own machine row
+ * BR-ORD-13 with stepping (ADR-010 item 4, S3, CTO D4): the order follows its shipments to
+ * `orderStatusForShipments(…)` (BR-SHP-12, B-87: the least advanced of the order's shipments; with one shipment exactly
+ * `orderStatusForShipment(shipment.status)`) through EVERY lifecycle status in between, each step its own machine row
  * (`ship`, `in_transit`, `deliver`), the triggering actor, one audit row and one `order_events` row. No counterpart,
  * equal or behind (after a force status) → unchanged; order in a side state (on hold, cancelled, rejected) → 409 for
  * the whole request. Returns the statuses entered.
@@ -272,7 +273,13 @@ export async function followShipment(
   caller: OrderCaller,
   o: { shipmentEventId?: string; metadata?: Record<string, unknown> } = {},
 ): Promise<OrderStatus[]> {
-  const target = orderStatusForShipment(shipment.status);
+  // Every shipment of the order, read under the order lock (each shipment write locks its order first), with the
+  // moving shipment's new status.
+  const siblings = await t.tx.shipment.findMany({ where: { orderId: order.id }, select: { id: true, status: true } });
+  const target = orderStatusForShipments([
+    shipment.status,
+    ...siblings.filter((s) => s.id !== shipment.id).map((s) => s.status as ShipmentStatus),
+  ]);
   const steps = orderStepsTo(order.status, target);
   if (steps === null) throw new InvalidTransitionError("order", order.status, target ?? order.status, "follow_shipment");
   for (const to of steps) {

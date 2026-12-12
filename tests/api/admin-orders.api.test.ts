@@ -485,13 +485,17 @@ describe("AORD-12 reassign shipment (FF_SHIPMENT_REASSIGN)", () => {
     const foreign = await makeOrder("shipped", { supplierId: otherSup.id });
     const path = `/api/v1/admin/orders/${from.publicId}/shipments/${s.publicId}/reassign`;
     const params = p(from.publicId, { shipmentId: s.publicId });
-    expect((await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: to.publicId, reason })).status).toBe(404);
+    await withFlag("FF_SHIPMENT_REASSIGN", false, async () => {
+      expect((await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: to.publicId, reason })).status).toBe(404);
+    });
     await withFlag("FF_SHIPMENT_REASSIGN", true, async () => {
       expect((await post(reassignRoute, S("disputes").jar, path, params, { targetOrderId: to.publicId, reason })).status).toBe(403);
       expect((await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: foreign.publicId, reason })).status).toBe(422);
-      const busyR = await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: busy.publicId, reason });
-      expect(busyR.status).toBe(409);
-      expect((await json(busyR)).error.details.reason).toBe("shipment_exists");
+      await withFlag("FF_MULTI_SHIPMENT", false, async () => {
+        const busyR = await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: busy.publicId, reason });
+        expect(busyR.status).toBe(409);
+        expect((await json(busyR)).error.details.reason).toBe("shipment_exists");
+      });
       const r = await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: to.publicId, reason });
       expect(r.status).toBe(200);
       expect(adminOrderSchema.parse(await json(r)).shipments).toEqual([]);
@@ -505,6 +509,25 @@ describe("AORD-12 reassign shipment (FF_SHIPMENT_REASSIGN)", () => {
       expect(await auditActions(s.id)).toEqual(["shipment.reassigned", "shipment.reassigned"]);
       // The shipment no longer belongs to the source order.
       expect((await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: to.publicId, reason })).status).toBe(404);
+    });
+  });
+
+  it("with FF_MULTI_SHIPMENT on (BR-SHP-12) the target may already have shipments; both are listed and no status changes", async () => {
+    const from = await makeOrder("shipped");
+    const busy = await makeOrder("shipped");
+    const s = await makeShipment(from.id, "departed");
+    await makeShipment(busy.id, "departed");
+    await withFlag("FF_SHIPMENT_REASSIGN", true, async () => {
+      await withFlag("FF_MULTI_SHIPMENT", true, async () => {
+        const path = `/api/v1/admin/orders/${from.publicId}/shipments/${s.publicId}/reassign`;
+        const r = await post(reassignRoute, S("operations").jar, path, p(from.publicId, { shipmentId: s.publicId }), { targetOrderId: busy.publicId, reason });
+        expect(r.status).toBe(200);
+        expect(await db.shipment.count({ where: { orderId: busy.id } })).toBe(2);
+        const target = adminOrderSchema.parse(await json(await call(detailRoute, `/api/v1/admin/orders/${busy.publicId}`, { jar: S("operations").jar, params: p(busy.publicId) })));
+        expect(target.shipments.map((x) => x.id)).toContain(s.publicId);
+        expect(target.shipments).toHaveLength(2);
+        expect((await orderRow(busy.id)).status).toBe("shipped");
+      });
     });
   });
 });
