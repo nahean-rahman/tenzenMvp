@@ -313,39 +313,49 @@ describe("FLAG-01..06 rule-based flags (D-09)", () => {
   });
 
   it("hold is 422 for inquiry rules until M3 on create and update; flag and product holds still work (reviewer R-4)", async () => {
-    const refused = await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry", action: "hold" }) });
-    expect(refused.status).toBe(422);
-    const err = (await json(refused)).error;
-    expect(err.details.issues).toEqual(
-      expect.arrayContaining([expect.objectContaining({ path: "action", code: "not_available" })]),
-    );
-    expect((await call(createRule, R, { jar: verifier.jar, body: rule({ target: "product", action: "hold" }) })).status).toBe(201);
-    const inq = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry" }) }));
+    // FF_TRADE_HOLD off branch (B-70), kept on purpose: production keeps the flag off.
+    const inq = await withFlag("FF_TRADE_HOLD", false, async () => {
+      const refused = await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry", action: "hold" }) });
+      expect(refused.status).toBe(422);
+      const err = (await json(refused)).error;
+      expect(err.details.issues).toEqual(
+        expect.arrayContaining([expect.objectContaining({ path: "action", code: "not_available" })]),
+      );
+      expect((await call(createRule, R, { jar: verifier.jar, body: rule({ target: "product", action: "hold" }) })).status).toBe(201);
+      const created = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target: "inquiry" }) }));
+      const P = `${R}/${created.id}`;
+      expect((await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: created.id }, body: { action: "hold" } })).status).toBe(422);
+      expect((await db.flagRule.findUniqueOrThrow({ where: { id: created.id } })).action).toBe("flag");
+      const renamed = await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: created.id }, body: { name: "Renamed inquiry rule" } });
+      expect(renamed.status).toBe(200);
+      return created;
+    });
+    // B-70 approved (FF_TRADE_HOLD on): the inquiry rule may be switched to hold.
     const P = `${R}/${inq.id}`;
-    expect((await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: inq.id }, body: { action: "hold" } })).status).toBe(422);
-    expect((await db.flagRule.findUniqueOrThrow({ where: { id: inq.id } })).action).toBe("flag");
-    const renamed = await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: inq.id }, body: { name: "Renamed inquiry rule" } });
-    expect(renamed.status).toBe(200);
+    expect((await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: inq.id }, body: { action: "hold", enabled: false } })).status).toBe(200);
+    expect((await db.flagRule.findUniqueOrThrow({ where: { id: inq.id } })).action).toBe("hold");
   });
 
   it("CTO D3 (ADR-008 item 8): hold is 422 for rfq and message rules while FF_TRADE_HOLD is off; on, they accept hold", async () => {
-    for (const target of ["rfq", "message"]) {
-      const refused = await call(createRule, R, { jar: verifier.jar, body: rule({ target, action: "hold", enabled: false }) });
-      expect(refused.status, target).toBe(422);
-      expect((await json(refused)).error.details.issues).toEqual(
-        expect.arrayContaining([expect.objectContaining({ path: "action", code: "not_available" })]),
-      );
-      const flagRule = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target, enabled: false }) }));
-      const P = `${R}/${flagRule.id}`;
-      expect((await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: flagRule.id }, body: { action: "hold" } })).status).toBe(422);
-    }
-    await withFlag("FF_TRADE_HOLD", true, async () => {
-      for (const target of ["rfq", "message", "inquiry"]) {
-        const ok = await call(createRule, R, { jar: verifier.jar, body: rule({ target, action: "hold", enabled: false }) });
-        expect(ok.status, target).toBe(201);
-        expect((await json(ok)).action).toBe("hold");
+    // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+    await withFlag("FF_TRADE_HOLD", false, async () => {
+      for (const target of ["rfq", "message"]) {
+        const refused = await call(createRule, R, { jar: verifier.jar, body: rule({ target, action: "hold", enabled: false }) });
+        expect(refused.status, target).toBe(422);
+        expect((await json(refused)).error.details.issues).toEqual(
+          expect.arrayContaining([expect.objectContaining({ path: "action", code: "not_available" })]),
+        );
+        const flagRule = await json(await call(createRule, R, { jar: verifier.jar, body: rule({ target, enabled: false }) }));
+        const P = `${R}/${flagRule.id}`;
+        expect((await call(patchRule, P, { method: "PATCH", jar: verifier.jar, params: { ruleId: flagRule.id }, body: { action: "hold" } })).status).toBe(422);
       }
     });
+    // B-70 approved (FF_TRADE_HOLD on, the default outside production).
+    for (const target of ["rfq", "message", "inquiry"]) {
+      const ok = await call(createRule, R, { jar: verifier.jar, body: rule({ target, action: "hold", enabled: false }) });
+      expect(ok.status, target).toBe(201);
+      expect((await json(ok)).action).toBe("hold");
+    }
   });
 
   it("an inquiry rule is stored on the inquiry flag_target value and the target filter finds it", async () => {

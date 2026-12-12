@@ -411,10 +411,13 @@ describe("SINQ-04 reply", () => {
       data: { name: `Reply hold ${kw}`, target: "message", action: "hold", conditions: { matchType: "keyword_any", config: { keywords: [kw] } }, severity: "high" },
     });
     try {
-      const a = await makeInquiry(w);
-      const off = await json(await post(postMessage, w.supSales.jar, a.publicId, "/messages", { body: `wire to ${kw}` }));
-      expect((await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } })).action).toBe("flag");
-      expect(off.inquiry.status).toBe("replied");
+      // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+      await withFlag("FF_TRADE_HOLD", false, async () => {
+        const a = await makeInquiry(w);
+        const off = await json(await post(postMessage, w.supSales.jar, a.publicId, "/messages", { body: `wire to ${kw}` }));
+        expect((await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } })).action).toBe("flag");
+        expect(off.inquiry.status).toBe("replied");
+      });
 
       await withFlag("FF_TRADE_HOLD", true, async () => {
         const b = await makeInquiry(w);

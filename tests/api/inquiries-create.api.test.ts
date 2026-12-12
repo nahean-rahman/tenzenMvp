@@ -219,12 +219,27 @@ describe("INQ-01 send", () => {
       data: { name: `Legacy hold ${T}`, target: "inquiry", action: "hold", conditions: { matchType: "keyword_any", config: { keywords: [`hold-${T}`] } }, severity: "medium" },
     });
     try {
-      const { res, body: out } = await post(buyer.jar, body({ message: `${MESSAGE} hold-${T}` }));
+      // This is the FF_TRADE_HOLD off branch (B-70), kept on purpose: production keeps the flag off.
+      await withFlag("FF_TRADE_HOLD", false, async () => {
+        const { res, body: out } = await post(buyer.jar, body({ message: `${MESSAGE} hold-${T}` }));
+        expect(res.status).toBe(201);
+        expect(out.status).toBe("sent");
+        const inq = await db.inquiry.findUniqueOrThrow({ where: { publicId: out.id } });
+        expect(inq.heldAt).toBeNull();
+        const hits = await db.flagHit.findMany({ where: { targetType: "inquiry", targetId: inq.id, ruleId: rule.id } });
+        expect(hits).toEqual([expect.objectContaining({ action: "flag", status: "open" })]);
+      });
+      // B-70 approved (FF_TRADE_HOLD on): the same rule holds the inquiry; it keeps its status. A second buyer, so the
+      // shared buyer stays under the 5-per-supplier daily limit the other tests rely on.
+      const held = await createBuyer("inq-hold-on");
+      const { res, body: out } = await post(held.jar, body({ message: `${MESSAGE} hold-${T}` }));
       expect(res.status).toBe(201);
       expect(out.status).toBe("sent");
       const inq = await db.inquiry.findUniqueOrThrow({ where: { publicId: out.id } });
       const hits = await db.flagHit.findMany({ where: { targetType: "inquiry", targetId: inq.id, ruleId: rule.id } });
-      expect(hits).toEqual([expect.objectContaining({ action: "flag", status: "open" })]);
+      expect(hits).toEqual([expect.objectContaining({ action: "hold", status: "open" })]);
+      expect(inq.heldAt).not.toBeNull();
+      expect(inq.holdFlagHitId).toBe(hits[0]!.id);
     } finally {
       await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
     }

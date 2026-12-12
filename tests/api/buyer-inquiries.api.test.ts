@@ -381,24 +381,26 @@ describe("INQ-05 send message", () => {
     });
     try {
       await withFlag("FF_NOTIFY_INQUIRY_MESSAGES", true, async () => {
-        const off = await json(await post(postMessage, w.owner.jar, inq.publicId, "/messages", { body: `pay me at ${kw}` }));
-        const offHit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } });
-        expect(offHit).toMatchObject({ targetType: "message", action: "flag", status: "open" });
-        expect((await db.message.findUniqueOrThrow({ where: { id: off.message.id } })).heldAt).toBeNull();
-        expect(await notesOf(w.supSales.id, "inquiry.buyer_message")).toHaveLength(1);
-
-        await withFlag("FF_TRADE_HOLD", true, async () => {
-          const on = await json(await post(postMessage, w.owner.jar, inq.publicId, "/messages", { body: `again ${kw}` }));
-          const m = await db.message.findUniqueOrThrow({ where: { id: on.message.id } });
-          const hit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: on.message.id } });
-          expect(hit.action).toBe("hold");
-          expect(m.heldAt).not.toBeNull();
-          expect(m.holdFlagHitId).toBe(hit.id);
-          expect(await notesOf(w.supSales.id, "inquiry.buyer_message")).toHaveLength(1); // no second notice
-          // The sender's company still sees its held message.
-          const thread = await json(await get(messages, w.viewer.jar, inq.publicId, "/messages"));
-          expect(thread.items.map((x: { id: string }) => x.id)).toContain(on.message.id);
+        // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+        await withFlag("FF_TRADE_HOLD", false, async () => {
+          const off = await json(await post(postMessage, w.owner.jar, inq.publicId, "/messages", { body: `pay me at ${kw}` }));
+          const offHit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } });
+          expect(offHit).toMatchObject({ targetType: "message", action: "flag", status: "open" });
+          expect((await db.message.findUniqueOrThrow({ where: { id: off.message.id } })).heldAt).toBeNull();
+          expect(await notesOf(w.supSales.id, "inquiry.buyer_message")).toHaveLength(1);
         });
+
+        // B-70 approved (FF_TRADE_HOLD on): the message is held and not notified.
+        const on = await json(await post(postMessage, w.owner.jar, inq.publicId, "/messages", { body: `again ${kw}` }));
+        const m = await db.message.findUniqueOrThrow({ where: { id: on.message.id } });
+        const hit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: on.message.id } });
+        expect(hit.action).toBe("hold");
+        expect(m.heldAt).not.toBeNull();
+        expect(m.holdFlagHitId).toBe(hit.id);
+        expect(await notesOf(w.supSales.id, "inquiry.buyer_message")).toHaveLength(1); // no second notice
+        // The sender's company still sees its held message.
+        const thread = await json(await get(messages, w.viewer.jar, inq.publicId, "/messages"));
+        expect(thread.items.map((x: { id: string }) => x.id)).toContain(on.message.id);
       });
     } finally {
       await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
@@ -585,21 +587,23 @@ describe("INQ-01 D-09 inquiry hold (FF_TRADE_HOLD, B-70)", () => {
     };
     try {
       const before = (await notesOf(w.supSales.id, "inquiry.received")).length;
-      const off = await sendOne();
-      expect(off.heldAt).toBeNull();
-      expect((await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.id } })).action).toBe("flag");
-      expect(await notesOf(w.supSales.id, "inquiry.received")).toHaveLength(before + 1);
-
-      await withFlag("FF_TRADE_HOLD", true, async () => {
-        const on = await sendOne();
-        const hit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: on.id } });
-        expect(hit.action).toBe("hold");
-        expect(on.heldAt).not.toBeNull();
-        expect(on.holdFlagHitId).toBe(hit.id);
+      // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+      await withFlag("FF_TRADE_HOLD", false, async () => {
+        const off = await sendOne();
+        expect(off.heldAt).toBeNull();
+        expect((await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.id } })).action).toBe("flag");
         expect(await notesOf(w.supSales.id, "inquiry.received")).toHaveLength(before + 1);
-        // The buyer still sees the held inquiry it sent.
-        expect((await get(detail, w.viewer.jar, on.publicId)).status).toBe(200);
       });
+
+      // B-70 approved (FF_TRADE_HOLD on): the inquiry is held and the supplier is not notified.
+      const on = await sendOne();
+      const hit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: on.id } });
+      expect(hit.action).toBe("hold");
+      expect(on.heldAt).not.toBeNull();
+      expect(on.holdFlagHitId).toBe(hit.id);
+      expect(await notesOf(w.supSales.id, "inquiry.received")).toHaveLength(before + 1);
+      // The buyer still sees the held inquiry it sent.
+      expect((await get(detail, w.viewer.jar, on.publicId)).status).toBe(200);
     } finally {
       await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
     }

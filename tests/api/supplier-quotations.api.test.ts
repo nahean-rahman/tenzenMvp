@@ -184,10 +184,14 @@ describe("SQT-02 create draft", () => {
   });
 
   it("freight is 422 not_available while FF_QUOTATION_TEMPLATES is off", async () => {
-    const rfq = await makeRfq();
-    const res = await post(m.sales!.jar, { rfqId: rfq.publicId, freight: price(100) });
-    expect(res.status).toBe(422);
-    expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "freight", code: "not_available" });
+    // Off branch kept on purpose: B-08 is approved (flag on outside production; the ON freight line is covered by the
+    // BR-QT-11 tests below) but production keeps FF_QUOTATION_TEMPLATES off.
+    await withFlag("FF_QUOTATION_TEMPLATES", false, async () => {
+      const rfq = await makeRfq();
+      const res = await post(m.sales!.jar, { rfqId: rfq.publicId, freight: price(100) });
+      expect(res.status).toBe(422);
+      expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "freight", code: "not_available" });
+    });
   });
 
   it("permission matrix: owner / manager / sales create; finance, viewer, logistics, buyers and staff get 403", async () => {

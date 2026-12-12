@@ -471,23 +471,25 @@ describe("RFQ-03 publish", () => {
       data: { id: randomUUID(), name: `Rfq rule ${kw}`, target: "rfq", action: "hold", severity: "high", enabled: true, conditions: { matchType: "keyword_any", config: { keywords: [kw] } } } as never,
     });
     try {
-      const flagged = await create(team.owner.jar, draftBody({ title: `Bags ${kw}` }));
-      const fo = await json(await publish(team.owner.jar, flagged.id));
-      const fRow = await rowOf(flagged.id);
-      expect(await db.flagHit.findMany({ where: { targetType: "rfq", targetId: fRow.id }, select: { action: true } })).toEqual([{ action: "flag" }]);
-      expect(fRow.heldAt).toBeNull();
-      expect(fo.notifiedSupplierCount).toBe(3);
-
-      await withFlag("FF_TRADE_HOLD", true, async () => {
-        const held = await create(team.owner.jar, draftBody({ title: `Bags ${kw}` }));
-        const ho = await json(await publish(team.owner.jar, held.id));
-        const hRow = await rowOf(held.id);
-        expect(hRow.status).toBe("published");
-        expect(hRow.heldAt).not.toBeNull();
-        expect((await db.flagHit.findUniqueOrThrow({ where: { id: hRow.holdFlagHitId! } })).action).toBe("hold");
-        expect(ho.notifiedSupplierCount).toBe(0);
-        expect((await notified("rfq.matching", held.id)).size).toBe(0);
+      // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+      await withFlag("FF_TRADE_HOLD", false, async () => {
+        const flagged = await create(team.owner.jar, draftBody({ title: `Bags ${kw}` }));
+        const fo = await json(await publish(team.owner.jar, flagged.id));
+        const fRow = await rowOf(flagged.id);
+        expect(await db.flagHit.findMany({ where: { targetType: "rfq", targetId: fRow.id }, select: { action: true } })).toEqual([{ action: "flag" }]);
+        expect(fRow.heldAt).toBeNull();
+        expect(fo.notifiedSupplierCount).toBe(3);
       });
+
+      // B-70 approved (FF_TRADE_HOLD on): the RFQ is held and nobody is notified.
+      const held = await create(team.owner.jar, draftBody({ title: `Bags ${kw}` }));
+      const ho = await json(await publish(team.owner.jar, held.id));
+      const hRow = await rowOf(held.id);
+      expect(hRow.status).toBe("published");
+      expect(hRow.heldAt).not.toBeNull();
+      expect((await db.flagHit.findUniqueOrThrow({ where: { id: hRow.holdFlagHitId! } })).action).toBe("hold");
+      expect(ho.notifiedSupplierCount).toBe(0);
+      expect((await notified("rfq.matching", held.id)).size).toBe(0);
     } finally {
       await db.flagHit.deleteMany({ where: { ruleId: rule.id } });
       await db.flagRule.delete({ where: { id: rule.id } });

@@ -451,12 +451,15 @@ describe("BQT-08/09 + SQT-13/14 quotation thread (FF_RFQ_MESSAGES on)", () => {
     });
     try {
       await on({ FF_RFQ_MESSAGES: true }, async () => {
-        const off = await json(await bSend(w.owner.jar, q.publicId, { body: `call me ${kw}` }));
-        const offHit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } });
-        expect(offHit).toMatchObject({ targetType: "message", action: "flag", status: "open" });
-        expect(offHit.details).toMatchObject({ quotationId: q.publicId, messageId: off.message.id });
-        expect((await db.message.findUniqueOrThrow({ where: { id: off.message.id } })).heldAt).toBeNull();
-        expect(ids(await json(await sList(w.supSales.jar, q.publicId)))).toContain(off.message.id);
+        // FF_TRADE_HOLD off branch (B-70), kept on purpose: production keeps the flag off.
+        await withFlag("FF_TRADE_HOLD", false, async () => {
+          const off = await json(await bSend(w.owner.jar, q.publicId, { body: `call me ${kw}` }));
+          const offHit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } });
+          expect(offHit).toMatchObject({ targetType: "message", action: "flag", status: "open" });
+          expect(offHit.details).toMatchObject({ quotationId: q.publicId, messageId: off.message.id });
+          expect((await db.message.findUniqueOrThrow({ where: { id: off.message.id } })).heldAt).toBeNull();
+          expect(ids(await json(await sList(w.supSales.jar, q.publicId)))).toContain(off.message.id);
+        });
 
         await withFlag("FF_TRADE_HOLD", true, async () => {
           const held = await sSend(w.supSales.jar, q.publicId, { body: `wire to ${kw}` });

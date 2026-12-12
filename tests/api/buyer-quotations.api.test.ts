@@ -224,7 +224,12 @@ describe("BQT-01 list and BQT-02 detail (never drafts, BR-QT-09; IDOR → 404)",
 
     const owner = await json(await getOne(b.owner.jar, q.publicId));
     expect(owner).toMatchObject({ id: q.publicId, status: "submitted", versions: [{ version: 1, isCurrent: true }], diff: null });
-    expect(owner.actions).toEqual({ shortlist: true, unshortlist: false, requestRevision: true, reject: true, accept: true, message: false });
+    // B-71 approved (FF_RFQ_MESSAGES on): the owner may message the supplier on a submitted RFQ quotation.
+    expect(owner.actions).toEqual({ shortlist: true, unshortlist: false, requestRevision: true, reject: true, accept: true, message: true });
+    // Off branch kept on purpose (production keeps FF_RFQ_MESSAGES off): no message action.
+    await withFlag("FF_RFQ_MESSAGES", false, async () => {
+      expect((await json(await getOne(b.owner.jar, q.publicId))).actions.message).toBe(false);
+    });
     const viewer = await json(await getOne(b.viewer.jar, q.publicId));
     expect(viewer.actions).toEqual({ shortlist: false, unshortlist: false, requestRevision: false, reject: false, accept: false, message: false });
 
@@ -485,7 +490,9 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       quotationId: q1.publicId,
       quotationVersion: 1,
       supplier: { id: s1.publicId },
-      shipTo: null,
+      // B-69 approved (FF_ACCEPT_SHIP_TO on): no default ship-to address here, so the RFQ destination is snapshotted.
+      // The flag-off branch (ship_to null) is covered by the BR-ORD-32 test below.
+      shipTo: { source: "rfq_destination", country: "DE", port: "Hamburg" },
     });
     expect(body.order.id).toMatch(/^ORD-/);
 
@@ -505,7 +512,7 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       currency: "USD",
       incoterm: "FOB",
       paymentTerms: "30% deposit, 70% before shipment",
-      shipTo: null,
+      shipTo: { source: "rfq_destination", country: "DE", port: "Hamburg" },
     });
     expect(o.fxRateToUsd.toString()).toBe("1");
     expect(o.acceptanceDeadline!.toISOString()).toBe(new Date(at.getTime() + 5 * DAY).toISOString());

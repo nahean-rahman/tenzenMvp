@@ -314,10 +314,16 @@ describe("ATRD-01 / 03 / 05 lists, signals and filters", () => {
     const p2 = await json(await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&limit=3&cursor=${p1.nextCursor}`));
     expect([...ids(p1), ...ids(p2)].sort()).toEqual(ids(all).sort());
     expect(p2.nextCursor).toBeNull();
-    // held needs FF_TRADE_HOLD (not approved by D-31, still off): 422. escalated is available with B-75 approved
-    // (FF_TRADE_ESCALATION on; none of these rows is escalated) and 422 while off (kept on purpose: production keeps
-    // the flag off).
-    expect((await list(listInq, "/api/v1/admin/inquiries", jar, "held=true")).status).toBe(422);
+    // held is available with B-70 approved (FF_TRADE_HOLD on; none of these rows is held) and 422 while off;
+    // escalated likewise with B-75 approved (FF_TRADE_ESCALATION on; none is escalated). The off branches are kept on
+    // purpose: production keeps both flags off.
+    const held = await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&held=true`);
+    expect(held.status).toBe(200);
+    expect(ids(await json(held))).toEqual([]);
+    expect(ids(await json(await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&held=false`))).sort()).toEqual(ids(all).sort());
+    await withFlag("FF_TRADE_HOLD", false, async () => {
+      expect((await list(listInq, "/api/v1/admin/inquiries", jar, "held=true")).status).toBe(422);
+    });
     const escalated = await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&signal=escalated`);
     expect(escalated.status).toBe(200);
     expect(ids(await json(escalated))).toEqual([]);
@@ -388,13 +394,25 @@ describe("ATRD-01 / 03 / 05 lists, signals and filters", () => {
     expect(ids(await json(await list(listQt, "/api/v1/admin/quotations", jar, `supplierId=${w.sup.publicId}&status=draft`)))).toEqual([b.publicId]);
     expect((await call(getQt, `/api/v1/admin/quotations/${snap.publicId}`, { jar, params: { quotationId: snap.publicId } })).status).toBe(404);
     const d = await json(await call(getQt, `/api/v1/admin/quotations/${a.publicId}`, { jar, params: { quotationId: a.publicId } }));
-    expect(d).toMatchObject({ id: a.publicId, heldAt: null, messages: null, source: { kind: "rfq", rfq: { id: rfq.publicId } }, buyer: { id: w.company.publicId } });
+    // B-71 approved (FF_RFQ_MESSAGES on): the quotation thread is listed, empty here; null while the flag is off
+    // (kept: production keeps the flag off).
+    expect(d).toMatchObject({ id: a.publicId, heldAt: null, messages: [], source: { kind: "rfq", rfq: { id: rfq.publicId } }, buyer: { id: w.company.publicId } });
     expect(d.versions.length).toBe(2);
+    await withFlag("FF_RFQ_MESSAGES", false, async () => {
+      const dOff = await json(await call(getQt, `/api/v1/admin/quotations/${a.publicId}`, { jar, params: { quotationId: a.publicId } }));
+      expect(dOff.messages).toBeNull();
+    });
     // ATRD-07 on a quotation: flagged signal.
     const f = await post(flagRoute, S("moderator").jar, flagPath("quotations", a.publicId), tp("quotations", a.publicId), { reason: "spam" });
     expect(f.status).toBe(201);
     expect(ids(await json(await list(listQt, "/api/v1/admin/quotations", jar, `${q}&signal=flagged`)))).toEqual([a.publicId]);
-    expect((await list(listQt, "/api/v1/admin/quotations", jar, "signal=held")).status).toBe(422);
+    // B-70 approved (FF_TRADE_HOLD on): the held signal filters (nothing held here); 422 while off (production).
+    const heldQt = await list(listQt, "/api/v1/admin/quotations", jar, `${q}&signal=held`);
+    expect(heldQt.status).toBe(200);
+    expect(ids(await json(heldQt))).toEqual([]);
+    await withFlag("FF_TRADE_HOLD", false, async () => {
+      expect((await list(listQt, "/api/v1/admin/quotations", jar, "signal=held")).status).toBe(422);
+    });
   });
 });
 
