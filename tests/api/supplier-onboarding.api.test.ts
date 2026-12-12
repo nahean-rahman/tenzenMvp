@@ -237,6 +237,13 @@ describe("SONB-02 / SONB-03 save registration progress", () => {
   });
 });
 
+/** One factory_evidence document whose file is an image (`photo`) or a PDF (lease). */
+async function factoryDoc(companyId: string, ownerUserId: string, photo: boolean, status = "pending_review") {
+  const d = await makeDoc(companyId, "factory_evidence", { status, ownerUserId });
+  if (photo) await db.fileObject.update({ where: { id: d.fileObjectId! }, data: { mime: "image/jpeg" } });
+  return d;
+}
+
 describe("SONB-04 complete registration", () => {
   const terms = { acceptSupplierAgreement: true, acceptProhibitedItemsPolicy: true, acceptDataProcessing: true };
 
@@ -248,6 +255,9 @@ describe("SONB-04 complete registration", () => {
     expect((await call(saveStep, PATH, { method: "PATCH", jar: o.jar, body: legalBank(1) })).status).toBe(200);
     const noTerms = await call(completeOnboarding, `${PATH}/complete`, { jar: o.jar, body: { ...terms, acceptDataProcessing: false } });
     expect(noTerms.status).toBe(422);
+    // FF_PRODUCT_LIFECYCLE_EXT on (approved B-39, D-31): registration needs 4 factory photos (covered in detail below).
+    const own = await db.supplierCompany.findFirstOrThrow({ where: { memberships: { some: { userId: o.id } } } });
+    for (let i = 0; i < 4; i++) await factoryDoc(own.id, o.id, true);
 
     const res = await call(completeOnboarding, `${PATH}/complete`, { jar: o.jar, body: terms });
     expect(res.status).toBe(200);
@@ -275,13 +285,6 @@ describe("SONB-04 complete registration", () => {
 
 describe("SONB-04 factory photo minimum (FF_PRODUCT_LIFECYCLE_EXT, B-39, WF-033)", () => {
   const terms = { acceptSupplierAgreement: true, acceptProhibitedItemsPolicy: true, acceptDataProcessing: true };
-
-  /** One factory_evidence document whose file is an image (`photo`) or a PDF (lease). */
-  async function factoryDoc(companyId: string, ownerUserId: string, photo: boolean, status = "pending_review") {
-    const d = await makeDoc(companyId, "factory_evidence", { status, ownerUserId });
-    if (photo) await db.fileObject.update({ where: { id: d.fileObjectId! }, data: { mime: "image/jpeg" } });
-    return d;
-  }
 
   it("needs 4 photos (a lease PDF or a rejected photo does not count); SONB-01 reports minimum and count", async () => {
     await withFlag("FF_PRODUCT_LIFECYCLE_EXT", true, async () => {

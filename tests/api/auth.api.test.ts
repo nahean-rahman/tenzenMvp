@@ -4,6 +4,7 @@ import { resetClock } from "../../apps/web/src/server/clock";
 import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
 import { LOCKED_UNTIL_RESET } from "../../apps/web/src/server/auth-handler";
 import { Jar, authCall, call, createUser, db, json, latestOtp, signIn, uniqueEmail } from "./_helpers";
+import { withFlag } from "./_verification";
 
 afterEach(() => resetClock());
 afterAll(async () => db.$disconnect());
@@ -99,8 +100,9 @@ describe("sign-up → e-mailed 6-digit code → verify → sign-in (AUTH-01, 05,
 });
 
 describe("sign-in rules", () => {
-  it("locks the account after 5 failed attempts with a generic error (BR-AUTH-07)", async () => {
-    const u = await createUser({ email: uniqueEmail("lock") });
+  /** Five wrong passwords, then the right one: always the generic 401, one lock audit row. Returns the locked row. */
+  async function lockAfterFiveFailures(tag: string) {
+    const u = await createUser({ email: uniqueEmail(tag) });
     const jar = new Jar();
     for (let i = 0; i < 5; i++) {
       const r = await authCall("/sign-in/email", { jar, body: { email: u.email, password: "wrong-password-1" } });
@@ -108,14 +110,30 @@ describe("sign-in rules", () => {
     }
     const row = await db.user.findUniqueOrThrow({ where: { id: u.id } });
     expect(row.failedLoginCount).toBe(5);
-    // FF_AUTH_POLICY is off: no approved duration, so the lock lasts until a password reset (B-24).
-    expect(row.lockedUntil?.toISOString()).toBe(LOCKED_UNTIL_RESET.toISOString());
     // While locked even the right password gets the generic wrong-credentials answer (BR-AUTH-06; security M-2).
     const locked = await authCall("/sign-in/email", { jar, body: { email: u.email, password: u.password } });
     expect(locked.status).toBe(401);
     expect((await json(locked)).code).toBe("INVALID_EMAIL_OR_PASSWORD");
     expect(jar.has("session_token")).toBe(false);
     expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.account_locked" } })).toBe(1);
+    return row;
+  }
+
+  it("locks the account after 5 failed attempts with a generic error (BR-AUTH-07)", async () => {
+    const before = Date.now();
+    const row = await lockAfterFiveFailures("lock");
+    // FF_AUTH_POLICY on (approved B-24, D-31): the lock lasts 15 minutes.
+    const lockMs = row.lockedUntil!.getTime() - before;
+    expect(lockMs).toBeGreaterThan(14 * 60_000);
+    expect(lockMs).toBeLessThanOrEqual(15 * 60_000 + 60_000);
+  });
+
+  it("FF_AUTH_POLICY off: the lock lasts until a password reset (BR-AUTH-07, B-24)", async () => {
+    // Off branch kept on purpose: production keeps approved flags off, and there the lock has no approved duration.
+    await withFlag("FF_AUTH_POLICY", false, async () => {
+      const row = await lockAfterFiveFailures("lockoff");
+      expect(row.lockedUntil?.toISOString()).toBe(LOCKED_UNTIL_RESET.toISOString());
+    });
   });
 
   it("refuses suspended accounts (BR-AUTH-13)", async () => {

@@ -8,7 +8,7 @@ import { POST as completeOnboarding } from "../../apps/web/src/app/api/v1/onboar
 import { PUT as setLevel } from "../../apps/web/src/app/api/v1/admin/suppliers/[supplierId]/verification-level/route";
 import { call, createUser, db, json, signIn, uniqueEmail, type Json } from "./_helpers";
 import { makeCategory, memberOf } from "./_supplier";
-import { approveVerifiedSet } from "./_verification";
+import { approveVerifiedSet, factoryPhotos } from "./_verification";
 import { staff } from "./_products";
 
 afterAll(async () => db.$disconnect());
@@ -117,6 +117,8 @@ describe("NF-8: SONB-03 while a re-review opened by the company step is in revie
       await db.auditLog.count({ where: { entityPublicId: company.publicId, action: "supplier_bank_account.updated" } }),
     ).toBe(1);
 
+    // FF_PRODUCT_LIFECYCLE_EXT on (approved B-39, D-31): registration needs 4 factory photos (WF-033).
+    await factoryPhotos(company.id, owner.id);
     const done = await call(completeOnboarding, `${ONB}/complete`, {
       method: "POST",
       jar: owner.jar,

@@ -13,6 +13,8 @@ import { withFlag } from "./_verification";
 afterAll(async () => db.$disconnect());
 
 const policyOn = (fn: () => Promise<void>) => withFlag("FF_AUTH_POLICY", true, fn);
+/** The flag-off branch, which production keeps until FF_AUTH_POLICY is switched on there. */
+const policyOff = (fn: () => Promise<void>) => withFlag("FF_AUTH_POLICY", false, fn);
 
 /** The `session_token` Set-Cookie line of a response. */
 function sessionCookie(res: Response): string {
@@ -29,11 +31,13 @@ const hoursLeft = (expiresAt: Date) => (expiresAt.getTime() - Date.now()) / 3_60
 
 describe("FF_AUTH_POLICY on: password rules (BR-AUTH-12)", () => {
   it("CFG-01 reports the stricter rule and the strength meter; off reports the library defaults", async () => {
-    const off = await json(await call(getConfig, "/api/v1/config"));
-    expect(off.auth).toMatchObject({ passwordMinLength: 8, otpExpiryMinutes: 5, passwordNotEmail: false, passwordStrengthMeter: false });
-    await policyOn(async () => {
-      const on = await json(await call(getConfig, "/api/v1/config"));
-      expect(on.auth).toMatchObject({ passwordMinLength: 10, otpExpiryMinutes: 15, passwordNotEmail: true, passwordStrengthMeter: true });
+    // Approved (D-31): FF_AUTH_POLICY is on by default outside production.
+    const on = await json(await call(getConfig, "/api/v1/config"));
+    expect(on.auth).toMatchObject({ passwordMinLength: 10, otpExpiryMinutes: 15, passwordNotEmail: true, passwordStrengthMeter: true });
+    // Production keeps approved flags off, so the library defaults must still be reported when the flag is off.
+    await policyOff(async () => {
+      const off = await json(await call(getConfig, "/api/v1/config"));
+      expect(off.auth).toMatchObject({ passwordMinLength: 8, otpExpiryMinutes: 5, passwordNotEmail: false, passwordStrengthMeter: false });
     });
   });
 
@@ -200,10 +204,13 @@ describe("FF_AUTH_POLICY on: sessions without remember-me (BR-AUTH-12, BR-AUTH-0
   });
 
   it("off: the library default stays (omitted remember-me is remembered for 7 days)", async () => {
-    const u = await createUser({ email: uniqueEmail("offdefault") });
-    const res = await authCall("/sign-in/email", { jar: new Jar(), body: { email: u.email, password: u.password } });
-    expect(res.status).toBe(200);
-    expect(sessionCookie(res)).toMatch(/max-age/i);
-    expect(hoursLeft((await sessionRowFor(u.id)).expiresAt)).toBeGreaterThan(24 * 6.9);
+    // Off branch kept on purpose: production keeps FF_AUTH_POLICY off (approved flags are on outside production only).
+    await policyOff(async () => {
+      const u = await createUser({ email: uniqueEmail("offdefault") });
+      const res = await authCall("/sign-in/email", { jar: new Jar(), body: { email: u.email, password: u.password } });
+      expect(res.status).toBe(200);
+      expect(sessionCookie(res)).toMatch(/max-age/i);
+      expect(hoursLeft((await sessionRowFor(u.id)).expiresAt)).toBeGreaterThan(24 * 6.9);
+    });
   });
 });

@@ -110,8 +110,6 @@ describe("SAVE-05 create", () => {
       [{ query: { type: "suppliers", employeeRange: ["lots"] } }, "query.employeeRange.0"],
       // FF_SUPPLIER_TYPE_BUCKETS on (B-63 (a) approved, D-31): stored-only types don't replay; off case below.
       [{ query: { type: "products", supplierType: ["buying_house"] } }, "query.supplierType.0"],
-      [{ query: { type: "suppliers", responseRateMin: 90 } }, "query.responseRateMin"],
-      [{ query: { type: "products", sort: "response_rate_desc" } }, "query.sort"],
       [{ query: { type: "products", category: "no-such-category" } }, "query.category"],
       [{ query: { type: "products", moqMin: 500, moqMax: 100 } }, "query.moqMax"],
       [{ query: { type: "products", priceMin: 900, priceMax: 100 } }, "query.priceMax"],
@@ -131,6 +129,18 @@ describe("SAVE-05 create", () => {
       const res = await call(create, P, { jar: b.jar, body: productSearch({ query: { type: "products", supplierType: ["exporter"] } }) });
       expect(res.status).toBe(422);
       expect(await issuePaths(res)).toContain("query.supplierType.0");
+    });
+    // Off (production keeps approved flags off, B-23): no metrics, so the response-rate filter and sort would not
+    // replay. With FF_SUPPLIER_METRICS on (approved D-31) they are accepted (next test).
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      for (const [query, path] of [
+        [{ type: "suppliers", responseRateMin: 90 }, "query.responseRateMin"],
+        [{ type: "products", sort: "response_rate_desc" }, "query.sort"],
+      ] as const) {
+        const res = await call(create, P, { jar: b.jar, body: productSearch({ query }) });
+        expect(res.status, JSON.stringify(query)).toBe(422);
+        expect(await issuePaths(res), JSON.stringify(query)).toContain(path);
+      }
     });
     expect(await db.savedSearch.count({ where: { userId: b.id } })).toBe(0);
   });

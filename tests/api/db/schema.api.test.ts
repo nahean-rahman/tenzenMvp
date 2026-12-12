@@ -13,7 +13,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`;
     const names = tables.map((t) => t.table_name);
-    expect(names.length).toBe(88); // + addresses, search_synonyms (M2 S1, S5); + 5 M3 tables (S1, S2, S6, S7, S8); + 3 M4 tables (S2, S6, S9); + 12 M5 tables (S3, S4, S6–S9); + 3 D-31 B-18 tables (ledger_adjustments, bank_statement_imports, bank_statement_lines)
+    expect(names.length).toBe(91); // + addresses, search_synonyms (M2 S1, S5); + 5 M3 tables (S1, S2, S6, S7, S8); + 3 M4 tables (S2, S6, S9); + 12 M5 tables (S3, S4, S6–S9); + 3 D-31 B-18 tables (ledger_adjustments, bank_statement_imports, bank_statement_lines); + shipment_exception_events (D-31 B-32), search_logs, supplier_reviews (D-31 B-60, B-23)
     for (const t of [
       "users",
       "sessions",
@@ -95,6 +95,11 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "escalation_rules",
       "support_agent_profiles",
       "payment_receipts",
+      "ledger_adjustments",
+      "bank_statement_imports",
+      "bank_statement_lines",
+      "search_logs",
+      "supplier_reviews",
     ])
       expect(names).toContain(t);
     const migs = await db.$queryRaw<

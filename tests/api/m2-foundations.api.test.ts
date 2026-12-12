@@ -630,12 +630,17 @@ describe("release switches (CTO decision D2, ADR-007 §8)", () => {
       for (const row of before) await db.featureFlag.create({ data: row });
       resetFlagCache();
     }
-    await withFlag("FF_SEARCH_RANKING_BOOSTS", true, async () => {
+    await withFlag("FF_SAVED_LISTS", true, async () => {
       // Proposed flags stay overridable (tests and the founder's later approval use rows).
-      expect((await json(await call(config, "/api/v1/config"))).features.FF_SEARCH_RANKING_BOOSTS).toBe(true);
+      expect((await json(await call(config, "/api/v1/config"))).features.FF_SAVED_LISTS).toBe(true);
+    });
+    await withFlag("FF_SEARCH_RANKING_BOOSTS", false, async () => {
+      // Approved flags (D-31) stay overridable too: a row turns one off again.
+      expect((await json(await call(config, "/api/v1/config"))).features.FF_SEARCH_RANKING_BOOSTS).toBe(false);
     });
     const body = await json(await call(config, "/api/v1/config"));
-    expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(false);
+    expect(body.features.FF_SAVED_LISTS).toBe(false); // proposed: off
+    expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(true); // approved (B-66, D-31): on outside production
     expect(body.features.FF_COLLECTIONS).toBe(true); // D-10 flag on outside production
   });
 });

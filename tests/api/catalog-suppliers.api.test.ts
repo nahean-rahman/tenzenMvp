@@ -49,7 +49,9 @@ describe("CATL-05 supplier discovery", () => {
     const text = JSON.stringify(body);
     for (const secret of ["+8801700000000", "contact.", "Rahim Fictional", "website"]) expect(text).not.toContain(secret);
     const card = body.items.find((i: { legalName: string }) => i.legalName.startsWith("Bravo"));
-    expect(card).toMatchObject({ name: "Bravo Brand", verificationLevel: "verified", companyType: "trader", area: "Tongi", yearsInBusiness: 4, publicProductCount: 1, metrics: null });
+    expect(card).toMatchObject({ name: "Bravo Brand", verificationLevel: "verified", companyType: "trader", area: "Tongi", yearsInBusiness: 4, publicProductCount: 1 });
+    // FF_SUPPLIER_METRICS on (approved B-23, D-31): the metric fields exist, null until CRON-11 computes them.
+    expect(card.metrics).toEqual({ responseRate: null, avgResponseHours: null, onTimeRate: null });
     expect(card.productThumbnails).toEqual([expect.objectContaining({ name: `Bravo tee ${T}` })]);
   });
 
@@ -101,24 +103,28 @@ describe("CATL-05 supplier discovery", () => {
 
   it("422: flag-gated sort / responseRateMin / exporter bucket while off; invalid values", async () => {
     // supplierType=buying_house: with FF_SUPPLIER_TYPE_BUCKETS on (B-63 (a), D-31) only the three buckets are valid.
-    for (const qs of ["sort=response_rate_desc", "responseRateMin=90", "supplierType=buying_house", "responseRateMin=80", "yearsInBusiness=2-4", "employeeRange=7", "page=0"]) {
+    for (const qs of ["supplierType=buying_house", "responseRateMin=80", "yearsInBusiness=2-4", "employeeRange=7", "page=0"]) {
       expect((await search(qs)).res.status, qs).toBe(422);
     }
+    // Off (production keeps approved flags off, B-23): no metrics, so the response-rate sort and filter are 422.
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      for (const qs of ["sort=response_rate_desc", "responseRateMin=90"]) expect((await search(qs)).res.status, qs).toBe(422);
+      const off = (await search(`q=${T}`)).body.items.find((i: { legalName: string }) => i.legalName.startsWith("Bravo"));
+      expect(off.metrics).toBeNull();
+    });
     // Off (production keeps approved flags off): the `exporter` bucket does not exist.
     await withFlag("FF_SUPPLIER_TYPE_BUCKETS", false, async () => {
       expect((await search("supplierType=exporter")).res.status).toBe(422);
     });
   });
 
-  it("FF_SUPPLIER_METRICS on: responseRateMin=90 and response_rate_desc apply", async () => {
+  it("FF_SUPPLIER_METRICS on (approved B-23, D-31): responseRateMin=90 and response_rate_desc apply", async () => {
     await db.supplierCompany.update({ where: { id: S["Alpha Jute"]!.id }, data: { responseRate: "95.00" } });
     await db.supplierCompany.update({ where: { id: S["Bravo Knit"]!.id }, data: { responseRate: "80.00" } });
-    await withFlag("FF_SUPPLIER_METRICS", true, async () => {
-      expect(names((await search(`q=${T}&responseRateMin=90`)).body)).toEqual(["Alpha Jute"]);
-      expect(names((await search(`q=${T}&sort=response_rate_desc`)).body)).toEqual(["Alpha Jute", "Bravo Knit", "Charlie Leather"]);
-      const alpha = (await search(`q=${T}`)).body.items.find((i: { legalName: string }) => i.legalName.startsWith("Alpha"));
-      expect(alpha.metrics).toEqual({ responseRate: 95, avgResponseHours: null, onTimeRate: null });
-    });
+    expect(names((await search(`q=${T}&responseRateMin=90`)).body)).toEqual(["Alpha Jute"]);
+    expect(names((await search(`q=${T}&sort=response_rate_desc`)).body)).toEqual(["Alpha Jute", "Bravo Knit", "Charlie Leather"]);
+    const alpha = (await search(`q=${T}`)).body.items.find((i: { legalName: string }) => i.legalName.startsWith("Alpha"));
+    expect(alpha.metrics).toEqual({ responseRate: 95, avgResponseHours: null, onTimeRate: null });
   });
 
   it("FF_SUPPLIER_TYPE_BUCKETS on: exporter bucket = manufacturer_exporter or level ≥ verified_exporter", async () => {

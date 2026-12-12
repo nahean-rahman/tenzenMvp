@@ -18,7 +18,7 @@ import { POST as modApprove } from "../../apps/web/src/app/api/v1/admin/moderati
 import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
 import { call, createBuyer, createUser, db, json, signIn, uniqueEmail, type Json } from "./_helpers";
 import { makeCategory, makeSupplierCompany, memberOf } from "./_supplier";
-import { approveVerifiedSet, makeDoc, withFlag } from "./_verification";
+import { approveVerifiedSet, factoryPhotos, makeDoc, withFlag } from "./_verification";
 import { categoryWithAttributes, completeProductBody, productUpload, staff, verifiedSupplier } from "./_products";
 
 afterAll(async () => db.$disconnect());
@@ -114,6 +114,8 @@ describe("NF-2: SONB-02 legal_bank for a company verified before registration (A
       await db.notification.count({ where: { userId: reviewer.id, type: "verification.case_reopened", data: { path: ["caseId"], equals: vcase.id } } }),
     ).toBe(1);
 
+    // FF_PRODUCT_LIFECYCLE_EXT on (approved B-39, D-31): registration needs 4 factory photos (WF-033).
+    await factoryPhotos(company.id, owner.id);
     const done = await call(completeOnboarding, `${ONB}/complete`, {
       method: "POST",
       jar: owner.jar,

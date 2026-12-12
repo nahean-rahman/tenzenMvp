@@ -249,12 +249,16 @@ describe("RECV-02 record a view", () => {
   });
 
   it("FF_GUEST_RECENTLY_VIEWED off: the `items` merge is 422", async () => {
-    const b = await createBuyer("recv-merge-off");
-    const p = await product();
-    const res = await recordView(b.jar, { items: [{ productId: p.publicId, viewedAt: new Date(Date.now() - 60_000).toISOString() }] });
-    expect(res.status).toBe(422);
-    expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "items", code: "flag_off" });
-    expect(await db.recentView.count({ where: { userId: b.id } })).toBe(0);
+    // Off branch kept on purpose: the flag is approved (B-63 (b), D-31) and on outside production, but production
+    // keeps it off, where no guest views exist to merge.
+    await withFlag("FF_GUEST_RECENTLY_VIEWED", false, async () => {
+      const b = await createBuyer("recv-merge-off");
+      const p = await product();
+      const res = await recordView(b.jar, { items: [{ productId: p.publicId, viewedAt: new Date(Date.now() - 60_000).toISOString() }] });
+      expect(res.status).toBe(422);
+      expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "items", code: "flag_off" });
+      expect(await db.recentView.count({ where: { userId: b.id } })).toBe(0);
+    });
   });
 
   it("FF_GUEST_RECENTLY_VIEWED on: merges up to 10 browser views keeping the later time, skipping non-public products; future times and 11 items are 422", async () => {
@@ -346,9 +350,12 @@ describe("CATL-12 guest strip cards (BR-DISC-19, FF_GUEST_RECENTLY_VIEWED)", () 
   const cardsFor = (qs: string, jar: Jar = new Jar()) => call(productCards, `${P}?${qs}`, { jar });
 
   it("flag off: 404 for everyone (the endpoint does not exist)", async () => {
-    const p = await product();
-    const res = await cardsFor(`ids=${p.publicId}`);
-    expect(res.status).toBe(404);
+    // Off branch kept on purpose: approved (B-63 (b), D-31) and on outside production; production keeps it off.
+    await withFlag("FF_GUEST_RECENTLY_VIEWED", false, async () => {
+      const p = await product();
+      const res = await cardsFor(`ids=${p.publicId}`);
+      expect(res.status).toBe(404);
+    });
   });
 
   it("flag on: public cards for a guest in the order given; unknown and non-public ids are left out; no write", async () => {

@@ -89,7 +89,14 @@ describe("CATL-03 product detail", () => {
       trust: { orderCount: null },
       faq: [],
       alternatives: [],
-      supplier: { id: active.publicId, verificationLevel: "audited", metrics: null, orderCount: null, exportMarkets: ["EU"] },
+      // FF_SUPPLIER_METRICS on (approved B-23, D-31): numbers once CRON-11 has computed them, null fields until then.
+      supplier: {
+        id: active.publicId,
+        verificationLevel: "audited",
+        metrics: { responseRate: null, avgResponseHours: null, onTimeRate: null },
+        orderCount: null,
+        exportMarkets: ["EU"],
+      },
     });
     expect(body.product).toMatchObject({
       id: P.live!.publicId,
@@ -196,11 +203,14 @@ describe("CATL-03 product detail", () => {
     });
   });
 
-  it("FF_SUPPLIER_METRICS on: supplier metrics are numbers (null fields when unset)", async () => {
+  it("FF_SUPPLIER_METRICS: stored metrics are numbers (null fields when unset); off, metrics are null (shown as —)", async () => {
     await db.supplierCompany.update({ where: { id: active.id }, data: { responseRate: "92.50" } });
-    await withFlag("FF_SUPPLIER_METRICS", true, async () => {
-      const { body } = await pdp(P.live!.publicId);
-      expect(body.supplier.metrics).toEqual({ responseRate: 92.5, avgResponseHours: null, onTimeRate: null });
+    const { body } = await pdp(P.live!.publicId);
+    expect(body.supplier.metrics).toEqual({ responseRate: 92.5, avgResponseHours: null, onTimeRate: null });
+    // Off branch kept on purpose: production keeps approved flags off (B-23 off → "—").
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      const off = await pdp(P.live!.publicId);
+      expect(off.body.supplier.metrics).toBeNull();
     });
   });
 });
@@ -242,6 +252,8 @@ describe("CATL-06 supplier profile", () => {
         { ownerType: "supplier_company", ownerId: active.id, kind: "certification", fileName: "Pending cert", status: "pending_review", visibility: "buyers" },
       ],
     });
+    // FF_SUPPLIER_METRICS on (approved B-23, D-31): the stored CRON-11 values (set here, not left to test order).
+    await db.supplierCompany.update({ where: { id: active.id }, data: { responseRate: "92.50", avgResponseHours: null, onTimeRate: null } });
     const { res, body } = await prof(active.publicId);
     expect(res.status).toBe(200);
     expect(body).toMatchObject({
@@ -253,7 +265,7 @@ describe("CATL-06 supplier profile", () => {
       contact: { mode: "via_tenzen", person: null, website: null },
       actions: { sendInquiry: true, save: true, requestQuote: true }, // M3 switch on (T3-30)
       trust: { orderCount: null },
-      metrics: null,
+      metrics: { responseRate: 92.5, avgResponseHours: null, onTimeRate: null },
       companyDocumentBadges: [{ kind: "trade_license", label: "Trade licence verified" }],
       certificationBadges: [{ name: "BSCI", issuer: "Auditor (fictional)", expiresAt: "2026-12-20", status: "expiring", downloadUrl: null }],
       verificationTimeline: [

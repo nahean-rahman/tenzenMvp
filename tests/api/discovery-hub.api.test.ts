@@ -183,7 +183,12 @@ describe("CATL-09 featured and trending suppliers", () => {
     for (const s of [fSuspended, fUnverified, notFeatured, elsewhere]) {
       expect(body.featured.map((x: { id: string }) => x.id)).not.toContain(s.publicId);
     }
-    expect(body.featured[0]).toMatchObject({ verificationLevel: "verified", publicProductCount: 1, metrics: null });
+    // FF_SUPPLIER_METRICS on (approved B-23, D-31): the metric fields exist, null until CRON-11 computes them.
+    expect(body.featured[0]).toMatchObject({
+      verificationLevel: "verified",
+      publicProductCount: 1,
+      metrics: { responseRate: null, avgResponseHours: null, onTimeRate: null },
+    });
     expect(body.trending).toEqual([
       expect.objectContaining({ supplier: expect.objectContaining({ id: hot.publicId }), inquiries30d: 4, inquiriesPrevious30d: 2, trendPercent: 100 }),
       expect.objectContaining({ supplier: expect.objectContaining({ id: rising.publicId }), inquiries30d: 2, inquiriesPrevious30d: 1, trendPercent: 100 }),

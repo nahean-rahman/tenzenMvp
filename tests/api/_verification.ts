@@ -86,6 +86,17 @@ export async function makeDoc(
   return d;
 }
 
+/**
+ * `count` factory photos (factory_evidence documents with an image file, pending review): the SONB-04 minimum of
+ * 4 while FF_PRODUCT_LIFECYCLE_EXT is on (B-39, BR-PRD-14, approved D-31).
+ */
+export async function factoryPhotos(supplierId: string, ownerUserId: string, count = 4) {
+  for (let i = 0; i < count; i++) {
+    const d = await makeDoc(supplierId, "factory_evidence", { status: "pending_review", ownerUserId });
+    await db.fileObject.update({ where: { id: d.fileObjectId! }, data: { mime: "image/jpeg" } });
+  }
+}
+
 /** Approved documents for every kind the `verified` level needs (BR-VER-03). */
 export async function approveVerifiedSet(supplierId: string, caseId?: string) {
   for (const kind of ["trade_license", "tin_bin", "ownership", "factory_evidence"]) await makeDoc(supplierId, kind, { caseId });
