@@ -28,7 +28,8 @@ test.describe("admin console at 768 px (content beside the sidebar)", () => {
   });
 
   test("@WF-061 the supplier search is usable and suppliers are cards, not a squeezed table", async ({ page }) => {
-    await staffPage(page, ["support"]);
+    // B-46 (D-31): Support works in the Support console only, so a moderator opens the supplier list (as console-wide does).
+    await staffPage(page, ["moderator"]);
     await page.goto("/admin/suppliers");
     await ready(page);
     await loaded(page);

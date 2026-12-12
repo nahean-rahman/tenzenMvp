@@ -11,6 +11,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { baseUrl, createUser, isolateClient, siteUrl, TEST_PASSWORD } from "../auth/helpers";
 import { staffPage } from "../admin/fixtures";
 import { NEEDS_DB, REMOTE, getPacingRateLimit, gotoPacingRateLimit, authPost, submitAuthForm } from "../remote";
+import { flagOn } from "../flags";
 import {
   BUYER_OWNER,
   PDF_BYTES,
@@ -739,8 +740,10 @@ test.describe("@WF-006 @WF-007 save and recently viewed", () => {
     // One orange button in the bar (spec 02 §8): Request Quote, which opens the inquiry modal in quote mode.
     expect(await bar.locator('[data-variant="primary"]').count()).toBe(1);
     await expect(buttons.nth(2)).toHaveAttribute("data-variant", "primary");
+    // The modal is titled "Request a quote" while FF_PDP_REQUEST_QUOTE (BR-INQ-16, approved D-31) is on.
     await buttons.nth(2).click();
-    await expect(page.getByRole("dialog", { name: "Send inquiry" })).toBeVisible();
+    const quoteTitle = (await flagOn("FF_PDP_REQUEST_QUOTE")) ? "Request a quote" : "Send inquiry";
+    await expect(page.getByRole("dialog", { name: quoteTitle })).toBeVisible();
   });
 
   test("@WF-007 keyboard focus is never hidden under the fixed bars (A11Y-02)", async ({

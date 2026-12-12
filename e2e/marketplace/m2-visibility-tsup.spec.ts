@@ -8,6 +8,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { TEST_PASSWORD, isolateClient } from "../auth/helpers";
 import { NEEDS_TSUP, TSUP_AVAILABLE, authPost } from "../remote";
+import { flagOn } from "../flags";
 
 const ONCE = "chromium-1280";
 const tsup = () => ({ "x-test-support-secret": process.env.TEST_SUPPORT_SECRET ?? "" });
@@ -104,10 +105,26 @@ test.describe("@WF-003 @WF-006 @WF-008 @WF-009 @WF-012 @WF-113 visibility and bu
 
       // Direct reads and pages.
       const unvProduct = unv.products[0]!;
+      // BR-DISC-13 / B-61 (a), approved D-31: with FF_UNVERIFIED_PRODUCT_PAGE on the page opens with the grey notice and
+      // every action off; with it off (production) it is 404. Either way it is never listed (checked above).
+      const unverifiedPage = await flagOn("FF_UNVERIFIED_PRODUCT_PAGE");
       const r1 = await page.request.get(`/api/v1/catalog/products/${unvProduct.id}`, { headers: ownIp() });
-      if (r1.status() !== 404) failures.push(`CATL-03 unverified product: ${r1.status()}, expected 404 (BR-DISC-13 off)`);
+      if (unverifiedPage) {
+        const b1 = (await r1.json().catch(() => null)) as {
+          notice?: string;
+          actions?: Record<string, boolean>;
+        } | null;
+        if (r1.status() !== 200 || b1?.notice !== "supplier_unverified")
+          failures.push(`CATL-03 unverified product: ${r1.status()} ${b1?.notice}, expected 200 supplier_unverified`);
+        else if (Object.values(b1.actions ?? {}).some(Boolean))
+          failures.push("CATL-03 unverified product: an action is on");
+      } else if (r1.status() !== 404) {
+        failures.push(`CATL-03 unverified product: ${r1.status()}, expected 404 (BR-DISC-13 off)`);
+      }
       const p1 = await visit(page, unvProduct.path);
-      if (p1?.status() !== 404) failures.push(`${unvProduct.path}: ${p1?.status()}, expected 404`);
+      const p1Expected = unverifiedPage ? 200 : 404;
+      if (p1?.status() !== p1Expected) failures.push(`${unvProduct.path}: ${p1?.status()}, expected ${p1Expected}`);
+      if (unverifiedPage) await expect(page.getByRole("button", { name: /Send Inquiry/i })).toHaveCount(0);
       const suspProduct = susp.products[0]!;
       await visit(page, suspProduct.path);
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
