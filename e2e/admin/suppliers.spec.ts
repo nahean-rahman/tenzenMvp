@@ -42,7 +42,8 @@ test.describe("@WF-061 supplier management", () => {
   // UX-3 (UX review M1): at 1280 the Status, Risk and Open columns were off-screen inside the table's scroll box.
   test("@WF-061 at 1280 every column and the Open action fit without sideways scrolling", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; a Moderator views suppliers (B-27).
+    await staffPage(page, ["moderator"], "fit-1280");
     await page.goto("/admin/suppliers");
     await ready(page);
     await loaded(page);
@@ -55,7 +56,8 @@ test.describe("@WF-061 supplier management", () => {
 
   test("@WF-061 filters narrow the list and the filtered-empty state clears them", async ({ page }) => {
     test.skip(REMOTE, NEEDS_DB);
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; a Moderator views suppliers (B-27).
+    await staffPage(page, ["moderator"], "filters");
     const tag = Date.now().toString(36);
     const unverified = await makeSupplier({ level: "unverified", name: `E2E Filter ${tag} Unverified Ltd (fictional)` });
     const verified = await makeSupplier({ name: `E2E Filter ${tag} Verified Ltd (fictional)` });

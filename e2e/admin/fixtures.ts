@@ -66,10 +66,10 @@ export async function makeCategory(over: { parentId?: string; name?: string; vis
   });
 }
 
-/** A product waiting for moderation (status pending_review) from a fresh verified supplier. */
-export async function makePendingProduct(tag = "listing") {
+/** A product waiting for moderation (status pending_review) from a fresh verified supplier (in a fresh category by default). */
+export async function makePendingProduct(tag = "listing", categoryId?: string) {
   const supplier = await makeSupplier();
-  const category = await makeCategory();
+  const category = categoryId ? await db.category.findUniqueOrThrow({ where: { id: categoryId } }) : await makeCategory();
   const name = `E2E ${tag} ${randomUUID().slice(0, 6)} Jute Tote (fictional)`;
   const product = await db.product.create({
     data: {
@@ -121,4 +121,19 @@ export async function apiPost(page: Page, path: string, data: unknown) {
   const res = await page.request.post(path, { data, headers: { origin } });
   const body = (await res.json().catch(() => null)) as { error?: { details?: { reason?: string } } } | null;
   return { status: res.status(), reason: body?.error?.details?.reason ?? null };
+}
+
+/**
+ * B-46 (BR-ACC-13, approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE on): a support-only staff user does not hold the Admin
+ * console. Every /admin page renders the shell's console-level Permission Denied (no sidebar, no page content) with
+ * the exit to the Support console, where read-only lookups live (/support/search). The API keeps its own permission
+ * keys, so callers assert the API status separately.
+ */
+export async function expectSupportConsoleOnly(page: Page, label = "support") {
+  const denied = page.getByTestId("permission-denied");
+  await expect(denied, label).toBeVisible();
+  await expect(denied.getByRole("heading", { name: "You don't have access" }), label).toBeVisible();
+  await expect(denied.getByRole("link", { name: "Go to Support console" }), label).toHaveAttribute("href", "/support");
+  await expect(page.getByTestId("portal-sidebar"), label).toHaveCount(0);
+  await expect(page.getByTestId("page-permission-denied"), label).toHaveCount(0);
 }

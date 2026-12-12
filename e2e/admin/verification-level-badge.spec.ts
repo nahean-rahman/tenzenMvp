@@ -27,7 +27,8 @@ test.describe("@WF-061 verification level badge (BR-VER-14)", () => {
         await db.supplierCompany.update({ where: { id: s.id }, data: { verificationLevel: l } });
       rows.push({ name: s.legalName, level: l });
     }
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; a Moderator views suppliers (B-27).
+    await staffPage(page, ["moderator"], "badge");
     await page.goto(`/admin/suppliers?q=${encodeURIComponent(`E2E ${tag}`)}`);
     await ready(page);
     await loaded(page);

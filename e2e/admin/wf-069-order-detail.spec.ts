@@ -20,7 +20,7 @@ import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-sys
 import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE, TSUP_AVAILABLE } from "../remote";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { releaseSmokeFixtures, tradeOrder, tradeWorld, type TradeStage } from "../staging-smoke/harness";
-import { apiPost, auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
+import { apiPost, auditRows, db, expectSupportConsoleOnly, loaded, ready, shown, staffPage } from "./fixtures";
 import { isoDay, makeOrder, makePayment, makeShipment, parties } from "./order-fixtures";
 
 test.beforeEach(() => {
@@ -260,7 +260,7 @@ test.describe("@WF-069 admin order detail", () => {
     expect(await auditCount(page, "order.status_forced", o.publicId)).toBe(1);
   });
 
-  test("@WF-069 roles: Finance sees amounts read-only, Disputes holds only, Support reads only, buyers denied", async ({
+  test("@WF-069 roles: Finance sees amounts read-only, Disputes holds only, Support has no Admin console (B-46), buyers denied", async ({
     browser,
   }) => {
     test.setTimeout(240_000);
@@ -279,11 +279,18 @@ test.describe("@WF-069 admin order detail", () => {
     await checkPage(fin);
     await fin.context().close();
 
+    // B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE): a support-only user holds no Admin console; the shell
+    // denies the page. The order read (AORD-02) still masks the payment amount for Support (BR-FIN-11), and the
+    // writes stay refused.
     const sup = await rolePage(browser, ["support"]);
-    await open(sup, `/admin/orders/${o.publicId}`);
-    await expect(sup.getByTestId("payment-masked")).toBeVisible();
-    await expect(sup.getByTestId("no-actions")).toBeVisible();
-    await expect(sup.getByTestId("note-submit")).toHaveCount(0);
+    await sup.goto(`/admin/orders/${o.publicId}`);
+    await ready(sup);
+    await expectSupportConsoleOnly(sup);
+    await expect(sup.getByTestId("order-detail")).toHaveCount(0);
+    const supRead = await sup.request.get(`/api/v1/admin/orders/${o.publicId}`);
+    expect(supRead.status()).toBe(200);
+    expect((await supRead.json()).payment).toMatchObject({ masked: true, amount: null });
+    expect(await apiPost(sup, `/api/v1/admin/orders/${o.publicId}/hold`, { reason })).toMatchObject({ status: 403 });
     await sup.context().close();
 
     const dis = await rolePage(browser, ["disputes"]);

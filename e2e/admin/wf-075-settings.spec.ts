@@ -12,6 +12,7 @@ import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
 import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../shell/helpers";
 import { token } from "../security/m5-fixtures";
+import { expectSupportConsoleOnly } from "./fixtures";
 
 // T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
 test.afterAll(async () => releaseStaffFixtures());
@@ -238,7 +239,8 @@ test.describe("@WF-075 system settings", () => {
     await page.context().clearCookies();
     await staff(page, "support", "sup");
     await page.goto("/admin/settings");
-    await expect(page.getByTestId("page-permission-denied")).toBeVisible();
+    // B-46 (approved D-31): a support-only user holds no Admin console; the shell denies it before the page.
+    await expectSupportConsoleOnly(page);
     await expect(page.getByTestId("settings-index")).toHaveCount(0);
     for (const section of ["orders", "fees", "system"])
       expect((await page.request.get(`/api/v1/admin/settings/${section}`)).status(), section).toBe(

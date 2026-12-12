@@ -164,8 +164,9 @@ test.describe("@WF-071 clearance eligibility: 3 days after confirmation", () => 
     await page.getByTestId("clear-dialog-confirm").click();
     await expect(page.getByText("Payment cleared", { exact: true }).first()).toBeVisible();
     expect((await payment(early.id)).status).toBe("cleared");
+    // FF_COMPLETE_ON_SETTLEMENT on (B-12 approved D-31, BR-ORD-20): Payment Cleared until the settlement is Paid.
     expect((await db.order.findUniqueOrThrow({ where: { id: early.id } })).status).toBe(
-      "completed",
+      "payment_cleared",
     );
     expect((await payment(late.id)).status).toBe("pending_clearance");
   });

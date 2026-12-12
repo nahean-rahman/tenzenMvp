@@ -14,7 +14,7 @@ import { expectNoAxeViolations, expectNoHorizontalOverflow, expectTableFitsBox }
 import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { releaseStaffFixtures } from "../auth/staff-api";
 import { pdfFile } from "../supplier/helpers";
-import { apiPost, auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
+import { apiPost, auditRows, db, expectSupportConsoleOnly, loaded, ready, shown, staffPage } from "./fixtures";
 import { isoDay, makeOrder, makeShipment, parties, token } from "./order-fixtures";
 import { flagsOn } from "./d31-flags";
 
@@ -208,18 +208,26 @@ test.describe("@WF-070 shipment monitoring", () => {
     ).toBeVisible();
   });
 
-  test("@WF-070 roles: Finance and Support read; Verification and Moderator are denied (page and API)", async ({
+  test("@WF-070 roles: Finance reads; Support has no Admin console (B-46); Verification and Moderator are denied (page and API)", async ({
     browser,
   }) => {
     test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const f = await monitorFixture();
-    for (const role of ["finance", "support"] as const) {
-      const page = await rolePage(browser, [role]);
-      await open(page, `/admin/shipments?q=${f.p.tok}`);
-      await expect(shown(page.getByTestId(`open-${f.delayed}`)), role).toBeVisible();
-      await page.context().close();
+    const fin = await rolePage(browser, ["finance"]);
+    await open(fin, `/admin/shipments?q=${f.p.tok}`);
+    await expect(shown(fin.getByTestId(`open-${f.delayed}`)), "finance").toBeVisible();
+    await fin.context().close();
+    // B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE): a support-only user holds no Admin console.
+    const sup = await rolePage(browser, ["support"]);
+    for (const path of [`/admin/shipments?q=${f.p.tok}`, `/admin/shipments/${f.delayed}`]) {
+      await sup.goto(path);
+      await ready(sup);
+      await expectSupportConsoleOnly(sup, path);
+      await expect(sup.getByTestId("shipment-monitor")).toHaveCount(0);
+      await expect(sup.getByTestId("shipment-detail")).toHaveCount(0);
     }
+    await sup.context().close();
     for (const role of ["verification", "moderator"] as const) {
       const page = await rolePage(browser, [role]);
       for (const path of ["/admin/shipments", `/admin/shipments/${f.delayed}`]) {
@@ -428,7 +436,8 @@ test.describe("@WF-098 shipment detail", () => {
     const p = await parties();
     const o = await makeOrder(p, "shipped");
     const s = await makeShipment(o.id, "departed");
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; Finance reads shipments without actions.
+    await staffPage(page, ["finance"], "ship-states");
     let release: () => void = () => {};
     const held = new Promise<void>((r) => (release = r));
     let fail = true;

@@ -5,7 +5,7 @@ import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "
 import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
-import { apiPost, auditRows, db, loaded, makePendingProduct, ready, shown, staffPage } from "./fixtures";
+import { apiPost, auditRows, db, expectSupportConsoleOnly, loaded, makePendingProduct, ready, shown, staffPage } from "./fixtures";
 
 // T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
 test.afterAll(async () => releaseStaffFixtures());
@@ -46,14 +46,15 @@ test.describe("@WF-063 moderation queue", () => {
   });
 
   test("@WF-063 filtered-empty state clears the filters", async ({ page }) => {
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; Verification views the queue read-only.
+    await staffPage(page, ["verification"], "empty");
     await page.goto("/admin/moderation");
     await ready(page);
     await page.getByTestId("queue-search").fill("no-such-listing-zz9");
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await loaded(page);
     await expect(page.getByRole("heading", { name: "No listings match these filters" })).toBeVisible();
-    // Support views the queue but has no decisions.
+    // Verification views the queue but has no decisions.
     await expect(page.getByTestId("quick-approve")).toHaveCount(0);
     await shown(page.getByTestId("clear-filters")).click();
     await loaded(page);
@@ -193,15 +194,20 @@ test.describe("@WF-064 moderation detail and action panel", () => {
     expect((await db.product.findUniqueOrThrow({ where: { id: product.id } })).status).toBe("approved");
   });
 
-  test("@WF-064 verification and support view the listing read-only; the API refuses their decisions", async ({ page }) => {
+  test("@WF-064 verification views the listing read-only, support has no Admin console (B-46); the API refuses their decisions", async ({ page }) => {
     const { product } = await makePendingProduct("readonly");
     for (const role of ["verification", "support"] as const) {
       await page.context().clearCookies();
       await staffPage(page, [role]);
       await page.goto(`/admin/moderation/${product.publicId}`);
       await ready(page);
-      await loaded(page);
-      await expect(page.getByTestId("action-panel-readonly"), role).toContainText("Super Admins and Moderators decide");
+      if (role === "support") {
+        // B-46 (approved D-31): a support-only user holds no Admin console; the shell denies the page.
+        await expectSupportConsoleOnly(page);
+      } else {
+        await loaded(page);
+        await expect(page.getByTestId("action-panel-readonly"), role).toContainText("Super Admins and Moderators decide");
+      }
       await expect(page.getByTestId("action-panel"), role).toHaveCount(0);
       expect(await apiPost(page, `/api/v1/admin/moderation/products/${product.publicId}/approve`, {}), role).toEqual({
         status: 403,

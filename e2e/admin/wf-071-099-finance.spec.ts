@@ -2,8 +2,8 @@
 // STL-01…07, STL-10; BR-PAY-03…07, BR-FIN-01…06, BR-FIN-10/11, BR-GEN-06). Covers: dashboard tiles, needs-attention,
 // tools and the export dialog (range validation, CSV download, audit row); the clearance queue views (All · Eligible ·
 // Upcoming · Blocked) with search; every payment action end to end through the UI with its audit rows (Record Receipt
-// with validation, Hold with a required reason, Release, Clear with a note → order Payment Cleared → Completed) and the
-// payment drawer; Create Settlement → Approve → Mark Paid (payments Settled, supplier notified) and Mark Failed → Retry;
+// with validation, Hold with a required reason, Release, Clear with a note → order Payment Cleared, then Completed when
+// its settlement is Paid, B-12) and the payment drawer; Create Settlement → Approve → Mark Paid (payments Settled, supplier notified) and Mark Failed → Retry;
 // the server refusing what the UI does not offer (409 blockedBy not_yet / dispute, release of a dispute hold); spec 10
 // states (loading, error with Try Again, empty search); permission denied for every other staff role, buyers and
 // suppliers, in the UI and on the API. Every fixture is new and fictional (finance-fixtures.ts). The > $50,000 two-person
@@ -325,7 +325,9 @@ test.describe("@WF-071 settlement operations", () => {
     const p = await paymentRow(e.payment.id);
     expect(p.status).toBe("cleared");
     expect(p.clearedById).toBe(me.id);
-    expect((await orderRow(e.order.id)).status).toBe("completed"); // FF_COMPLETE_ON_SETTLEMENT off (B-12)
+    // FF_COMPLETE_ON_SETTLEMENT on (B-12 approved D-31, BR-ORD-20): the order stays Payment Cleared until the
+    // settlement that includes it is marked Paid.
+    expect((await orderRow(e.order.id)).status).toBe("payment_cleared");
     const pa = await auditActions({ entityId: e.payment.id });
     expect(pa.filter((a) => /clear/.test(a)).length, pa.join()).toBe(1);
     const oa = await auditActions({ entityId: e.order.id });
@@ -336,7 +338,7 @@ test.describe("@WF-071 settlement operations", () => {
     expect(
       oa.some((a) => /completed/.test(a)),
       oa.join(),
-    ).toBe(true);
+    ).toBe(false);
     // BR-NOT-09: the buyer and the supplier are notified.
     await expect
       .poll(async () =>
@@ -353,6 +355,22 @@ test.describe("@WF-071 settlement operations", () => {
       {},
     );
     expect(again.status).toBe(409);
+    // B-12: the settlement with this payment is approved and marked Paid (STL-05) → the order is Completed.
+    const stl = await finSettlement(
+      w,
+      [{ id: e.payment.id, orderId: e.order.id, amountMinor: e.payment.amountMinor }],
+      { status: "processing" },
+    );
+    const paid = await api(page, "POST", `/api/v1/admin/finance/settlements/${stl.publicId}/mark-paid`, {
+      reference: `BEFTN-${w.tok.slice(0, 8).toUpperCase()}`,
+    });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    expect((await orderRow(e.order.id)).status).toBe("completed");
+    const oaPaid = await auditActions({ entityId: e.order.id });
+    expect(
+      oaPaid.some((a) => /completed/.test(a)),
+      oaPaid.join(),
+    ).toBe(true);
   });
 
   test("@WF-071 Record Receipt (validated), Hold with a reason, Release, and the payment drawer", async ({
@@ -548,6 +566,9 @@ test.describe("@WF-071 settlement operations", () => {
     expect(paid.payoutReference).toBe(ref);
     expect((await paymentRow(c1.payment.id)).status).toBe("settled");
     expect((await paymentRow(c2.payment.id)).status).toBe("settled");
+    // FF_COMPLETE_ON_SETTLEMENT on (B-12 approved D-31): the Paid settlement completes its orders.
+    expect((await orderRow(c1.order.id)).status).toBe("completed");
+    expect((await orderRow(c2.order.id)).status).toBe("completed");
     await expect(batches.getByTestId(`review-${s.publicId}`)).toHaveCount(0); // no longer open
     await expect
       .poll(async () => db.notification.count({ where: { userId: w.supplier.members.finance.id } }))
@@ -678,11 +699,13 @@ test.describe("@WF-071 @WF-099 permission denied", () => {
     for (const role of DENIED) {
       const page = await newPage(browser);
       await staffPage(page, [role]);
+      // B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE): a support-only user holds no Admin console, so the
+      // shell denies it (console-level Permission Denied) before the page checks its own key.
+      const denial = role === "support" ? "permission-denied" : "page-permission-denied";
       for (const path of ["/admin/finance", OPS]) {
         await page.goto(path);
         await ready(page);
-        if ((await page.getByTestId("page-permission-denied").count()) !== 1)
-          failures.push(`${role} ${path}: no denial`);
+        if ((await page.getByTestId(denial).count()) !== 1) failures.push(`${role} ${path}: no denial`);
         if (
           (await page.getByTestId("finance-dashboard").count()) +
           (await page.getByTestId("finance-operations").count())
