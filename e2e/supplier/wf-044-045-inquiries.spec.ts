@@ -13,6 +13,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
+import { FLAG_OFF, flagOn } from "../flags";
 import { NEEDS_DB, REMOTE, authPost } from "../remote";
 import {
   BUYER_OWNER,
@@ -243,10 +244,10 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
     await expect(page.getByTestId("inquiry-contact")).toContainText("Lena Fischer (fictional)");
     await expect(page.getByTestId("inquiry-contact")).toContainText(buyer.email);
     await expect(page.getByTestId("inquiry-request")).toContainText("5,000 pcs");
-    // Saved replies (FF_SAVED_REPLIES off) are not offered. Convert to order (SINQ-08, D7) is offered on this open
-    // inquiry since the M4 switch shipped (T4-36, ADR-007 §8 M4 amendment, CTO D11; hidden before); its drawer
-    // and the Draft it creates are covered in e2e/supplier/wf-045-convert-to-order.spec.ts.
-    await expect(page.getByText(/Saved Replies/i)).toHaveCount(0);
+    // Saved replies follow FF_SAVED_REPLIES (B-73; the panel itself is tested below). Convert to order (SINQ-08, D7)
+    // is offered on this open inquiry since the M4 switch shipped (T4-36, ADR-007 §8 M4 amendment, CTO D11; hidden
+    // before); its drawer and the Draft it creates are covered in e2e/supplier/wf-045-convert-to-order.spec.ts.
+    await expect(page.getByTestId("saved-replies")).toHaveCount((await flagOn("FF_SAVED_REPLIES")) ? 1 : 0);
     await expect(page.getByRole("button", { name: /Convert to order/i })).toHaveCount(1);
     await checkPage(page);
 
@@ -552,5 +553,65 @@ test.describe("@WF-044 @WF-045 supplier inquiries (T3-26)", () => {
     await page.goto("/supplier/inquiries/not-an-id");
     await expect(page.getByTestId("inquiry-not-found")).toContainText("Inquiry not found");
     await checkPage(page);
+  });
+});
+
+test.describe("@WF-045 saved replies (B-73, FF_SAVED_REPLIES; approved D-31)", () => {
+  test("@WF-045 add a saved reply, insert it into the reply, edit it and delete it; viewers get no panel", async ({ page }) => {
+    test.skip(!(await flagOn("FF_SAVED_REPLIES")), FLAG_OFF("FF_SAVED_REPLIES"));
+    test.setTimeout(120_000);
+    const tok = token();
+    const buyer = await fixtureBuyer(tok);
+    const s = await createSupplier({ tag: `inq-sr-${tok.slice(0, 6)}`, level: "verified", members: ["viewer"] });
+    const id = await sendInquiry(buyer.api, s.publicId, `Price for 2,000 bags ${tok}? (fictional)`);
+    await signInFresh(page, s.owner.email);
+    await page.goto(`/supplier/inquiries/${id}`);
+    const panel = page.getByTestId("saved-replies");
+    await expect(panel.getByRole("heading", { name: "Saved Replies" })).toBeVisible();
+    await expect(panel.getByTestId("saved-replies-empty")).toBeVisible();
+
+    // Manage → add (SINQ-10).
+    await panel.getByTestId("saved-replies-manage").click();
+    const dlg = page.getByRole("dialog", { name: "Saved replies" });
+    const text = `Sample lead time is 7 days ${tok}.`;
+    await dlg.getByTestId("saved-reply-body").fill(text);
+    await dlg.getByTestId("saved-reply-save").click();
+    await expect(dlg.getByTestId("saved-reply-row")).toContainText(text);
+    await expectNoAxeViolations(page);
+    await dlg.getByRole("button", { name: "Done" }).first().click();
+    await expect(dlg).toBeHidden();
+    await expect(panel.getByTestId("saved-reply")).toContainText(text);
+
+    // Insert puts it into the reply box, editable; sending posts it (SINQ-04).
+    const box = page.getByTestId("inquiry-composer").getByRole("textbox");
+    await box.fill("Hello,");
+    await panel.getByRole("button", { name: new RegExp(`Insert saved reply`) }).click();
+    await expect(box).toHaveValue(`Hello,\n\n${text}`);
+    await page.getByTestId("inquiry-composer").getByRole("button", { name: /Send/ }).click();
+    await expect(page.getByTestId("inquiry-thread")).toContainText(text);
+    expect((await buyerThread(buyer.api, id)).map((m) => m.body)).toContain(`Hello,\n\n${text}`);
+    await checkPage(page);
+
+    // Edit (SINQ-11, version) and delete (SINQ-12).
+    await panel.getByTestId("saved-replies-manage").click();
+    await dlg.getByTestId("saved-reply-edit").click();
+    await dlg.getByTestId("saved-reply-body").fill(`${text} Courier extra.`);
+    await dlg.getByTestId("saved-reply-save").click();
+    await expect(dlg.getByTestId("saved-reply-row")).toContainText("Courier extra.");
+    await dlg.getByTestId("saved-reply-delete").click();
+    const del = page.getByRole("alertdialog", { name: "Delete this saved reply?" });
+    await del.getByRole("button", { name: "Delete" }).click();
+    await expect(del).toBeHidden();
+    await expect(dlg.getByTestId("saved-reply-row")).toHaveCount(0);
+    await dlg.getByRole("button", { name: "Done" }).first().click();
+    await expect(panel.getByTestId("saved-replies-empty")).toBeVisible();
+    expect(await db.savedReply.count({ where: { supplierId: s.companyId } })).toBe(0);
+
+    // A viewer (no supplier.inquiries.write) reads the inquiry without the panel.
+    await switchTo(page, s.members.viewer!.email);
+    await page.goto(`/supplier/inquiries/${id}`);
+    await expect(page.getByTestId("inquiry-thread")).toBeVisible();
+    await expect(page.getByTestId("saved-replies")).toHaveCount(0);
+    await buyer.api.dispose();
   });
 });

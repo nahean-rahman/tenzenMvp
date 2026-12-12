@@ -12,6 +12,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
+import { FLAG_OFF, flagOn } from "../flags";
 import { NEEDS_DB, REMOTE, authPost } from "../remote";
 import {
   BUYER_OWNER,
@@ -669,5 +670,36 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await page.unroute("**/api/v1/supplier/rfqs/RFQ-*");
     await page.goto("/supplier/rfqs/RFQ-99999999");
     await expect(page.getByTestId("rfq-not-found")).toContainText("We couldn't find that RFQ");
+  });
+});
+
+test.describe("@WF-046 feed rules (B-72, FF_RFQ_FEED_RULES; approved D-31)", () => {
+  test("@WF-046 the card says \"Email verified\" for an RFQ whose author verified their e-mail, never naming the buyer", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    test.skip(!(await flagOn("FF_RFQ_FEED_RULES")), FLAG_OFF("FF_RFQ_FEED_RULES"));
+    test.setTimeout(90_000);
+    const tok = token();
+    const { a } = await twoCategories();
+    const buyer = await fixtureBuyer(tok);
+    const rfq = await publishedRfq(buyer.api, { title: `Jute rug ${tok} (fictional)`, categoryId: a.id });
+    const s = await createSupplier({ tag: `rfq-ev-${tok.slice(0, 6)}`, level: "verified" });
+    await signInFresh(page, s.owner.email);
+
+    await page.goto(feed(tok, "view=all"));
+    const card = item(page, rfq.id);
+    await expect(card).toContainText("Email verified");
+    // BR-RFQ-13: the summary only (country, type), never the buyer's company or person.
+    await expect(card).not.toContainText(buyer.companyName);
+    await expect(card).not.toContainText("Lena Fischer");
+    await checkPage(page);
+
+    // An author who has not verified their e-mail: no such line.
+    await db.user.update({ where: { id: buyer.id }, data: { emailVerified: false } });
+    await page.reload();
+    await expect(item(page, rfq.id)).toBeVisible();
+    await expect(item(page, rfq.id)).not.toContainText("Email verified");
+    await buyer.api.dispose();
   });
 });

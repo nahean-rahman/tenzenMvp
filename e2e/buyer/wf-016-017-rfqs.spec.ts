@@ -9,6 +9,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
+import { FLAG_OFF, flagOn } from "../flags";
 import { NEEDS_DB, REMOTE, authPost } from "../remote";
 import {
   BUYER_OWNER,
@@ -86,6 +87,12 @@ async function apiSession(page: Page, email: string): Promise<APIRequestContext>
 
 /** A Verified fictional supplier submits a quotation on the RFQ (SQT-02 create + SQT-05 submit). */
 async function apiQuote(page: Page, rfqId: string, unitPriceMinor: number, leadTimeDays: number) {
+  const { id, supplier } = await apiQuoteWith(page, rfqId, unitPriceMinor, leadTimeDays);
+  return { id, supplier };
+}
+
+/** apiQuote that also returns the supplier owner's e-mail (for SQT-13/14 as the supplier). */
+async function apiQuoteWith(page: Page, rfqId: string, unitPriceMinor: number, leadTimeDays: number) {
   const s = await createSupplier({ tag: `rfq-${token().slice(0, 6)}`, level: "verified" });
   const ctx = await apiSession(page, s.owner.email);
   try {
@@ -107,7 +114,7 @@ async function apiQuote(page: Page, rfqId: string, unitPriceMinor: number, leadT
     const q = (await c.json()) as { id: string };
     const sub = await ctx.post(`/api/v1/supplier/quotations/${q.id}/submit`, { data: {} });
     expect(sub.status(), await sub.text()).toBe(200);
-    return { id: q.id, supplier: s.companyName };
+    return { id: q.id, supplier: s.companyName, supplierEmail: s.owner.email };
   } finally {
     await ctx.dispose();
   }
@@ -256,8 +263,12 @@ test.describe("@WF-017 RFQ detail", () => {
     } else {
       await expect(responses.getByTestId("card-view")).toBeVisible();
     }
-    // The Messages panel (FF_RFQ_MESSAGES off, B-71) is not on this page; Compare (WF-018) is covered by T3-24.
-    await expect(page.getByText("Messages", { exact: true })).toHaveCount(0);
+    // The Messages panel follows FF_RFQ_MESSAGES (B-71): absent while it is off; Compare (WF-018) is covered by T3-24.
+    if (REMOTE || !(await flagOn("FF_RFQ_MESSAGES"))) {
+      await expect(page.getByTestId("quotation-messages")).toHaveCount(0);
+    } else {
+      await expect(page.getByTestId("quotation-messages")).toBeVisible();
+    }
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
 
@@ -482,5 +493,121 @@ test.describe("@WF-017 RFQ detail", () => {
     await expect(page.getByTestId("quotation-drawer")).toContainText(a.id);
     await expect(page.getByTestId("quotation-drawer-actions")).toHaveCount(0);
     await expectNoAxeViolations(page);
+  });
+});
+
+// ---- D-31 approved trade extras (flag-gated; each test runs on the side of its flag the environment runs) ----------
+
+test.describe("@WF-017 approved trade extras (D-31)", () => {
+  test("@WF-017 Messages (B-71, FF_RFQ_MESSAGES): one thread per quotation; the buyer writes, the supplier answers as the other side", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    test.skip(!(await flagOn("FF_RFQ_MESSAGES")), FLAG_OFF("FF_RFQ_MESSAGES"));
+    test.setTimeout(120_000);
+    const tag = token();
+    await freshBuyer(page, `wf017m-${tag.slice(0, 6)}`);
+    const rfqId = await apiRfq(page, `Jute tote thread ${tag} (fictional)`, true);
+    const a = await apiQuoteWith(page, rfqId, 140, 30);
+    const b = await apiQuoteWith(page, rfqId, 150, 20);
+
+    await openDetail(page, rfqId);
+    const panel = page.getByTestId("quotation-messages");
+    await expect(panel.getByRole("heading", { name: "Messages" })).toBeVisible();
+    await expect(panel).toContainText("No messages yet");
+    // Two quotations: the buyer picks whose thread to read.
+    await expect(panel.getByTestId("quotation-messages-picker")).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    const pick = async (qt: string) => {
+      await page.getByTestId("quotation-messages-picker").getByRole("combobox").click();
+      await page.getByRole("option", { name: new RegExp(qt) }).click();
+      await expect(page.getByTestId("quotation-messages").getByText(`about ${qt}`).first()).toBeVisible();
+    };
+    await pick(a.id);
+    const question = `Is the print water-based ink? ${tag}`;
+    await panel.getByRole("textbox", { name: /Reply to/ }).fill(question);
+    await panel.getByRole("button", { name: /Send/ }).click();
+    await expect(panel.getByText(question)).toBeVisible();
+
+    // A's supplier reads it (the sender is "Buyer", BR-RFQ-13) and answers through SQT-14.
+    const sup = await apiSession(page, a.supplierEmail);
+    const reply = `Confirmed: water-based, 2 colours. ${tag}`;
+    try {
+      const list = (await (await sup.get(`/api/v1/supplier/quotations/${a.id}/messages`)).json()) as {
+        items: { body: string; sender: { name: string } | null; side: string }[];
+      };
+      expect(list.items.find((m) => m.body === question)).toMatchObject({ side: "buyer", sender: { name: "Buyer" } });
+      const r = await sup.post(`/api/v1/supplier/quotations/${a.id}/messages`, {
+        headers: { "idempotency-key": randomUUID() },
+        data: { body: reply },
+      });
+      expect(r.status(), await r.text()).toBe(201);
+    } finally {
+      await sup.dispose();
+    }
+    await page.reload();
+    await pick(a.id);
+    await expect(page.getByTestId("quotation-messages").getByText(reply)).toBeVisible();
+    // B's thread is separate: it holds neither message.
+    await pick(b.id);
+    await expect(page.getByTestId("quotation-messages")).toContainText("No messages yet");
+    await expectNoHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+  });
+
+  test("@WF-017 accept modal shows the ship-to (B-69, FF_ACCEPT_SHIP_TO): RFQ destination, then the default address with a change link", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    test.skip(!(await flagOn("FF_ACCEPT_SHIP_TO")), FLAG_OFF("FF_ACCEPT_SHIP_TO"));
+    test.setTimeout(120_000);
+    const tag = token();
+    const buyer = await freshBuyer(page, `wf017s-${tag.slice(0, 6)}`);
+    const rfqId = await apiRfq(page, `Jute tote ship ${tag} (fictional)`, true);
+    const a = await apiQuote(page, rfqId, 140, 30);
+
+    await openDetail(page, rfqId);
+    await rowOf(page, a.id).getByRole("button", { name: `View quotation ${a.id}` }).click();
+    await page.getByTestId("quotation-drawer-actions").getByRole("button", { name: "Accept Quotation" }).click();
+    let acc = page.getByRole("alertdialog", { name: new RegExp(`Accept quotation ${a.id}`) });
+    let shipTo = acc.getByTestId("accept-ship-to");
+    // No default ship-to address yet: the RFQ destination (Hamburg, Germany).
+    await expect(shipTo).toHaveAttribute("data-state", "ready");
+    await expect(shipTo).toContainText("Port: Hamburg");
+    await expect(shipTo).toContainText("Germany");
+    await expect(acc.getByTestId("accept-ship-to-change")).toHaveAttribute("href", "/buyer/settings/addresses");
+    await expectNoAxeViolations(page);
+    await acc.getByRole("button", { name: "Go Back" }).click();
+    await expect(acc).toBeHidden();
+
+    // A default ship-to address (BR-ACC-15) wins; the order snapshots exactly what the modal showed.
+    await db.address.create({
+      data: {
+        buyerCompanyId: buyer.buyerCompanyId,
+        type: "ship_to",
+        label: `Warehouse ${tag}`,
+        line1: "Am Sandtorkai 1",
+        city: "Hamburg",
+        postcode: "20457",
+        country: "DE",
+        isDefault: true,
+      },
+    });
+    await page.keyboard.press("Escape");
+    await openDetail(page, rfqId);
+    await rowOf(page, a.id).getByRole("button", { name: `View quotation ${a.id}` }).click();
+    await page.getByTestId("quotation-drawer-actions").getByRole("button", { name: "Accept Quotation" }).click();
+    acc = page.getByRole("alertdialog", { name: new RegExp(`Accept quotation ${a.id}`) });
+    shipTo = acc.getByTestId("accept-ship-to");
+    await expect(shipTo).toContainText(`Warehouse ${tag}`);
+    await expect(shipTo).toContainText("Am Sandtorkai 1");
+    await expect(shipTo).toContainText("20457 Hamburg");
+    await expect(shipTo).toContainText("Your company's default ship-to address.");
+    await expect(acc.getByTestId("accept-ship-to-change")).toHaveText("Change default address");
+    await acc.getByTestId("reason-dialog-confirm").click();
+    await expect(acc).toBeHidden();
+    const order = await db.order.findFirstOrThrow({ where: { quotation: { publicId: a.id } }, select: { shipTo: true } });
+    expect(order.shipTo).toMatchObject({ source: "default_address", label: `Warehouse ${tag}`, line1: "Am Sandtorkai 1", country: "DE" });
   });
 });

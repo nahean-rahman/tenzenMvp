@@ -14,6 +14,7 @@ import { expect, request, test, type APIRequestContext, type Browser, type Page 
 import type { StaffRole } from "@tenzen/shared";
 import { TEST_PASSWORD, createUser } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
+import { FLAG_OFF, flagOn } from "../flags";
 import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE, authPost } from "../remote";
 import { releaseStaffFixtures } from "../auth/staff-api";
 import { createSupplier } from "../supplier/helpers";
@@ -173,12 +174,15 @@ test.describe("@WF-067 admin trade monitoring (T3-29)", () => {
     await expect(seeded).toHaveCount(1);
     await expect(seeded.locator('[data-signal="unanswered_48h"]')).toBeVisible();
     await expect(seeded.locator('[data-signal="flagged"]')).toBeVisible();
-    // FF_TRADE_HOLD / FF_TRADE_ESCALATION off: no held filter, no held / escalated signal.
-    await expect(page.getByTestId("trade-filters").getByText("Held only")).toHaveCount(0);
+    // The held filter and the held / escalated signals follow FF_TRADE_HOLD / FF_TRADE_ESCALATION (D-31 approved
+    // both; each is offered only while its flag is on). Remote runs cannot read the flags, so they skip this part.
+    const holdOn = REMOTE ? null : await flagOn("FF_TRADE_HOLD");
+    const escalationOn = REMOTE ? null : await flagOn("FF_TRADE_ESCALATION");
+    if (holdOn !== null) await expect(page.getByTestId("trade-filters").getByText("Held only")).toHaveCount(holdOn ? 1 : 0);
     await page.getByTestId("trade-filters").getByRole("combobox", { name: "Signal" }).click();
     await expect(page.getByRole("option", { name: "Unanswered > 48h" })).toBeVisible();
-    await expect(page.getByRole("option", { name: "Held" })).toHaveCount(0);
-    await expect(page.getByRole("option", { name: "Escalated" })).toHaveCount(0);
+    if (holdOn !== null) await expect(page.getByRole("option", { name: "Held" })).toHaveCount(holdOn ? 1 : 0);
+    if (escalationOn !== null) await expect(page.getByRole("option", { name: "Escalated" })).toHaveCount(escalationOn ? 1 : 0);
     await page.keyboard.press("Escape");
     await checkPage(page);
 
@@ -456,3 +460,66 @@ async function rolePage(browser: Browser, roles: StaffRole[]) {
   await staffPage(page, roles, `${roles.join("-")}-${randomUUID().slice(0, 4)}`);
   return page;
 }
+
+// ---- B-70 hold with B-71 quotation threads (FF_TRADE_HOLD + FF_RFQ_MESSAGES; approved D-31) ------------------------
+
+test.describe("@WF-067 held quotation-thread messages (B-70 edge d)", () => {
+  test("@WF-067 a held message lists its quotation first with the held signal; Release delivers it to the buyer", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    test.skip(!(await flagOn("FF_TRADE_HOLD")), FLAG_OFF("FF_TRADE_HOLD"));
+    test.skip(!(await flagOn("FF_RFQ_MESSAGES")), FLAG_OFF("FF_RFQ_MESSAGES"));
+    test.setTimeout(180_000);
+    const plain = await trade({ quotation: true });
+    const t = await trade({ quotation: true });
+    const kw = `wire${t.tok}`;
+    const rule = await db.flagRule.create({
+      data: { name: `Hold ${kw}`, target: "message", action: "hold", conditions: { matchType: "keyword_any", config: { keywords: [kw] } }, severity: "high" },
+    });
+    try {
+      const q = await db.quotation.findFirstOrThrow({
+        where: { publicId: t.quotation!, parentQuotationId: null },
+        select: { supplier: { select: { memberships: { select: { user: { select: { email: true } } }, take: 1 } } } },
+      });
+      const supplier = await apiSession(q.supplier.memberships[0]!.user.email);
+      const body = `Pay by ${kw} to our own account (fictional).`;
+      const sent = await supplier.post(`/api/v1/supplier/quotations/${t.quotation}/messages`, {
+        headers: { "idempotency-key": randomUUID() },
+        data: { body },
+      });
+      expect(sent.status(), await sent.text()).toBe(201);
+      await supplier.dispose();
+      const buyerEmail = (await db.user.findUniqueOrThrow({ where: { id: t.buyerUserId }, select: { email: true } })).email;
+      const buyer = await apiSession(buyerEmail);
+      const before = (await (await buyer.get(`/api/v1/buyer/quotations/${t.quotation}/messages`)).json()) as { items: { body: string }[] };
+      expect(before.items.map((m) => m.body)).not.toContain(body);
+
+      await staffPage(page, ["operations"]);
+      // Held first (B-70): the held quotation sorts before the newer one without a held message.
+      await open(page, `/admin/quotations?q=${t.tok}`);
+      await expect(rowOf(page, t.quotation!).locator('[data-signal="held"]')).toBeVisible();
+      await open(page, "/admin/quotations");
+      const ids = await page.locator('[data-testid^="inspect-QT-"]:visible').evaluateAll((els) =>
+        els.map((e) => (e.getAttribute("data-testid") ?? "").replace("inspect-", "")),
+      );
+      expect(ids.indexOf(t.quotation!)).toBeGreaterThanOrEqual(0);
+      if (ids.includes(plain.quotation!)) expect(ids.indexOf(t.quotation!)).toBeLessThan(ids.indexOf(plain.quotation!));
+
+      await shown(page.getByTestId(`inspect-${t.quotation}`)).click();
+      await loaded(page);
+      const held = page.getByTestId("held-message");
+      await expect(held).toHaveCount(1);
+      await expect(held).toContainText(body);
+      await checkPage(page);
+      await held.getByTestId("release-held-message").click();
+      const dlg = page.getByRole("alertdialog", { name: "Release this message?" });
+      await dlg.getByRole("button", { name: "Release" }).click();
+      await expect(page.getByText("Message released")).toBeVisible();
+      await expect(page.getByTestId("held-message")).toHaveCount(0);
+      const after = (await (await buyer.get(`/api/v1/buyer/quotations/${t.quotation}/messages`)).json()) as { items: { body: string }[] };
+      expect(after.items.map((m) => m.body)).toContain(body);
+      await buyer.dispose();
+    } finally {
+      await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
+    }
+  });
+});
