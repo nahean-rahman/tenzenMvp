@@ -21,7 +21,10 @@ export async function flagsOn(keys: readonly FlagKey[]): Promise<boolean> {
   for (const key of forced) {
     const row = await db.featureFlag.findUnique({ where: { key } });
     if (row?.enabled) continue;
-    await db.featureFlag.upsert({ where: { key }, create: { id: randomUUID(), key, enabled: true }, update: { enabled: true } });
+    // Parallel workers may write the same row at once: a lost race leaves the row written by the other one.
+    await db.featureFlag
+      .upsert({ where: { key }, create: { id: randomUUID(), key, enabled: true }, update: { enabled: true } })
+      .catch(() => undefined);
     wrote = true;
   }
   // Give the server's flag cache time to see a row written just now.

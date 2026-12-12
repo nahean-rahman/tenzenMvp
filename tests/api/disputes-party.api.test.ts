@@ -185,7 +185,7 @@ describe("DSP-01 buyer intake", () => {
 });
 
 describe("DSP-02 supplier intake", () => {
-  it("owner and manager open from Accepted at any non-terminal status (B-104); sales / logistics / finance 403; Pending / terminal 409; Draft and other supplier 404", async () => {
+  it("owner and manager open from Accepted through Payment Cleared (BR-DSP-17, B-104); sales / logistics / finance 403; Pending / On Hold / terminal 409; Draft and other supplier 404", async () => {
     const processing = await makeOrder(w, "processing");
     const r = await open("supplier", w.sup.manager.jar, processing.publicId, { category: "payment_issue", description: "Deposit not received after 10 days (fictional)." });
     expect(r.status).toBe(201);
@@ -219,6 +219,10 @@ describe("DSP-02 supplier intake", () => {
       expect(res.status, status).toBe(409);
       expect((await json(res)).error.details).toMatchObject({ entity: "order", attemptedAction: "open_dispute", currentStatus: status });
     }
+    // BR-DSP-17: On Hold is outside Accepted … Payment Cleared, so it is refused too.
+    const held = await makeOrder(w, "processing");
+    await db.order.update({ where: { id: held.id }, data: { status: "on_hold", onHoldFromStatus: "processing", onHoldAt: new Date(), onHoldReason: "Inspection pending (fictional)" } });
+    expect((await open("supplier", w.sup.owner.jar, held.publicId)).status).toBe(409);
     expect((await open("supplier", w.otherSupplier.jar, processing.publicId)).status).toBe(404);
     expect((await open("supplier", w.buyer.owner.jar, processing.publicId)).status).toBe(403);
   });

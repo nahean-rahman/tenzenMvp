@@ -201,8 +201,9 @@ test.describe("@WF-105 supplier dispute intake", () => {
     await signInOn(page, w.supplier.owner.email);
     await page.goto(intakeUrl(completed.orderId));
     await hydrated(page);
+    // BR-DSP-17 (B-104, D-31): the supplier window is Accepted … Payment Cleared.
     await expect(page.getByTestId("intake-blocked")).toContainText(
-      "completed, cancelled or rejected",
+      "Suppliers can raise a dispute from Accepted until Payment Cleared.",
     );
     const late = await partyPost(
       w.supplier.owner,

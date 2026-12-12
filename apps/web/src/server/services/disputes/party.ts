@@ -5,8 +5,8 @@
 // - Keys (BR-DSP-03, scope §3): buyer `buyer.disputes.manage` (owner, manager; viewers 403 at the route); supplier opens
 //   with `supplier.disputes.open` (owner, manager; sales / logistics 403), reads with `supplier.disputes.view`, replies /
 //   adds evidence / appeals with `supplier.disputes.respond`. Another company's order or dispute → 404.
-// - Window (BR-DSP-04): buyer In Transit or Delivered; supplier any non-terminal status from Accepted (B-104: Draft
-//   and Pending Supplier Acceptance refused). With FF_DISPUTE_WINDOW_EXTENDED
+// - Window (BR-DSP-04): buyer In Transit or Delivered; supplier Accepted … Payment Cleared (BR-DSP-17, B-104: Draft,
+//   Pending Supplier Acceptance and On Hold refused). With FF_DISPUTE_WINDOW_EXTENDED
 //   (BR-DSP-05 proposed, B-11): both parties Accepted … Payment Cleared and one open dispute per order (409
 //   `already_exists`); off: several open disputes per order (CTO D7).
 // - Every write refuses a "view as" session first (403 `impersonation_read_only`; route() also records the attempt),
@@ -30,7 +30,6 @@ import { appealDispute, createDispute, moveDispute, notifyDispute, writeDisputeE
 import {
   BUYER_DISPUTE_WINDOW,
   EXTENDED_DISPUTE_WINDOW,
-  SUPPLIER_DISPUTE_CLOSED,
   disputeWindowOpen,
 } from "../dispute-access";
 import { buyerCanReadOrder, orderAccessSelect, supplierCanReadOrder } from "../order-access";
@@ -50,7 +49,7 @@ const OPEN_KEY = { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.
 const WRITE_KEY = { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.respond" } as const;
 
 /** BR-DSP-04 / BR-DSP-05 window (dispute-access, shared with the order pages' `actions`, T5-19). */
-export { BUYER_DISPUTE_WINDOW, EXTENDED_DISPUTE_WINDOW, SUPPLIER_DISPUTE_CLOSED, disputeWindowOpen };
+export { BUYER_DISPUTE_WINDOW, EXTENDED_DISPUTE_WINDOW, disputeWindowOpen };
 /** BR-DSP-14 (proposed, FF_DISPUTE_MEDIATION): the first-response target. */
 const FIRST_RESPONSE_MS = 48 * 3_600_000;
 

@@ -11,9 +11,11 @@ describe("disputeWindowOpen (BR-DSP-04, BR-DSP-05)", () => {
     expect(ORDER_STATUSES.filter((s) => disputeWindowOpen("buyer", s, false))).toEqual(["in_transit", "delivered"]);
   });
 
-  it("supplier (B-104): from Accepted, every status except Draft, Pending Supplier Acceptance, Completed, Cancelled and Rejected", () => {
-    const closed = ORDER_STATUSES.filter((s) => !disputeWindowOpen("supplier", s, false));
-    expect(closed.sort()).toEqual(["cancelled", "completed", "draft", "pending_supplier_acceptance", "rejected"]);
+  it("supplier (BR-DSP-17, B-104): Accepted through Payment Cleared, with the flag on or off", () => {
+    const expected = ["accepted", "processing", "ready_for_shipment", "shipped", "in_transit", "delivered", "payment_cleared"];
+    for (const extended of [false, true]) {
+      expect(ORDER_STATUSES.filter((s) => disputeWindowOpen("supplier", s, extended)).sort()).toEqual([...expected].sort());
+    }
   });
 
   it("FF_DISPUTE_WINDOW_EXTENDED: both sides Accepted through Payment Cleared", () => {

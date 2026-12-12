@@ -223,6 +223,8 @@ test.describe("@WF-026 @WF-050 D-31 several shipments on the party order pages",
     await db.membership.create({
       data: { id: randomUUID(), userId: sup.id, companyKind: "supplier", supplierCompanyId: p.supplierId, role: "owner" },
     });
+    // The supplier signs in on a clean session (the buyer's session cookie would refuse a second sign-in).
+    await page.context().clearCookies();
     await signInFresh(page, sup.email);
     await open(page, `/supplier/orders/${o.publicId}`);
     const section = page.getByTestId("order-shipment");

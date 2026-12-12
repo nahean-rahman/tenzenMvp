@@ -92,6 +92,10 @@ describe("T5-16 helpers", () => {
     expect(partyWindowOpen("buyer", "processing", false)).toBe(false);
     expect(partyWindowOpen("supplier", "processing", false)).toBe(true);
     expect(partyWindowOpen("supplier", "completed", false)).toBe(false);
+    // BR-DSP-17 (B-104): the supplier window starts at Accepted, with the flag off too.
+    expect(partyWindowOpen("supplier", "pending_supplier_acceptance", false)).toBe(false);
+    expect(partyWindowOpen("supplier", "on_hold", false)).toBe(false);
+    expect(partyWindowOpen("supplier", "payment_cleared", false)).toBe(true);
     expect(partyWindowOpen("buyer", "accepted", true)).toBe(true);
     expect(partyWindowOpen("buyer", "completed", true)).toBe(false);
   });

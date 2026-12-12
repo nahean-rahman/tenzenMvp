@@ -254,9 +254,7 @@ function Intake({
           ? windowExtended
             ? "Buyers can raise a dispute from Accepted until Payment Cleared."
             : "Buyers can raise a dispute while the order is In Transit or Delivered."
-          : windowExtended
-            ? "Suppliers can raise a dispute from Accepted until Payment Cleared."
-            : "Disputes can't be opened on completed, cancelled or rejected orders."}
+          : "Suppliers can raise a dispute from Accepted until Payment Cleared."}
       </InlineAlert>
     );
   }

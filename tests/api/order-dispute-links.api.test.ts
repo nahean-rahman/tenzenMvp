@@ -101,7 +101,7 @@ describe("ORD-06 / SORD-02 `disputes` and the intake actions (T5-19, BR-DSP-03/0
     });
   });
 
-  it("reportIssue: supplier owner / manager at any non-terminal status from Accepted (B-104); other roles never", async () => {
+  it("reportIssue: supplier owner / manager from Accepted through Payment Cleared (BR-DSP-17, B-104); other roles never", async () => {
     for (const status of ["accepted", "processing", "delivered"] as const) {
       const o = await makeOrder(w, status);
       expect((await supplierOrder(w.sup.owner.jar, o.publicId)).actions.reportIssue, status).toBe(true);
