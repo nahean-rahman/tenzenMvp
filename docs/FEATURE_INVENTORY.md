@@ -50,7 +50,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-UI-08 | 500 page with error reference | shared | M0 | WF-123 | 10 §1 | in | — | done (M0; TRACEABILITY WF-123) |
 | F-UI-09 | Maintenance page + maintenance-mode setting | shared | M0 | WF-124 | 06 §14 | in | — | done (M0; TRACEABILITY WF-124) |
 | F-AUTH-01 | Buyer/supplier sign-in (remember me 7 days, generic errors, lockout, suspended state) | shared | M0 | WF-131 | 04 §6, 12 Rules | in | — | done (M0; TRACEABILITY WF-131) |
-| F-AUTH-02 | Buyer sign-up + email verification | shared | M0 | WF-132 | 04 §6, 03 §B | in | — | done (M0; TRACEABILITY WF-132) |
+| F-AUTH-02 | Buyer sign-up + email verification | shared | M0 | WF-132 | 04 §6, 03 §B | in | — | done (M0; TRACEABILITY WF-132). D-31 (B-24, BR-AUTH-12): password not the email, strength meter and 24 h browser sessions built behind FF_AUTH_POLICY (tests/api/auth-policy.api.test.ts; e2e sign-up "password rule"), ready to switch on |
 | F-AUTH-03 | Forgot / reset password (generic response, expired link state) | shared | M0 | WF-131 | 04 §6 | in | — | done (M0; TRACEABILITY WF-131) |
 | F-AUTH-04 | Buyer company setup stepper (company, location, contact, sourcing interests) | buyer | M0 | WF-132 | 04 §6, 03 §B `/onboarding/buyer` | in | — | done (M0; TRACEABILITY WF-132) |
 | F-AUTH-05 | Staff admin login (email + password) | admin | M0 | WF-056 | 06 §1 | in | — | done (M0; TRACEABILITY WF-056) |
@@ -69,7 +69,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-SUP-01 | Supplier sign-up (account step: email, password, name, mobile +880, email verification) | supplier | M1 | WF-031 | 05 §1 step 1 | in | — | done |
 | F-SUP-02 | Supplier registration step 1: company type and basic info, products & markets | supplier | M1 | WF-031 | 05 §1 steps 2–5 | in | — | done |
 | F-SUP-03 | Supplier registration step 2: legal documents and bank details (encrypted, last 4) | supplier | M1 | WF-032 | 05 §1 steps 6–7, D-25 J4 | in | — | done |
-| F-SUP-04 | Supplier registration step 3: factory photos, team, terms, submit for verification | supplier | M1 | WF-033 | 05 §1 step 8, 05 §13 | in | — | done |
+| F-SUP-04 | Supplier registration step 3: factory photos, team, terms, submit for verification | supplier | M1 | WF-033 | 05 §1 step 8, 05 §13 | in | — | done. D-31 (B-39): "Factory photos (min. 4)" at SONB-04 behind FF_PRODUCT_LIFECYCLE_EXT (tests/api/supplier-onboarding.api.test.ts), ready to switch on |
 | F-SUP-05 | Supplier dashboard (verification banner, KPIs, to-do list, settlement summary, activity) | supplier | M1 | WF-035 | 05 §2 | in | — | done |
 | F-SUP-06 | Company profile edit + public preview + submit for review (legal fields lock) | supplier | M1 | WF-036 | 05 §3, 03 §D | in | — | done |
 | F-SUP-07 | Supplier team & access management (invite, roles, remove) | supplier | M1 | WF-037 | 05 §13, 12 | in | — | done |
@@ -88,13 +88,13 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-PROD-04 | Edit product (revision while live) | supplier | M1 | WF-041 | 05 §6, 08 §F | in | — | done |
 | F-PROD-05 | Bulk product CSV import | supplier | M1 | WF-042 | D-10 | proposed | FF_PRODUCT_CSV_IMPORT | done |
 | F-PROD-06 | Product moderation appeal flow | supplier | M1 | WF-043 | D-10 | proposed | FF_MODERATION_APPEALS | done |
-| F-ADM-01 | User management list (buyers, suppliers, staff tabs; filters; bulk suspend; export CSV) | admin | M1 | WF-059 | 06 §3 | in | — | done (export behind FF_EXTRA_EXPORTS, off) |
+| F-ADM-01 | User management list (buyers, suppliers, staff tabs; filters; bulk suspend; export CSV) | admin | M1 | WF-059 | 06 §3 | in | — | done (AUSR-07 export button behind FF_EXTRA_EXPORTS; safe to switch on, D-31 / B-27, B-53) |
 | F-ADM-02 | User detail: profile, activity, sessions, suspend/reactivate, reset access | admin | M1 | WF-060 | 06 §3 | in | — | done |
 | F-ADM-03 | Impersonation (view-as), read-only, banner, audit-logged | admin | M1 | WF-060 | 06 §3, 12 Rules, CLAUDE.md | in | — | done |
 | F-ADM-04 | Staff accounts: invite, assign role, deactivate, enforce 2FA | admin | M1 | WF-059 | 06 §14 Staff accounts | in | — | done |
 | F-ADM-05 | Supplier management list + supplier detail tabs + actions | admin | M1 | WF-061 | 06 §4 | in | — | done |
 | F-ADM-06 | Verification dashboard / queue (tabs, SLA age, assignee, expiring docs) | admin | M1 | WF-085 | 06 §5 | in | — | done |
-| F-ADM-07 | Verification review workspace (3-pane, doc preview, per-doc decisions, case actions) | admin | M1 | WF-062, WF-086 | 06 §5 | in | — | done |
+| F-ADM-07 | Verification review workspace (3-pane, doc preview, per-doc decisions, case actions) | admin | M1 | WF-062, WF-086 | 06 §5 | in | — | done. D-31 (B-22): WF-086 Data Match marked by the reviewer (VCASE-15) |
 | F-ADM-08 | Verification audit trail / history | admin | M1 | WF-088 | 06 §5, §13 | in | — | done |
 | F-ADM-09 | Compliance policy / verification criteria page (DRAFT content) | marketplace | M1 | WF-089 | 05 §4, D-19 | in | — | done |
 | F-ADM-10 | Automated flagging rules editor (rule-based, admin-editable, no scoring) | admin | M1 | WF-090 | D-09 | in | — | done |
@@ -205,7 +205,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-DEF-06 | Chargebacks / refunds / dispute ledger | admin | M5 | WF-104 | D-08 | deferred | — | deferred (D-08) |
 | F-DSP-01 | Dispute intake (buyer and supplier) with evidence | buyer/supplier | M5 | WF-105 | 06 §12, 08 §J; B-104, B-105 (approved D-31, no flag) | in | — | done; 12 Dec 2026: the supplier window starts at Accepted (B-104) and a claim above the order total is 422 `exceeds_order_total` (B-105) (tests/api/disputes-party, order-dispute-links) |
 | F-DSP-02 | Dispute list / case board (shared admin implementation) | admin | M5 | WF-072, WF-106 | 06 §12, D-13 | in | — | done |
-| F-DSP-03 | Dispute detail & case actions (evidence, timeline, assign, request info, escalate) | admin | M5 | WF-073, WF-107 | 06 §12, D-13 | in | — | done |
+| F-DSP-03 | Dispute detail & case actions (evidence, timeline, assign, request info, escalate) | admin | M5 | WF-073, WF-107 | 06 §12, D-13 | in | — | done. D-31 (B-31): priority (ADSP-14) and first-response target ungated; FF_DISPUTE_MEDIATION stays off |
 | F-DSP-04 | Mediation / resolution workspace (3-way thread, internal notes, record decision) | admin | M5 | WF-108 | 06 §12 | in | — | done |
 | F-DSP-05 | Private per-party mediation channels, shared proposals, party response deadline | admin | M5 | WF-108 | WF only (B-31) | proposed | FF_DISPUTE_MEDIATION | partly built behind the flag (off): ADSP-13 proposals route (404 while off, tested); no per-party channels or deadline; the flag-on path has no test |
 | F-DSP-06 | Resolution outcome + notifications (email + in-app) | admin | M5 | WF-109 | 06 §12, 08 §L | in | — | done |
@@ -216,7 +216,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-ADM-33 | Admin settings: roles & permission matrix, notification templates, marketplace, orders, verification, categories, security | admin | M5 | — (spec-only) | 06 §14 | in | — | done |
 | F-SUPP-01 | Support agent dashboard | support | M5 | WF-077 | 07 Dashboard | in | — | done |
 | F-SUPP-02 | Tickets list (saved views, SLA indicator, bulk assign/priority/merge/close) | support | M5 | WF-078 | 07 Ticket list | in | — | done |
-| F-SUPP-03 | Ticket detail (reply/internal note, canned responses, related records, KB panel, escalate, merge, resolve) | support | M5 | WF-079 | 07 Ticket detail | in | — | done |
+| F-SUPP-03 | Ticket detail (reply/internal note, canned responses, related records, KB panel, escalate, merge, resolve) | support | M5 | WF-079 | 07 Ticket detail | in | — | done. D-31 (B-30): Unassign (TKT-17) back to the queue; CRON-07 reassign returns Assigned tickets to the queue |
 | F-SUPP-04 | Ticket assignment / queue management (manual assignment, load view) | support | M5 | WF-080 | 07 | in | — | done |
 | F-SUPP-05 | Automatic ticket routing (round-robin, skills, max load) | support | M5 | WF-080 | WF only (B-30) | proposed | FF_TICKET_AUTO_ROUTING | not built (flag off, B-30): WF-080 shows the manual queue; SSET-04 refuses routing `auto` while the flag is off |
 | F-SUPP-06 | SLA dashboard & escalation rules | support | M5 | WF-081 | D-10 | proposed | FF_SLA_ESCALATION_RULES | done, D-10 flag on in staging |
@@ -226,7 +226,7 @@ Owner: product-analyst. Derived only from `docs/spec/00–13`, `design/wireframe
 | F-SUPP-10 | Create ticket on behalf of a customer (`/support/tickets/new`) | support | M5 | — (spec-only) | 07 Create ticket | in | — | done |
 | F-SUPP-11 | Customer lookup (`/support/search`) with quick-view drawer | support | M5 | — (spec-only) | 07 Customer lookup | in | — | done |
 | F-SUPP-12 | Ticket SLA timers, at-risk/breach events, auto-close job | platform | M5 | WF-078, WF-079 | 07, D-25 J3 | in | — | done |
-| F-MISC-01 | Extra CSV exports (comparison M3; buyer orders M4; supplier ledger, verification trail M5) | shared | M3 | WF-018, WF-025, WF-053, WF-088 | WF only (B-38) | proposed | FF_EXTRA_EXPORTS | partly built behind the flag (off): SFIN-05 supplier ledger and VCASE-14 verification-trail CSVs (API-tested on and off); comparison and buyer-order exports not built (B-38) |
+| F-MISC-01 | Extra CSV exports (comparison M3; buyer orders M4; supplier ledger, verification trail M5) | shared | M3 | WF-018, WF-025, WF-053, WF-088 | WF only (B-38) | proposed | FF_EXTRA_EXPORTS | partly built behind the flag: SFIN-05, VCASE-14, ASUP-09 built and tested; the comparison (WF-018) and buyer orders (WF-025) CSVs are not built and show no button (B-38). Checked 12 Dec 2026: safe to switch FF_EXTRA_EXPORTS on |
 | F-MISC-02 | Supplier marketplace announcements and revenue projection | supplier | M1 | WF-035 | WF only (B-38) | proposed | FF_ANNOUNCEMENTS | not built (flag off, B-38) |
 
 ## Counts
