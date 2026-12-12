@@ -470,13 +470,13 @@ function Loaded({
                 }
               />
             ) : null}
-            {props.canImpersonate &&
-            (t.requesterDetail.kind === "buyer" || t.requesterDetail.kind === "supplier") &&
-            t.requesterDetail.accountStatus === "active" ? (
+            {props.canImpersonate && t.requesterDetail.kind !== "staff" && t.requesterDetail.accountStatus === "active" ? (
               <ViewAsRequester
                 userId={t.requesterDetail.userId}
                 name={t.requesterDetail.name}
-                workspaceKind={t.requesterDetail.kind}
+                workspaceKind={
+                  t.requesterDetail.kind === "buyer" || t.requesterDetail.kind === "supplier" ? t.requesterDetail.kind : undefined
+                }
                 ticketId={t.id}
               />
             ) : null}
@@ -1620,7 +1620,8 @@ function ViewAsRequester({
 }: {
   userId: string;
   name: string;
-  workspaceKind: "buyer" | "supplier";
+  /** The ticket's workspace; undefined lets IMP-01 pick the requester's only workspace. Staff are never viewed (B-37). */
+  workspaceKind: "buyer" | "supplier" | undefined;
   ticketId: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -1639,7 +1640,7 @@ function ViewAsRequester({
         reasonHint={`For example: checking the issue in ticket ${ticketId}. Recorded in the audit log.`}
         testId="ticket-view-as-dialog"
         onConfirm={async (reason) => {
-          const r = await startImpersonation({ targetUserId: userId, workspaceKind, reason });
+          const r = await startImpersonation({ targetUserId: userId, ...(workspaceKind ? { workspaceKind } : {}), reason });
           if (!r.ok) return r;
           // Full navigation: the next server render resolves the read-only overlay and shows the banner.
           window.location.href = r.data.workspace?.homePath ?? "/";
