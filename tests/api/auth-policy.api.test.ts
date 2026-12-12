@@ -155,6 +155,20 @@ describe("FF_AUTH_POLICY on: sessions without remember-me (BR-AUTH-12, BR-AUTH-0
     });
   });
 
+  it("staff console sign-in (portal staff, rememberMe false) still works with the flag on", async () => {
+    await policyOn(async () => {
+      const s = await createUser({ email: uniqueEmail("staffpol"), staffRoles: ["support"] });
+      const res = await authCall("/sign-in/email", {
+        jar: new Jar(),
+        body: { email: s.email, password: s.password, rememberMe: false, portal: "staff" },
+      });
+      expect(res.status).toBe(200);
+      const plain = await createUser({ email: uniqueEmail("plainpol") });
+      const r2 = await authCall("/sign-in/email", { jar: new Jar(), body: { email: plain.email, password: plain.password } });
+      expect(r2.status).toBe(200);
+    });
+  });
+
   it("remember-me keeps the approved 7-day session (BR-AUTH-03)", async () => {
     await policyOn(async () => {
       const u = await createUser({ email: uniqueEmail("remember") });
