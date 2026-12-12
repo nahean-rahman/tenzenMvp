@@ -732,7 +732,7 @@ paths:
       operationId: updateMe
       summary: Update my profile, currency, time zone (and units while flagged)
       tags: [Me]
-      description: "WF-029 Personal profile and Language & region tabs (also the supplier settings, WF-055). Partial update of the caller's own user. `locale` accepts only `en` (D-04, BR-GEN-16). `currency` is the display currency (BR-GEN-04). `timezone` must be an IANA zone name. `units` (BR-ACC-16, B-64) is refused in M2 whatever FF_UNIT_PREFERENCE says: `User.units` has no column yet (CTO decision D11f), so ME-03 answers 422 with `code: unavailable` (flag off) or `code: not_supported` (flag on) on path `units`, stores nothing and the UI hides the Units control (reviewer R-6, KNOWN_ISSUES). Email changes are not part of this endpoint. A user record has one editor, so there is no ADR-005 version.\n\nPermission: `account.profile.manage`. Audit: `user.profile_updated`.\n\nOwnership: session user only (resource is the caller)."
+      description: "WF-029 Personal profile and Language & region tabs (also the supplier settings, WF-055). Partial update of the caller's own user. `locale` accepts only `en` (D-04, BR-GEN-16). `currency` is the display currency (BR-GEN-04). `timezone` must be an IANA zone name. `units` (BR-ACC-16, B-64 (a), approved D-31) is the metric / imperial display preference stored in `users.units`: while FF_UNIT_PREFERENCE is on it is stored (audited like the other fields) and the response and ME-01 carry it; while the flag is off a request with `units` answers 422 `code: unavailable` on path `units`, stores nothing (the other fields of that request included), and responses carry no `units`. Email changes are not part of this endpoint. A user record has one editor, so there is no ADR-005 version.\n\nPermission: `account.profile.manage`. Audit: `user.profile_updated`.\n\nOwnership: session user only (resource is the caller)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -7348,6 +7348,45 @@ paths:
       x-rate-limit: none
       x-permission: "none (cron secret)"
       x-audit-event: [rate_limit.purged]
+  /api/cron/supplier-metrics:
+    get:
+      operationId: cronSupplierMetrics
+      summary: "Recompute supplier response and on-time metrics (BR-ADM-08)"
+      tags: [Cron]
+      description: "D-31 (B-23 approved default, BR-ADM-08). Served only while `FF_SUPPLIER_METRICS` is on (404 NOT_FOUND while off, before the secret is checked, like CRON-09). For every non-deleted supplier it writes `supplier_companies.response_rate`, `avg_response_hours` and `on_time_rate`, which CATL / supplier cards show only while the same flag is on (\"—\" when null).\n\n- `response_rate` = % of the supplier's inquiries created in the 90 days up to `now` whose first supplier reply (`inquiries.first_replied_at`) came at most 24 h after the inquiry. An unanswered inquiry counts against the rate once its 24 h have passed; a younger one is not counted yet. A reply stamped after `now` has not happened yet.\n- `avg_response_hours` = the median hours from inquiry to first supplier reply over the replied inquiries of the same 90 days (1 decimal).\n- `on_time_rate` = % of the supplier's orders delivered (`orders.delivered_at`) in the 12 months up to `now` on or before the ETA set at shipment: per shipment the ETA in force when the order became Shipped (the `before.eta` of the first ETA change after `orders.shipped_at` in the shipment's audit trail, else `shipments.eta`; delays go to `new_eta` and never move it), per order the latest of its shipments' ETAs, on time = delivered before the end of the ETA day (UTC). Orders without an ETA are not counted.\n- A figure with nothing to count is null. Percentages 0–100 (2 decimals).\n\nInvoked with `Authorization: Bearer $CRON_SECRET` (wrong or missing → 401); a pure function of its clock (`now`; `CronNow` honoured only in development and test). One statement; only suppliers whose values change are written, so a second run at the same clock changes nothing. One audit row `supplier_metrics.computed` (actor kind system; metadata `{ processed, updated, at }`) per run that changed a supplier. `CronResult`: `processed` = non-deleted suppliers, `affected` = suppliers changed, `affectedIds` = their `SUP-` ids. On staging it runs daily in `staging-cron.yml`.\n\nPermission: `none (cron secret)`. Audit: `supplier_metrics.computed`.\n\nOwnership: Authorization: Bearer CRON_SECRET; no user context."
+      security:
+        - cronSecret: []
+      parameters:
+        - $ref: "#/components/parameters/CronNow"
+      responses:
+        "200":
+          description: "Job ran"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CronResult"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      x-api-id: CRON-11
+      x-milestone: M6
+      x-scope: proposed
+      x-feature-flag: FF_SUPPLIER_METRICS
+      x-detail: full
+      x-wf-ids: [WF-006, WF-008, WF-009, WF-070]
+      x-roles: [cron]
+      x-ownership: "Authorization: Bearer CRON_SECRET; no user context"
+      x-entities: [SupplierCompany, Inquiry, Order, Shipment, AuditLog]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: none
+      x-permission: "none (cron secret)"
+      x-audit-event: [supplier_metrics.computed]
   /api/test-support/outbox/latest:
     get:
       operationId: testSupportLatestEmail
@@ -7691,7 +7730,7 @@ paths:
       operationId: getCatalogHome
       summary: Homepage sections (launch categories, featured products, verified suppliers, sourcing hubs, trust stats)
       tags: [Catalog]
-      description: "Spec 04 §1 sections that need data (D7: spec content and order). Every list uses the BR-DISC-05 public-visibility predicate (see API_REFERENCE \"Public visibility\").\n\n- `categories`: the 12 launch categories (BR-CAT-03) in their stored order, visible and active only, with public product counts of the subtree.\n- `featuredProducts`: up to 8 public products with `featured = true` (BR-PRD-11), newest `publishedAt` first. No backfill: fewer than 8 featured products means a shorter list.\n- `verifiedSuppliers`: up to 6 public suppliers, ordered by level (audited, verified_exporter, verified), then public product count, then id.\n- `sourcingHubs`: the six spec 04 §1 hubs with the CATL-02 filter each tile applies and its public product count.\n- `stats`: real counts for the trust line (public suppliers, public products, distinct buyer company countries).\n- `recommendedCategories` / `popularSearches` (BR-DISC-09, FF_DISCOVERY_PERSONALIZATION, B-60): while the flag is off, `recommendedCategories` is the launch categories in spec 01 order and `popularSearches` is empty. While on, a signed-in buyer gets categories from their company `sourcing_categories` then 30-day product views, and chips are the most frequent searches of the last 30 days.\n- Testimonials (BR-DISC-10, FF_HOME_TESTIMONIALS) have no data source and are not part of this response.\n\nCaching: `Cache-Control: no-store` (ADR-007: public pages render per request; no CDN or full-route cache for catalog JSON).\n\nPermission: `public.catalog.view`. Audit: none (read).\n\nOwnership: none (public resource)."
+      description: "Spec 04 §1 sections that need data (D7: spec content and order). Every list uses the BR-DISC-05 public-visibility predicate (see API_REFERENCE \"Public visibility\").\n\n- `categories`: the 12 launch categories (BR-CAT-03) in their stored order, visible and active only, with public product counts of the subtree.\n- `featuredProducts`: up to 8 public products with `featured = true` (BR-PRD-11), newest `publishedAt` first. No backfill: fewer than 8 featured products means a shorter list.\n- `verifiedSuppliers`: up to 6 public suppliers, ordered by level (audited, verified_exporter, verified), then public product count, then id.\n- `sourcingHubs`: the six spec 04 §1 hubs with the CATL-02 filter each tile applies and its public product count.\n- `stats`: real counts for the trust line (public suppliers, public products, distinct buyer company countries).\n- `recommendedCategories` / `popularSearches` (BR-DISC-09, FF_DISCOVERY_PERSONALIZATION, B-60): while the flag is off, `recommendedCategories` is the launch categories in spec 01 order and `popularSearches` is empty. While on, a signed-in buyer gets categories from their company `sourcing_categories` then 30-day product views, and `popularSearches` holds up to 4 of the most frequent product searches of the last 30 days that found results (ties A→Z), counted from `search_logs` (one row per first-page CATL-02 / CATL-05 search with words while the flag is on; no user data kept).\n- Testimonials (BR-DISC-10, FF_HOME_TESTIMONIALS) have no data source and are not part of this response.\n\nCaching: `Cache-Control: no-store` (ADR-007: public pages render per request; no CDN or full-route cache for catalog JSON).\n\nPermission: `public.catalog.view`. Audit: none (read).\n\nOwnership: none (public resource)."
       security:
         - {}
         - sessionCookie: []
@@ -7731,7 +7770,7 @@ paths:
       operationId: searchProducts
       summary: Product search and category listing with filters, facets, sort and numbered pages
       tags: [Catalog]
-      description: "Serves `/search?type=products` (WF-003 grid, WF-004 list, WF-113 \"See all\") and `/c/:category` (WF-002). Search follows ADR-006: `english` FTS on `products.search_vector` OR pg_trgm word similarity on the name (queries under 3 characters skip the trigram arm), with query-time synonym expansion (BR-GEN-17, `search_synonyms`: e.g. hessian = jute, tee = t-shirt). `q` is trimmed, lower-cased and limited to 100 characters and 8 tokens; it never reaches `to_tsquery` syntax. `query.synonymsApplied` lists the expansions used.\n\nVisibility: only products passing the BR-DISC-05 predicate, showing the live (approved) version, never an open revision (BR-PRD-03). Suspended (BR-SUP-01), Unverified (BR-VER-15), archived and hidden-category products never appear, in items or in facet counts.\n\nFilters (spec 04 §2 plus incoterm from WF-003). Values inside one filter are OR; different filters are AND.\n- `category`: UUID or slug; includes the subtree. Unknown, hidden or archived → 422 (`unknown_category`).\n- `priceMin` / `priceMax` are minor units of `currency` (the display currency). BR-DISC-01: product prices are converted with the current FX-01 display rate for the comparison and are never rewritten. A product matches when its price range (lowest to highest unit price, tiers included) overlaps the requested range; products without a price are excluded while a price filter is set. Price sorts use the converted lowest price.\n- `supplierType` (B-63, BR-DISC-18): while FF_SUPPLIER_TYPE_BUCKETS is off the values are the four stored 05 §1 types (`manufacturer`, `trader`, `manufacturer_exporter`, `buying_house`) and `exporter` is 422. While on, the values are the buckets `manufacturer` (manufacturer + manufacturer_exporter), `trader` (trader + buying_house) and `exporter` (manufacturer_exporter or level at least verified_exporter); the other two values are 422.\n- `leadTimeMax`: product `leadTimeDays` at most 15, 30 or 60.\n- `exportMarkets`: the stored region codes `US`, `EU`, `UK`, `CA`, `JP`, `AU`, `ME` (CTO decision D10), matched as stored.\n\nSort: `relevance` (default; ADR-006 §6 text-only score, ties `publishedAt` desc then id; without `q` it equals `newest`), `newest` (`publishedAt` desc), `price_asc`, `price_desc` (converted lowest price; products without a price sort last), `moq_asc`; `response_rate_desc` only while FF_SUPPLIER_METRICS is on (422 otherwise, B-23). No boost by verification level, freshness or featured flag: the proposed boosts (BR-DISC-20) apply only while FF_SEARCH_RANKING_BOOSTS is on (B-66, off).\n\nPagination (ADR-006 §8): numbered pages, the documented exception to cursor pagination. `page` 1..100 (422 above), `pageSize` 1..48 (default 24); the response carries the exact `total`. A page past the end answers 200 with empty `items` and the real `total`. Budget p95 ≤ 300 ms with facets, reported in `Server-Timing`.\n\nFacets (`facets=true`, default): for each filter group, counts with every other filter applied (disjunctive within the group); values with count 0 are left out unless selected. The category facet lists the children of the selected category (or the top level) with counts. Zero results add `suggestions` (closest spellings by trigram similarity and up to 4 categories with public products).\n\nCaching: `Cache-Control: no-store` (ADR-007: public pages render per request; no CDN or full-route cache for catalog JSON).\n\nPermission: `public.catalog.view`. Audit: none (read).\n\nOwnership: none (public resource); BR-DISC-05 public products only."
+      description: "Serves `/search?type=products` (WF-003 grid, WF-004 list, WF-113 \"See all\") and `/c/:category` (WF-002). Search follows ADR-006: `english` FTS on `products.search_vector` OR pg_trgm word similarity on the name (queries under 3 characters skip the trigram arm), with query-time synonym expansion (BR-GEN-17, `search_synonyms`: e.g. hessian = jute, tee = t-shirt). `q` is trimmed, lower-cased and limited to 100 characters and 8 tokens; it never reaches `to_tsquery` syntax. `query.synonymsApplied` lists the expansions used.\n\nVisibility: only products passing the BR-DISC-05 predicate, showing the live (approved) version, never an open revision (BR-PRD-03). Suspended (BR-SUP-01), Unverified (BR-VER-15), archived and hidden-category products never appear, in items or in facet counts.\n\nFilters (spec 04 §2 plus incoterm from WF-003). Values inside one filter are OR; different filters are AND.\n- `category`: UUID or slug; includes the subtree. Unknown, hidden or archived → 422 (`unknown_category`).\n- `priceMin` / `priceMax` are minor units of `currency` (the display currency). BR-DISC-01: product prices are converted with the current FX-01 display rate for the comparison and are never rewritten. A product matches when its price range (lowest to highest unit price, tiers included) overlaps the requested range; products without a price are excluded while a price filter is set. Price sorts use the converted lowest price.\n- `supplierType` (B-63, BR-DISC-18): while FF_SUPPLIER_TYPE_BUCKETS is off the values are the four stored 05 §1 types (`manufacturer`, `trader`, `manufacturer_exporter`, `buying_house`) and `exporter` is 422. While on, the values are the buckets `manufacturer` (manufacturer + manufacturer_exporter), `trader` (trader + buying_house) and `exporter` (manufacturer_exporter or level at least verified_exporter); the other two values are 422.\n- `leadTimeMax`: product `leadTimeDays` at most 15, 30 or 60.\n- `exportMarkets`: the stored region codes `US`, `EU`, `UK`, `CA`, `JP`, `AU`, `ME` (CTO decision D10), matched as stored.\n\nSort: `relevance` (default; ADR-006 §6 text-only score, ties `publishedAt` desc then id; without `q` it equals `newest`), `newest` (`publishedAt` desc), `price_asc`, `price_desc` (converted lowest price; products without a price sort last), `moq_asc`; `response_rate_desc` only while FF_SUPPLIER_METRICS is on (422 otherwise, B-23). While FF_SEARCH_RANKING_BOOSTS is on (BR-DISC-20, B-66, approved D-31) the text score is multiplied by (1 + 0.05 verified / 0.07 verified_exporter / 0.10 audited) × (1 + 0.1·e^(−age_days/90)), age from `publishedAt`; off, it is text-only. Never a boost by the featured flag.\n\nPagination (ADR-006 §8): numbered pages, the documented exception to cursor pagination. `page` 1..100 (422 above), `pageSize` 1..48 (default 24); the response carries the exact `total`. A page past the end answers 200 with empty `items` and the real `total`. Budget p95 ≤ 300 ms with facets, reported in `Server-Timing`.\n\nFacets (`facets=true`, default): for each filter group, counts with every other filter applied (disjunctive within the group); values with count 0 are left out unless selected. The category facet lists the children of the selected category (or the top level) with counts. Zero results add `suggestions` (closest spellings by trigram similarity and up to 4 categories with public products).\n\nCaching: `Cache-Control: no-store` (ADR-007: public pages render per request; no CDN or full-route cache for catalog JSON).\n\nPermission: `public.catalog.view`. Audit: none (read).\n\nOwnership: none (public resource); BR-DISC-05 public products only."
       security: []
       parameters:
         - $ref: "#/components/parameters/CatalogQ"
@@ -7941,7 +7980,7 @@ paths:
       operationId: searchSuppliers
       summary: Supplier discovery with filters, facets, sort and numbered pages
       tags: [Catalog]
-      description: "Serves `/suppliers` (WF-008) and `/search?type=suppliers`. Only public suppliers: status `active` and level above Unverified (BR-DISC-05, BR-VER-15, BR-SUP-01); unverified and suspended suppliers never appear in items or facet counts.\n\nFilters (spec 04 §4): `q` (ADR-006: `supplier_companies.search_vector` over legal and brand name, main products and about, OR trigram on legal / brand name; BR-GEN-17 synonyms), `verification`, `supplierType` (same FF_SUPPLIER_TYPE_BUCKETS rule as CATL-02), `division` / `district` / `area`, `category` (the supplier lists it as a main category or has a public product in the subtree), `exportMarkets`, `yearsInBusiness` (from `establishedYear`: 1-3, 3-5, 5-10, 10+ years, lower bound inclusive), `certifications`, `employeeRange`, and `responseRateMin=90` only while FF_SUPPLIER_METRICS is on (422 otherwise, B-23).\n\nSort: `best_match` (default; ADR-006 §6 text-only score when `q` is set, name A→Z otherwise), `years_desc`, `newest_verified` (latest approved verification decision), and `response_rate_desc` only while FF_SUPPLIER_METRICS is on. Ties break on supplier id. Verification-level boosts apply only while FF_SEARCH_RANKING_BOOSTS is on (BR-DISC-20, off).\n\nNumbered pages (`page` 1..100, `pageSize` ≤ 48, `total`; past the end = empty `items`) and facets as in CATL-02. Each card carries up to 3 public product thumbnails. Contact details are never part of this response (BR-ACC-10; see CATL-06).\n\nCaching: `Cache-Control: no-store` (ADR-007: public pages render per request; no CDN or full-route cache for catalog JSON).\n\nPermission: `public.catalog.view`. Audit: none (read).\n\nOwnership: none (public resource); BR-DISC-05 public suppliers only."
+      description: "Serves `/suppliers` (WF-008) and `/search?type=suppliers`. Only public suppliers: status `active` and level above Unverified (BR-DISC-05, BR-VER-15, BR-SUP-01); unverified and suspended suppliers never appear in items or facet counts.\n\nFilters (spec 04 §4): `q` (ADR-006: `supplier_companies.search_vector` over legal and brand name, main products and about, OR trigram on legal / brand name; BR-GEN-17 synonyms), `verification`, `supplierType` (same FF_SUPPLIER_TYPE_BUCKETS rule as CATL-02), `division` / `district` / `area`, `category` (the supplier lists it as a main category or has a public product in the subtree), `exportMarkets`, `yearsInBusiness` (from `establishedYear`: 1-3, 3-5, 5-10, 10+ years, lower bound inclusive), `certifications`, `employeeRange`, and `responseRateMin=90` only while FF_SUPPLIER_METRICS is on (422 otherwise, B-23).\n\nSort: `best_match` (default; ADR-006 §6 score when `q` is set, name A→Z otherwise), `years_desc`, `newest_verified` (latest approved verification decision), and `response_rate_desc` only while FF_SUPPLIER_METRICS is on. Ties break on supplier id. While FF_SEARCH_RANKING_BOOSTS is on (BR-DISC-20, B-66, approved D-31) the text score is multiplied by the level factor (1 + 0.05 verified / 0.07 verified_exporter / 0.10 audited); suppliers have no freshness factor.\n\nNumbered pages (`page` 1..100, `pageSize` ≤ 48, `total`; past the end = empty `items`) and facets as in CATL-02. Each card carries up to 3 public product thumbnails. Contact details are never part of this response (BR-ACC-10; see CATL-06).\n\nCaching: `Cache-Control: no-store` (ADR-007: public pages render per request; no CDN or full-route cache for catalog JSON).\n\nPermission: `public.catalog.view`. Audit: none (read).\n\nOwnership: none (public resource); BR-DISC-05 public suppliers only."
       security: []
       parameters:
         - $ref: "#/components/parameters/CatalogQ"
@@ -8258,6 +8297,69 @@ paths:
       x-audit-event: []
       x-public-visibility: BR-DISC-05
       x-behaviour-flags: [FF_SUPPLIER_METRICS]
+  /api/v1/catalog/product-cards:
+    get:
+      operationId: getGuestRecentProductCards
+      summary: Public product cards for a guest's browser-stored recently viewed ids (WF-003 / WF-004 strip)
+      tags: [Catalog]
+      description: "BR-DISC-19 (approved D-31, B-63 (b)): guests keep up to 10 recently viewed product ids in browser storage only; the results page asks for their cards here. Nothing is stored or recorded on the server. Returns the public cards (BR-DISC-05: suspended, unverified, archived and hidden-category products never appear) in the order of `ids` (the browser keeps them newest first); unknown or no longer public ids are left out, never an error, because the browser list can be stale. After sign-in the browser list is merged into RecentView with RECV-02 `{ items }`.\n\nServed only while FF_GUEST_RECENTLY_VIEWED is on: 404 `NOT_FOUND` for every caller while it is off.\n\nCaching: `Cache-Control: no-store`.\n\nPermission: `public.catalog.view`. Audit: none (read).\n\nOwnership: none (public resource); BR-DISC-05 public products only."
+      security:
+        - {}
+        - sessionCookie: []
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          description: 1 to 10 distinct product public ids (repeat the parameter); a repeated id is 422
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 10
+            uniqueItems: true
+            items:
+              type: string
+              pattern: "^PRD-[0-9]{4,8}$"
+        - $ref: "#/components/parameters/DisplayCurrency"
+      responses:
+        "200":
+          description: Public cards in the order given
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 10
+                    items:
+                      $ref: "#/components/schemas/CatalogProductCard"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: CATL-12
+      x-milestone: M2
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-003, WF-004]
+      x-roles: [public]
+      x-ownership: "none (public resource); BR-DISC-05 public products only"
+      x-entities: [Product, SupplierCompany, Category, FxRate]
+      x-audit: "no"
+      x-idempotency: safe
+      x-rate-limit: public-read
+      x-feature-flag: FF_GUEST_RECENTLY_VIEWED
+      x-permission: public.catalog.view
+      x-audit-event: []
+      x-public-visibility: BR-DISC-05
   /api/v1/search/suggest:
     get:
       operationId: searchSuggest
@@ -14006,9 +14108,9 @@ paths:
   /api/v1/buyer/orders/{orderId}/review:
     post:
       operationId: reviewSupplier
-      summary: "Review supplier on a Completed order (proposed)"
+      summary: "Review supplier on a Completed order"
       tags: [Orders]
-      description: "**Proposed** (BR-ORD-26, B-23, F-ORD-17): served only while FF_SUPPLIER_REVIEWS is on; **404 while off**. 08 §B Completed \"Review supplier\": 1–5 stars and an optional comment, one review per order. Only `completed` (409 `invalid_state_transition`, attemptedAction `review`); a second review is 409 `already_exists`. Reviews are not published anywhere in V1 until the founder decides B-23 (the review table ships with the flag; no M4 migration). No notification. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`, before any lock is taken.\n\nPermission: `buyer.reviews.write`. Audit: `order.reviewed`.\n\nOwnership: order.buyer_company_id = caller's active buyer company; Completed only; one review per order."
+      description: "BR-ORD-26 (approved D-31, B-23, F-ORD-17): served only while FF_SUPPLIER_REVIEWS is on; **404 while off**. 08 §B Completed \"Review supplier\" (WF-026 \"Rate this supplier\"): 1–5 stars and an optional comment (trimmed, ≤ 2,000 characters), one review per order. Only `completed` (409 `invalid_state_transition`, attemptedAction `review`); a second review, including a concurrent one, is 409 `already_exists` (order row lock plus the unique `supplier_reviews.order_id`). Stored in `supplier_reviews` (migration 20261212300000_d31_discovery_trust, which copied the M4 audit-only reviews keeping their ids); the order's review is returned as BuyerOrder `review`, and the supplier's mean and count as the public `rating` on CatalogSupplierCard / CatalogSupplierProfile and the profile's JSON-LD aggregateRating. Individual reviews are not published. No composite trust score. No notification. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`, before any lock is taken.\n\nPermission: `buyer.reviews.write`. Audit: `order.reviewed` (metadata `supplierId`, `reviewId`).\n\nOwnership: order.buyer_company_id = caller's active buyer company; Completed only; one review per order."
       parameters:
         - name: orderId
           in: path
@@ -23080,7 +23182,7 @@ components:
           type: boolean
         units:
           $ref: "#/components/schemas/UnitSystem"
-          description: "Reserved for FF_UNIT_PREFERENCE (BR-ACC-16, B-64); never present in M2 because `User.units` has no column yet (D11f)."
+          description: "Display unit system (BR-ACC-16, B-64 (a), approved D-31). Present only while FF_UNIT_PREFERENCE is on (default `metric`); absent while it is off. Display only: measurements stored with a convertible unit (mass, length, area, volume) are shown converted; stored values, inquiry and order quantities keep the supplier's unit."
         createdAt:
           type: string
           format: date-time
@@ -27130,6 +27232,19 @@ components:
           type: [number, "null"]
         onTimeRate:
           type: [number, "null"]
+    PublicSupplierRating:
+      type: [object, "null"]
+      description: "Buyer rating (BR-ORD-26, B-23 approved D-31): the mean of the supplier's `supplier_reviews` (1-5 stars, one per Completed order, ORD-14) rounded to one decimal, and their count. null while FF_SUPPLIER_REVIEWS is off or the supplier has no review (the UI hides it). No composite trust score (FF_TRUST_SCORE off)."
+      required: [average, count]
+      properties:
+        average:
+          type: number
+          minimum: 1
+          maximum: 5
+          example: 4.3
+        count:
+          type: integer
+          minimum: 1
     CatalogSupplierRef:
       type: object
       required: [id, slug, name, companyType, verificationLevel]
@@ -27280,6 +27395,8 @@ components:
                 $ref: "#/components/schemas/CatalogProductThumb"
             publicProductCount:
               type: integer
+            rating:
+              $ref: "#/components/schemas/PublicSupplierRating"
     FacetValue:
       type: object
       required: [value, count, selected]
@@ -28349,7 +28466,7 @@ components:
     UnitSystem:
       type: string
       enum: [metric, imperial]
-      description: "BR-ACC-16 (proposed, FF_UNIT_PREFERENCE, B-64)"
+      description: "BR-ACC-16 (approved D-31, FF_UNIT_PREFERENCE, B-64): `users.units`, default `metric`."
     MeUpdate:
       type: object
       minProperties: 1
@@ -32728,6 +32845,11 @@ components:
               items:
                 $ref: "#/components/schemas/OrderDisputeRef"
               description: "The order's disputes the caller may read (buyer.disputes.manage), oldest first; empty otherwise (T5-19)"
+            review:
+              anyOf:
+                - $ref: "#/components/schemas/SupplierReview"
+                - type: "null"
+              description: "BR-ORD-26: the order's supplier review (ORD-14); null when there is none or while FF_SUPPLIER_REVIEWS is off"
             actions:
               $ref: "#/components/schemas/BuyerOrderActions"
     OrderBuyerInfo:
@@ -33426,8 +33548,29 @@ components:
       allOf:
         - $ref: "#/components/schemas/ShipmentPage"
         - type: object
-          required: [exceptionCauses]
+          required: [exceptionCauses, onTimePerformance]
           properties:
+            onTimePerformance:
+              type: [array, "null"]
+              description: "WF-070 On-time Performance (BR-ADM-08, B-23 approved D-31): the current ISO week (UTC, Monday start) and the 3 before it, oldest first, counting the filtered shipments (all tabs) delivered that week with an ETA: `onTime` = delivered before the end of the ETA day (UTC), `delayed` = later. Shipments without an ETA are not counted. Null while FF_SUPPLIER_METRICS is off (the chart is not shown)."
+              items:
+                type: object
+                required: [weekStart, label, onTime, delayed]
+                properties:
+                  weekStart:
+                    type: string
+                    format: date
+                    description: "Monday of the ISO week (UTC)"
+                  label:
+                    type: string
+                    pattern: "^W\\d{1,2}$"
+                    examples: [W47]
+                  onTime:
+                    type: integer
+                    minimum: 0
+                  delayed:
+                    type: integer
+                    minimum: 0
             exceptionCauses:
               type: array
               items:
