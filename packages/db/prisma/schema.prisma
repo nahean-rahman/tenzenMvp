@@ -793,7 +793,9 @@ model User {
   locale            String     @default("en")
   currency          String     @default("USD") @db.Char(3)
   timezone          String     @default("UTC")
-  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  // Display unit system (B-64 (a), BR-ACC-16, approved D-31; read and written only with FF_UNIT_PREFERENCE on).
+  units             UnitSystem @default(metric)
+  lastLoginAt      DateTime?  @map("last_login_at") @db.Timestamptz(3)
   twoFactorEnabled  Boolean    @default(false) @map("two_factor_enabled")
   failedLoginCount  Int        @default(0) @map("failed_login_count")
   lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(3)
@@ -895,6 +897,7 @@ model User {
   customRolesUpdated           CustomRole[]             @relation("CustomRole_updatedBy")
   customRoles                  CustomRoleAssignment[]   @relation("CustomRoleAssignment_user")
   customRolesGranted           CustomRoleAssignment[]   @relation("CustomRoleAssignment_grantedBy")
+  supplierReviewsWritten       SupplierReview[]         @relation("SupplierReview_author")
   escalationRulesCreated       EscalationRule[]         @relation("EscalationRule_createdBy")
   escalationRulesUpdated       EscalationRule[]         @relation("EscalationRule_updatedBy")
   supportAgentProfile          SupportAgentProfile?     @relation("SupportAgentProfile_user")
@@ -1012,6 +1015,7 @@ model BuyerCompany {
   orders      Order[]      @relation("Order_buyerCompany")
   tickets     Ticket[]     @relation("Ticket_buyerCompany")
   addresses   Address[]    @relation("Address_buyerCompany")
+  reviews     SupplierReview[] @relation("SupplierReview_buyerCompany")
 
   @@index([country])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -1104,6 +1108,7 @@ model SupplierCompany {
   quotationTemplates QuotationTemplate[]   @relation("QuotationTemplate_supplier")
   rfqDismissals      RfqDismissal[]        @relation("RfqDismissal_supplier")
   savedReplies       SavedReply[]          @relation("SavedReply_supplier")
+  reviews            SupplierReview[]      @relation("SupplierReview_supplier")
 
   @@index([verificationLevel, status])
   @@index([status])
@@ -1780,6 +1785,7 @@ model Order {
   flagHits        FlagHit[]        @relation("FlagHit_order")
   tradeNotes      TradeNote[]      @relation("TradeNote_order")
   reorders        Order[]          @relation("Order_reorderedFrom")
+  review          SupplierReview?  @relation("SupplierReview_order")
 
   @@index([buyerCompanyId, status])
   @@index([supplierId, status])
@@ -3355,4 +3361,54 @@ model PaymentReceipt {
   @@index([fileObjectId])
   @@index([issuedById])
   @@map("payment_receipts")
+}
+
+// ---- D-31 discovery and trust (migration 20261212300000_d31_discovery_trust) ---------------------------------------
+
+/// B-64 (a), BR-ACC-16 (approved D-31): the buyer's display unit system (FF_UNIT_PREFERENCE).
+enum UnitSystem {
+  metric
+  imperial
+
+  @@map("unit_system")
+}
+
+/// B-60, BR-DISC-09 (approved D-31; FF_DISCOVERY_PERSONALIZATION): one row per search a visitor ran (CATL-02 / CATL-05
+/// first page with words). Holds no user, company, session, IP or user-agent: only the normalised words, the result
+/// scope and count, and the time. Feeds the WF-001 popular-search chips (most frequent of the last 30 days).
+model SearchLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// Normalised query (ADR-006 §3: lower-cased, trimmed, collapsed spaces, at most 100 characters).
+  query       String
+  /// `products` or `suppliers` (CHECK search_logs_scope_ck).
+  scope       String
+  resultCount Int      @map("result_count")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("search_logs")
+}
+
+/// B-23, BR-ORD-26 (approved D-31; FF_SUPPLIER_REVIEWS): a buyer's 1-5 star rating and optional comment of the supplier
+/// on one Completed order (one per order; CHECK supplier_reviews_rating_ck). Replaces the M4 `order.reviewed` audit-row
+/// storage; the migration copied those rows. The write still writes its audit row.
+model SupplierReview {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  orderId        String          @unique @map("order_id") @db.Uuid
+  order          Order           @relation("SupplierReview_order", fields: [orderId], references: [id], onDelete: Restrict)
+  supplierId     String          @map("supplier_id") @db.Uuid
+  supplier       SupplierCompany @relation("SupplierReview_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  buyerCompanyId String          @map("buyer_company_id") @db.Uuid
+  buyerCompany   BuyerCompany    @relation("SupplierReview_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Restrict)
+  authorUserId   String?         @map("author_user_id") @db.Uuid
+  author         User?           @relation("SupplierReview_author", fields: [authorUserId], references: [id], onDelete: SetNull)
+  rating         Int             @db.SmallInt
+  comment        String?
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([supplierId, createdAt])
+  @@index([buyerCompanyId])
+  @@index([authorUserId])
+  @@map("supplier_reviews")
 }
