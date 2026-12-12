@@ -1,13 +1,14 @@
 // BR-DISC-19 (approved D-31, B-63): the guest's browser-only recently viewed list (≤ 10 product ids, newest first).
 import { describe, expect, it } from "vitest";
-import { GUEST_RECENT_MAX } from "@tenzen/shared";
-import { addGuestViewTo, parseGuestViews } from "./guest-recent";
+import { GUEST_RECENT_MAX as SHARED_MAX } from "@tenzen/shared";
+import { addGuestViewTo, GUEST_RECENT_MAX, parseGuestViews } from "./guest-recent";
 
 const at = (m: number) => new Date(Date.UTC(2026, 11, 12, 10, m));
 
 describe("guest recently viewed list", () => {
   it("keeps at most 10 ids, newest first; a repeat view moves to the front without a duplicate", () => {
     expect(GUEST_RECENT_MAX).toBe(10);
+    expect(GUEST_RECENT_MAX).toBe(SHARED_MAX); // the client copy matches the RECV-02 / CATL-12 schema limit
     let list = parseGuestViews(null);
     for (let i = 0; i < 12; i++) list = addGuestViewTo(list, `PRD-${9000 + i}`, at(i));
     expect(list).toHaveLength(10);

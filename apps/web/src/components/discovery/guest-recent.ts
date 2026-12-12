@@ -2,7 +2,12 @@
 // only (localStorage), at most GUEST_RECENT_MAX product ids, newest first, each with the time it was viewed. Nothing
 // about a guest is stored on the server. After sign-in the list is merged into the buyer's RecentView through RECV-02
 // `{ items }` and then cleared. Every read validates the stored value, so a damaged or foreign value is ignored.
-import { GUEST_RECENT_MAX } from "@tenzen/shared";
+/**
+ * Mirrors GUEST_RECENT_MAX in @tenzen/shared (schemas/m2.ts); guest-recent.test.ts keeps them equal. Kept local because
+ * this module runs in every marketplace page's client bundle, and importing it from @tenzen/shared pulled the zod
+ * schema module into those bundles (bundle-budget, KNOWN_ISSUES Perf S1).
+ */
+export const GUEST_RECENT_MAX = 10;
 
 export const GUEST_RECENT_KEY = "tenzen.recentlyViewed.v1";
 const PRODUCT_ID = /^PRD-[0-9]{4,8}$/;
