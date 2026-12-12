@@ -1,4 +1,5 @@
 "use client";
+import { useDisplayUnits } from "@/components/units/display-units";
 import Link from "@/components/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useTransition } from "react";
@@ -56,7 +57,8 @@ function SearchProductCard({
   orderViewer: ActionViewer | null;
   priority: boolean;
 }) {
-  const props = productCardProps(p);
+  const units = useDisplayUnits();
+  const props = productCardProps(p, units);
   const priceText = props.price
     ? `${formatPriceRange(props.price)}${props.price.unit ? ` / ${props.price.unit}` : ""}`
     : null;
@@ -195,6 +197,7 @@ export function RetryError({ errorRef, title }: { errorRef: string; title: strin
 
 /** F-DISC-15 "Recently viewed" strip for signed-in buyers (RECV-01, BR-DISC-02: public products only). */
 export function RecentlyViewedStrip({ items }: { items: readonly ProductCardDto[] }) {
+  const units = useDisplayUnits();
   if (!items.length) return null;
   return (
     <section
@@ -207,7 +210,7 @@ export function RecentlyViewedStrip({ items }: { items: readonly ProductCardDto[
         {items.map((p) => (
           <ProductCard
             key={p.id}
-            {...productCardProps(p)}
+            {...productCardProps(p, units)}
             variant="grid"
             linkComponent={Link}
             saveSlot={<SaveButton type="product" id={p.id} name={p.name} />}

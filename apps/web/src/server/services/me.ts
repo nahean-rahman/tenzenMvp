@@ -20,9 +20,13 @@ export function membershipDto(m: MembershipInfo) {
   };
 }
 
-/** components/schemas/MeUser (ME-01 `user`, ME-03 response). */
-export function meUserDto(u: SessionUser) {
+/**
+ * components/schemas/MeUser (ME-01 `user`, ME-03 response). `units` (BR-ACC-16, B-64, approved D-31) is present only
+ * while FF_UNIT_PREFERENCE is on (`unitsOn`); with the flag off the field is absent, as before.
+ */
+export function meUserDto(u: SessionUser, unitsOn = false) {
   return {
+    ...(unitsOn ? { units: u.units === "imperial" ? ("imperial" as const) : ("metric" as const) } : {}),
     id: u.id,
     email: u.email,
     name: u.name,
@@ -40,7 +44,7 @@ export function meUserDto(u: SessionUser) {
 
 export function meDto(ctx: SessionContext, features: Record<FlagKey, boolean>) {
   return {
-    user: meUserDto(ctx.user),
+    user: meUserDto(ctx.user, features.FF_UNIT_PREFERENCE),
     memberships: ctx.memberships.map(membershipDto),
     staff: ctx.isStaff
       ? {

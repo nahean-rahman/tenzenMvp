@@ -1,4 +1,5 @@
 "use client";
+import { useDisplayUnits } from "@/components/units/display-units";
 import { Share2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "@/components/link";
@@ -166,7 +167,8 @@ function ProfileProductCard({
   p: ProductCardDto;
   supplier: InquiryTarget["supplier"];
 }) {
-  const props = productCardProps(p);
+  const units = useDisplayUnits();
+  const props = productCardProps(p, units);
   // The card already sits on this supplier's profile: no link back to it.
   const supplierLine = { ...props.supplier };
   delete supplierLine.href;
@@ -203,13 +205,14 @@ export function ProfileProductGrid({
   label: string;
   canAct: boolean;
 }) {
+  const units = useDisplayUnits();
   return (
     <CardGrid kind="products" label={label}>
       {items.map((p) =>
         canAct ? (
           <ProfileProductCard key={p.id} p={p} supplier={supplier} />
         ) : (
-          <ProductCard key={p.id} {...productCardProps(p)} linkComponent={Link} />
+          <ProductCard key={p.id} {...productCardProps(p, units)} linkComponent={Link} />
         ),
       )}
     </CardGrid>

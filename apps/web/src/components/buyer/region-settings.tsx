@@ -49,8 +49,9 @@ function timeZoneOptions(current: string) {
 
 /**
  * WF-029 "Language & Region" (spec 04 §13): language (English only, D-04 / BR-GEN-16), display currency (BR-GEN-04),
- * time zone, and units only while FF_UNIT_PREFERENCE is on and ME-03 can store them (BR-ACC-16, B-64, R-6). ME-03
- * saves.
+ * time zone, and units only while FF_UNIT_PREFERENCE is on (BR-ACC-16, B-64 (a), approved D-31). ME-03 saves. The
+ * units choice converts displayed measurements stored with a convertible unit (lib/units.ts); stored values never
+ * change.
  */
 export function RegionSettings() {
   const me = useResource(getMe);
@@ -79,7 +80,7 @@ export function RegionSettings() {
 function RegionForm({ me, onSaved }: { me: MeContext; onSaved: (u: MeContext["user"]) => void }) {
   const toast = useToast();
   const user = me.user;
-  // R-6: hidden even with FF_UNIT_PREFERENCE on until ME-03 can store units.
+  // BR-ACC-16: the Units control only while FF_UNIT_PREFERENCE is on.
   const unitsOn = unitsControlShown(me.features);
   const initial = {
     currency: user.currency,
@@ -128,7 +129,11 @@ function RegionForm({ me, onSaved }: { me: MeContext; onSaved: (u: MeContext["us
         title: "Language and region saved",
         ...(body.currency
           ? { description: `Prices now show in ${body.currency} where a conversion is available.` }
-          : {}),
+          : body.units
+            ? {
+                description: `Measurements now show in ${UNIT_LABELS[body.units]} where a conversion applies.`,
+              }
+            : {}),
       });
       onSaved(r.data);
       return;
@@ -196,7 +201,10 @@ function RegionForm({ me, onSaved }: { me: MeContext; onSaved: (u: MeContext["us
             />
           </FormField>
           {unitsOn ? (
-            <FormField label="Units">
+            <FormField
+              label="Units"
+              hint="Weights, lengths and areas are converted for display; quantities like pieces stay as listed."
+            >
               <Select
                 name="units"
                 options={UNIT_SYSTEMS.map((x) => ({ value: x, label: UNIT_LABELS[x] }))}

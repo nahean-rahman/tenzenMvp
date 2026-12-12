@@ -211,27 +211,59 @@ describe("ME-03 update my profile", () => {
     expect((await json(await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { phone: null } }))).phone).toBeNull();
   });
 
-  it("422 for empty or unknown fields, bad values and units (FF_UNIT_PREFERENCE off or on)", async () => {
+  it("422 for empty or unknown fields, bad values, and units while FF_UNIT_PREFERENCE is off", async () => {
     const b = await createBuyer("me03-bad");
     for (const body of [{}, { locale: "bn" }, { currency: "EUR" }, { timezone: "Mars/Phobos" }, { timezone: "+06:00" }, { phone: "017" }, { name: "" }, { email: "x@example.test" }, { id: b.id, name: "x" }]) {
       const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body });
       expect(res.status, JSON.stringify(body)).toBe(422);
     }
     await withFlag("FF_UNIT_PREFERENCE", false, async () => {
-      const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { units: "imperial" } });
-      expect(res.status).toBe(422);
-      expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "units", code: "unavailable" });
-    });
-    // Reviewer R-6: with the flag on there is still no User.units column (D11f): a clean 422, nothing stored, and
-    // ME-01 carries no `units`.
-    await withFlag("FF_UNIT_PREFERENCE", true, async () => {
+      // Flag off: no units setting. The whole request is refused (the name with it), nothing is stored, and ME-01
+      // carries no `units`.
       const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { units: "imperial", name: "Units Tester" } });
       expect(res.status).toBe(422);
-      expect((await json(res)).error.details.issues).toEqual([expect.objectContaining({ path: "units", code: "not_supported" })]);
+      expect((await json(res)).error.details.issues).toEqual([expect.objectContaining({ path: "units", code: "unavailable" })]);
       const me = await json(await call(getMe, "/api/v1/me", { jar: b.jar }));
-      expect(me.user ?? me).not.toHaveProperty("units");
+      expect(me.user).not.toHaveProperty("units");
+      expect(me.user.name).not.toBe("Units Tester");
     });
+    await withFlag("FF_UNIT_PREFERENCE", true, async () => {
+      // Flag on: an unknown unit system is still a schema 422.
+      for (const units of ["us", "Imperial", "", null, 1]) {
+        const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { units } });
+        expect(res.status, JSON.stringify(units)).toBe(422);
+      }
+    });
+    expect((await db.user.findUniqueOrThrow({ where: { id: b.id } })).units).toBe("metric");
     expect(await db.auditLog.count({ where: { entityId: b.id, action: "user.profile_updated" } })).toBe(0);
+  });
+
+  it("FF_UNIT_PREFERENCE on: ME-03 stores units (audited), ME-01 returns them; flag off hides them again (BR-ACC-16, B-64)", async () => {
+    const b = await createBuyer("me03-units");
+    await withFlag("FF_UNIT_PREFERENCE", true, async () => {
+      // Default metric, exposed on ME-01.
+      expect((await json(await call(getMe, "/api/v1/me", { jar: b.jar }))).user.units).toBe("metric");
+      const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { units: "imperial" } });
+      expect(res.status).toBe(200);
+      expect(await json(res)).toMatchObject({ id: b.id, units: "imperial" });
+      expect((await db.user.findUniqueOrThrow({ where: { id: b.id } })).units).toBe("imperial");
+      expect((await json(await call(getMe, "/api/v1/me", { jar: b.jar }))).user.units).toBe("imperial");
+      const a = await db.auditLog.findFirstOrThrow({ where: { entityId: b.id, action: "user.profile_updated" } });
+      expect(a.before).toEqual({ units: "metric" });
+      expect(a.after).toEqual({ units: "imperial" });
+      // Same value again: no change, no second audit row; the response still carries units.
+      const same = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { units: "imperial" } });
+      expect(same.status).toBe(200);
+      expect((await json(same)).units).toBe("imperial");
+      expect(await db.auditLog.count({ where: { entityId: b.id, action: "user.profile_updated" } })).toBe(1);
+    });
+    await withFlag("FF_UNIT_PREFERENCE", false, async () => {
+      // The stored value stays, but nothing exposes it while the flag is off.
+      expect((await json(await call(getMe, "/api/v1/me", { jar: b.jar }))).user).not.toHaveProperty("units");
+      const res = await call(patchMe, "/api/v1/me", { method: "PATCH", jar: b.jar, body: { name: "Flag Off" } });
+      expect(await json(res)).not.toHaveProperty("units");
+    });
+    expect((await db.user.findUniqueOrThrow({ where: { id: b.id } })).units).toBe("imperial");
   });
 
   it("401 without a session; 403 for staff without 2FA; only the caller changes (SELF)", async () => {

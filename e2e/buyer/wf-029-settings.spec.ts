@@ -320,7 +320,11 @@ test.describe("@WF-029 buyer settings journeys", () => {
     expect(u.phone).toBe("+494030091122");
 
     await page.goto("/buyer/settings/region");
-    await expect(page.getByRole("combobox", { name: /Units/ })).toHaveCount(0); // FF_UNIT_PREFERENCE off
+    // BR-ACC-16: the Units control exactly while FF_UNIT_PREFERENCE is on (journey: d31-unit-preference.spec.ts).
+    const unitsOn = (
+      (await (await page.request.get("/api/v1/config")).json()) as { features: Record<string, boolean> }
+    ).features.FF_UNIT_PREFERENCE;
+    await expect(page.getByRole("combobox", { name: /Units/ })).toHaveCount(unitsOn ? 1 : 0);
     await pickOption(page, /Display currency/, /^BDT/);
     await page.getByTestId("region-save").click();
     await expect(page.getByText("Language and region saved")).toBeVisible();
