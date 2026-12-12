@@ -13,7 +13,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`;
     const names = tables.map((t) => t.table_name);
-    expect(names.length).toBe(85); // + addresses, search_synonyms (M2 S1, S5); + 5 M3 tables (S1, S2, S6, S7, S8); + 3 M4 tables (S2, S6, S9); + 12 M5 tables (S3, S4, S6–S9)
+    expect(names.length).toBe(88); // + addresses, search_synonyms (M2 S1, S5); + 5 M3 tables (S1, S2, S6, S7, S8); + 3 M4 tables (S2, S6, S9); + 12 M5 tables (S3, S4, S6–S9); + 3 D-31 B-18 tables (ledger_adjustments, bank_statement_imports, bank_statement_lines)
     for (const t of [
       "users",
       "sessions",
@@ -126,6 +126,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261204200000_m5_perf_indexes", // T5-28, M5 performance review P2-7 / P3-8
       "20261205000000_m6_role_statement_timeout", // T6-08, KNOWN_ISSUES Perf S7 (role-level statement_timeout)
       "20261205100000_m6_payments_cleared_at_idx", // T6-22, performance P4 (STL-10 clearances keyset index)
+      "20261212500000_d31_finance", // D-31 B-13 / B-18 / B-97 finance (ledger adjustments, bank lines, payment close)
     ]);
   });
 
@@ -172,7 +173,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
     >`
       SELECT table_name, data_type, character_maximum_length FROM information_schema.columns
       WHERE table_schema = 'public' AND column_name = 'currency'`;
-    expect(cur.length).toBe(10); // + payment_receipts (M5 S9)
+    expect(cur.length).toBe(12); // + payment_receipts (M5 S9); + ledger_adjustments, bank_statement_lines (D-31 B-18)
     for (const c of cur) {
       expect(c.data_type).toBe("character");
       expect(c.character_maximum_length).toBe(3);

@@ -23,6 +23,16 @@ describe("settings drafts (SET-02)", () => {
     expect(valueOf({ kind: "days", text: "0" }).ok).toBe(false);
     expect(valueOf({ kind: "days", text: "2.5" }).ok).toBe(false);
   });
+  it("the platform fee is a percentage from 0 to 100 with at most two decimals (BR-FIN-07, B-17)", () => {
+    expect(draftOf({ ...base, key: "fees.platform_fee_percent", value: 0, editable: true, flag: "FF_PLATFORM_FEE" })).toEqual({ kind: "percent", text: "0" });
+    expect(draftOf({ ...base, key: "fees.platform_fee_percent", value: 0, editable: false, flag: "FF_PLATFORM_FEE" })).toBeNull();
+    expect(draftOf({ ...base, key: "orders.auto_cancel_days", value: 5, editable: true })).toEqual({ kind: "days", text: "5" });
+    expect(valueOf({ kind: "percent", text: "0" })).toEqual({ ok: true, value: 0 });
+    expect(valueOf({ kind: "percent", text: "2.5" })).toEqual({ ok: true, value: 2.5 });
+    expect(valueOf({ kind: "percent", text: " 12.75 % " })).toEqual({ ok: true, value: 12.75 });
+    expect(valueOf({ kind: "percent", text: "100" })).toEqual({ ok: true, value: 100 });
+    for (const bad of ["100.01", "2.555", "-1", "", "abc", "1e2"]) expect(valueOf({ kind: "percent", text: bad }).ok, bad).toBe(false);
+  });
   it("lists split on lines and commas; countries upper-cased and checked", () => {
     expect(valueOf({ kind: "list", text: "us, de\nbd", upper: true })).toEqual({ ok: true, value: ["US", "DE", "BD"] });
     expect(valueOf({ kind: "list", text: "USA", upper: true }).ok).toBe(false);

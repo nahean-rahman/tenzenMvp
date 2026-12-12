@@ -402,7 +402,8 @@ describe("B-19 FF_PAYMENT_RECEIPTS: payment_receipt uploads (INV-10)", () => {
       expect(created.status).toBe(201);
       const receipt = paymentReceiptSchema.parse(await json(created));
       expect(receipt.file).toMatchObject({ uploadId: up.id, fileName: "swift-copy.pdf" });
-      const read = (jar: Jar) => call(content, `/api/v1/uploads/${up.id}/content`, { jar, params: { uploadId: up.id } });
+      const uploadId = up.id!;
+      const read = (jar: Jar) => call(content, `/api/v1/uploads/${uploadId}/content`, { jar, params: { uploadId } });
       // UPL-05 answers 302 to the short-lived file URL when the read is allowed.
       for (const jar of [w.aOwner.jar, w.aViewer.jar, w.staff.finance.jar]) expect((await read(jar)).status).toBe(302);
       for (const jar of [w.sup.owner.jar, w.bOwner.jar]) expect((await read(jar)).status).toBe(404);

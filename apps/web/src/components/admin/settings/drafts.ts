@@ -4,6 +4,8 @@ import type { SettingValue } from "@tenzen/shared";
 export type Draft =
   | { kind: "maintenance"; enabled: boolean; message: string; until: string }
   | { kind: "days"; text: string }
+  /** BR-FIN-07 (approved D-31, B-17): `fees.platform_fee_percent`, 0–100 with at most two decimals. */
+  | { kind: "percent"; text: string }
   | { kind: "list"; text: string; upper: boolean };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -28,6 +30,7 @@ export function draftOf(v: SettingValue): Draft | null {
       until: toLocalInput(m.until),
     };
   }
+  if (v.key === "fees.platform_fee_percent") return { kind: "percent", text: typeof v.value === "number" ? String(v.value) : "0" };
   if (typeof v.value === "number") return { kind: "days", text: String(v.value) };
   if (Array.isArray(v.value)) {
     return { kind: "list", text: v.value.map(String).join("\n"), upper: v.key === "marketplace.supported_countries" };
@@ -58,6 +61,13 @@ export function valueOf(d: Draft): { ok: true; value: unknown } | { ok: false; m
     case "days": {
       const n = Number(d.text);
       if (!/^\d+$/.test(d.text.trim()) || n < 1 || n > 60) return { ok: false, message: "Enter whole days from 1 to 60." };
+      return { ok: true, value: n };
+    }
+    case "percent": {
+      const t = d.text.trim().replace(/%$/, "").trim();
+      if (!/^\d{1,3}(\.\d{1,2})?$/.test(t)) return { ok: false, message: "Enter a percentage from 0 to 100 with at most two decimals." };
+      const n = Number(t);
+      if (n > 100) return { ok: false, message: "Enter a percentage from 0 to 100 with at most two decimals." };
       return { ok: true, value: n };
     }
     case "list": {

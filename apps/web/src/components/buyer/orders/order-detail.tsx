@@ -95,7 +95,9 @@ const toDocument = (d: OrderDocumentList["items"][number]): DocumentItem => ({
 /**
  * WF-026 `/buyer/orders/:id` (ORD-06; spec 04 §11) with the WF-095 confirm-delivery view (ORD-08). Header with status
  * (D12 late-cancel text, Disputed chip), items with subtotal / shipping / total in the order currency, shipment summary
- * with a link to tracking, one payment tracking row (CTO D1: status read-only, no instalments, no bank details), the
+ * with a link to tracking, the payment tracking row (CTO D1: status read-only, no bank details; with instalment rows —
+ * B-13 approved D-31, FF_PAYMENT_INSTALMENTS, ORD-06 `instalments` — one line per row, e.g. Advance (30%) / Balance
+ * (70%), with its amount, status and received date), the
  * 10-step lifecycle, the party timeline (D8), documents with "Download all" (ORD-11/12) and the order thread with
  * attachments (ORD-09/10, BR-ORD-22). Actions follow the API's `actions` (BR-GEN-10): cancel with reason (Draft /
  * Pending), confirm delivery (In Transit / Delivered, owner and manager), reorder (Completed), and "Report a problem"
@@ -765,7 +767,26 @@ export function OrderDetail({
                   )}
                 </span>
               </Fact>
-              {o.payment?.amount ? (
+              {o.instalments && o.instalments.length > 0 ? (
+                <Fact label="Instalments">
+                  <ul className="m-0 flex list-none flex-col gap-2 p-0" data-testid="order-instalments">
+                    {o.instalments.map((p, i) => (
+                      <li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="order-instalment">
+                        <span className="t-body-strong text-ink">{p.label ?? `Instalment ${i + 1}`}</span>
+                        <span className="t-body text-ink">
+                          {p.amount ? <Money amountMinor={p.amount.amountMinor} currency={p.amount.currency} /> : "—"}
+                        </span>
+                        <PaymentStatusBadge status={p.status} />
+                        {p.receivedAt ? (
+                          <span className="t-small text-ink-muted">
+                            Received <DateText value={p.receivedAt} />
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </Fact>
+              ) : o.payment?.amount ? (
                 <Fact label="Amount">
                   <Money amountMinor={o.payment.amount.amountMinor} currency={o.payment.amount.currency} />
                 </Fact>

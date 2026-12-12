@@ -161,11 +161,14 @@ export function settlementRowActions(
   s: SettlementLike,
   canSettle: boolean,
   viewerId: string | null,
+  /** B-106 (approved D-31): only a Finance user gives the second approval of a two-person settlement. */
+  viewerIsFinance = true,
 ) {
   if (!canSettle) return { approve: false, markPaid: false, markFailed: false, retry: false };
   const firstIsViewer = !!viewerId && !!s.firstApprovedBy?.id && s.firstApprovedBy.id === viewerId;
+  const second = s.requiresSecondApproval && !!s.firstApprovedBy;
   return {
-    approve: s.status === "scheduled" && !(s.requiresSecondApproval && firstIsViewer),
+    approve: s.status === "scheduled" && !(s.requiresSecondApproval && firstIsViewer) && !(second && !viewerIsFinance),
     markPaid: s.status === "processing",
     markFailed: s.status === "processing",
     retry: s.status === "failed",

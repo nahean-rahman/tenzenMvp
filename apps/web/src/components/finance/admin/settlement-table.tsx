@@ -1,12 +1,14 @@
 "use client";
 // Settlement batches table (STL-01 rows; WF-071 operations tab and WF-102 list): settlement, supplier, period, net
 // (masked per BR-FIN-11), approvals ("1 of 2 approvals · 2nd approval needed"), status (08 §I: Scheduled, Processing,
-// Paid, Failed; "Held" and "Reconciled" are not settlement states) and the row actions a `admin.finance.settle` holder
-// may try. The detail page offers the server's own `actions`.
+// Paid, Failed; "Held" is not a settlement state; a Paid batch matched to the bank statement shows "Reconciled", B-18)
+// and the row actions a `admin.finance.settle` holder may try (B-106: a second approval only for Finance users). The
+// detail page offers the server's own `actions`.
 import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 import { rowActionFallback, type FocusFallback } from "@tenzen/ui/focus";
 import {
+  Badge,
   Button,
   DataTable,
   RecordId,
@@ -32,10 +34,13 @@ export function SettlementTable({
   empty,
   label = "Settlements",
   headingId,
+  viewerIsFinance = true,
 }: {
   rows: readonly SettlementRow[];
   canSettle: boolean;
   viewerId: string | null;
+  /** B-106: the viewer holds the Finance role. */
+  viewerIsFinance?: boolean;
   /**
    * `fallback` (A11Y-1): where focus goes when the action removes its button (Approve becomes Mark Paid) or the row:
    * the row's (or the next row's) first action, else the heading `headingId`, else the page h1. Hand it to the
@@ -118,7 +123,16 @@ export function SettlementTable({
       id: "status",
       header: "Status",
       mobile: "status",
-      cell: (s) => <SettlementStatusBadge status={s.status} />,
+      cell: (s) => (
+        <span className="flex flex-wrap items-center gap-1">
+          <SettlementStatusBadge status={s.status} />
+          {s.reconciledAt ? (
+            <Badge tone="success" data-testid={`reconciled-${s.id}`}>
+              Reconciled
+            </Badge>
+          ) : null}
+        </span>
+      ),
     },
   ];
   return (
@@ -142,6 +156,7 @@ export function SettlementTable({
             },
             canSettle,
             viewerId,
+            viewerIsFinance,
           );
           return (
             <span className="flex flex-wrap gap-2" data-row-actions={s.id}>

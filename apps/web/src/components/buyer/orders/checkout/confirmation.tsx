@@ -1,7 +1,10 @@
 "use client";
 // WF-023 `/buyer/orders/:id/confirmation` (ORD-06): the placed order, its items and the next steps (the supplier
-// accepts within 5 days, pay per the agreed terms, production and shipment, confirm delivery; BR-ORD-05/16). No
-// "Download Receipt" (B-19, FF_PAYMENT_RECEIPTS off). "Continue Shopping" → `/search`. Every buyer role may read it.
+// accepts within 5 days, pay per the agreed terms, production and shipment, confirm delivery; BR-ORD-05/16).
+// "Download Receipt" only with FF_PAYMENT_RECEIPTS (BR-FIN-09 approved D-31, B-19): the newest payment receipt the buyer
+// uploaded for this order (INV-09), else "Upload Payment Receipt" → WF-028; hidden for a role without the finance view
+// key (INV-09 403). No generated PDF (FF_INVOICE_PDF stays off). "Continue Shopping" → `/search`. Every buyer role may
+// read the page.
 import { CheckCircle2, XCircle } from "lucide-react";
 import {
   Breadcrumbs,
@@ -13,14 +16,15 @@ import {
   OrderStatusBadge,
   RecordId,
 } from "@tenzen/ui";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "@/components/link";
 import { focusAfter } from "@/lib/focus-after";
 import { LoadFailure, PageSkeleton, useResource } from "@/components/supplier/states";
+import { listBuyerReceipts } from "@/components/finance/api";
 import { getOrder, type BuyerOrder } from "./api";
 import { lineView, paymentTermsLabel, stepHref } from "./model";
 
-export function OrderConfirmation({ orderId }: { orderId: string }) {
+export function OrderConfirmation({ orderId, receipts = false }: { orderId: string; receipts?: boolean }) {
   const { res, reload } = useResource(() => getOrder(orderId));
   const root = useRef<HTMLDivElement>(null);
   // A11Y-02 (T4-43): Place Order navigates here; focus moves from <body> to the page heading once it renders.
@@ -51,7 +55,7 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
       ) : res.data.status === "draft" ? (
         <NotPlaced order={res.data} />
       ) : (
-        <Placed order={res.data} />
+        <Placed order={res.data} receipts={receipts} />
       )}
     </div>
   );
@@ -78,7 +82,40 @@ function NotPlaced({ order }: { order: BuyerOrder }) {
 
 type Step = { title: string; detail: ReactNode; state: "done" | "current" | "next" };
 
-function Placed({ order }: { order: BuyerOrder }) {
+/** WF-023 "Download Receipt" (FF_PAYMENT_RECEIPTS): the newest uploaded receipt, else a link to upload one. */
+function ReceiptAction({ orderId }: { orderId: string }) {
+  const [state, setState] = useState<{ kind: "loading" } | { kind: "none" } | { kind: "upload" } | { kind: "download"; href: string }>({ kind: "loading" });
+  useEffect(() => {
+    let live = true;
+    void listBuyerReceipts({ orderId, limit: 1 }).then((r) => {
+      if (!live) return;
+      if (!r.ok) setState({ kind: r.status === 403 ? "none" : "upload" });
+      else {
+        const file = r.data.items.find((i) => i.file)?.file;
+        setState(file ? { kind: "download", href: file.contentUrl } : { kind: "upload" });
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [orderId]);
+  if (state.kind === "loading" || state.kind === "none") return null;
+  return state.kind === "download" ? (
+    <Button asChild variant="outline">
+      <a href={state.href} data-testid="confirmation-download-receipt">
+        Download Receipt
+      </a>
+    </Button>
+  ) : (
+    <Button asChild variant="outline">
+      <Link href={`/buyer/invoices?orderId=${encodeURIComponent(orderId)}`} data-testid="confirmation-upload-receipt">
+        Upload Payment Receipt
+      </Link>
+    </Button>
+  );
+}
+
+function Placed({ order, receipts }: { order: BuyerOrder; receipts: boolean }) {
   const pending = order.effectiveStatus === "pending_supplier_acceptance";
   // UX-8 (T4-43): an order that is no longer going ahead says so instead of "Order placed".
   const ended =
@@ -169,6 +206,7 @@ function Placed({ order }: { order: BuyerOrder }) {
               View Order
             </Link>
           </Button>
+          {receipts && !ended ? <ReceiptAction orderId={order.id} /> : null}
           <Button asChild variant="outline">
             <Link href="/search" data-testid="continue-shopping">
               Continue Shopping

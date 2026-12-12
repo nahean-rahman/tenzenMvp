@@ -1,7 +1,7 @@
 "use client";
-// WF-102 Settlements `/admin/finance/settlements` (STL-01…07; 06 §11 settlement records and approvals). Scope §1:
-// FF_BANK_RECONCILIATION is off (B-18), so the bank statement import, line matching and fee differences are not shown;
-// this list holds the settlement records with their approvals and payout state. Filters: status (with the server's
+// WF-102 Settlements `/admin/finance/settlements` (STL-01…07; 06 §11 settlement records and approvals). D-31 B-18
+// (BR-FIN-19 approved; FF_BANK_RECONCILIATION): with the flag on, the bank-statement import, manual line matching and
+// fee differences (STL-13…16, `reconciliation.tsx`) follow the settlement records; no automatic matching. Filters: status (with the server's
 // counts), awaiting a second approval, search; Create Settlement (STL-02) and the row actions for
 // `admin.finance.settle`.
 import { useState } from "react";
@@ -22,6 +22,7 @@ import { ListSkeleton, LoadFailure, PageHeader, useResource } from "@/components
 import { listSettlements } from "../api";
 import { FinanceNav } from "../ui";
 import { CreateSettlementDialog } from "./create-settlement";
+import { BankReconciliation } from "./reconciliation";
 import type { FinanceCaps } from "./payment-drawer";
 import { SettlementActionDialog, type SettlementAction } from "./settlement-actions";
 import { SettlementTable, type SettlementRow } from "./settlement-table";
@@ -164,6 +165,7 @@ export function SettlementsScreen({
           <SettlementTable
             rows={res.data.items}
             canSettle={caps.settle}
+            viewerIsFinance={caps.financeRole ?? true}
             viewerId={viewerId}
             onAction={(action, s, fallback) => setAct({ action, s, fallback })}
             empty={
@@ -196,6 +198,7 @@ export function SettlementsScreen({
           ) : null}
         </>
       )}
+      {caps.reconciliation ? <BankReconciliation canSettle={caps.settle} /> : null}
       {creating ? (
         <CreateSettlementDialog
           onClose={() => setCreating(false)}

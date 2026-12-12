@@ -3,11 +3,14 @@
 // STL-04 Approve (two-person rule over $50,000 net USD, BR-FIN-04/05: the server refuses the same Finance user twice
 // with 409), STL-05 Mark Paid with the payout reference, STL-06 Mark Failed with a reason, STL-07 Retry. D-24: the
 // platform moves no money; these record what Finance did at the bank. Every dialog keeps the input on a refusal.
+// D-31: the second approval needs the Finance role (B-106; 409 `finance_approver_required`), and STL-08 Record
+// Reconciliation (B-18, FF_BANK_RECONCILIATION) stores the bank-statement match of a Paid batch.
 import { useRef, useState } from "react";
 import {
   DatePicker,
   FormField,
   Input,
+  MoneyField,
   Textarea,
   TwoPersonApprovalBanner,
   useToast,
@@ -17,13 +20,14 @@ import {
   approveSettlement,
   markSettlementFailed,
   markSettlementPaid,
+  reconcileSettlement,
   retrySettlement,
   type AdminSettlement,
 } from "../api";
 import { bankText, moneyText } from "../format";
 import { FormDialog, failureText, issueMap } from "./payment-actions";
 
-export type SettlementAction = "approve" | "mark_paid" | "mark_failed" | "retry";
+export type SettlementAction = "approve" | "mark_paid" | "mark_failed" | "retry" | "reconcile";
 
 /** The fields every settlement dialog reads (a list row or the full record). */
 export type SettlementLikeRow = Pick<
@@ -78,7 +82,91 @@ export function SettlementActionDialog(props: SettlementActionDialogProps) {
       return <MarkFailedDialog {...props} />;
     case "retry":
       return <RetryDialog {...props} />;
+    case "reconcile":
+      return <ReconcileDialog {...props} />;
   }
+}
+
+/** STL-08 (B-18): the bank-statement reference and amount of a Paid batch's payout. */
+function ReconcileDialog({ settlement: s, onClose, onDone }: SettlementActionDialogProps) {
+  const toast = useToast();
+  const [reference, setReference] = useState("");
+  const [amount, setAmount] = useState<bigint | null>(s.net ? BigInt(s.net.amountMinor) : null);
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const refInput = useRef<HTMLInputElement>(null);
+  const submit = async () => {
+    const e: Record<string, string> = {};
+    if (reference.trim().length < 3) e.statementReference = "Enter the bank statement reference (at least 3 characters).";
+    if (amount === null || amount < 0n) e.matchedAmountMinor = amountError ?? "Enter the amount on the bank statement.";
+    setErrors(e);
+    setError(null);
+    if (Object.keys(e).length) {
+      if (e.statementReference) refInput.current?.focus();
+      return;
+    }
+    setBusy(true);
+    const r = await reconcileSettlement(s.id, {
+      statementReference: reference.trim(),
+      matchedAmountMinor: Number(amount),
+      ...(note.trim() ? { note: note.trim() } : {}),
+    });
+    setBusy(false);
+    if (!r.ok) {
+      const fe = issueMap(r);
+      setErrors(fe);
+      setError(
+        Object.keys(fe).length
+          ? null
+          : r.status === 409 && r.reason === "already_reconciled"
+            ? "This settlement is already reconciled with another statement line."
+            : failureText(r),
+      );
+      return;
+    }
+    toast.toast({ tone: "success", title: `${s.id} reconciled`, description: `Matched to ${reference.trim()}.` });
+    onDone(r.data);
+  };
+  return (
+    <FormDialog
+      open
+      onClose={onClose}
+      title={`Reconcile ${s.id}`}
+      description="Record the bank statement line that shows this payout. Tracking only: nothing is paid again."
+      confirmLabel="Record Reconciliation"
+      busy={busy}
+      error={error}
+      onSubmit={() => void submit()}
+      testId="reconcile-dialog"
+      initialFocus={() => refInput.current}
+    >
+      <Summary s={s} />
+      <FormField label="Statement reference" required hint="The bank line, e.g. SWIFT 0091." error={errors.statementReference}>
+        <Input
+          ref={refInput}
+          value={reference}
+          maxLength={120}
+          onChange={(e) => setReference(e.target.value)}
+          data-testid="reconcile-dialog-reference"
+        />
+      </FormField>
+      <FormField label="Amount on the statement" required error={errors.matchedAmountMinor}>
+        <MoneyField
+          valueMinor={amount}
+          onValueChange={setAmount}
+          onValidityChange={setAmountError}
+          currency={s.currency}
+          data-testid="reconcile-dialog-amount"
+        />
+      </FormField>
+      <FormField label="Note" optional hint="Recorded in the audit log.">
+        <Textarea value={note} rows={2} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+      </FormField>
+    </FormDialog>
+  );
 }
 
 function Summary({ s }: { s: SettlementLikeRow }) {
@@ -124,7 +212,9 @@ function ApproveDialog({ settlement: s, viewerId, onClose, onDone }: SettlementA
       setError(
         r.status === 409 && r.reason === "second_approver_required"
           ? "You already approved this settlement. Another Finance user must give the second approval."
-          : failureText(r),
+          : r.status === 409 && r.reason === "finance_approver_required"
+            ? "The second approval must come from a Finance user."
+            : failureText(r),
       );
       return;
     }

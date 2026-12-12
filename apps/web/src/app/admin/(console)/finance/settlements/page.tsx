@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Settlements | Finance | Admin Consol
 export const dynamic = "force-dynamic";
 
 /**
- * WF-102 Settlements (STL-01…07; FF_BANK_RECONCILIATION off: records and approvals only, B-18). `?status=` and
+ * WF-102 Settlements (STL-01…07; with FF_BANK_RECONCILIATION on also the bank lines STL-13…16, B-18). `?status=` and
  * `?awaiting=1` come from the Finance dashboard. View admin.finance.view; actions admin.finance.settle.
  */
 export default async function AdminSettlementsPage({
