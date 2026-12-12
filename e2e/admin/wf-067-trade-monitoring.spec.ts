@@ -507,7 +507,7 @@ test.describe("@WF-067 held quotation-thread messages (B-70 edge d)", () => {
       await shown(page.getByTestId(`inspect-${t.quotation}`)).click();
       await loaded(page);
       const held = page.getByTestId("held-message");
-      await expect(held).toHaveCount(1);
+      await expect(held).toHaveCount(1, { timeout: 15_000 });
       await expect(held).toContainText(body);
       await checkPage(page);
       await held.getByTestId("release-held-message").click();

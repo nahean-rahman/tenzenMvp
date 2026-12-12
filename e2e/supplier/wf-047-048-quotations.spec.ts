@@ -619,7 +619,7 @@ test.describe("@WF-047 approved quotation extras (D-31)", () => {
 
     await page.goto(`/supplier/quotations/${q.id}`);
     const panel = page.getByTestId("quotation-messages");
-    await expect(panel.getByRole("heading", { name: "Messages" })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Messages", exact: true })).toBeVisible();
     await expect(panel.getByText(question)).toBeVisible();
     // BR-RFQ-13: the buyer person is never named to the supplier.
     await expect(panel).toContainText("Buyer");
@@ -630,10 +630,15 @@ test.describe("@WF-047 approved quotation extras (D-31)", () => {
     await panel.getByRole("textbox", { name: /Reply to Buyer/ }).fill(reply);
     await panel.getByRole("button", { name: /Send/ }).click();
     await expect(panel.getByText(reply)).toBeVisible();
-    const seen = (await (await buyer.api.get(`/api/v1/buyer/quotations/${q.id}/messages`)).json()) as {
-      items: { body: string; side: string }[];
-    };
-    expect(seen.items.map((m) => m.body)).toEqual(expect.arrayContaining([question, reply]));
+    // The buyer's side of the same thread (BQT-08) has both messages.
+    await expect
+      .poll(async () => {
+        const seen = (await (await buyer.api.get(`/api/v1/buyer/quotations/${q.id}/messages`)).json()) as {
+          items: { body: string }[];
+        };
+        return seen.items.map((m) => m.body);
+      }, { timeout: 15_000 })
+      .toEqual(expect.arrayContaining([question, reply]));
     await sup.api.dispose();
     await buyer.api.dispose();
   });

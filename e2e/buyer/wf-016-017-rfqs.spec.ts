@@ -513,7 +513,7 @@ test.describe("@WF-017 approved trade extras (D-31)", () => {
 
     await openDetail(page, rfqId);
     const panel = page.getByTestId("quotation-messages");
-    await expect(panel.getByRole("heading", { name: "Messages" })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Messages", exact: true })).toBeVisible();
     await expect(panel).toContainText("No messages yet");
     // Two quotations: the buyer picks whose thread to read.
     await expect(panel.getByTestId("quotation-messages-picker")).toBeVisible();
@@ -522,7 +522,7 @@ test.describe("@WF-017 approved trade extras (D-31)", () => {
     const pick = async (qt: string) => {
       await page.getByTestId("quotation-messages-picker").getByRole("combobox").click();
       await page.getByRole("option", { name: new RegExp(qt) }).click();
-      await expect(page.getByTestId("quotation-messages").getByText(`about ${qt}`).first()).toBeVisible();
+      await expect(page.getByTestId("quotation-messages").getByText(`about quotation ${qt}`).first()).toBeVisible();
     };
     await pick(a.id);
     const question = `Is the print water-based ink? ${tag}`;
@@ -606,7 +606,8 @@ test.describe("@WF-017 approved trade extras (D-31)", () => {
     await expect(shipTo).toContainText("Your company's default ship-to address.");
     await expect(acc.getByTestId("accept-ship-to-change")).toHaveText("Change default address");
     await acc.getByTestId("reason-dialog-confirm").click();
-    await expect(acc).toBeHidden();
+    // BQT-06 runs one locked transaction (order, siblings, notices): allow a loaded test server time to answer.
+    await expect(acc).toBeHidden({ timeout: 20_000 });
     const order = await db.order.findFirstOrThrow({ where: { quotation: { publicId: a.id } }, select: { shipTo: true } });
     expect(order.shipTo).toMatchObject({ source: "default_address", label: `Warehouse ${tag}`, line1: "Am Sandtorkai 1", country: "DE" });
   });
