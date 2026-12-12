@@ -158,6 +158,7 @@ export const TRANSITION_AUDIT_EVENTS = {
       settlement_paid: "payment.settled",
       record_refund: "payment.refunded",
       record_partial_refund: "payment.partially_refunded",
+      resume_after_refund: "payment.refund_remainder_resumed",
     } satisfies Record<string, OrderMachineEvent | FinanceAuditEvent>,
   },
   // M5 settlements (ADR-011 item 5): only services/settlement-state/ calls transition() here. The first of two approvals

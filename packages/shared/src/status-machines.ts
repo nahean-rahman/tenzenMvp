@@ -134,6 +134,8 @@ export const orderMachine = machine<OrderStatus>(
     // BR-PAY-09 (proposed, B-14): CRON-06 clears with the system actor only while FF_AUTO_CLEAR is on (T5-13).
     ["delivered", "payment_cleared", "clear_payment", ["system"], "FF_AUTO_CLEAR"],
     ["payment_cleared", "completed", "complete", ["system"]],
+    // BR-PAY-12 (approved D-31, B-97; FF_REFUND_OUTCOMES): a fully refunded order moves to Completed without clearance.
+    ["delivered", "completed", "complete", ["system"], "FF_REFUND_OUTCOMES"],
     [ORDER_HOLDABLE, "on_hold", "hold", ["admin.orders.hold"]],
     [
       "on_hold",
@@ -671,7 +673,8 @@ export const paymentMachine = machine<PaymentStatus>(
   [
     ["awaiting", "received", "record_receipt", ["admin.finance.clear"]],
     // BR-PAY-03 / CTO D1 (P1): delivery confirmation moves the tracking record to Pending Clearance from Awaiting or
-    // Received. B-13 (FF_PAYMENT_INSTALMENTS, proposed) requires full receipt first: with it on, only Received moves.
+    // Received. B-13 (FF_PAYMENT_INSTALMENTS, approved D-31) requires full receipt first: with it on, only Received
+    // moves (on delivery confirmation, or on the last full receipt of an order whose delivery is already confirmed).
     ["awaiting", "pending_clearance", "delivery_confirmed", ["system"], { unlessFlag: "FF_PAYMENT_INSTALMENTS" }],
     ["received", "pending_clearance", "delivery_confirmed", ["system"]],
     ["pending_clearance", "cleared", "clear", ["admin.finance.clear"]],
@@ -683,6 +686,13 @@ export const paymentMachine = machine<PaymentStatus>(
     ["cleared", "settled", "settlement_paid", ["system"]],
     [PAY_POST_RECEIPT, "refunded", "record_refund", ["admin.finance.refund_record"]],
     [PAY_POST_RECEIPT, "partially_refunded", "record_partial_refund", ["admin.finance.refund_record"]],
+    // BR-PAY-12 (approved D-31, B-97; FF_REFUND_OUTCOMES): the remainder of a partial refund (amount − refunded) goes
+    // back to the normal path in the same transaction: the status it had before the refund (a held payment returns to
+    // its stored prior status; the refund ends the hold), then clears and settles as usual.
+    ["partially_refunded", "received", "resume_after_refund", ["system"], "FF_REFUND_OUTCOMES"],
+    ["partially_refunded", "pending_clearance", "resume_after_refund", ["system"], "FF_REFUND_OUTCOMES"],
+    ["partially_refunded", "cleared", "resume_after_refund", ["system"], "FF_REFUND_OUTCOMES"],
+    ["partially_refunded", "settled", "resume_after_refund", ["system"], "FF_REFUND_OUTCOMES"],
   ],
 );
 

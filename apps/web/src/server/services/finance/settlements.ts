@@ -20,6 +20,7 @@ import { toUsdMinor } from "./payments";
 import { completeOrdersOnSettlement, lockPayments, lockSettlementGraph, lockSettlements, orderCaller, settlePayments } from "../order-state";
 import { offsetCursor, readOffset } from "../paging";
 import { approveSettlement, moveSettlement, notifySettlementFailed, notifySettlementPaid } from "../settlement-state";
+import { platformFeeBps, platformFeeMinor } from "../platform-settings";
 import { runTradeTransaction } from "../trade-state";
 import { auditHistory, countsOf, dayRange, iso, shown, staffRef, supplierRef, supplierRefSelect, utcDay, type Ctx } from "./common";
 import { containsText } from "../like";
@@ -55,6 +56,9 @@ export const settlementSummarySelect = {
   version: true,
   fxRateToUsd: true,
   fxRateEffectiveAt: true,
+  reconciledAt: true,
+  reconcileReference: true,
+  reconciledAmountMinor: true,
   supplier: { select: supplierRefSelect },
   _count: { select: { items: true } },
 } as const satisfies Prisma.SettlementSelect;
@@ -86,6 +90,9 @@ export function settlementSummaryDto(ctx: Ctx, s: SummaryRow) {
     failedAt: iso(s.failedAt),
     failedReason: s.failedReason ?? null,
     retryCount: s.retryCount,
+    reconciledAt: iso(s.reconciledAt),
+    reconcileReference: s.reconcileReference ?? null,
+    reconciledAmount: s.reconciledAmountMinor === null ? null : shown(visible, s.reconciledAmountMinor, s.currency),
     createdAt: s.createdAt.toISOString(),
     createdBy: staffRef(s.createdBy),
     version: s.version,
@@ -104,6 +111,9 @@ export interface SettlementListQuery {
   cursor?: string;
   limit: number;
 }
+
+/** B-106 (approved D-31): the caller holds the Finance system role (a custom role does not count). */
+export const holdsFinanceRole = (ctx: Ctx): boolean => !ctx.principal.impersonation && ctx.principal.staffRoles.includes("finance");
 
 const AWAITING_SECOND: Prisma.SettlementWhereInput = { status: "scheduled", requiresSecondApproval: true, firstApprovedById: { not: null } };
 
@@ -155,6 +165,10 @@ export async function getAdminSettlement(ctx: Ctx, publicId: string) {
   ]);
   const settle = can(ctx.principal, "admin.finance.settle");
   const me = ctx.user.id;
+  const flags = await getFlags();
+  // B-106 (approved D-31): the second approval of a two-person settlement needs the Finance system role.
+  const awaitingSecond = s.requiresSecondApproval && s.firstApprovedById !== null;
+  const mayApprove = !awaitingSecond || (s.firstApprovedById !== me && holdsFinanceRole(ctx));
   return {
     ...settlementSummaryDto(ctx, s),
     fxRateToUsd: s.fxRateToUsd.toFixed(8),
@@ -169,10 +183,11 @@ export async function getAdminSettlement(ctx: Ctx, publicId: string) {
       net: shown(visible, i.netMinor, s.currency),
     })),
     actions: {
-      approve: settle && s.status === "scheduled" && !(s.requiresSecondApproval && s.firstApprovedById === me),
+      approve: settle && s.status === "scheduled" && mayApprove,
       markPaid: settle && s.status === "processing",
       markFailed: settle && s.status === "processing",
       retry: settle && s.status === "failed",
+      reconcile: settle && flags.FF_BANK_RECONCILIATION === true && s.status === "paid" && s.reconciledAt === null,
     },
     history,
   };
@@ -210,11 +225,13 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
         select: {
           id: true,
           clearedAt: true,
+          createdReason: true,
           settlementItems: { select: { id: true }, take: 1 },
           order: { select: { id: true, supplierId: true, deletedAt: true, hasOpenDispute: true, fxRateToUsd: true } },
         },
       });
       const factOf = new Map(facts.map((f) => [f.id, f]));
+      const instalmentOrders = new Set(facts.filter((f) => f.createdReason === "instalment").map((f) => f.order.id));
       const issues: ValidationIssue[] = [];
       const currency = byId.get(input.paymentIds[0]!)?.currency ?? null;
       const seenOrders = new Set<string>();
@@ -227,11 +244,23 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
         if (p.status !== "cleared") return void issues.push({ path, code: "not_cleared", message: "Only Cleared payments can be settled." });
         if (f.settlementItems.length) return void issues.push({ path, code: "already_settled", message: "The payment is already in a settlement." });
         if (p.currency !== currency) return void issues.push({ path, code: "currency_mismatch", message: "A settlement has one currency." });
-        if (seenOrders.has(f.order.id)) return void issues.push({ path, code: "duplicate_order", message: "Another selected payment belongs to the same order." });
+        // B-13 (FF_PAYMENT_INSTALMENTS): the instalment rows of one order settle together; any other second payment of an
+        // order stays refused.
+        if (seenOrders.has(f.order.id) && !(t.flags.FF_PAYMENT_INSTALMENTS && instalmentOrders.has(f.order.id)))
+          return void issues.push({ path, code: "duplicate_order", message: "Another selected payment belongs to the same order." });
         if (t.flags.FF_SETTLEMENT_GUARDS && f.order.hasOpenDispute)
           return void issues.push({ path, code: "open_dispute", message: "The order has an open dispute." });
         seenOrders.add(f.order.id);
       });
+      if (!issues.length && t.flags.FF_PAYMENT_INSTALMENTS && seenOrders.size) {
+        // B-13: a Cleared instalment row of an included order that is left out (and in no other batch) → 422.
+        const left = await t.tx.payment.findMany({
+          where: { orderId: { in: [...seenOrders] }, status: "cleared", id: { notIn: input.paymentIds }, settlementItems: { none: {} } },
+          select: { id: true, order: { select: { publicId: true } } },
+        });
+        for (const l of left)
+          issues.push({ path: "paymentIds", code: "instalments_incomplete", message: `Add every cleared instalment of ${l.order.publicId} to this settlement.` });
+      }
       if (issues.length) throw validationFailed(issues);
 
       const bank = await t.tx.supplierBankAccount.findFirst({
@@ -241,8 +270,18 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
       });
       if (!bank && t.flags.FF_SETTLEMENT_GUARDS) throw bankMissing();
 
-      const gross = locked.reduce((sum, p) => sum + (p.amountMinor ?? 0n), 0n);
-      const fees = 0n; // B-17: FF_PLATFORM_FEE has no approved fee rule.
+      // B-97: a payment's gross is what remains after a recorded refund (amount − refunded; equal to the amount without one).
+      // BR-FIN-07 (approved D-31, B-17): the fee per payment is the SET-02 platform fee percentage (0 % in V1; 0 while
+      // FF_PLATFORM_FEE is off), so the totals are unchanged at 0 %.
+      const bps = await platformFeeBps(t.flags, t.tx);
+      const lines = locked.map((p) => {
+        const g = (p.amountMinor ?? 0n) - (p.refundedAmountMinor ?? 0n);
+        const fee = platformFeeMinor(g, bps);
+        return { p, gross: g, fee, net: g - fee };
+      });
+      const lineOf = new Map(lines.map((l) => [l.p.id, l]));
+      const gross = lines.reduce((sum, l) => sum + l.gross, 0n);
+      const fees = lines.reduce((sum, l) => sum + l.fee, 0n);
       const net = gross - fees;
       let netUsd = net;
       let fxRateToUsd = "1";
@@ -260,7 +299,7 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
       // (`orders.fx_rate_to_usd`), so an FX-03 change made just before the batch cannot lift it below $50,000. The live-rate
       // `net_usd_minor` above still counts too (the DB CHECK ties it to the flag), so a rate change can only add approvals.
       const thresholdUsd = locked.reduce((sum, p) => {
-        const amount = p.amountMinor ?? 0n;
+        const amount = lineOf.get(p.id)!.net;
         const rate = factOf.get(p.id)!.order.fxRateToUsd;
         return sum + (p.currency === "USD" ? amount : toUsdMinor(amount, rate));
       }, 0n);
@@ -304,8 +343,8 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
       });
       await t.tx.settlementItem.createMany({
         data: input.paymentIds.map((id) => {
-          const p = byId.get(id)!;
-          return { settlementId: s.id, orderId: p.orderId, paymentId: id, grossMinor: p.amountMinor ?? 0n, feeMinor: 0n, netMinor: p.amountMinor ?? 0n };
+          const l = lineOf.get(id)!;
+          return { settlementId: s.id, orderId: l.p.orderId, paymentId: id, grossMinor: l.gross, feeMinor: l.fee, netMinor: l.net };
         }),
       });
       await audit(t.tx, {
@@ -319,6 +358,7 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
           supplierId: supplier.publicId,
           currency,
           grossMinor: Number(gross),
+          feesMinor: Number(fees),
           netMinor: Number(net),
           netUsdMinor: Number(netUsd),
           requiresSecondApproval: needsSecond,
@@ -328,6 +368,7 @@ export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInp
           paymentIds: input.paymentIds,
           fxRateToUsd,
           thresholdUsdMinor: Number(thresholdUsd),
+          platformFeeBps: Number(bps),
           ...(openSupplierUsd !== null ? { openSupplierUsdMinor: Number(openSupplierUsd) } : {}),
           ...(input.note ? { note: input.note } : {}),
         },
@@ -365,7 +406,7 @@ export async function approveAdminSettlement(ctx: Ctx, publicId: string, input: 
         const bank = await t.tx.supplierBankAccount.count({ where: { supplierId: s.supplierId, isPrimary: true, deletedAt: null } });
         if (!bank) throw bankMissing();
       }
-      await approveSettlement(t, locked, settleCaller(ctx, meta), { note: input.note ?? null });
+      await approveSettlement(t, locked, settleCaller(ctx, meta), { note: input.note ?? null, holdsFinanceRole: holdsFinanceRole(ctx) });
     },
     { flags },
   );
@@ -454,9 +495,9 @@ export async function retryAdminSettlement(ctx: Ctx, publicId: string, input: { 
 }
 
 /**
- * STL-08 (proposed BR-FIN-19, B-18; FF_BANK_RECONCILIATION, served only with the flag on): records a bank-statement match
- * for a Paid settlement as a non-status update. B-18 has no schema columns yet, so the match lives in the audit row
- * `settlement.reconciled`. Other statuses → 409.
+ * STL-08 (BR-FIN-19 approved D-31, B-18; FF_BANK_RECONCILIATION, served only with the flag on): records a bank-statement
+ * match for a Paid settlement as a non-status update (`reconciled_*` columns, audit `settlement.reconciled`). The same
+ * values again change nothing; other values on a reconciled batch → 409 `already_reconciled`. Other statuses → 409.
  */
 export async function reconcileAdminSettlement(
   ctx: Ctx,
@@ -477,18 +518,50 @@ export async function reconcileAdminSettlement(
           currentStatus: locked.status,
           attemptedAction: "reconcile",
         });
-      await audit(t.tx, {
-        actor: actorOf(ctx),
-        action: "settlement.reconciled",
-        entityType: "Settlement",
-        entityId: locked.id,
-        entityPublicId: locked.publicId,
-        after: { statementReference: input.statementReference, matchedAmountMinor: input.matchedAmountMinor },
-        metadata: input.note ? { note: input.note } : {},
-        meta,
-      });
+      await recordSettlementReconciliation(t.tx, ctx, locked, { reference: input.statementReference, amountMinor: BigInt(input.matchedAmountMinor), note: input.note ?? null }, meta);
     },
     { flags },
   );
   return getAdminSettlement(ctx, publicId);
+}
+
+/**
+ * STL-08 / STL-15: writes the reconciliation of a locked Paid settlement (guarded non-status update + audit). Returns
+ * false when the same values are already recorded; other values on a reconciled batch → 409 `already_reconciled`.
+ */
+export async function recordSettlementReconciliation(
+  tx: Prisma.TransactionClient,
+  ctx: Ctx,
+  locked: { id: string; publicId: string },
+  input: { reference: string; amountMinor: bigint; note?: string | null; bankLineId?: string },
+  meta: RequestMeta,
+): Promise<boolean> {
+  const cur = await tx.settlement.findUniqueOrThrow({
+    where: { id: locked.id },
+    select: { reconciledAt: true, reconcileReference: true, reconciledAmountMinor: true },
+  });
+  if (cur.reconciledAt) {
+    if (cur.reconcileReference === input.reference && cur.reconciledAmountMinor === input.amountMinor) return false;
+    throw conflict("already_reconciled", `Settlement ${locked.publicId} is already reconciled with ${cur.reconcileReference}.`, {
+      entity: "settlement",
+      currentStatus: "paid",
+      attemptedAction: "reconcile",
+    });
+  }
+  const { count } = await tx.settlement.updateMany({
+    where: { id: locked.id, status: "paid", reconciledAt: null },
+    data: { reconciledAt: new Date(), reconciledById: ctx.user.id, reconcileReference: input.reference, reconciledAmountMinor: input.amountMinor, version: { increment: 1 } },
+  });
+  if (count !== 1) throw conflict("concurrent_update", "Someone else is changing this. Try again.");
+  await audit(tx, {
+    actor: actorOf(ctx),
+    action: "settlement.reconciled",
+    entityType: "Settlement",
+    entityId: locked.id,
+    entityPublicId: locked.publicId,
+    after: { statementReference: input.reference, matchedAmountMinor: Number(input.amountMinor) },
+    metadata: { ...(input.note ? { note: input.note } : {}), ...(input.bankLineId ? { bankLineId: input.bankLineId } : {}) },
+    meta,
+  });
+  return true;
 }

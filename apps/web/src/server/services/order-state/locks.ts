@@ -67,6 +67,8 @@ export interface LockedPayment {
   onHoldFromStatus?: PaymentStatus | null;
   holdSource?: "finance" | "dispute" | null;
   refundDisputeId?: string | null;
+  /** D-31 B-97 (PAY-11): Finance closed the row of a cancelled / rejected order. */
+  closedAt?: Date | null;
   version?: number;
 }
 
@@ -187,7 +189,7 @@ export async function lockPayments(t: TradeContext, ids: readonly string[], o: L
     SELECT id::text AS id, order_id::text AS order_id, status::text AS status, created_reason::text AS created_reason,
            amount_minor, received_amount_minor, refunded_amount_minor, currency, clearance_eligible_at, received_at,
            on_hold_from_status::text AS on_hold_from_status, hold_source::text AS hold_source,
-           refund_dispute_id::text AS refund_dispute_id, version
+           refund_dispute_id::text AS refund_dispute_id, closed_at, version
       FROM payments WHERE id = ANY(${sorted}::uuid[]) ORDER BY id ${lockClause(o)}`;
   const out = rows.map(
     (r): LockedPayment => ({
@@ -204,6 +206,7 @@ export async function lockPayments(t: TradeContext, ids: readonly string[], o: L
       onHoldFromStatus: (r.on_hold_from_status as PaymentStatus | null) ?? null,
       holdSource: (r.hold_source as "finance" | "dispute" | null) ?? null,
       refundDisputeId: (r.refund_dispute_id as string | null) ?? null,
+      closedAt: asDate(r.closed_at),
       version: Number(r.version),
     }),
   );

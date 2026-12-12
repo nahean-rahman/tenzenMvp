@@ -36,6 +36,8 @@ const unique = (a: readonly unknown[]) => new Set(a).size === a.length;
 export const settlementIdSchema = publicIdSchema("STL");
 /** components/schemas/InvoiceId (INV-, BR-GEN-02). */
 export const invoiceIdSchema = publicIdSchema("INV");
+/** components/schemas/AdjustmentId (ADJ-, BR-GEN-20, approved D-31). */
+export const adjustmentIdSchema = z.string().regex(/^ADJ-[0-9]{4,8}$/);
 
 /** components/schemas/FxPair: D-07: the only stored pair; BDT→USD is its exact inverse (`packages/shared/src/fx.ts` FxTable) */
 export const FX_PAIR_VALUES = ["USD-BDT"] as const;
@@ -148,6 +150,10 @@ export const paymentHoldSchema = z.strictObject({
 });
 export type PaymentHold = z.infer<typeof paymentHoldSchema>;
 
+/** components/schemas/PaymentCreatedReason: `payments.created_reason` (M4 S3; `instalment` with FF_PAYMENT_INSTALMENTS, B-13) */
+export const PAYMENT_CREATED_REASON_VALUES = ["order_accepted", "instalment", "finance_manual"] as const;
+export type PaymentCreatedReason = (typeof PAYMENT_CREATED_REASON_VALUES)[number];
+
 /** components/schemas/PaymentSettlementRef */
 export const paymentSettlementRefSchema = z.strictObject({
   id: settlementIdSchema,
@@ -173,6 +179,12 @@ export const adminPaymentSchema = z.strictObject({
   clearedBy: actorRefSchema.nullable().optional(),
   refundDisputeId: disputeIdSchema.nullable().optional(),
   settlement: paymentSettlementRefSchema.nullable(),
+  /** B-13 (FF_PAYMENT_INSTALMENTS): why the row exists and its instalment label ("Advance (30%)"). */
+  createdReason: z.enum(PAYMENT_CREATED_REASON_VALUES).optional(),
+  label: z.string().max(120).nullable().optional(),
+  /** B-97 (FF_REFUND_OUTCOMES, PAY-11): Finance closed the row of a cancelled or rejected order. */
+  closedAt: isoDateTime.nullable().optional(),
+  closeReason: z.string().nullable().optional(),
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
   version: z.number().int().min(1),
@@ -283,6 +295,10 @@ export const settlementSummarySchema = z.strictObject({
   failedAt: isoDateTime.nullable().optional(),
   failedReason: z.string().nullable().optional(),
   retryCount: z.number().int().min(0).optional(),
+  /** STL-08 (B-18, FF_BANK_RECONCILIATION): the bank-statement match of a Paid batch. */
+  reconciledAt: isoDateTime.nullable().optional(),
+  reconcileReference: z.string().nullable().optional(),
+  reconciledAmount: moneyResponseSchema.nullable().optional(),
   createdAt: isoDateTime,
   createdBy: actorRefSchema.nullable().optional(),
   version: z.number().int().min(1),
@@ -310,6 +326,8 @@ export const settlementActionsSchema = z.strictObject({
   markPaid: z.boolean(),
   markFailed: z.boolean(),
   retry: z.boolean(),
+  /** STL-08: a Paid batch not yet reconciled, while FF_BANK_RECONCILIATION is on. */
+  reconcile: z.boolean().optional(),
 });
 export type SettlementActions = z.infer<typeof settlementActionsSchema>;
 
@@ -466,6 +484,8 @@ export type InvoicePage = z.infer<typeof invoicePageSchema>;
 /** components/schemas/PaymentReceiptCreate */
 export const paymentReceiptCreateSchema = z.strictObject({
   orderId: orderIdSchema,
+  /** B-13: the instalment row the receipt is for; default the order's first payment row. */
+  paymentId: uuidSchema.optional(),
   number: z.string().trim().min(1).max(60),
   amountMinor: z.number().int().safe().min(1),
   issuedAt: isoDateTime,
@@ -479,6 +499,163 @@ export const paymentReceiptPageSchema = z.strictObject({
   nextCursor: z.string().nullable(),
 });
 export type PaymentReceiptPage = z.infer<typeof paymentReceiptPageSchema>;
+
+/** components/schemas/PaymentInstalmentCreate — PAY-10 (B-13, FF_PAYMENT_INSTALMENTS): split `amountMinor` off an Awaiting row into a new instalment row */
+export const paymentInstalmentCreateSchema = z.strictObject({
+  amountMinor: z.number().int().safe().min(1),
+  label: z.string().trim().min(1).max(120),
+  sourceLabel: z.string().trim().min(1).max(120).optional(),
+  note: z.string().trim().max(1000).optional(),
+});
+export type PaymentInstalmentCreateInput = z.input<typeof paymentInstalmentCreateSchema>;
+
+/** components/schemas/PaymentCloseRequest — PAY-11 (B-97, FF_REFUND_OUTCOMES): close the payment row of a cancelled or rejected order */
+export const paymentCloseRequestSchema = z.strictObject({
+  reason: z.string().trim().min(3).max(2000),
+  refundReference: z.string().trim().min(3).max(120).optional(),
+});
+export type PaymentCloseRequestInput = z.input<typeof paymentCloseRequestSchema>;
+
+/** components/schemas/LedgerDirection: credit = owed to the supplier / money in; debit = owed by the supplier / money out */
+export const LEDGER_DIRECTION_VALUES = ["credit", "debit"] as const;
+export type LedgerDirection = (typeof LEDGER_DIRECTION_VALUES)[number];
+
+/** components/schemas/LedgerAdjustment — STL-11/12 (B-18, BR-FIN-19, FF_BANK_RECONCILIATION): a manual adjustment with its reason */
+export const ledgerAdjustmentSchema = z.strictObject({
+  id: adjustmentIdSchema,
+  supplier: financeCompanyRefSchema,
+  orderId: orderIdSchema.nullable(),
+  settlementId: settlementIdSchema.nullable(),
+  direction: z.enum(LEDGER_DIRECTION_VALUES),
+  amount: moneyResponseSchema.nullable(),
+  masked: z.boolean(),
+  reason: z.string(),
+  postedBy: actorRefSchema.nullable(),
+  createdAt: isoDateTime,
+});
+export type LedgerAdjustment = z.infer<typeof ledgerAdjustmentSchema>;
+
+/** components/schemas/LedgerAdjustmentCreate */
+export const ledgerAdjustmentCreateSchema = z.strictObject({
+  supplierId: supplierIdSchema,
+  direction: z.enum(LEDGER_DIRECTION_VALUES),
+  amountMinor: z.number().int().safe().min(1),
+  currency: currencySchema,
+  reason: z.string().trim().min(3).max(2000),
+  orderId: orderIdSchema.optional(),
+  settlementId: settlementIdSchema.optional(),
+});
+export type LedgerAdjustmentCreateInput = z.input<typeof ledgerAdjustmentCreateSchema>;
+
+/** components/schemas/LedgerAdjustmentPage */
+export const ledgerAdjustmentPageSchema = z.strictObject({
+  items: z.array(ledgerAdjustmentSchema),
+  nextCursor: z.string().nullable(),
+});
+export type LedgerAdjustmentPage = z.infer<typeof ledgerAdjustmentPageSchema>;
+
+/** components/schemas/BankStatementImportRequest — STL-13: the CSV text (header `date,amount,currency,reference,description`) */
+export const bankStatementImportRequestSchema = z.strictObject({
+  fileName: z.string().trim().min(1).max(200),
+  csv: z.string().min(1).max(2_000_000),
+});
+export type BankStatementImportRequestInput = z.input<typeof bankStatementImportRequestSchema>;
+
+/** components/schemas/BankStatementImport */
+export const bankStatementImportSchema = z.strictObject({
+  id: uuidSchema,
+  fileName: z.string(),
+  lineCount: z.number().int().min(1),
+  importedBy: actorRefSchema.nullable(),
+  createdAt: isoDateTime,
+});
+export type BankStatementImport = z.infer<typeof bankStatementImportSchema>;
+
+/** components/schemas/BankLineStatus */
+export const BANK_LINE_STATUS_VALUES = ["unmatched", "matched"] as const;
+export type BankLineStatus = (typeof BANK_LINE_STATUS_VALUES)[number];
+
+/** components/schemas/BankLineMatch — the payment (money in) or settlement (payout) a line was matched to by hand */
+export const bankLineMatchSchema = z.strictObject({
+  kind: z.enum(["payment", "settlement"]),
+  paymentId: uuidSchema.nullable(),
+  settlementId: settlementIdSchema.nullable(),
+  orderId: orderIdSchema.nullable(),
+  expected: moneyResponseSchema.nullable(),
+  feeDifference: moneyResponseSchema.nullable(),
+  note: z.string().nullable(),
+  matchedBy: actorRefSchema.nullable(),
+  matchedAt: isoDateTime,
+});
+export type BankLineMatch = z.infer<typeof bankLineMatchSchema>;
+
+/** components/schemas/BankLine — one imported bank-statement line (B-18; no automatic matching) */
+export const bankLineSchema = z.strictObject({
+  id: uuidSchema,
+  importId: uuidSchema,
+  lineNo: z.number().int().min(1),
+  valueDate: isoDate,
+  direction: z.enum(LEDGER_DIRECTION_VALUES),
+  amount: moneyResponseSchema.nullable(),
+  masked: z.boolean(),
+  reference: z.string(),
+  description: z.string().nullable(),
+  status: z.enum(BANK_LINE_STATUS_VALUES),
+  match: bankLineMatchSchema.nullable(),
+  version: z.number().int().min(1),
+});
+export type BankLine = z.infer<typeof bankLineSchema>;
+
+/** components/schemas/BankLinePage */
+export const bankLinePageSchema = z.strictObject({
+  items: z.array(bankLineSchema),
+  nextCursor: z.string().nullable(),
+  counts: z.strictObject({
+    unmatched: z.number().int().min(0),
+    matched: z.number().int().min(0),
+  }),
+});
+export type BankLinePage = z.infer<typeof bankLinePageSchema>;
+
+/** components/schemas/BankLineMatchRequest — exactly one of `paymentId` / `settlementId`; a different amount needs `feeDifference` */
+export const bankLineMatchRequestSchema = z
+  .strictObject({
+    paymentId: uuidSchema.optional(),
+    settlementId: settlementIdSchema.optional(),
+    feeDifference: z.boolean().optional(),
+    note: z.string().trim().min(1).max(1000).optional(),
+  })
+  .refine((v) => (v.paymentId === undefined) !== (v.settlementId === undefined), {
+    message: "Choose one payment or one settlement.",
+    path: ["paymentId"],
+  });
+export type BankLineMatchRequestInput = z.input<typeof bankLineMatchRequestSchema>;
+
+/** components/schemas/BankLineUnmatchRequest */
+export const bankLineUnmatchRequestSchema = z.strictObject({
+  note: z.string().trim().max(1000).optional(),
+});
+export type BankLineUnmatchRequestInput = z.input<typeof bankLineUnmatchRequestSchema>;
+
+/** components/schemas/SupplierLedgerEntry — WF-053 ledger row (B-18): Paid settlements (credit), platform fee lines, ADJ- adjustments */
+export const supplierLedgerEntrySchema = z.strictObject({
+  date: isoDateTime,
+  kind: z.enum(["settlement", "fee", "adjustment"]),
+  reference: z.string(),
+  description: z.string(),
+  debit: moneyResponseSchema.nullable(),
+  credit: moneyResponseSchema.nullable(),
+  balance: moneyResponseSchema.nullable(),
+});
+export type SupplierLedgerEntry = z.infer<typeof supplierLedgerEntrySchema>;
+
+/** components/schemas/SupplierLedgerPage */
+export const supplierLedgerPageSchema = z.strictObject({
+  items: z.array(supplierLedgerEntrySchema),
+  nextCursor: z.string().nullable(),
+  masked: z.boolean(),
+});
+export type SupplierLedgerPage = z.infer<typeof supplierLedgerPageSchema>;
 
 /** components/schemas/PaymentReleaseRequest */
 export const paymentReleaseRequestSchema = z.strictObject({
@@ -686,6 +863,26 @@ export const adminListFinanceExceptionsQuerySchema = z.object({
   cursor: cursorSchema.optional(),
   limit: limitSchema,
 });
+/** STL-11 GET /api/v1/admin/finance/adjustments query. */
+export const adminListAdjustmentsQuerySchema = z.object({
+  supplierId: supplierIdSchema.optional(),
+  cursor: cursorSchema.optional(),
+  limit: limitSchema,
+});
+/** STL-14 GET /api/v1/admin/finance/bank-lines query. */
+export const adminListBankLinesQuerySchema = z.object({
+  status: z.enum(BANK_LINE_STATUS_VALUES).optional(),
+  importId: uuidSchema.optional(),
+  cursor: cursorSchema.optional(),
+  limit: limitSchema,
+});
+/** Path parameters: lineId. */
+export const bankLineParamsSchema = z.object({ lineId: uuidSchema });
+/** SFIN-06 GET /api/v1/supplier/finance/ledger query. */
+export const listSupplierLedgerQuerySchema = z.object({
+  cursor: cursorSchema.optional(),
+  limit: limitSchema,
+});
 /** STL-10 GET /api/v1/admin/finance/reports/export query. */
 export const adminExportFinanceReportQuerySchema = z.object({
   report: z.enum(["settlements", "clearances", "invoices"]),
@@ -754,17 +951,25 @@ export const fxPairParamsSchema = z.object({ pair: z.enum(FX_PAIR_VALUES) });
 // ---- Audit actions (x-audit-event of this package's operations; ADR-011 items 1 and 12, scope §5 M10) -----------------
 /** Every audit action an operation of this package lists in `x-audit-event` (m5.test.ts keeps it equal to the contract). */
 export const FINANCE_AUDIT_EVENTS = [
+  "bank_line.matched",
+  "bank_line.unmatched",
+  "bank_statement.imported",
   "finance.exported",
   "fx_rate.updated",
   "invoice.created",
+  "ledger_adjustment.posted",
   "order.completed",
   "order.payment_cleared",
   "payment.cleared",
+  "payment.closed",
   "payment.hold_source_changed",
+  "payment.instalment_added",
   "payment.on_hold",
   "payment.partially_refunded",
+  "payment.pending_clearance",
   "payment.receipt_recorded",
   "payment.received",
+  "payment.refund_remainder_resumed",
   "payment.refunded",
   "payment.released",
   "payment.settled",

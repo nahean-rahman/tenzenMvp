@@ -433,10 +433,19 @@ describe("confirm delivery and the payment record", () => {
     expect(await auditActions(pa.id)).toEqual([]);
     expect((await orderRow(a.id)).deliveryConfirmedAt).not.toBeNull();
 
+    // B-13 (approved D-31): "full amount Payment Received". PAY-03 records the received amount (default the payment
+    // amount), so a received row carries it; a row received in part stays Received.
     const r = await makeOrder("delivered");
     const pr = await makePayment(r.id, "received");
+    await db.payment.update({ where: { id: pr.id }, data: { receivedAmountMinor: pr.amountMinor, receivedAt: new Date() } });
     await run((t) => confirmDelivery(t, r.id, buyer("buyer.orders.confirm_delivery")), PI);
     expect((await db.payment.findUniqueOrThrow({ where: { id: pr.id } })).status).toBe("pending_clearance");
+
+    const part = await makeOrder("delivered");
+    const pp = await makePayment(part.id, "received");
+    await db.payment.update({ where: { id: pp.id }, data: { receivedAmountMinor: 75_000n, receivedAt: new Date() } });
+    await run((t) => confirmDelivery(t, part.id, buyer("buyer.orders.confirm_delivery")), PI);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: pp.id } })).status).toBe("received");
 
     const off = await makeOrder("delivered");
     const po = await makePayment(off.id, "awaiting");

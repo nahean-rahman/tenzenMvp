@@ -603,6 +603,8 @@ export const orderPaymentSchema = z.strictObject({
   receivedAt: dateTimeOrNull.optional(),
   clearanceEligibleAt: dateTimeOrNull.optional(),
   clearedAt: dateTimeOrNull.optional(),
+  /** B-13 (FF_PAYMENT_INSTALMENTS): instalment label, e.g. "Balance (70%)". */
+  label: z.string().nullable().optional(),
   createdAt: isoDateTime,
 });
 /** components/schemas/OrderDelivery */
@@ -882,6 +884,8 @@ export const buyerOrderSchema = orderCoreSchema.extend({
   ...partyOrderShape,
   /** BR-ORD-26: the order's supplier review; null when none or while FF_SUPPLIER_REVIEWS is off. */
   review: supplierReviewSchema.nullable().optional(),
+  /** B-13 (FF_PAYMENT_INSTALMENTS): every payment row of the order when it was split into instalments; empty otherwise. */
+  instalments: z.array(orderPaymentSchema).max(20).optional(),
   actions: buyerOrderActionsSchema,
 });
 export type BuyerOrder = z.infer<typeof buyerOrderSchema>;

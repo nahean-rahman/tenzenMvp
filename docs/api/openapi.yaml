@@ -16515,7 +16515,7 @@ paths:
       operationId: adminGetPayment
       summary: "Order-level financial detail"
       tags: [Finance]
-      description: "06 §11 \"Order-level financial detail\" (scope §3 addition; G2: detail drawer from the WF-071 clearance queue and WF-101 invoice detail): amount, received and refunded amounts, platform fee (0 while FF_PLATFORM_FEE is off, B-17), the FX rate used (`orders.fx_rate_to_usd`) and the USD amount, net to supplier, receipts (empty while FF_PAYMENT_RECEIPTS is off, B-19), hold, refund, linked invoices, disputes and the settlement, plus the payment's audit history. Unknown id → 404. Amounts are `null` with `masked: true` for a caller without `admin.finance.amounts.view` (BR-FIN-11, ADR-011 item 9 `finance-access/mask.ts`); during a view-as session the impersonating staff user's own key also applies (CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.finance.view`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "06 §11 \"Order-level financial detail\" (scope §3 addition; G2: detail drawer from the WF-071 clearance queue and WF-101 invoice detail): amount, received and refunded amounts, platform fee (0 while FF_PLATFORM_FEE is off; with it on the SET-02 `fees.platform_fee_percent` of the amount, 0 % in V1, BR-FIN-07 approved D-31, B-17), the FX rate used (`orders.fx_rate_to_usd`) and the USD amount, net to supplier, receipts (empty while FF_PAYMENT_RECEIPTS is off, B-19), hold, refund, linked invoices, disputes and the settlement, plus the payment's audit history. Unknown id → 404. Amounts are `null` with `masked: true` for a caller without `admin.finance.amounts.view` (BR-FIN-11, ADR-011 item 9 `finance-access/mask.ts`); during a view-as session the impersonating staff user's own key also applies (CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.finance.view`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: paymentId
           in: path
@@ -16558,7 +16558,7 @@ paths:
       operationId: adminRecordPaymentReceived
       summary: "Record payment received (tracking only, D-24)"
       tags: [Finance]
-      description: "WORKFLOWS Payment \"Record receipt (reference, date)\": WF-071 and WF-101 \"Record Payment Receipt\" (D-24: the platform moves no money; this records what Finance saw). `awaiting → received` (paymentMachine `record_receipt`) with `received_amount_minor` (default the payment amount), `received_at`, `received_reference`, `recorded_by_id`; audit `payment.received`. A `pending_clearance` payment that reached clearance without a receipt (delivery confirmed first, BR-PAY-03 / CTO D1) records the same fields as a guarded **non-status** update (audit `payment.receipt_recorded`), so \"No receipt recorded\" can be resolved; it never changes eligibility (CTO D2). Any other status, or a receipt already recorded, answers 409 `invalid_state_transition` (entity `payment`, attemptedAction `record_receipt`). `receivedAt` in the future → 422. Instalment rows and partial-receipt rules stay with FF_PAYMENT_INSTALMENTS (B-13). Notice: none (08 §L has no row). Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute → settlement (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: guarded.\n\nPermission: `admin.finance.clear`. Audit: `payment.received`, `payment.receipt_recorded`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "WORKFLOWS Payment \"Record receipt (reference, date)\": WF-071 and WF-101 \"Record Payment Receipt\" (D-24: the platform moves no money; this records what Finance saw). `awaiting → received` (paymentMachine `record_receipt`) with `received_amount_minor` (default the payment amount), `received_at`, `received_reference`, `recorded_by_id`; audit `payment.received`. A `pending_clearance` payment that reached clearance without a receipt (delivery confirmed first, BR-PAY-03 / CTO D1) records the same fields as a guarded **non-status** update (audit `payment.receipt_recorded`), so \"No receipt recorded\" can be resolved; it never changes eligibility (CTO D2). Any other status, or a receipt already recorded, answers 409 `invalid_state_transition` (entity `payment`, attemptedAction `record_receipt`). `receivedAt` in the future → 422. With FF_PAYMENT_INSTALMENTS on (BR-PAY-08 approved D-31, B-13) the amount must be the full row amount (422 `partial_receipt`: split the payment into instalments with PAY-10 instead), and when every live payment row of the order is then received in full and the delivery is already confirmed, every row moves `received → pending_clearance` in the same transaction (system, `delivery_confirmed`, audit `payment.pending_clearance`) with `clearance_eligible_at` = confirmation + 3 days; a row held from Received gets that return point instead (audit `payment.hold_from_status_changed`). Notice: none (08 §L has no row). Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute → settlement (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: guarded.\n\nPermission: `admin.finance.clear`. Audit: `payment.received`, `payment.receipt_recorded`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: paymentId
           in: path
@@ -16602,7 +16602,7 @@ paths:
       x-idempotency: guarded
       x-rate-limit: write
       x-permission: admin.finance.clear
-      x-audit-event: [payment.received, payment.receipt_recorded]
+      x-audit-event: [payment.received, payment.receipt_recorded, payment.pending_clearance]
       x-behaviour-flags: [FF_PAYMENT_INSTALMENTS]
   /api/v1/admin/finance/clearance-queue:
     get:
@@ -16710,7 +16710,7 @@ paths:
       x-rate-limit: write
       x-permission: admin.finance.clear
       x-audit-event: [payment.cleared, order.payment_cleared, order.completed]
-      x-behaviour-flags: [FF_COMPLETE_ON_SETTLEMENT]
+      x-behaviour-flags: [FF_COMPLETE_ON_SETTLEMENT, FF_PAYMENT_INSTALMENTS]
   /api/v1/admin/finance/payments/{paymentId}/hold:
     post:
       operationId: adminHoldPayment
@@ -16816,7 +16816,7 @@ paths:
       operationId: adminRecordRefund
       summary: "Record refund / partial refund from a dispute outcome"
       tags: [Finance]
-      description: "WORKFLOWS Payment \"Record refund from dispute decision\" (BR-PAY-07, BR-DSP-15, D-06: refunds exist only as dispute outcomes; D-24: tracking only). The dispute must belong to this payment's order, be `resolved` or `closed` with decision `full_refund` or `partial_refund` (else 409 `invalid_state_transition`, entity `dispute`, attemptedAction `record_refund`); `amountMinor` ≤ the dispute refund amount and ≤ the payment amount (422). The payment must be post-receipt (`received`, `pending_clearance`, `cleared`, `settled`, `on_hold`) and have no refund recorded yet (one refund record per payment, `refund_dispute_id`); otherwise 409 (entity `payment`). A payment included in a `scheduled` or `processing` settlement → 409 `invalid_state_transition` (entity `settlement`, attemptedAction `record_refund`, `details.settlementId`; the settlement is locked last, order → payment → dispute → settlement; T5-28 review R3). Amount = payment amount → `refunded` (`record_refund`, audit `payment.refunded`); less → `partially_refunded` (`record_partial_refund`, audit `payment.partially_refunded`); hold columns are cleared. Writes `refunded_amount_minor`, `refund_dispute_id` and a `dispute_events` row `refund_recorded` (party-visible, amount not shown). While FF_REFUND_OUTCOMES is off (BR-PAY-12 proposed, B-97) nothing else moves: the order keeps its status and the record is listed in Finance Exceptions (STL-09) with no action (CTO D3). Notice (`payment.status`): buyer and supplier members. Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute → settlement (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: `Idempotency-Key` required (refund records).\n\nPermission: `admin.finance.refund_record`. Audit: `payment.refunded`, `payment.partially_refunded`.\n\nOwnership: staff role check only (cross-tenant console); linked resolved dispute of the same order with a refund decision (D-06)."
+      description: "WORKFLOWS Payment \"Record refund from dispute decision\" (BR-PAY-07, BR-DSP-15, D-06: refunds exist only as dispute outcomes; D-24: tracking only). The dispute must belong to this payment's order, be `resolved` or `closed` with decision `full_refund` or `partial_refund` (else 409 `invalid_state_transition`, entity `dispute`, attemptedAction `record_refund`); `amountMinor` ≤ the dispute refund amount and ≤ the payment amount (422). The payment must be post-receipt (`received`, `pending_clearance`, `cleared`, `settled`, `on_hold`) and have no refund recorded yet (one refund record per payment, `refund_dispute_id`); otherwise 409 (entity `payment`). A payment included in a `scheduled`, `processing` or `failed` settlement (Failed: B-107 approved D-31, until Finance cancels the batch or removes the payment, since STL-07 retries it) → 409 `invalid_state_transition` (entity `settlement`, attemptedAction `record_refund`, `details.settlementId`; the settlement is locked last, order → payment → dispute → settlement; T5-28 review R3). Amount = payment amount → `refunded` (`record_refund`, audit `payment.refunded`); less → `partially_refunded` (`record_partial_refund`, audit `payment.partially_refunded`); hold columns are cleared. Writes `refunded_amount_minor`, `refund_dispute_id` and a `dispute_events` row `refund_recorded` (party-visible, amount not shown). While FF_REFUND_OUTCOMES is off nothing else moves: the order keeps its status and the record is listed in Finance Exceptions (STL-09) with no action (CTO D3). With it on (BR-PAY-12 approved D-31, B-97): a partial refund returns the remainder to the normal path in the same transaction (`partially_refunded →` the status before the refund, a held payment's stored prior status; system `resume_after_refund`, audit `payment.refund_remainder_resumed`), so it clears and settles amount − refunded; a full refund that leaves every payment row of the order refunded moves a Delivered order to Completed without clearance (system `complete`, audit `order.completed`). With instalment rows (B-13) the refunds of one dispute together may not exceed its refund amount (422 `exceeds_decision`). Notice (`payment.status`): buyer and supplier members. Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute → settlement (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: `Idempotency-Key` required (refund records).\n\nPermission: `admin.finance.refund_record`. Audit: `payment.refunded`, `payment.partially_refunded`.\n\nOwnership: staff role check only (cross-tenant console); linked resolved dispute of the same order with a refund decision (D-06)."
       parameters:
         - name: paymentId
           in: path
@@ -16861,8 +16861,112 @@ paths:
       x-idempotency: key-required
       x-rate-limit: write
       x-permission: admin.finance.refund_record
-      x-audit-event: [payment.refunded, payment.partially_refunded]
+      x-audit-event: [payment.refunded, payment.partially_refunded, payment.refund_remainder_resumed, order.completed]
       x-behaviour-flags: [FF_REFUND_OUTCOMES]
+  /api/v1/admin/finance/payments/{paymentId}/instalments:
+    post:
+      operationId: adminAddPaymentInstalment
+      summary: "Split an Awaiting payment into instalment rows"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-PAY-08, B-13): served only while feature flag `FF_PAYMENT_INSTALMENTS` is on; otherwise 404 NOT_FOUND.\n\nWF-071 / WF-026 instalments (\"Advance (30%)\" / \"Balance (70%)\"; D-24 tracking only). Splits `amountMinor` off the given payment row into a new row (`created_reason = instalment`, status `awaiting`, same currency, `label`); the source row keeps the rest and takes `sourceLabel` when given. Repeat for more instalments. The source row must be `awaiting` with nothing received, its order not Cancelled, Rejected or Completed, and `amountMinor` below its amount (else 409 `invalid_state_transition` attemptedAction `add_instalment`, or 422 `too_large`). Each row then records its own receipt (PAY-03, the full row amount while the flag is on). Pending Clearance needs every row of the order Payment Received in full and the delivery confirmed (BR-PAY-08): delivery confirmation (ORD-08, CRON-05) moves them together, and so does the last full receipt of an order already confirmed (clearance eligible 3 days after the confirmation). Clear (PAY-05) clears every row of the order together and a settlement (STL-02) takes every row of the order together. Audit `payment.instalment_added` (source and new row). During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: `Idempotency-Key` required.\n\nPermission: `admin.finance.clear`. Audit: `payment.instalment_added`.\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentInstalmentCreate"
+      responses:
+        "201":
+          description: "Instalment row created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPayment"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: PAY-10
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-071, WF-026]
+      x-roles: ["staff:super_admin", "staff:finance"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [Payment, Order]
+      x-audit: "yes"
+      x-idempotency: key-required
+      x-rate-limit: write
+      x-permission: admin.finance.clear
+      x-audit-event: [payment.instalment_added]
+      x-feature-flag: FF_PAYMENT_INSTALMENTS
+  /api/v1/admin/finance/payments/{paymentId}/close:
+    post:
+      operationId: adminClosePayment
+      summary: "Close the payment of a cancelled or rejected order"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-PAY-12, B-97): served only while feature flag `FF_REFUND_OUTCOMES` is on; otherwise 404 NOT_FOUND.\n\nFinance Exceptions (STL-09 `cancelled_order_payment`, carry-over C5-1): Finance closes the payment row of an order Cancelled or Rejected after acceptance, with a reason. Nothing received (`awaiting`) → the row is closed (`closed_at`, `closed_by_id`, `close_reason`; status unchanged, audit `payment.closed`). Money received (`received`, `pending_clearance`, or `on_hold` from one of them) → `refundReference` is required (422) and the received amount is recorded as refunded in the same step (`record_refund` → `refunded`, audit `payment.refunded`; no dispute, D-06 does not apply to an order that cannot have one), then closed. An order in any other status, or a row already closed, refunded, cleared or settled → 409 `invalid_state_transition` (attemptedAction `close`). A closed row leaves the Exceptions list. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: `Idempotency-Key` required.\n\nPermission: `admin.finance.refund_record`. Audit: `payment.closed`, `payment.refunded`.\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentCloseRequest"
+      responses:
+        "200":
+          description: "Payment closed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPayment"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: PAY-11
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-071, WF-099]
+      x-roles: ["staff:super_admin", "staff:finance"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [Payment, Order]
+      x-audit: "yes"
+      x-idempotency: key-required
+      x-rate-limit: write
+      x-permission: admin.finance.refund_record
+      x-audit-event: [payment.closed, payment.refunded]
+      x-feature-flag: FF_REFUND_OUTCOMES
   /api/v1/admin/finance/settlements:
     get:
       operationId: adminListSettlements
@@ -16940,7 +17044,7 @@ paths:
       operationId: adminCreateSettlement
       summary: "Create settlement batch (Scheduled)"
       tags: [Finance]
-      description: "WF-071 / WF-102 \"Create settlement batch\" (BR-FIN-01/02, CTO D5, ADR-011 item 5). One supplier, one currency, from the selected payments: each must be `cleared`, belong to an order of `supplierId`, share one currency and not be in any other settlement (scheduled, processing, paid or failed: a failed batch keeps its payments until STL-07 retry, ADR-011 item 5; DB unique index scope S2); otherwise 422 with `details.issues` naming `paymentIds.N`. Payments are locked ascending, then the settlement is inserted `scheduled` with one `settlement_items` row per payment: gross = Σ amounts, fees 0 while FF_PLATFORM_FEE is off (B-17), net = gross − fees; `net_usd_minor` = net for USD, for BDT `FxTable.convert` at the latest FX-03 rate with `effective_at ≤ now` read inside the transaction (no rate → 409 `fx_rate_unavailable`), stored with `fx_rate_to_usd` / `fx_rate_effective_at`; `requires_second_approval` = true when the sum of the included payments in USD at each **order's frozen `orders.fx_rate_to_usd`** (set at order submission) is > 5000000, or `net_usd_minor > 5000000` (USD 50,000.00, strictly greater; BR-FIN-04/05, B-15 strictest reading; T5-28 security S1: an FX-03 change can add but never remove the second approval). With FF_SETTLEMENT_AGGREGATE_THRESHOLD on (BR-FIN-26 proposed, B-103) the supplier's other `scheduled` / `processing` batches (their `net_usd_minor`) are added before the comparison. **Frozen**: a later FX change never adds or removes the second approval. `bank_last4` = snapshot of the supplier's active payout account (null with a warning in the UI when none). STL- id (BR-GEN-02). With FF_SETTLEMENT_GUARDS on (BR-FIN-24 proposed, B-99): no active payout account → 422 `bank_account_missing`; payments of orders with an open dispute → 422. Audit `settlement.created` (metadata: payment ids, rate, `thresholdUsdMinor`). Notice: none. Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute → settlement (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: `Idempotency-Key` required (settlements).\n\nPermission: `admin.finance.settle`. Audit: `settlement.created`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "WF-071 / WF-102 \"Create settlement batch\" (BR-FIN-01/02, CTO D5, ADR-011 item 5). One supplier, one currency, from the selected payments: each must be `cleared`, belong to an order of `supplierId`, share one currency and not be in any other settlement (scheduled, processing, paid or failed: a failed batch keeps its payments until STL-07 retry, ADR-011 item 5; DB unique index scope S2); otherwise 422 with `details.issues` naming `paymentIds.N`. Payments are locked ascending, then the settlement is inserted `scheduled` with one `settlement_items` row per payment: gross = Σ amounts, gross per payment = amount − refunded (the remainder of a partial refund, B-97), fee per payment = gross × `fees.platform_fee_percent` (half up; 0 while FF_PLATFORM_FEE is off; 0 % in V1, BR-FIN-07 / B-17), net = gross − fees. With FF_PAYMENT_INSTALMENTS on (B-13) the instalment rows of one order go into the same batch together (422 `instalments_incomplete` when a Cleared row of the order is left out); `net_usd_minor` = net for USD, for BDT `FxTable.convert` at the latest FX-03 rate with `effective_at ≤ now` read inside the transaction (no rate → 409 `fx_rate_unavailable`), stored with `fx_rate_to_usd` / `fx_rate_effective_at`; `requires_second_approval` = true when the sum of the included payments in USD at each **order's frozen `orders.fx_rate_to_usd`** (set at order submission) is > 5000000, or `net_usd_minor > 5000000` (USD 50,000.00, strictly greater; BR-FIN-04/05, B-15 strictest reading; T5-28 security S1: an FX-03 change can add but never remove the second approval). With FF_SETTLEMENT_AGGREGATE_THRESHOLD on (BR-FIN-26 proposed, B-103) the supplier's other `scheduled` / `processing` batches (their `net_usd_minor`) are added before the comparison. **Frozen**: a later FX change never adds or removes the second approval. `bank_last4` = snapshot of the supplier's active payout account (null with a warning in the UI when none). STL- id (BR-GEN-02). With FF_SETTLEMENT_GUARDS on (BR-FIN-24 proposed, B-99): no active payout account → 422 `bank_account_missing`; payments of orders with an open dispute → 422. Audit `settlement.created` (metadata: payment ids, rate, `thresholdUsdMinor`). Notice: none. Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute → settlement (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: `Idempotency-Key` required (settlements).\n\nPermission: `admin.finance.settle`. Audit: `settlement.created`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyRequired"
       requestBody:
@@ -17027,7 +17131,7 @@ paths:
       operationId: adminApproveSettlement
       summary: "Approve (moves to Processing when approvals complete)"
       tags: [Finance]
-      description: "Two-person rule (CLAUDE.md, BR-FIN-04, BR-FIN-05 at its strictest reading B-15; scope §5 M7; ADR-011 item 5). Only `scheduled` (else 409 `invalid_state_transition`, entity `settlement`, attemptedAction `approve`). `requires_second_approval` is read from the stored row, never recomputed. **Not required** (net ≤ USD 50,000.00): `scheduled → processing` with `first_approved_*` (audit `settlement.approved`). **Required** (net > USD 50,000.00, i.e. `net_usd_minor > 5000000`): the first call is a guarded **non-status** update `where { status: scheduled, firstApprovedById: null }` (audit `settlement.first_approved`; status stays Scheduled); the second call by a **different** `admin.finance.settle` holder moves to `processing` with `second_approved_*` (audit `settlement.approved`). The same user approving again → **409 `second_approver_required`**. The creator may give the first approval; Super Admin counts as an approver (B-15 default). With FF_SETTLEMENT_GUARDS on: no active payout account → 422 `bank_account_missing`. Notice: none. Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute → settlement (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: guarded.\n\nPermission: `admin.finance.settle`. Audit: `settlement.first_approved`, `settlement.approved`.\n\nOwnership: staff role check only (cross-tenant console); > USD 50,000 (5,000,000 USD minor units) needs a second, different Finance approver."
+      description: "Two-person rule (CLAUDE.md, BR-FIN-04, BR-FIN-05 at its strictest reading B-15; scope §5 M7; ADR-011 item 5). Only `scheduled` (else 409 `invalid_state_transition`, entity `settlement`, attemptedAction `approve`). `requires_second_approval` is read from the stored row, never recomputed. **Not required** (net ≤ USD 50,000.00): `scheduled → processing` with `first_approved_*` (audit `settlement.approved`). **Required** (net > USD 50,000.00, i.e. `net_usd_minor > 5000000`): the first call is a guarded **non-status** update `where { status: scheduled, firstApprovedById: null }` (audit `settlement.first_approved`; status stays Scheduled); the second call by a **different** `admin.finance.settle` holder moves to `processing` with `second_approved_*` (audit `settlement.approved`). The same user approving again → **409 `second_approver_required`**. The creator may give the first approval and a Super Admin may approve first; the **second approver must hold the Finance system role** (B-106 approved D-31, narrowing B-15): a second approval by a user without it → 409 `finance_approver_required`. With FF_SETTLEMENT_GUARDS on: no active payout account → 422 `bank_account_missing`. Notice: none. Runs in one `runTradeTransaction` (ADR-011 item 1): row locks in the global order order → payment → dispute → settlement (ADR-010 item 3 as extended by ADR-011), the status re-read under the lock, a status-guarded update (count 1, else 409), the audit row and the timeline row in the same transaction (BR-GEN-06). A move that WORKFLOWS does not allow answers 409 `invalid_state_transition` with `details.entity`, `currentStatus` and `attemptedAction` (BR-GEN-01) and writes nothing; an actor that is not on the matched machine row is 403 (defence in depth). A lock wait past `lock_timeout` (5 s) answers 409 `concurrent_update`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: guarded.\n\nPermission: `admin.finance.settle`. Audit: `settlement.first_approved`, `settlement.approved`.\n\nOwnership: staff role check only (cross-tenant console); > USD 50,000 (5,000,000 USD minor units) needs a second, different Finance approver."
       parameters:
         - name: settlementId
           in: path
@@ -17229,7 +17333,7 @@ paths:
       operationId: adminReconcileSettlement
       summary: "Record reconciliation result"
       tags: [Finance]
-      description: "Proposed (BR-FIN-19, B-18; scope §3 inventory fix: was `in`): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nRecords a bank-statement match for a `paid` settlement (statement reference, matched amount, note) as a non-status update; other statuses → 409. Adjustments, statement import and automatic matching belong to the same proposed feature and are not designed until B-18 is decided; no schema columns exist for them yet (database-engineer when approved). Audit `settlement.reconciled`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: yes (the same values again change nothing) (+ optional key replay).\n\nPermission: `admin.finance.settle`. Audit: `settlement.reconciled`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "Proposed (BR-FIN-19, B-18; scope §3 inventory fix: was `in`): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nRecords a bank-statement match for a `paid` settlement (statement reference, matched amount, note) as a non-status update; other statuses → 409. Stored on the settlement (`reconciled_at`, `reconciled_by_id`, `reconcile_reference`, `reconciled_amount_minor`, approved D-31, B-18); the same values again change nothing, different values on a reconciled batch → 409 `already_reconciled`. Adjustments (STL-11/12) and the bank-statement import with manual line matching (STL-13…16) are the rest of B-18; there is no automatic matching. Audit `settlement.reconciled`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: yes (the same values again change nothing) (+ optional key replay).\n\nPermission: `admin.finance.settle`. Audit: `settlement.reconciled`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - name: settlementId
@@ -17275,6 +17379,294 @@ paths:
       x-rate-limit: write
       x-permission: admin.finance.settle
       x-audit-event: [settlement.reconciled]
+      x-feature-flag: FF_BANK_RECONCILIATION
+  /api/v1/admin/finance/adjustments:
+    get:
+      operationId: adminListLedgerAdjustments
+      summary: "Manual ledger adjustments"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-FIN-19, B-18): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nWF-071 \"Manual Adjustment\" / WF-102: posted adjustments, newest first, optionally for one supplier. Amounts are `null` with `masked: true` for a caller without `admin.finance.amounts.view` (BR-FIN-11, ADR-011 item 9). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.finance.view`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: supplierId
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/SupplierId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: "Adjustments"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LedgerAdjustmentPage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: STL-11
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-071, WF-102]
+      x-roles: ["staff:super_admin", "staff:finance"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [LedgerAdjustment, SupplierCompany]
+      x-audit: "no"
+      x-idempotency: safe
+      x-rate-limit: read
+      x-permission: admin.finance.view
+      x-audit-event: []
+      x-feature-flag: FF_BANK_RECONCILIATION
+    post:
+      operationId: adminPostLedgerAdjustment
+      summary: "Post a manual ledger adjustment"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-FIN-19, B-18): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nWF-071 \"Post Adjustment\" (\"Adjustments are logged with your name and need a reason\"): a credit (owed to the supplier) or debit for one supplier in USD or BDT, with a required reason (3–2,000 characters) and an optional order or settlement of that supplier (422 `not_found` / `other_supplier` otherwise). Tracking only (D-24): no money moves and no settlement total changes; the supplier sees it on the WF-053 ledger (SFIN-06). ADJ- display id (BR-GEN-20). Append-only. Audit `ledger_adjustment.posted` with the reason. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: `Idempotency-Key` required.\n\nPermission: `admin.finance.settle`. Audit: `ledger_adjustment.posted`.\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LedgerAdjustmentCreate"
+      responses:
+        "201":
+          description: "Adjustment posted"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LedgerAdjustment"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: STL-12
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-071, WF-102]
+      x-roles: ["staff:super_admin", "staff:finance"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [LedgerAdjustment, SupplierCompany, Order, Settlement]
+      x-audit: "yes"
+      x-idempotency: key-required
+      x-rate-limit: write
+      x-permission: admin.finance.settle
+      x-audit-event: [ledger_adjustment.posted]
+      x-feature-flag: FF_BANK_RECONCILIATION
+  /api/v1/admin/finance/bank-statements:
+    post:
+      operationId: adminImportBankStatement
+      summary: "Import a CSV bank statement"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-FIN-19, B-18): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nWF-102 \"Import Bank Statement\". The CSV text (UTF-8, at most 2 MB and 5,000 lines) has the header `date,amount,currency,reference,description` (any order, case-insensitive; `description` optional): `date` YYYY-MM-DD, `amount` a decimal with at most two places (negative = money out, e.g. a payout), `currency` USD or BDT, `reference` 1–200 characters. Any bad row → 422 with one issue per row (`csv.<line>`), nothing stored. Lines are stored Unmatched; there is no automatic matching (B-18): Finance matches each line by hand (STL-15). Audit `bank_statement.imported` (file name, line count). During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: `Idempotency-Key` required.\n\nPermission: `admin.finance.settle`. Audit: `bank_statement.imported`.\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankStatementImportRequest"
+      responses:
+        "201":
+          description: "Statement imported"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankStatementImport"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: STL-13
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-102]
+      x-roles: ["staff:super_admin", "staff:finance"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [BankStatementImport, BankStatementLine]
+      x-audit: "yes"
+      x-idempotency: key-required
+      x-rate-limit: write
+      x-permission: admin.finance.settle
+      x-audit-event: [bank_statement.imported]
+      x-feature-flag: FF_BANK_RECONCILIATION
+  /api/v1/admin/finance/bank-lines:
+    get:
+      operationId: adminListBankLines
+      summary: "Imported bank-statement lines"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-FIN-19, B-18): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nWF-102 bank lines: Unmatched first by value date (oldest first), then Matched; optional status and import filters; `counts` per status. A matched line carries its payment or settlement, the expected amount and the fee difference. No suggested matches (no automatic matching, B-18). Amounts are `null` with `masked: true` for a caller without `admin.finance.amounts.view` (BR-FIN-11, ADR-011 item 9). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `admin.finance.view`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/BankLineStatus"
+        - name: importId
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: "Bank lines"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankLinePage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: STL-14
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-102]
+      x-roles: ["staff:super_admin", "staff:finance"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [BankStatementLine, Payment, Settlement]
+      x-audit: "no"
+      x-idempotency: safe
+      x-rate-limit: read
+      x-permission: admin.finance.view
+      x-audit-event: []
+      x-feature-flag: FF_BANK_RECONCILIATION
+  /api/v1/admin/finance/bank-lines/{lineId}/match:
+    post:
+      operationId: adminMatchBankLine
+      summary: "Match a bank line by hand"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-FIN-19, B-18): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nWF-102 \"Match Selected\" / \"Mark as Fee Difference\". Matches an Unmatched line to exactly one payment (money in: a `credit` line) or one settlement (a payout: a `debit` line, settlement `processing` or `paid`) in the same currency (422 `direction_mismatch`, `currency_mismatch`, `not_found`). Expected amount: the payment amount minus any refund, or the settlement net. A different line amount needs `feeDifference: true` (422 `amount_mismatch`); the difference is stored. A payment or settlement already matched to another line → 409 `already_matched`; a line already matched → 409 `invalid_state_transition`. Matching a `paid` settlement also records its STL-08 reconciliation (statement reference = the line reference). Tracking only: no payment or settlement status changes (record the receipt with PAY-03). Audit `bank_line.matched` (and `settlement.reconciled`). During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: guarded (a line matches once) (+ optional key replay).\n\nPermission: `admin.finance.settle`. Audit: `bank_line.matched`, `settlement.reconciled`.\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: lineId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankLineMatchRequest"
+      responses:
+        "200":
+          description: "Line matched"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankLine"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: STL-15
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-102]
+      x-roles: ["staff:super_admin", "staff:finance"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [BankStatementLine, Payment, Settlement]
+      x-audit: "yes"
+      x-idempotency: guarded
+      x-rate-limit: write
+      x-permission: admin.finance.settle
+      x-audit-event: [bank_line.matched, settlement.reconciled]
+      x-feature-flag: FF_BANK_RECONCILIATION
+  /api/v1/admin/finance/bank-lines/{lineId}/unmatch:
+    post:
+      operationId: adminUnmatchBankLine
+      summary: "Undo a bank-line match"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-FIN-19, B-18): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nWF-102: returns a Matched line to Unmatched (the match and fee difference are cleared; a settlement reconciliation recorded by that match stays, it is the payout record). A line not matched → 409 `invalid_state_transition`. Audit `bank_line.unmatched` with the previous match. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: guarded (+ optional key replay).\n\nPermission: `admin.finance.settle`. Audit: `bank_line.unmatched`.\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: lineId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankLineUnmatchRequest"
+      responses:
+        "200":
+          description: "Line unmatched"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankLine"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: STL-16
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-102]
+      x-roles: ["staff:super_admin", "staff:finance"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [BankStatementLine]
+      x-audit: "yes"
+      x-idempotency: guarded
+      x-rate-limit: write
+      x-permission: admin.finance.settle
+      x-audit-event: [bank_line.unmatched]
       x-feature-flag: FF_BANK_RECONCILIATION
   /api/v1/admin/finance/exceptions:
     get:
@@ -17735,7 +18127,7 @@ paths:
       operationId: uploadBuyerPaymentReceipt
       summary: "Upload a payment receipt"
       tags: [Finance]
-      description: "Proposed (BR-FIN-09, B-19; scope §3 addition): served only while feature flag `FF_PAYMENT_RECEIPTS` is on; otherwise 404 NOT_FOUND.\n\nWF-028 \"Upload receipt\" (BR-FIN-09 proposed): the buyer Owner attaches a receipt (number, amount, issue date, file) to the payment of one of the company's orders that is not `awaiting`-cancelled; tracking only (D-24), it never changes the payment status. The upload purpose for receipts is not defined yet (B-19 open; no `UploadPurpose` value): the file field is fixed when B-19 is approved. Duplicate receipt number → 409 `already_exists`. Audit `payment_receipt.created`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13).\n\nPermission: `buyer.finance.manage`. Audit: `payment_receipt.created`.\n\nOwnership: payment.order.buyer_company_id = caller's active buyer company."
+      description: "Proposed (BR-FIN-09, B-19; scope §3 addition): served only while feature flag `FF_PAYMENT_RECEIPTS` is on; otherwise 404 NOT_FOUND.\n\nWF-028 \"Upload receipt\" (BR-FIN-09 proposed): the buyer Owner attaches a receipt (number, amount, issue date, file) to the payment of one of the company's orders that is not `awaiting`-cancelled; tracking only (D-24), it never changes the payment status. The file is the caller's own ready, unattached `payment_receipt` upload (PDF or image; BR-FIN-09 approved D-31, B-19), readable afterwards by the company's `buyer.finance.view` members and `admin.finance.view` staff through the receipt (UPL-05). `paymentId` picks an instalment row of the order (B-13); default its first row. Duplicate receipt number → 409 `already_exists`. Audit `payment_receipt.created`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13).\n\nPermission: `buyer.finance.manage`. Audit: `payment_receipt.created`.\n\nOwnership: payment.order.buyer_company_id = caller's active buyer company."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyRequired"
       requestBody:
@@ -18038,6 +18430,47 @@ paths:
       x-rate-limit: read
       x-permission: supplier.finance.view
       x-audit-event: []
+      x-behaviour-flags: [FF_PLATFORM_FEE]
+  /api/v1/supplier/finance/ledger:
+    get:
+      operationId: getSupplierFinanceLedger
+      summary: "Supplier ledger (debit / credit, running balance)"
+      tags: [Finance]
+      description: "Proposed (approved D-31: BR-FIN-19, B-18): served only while feature flag `FF_BANK_RECONCILIATION` is on; otherwise 404 NOT_FOUND.\n\nWF-053 \"Ledger of cleared payments, adjustments and payouts\": the company's Paid settlements (credit, net, reference STL-), their platform fee lines (debit, shown with FF_PLATFORM_FEE on, \"Platform commission 0% (V1)\" at 0 %) and ADJ- adjustments (credit or debit, with the reason), newest first, with the running balance per currency (oldest first sum). No payouts or available balance (D-03, BR-FIN-17 rejected). Amounts are `null` with `masked: true` when a \"view as\" session's staff user lacks `admin.finance.amounts.view` (CTO D13). Sales, logistics and viewer get 403 (BR-FIN-20).\n\nPermission: `supplier.finance.view`. Audit: none (read).\n\nOwnership: ledger entries of the caller's active supplier company."
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: "Ledger"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierLedgerPage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SFIN-06
+      x-milestone: M5
+      x-scope: proposed
+      x-detail: full
+      x-wf-ids: [WF-053]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:finance"]
+      x-ownership: "ledger entries of the caller's active supplier company"
+      x-entities: [Settlement, LedgerAdjustment]
+      x-audit: "no"
+      x-idempotency: safe
+      x-rate-limit: read
+      x-permission: supplier.finance.view
+      x-audit-event: []
+      x-feature-flag: FF_BANK_RECONCILIATION
       x-behaviour-flags: [FF_PLATFORM_FEE]
   /api/v1/supplier/finance/export:
     get:
@@ -22470,7 +22903,7 @@ components:
               properties:
                 reason:
                   type: string
-                  description: Machine reason, e.g. invalid_state_transition, concurrent_update, fx_rate_unavailable, not_available, already_exists, locked, last_owner, in_use, stale_version, revision_pending, requirements_not_met, self_action, account_exists, invitation_expired, invitation_revoked, invitation_accepted, invitation_email_mismatch, missing_permission, idempotency_key_reused, idempotency_in_progress, email_not_verified, two_factor_required, session_idle_timeout, supplier_not_verified, impersonation_read_only, product_unavailable, supplier_unavailable, upload_in_use, supplier_suspended, limit_reached, shipment_exists, reminder_too_soon, order_on_hold, second_approver_required, role_in_use, bank_account_missing, read_only, permission_not_assignable, not_assignable, unknown_placeholder, not_staff, currency_mismatch
+                  description: Machine reason, e.g. invalid_state_transition, concurrent_update, fx_rate_unavailable, not_available, already_exists, locked, last_owner, in_use, stale_version, revision_pending, requirements_not_met, self_action, account_exists, invitation_expired, invitation_revoked, invitation_accepted, invitation_email_mismatch, missing_permission, idempotency_key_reused, idempotency_in_progress, email_not_verified, two_factor_required, session_idle_timeout, supplier_not_verified, impersonation_read_only, product_unavailable, supplier_unavailable, upload_in_use, supplier_suspended, limit_reached, shipment_exists, reminder_too_soon, order_on_hold, second_approver_required, role_in_use, bank_account_missing, read_only, permission_not_assignable, not_assignable, unknown_placeholder, not_staff, currency_mismatch, finance_approver_required, already_reconciled, already_matched
                 currentVersion:
                   type: integer
                   description: "With reason stale_version (ADR-005): the version now stored; reload and retry"
@@ -22491,7 +22924,7 @@ components:
                   description: "With reason invalid_state_transition: the action refused (e.g. accept, shortlist, close, clear_flag)"
                 entity:
                   type: string
-                  enum: [inquiry, rfq, quotation, order, flag, trade_case, message, shipment, payment, settlement, dispute, ticket]
+                  enum: [inquiry, rfq, quotation, order, flag, trade_case, message, shipment, payment, settlement, dispute, ticket, bank_line]
                   description: "With reason invalid_state_transition (ADR-008 item 9): which record refused the move; a cross-entity side effect that is not allowed fails the whole operation and names that record"
                 effectiveStatus:
                   type: string
@@ -22739,6 +23172,7 @@ components:
         - kb_attachment
         - category_image
         - product_import_csv
+        - payment_receipt
     UploadStatus:
       type: string
       enum: [pending, ready, attached, deleted]
@@ -32359,6 +32793,9 @@ components:
         clearedAt:
           type: [string, "null"]
           format: date-time
+        label:
+          type: [string, "null"]
+          description: "Instalment label (B-13, FF_PAYMENT_INSTALMENTS), e.g. Balance (70%)"
         createdAt:
           type: string
           format: date-time
@@ -32850,6 +33287,12 @@ components:
                 - $ref: "#/components/schemas/SupplierReview"
                 - type: "null"
               description: "BR-ORD-26: the order's supplier review (ORD-14); null when there is none or while FF_SUPPLIER_REVIEWS is off"
+            instalments:
+              type: array
+              maxItems: 20
+              items:
+                $ref: "#/components/schemas/OrderPayment"
+              description: "B-13 (FF_PAYMENT_INSTALMENTS): every payment row of the order, oldest first, when Finance split it into instalments (e.g. Advance (30%) / Balance (70%)); empty otherwise"
             actions:
               $ref: "#/components/schemas/BuyerOrderActions"
     OrderBuyerInfo:
@@ -34379,6 +34822,18 @@ components:
           anyOf:
             - $ref: "#/components/schemas/PaymentSettlementRef"
             - type: "null"
+        createdReason:
+          $ref: "#/components/schemas/PaymentCreatedReason"
+        label:
+          type: [string, "null"]
+          maxLength: 120
+          description: "Instalment label (B-13, FF_PAYMENT_INSTALMENTS), e.g. Advance (30%)"
+        closedAt:
+          type: [string, "null"]
+          format: date-time
+          description: "PAY-11 (B-97, FF_REFUND_OUTCOMES): Finance closed the row of a cancelled or rejected order"
+        closeReason:
+          type: [string, "null"]
         createdAt:
           type: string
           format: date-time
@@ -34772,6 +35227,16 @@ components:
         retryCount:
           type: integer
           minimum: 0
+        reconciledAt:
+          type: [string, "null"]
+          format: date-time
+          description: "STL-08 / STL-15 (B-18, FF_BANK_RECONCILIATION): bank-statement match of a Paid batch"
+        reconcileReference:
+          type: [string, "null"]
+        reconciledAmount:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
         createdAt:
           type: string
           format: date-time
@@ -34860,6 +35325,9 @@ components:
           type: boolean
         retry:
           type: boolean
+        reconcile:
+          type: boolean
+          description: "Paid, not reconciled yet, FF_BANK_RECONCILIATION on and the caller holds admin.finance.settle"
     AdminSettlement:
       allOf:
         - $ref: "#/components/schemas/SettlementSummary"
@@ -34936,6 +35404,310 @@ components:
           type: string
           maxLength: 1000
       additionalProperties: false
+    AdjustmentId:
+      type: string
+      pattern: "^ADJ-[0-9]{4,8}$"
+      description: "Ledger adjustment display id (BR-GEN-20, approved D-31)"
+    PaymentCreatedReason:
+      type: string
+      enum: [order_accepted, instalment, finance_manual]
+      description: "`payments.created_reason` (M4 S3); `instalment` rows with FF_PAYMENT_INSTALMENTS (B-13)"
+    LedgerDirection:
+      type: string
+      enum: [credit, debit]
+      description: "credit = owed to the supplier / money in; debit = owed by the supplier / money out"
+    BankLineStatus:
+      type: string
+      enum: [unmatched, matched]
+    PaymentInstalmentCreate:
+      type: object
+      required: [amountMinor, label]
+      properties:
+        amountMinor:
+          type: integer
+          minimum: 1
+          description: "Split off the source row; below its amount"
+        label:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: "e.g. Balance (70%)"
+        sourceLabel:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: "New label of the source row, e.g. Advance (30%)"
+        note:
+          type: string
+          maxLength: 1000
+      additionalProperties: false
+    PaymentCloseRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 2000
+        refundReference:
+          type: string
+          minLength: 3
+          maxLength: 120
+          description: "Required when money was received: the refund is recorded in the same step"
+      additionalProperties: false
+    LedgerAdjustment:
+      type: object
+      required: [id, supplier, orderId, settlementId, direction, amount, masked, reason, postedBy, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/AdjustmentId"
+        supplier:
+          $ref: "#/components/schemas/FinanceCompanyRef"
+        orderId:
+          anyOf:
+            - $ref: "#/components/schemas/OrderId"
+            - type: "null"
+        settlementId:
+          anyOf:
+            - $ref: "#/components/schemas/SettlementId"
+            - type: "null"
+        direction:
+          $ref: "#/components/schemas/LedgerDirection"
+        amount:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        masked:
+          type: boolean
+        reason:
+          type: string
+        postedBy:
+          anyOf:
+            - $ref: "#/components/schemas/ActorRef"
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+      description: "A manual ledger adjustment (B-18, BR-FIN-19): tracking only, with the reason and who posted it"
+    LedgerAdjustmentCreate:
+      type: object
+      required: [supplierId, direction, amountMinor, currency, reason]
+      properties:
+        supplierId:
+          $ref: "#/components/schemas/SupplierId"
+        direction:
+          $ref: "#/components/schemas/LedgerDirection"
+        amountMinor:
+          type: integer
+          minimum: 1
+        currency:
+          $ref: "#/components/schemas/CurrencyCode"
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 2000
+        orderId:
+          $ref: "#/components/schemas/OrderId"
+        settlementId:
+          $ref: "#/components/schemas/SettlementId"
+      additionalProperties: false
+    LedgerAdjustmentPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerAdjustment"
+        nextCursor:
+          type: [string, "null"]
+    BankStatementImportRequest:
+      type: object
+      required: [fileName, csv]
+      properties:
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        csv:
+          type: string
+          minLength: 1
+          maxLength: 2000000
+          description: "Header date,amount,currency,reference,description"
+      additionalProperties: false
+    BankStatementImport:
+      type: object
+      required: [id, fileName, lineCount, importedBy, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        fileName:
+          type: string
+        lineCount:
+          type: integer
+          minimum: 1
+        importedBy:
+          anyOf:
+            - $ref: "#/components/schemas/ActorRef"
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+    BankLineMatch:
+      type: object
+      required: [kind, paymentId, settlementId, orderId, expected, feeDifference, note, matchedBy, matchedAt]
+      properties:
+        kind:
+          type: string
+          enum: [payment, settlement]
+        paymentId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        settlementId:
+          anyOf:
+            - $ref: "#/components/schemas/SettlementId"
+            - type: "null"
+        orderId:
+          anyOf:
+            - $ref: "#/components/schemas/OrderId"
+            - type: "null"
+        expected:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        feeDifference:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        note:
+          type: [string, "null"]
+        matchedBy:
+          anyOf:
+            - $ref: "#/components/schemas/ActorRef"
+            - type: "null"
+        matchedAt:
+          type: string
+          format: date-time
+      description: "The payment (money in) or settlement (payout) a line was matched to by hand"
+    BankLine:
+      type: object
+      required: [id, importId, lineNo, valueDate, direction, amount, masked, reference, description, status, match, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        importId:
+          $ref: "#/components/schemas/Uuid"
+        lineNo:
+          type: integer
+          minimum: 1
+        valueDate:
+          type: string
+          format: date
+        direction:
+          $ref: "#/components/schemas/LedgerDirection"
+        amount:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        masked:
+          type: boolean
+        reference:
+          type: string
+        description:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/BankLineStatus"
+        match:
+          anyOf:
+            - $ref: "#/components/schemas/BankLineMatch"
+            - type: "null"
+        version:
+          type: integer
+          minimum: 1
+      description: "One imported bank-statement line (B-18; no automatic matching)"
+    BankLinePage:
+      type: object
+      required: [items, nextCursor, counts]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankLine"
+        nextCursor:
+          type: [string, "null"]
+        counts:
+          type: object
+          required: [unmatched, matched]
+          properties:
+            unmatched:
+              type: integer
+              minimum: 0
+            matched:
+              type: integer
+              minimum: 0
+    BankLineMatchRequest:
+      type: object
+      properties:
+        paymentId:
+          $ref: "#/components/schemas/Uuid"
+        settlementId:
+          $ref: "#/components/schemas/SettlementId"
+        feeDifference:
+          type: boolean
+          description: "Required to match a line whose amount differs from the expected amount"
+        note:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      description: "Exactly one of paymentId / settlementId"
+      additionalProperties: false
+    BankLineUnmatchRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 1000
+      additionalProperties: false
+    SupplierLedgerEntry:
+      type: object
+      required: [date, kind, reference, description, debit, credit, balance]
+      properties:
+        date:
+          type: string
+          format: date-time
+        kind:
+          type: string
+          enum: [settlement, fee, adjustment]
+        reference:
+          type: string
+        description:
+          type: string
+        debit:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        credit:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        balance:
+          anyOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+      description: "WF-053 ledger row: Paid settlement (credit), platform fee (debit), ADJ- adjustment"
+    SupplierLedgerPage:
+      type: object
+      required: [items, nextCursor, masked]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierLedgerEntry"
+        nextCursor:
+          type: [string, "null"]
+        masked:
+          type: boolean
     SettlementReconcileRequest:
       type: object
       required: [statementReference, matchedAmountMinor]
@@ -35878,6 +36650,9 @@ components:
       properties:
         orderId:
           $ref: "#/components/schemas/OrderId"
+        paymentId:
+          $ref: "#/components/schemas/Uuid"
+          description: "B-13: the instalment row the receipt is for; default the order's first payment row"
         number:
           type: string
           minLength: 1

@@ -42,7 +42,7 @@ import { auditMetadata, requestActor } from "../audit";
 import { canReadQuotation, canReadRfq, inquiryMessageReadVia, messageSideOf, rfqAccessSelect } from "./trade-access";
 import { isOrderFilePurpose, orderFileReadVia } from "./order-access";
 import { disputeFileReadVia } from "./dispute-access";
-import { invoiceFileReadVia } from "./finance-access/files";
+import { invoiceFileReadVia, paymentReceiptFileReadVia } from "./finance-access/files";
 import { ticketFileReadVia } from "./ticket-state/access";
 import { ImageDecodeError, REENCODABLE, imageSize, reencodeImage, type ReencodableImage } from "../images/reencode";
 import { generateRenditions, hasRenditions, removeRenditions } from "../images/renditions";
@@ -203,6 +203,8 @@ const ATTACHED_PURPOSES: Readonly<Record<string, readonly UploadPurpose[]>> = {
   Dispute: ["dispute_evidence"],
   Evidence: ["dispute_evidence"],
   Invoice: ["invoice_document"],
+  // D-31 B-19 (BR-FIN-09): buyer payment receipts, decided only by finance-access.
+  PaymentReceipt: ["payment_receipt"],
   Ticket: ["ticket_attachment"],
   TicketMessage: ["ticket_attachment"],
 };
@@ -228,6 +230,7 @@ export async function attachedEntityReadVia(ctx: SessionContext, f: FileRow): Pr
   // staff `support.tickets.view` in scope; internal-note files staff-only) are decided only by their access modules.
   if (f.purpose === "dispute_evidence") return disputeFileReadVia(db(), ctx, f);
   if (f.purpose === "invoice_document") return invoiceFileReadVia(db(), ctx, f);
+  if (f.purpose === "payment_receipt") return paymentReceiptFileReadVia(db(), ctx, f);
   if (f.purpose === "ticket_attachment") return ticketFileReadVia(db(), ctx, f);
   const productReader = (supplierId: string) =>
     can(p, "supplier.products.view", { supplierCompanyId: supplierId }) ? "entity" : can(p, "admin.moderation.view") ? "staff" : null;

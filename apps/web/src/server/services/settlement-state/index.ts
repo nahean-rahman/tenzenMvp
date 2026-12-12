@@ -8,7 +8,9 @@
 // later FX change neither adds nor removes the second approval. Above the threshold the first approval is a guarded
 // non-status update (`first_approved_*`, audit `settlement.first_approved`), and only a DIFFERENT `admin.finance.settle`
 // holder moves Scheduled → Processing (`second_approved_*`, audit `settlement.approved`); the same user again → 409
-// `second_approver_required`. The creator may approve first; Super Admin counts (B-15 default).
+// `second_approver_required`. The creator may approve first and a Super Admin may approve first; the SECOND approver
+// must hold the Finance system role (B-106 approved D-31, narrowing the B-15 default): otherwise 409
+// `finance_approver_required`.
 import { assertTransitionBy, InvalidTransitionError, settlementMachine, type SettlementStatus } from "@tenzen/shared";
 import { audit, transition } from "../../audit";
 import { conflict } from "../../http/errors";
@@ -75,7 +77,7 @@ export async function approveSettlement(
   t: TradeContext,
   row: LockedSettlement,
   caller: OrderCaller,
-  input: { note?: string | null } = {},
+  input: { note?: string | null; holdsFinanceRole?: boolean } = {},
 ): Promise<ApproveResult> {
   assertWriteAllowed(caller);
   const s = heldSettlement(t, row.id);
@@ -125,6 +127,13 @@ export async function approveSettlement(
       "approve",
       "second_approver_required",
       "This settlement is above $50,000 and needs a second approval from a different Finance user.",
+    );
+  if (input.holdsFinanceRole !== true)
+    throw settlementConflict(
+      s,
+      "approve",
+      "finance_approver_required",
+      "The second approval of a settlement above $50,000 must come from a Finance user.",
     );
   await moveSettlement(t, s, {
     to: "processing",

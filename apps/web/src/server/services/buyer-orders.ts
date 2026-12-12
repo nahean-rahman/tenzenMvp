@@ -38,7 +38,7 @@ import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
 import { orderDisputeRefs, partyMayOpenDispute } from "./dispute-access";
-import { assertNotSelfOrder, assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect } from "./order-access";
+import { assertNotSelfOrder, assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect, orderPaymentDto, orderPaymentSelect } from "./order-access";
 import {
   assertOrderMoney,
   cancelOrder,
@@ -290,14 +290,31 @@ export async function buyerOrderView(ctx: SessionContext, orderId: string, flags
   const review =
     o.status === "completed" ? await db().supplierReview.findUnique({ where: { orderId: o.id }, select: reviewSelect }) : null;
   const disputes = await orderDisputeRefs(db(), ctx, o);
+  const instalments = await orderInstalments(ctx, o);
   return {
     ...core,
     supplier: supplierRef,
     ...parts,
     disputes,
+    instalments,
     review: f.FF_SUPPLIER_REVIEWS === true && review ? reviewDto(review, o.publicId) : null,
     actions: buyerOrderActions(ctx, o, at, f, review !== null),
   };
+}
+
+/**
+ * B-13 (BR-PAY-08 approved D-31, FF_PAYMENT_INSTALMENTS): every payment row of the order, oldest first, once Finance split
+ * it into instalments (WF-026 "Advance (30%)" / "Balance (70%)"); empty while there is one row. Amounts masked as `payment`.
+ */
+async function orderInstalments(ctx: SessionContext, o: OrderViewRow) {
+  const rows = await db().payment.findMany({
+    where: { orderId: o.id, createdReason: { in: ["order_accepted", "instalment"] } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 20,
+    select: { ...orderPaymentSelect, label: true, createdReason: true },
+  });
+  if (!rows.some((r) => r.createdReason === "instalment")) return [];
+  return rows.map((r) => ({ ...orderPaymentDto(ctx, o, r), label: r.label ?? null }));
 }
 
 // ---- ORD-05 list ----------------------------------------------------------------------------------------------------

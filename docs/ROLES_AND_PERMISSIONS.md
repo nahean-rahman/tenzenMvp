@@ -464,6 +464,9 @@ Uploads use the existing keys of the area the file belongs to; no upload-specifi
 | `kb_attachment` | — | — | `support.kb.manage` | `support.kb.manage` |
 | `category_image` | — | — | `admin.categories.manage` | — |
 | `product_import_csv` (FF_PRODUCT_CSV_IMPORT) | — | `supplier.products.manage` | — | — |
+| `payment_receipt` (FF_PAYMENT_RECEIPTS) | `buyer.finance.manage` | — | — | — |
+
+**D-31 purpose (B-19, BR-FIN-09).** `payment_receipt` (PDF / JPG / PNG / WEBP, private, audited reads) is attached by INV-10 (WF-028 "Upload a payment receipt"). Company-path view key `buyer.finance.view`; once attached, the buyer company's `buyer.finance.view` members and `admin.finance.view` staff read it through the receipt (UPL-05 `PaymentReceipt` case, finance-access).
 
 **M4 purposes (T4-08).** Upload keys follow the endpoint that attaches the file: `order_document` takes either supplier key because SORD-08 decides per kind (`pi` / `ci` / `inspection` need `supplier.orders.update`, `packing_list` / `bl` / `awb` / `coo` need `supplier.shipments.write`, `other` either), so Logistics uploads the shipping kinds (T4-35b; SORD-08 re-checks the kind against the caller's keys at attach time, and the file must be the caller's own upload); `order_message_attachment` (BR-FILE-03, PDF / JPG / XLSX ≤ 20 MB) is attached by ORD-10 (buyer) and SORD-05 / SORD-12 (supplier); `delivery_evidence` (BR-ORD-15) by ASHP-05 (ASHP-06/07 while their flags are on). Read (UPL-05) view keys for the company path, ADR-009 item 3 as amended by T4-07 (`PURPOSE_RULES[].view`): `order_document` `buyer.orders.view` / `supplier.orders.view`; `shipment_document` `supplier.shipments.view`; `delivery_photo` `buyer.orders.view`; `order_message_attachment` `buyer.orders.view` / `supplier.orders.view`; `delivery_evidence` none (staff-only through the shipment, `admin.shipments.view`; ADR-010 sign-off point 3). All five are private and every read is audited (`AUDITED_DOWNLOAD_PURPOSES`).
 
