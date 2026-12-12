@@ -904,7 +904,12 @@ export function DataMatchPanel({ caseDetail: c, handlers }: { caseDetail: CaseDe
                         placeholder="Type what the document shows"
                         disabled={busy === field}
                         onChange={(e) => setDrafts((d) => ({ ...d, [field]: e.target.value }))}
-                        onBlur={commitValue}
+                        onBlur={(e) => {
+                          // Moving to this row's Match / Check sends the value with the mark (one request, no race).
+                          const next = e.relatedTarget as HTMLElement | null;
+                          if (next?.closest("tr") === e.currentTarget.closest("tr") && next?.dataset.markButton) return;
+                          commitValue();
+                        }}
                         data-testid="data-match-document-input"
                       />
                     </FormField>
@@ -927,6 +932,7 @@ export function DataMatchPanel({ caseDetail: c, handlers }: { caseDetail: CaseDe
                           loading={busy === field}
                           onClick={() => toggle(m)}
                           data-testid={`data-match-mark-${m}`}
+                          data-mark-button="true"
                         >
                           {m === "match" ? "Match" : "Check"}
                         </Button>

@@ -425,7 +425,10 @@ export async function uploadFactoryEvidence(page: Page) {
   if (cfg.features?.FF_PRODUCT_LIFECYCLE_EXT === true) {
     const box = page.getByTestId("registration-factory-photos");
     await expect(box.getByRole("heading", { name: "Factory photos (min. 4)" })).toBeVisible();
-    await expect(page.getByTestId("registration-factory-photo-count")).toHaveText("0 of 4 photos uploaded");
+    // Before a submit attempt the counter reads "0 of 4 …"; after one it is the inline error.
+    await expect(page.getByTestId("registration-factory-photo-count")).toHaveText(
+      /^(0 of 4 photos uploaded|Upload at least 4 factory photos \(0 uploaded\)\.)$/,
+    );
     await harnessHeadersFirstPartyOnly(page);
     await page
       .getByTestId("registration-factory-photo-list")
