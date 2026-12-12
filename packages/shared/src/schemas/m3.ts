@@ -103,6 +103,14 @@ export const QUOTATION_REJECT_REASONS = [
   "chose_another_supplier",
   "other",
 ] as const;
+/** Display labels of QuotationRejectReason (B-74), shared by the buyer reject dialog and the supplier notice. */
+export const QUOTATION_REJECT_REASON_LABELS: Record<(typeof QUOTATION_REJECT_REASONS)[number], string> = {
+  price_too_high: "Price too high",
+  lead_time_too_long: "Lead time too long",
+  terms_not_acceptable: "Terms not acceptable",
+  chose_another_supplier: "Chose another supplier",
+  other: "Other",
+};
 /** components/schemas/TradeSignal (ATRD-01/03/05). */
 export const TRADE_SIGNALS = [
   "unanswered_48h",

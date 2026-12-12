@@ -285,11 +285,14 @@ describe("INQ-05 send message", () => {
     expect(r.status).toBe(201);
     const out = await json(r);
     expect(out.message).toMatchObject({ body: `Follow-up ${T}`, side: "buyer", isMine: true, isInternal: false });
-    // FF_INQUIRY_STATUS_AUTOMATION off (B-05): status unchanged.
-    expect(out.inquiry).toMatchObject({ id: inq.publicId, status: "replied" });
+    // B-05 approved (FF_INQUIRY_STATUS_AUTOMATION on): a buyer message after Replied → Awaiting Supplier, audited as
+    // the sender's move.
+    expect(out.inquiry).toMatchObject({ id: inq.publicId, status: "awaiting_supplier" });
     const audits = await auditRows(inq.id);
-    expect(audits.map((a) => a.action)).toEqual(["inquiry.message_sent"]);
-    expect(audits[0]!.actorRole).toBe("buyer:manager");
+    expect(audits.map((a) => [a.action, a.actorRole])).toEqual([
+      ["inquiry.message_sent", "buyer:manager"],
+      ["inquiry.awaiting_supplier", "buyer:manager"],
+    ]);
 
     expect((await post(postMessage, w.viewer.jar, inq.publicId, "/messages", { body: "x" })).status).toBe(403);
     const stranger = await createBuyer("inq-stranger");
@@ -334,6 +337,13 @@ describe("INQ-05 send message", () => {
     const actions = (await auditRows(inq.id)).map((a) => a.action);
     expect(actions).toEqual(["inquiry.message_sent", "inquiry.awaiting_supplier"]);
     expect((await auditRows(sent.id)).map((a) => a.action)).toEqual(["inquiry.message_sent"]);
+
+    // Off branch kept on purpose: production keeps FF_INQUIRY_STATUS_AUTOMATION off, and then the status is unchanged.
+    const offInq = await makeInquiry(w, { status: "replied" });
+    await withFlag("FF_INQUIRY_STATUS_AUTOMATION", false, async () => {
+      expect((await json(await post(postMessage, w.owner.jar, offInq.publicId, "/messages", { body: `off ${T}` }))).inquiry.status).toBe("replied");
+    });
+    expect((await auditRows(offInq.id)).map((a) => a.action)).toEqual(["inquiry.message_sent"]);
   });
 
   it("attachments: own ready inquiry_attachment attaches; foreign, wrong purpose, pending → 422; attached elsewhere → 409", async () => {
@@ -484,7 +494,7 @@ describe("INQ-07 request quotation", () => {
 // ---- INQ-09 ---------------------------------------------------------------------------------------------------------
 
 describe("INQ-09 close", () => {
-  it("open → closed with closedAt/closedBy and exactly one audit row; repeat 409; no supplier notice while FF_NOTIFY_TRADE_EVENTS is off", async () => {
+  it("open → closed with closedAt/closedBy and exactly one audit row; repeat 409; supplier told (FF_NOTIFY_TRADE_EVENTS, B-68)", async () => {
     const w = await world();
     const inq = await makeInquiry(w, { status: "quoted" });
     const r = await post(closeInq, w.manager.jar, inq.publicId, "/close");
@@ -499,7 +509,7 @@ describe("INQ-09 close", () => {
     expect(audits.map((a) => a.action)).toEqual(["inquiry.closed"]);
     expect(audits[0]!.before).toMatchObject({ status: "quoted" });
     expect(audits[0]!.after).toMatchObject({ status: "closed" });
-    expect(await notesOf(w.supSales.id, "inquiry.closed_supplier")).toHaveLength(0);
+    expect(await notesOf(w.supSales.id, "inquiry.closed_supplier")).toHaveLength(1);
 
     const again = await post(closeInq, w.manager.jar, inq.publicId, "/close");
     expect(again.status).toBe(409);
@@ -521,6 +531,13 @@ describe("INQ-09 close", () => {
     });
     expect(await notesOf(w.supSales.id, "inquiry.closed_supplier")).toHaveLength(1);
     expect(await notesOf(w.supFinance.id, "inquiry.closed_supplier")).toHaveLength(0);
+
+    // Off branch kept on purpose: production keeps FF_NOTIFY_TRADE_EVENTS off, and then nobody is told.
+    const quiet = await makeInquiry(w);
+    await withFlag("FF_NOTIFY_TRADE_EVENTS", false, async () => {
+      expect((await post(closeInq, w.owner.jar, quiet.publicId, "/close")).status).toBe(200);
+    });
+    expect(await notesOf(w.supSales.id, "inquiry.closed_supplier")).toHaveLength(1);
   });
 });
 

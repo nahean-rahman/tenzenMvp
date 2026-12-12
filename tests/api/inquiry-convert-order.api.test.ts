@@ -228,13 +228,16 @@ describe("a converted Draft that is deleted or cancelled (B-94)", () => {
   const reopenNotices = (orderId: string) =>
     db.notification.findMany({ where: { type: "order.draft_ended_supplier", data: { path: ["orderId"], equals: orderId } }, select: { userId: true, link: true } });
 
-  it("flag off: the inquiry stays converted_order and nobody is told (the approved behaviour)", async () => {
-    const inq = await inquiry({ status: "replied" });
-    const r = inquiryConvertToOrderResultSchema.parse(await json(await convert(s.sales.jar, inq.publicId)));
-    expect((await del(r.order.id)).status).toBe(204);
-    expect(await statusOf(inq.id)).toBe("converted_order");
-    expect(await auditActions(inq.id)).toEqual(["inquiry.converted_to_order"]);
-    expect(await reopenNotices(r.order.id)).toEqual([]);
+  it("flag off (production; B-94 is approved outside production only): the inquiry stays converted_order and nobody is told", async () => {
+    // Off branch kept on purpose: production keeps FF_INQUIRY_REOPEN_ON_DRAFT_END off (D-31).
+    await withFlag("FF_INQUIRY_REOPEN_ON_DRAFT_END", false, async () => {
+      const inq = await inquiry({ status: "replied" });
+      const r = inquiryConvertToOrderResultSchema.parse(await json(await convert(s.sales.jar, inq.publicId)));
+      expect((await del(r.order.id)).status).toBe(204);
+      expect(await statusOf(inq.id)).toBe("converted_order");
+      expect(await auditActions(inq.id)).toEqual(["inquiry.converted_to_order"]);
+      expect(await reopenNotices(r.order.id)).toEqual([]);
+    });
   });
 
   it("flag on: delete (ORD-04) and cancel (ORD-07) return the inquiry to its status before the conversion, tell the supplier, and allow a new conversion", async () => {
@@ -297,7 +300,10 @@ describe("SINQ-08 self-orders (BR-ORD-38 proposed, B-95; FF_BLOCK_SELF_ORDERS; T
       // A member of the supplier only is not refused.
       expect((await convert(sbOwner.jar, (await inquiry({ status: "replied", supplierId: SB.id })).publicId, custom)).status).toBe(201);
     });
-    expect((await convert(both.jar, inq.publicId, custom)).status).toBe(201);
+    // Off branch kept on purpose: production keeps FF_BLOCK_SELF_ORDERS off (B-95 approved outside production only).
+    await withFlag("FF_BLOCK_SELF_ORDERS", false, async () => {
+      expect((await convert(both.jar, inq.publicId, custom)).status).toBe(201);
+    });
   });
 });
 

@@ -548,8 +548,8 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       const n = (await noticesFor(m.id, "order.created_buyer")).filter((x) => x.title.includes(o.publicId));
       expect(n.map((x) => x.link)).toEqual([`/buyer/orders/${o.publicId}`]);
     }
-    // BR-NOT-20 (B-68): no Not Selected notice while FF_NOTIFY_TRADE_EVENTS is off.
-    expect((await noticesFor(s2Owner.id, "quotation.not_selected")).filter((n) => n.title.includes(q2.publicId))).toHaveLength(0);
+    // BR-NOT-20 (B-68, approved: FF_NOTIFY_TRADE_EVENTS on): the sibling supplier hears Not Selected once.
+    expect((await noticesFor(s2Owner.id, "quotation.not_selected")).filter((n) => n.title.includes(q2.publicId))).toHaveLength(1);
 
     // A later accept of a sibling is 409 (RFQ awarded / quotation not selected), and no second order.
     await expectConflict(await accept(b.owner.jar, q2.publicId), { entity: "quotation", currentStatus: "not_selected", attemptedAction: "accept" });
@@ -781,7 +781,10 @@ describe("BQT-06 accept: self-orders (B-95)", () => {
     });
     expect(await ordersFor([q.id])).toEqual([]);
     expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("submitted");
-    expect((await accept(both.jar, q.publicId)).status).toBe(200);
+    // Off branch kept on purpose: production keeps FF_BLOCK_SELF_ORDERS off, and then the accept goes through.
+    await withFlag("FF_BLOCK_SELF_ORDERS", false, async () => {
+      expect((await accept(both.jar, q.publicId)).status).toBe(200);
+    });
     expect(await ordersFor([q.id])).toHaveLength(1);
   });
 });

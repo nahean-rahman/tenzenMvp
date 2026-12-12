@@ -264,9 +264,12 @@ describe("INQ-01 send", () => {
   });
 
   it("BR-INQ-16: quoteRequested is 422 while FF_PDP_REQUEST_QUOTE is off and stored while it is on", async () => {
-    const off = await post(buyer.jar, body({ quoteRequested: true }));
-    expect(off.res.status).toBe(422);
-    expect(off.body.error.details.issues[0]).toMatchObject({ path: "quoteRequested", code: "not_available" });
+    // Off branch kept on purpose: production keeps FF_PDP_REQUEST_QUOTE off (D-31 approves it outside production only).
+    await withFlag("FF_PDP_REQUEST_QUOTE", false, async () => {
+      const off = await post(buyer.jar, body({ quoteRequested: true }));
+      expect(off.res.status).toBe(422);
+      expect(off.body.error.details.issues[0]).toMatchObject({ path: "quoteRequested", code: "not_available" });
+    });
     await withFlag("FF_PDP_REQUEST_QUOTE", true, async () => {
       const on = await post(buyer.jar, body({ quoteRequested: true }));
       expect(on.res.status).toBe(201);

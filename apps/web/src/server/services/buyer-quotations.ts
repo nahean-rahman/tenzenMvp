@@ -14,6 +14,7 @@
 //   e-mails after commit.
 import type { DbOrTx, Prisma } from "@tenzen/db";
 import {
+  QUOTATION_REJECT_REASON_LABELS,
   TRADE_AUDIT_ENTITY_TYPES,
   can,
   effectiveQuotationStatus,
@@ -458,6 +459,10 @@ export async function rejectQuotation(
   }
   const reason = flags.FF_QUOTATION_REASON_CODES ? input.reasonCode! : input.reason!;
   const note = input.note?.trim() ? input.note.trim() : (flags.FF_QUOTATION_REASON_CODES ? input.reason : undefined) ?? null;
+  // The supplier notice names the chosen reason by its label plus the buyer's note (B-74), never the raw code.
+  const noticeReason = flags.FF_QUOTATION_REASON_CODES
+    ? [QUOTATION_REJECT_REASON_LABELS[input.reasonCode as keyof typeof QUOTATION_REJECT_REASON_LABELS], note].filter(Boolean).join(" — ")
+    : reason;
   const head = await buyerHead(ctx, publicId, "buyer.quotations.respond");
   const buyer = buyerOf(ctx);
   const actor = actorOf(ctx, "buyer");
@@ -477,7 +482,7 @@ export async function rejectQuotation(
         t,
         "quotation.rejected",
         supplierAudience(g.quotation.supplierId),
-        supplierNoticeParams(g, buyer.companyName, { quotationPublicId: head.publicId, note: input.reason ?? reason }),
+        supplierNoticeParams(g, buyer.companyName, { quotationPublicId: head.publicId, note: noticeReason }),
         { held: heldOf(g), data: { quotationId: head.publicId } },
       );
       return g.rfq;

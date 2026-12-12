@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { QUOTATION_REJECT_REASONS } from "@tenzen/shared";
+import { QUOTATION_REJECT_REASON_LABELS as REJECT_REASON_LABELS, QUOTATION_REJECT_REASONS } from "@tenzen/shared";
 import { Button, Dialog, FormField, Money, ReasonDialog, Textarea } from "@tenzen/ui";
 import {
   acceptQuotation,
@@ -22,13 +22,6 @@ export interface QuotationRef {
 
 export type QuotationDialog = { kind: "revision" | "reject" | "accept"; q: QuotationRef } | null;
 
-const REJECT_REASON_LABELS: Record<(typeof QUOTATION_REJECT_REASONS)[number], string> = {
-  price_too_high: "Price too high",
-  lead_time_too_long: "Lead time too long",
-  terms_not_acceptable: "Terms not acceptable",
-  chose_another_supplier: "Chose another supplier",
-  other: "Other",
-};
 
 /** Thrown inside a dialog so it stays open with the message; `conflict` asks the page to reload (409). */
 class ActionError extends Error {}

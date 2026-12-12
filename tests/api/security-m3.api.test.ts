@@ -114,7 +114,9 @@ async function makeQuotation(o: { rfqId?: string; inquiryId?: string; status?: "
 const params = (id: string) => ({ quotationId: id });
 const requestRevision = (id: string) =>
   call(revisionRoute.POST, `${P}/${id}/request-revision`, { jar: bo.jar, body: { note: "Please quote CIF Hamburg" }, params: params(id) });
-const reject = (id: string) => call(rejectRoute.POST, `${P}/${id}/reject`, { jar: bo.jar, body: { reason: "too expensive" }, params: params(id) });
+// B-74 approved (FF_QUOTATION_REASON_CODES on): a reject names a reason code plus an optional note.
+const reject = (id: string) =>
+  call(rejectRoute.POST, `${P}/${id}/reject`, { jar: bo.jar, body: { reasonCode: "price_too_high", note: "too expensive" }, params: params(id) });
 const accept = (id: string, k = key()) =>
   call(acceptRoute.POST, `${P}/${id}/accept`, { jar: bo.jar, method: "POST", params: params(id), headers: { "idempotency-key": k } });
 const supplierDetail = async (id: string) => json(await call(sqtItem.GET, `${S}/${id}`, { jar: so.jar, params: params(id) }));
@@ -161,12 +163,12 @@ describe("M-1 BR-RFQ-13: no buyer identity to the supplier on RFQ quotations", (
     const d = await supplierDetail(q.publicId);
     expect(d.status).toBe("rejected");
     expect(d.decision.decidedBy).toEqual({ id: null, name: "Buyer", kind: "user", role: null });
-    expect(d.decision.rejectReason).toBe("too expensive");
+    expect(d.decision).toMatchObject({ rejectReason: null, rejectReasonCode: "price_too_high", rejectNote: "too expensive" });
     expectNoBuyerIdentity(JSON.stringify(d));
 
     const n = await supplierNotices(q.publicId);
     expect(n.notes.map((x) => x.type)).toContain("quotation.rejected");
-    expect(n.notes.find((x) => x.type === "quotation.rejected")?.body).toBe("Reason: “too expensive”");
+    expect(n.notes.find((x) => x.type === "quotation.rejected")?.body).toBe("Reason: “Price too high — too expensive”");
     expect(n.mails.length).toBeGreaterThan(0);
     expectNoBuyerIdentity(n.text);
 

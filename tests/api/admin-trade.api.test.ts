@@ -225,7 +225,11 @@ describe("ATRD role matrix and staff session rules", () => {
     const get = async (role: StaffRole) =>
       (await json(await call(getInq, `/api/v1/admin/inquiries/${inq.publicId}`, { jar: S(role).jar, params: { inquiryId: inq.publicId } }))).actions;
     expect(await get("moderator")).toEqual({ flag: true, clearFlag: false, assign: false, note: false, escalate: false, remove: false, release: false, closeHeld: false });
-    expect(await get("operations")).toMatchObject({ flag: true, assign: true, note: true, escalate: false, release: false });
+    // B-75 approved (FF_TRADE_ESCALATION on): operations may escalate. Off branch kept: production keeps the flag off.
+    expect(await get("operations")).toMatchObject({ flag: true, assign: true, note: true, escalate: true, release: false });
+    await withFlag("FF_TRADE_ESCALATION", false, async () => {
+      expect(await get("operations")).toMatchObject({ flag: true, assign: true, note: true, escalate: false, release: false });
+    });
     expect(await get("support")).toMatchObject({ flag: false, assign: false, note: false });
   });
 });
@@ -308,9 +312,16 @@ describe("ATRD-01 / 03 / 05 lists, signals and filters", () => {
     const p2 = await json(await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&limit=3&cursor=${p1.nextCursor}`));
     expect([...ids(p1), ...ids(p2)].sort()).toEqual(ids(all).sort());
     expect(p2.nextCursor).toBeNull();
-    // held / escalated need their flags (422 while off).
+    // held needs FF_TRADE_HOLD (not approved by D-31, still off): 422. escalated is available with B-75 approved
+    // (FF_TRADE_ESCALATION on; none of these rows is escalated) and 422 while off (kept on purpose: production keeps
+    // the flag off).
     expect((await list(listInq, "/api/v1/admin/inquiries", jar, "held=true")).status).toBe(422);
-    expect((await list(listInq, "/api/v1/admin/inquiries", jar, "signal=escalated")).status).toBe(422);
+    const escalated = await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&signal=escalated`);
+    expect(escalated.status).toBe(200);
+    expect(ids(await json(escalated))).toEqual([]);
+    await withFlag("FF_TRADE_ESCALATION", false, async () => {
+      expect((await list(listInq, "/api/v1/admin/inquiries", jar, "signal=escalated")).status).toBe(422);
+    });
     expect((await list(listInq, "/api/v1/admin/inquiries", jar, "signal=bogus")).status).toBe(422);
   });
 
@@ -508,13 +519,16 @@ describe("ATRD-11 remove RFQ", () => {
     const qt = await makeQuotation(w, { rfqId: rfq.id });
     const path = `/api/v1/admin/rfqs/${rfq.publicId}/remove`;
     expect((await post(removeRfq, ops.jar, path, { rfqId: rfq.publicId }, {})).status).toBe(422);
-    await withFlag("FF_RFQ_CLOSE_RULES", false, async () => {
-      const r = await post(removeRfq, ops.jar, path, { rfqId: rfq.publicId }, { reason: `Prohibited goods ${w.T}` });
-      expect(r.status).toBe(200);
-      const body = await json(r);
-      expect(body).toMatchObject({ id: rfq.publicId, status: "removed", removedReason: `Prohibited goods ${w.T}` });
-      expect(body.actions.remove).toBe(false);
-    });
+    // Off branch kept on purpose: production keeps FF_RFQ_CLOSE_RULES and FF_NOTIFY_TRADE_EVENTS off.
+    await withFlag("FF_RFQ_CLOSE_RULES", false, () =>
+      withFlag("FF_NOTIFY_TRADE_EVENTS", false, async () => {
+        const r = await post(removeRfq, ops.jar, path, { rfqId: rfq.publicId }, { reason: `Prohibited goods ${w.T}` });
+        expect(r.status).toBe(200);
+        const body = await json(r);
+        expect(body).toMatchObject({ id: rfq.publicId, status: "removed", removedReason: `Prohibited goods ${w.T}` });
+        expect(body.actions.remove).toBe(false);
+      }),
+    );
     expect((await db.quotation.findUniqueOrThrow({ where: { id: qt.id } })).status).toBe("submitted");
     expect(await auditActions(rfq.id)).toEqual(["rfq.removed"]);
     expect(await auditActions(qt.id)).toEqual([]);
