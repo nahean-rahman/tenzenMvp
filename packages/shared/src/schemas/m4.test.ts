@@ -608,8 +608,15 @@ describe("M4 round trips (AC: schema round-trips)", () => {
       nextCursor: null,
       counts: { all: 0 },
       exceptionCauses: [{ reason: "customs", count: 2 }],
+      onTimePerformance: null,
     };
     expect(m4.adminShipmentPageSchema.parse(adminPage)).toEqual(adminPage);
+    // D-31 (B-23, FF_SUPPLIER_METRICS): the WF-070 On-time Performance weeks.
+    const weeks = [{ weekStart: "2026-11-16", label: "W47", onTime: 3, delayed: 1 }];
+    expect(m4.adminShipmentPageSchema.parse({ ...adminPage, onTimePerformance: weeks }).onTimePerformance).toEqual(weeks);
+    expect(
+      m4.adminShipmentPageSchema.safeParse({ ...adminPage, onTimePerformance: [{ ...weeks[0], delayed: -1 }] }).success,
+    ).toBe(false);
     expect(
       m4.adminShipmentPageSchema.safeParse({ ...adminPage, exceptionCauses: [{ reason: "customs", count: 0 }] })
         .success,

@@ -352,3 +352,132 @@ export function LineChart({
     </ChartFrame>
   );
 }
+
+/* ---------------------------------------------------------- ColumnPairChart */
+export interface ColumnPairDatum {
+  /** Period label on the x axis ("W47"). */
+  label: string;
+  /** One value per series, in `series` order. */
+  values: readonly [number, number];
+}
+
+export interface ColumnPairChartProps extends ChartStateProps {
+  title: string;
+  description?: ReactNode;
+  /** The two series names in order: the first is `slate-teal-700`, the second brand orange (WF-070 legend). */
+  series: readonly [string, string];
+  data: readonly ColumnPairDatum[];
+  formatValue?: (n: number) => string;
+  headingLevel?: 2 | 3 | 4;
+  className?: string;
+}
+
+const PAIR_FILL = ["bg-slate-teal-700", "bg-brand-orange"] as const;
+
+/**
+ * Grouped column chart, two series per period (WF-070 "On-time Performance": on time vs delayed per week). Tokens as
+ * the wireframe: first series `slate-teal-700`, second brand orange (adjacent-pair CVD ΔE ≥ 15, both ≥ 3:1 on the
+ * surface). Thin columns with 4 px rounded tops on one baseline and a 2 px gap; the legend names both series; hovering
+ * a period shows both values; the numbers are also in a "Show data table" disclosure, so nothing depends on colour or
+ * hover. The plot is decorative to assistive tech.
+ */
+export function ColumnPairChart({
+  title,
+  description,
+  series,
+  data,
+  formatValue = defaultFormat,
+  headingLevel,
+  className,
+  ...state
+}: ColumnPairChartProps) {
+  const s = chartState(title, state, className, data.length === 0);
+  if (s) return s;
+  const max = niceMax(Math.max(0, ...data.flatMap((d) => d.values)));
+  return (
+    <ChartFrame
+      title={title}
+      description={description}
+      className={className}
+      testId="column-pair-chart"
+      {...(headingLevel ? { headingLevel } : {})}
+    >
+      <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0" aria-label="Legend">
+        {series.map((name, i) => (
+          <li key={name} className="t-small inline-flex items-center gap-2 text-ink">
+            <span aria-hidden="true" className={cn("inline-block size-2.5 rounded-sm", PAIR_FILL[i])} />
+            {name}
+          </li>
+        ))}
+      </ul>
+      <div className="flex min-w-0 gap-2" aria-hidden="true">
+        <div className="t-small flex h-40 flex-col justify-between text-right text-ink-muted tabular-nums @3xl:h-48">
+          <span>{formatValue(max)}</span>
+          <span>{formatValue(0)}</span>
+        </div>
+        <div className="flex min-w-0 flex-1 gap-2">
+          {data.map((d) => (
+            <div key={d.label} className="group relative flex min-w-0 flex-1 flex-col items-center gap-1.5">
+              <div className="flex h-40 w-full items-end justify-center gap-0.5 border-b border-line-strong @3xl:h-48">
+                {d.values.map((v, i) => (
+                  <span
+                    key={series[i]}
+                    data-series={i}
+                    className={cn("block w-2/5 max-w-8 rounded-t-[4px]", PAIR_FILL[i])}
+                    style={{ height: `${barPercent(v, max)}%` }}
+                  />
+                ))}
+              </div>
+              <span className="t-small min-w-0 truncate text-ink-muted">{d.label}</span>
+              <span className="t-small pointer-events-none absolute top-0 left-1/2 z-10 hidden -translate-x-1/2 rounded-sm border border-line bg-surface-raised px-2 py-1 whitespace-nowrap text-ink shadow-raised group-hover:block">
+                <span className="font-semibold">{d.label}</span> · {series[0]} {formatValue(d.values[0])} · {series[1]}{" "}
+                {formatValue(d.values[1])}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <details className="t-small text-ink">
+        <summary
+          className={cn(
+            "inline-flex min-h-10 cursor-pointer items-center rounded-sm font-semibold text-ink underline-offset-2 hover:underline max-md:min-h-11",
+            focusRing,
+          )}
+        >
+          Show data table
+        </summary>
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <caption className="sr-only">{title}</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="border-b border-line py-1 pr-3 font-semibold">
+                  Period
+                </th>
+                {series.map((name) => (
+                  <th key={name} scope="col" className="border-b border-line py-1 pr-3 text-right font-semibold">
+                    {name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((d) => (
+                <tr key={d.label}>
+                  <th scope="row" className="border-b border-line py-1 pr-3 font-normal">
+                    {d.label}
+                  </th>
+                  {d.values.map((v, i) => (
+                    <td key={series[i]} className="border-b border-line py-1 pr-3 text-right tabular-nums">
+                      {formatValue(v)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </ChartFrame>
+  );
+}

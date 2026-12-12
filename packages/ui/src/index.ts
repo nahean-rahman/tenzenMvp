@@ -379,9 +379,12 @@ export {
 export { CaseTimeline, type CaseEvent, type CaseTimelineProps } from "./components/case-timeline";
 export {
   BarChart,
+  ColumnPairChart,
   LineChart,
   type BarChartProps,
   type BarDatum,
+  type ColumnPairChartProps,
+  type ColumnPairDatum,
   type LineChartProps,
   type LineSeries,
 } from "./components/charts";
@@ -403,6 +406,13 @@ export {
   type KbArticleCardProps,
   type KbArticleSummary,
 } from "./components/kb-article-card";
+export {
+  RatingSummary,
+  Stars,
+  ratingText,
+  type RatingSummaryProps,
+  type StarsProps,
+} from "./components/rating";
 
 // Pure logic (also importable without React).
 export * from "./status";

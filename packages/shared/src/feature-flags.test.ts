@@ -261,7 +261,7 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     // route, including CRON-10 rate-limits-purge, fails the run (T5-28, review R8; M6 post-merge).
     expect(wf).toMatch(/PENDING_ROUTES: ""\n/);
     expect(wf).toMatch(
-      /for route in [^;]*\borders-auto-cancel orders-auto-confirm \\\n\s+ticket-sla disputes-auto-close rate-limits-purge; do/,
+      /for route in [^;]*\borders-auto-cancel orders-auto-confirm \\\n\s+ticket-sla disputes-auto-close rate-limits-purge supplier-metrics; do/,
     );
   });
 });

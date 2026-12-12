@@ -13,8 +13,13 @@ const op = (id: string) => M6_OPS.find((o) => o.id === id)!;
 const enumOf = (name: string) => (COMPONENTS[name] as Node).enum as string[];
 
 describe("M6 contract operations", () => {
-  it("lists exactly TSUP-07, TSUP-08 and CRON-10; the TSUP ones are non-production and internal", () => {
-    expect(M6_OPS.map((o) => o.id).sort()).toEqual(["CRON-10", "TSUP-07", "TSUP-08"]);
+  it("lists exactly TSUP-07, TSUP-08, CRON-10 and (D-31) CRON-11; the TSUP ones are non-production and internal", () => {
+    expect(M6_OPS.map((o) => o.id).sort()).toEqual(["CRON-10", "CRON-11", "TSUP-07", "TSUP-08"]);
+    // D-31 (B-23, BR-ADM-08): CRON-11 supplier-metrics is cron-secret and flag-gated (404 while FF_SUPPLIER_METRICS is off).
+    expect(op("CRON-11").op.security).toEqual([{ cronSecret: [] }]);
+    expect(op("CRON-11").path).toBe("/api/cron/supplier-metrics");
+    expect([op("CRON-11").op["x-scope"], op("CRON-11").op["x-feature-flag"]]).toEqual(["proposed", "FF_SUPPLIER_METRICS"]);
+    expect(Object.keys(op("CRON-11").op.responses as Node)).toContain("404");
     for (const id of ["TSUP-07", "TSUP-08"]) {
       const o = op(id).op;
       expect([o["x-non-production"], o["x-internal"], o["x-scope"]], id).toEqual([true, true, "test-only"]);
@@ -35,6 +40,7 @@ describe("M6 contract operations", () => {
     expect(compare(m6.testSupportAgeResultSchema, ok("TSUP-07"), "TSUP-07 200")).toEqual([]);
     expect(compare(m6.testSupportFactsSchema, ok("TSUP-08"), "TSUP-08 200")).toEqual([]);
     expect(compare(m4.cronResultSchema, ok("CRON-10"), "CRON-10 200")).toEqual([]);
+    expect(compare(m4.cronResultSchema, ok("CRON-11"), "CRON-11 200")).toEqual([]);
     // TSUP-07 body: keys, required and bounds (the target union is checked by the behaviour test below).
     const ageBody = COMPONENTS.TestSupportAgeRequest as Node;
     expect(body("TSUP-07")).toEqual({ $ref: "#/components/schemas/TestSupportAgeRequest" });

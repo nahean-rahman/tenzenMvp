@@ -36,7 +36,8 @@ jobs:
           # (M3: CRON-02/03 landed with the M3 merge, T3-17. M4: CRON-04/05 stay pending until the M4 merge; T4-45
           # removes them from this list after the merge, B-83 note in T4-12. M5: CRON-07/08 landed with the M5 merge,
           # PR #41 `c53b7fc`, and were removed from this list then, C6-2. M6: CRON-10 rate-limits-purge (T6-06) landed
-          # with the M6 merge, PR #46 `6dbf8c5`, and was removed from this list then.) Nothing is pending now.
+          # with the M6 merge, PR #46 `6dbf8c5`, and was removed from this list then.) Nothing is pending now. D-31:
+          # CRON-11 supplier-metrics (BR-ADM-08, B-23) is served while FF_SUPPLIER_METRICS is on (MUST_BE_ON once approved).
           PENDING_ROUTES: ""
         run: |
           if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
@@ -44,7 +45,7 @@ jobs:
           fi
           fail=0
           for route in documents-expiry saved-search-alerts quotations-expire rfqs-expire orders-auto-cancel orders-auto-confirm \
-            ticket-sla disputes-auto-close rate-limits-purge; do
+            ticket-sla disputes-auto-close rate-limits-purge supplier-metrics; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 \
               -H "x-vercel-protection-bypass: $BYPASS" -H "Authorization: Bearer $CRON_SECRET" \
               "$STAGING_URL/api/cron/$route") || code=000

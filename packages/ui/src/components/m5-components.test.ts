@@ -14,7 +14,7 @@ import {
   TicketPriorityBadge,
   TicketStatusBadge,
 } from "./case-status";
-import { BarChart, LineChart } from "./charts";
+import { BarChart, ColumnPairChart, LineChart } from "./charts";
 import { EvidenceGallery, type EvidenceItem } from "./evidence-gallery";
 import {
   ClearanceEligibility,
@@ -372,6 +372,28 @@ describe("charts", () => {
     expect(html).toContain("Show data table");
     expect(html).toContain('<th scope="row"');
     expect(html).toContain(">—<");
+  });
+  it("ColumnPairChart (WF-070 on-time): legend, two token-coloured columns per period, hidden plot, data table", () => {
+    const html = render(
+      h(ColumnPairChart, {
+        title: "On-time Performance",
+        series: ["On time", "Delayed"],
+        data: [
+          { label: "W46", values: [4, 1] },
+          { label: "W47", values: [0, 0] },
+        ],
+      }),
+    );
+    expect(html).toContain('data-testid="column-pair-chart"');
+    expect(html).toContain('aria-label="Legend"');
+    expect(count(html, /data-series="0"/g)).toBe(2);
+    expect(count(html, /data-series="1"/g)).toBe(2);
+    expect(html).toContain("bg-slate-teal-700");
+    expect(html).toContain("bg-brand-orange");
+    expect(html).toContain('height:0%');
+    expect(html).toContain("Show data table");
+    expect(html).toMatch(/<th scope="row"[^>]*>W46<\/th><td[^>]*>4<\/td><td[^>]*>1<\/td>/);
+    expect(render(h(ColumnPairChart, { title: "T", series: ["A", "B"], data: [], emptyText: "None" }))).toContain("None");
   });
   it("chart states: loading, error, empty", () => {
     expect(render(h(BarChart, { title: "T", data: [], loading: true }))).toContain(

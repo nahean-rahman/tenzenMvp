@@ -302,7 +302,7 @@ export async function listAdminShipments(
   const where = { AND: [...filters, tabWhere(q.tab, flags, at)] };
   // Performance review M4 P3: the page (on `shipments_updated_at_id_idx`), the six tab counts and the exception causes
   // run concurrently instead of one after another.
-  const [rows, tabCounts, causes] = await Promise.all([
+  const [rows, tabCounts, causes, onTime] = await Promise.all([
     client.shipment.findMany({
       where,
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -314,6 +314,7 @@ export async function listAdminShipments(
       ADMIN_SHIPMENT_TAB_LIST.map((tab) => client.shipment.count({ where: { AND: [...filters, tabWhere(tab, flags, at)] } })),
     ),
     exceptionCauses(client, filters),
+    flags.FF_SUPPLIER_METRICS ? onTimePerformance(client, filters, at) : Promise.resolve(null),
   ]);
   const counts: Record<string, number> = Object.fromEntries(ADMIN_SHIPMENT_TAB_LIST.map((tab, i) => [tab, tabCounts[i]!]));
   const page = rows.slice(0, q.limit);
@@ -323,7 +324,48 @@ export async function listAdminShipments(
     nextCursor: rows.length > q.limit ? offsetCursor(offset + q.limit) : null,
     counts,
     exceptionCauses: causes,
+    onTimePerformance: onTime,
   };
+}
+
+/** WF-070 "On-time Performance": this ISO week and the previous ones (UTC, Monday start). */
+export const ON_TIME_CHART_WEEKS = 4;
+
+/** Monday 00:00 UTC of the ISO week containing `d`, and that week's ISO number (`W47`). */
+export function isoWeekOf(d: Date): { start: Date; label: string } {
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+  // ISO week number: the week whose Thursday falls in the year.
+  const thu = new Date(start.getTime() + 3 * 86_400_000);
+  const jan1 = Date.UTC(thu.getUTCFullYear(), 0, 1);
+  const week = 1 + Math.floor((thu.getTime() - jan1) / (7 * 86_400_000));
+  return { start, label: `W${week}` };
+}
+
+/**
+ * WF-070 "On-time Performance" (BR-ADM-08, B-23; FF_SUPPLIER_METRICS on, else null): per ISO week, the shipments
+ * matching the current filters that were delivered that week, split into on time (delivered before the end of the
+ * shipment's ETA day, UTC; delays are recorded in `new_eta` and never move `eta`) and delayed. Shipments without an
+ * ETA are not counted. Oldest week first; the last one is the current, partial week.
+ */
+async function onTimePerformance(client: DbOrTx, filters: Prisma.ShipmentWhereInput[], at: Date) {
+  const current = isoWeekOf(at).start;
+  const weeks = Array.from({ length: ON_TIME_CHART_WEEKS }, (_, i) => {
+    const start = new Date(current.getTime() - (ON_TIME_CHART_WEEKS - 1 - i) * 7 * 86_400_000);
+    return { start, label: isoWeekOf(start).label, onTime: 0, delayed: 0 };
+  });
+  const rows = await client.shipment.findMany({
+    where: { AND: [...filters, { eta: { not: null } }, { deliveredAt: { gte: weeks[0]!.start, lte: at } }] },
+    select: { eta: true, deliveredAt: true },
+  });
+  for (const r of rows) {
+    const t = r.deliveredAt!.getTime();
+    const w = weeks.findLast((x) => x.start.getTime() <= t);
+    if (!w) continue;
+    if (t < r.eta!.getTime() + 86_400_000) w.onTime += 1;
+    else w.delayed += 1;
+  }
+  return weeks.map((w) => ({ weekStart: w.start.toISOString().slice(0, 10), label: w.label, onTime: w.onTime, delayed: w.delayed }));
 }
 
 /**

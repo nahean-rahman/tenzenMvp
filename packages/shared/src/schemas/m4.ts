@@ -867,10 +867,21 @@ const partyOrderShape = {
   /** T5-19: the order's disputes the caller may read (dispute-access), oldest first; empty otherwise. */
   disputes: z.array(orderDisputeRefSchema).max(50),
 };
+/** components/schemas/SupplierReview (ORD-14, BuyerOrder.review; BR-ORD-26, FF_SUPPLIER_REVIEWS). */
+export const supplierReviewSchema = z.strictObject({
+  id: uuidSchema,
+  orderId: orderIdSchema,
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().nullable().optional(),
+  createdAt: isoDateTime,
+});
+export type SupplierReview = z.infer<typeof supplierReviewSchema>;
 /** components/schemas/BuyerOrder (ORD-02/03/06/07). */
 export const buyerOrderSchema = orderCoreSchema.extend({
   supplier: tradeSupplierRefSchema,
   ...partyOrderShape,
+  /** BR-ORD-26: the order's supplier review; null when none or while FF_SUPPLIER_REVIEWS is off. */
+  review: supplierReviewSchema.nullable().optional(),
   actions: buyerOrderActionsSchema,
 });
 export type BuyerOrder = z.infer<typeof buyerOrderSchema>;
@@ -955,14 +966,6 @@ export const reorderResultSchema = z.strictObject({
       reason: z.enum(["product_unavailable"]),
     }),
   ),
-});
-/** components/schemas/SupplierReview (ORD-14, FF_SUPPLIER_REVIEWS). */
-export const supplierReviewSchema = z.strictObject({
-  id: uuidSchema,
-  orderId: orderIdSchema,
-  rating: z.number().int().min(1).max(5),
-  comment: z.string().nullable().optional(),
-  createdAt: isoDateTime,
 });
 /** components/schemas/SupplierOrderAcceptResult (SORD-03: D1 payment record, D11 RFQ close). */
 export const supplierOrderAcceptResultSchema = z.strictObject({
@@ -1156,6 +1159,20 @@ export const adminShipmentPageSchema = shipmentPageSchema.extend({
   exceptionCauses: z.array(
     z.strictObject({ reason: z.enum(SHIPMENT_DELAY_REASONS), count: z.number().int().min(1) }),
   ),
+  /**
+   * WF-070 "On-time Performance" (BR-ADM-08, B-23): the last 4 ISO weeks, oldest first, of shipments delivered on or
+   * before their ETA day vs after it. Null while FF_SUPPLIER_METRICS is off (the chart is not shown).
+   */
+  onTimePerformance: z
+    .array(
+      z.strictObject({
+        weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        label: z.string().regex(/^W\d{1,2}$/),
+        onTime: z.number().int().min(0),
+        delayed: z.number().int().min(0),
+      }),
+    )
+    .nullable(),
 });
 export type AdminShipmentPage = z.infer<typeof adminShipmentPageSchema>;
 /** components/schemas/SupplierShipmentRow (SSHP-01; `shipment` null on the To prepare tab). */

@@ -24,6 +24,7 @@ import { POST as openExcRoute } from "../../apps/web/src/app/api/v1/admin/shipme
 import { PATCH as updateExcRoute } from "../../apps/web/src/app/api/v1/admin/shipments/[shipmentId]/exceptions/[exceptionId]/route";
 import { GET as contentRoute } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/content/route";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
+import { isoWeekOf } from "../../apps/web/src/server/services/admin-shipments";
 import { call, db, json, type Jar } from "./_helpers";
 import { buyerMemberOf, makeBuyerCompany } from "./_buyer";
 import { supplier as makeSupplier } from "./_catalog";
@@ -225,6 +226,60 @@ describe("T4-35b ASHP-01 exception causes and ASHP-02 hold / nudge flags", () =>
     expect((await pageOf(`&q=${weather.trackingNumber}`)).exceptionCauses).toEqual([{ reason: "weather", count: 1 }]);
     const none = await makeBuyerCompany(`ashp-none-${tag}`);
     expect(adminShipmentPageSchema.parse(await json(await call(listRoute, `/api/v1/admin/shipments?buyerId=${none.publicId}`, { jar: S("support").jar }))).exceptionCauses).toEqual([]);
+  });
+
+  it("D-31 onTimePerformance (WF-070, BR-ADM-08): null while FF_SUPPLIER_METRICS is off; on: 4 ISO weeks, ETA-day boundary, filters apply", async () => {
+    const tag = randomUUID().slice(0, 6);
+    const own = await makeBuyerCompany(`ashp-ontime-${tag}`);
+    const ownBuyer = await buyerMemberOf(own.id, "owner", `ashp-t-${tag}`);
+    const C = isoWeekOf(new Date()).start.getTime();
+    const dayIso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    const mk = async (deliveredAt: number, eta: number | null) => {
+      const order = await db.order.create({
+        data: {
+          id: randomUUID(), buyerCompanyId: own.id, supplierId: sup.id, createdById: ownBuyer.id, placedByUserId: ownBuyer.id,
+          status: "delivered", subtotalMinor: 1000n, totalMinor: 1000n, currency: "USD", deliveredAt: new Date(deliveredAt),
+        },
+      });
+      await db.shipment.create({
+        data: {
+          id: randomUUID(), orderId: order.id, method: "air", status: "delivered", trackingNumber: `TRK${randomUUID().slice(0, 6)}`,
+          deliveredAt: new Date(deliveredAt), eta: eta === null ? null : new Date(`${dayIso(eta)}T00:00:00Z`),
+        },
+      });
+    };
+    await mk(C, C - DAY); // this week, Monday 00:00, ETA was Sunday → delayed (the ETA day ended at 00:00)
+    await mk(C - 6 * DAY - 1, C - 6 * DAY - DAY); // last week, last instant of the ETA day → on time
+    await mk(C - 5 * DAY, C - 7 * DAY); // last week, 2 days late → delayed
+    await mk(C - 6 * DAY, null); // no ETA → not counted
+    await mk(C - 21 * DAY, C - 20 * DAY); // 3 weeks ago, early → on time
+    await mk(C - 21 * DAY - 1, C - 20 * DAY); // the week before the window → not counted
+    await mk(Date.now() + 2 * DAY, Date.now() + 3 * DAY); // stamped after the clock → not counted
+    const pageOf = async () =>
+      adminShipmentPageSchema.parse(await json(await call(listRoute, `/api/v1/admin/shipments?buyerId=${own.publicId}&limit=1`, { jar: S("finance").jar })));
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      expect((await pageOf()).onTimePerformance).toBeNull();
+    });
+    await withFlag("FF_SUPPLIER_METRICS", true, async () => {
+      const week = (k: number) => ({ weekStart: dayIso(C - k * 7 * DAY), label: isoWeekOf(new Date(C - k * 7 * DAY)).label });
+      expect((await pageOf()).onTimePerformance).toEqual([
+        { ...week(3), onTime: 1, delayed: 0 },
+        { ...week(2), onTime: 0, delayed: 0 },
+        { ...week(1), onTime: 1, delayed: 1 },
+        { ...week(0), onTime: 0, delayed: 1 },
+      ]);
+      const none = await makeBuyerCompany(`ashp-ontime-none-${tag}`);
+      const empty = adminShipmentPageSchema.parse(await json(await call(listRoute, `/api/v1/admin/shipments?buyerId=${none.publicId}`, { jar: S("support").jar })));
+      expect(empty.onTimePerformance!.map((w) => w.onTime + w.delayed)).toEqual([0, 0, 0, 0]);
+    });
+  });
+
+  it("isoWeekOf: Monday start (UTC) and ISO week numbers across a year boundary", () => {
+    expect(isoWeekOf(new Date("2026-11-19T12:00:00Z"))).toEqual({ start: new Date("2026-11-16T00:00:00Z"), label: "W47" });
+    expect(isoWeekOf(new Date("2026-11-16T00:00:00Z")).start).toEqual(new Date("2026-11-16T00:00:00Z"));
+    expect(isoWeekOf(new Date("2026-11-15T23:59:59Z")).start).toEqual(new Date("2026-11-09T00:00:00Z"));
+    expect(isoWeekOf(new Date("2027-01-01T00:00:00Z")).label).toBe("W53"); // Fri 1 Jan 2027 is in 2026-W53
+    expect(isoWeekOf(new Date("2025-12-29T00:00:00Z")).label).toBe("W1"); // Mon 29 Dec 2025 starts 2026-W01
   });
 
   it("actions.hold follows admin.orders.hold and the order status; nudgeSupplier / nudgeBuyer follow the ASHP-03 targets", async () => {
