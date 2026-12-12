@@ -35,7 +35,7 @@ import {
   visit,
   write,
 } from "./m5-helpers";
-import { NEEDS_TRADE_HARNESS, TRADE_RUNNABLE, apiAs, releaseTrade, staffApi } from "./trade";
+import { NEEDS_TRADE_HARNESS, TRADE_RUNNABLE, apiAs, recordFullReceipt, releaseTrade, staffApi } from "./trade";
 
 test.beforeEach(() => {
   test.skip(!TRADE_RUNNABLE, NEEDS_TRADE_HARNESS);
@@ -64,6 +64,9 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     const buyer = await userOn(browser, w.b.owner.email);
     await visit(buyer, `/buyer/orders/${orderId}`);
     await expect(buyer.getByTestId("order-payment-status")).toContainText("Awaiting Payment");
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): Pending Clearance needs the full amount received AND the delivery
+    // confirmed, so Finance records the buyer's payment (PAY-03) first.
+    expect((await recordFullReceipt(orderId)).status).toBe("received");
     await buyer.getByTestId("order-confirm-delivery").click();
     const confirm = buyer.getByRole("alertdialog", {
       name: new RegExp(`Confirm delivery of ${orderId}`),
@@ -150,6 +153,7 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     expect(await auditOf(reader, "Order", orderId)).not.toContain("order.completed");
     expect(await auditOf(reader, "Payment", st.payment.id)).toEqual([
       "payment.created",
+      "payment.received", // PAY-03 by Finance before the confirmation (B-13)
       "payment.pending_clearance",
       "payment.cleared",
     ]);

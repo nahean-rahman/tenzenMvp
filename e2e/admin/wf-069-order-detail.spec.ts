@@ -148,7 +148,10 @@ test.describe("@WF-069 admin order detail", () => {
       "No disputes or support tickets",
     );
     await expect(page.getByTestId("action-cancel")).toHaveCount(0); // In Transit: cancel only before Processing.
-    await expect(page.getByText(/Unlock a Document|Reassign/)).toHaveCount(0);
+    // FF_SHIPMENT_REASSIGN on (B-86, approved D-31): Operations may reassign the order's shipment (AORD-12);
+    // "Unlock a Document" (B-85) shows only while a current document is locked, and this order has none.
+    await expect(page.getByTestId(`reassign-${o.shipmentPublicId}`)).toHaveText("Reassign Shipment");
+    await expect(page.getByTestId("action-unlock_documents")).toHaveCount(0);
     await checkPage(page);
 
     // Put on hold → On Hold with the alert; audit order.on_hold.

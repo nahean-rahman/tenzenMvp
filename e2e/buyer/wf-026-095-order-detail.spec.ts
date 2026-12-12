@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { db, isolateClient } from "../auth/helpers";
 import { apiSession, signInOn } from "../journeys/m3-helpers";
+import { recordFullReceipt } from "../journeys/trade";
 import { NEEDS_DB, REMOTE } from "../remote";
 import {
   PDF_BYTES,
@@ -344,6 +345,12 @@ test.describe("@WF-095 confirm delivery", () => {
     await expect(page.getByTestId("order-report-problem")).toHaveAttribute("href", `/buyer/orders/${orderId}/dispute`);
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
+
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): Pending Clearance needs the full receipt AND the confirmation, so
+    // Finance records the buyer's payment (PAY-03) now; the page shows Payment Received after a reload.
+    expect((await recordFullReceipt(orderId)).status).toBe("received");
+    await openOrder(page, orderId);
+    await expect(page.getByTestId("order-payment-status")).toContainText("Payment Received");
 
     const trigger = page.getByTestId("order-confirm-delivery");
     await trigger.click();

@@ -10,6 +10,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { db, isolateClient } from "../auth/helpers";
 import { apiSession, signInOn } from "../journeys/m3-helpers";
+import { recordFullReceipt } from "../journeys/trade";
 import { NEEDS_DB, REMOTE } from "../remote";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../supplier/helpers";
 import { buyerCompany, placeOrder, supplierWithProduct, token } from "./m4-order-fixtures";
@@ -109,6 +110,9 @@ test.describe("@WF-095 confirm delivery: failures", () => {
     });
     expect(ev.status(), await ev.text()).toBe(201);
     await sup.dispose();
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): Finance has recorded the full receipt (PAY-03), so the confirmation
+    // below moves the payment to Pending Clearance.
+    expect((await recordFullReceipt(orderId)).status).toBe("received");
 
     await signInOn(page, b.manager.email);
     await page.goto(`/buyer/orders/${orderId}`);

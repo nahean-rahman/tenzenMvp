@@ -591,6 +591,7 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
 
     expect(await auditOf(row.id)).toEqual([
       "dispute.opened",
+      "dispute.priority_changed", // ADSP-14 above: Medium → High (B-31 approved D-31)
       "dispute.assigned",
       "dispute.investigation_started",
       "dispute.info_requested",

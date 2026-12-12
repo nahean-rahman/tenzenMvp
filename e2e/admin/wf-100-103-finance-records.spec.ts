@@ -406,7 +406,10 @@ test.describe("@WF-102 settlements", () => {
     await expect(
       page.getByTestId("finance-nav").getByRole("link", { name: "Settlements" }),
     ).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("button", { name: /Import|Reconcil/ })).toHaveCount(0); // B-18
+    // FF_BANK_RECONCILIATION on (B-18 approved D-31): the bank reconciliation panel with Import Bank Statement (the
+    // import and match journey is in wf-071-102-d31-finance.spec.ts).
+    await expect(page.getByTestId("bank-reconciliation")).toBeVisible();
+    await expect(page.getByTestId("import-statement")).toHaveText("Import Bank Statement");
     await settlementSearch(page, w.tok);
     for (const s of [sPaid, sProc, sFail])
       await expect(shown(page.getByTestId(`review-${s.publicId}`))).toBeVisible();
@@ -446,7 +449,10 @@ test.describe("@WF-102 settlements", () => {
       "href",
       `/admin/orders/${c1.order.publicId}`,
     );
-    await expect(d).not.toContainText("Fees"); // FF_PLATFORM_FEE off (B-17)
+    // FF_PLATFORM_FEE on (B-17 approved D-31, BR-FIN-07): the fee line shows, 0 % in V1 (gross = net above).
+    await expect(d).toContainText("Fees$0.00");
+    // FF_BANK_RECONCILIATION on (B-18): a paid settlement offers Record Reconciliation (STL-08).
+    await expect(page.getByTestId("settlement-reconcile")).toHaveText("Record Reconciliation");
     for (const a of ["approve", "mark-paid", "mark-failed", "retry"])
       await expect(page.getByTestId(`settlement-${a}`)).toHaveCount(0);
     await checkPage(page, "paid settlement");

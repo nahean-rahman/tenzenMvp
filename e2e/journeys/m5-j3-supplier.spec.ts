@@ -42,6 +42,7 @@ import {
   apiAs,
   auditRows,
   getJson,
+  recordFullReceipt,
   releaseTrade,
   staffApi,
 } from "./trade";
@@ -90,6 +91,9 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
     const reader = (await staffApi("super_admin", "j3-reader")).api;
     // 40,000 bags: the order (and its payment) is over $50,000.
     const { orderId } = await inTransitOrder(w, 40_000);
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): Pending Clearance needs the full amount received AND the delivery
+    // confirmed, so Finance records the buyer's payment (PAY-03) first.
+    expect((await recordFullReceipt(orderId)).status).toBe("received");
     await confirmDeliveryApi(w, orderId);
     let st = await orderState(reader, orderId);
     expect(st.status).toBe("delivered");

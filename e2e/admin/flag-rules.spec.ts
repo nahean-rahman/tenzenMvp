@@ -71,7 +71,8 @@ test.describe("@WF-090 flagging rules editor", () => {
     expect(await db.flagRule.count({ where: { id: rule.id } })).toBe(0);
   });
 
-  test("@WF-090 inquiry rules offer no Hold until M3; switching to Inquiries resets Hold to Flag (review R-4)", async ({ page }) => {
+  test("@WF-090 FF_TRADE_HOLD on (B-70): inquiry, RFQ and message rules offer Hold; switching to Inquiries keeps Hold and the rule saves as hold", async ({ page }) => {
+    test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["super_admin"]);
     await page.goto("/admin/settings/verification");
     await ready(page);
@@ -81,20 +82,26 @@ test.describe("@WF-090 flagging rules editor", () => {
     await editor.getByRole("combobox", { name: "Action" }).click();
     await page.getByRole("option", { name: "Hold for moderation" }).click();
     await expect(editor.getByRole("combobox", { name: "Action" })).toContainText("Hold for moderation");
-    await editor.getByRole("combobox", { name: "Applies to" }).click();
-    await page.getByRole("option", { name: "Inquiries" }).click();
-    // The shared flagRuleActionsFor() list (the server answers 422 not_available for hold on inquiries).
-    await expect(editor.getByRole("combobox", { name: "Action" })).not.toContainText("Hold for moderation");
-    await editor.getByRole("combobox", { name: "Action" }).click();
-    await expect(page.getByRole("option", { name: "Hold for moderation" })).toHaveCount(0);
-    await expect(page.getByRole("option", { name: "Flag for review" })).toHaveCount(1);
-    await page.keyboard.press("Escape");
-    // Products still offer Hold.
-    await editor.getByRole("combobox", { name: "Applies to" }).click();
-    await page.getByRole("option", { name: "Products" }).click();
-    await editor.getByRole("combobox", { name: "Action" }).click();
-    await expect(page.getByRole("option", { name: "Hold for moderation" })).toHaveCount(1);
-    await page.keyboard.press("Escape");
+    // The shared flagRuleActionsFor() list: with FF_TRADE_HOLD on hold applies to inquiry, RFQ and message too.
+    for (const target of ["RFQs", "Messages", "Inquiries"]) {
+      await editor.getByRole("combobox", { name: "Applies to" }).click();
+      await page.getByRole("option", { name: target, exact: true }).click();
+      await expect(editor.getByRole("combobox", { name: "Action" }), target).toContainText("Hold for moderation");
+      await editor.getByRole("combobox", { name: "Action" }).click();
+      await expect(page.getByRole("option", { name: "Hold for moderation" }), target).toHaveCount(1);
+      await expect(page.getByRole("option", { name: "Flag for review" }), target).toHaveCount(1);
+      await page.keyboard.press("Escape");
+    }
+    // The server accepts hold on an inquiry rule (no 422 not_available). Keywords no other run's content contains.
+    const name = unique("E2E Inquiry hold");
+    await page.getByTestId("rule-name").fill(name);
+    const kw = `zzh${Date.now().toString(36)}`;
+    await page.getByTestId("rule-keywords").fill(`${kw}a`);
+    await page.getByTestId("rule-save").click();
+    await expect(page.getByText(`${name} created`)).toBeVisible();
+    const rule = await db.flagRule.findFirstOrThrow({ where: { name } });
+    expect([rule.target, rule.action]).toEqual(["inquiry", "hold"]);
+    await db.flagRule.delete({ where: { id: rule.id } });
   });
 
   test("@WF-090 a numeric-range rule validates its range", async ({ page }) => {

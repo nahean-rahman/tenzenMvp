@@ -191,7 +191,9 @@ test.describe("@WF-053 @WF-054 supplier finance", () => {
       "href",
       `/supplier/orders/${b.stO.publicId}`,
     );
-    await expect(d).not.toContainText("Fees"); // B-17
+    // FF_PLATFORM_FEE on (B-17 approved D-31, BR-FIN-07): the fee line shows, 0 % in V1, so gross equals net.
+    const fees = d.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Fees$/ }) });
+    await expect(fees.locator("dd")).toHaveText("$0.00");
     await checkPage(page, "supplier settlement");
   });
 

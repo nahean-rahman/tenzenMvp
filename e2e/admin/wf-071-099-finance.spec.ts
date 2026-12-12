@@ -237,8 +237,13 @@ test.describe("@WF-071 settlement operations", () => {
     );
     await expect(page.getByTestId("create-settlement")).toBeVisible();
     await expect(page.getByTestId("finance-export")).toBeVisible();
-    // No "Post Adjustment" / "Reconciliation" while FF_BANK_RECONCILIATION is off (B-18).
-    await expect(page.getByRole("button", { name: /Post Adjustment|Reconcil/ })).toHaveCount(0);
+    // FF_BANK_RECONCILIATION on (B-18 approved D-31): Finance may post a reasoned adjustment, and the batches panel links
+    // to the bank reconciliation on WF-102 (the journeys are in wf-071-102-d31-finance.spec.ts).
+    await expect(page.getByTestId("post-adjustment")).toHaveText("Post Adjustment");
+    await expect(page.getByRole("link", { name: "Reconciliation", exact: true })).toHaveAttribute(
+      "href",
+      "/admin/finance/settlements#bank-lines-heading",
+    );
 
     // All: the four payments of this world.
     await search(page, w.tok);

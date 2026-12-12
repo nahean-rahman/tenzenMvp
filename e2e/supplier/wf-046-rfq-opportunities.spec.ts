@@ -254,7 +254,7 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await buyer.api.dispose();
   });
 
-  test("@WF-046 save → listed under Saved; Not interested hides it for this user only", async ({
+  test("@WF-046 save → listed under Saved; Not interested hides it for the company with Undo and a Hidden list (B-72)", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -285,18 +285,18 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await expect(item(page, rfq.id)).toBeVisible();
     await checkPage(page);
 
-    // Not interested (FF_RFQ_FEED_RULES off): hidden for this user, no Undo, no Hidden list.
+    // Not interested (FF_RFQ_FEED_RULES on, B-72 approved D-31, BR-RFQ-19): hidden for the whole supplier company, with
+    // Undo on the collapsed card and a "Hidden" list (SRFQ-06).
     await page.goto(feed(tok, "view=all"));
     await card.getByRole("button", { name: "Not Interested" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("rfq-feed-notice")).toContainText(
-      `${rfq.id} is hidden for you. Your teammates still see it.`,
+      `${rfq.id} is hidden for your company. Find it under Hidden.`,
     );
-    // A11Y-04: the button is gone; with no other card left, focus moves to the notice, not to <body>.
-    await expect(page.getByTestId("rfq-feed-notice")).toBeFocused();
+    // A11Y-04: the button is gone; focus moves to Undo on the collapsed card, not to <body>.
     await expect(card).toContainText("is hidden as not interested");
-    await expect(card.getByRole("button", { name: "Undo" })).toHaveCount(0);
-    await expect(page.getByTestId("rfq-tab-hidden")).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Undo" })).toBeFocused();
+    await expect(page.getByTestId("rfq-tab-hidden")).toHaveText("Hidden");
     await page.reload();
     await expect(page.getByTestId("rfq-feed-empty")).toBeVisible();
     await expect(items(page)).toHaveCount(0);
@@ -307,13 +307,25 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     expect(rows).toEqual([{ userId: s.owner.id }]);
     await checkPage(page);
 
-    // A teammate still sees it, and has saved nothing (saved is per user).
+    // A teammate no longer sees it in the feed (per company), finds it under Hidden, and has saved nothing (saved is
+    // per user).
     await switchUser(page, s.members.sales!.email);
+    await page.goto(feed(tok, "view=all"));
+    await expect(page.getByTestId("rfq-feed-empty")).toBeVisible();
+    await expect(item(page, rfq.id)).toHaveCount(0);
+    await page.goto(`/supplier/rfqs/saved?q=${tok}`);
+    await expect(page.getByTestId("rfq-feed-empty")).toBeVisible();
+    await page.goto(feed(tok, "hidden=1"));
+    await expect(page.getByTestId("rfq-tab-hidden")).toHaveAttribute("aria-current", "page");
+    const hidden = item(page, rfq.id);
+    await expect(hidden).toContainText("is hidden as not interested");
+    // The teammate's Undo restores it for the company (SRFQ-06 deletes the company's dismissal).
+    await hidden.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("rfq-feed-notice")).toContainText(`${rfq.id} shows in your RFQ feed again.`);
+    await expect.poll(() => db.rfqDismissal.count({ where: { supplierId: s.companyId } })).toBe(0);
     await page.goto(feed(tok, "view=all"));
     await expect(item(page, rfq.id)).toBeVisible();
     await expect(item(page, rfq.id)).not.toContainText("is hidden as not interested");
-    await page.goto(`/supplier/rfqs/saved?q=${tok}`);
-    await expect(page.getByTestId("rfq-feed-empty")).toBeVisible();
     await buyer.api.dispose();
   });
 

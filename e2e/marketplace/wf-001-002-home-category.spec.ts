@@ -16,6 +16,7 @@ import {
   isMobile,
   signIn,
 } from "../supplier/helpers";
+import { expectCardMetrics, type CardMetrics } from "./supplier-metrics";
 
 interface CategoryNode {
   id: string;
@@ -28,7 +29,7 @@ interface Home {
   categories: CategoryNode[];
   recommendedCategories: { id: string; slug: string; name: string }[];
   featuredProducts: { id: string; name: string }[];
-  verifiedSuppliers: { id: string; name: string }[];
+  verifiedSuppliers: ({ id: string; name: string } & CardMetrics)[];
   sourcingHubs: { key: string; label: string; productCount: number }[];
   stats: { verifiedSuppliers: number; liveProducts: number; buyerCountries: number };
 }
@@ -141,15 +142,18 @@ test.describe("@WF-001 homepage", () => {
       await expect(root.getByTestId("home-featured")).toContainText(p.name);
     const suppliers = root.getByTestId("home-suppliers").getByRole("article");
     await expect(suppliers).toHaveCount(data.verifiedSuppliers.length);
-    // FF_SUPPLIER_METRICS off (B-23): metrics read "—", never a rating.
-    await expect(suppliers.first()).toContainText("—");
-    await expect(root.getByTestId("home-suppliers")).not.toContainText(/★|4\.8|Responds in/);
+    // FF_SUPPLIER_METRICS / FF_SUPPLIER_REVIEWS on (B-23 approved D-31): each card shows the API's metrics, and a rating
+    // only when the supplier has reviews; no invented wireframe text.
+    for (const sup of data.verifiedSuppliers)
+      await expectCardMetrics(suppliers.filter({ hasText: sup.name }).first(), sup);
+    await expect(root.getByTestId("home-suppliers")).not.toContainText(/Responds in/);
     await expect(root.getByTestId("home-hub")).toHaveCount(data.sourcingHubs.length);
     await expect(root.getByTestId("home-hub").first()).toHaveAttribute(
       "href",
       /\/search\?type=products&district=/,
     );
-    // BR-DISC-09 off: the launch order.
+    // FF_DISCOVERY_PERSONALIZATION on (B-60 approved D-31, BR-DISC-09): a guest gets the categories ranked by product
+    // views in the last 30 days, in the order CATL-01 returns them.
     await expect(root.getByTestId("home-recommended").getByRole("link")).toHaveText(
       data.recommendedCategories.map((c) => c.name),
     );

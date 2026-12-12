@@ -52,6 +52,7 @@ import {
   apiAs,
   auditRows,
   getJson,
+  recordFullReceipt,
   releaseTrade,
   staffApi,
 } from "./trade";
@@ -127,6 +128,9 @@ test.describe("@J4 admin & operations journey", () => {
     const supApi = await apiAs(w.s.owner.email);
     const buyerApi = await apiAs(w.b.owner.email);
     const { orderId } = await inTransitOrder(w);
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): Pending Clearance needs the full amount received AND the delivery
+    // confirmed, so Finance records the buyer's payment (PAY-03) first.
+    expect((await recordFullReceipt(orderId)).status).toBe("received");
     await confirmDeliveryApi(w, orderId);
     await clearanceClock(w, orderId, 3);
     let st = await orderState(reader, orderId);
@@ -387,6 +391,7 @@ test.describe("@J4 admin & operations journey", () => {
     if (isOnce()) expect(dispActions.slice(8)).toEqual(["dispute.closed"]);
     expect(await auditOf(reader, "Payment", st.payment.id)).toEqual([
       "payment.created",
+      "payment.received", // PAY-03 by Finance before the confirmation (B-13)
       "payment.pending_clearance",
       "payment.on_hold",
       "payment.released",

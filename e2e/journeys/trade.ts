@@ -500,6 +500,25 @@ export const adminPayment = (reader: APIRequestContext, paymentId: string) =>
   getJson<AdminPayment>(reader, `/api/v1/admin/finance/payments/${paymentId}`);
 
 /**
+ * PAY-03 by a Finance user: records the full receipt of the order's payment, as Finance does when the buyer's money
+ * arrives. B-13 (approved D-31, FF_PAYMENT_INSTALMENTS on): Pending Clearance needs the full amount received AND the
+ * delivery confirmed, so a journey records the receipt before (or after) the confirmation; recorded after it, the
+ * payment moves to Pending Clearance at once, eligible 3 days after the confirmation. Returns the payment after PAY-03.
+ */
+export async function recordFullReceipt(orderId: string, reference = `RCPT-${randomUUID().slice(0, 8)}`) {
+  const { api } = await staffApi("finance", "receipt");
+  const o = await adminOrder(api, orderId);
+  expect(o.payment, `${orderId} has a payment record`).not.toBeNull();
+  const res = await paced(() =>
+    api.post(`/api/v1/admin/finance/payments/${o.payment!.id}/record-received`, {
+      headers: { "idempotency-key": randomUUID() },
+      data: { receivedAt: new Date(Date.now() - 60_000).toISOString(), reference },
+    }),
+  );
+  return (await body(res, 200, `PAY-03 record-received ${orderId}`)) as AdminPayment;
+}
+
+/**
  * TSUP-08 (TSUP mode) or the run's database (DB mode): the stored facts of an order no product API shows — the
  * order's clearance_eligible_at and each shipment's delivery-evidence count.
  */
