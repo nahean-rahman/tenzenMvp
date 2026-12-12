@@ -59,6 +59,7 @@ import {
   type OrderMessagePage,
 } from "./api";
 import { countryName, dayInstant, describeOrderActionFailure, PAYMENT_TERMS_LABELS } from "./labels";
+import { SupplierReviewCard } from "./supplier-review-card";
 
 type Loaded<T> = { state: "loading" } | { state: "error"; failure: ApiFailure } | { state: "ready"; data: T };
 type Notice = { tone: "success" | "error" | "info"; title: string; body?: string } | null;
@@ -100,8 +101,9 @@ const toDocument = (d: OrderDocumentList["items"][number]): DocumentItem => ({
  * Pending), confirm delivery (In Transit / Delivered, owner and manager), reorder (Completed), and "Report a problem"
  * (`actions.reportProblem`, DSP-01 window, T5-19) → `/buyer/orders/:id/dispute`. The order's disputes (ORD-06
  * `disputes`) link to their case (`?case=`), and the payment card links to Invoices & Payments (WF-028) for callers
- * with `buyer.finance.view`; both are M5 entry points (T5-19, unconditional since T6-00). Not built: review
- * (FF_SUPPLIER_REVIEWS off), Request Return / Refund (D-06), Download PO. Impersonation is read-only.
+ * with `buyer.finance.view`; both are M5 entry points (T5-19, unconditional since T6-00). "Rate this supplier"
+ * (ORD-14, BR-ORD-26) on a Completed order while FF_SUPPLIER_REVIEWS is on, then the stored review. Not built: Request
+ * Return / Refund (D-06), Download PO. Impersonation is read-only.
  */
 export function OrderDetail({
   orderId,
@@ -230,7 +232,7 @@ export function OrderDetail({
 
   const o = order.data;
   const act = readOnly
-    ? { cancel: false, confirmDelivery: false, reorder: false, message: false, submit: false, reportProblem: false }
+    ? { cancel: false, confirmDelivery: false, reorder: false, message: false, submit: false, reportProblem: false, review: false }
     : o.actions;
   const lateCancel = o.effectiveStatus === "cancelled" && o.status !== "cancelled";
   const shipment = o.shipments[0] ?? null;
@@ -629,6 +631,24 @@ export function OrderDetail({
               )}
             </Card>
           ) : null}
+
+          {/* WF-026 review (ORD-14, BR-ORD-26, FF_SUPPLIER_REVIEWS): form while `actions.review`, then the stored review. */}
+          <SupplierReviewCard
+            orderId={o.id}
+            supplierName={o.supplier.name}
+            review={o.review}
+            canReview={act.review}
+            onReviewed={(review) => {
+              if (review) {
+                setOrder({
+                  state: "ready",
+                  data: { ...o, review, actions: { ...o.actions, review: false } },
+                });
+                show({ tone: "success", title: "Review submitted", body: `Thank you. Your rating of ${o.supplier.name} is saved.` });
+              }
+              void loadOrder(true);
+            }}
+          />
 
           <Card className="flex flex-col gap-3" data-testid="order-tabs">
             <Tabs

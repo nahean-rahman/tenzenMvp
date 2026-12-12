@@ -791,8 +791,8 @@ describe("ORD-13 reorder (BR-ORD-19)", () => {
   });
 });
 
-// ---- ORD-14 (proposed) ----------------------------------------------------------------------------------------------
-describe("ORD-14 review supplier (proposed, FF_SUPPLIER_REVIEWS)", () => {
+// ---- ORD-14 (BR-ORD-26 approved D-31) -------------------------------------------------------------------------------
+describe("ORD-14 review supplier (BR-ORD-26, FF_SUPPLIER_REVIEWS)", () => {
   it("404 while the flag is off", async () => {
     const b = await buyer();
     const done = await orderIn(b, "completed");
@@ -801,22 +801,54 @@ describe("ORD-14 review supplier (proposed, FF_SUPPLIER_REVIEWS)", () => {
     });
   });
 
-  it("flag on: 201 with an audit row; a second review 409 already_exists; not Completed 409; viewer 403; other company 404", async () => {
+  it("flag on: 201 stores a supplier_reviews row and its audit row; a second review 409 already_exists; not Completed 409; viewer 403; other company 404", async () => {
     const b = await buyer();
     const other = await buyer();
     const done = await orderIn(b, "completed");
     const proc = await orderIn(b, "processing");
     await withFlag("FF_SUPPLIER_REVIEWS" as FlagKey, true, async () => {
-      const r = await req(review, ordPath(done.publicId, "/review"), { jar: b.owner.jar, params: { orderId: done.publicId }, body: { rating: 4, comment: "On time (fictional)" } });
+      const before = await req(getOrder, ordPath(done.publicId), { jar: b.owner.jar, params: { orderId: done.publicId } });
+      expect(before.body).toMatchObject({ review: null, actions: { review: true } });
+      // A viewer may read but not review (no form on WF-026).
+      expect((await req(getOrder, ordPath(done.publicId), { jar: b.viewer.jar, params: { orderId: done.publicId } })).body.actions.review).toBe(false);
+      const r = await req(review, ordPath(done.publicId, "/review"), { jar: b.owner.jar, params: { orderId: done.publicId }, body: { rating: 4, comment: "  On time (fictional)  " } });
       expect(r.status).toBe(201);
       expect(supplierReviewSchema.parse(r.body)).toMatchObject({ orderId: done.publicId, rating: 4, comment: "On time (fictional)" });
+      // BR-ORD-26: the review lives in supplier_reviews (B-23 D-31), keyed by order, with supplier, buyer and author.
+      const row = await db.supplierReview.findUniqueOrThrow({ where: { orderId: done.id } });
+      expect(row).toMatchObject({ id: r.body.id, supplierId: S.id, buyerCompanyId: b.company.id, authorUserId: b.owner.id, rating: 4, comment: "On time (fictional)" });
       expect(await auditActions(done.id)).toEqual(["order.reviewed"]);
+      const auditRow = await db.auditLog.findFirstOrThrow({ where: { entityId: done.id, action: "order.reviewed" } });
+      expect(auditRow).toMatchObject({ actorId: b.owner.id, after: { rating: 4, comment: "On time (fictional)" }, metadata: { supplierId: S.id, reviewId: row.id } });
       const detail = await req(getOrder, ordPath(done.publicId), { jar: b.owner.jar, params: { orderId: done.publicId } });
       expect(detail.body.actions.review).toBe(false);
+      expect(buyerOrderSchema.parse(detail.body).review).toEqual(r.body);
       expect((await req(review, ordPath(done.publicId, "/review"), { jar: b.owner.jar, params: { orderId: done.publicId }, body: { rating: 5 } })).body.error.details.reason).toBe("already_exists");
       expect((await req(review, ordPath(proc.publicId, "/review"), { jar: b.owner.jar, params: { orderId: proc.publicId }, body: { rating: 5 } })).status).toBe(409);
       expect((await req(review, ordPath(done.publicId, "/review"), { jar: b.viewer.jar, params: { orderId: done.publicId }, body: { rating: 5 } })).status).toBe(403);
       expect((await req(review, ordPath(done.publicId, "/review"), { jar: other.owner.jar, params: { orderId: done.publicId }, body: { rating: 5 } })).status).toBe(404);
+      for (const bad of [{ rating: 0 }, { rating: 6 }, { rating: 4.5 }, { rating: 3, comment: "x".repeat(2001) }]) {
+        const other2 = await orderIn(b, "completed");
+        expect((await req(review, ordPath(other2.publicId, "/review"), { jar: b.owner.jar, params: { orderId: other2.publicId }, body: bad })).status).toBe(422);
+      }
+      expect(await db.supplierReview.count({ where: { orderId: done.id } })).toBe(1);
+    });
+    // Flag off: the stored review is not shown on the order either.
+    await withFlag("FF_SUPPLIER_REVIEWS" as FlagKey, false, async () => {
+      const detail = await req(getOrder, ordPath(done.publicId), { jar: b.owner.jar, params: { orderId: done.publicId } });
+      expect(detail.body).toMatchObject({ review: null, actions: { review: false } });
+    });
+  });
+
+  it("flag on: two concurrent reviews of one order store exactly one (one 201, one 409)", async () => {
+    const b = await buyer();
+    const done = await orderIn(b, "completed");
+    await withFlag("FF_SUPPLIER_REVIEWS" as FlagKey, true, async () => {
+      const send = (rating: number) =>
+        req(review, ordPath(done.publicId, "/review"), { jar: b.owner.jar, params: { orderId: done.publicId }, body: { rating } });
+      const results = await Promise.all([send(5), send(2)]);
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(await db.supplierReview.count({ where: { orderId: done.id } })).toBe(1);
     });
   });
 });

@@ -12,6 +12,8 @@ import type {
   VerificationLevel,
 } from "@tenzen/ui";
 import type { productCard, supplierCards } from "@/server/services/catalog/cards";
+import { formatQuantity } from "@tenzen/ui";
+import { displayQuantity, displayUnitFor, displayUnitPrice, type UnitSystem } from "@/lib/units";
 
 export type ProductCardDto = ReturnType<typeof productCard>;
 export type SupplierCardDto = Awaited<ReturnType<typeof supplierCards>>[number];
@@ -68,23 +70,76 @@ export const supplierHref = (s: { slug: string; id: string }) => `/s/${s.slug}-$
 export const supplierPlace = (s: { district: string | null; division: string | null }) =>
   s.district ?? s.division ?? undefined;
 
-function displayRange(p: ProductCardDto): PriceRange | null {
+function displayRange(p: ProductCardDto, units: UnitSystem | null): PriceRange | null {
   const d = p.displayPrice;
   const min = d.min ?? d.max;
   const max = d.max ?? d.min;
   if (!min || !max || !isCurrency(d.currency)) return null;
   const u = unitLabel(p.unit);
-  return {
-    minMinor: min.amountMinor,
-    maxMinor: max.amountMinor,
-    currency: d.currency,
-    unit: typeof u === "string" ? u || undefined : u.one,
-    approx: d.converted,
-  };
+  return priceRangeInUnits(
+    {
+      minMinor: min.amountMinor,
+      maxMinor: max.amountMinor,
+      currency: d.currency,
+      unit: typeof u === "string" ? u || undefined : u.one,
+      approx: d.converted,
+    },
+    p.unit,
+    units,
+  );
 }
 
+/**
+ * BR-ACC-16: a price per convertible unit (e.g. per kg) shown per the viewer's unit (per lb), marked ≈. Display only;
+ * the range is returned unchanged when the stored unit does not convert or there is no preference.
+ */
+export function priceRangeInUnits(
+  r: PriceRange,
+  unit: string | null | undefined,
+  units: UnitSystem | null,
+): PriceRange {
+  const lo = displayUnitPrice(r.minMinor, unit, units);
+  const hi = displayUnitPrice(r.maxMinor, unit, units);
+  return lo && hi
+    ? { ...r, minMinor: lo.minor, maxMinor: hi.minor, unit: lo.unit.one, approx: true }
+    : r;
+}
+
+/** The label a stored unit shows as for the viewer (the converted unit, else the usual label). */
+export function shownUnitLabel(
+  unit: string | null | undefined,
+  units: UnitSystem | null,
+): UnitLabel | string {
+  return displayUnitFor(unit, units)?.label ?? unitLabel(unit);
+}
+
+/** "1,102.3 lb" for a stored "500 kg" with the imperial preference; the stored quantity otherwise. */
+export function formatShownQuantity(
+  n: number,
+  unit: string | null | undefined,
+  units: UnitSystem | null,
+): string {
+  const q = displayMoq(n, unit, units);
+  return formatQuantity(q.quantity, q.unit);
+}
+
+/** MOQ for display: converted to the viewer's unit system when the stored unit converts (BR-ACC-16, ≈). */
+export function displayMoq(
+  moq: number,
+  unit: string | null | undefined,
+  units: UnitSystem | null,
+): { quantity: number; unit: UnitLabel | string } {
+  const q = displayQuantity(moq, unit, units, unitLabel(unit));
+  return { quantity: q.value, unit: q.unit };
+}
+
+/**
+ * Card props for a public product. `units` is the viewer's display unit system (BR-ACC-16, FF_UNIT_PREFERENCE; null =
+ * as stored): the price unit and MOQ convert for display only. Inquiry / order targets keep the stored unit.
+ */
 export function productCardProps(
   p: ProductCardDto,
+  units: UnitSystem | null = null,
 ): Omit<
   ProductCardProps,
   "variant" | "saveSlot" | "primaryAction" | "secondaryAction" | "linkComponent"
@@ -104,8 +159,8 @@ export function productCardProps(
       verificationLevel: level(p.supplier.verificationLevel),
       years: p.supplier.yearsInBusiness,
     },
-    price: displayRange(p),
-    moq: p.moq ? { quantity: p.moq, unit: unitLabel(p.unit) } : null,
+    price: displayRange(p, units),
+    moq: p.moq ? displayMoq(p.moq, p.unit, units) : null,
     leadTime: p.leadTimeDays ? { maxDays: p.leadTimeDays } : null,
     ...(place ? { origin: `${place}, BD` } : {}),
     certifications: p.certifications,
@@ -142,6 +197,7 @@ export function supplierCardProps(
     mainCategories: s.mainCategories.map((c) => c.name),
     exportMarkets: s.exportMarkets.map(exportMarketLabel),
     ...metricTexts(s.metrics),
+    rating: s.rating,
     products: s.productThumbnails.flatMap((t) =>
       t.thumbnailUrl ? [{ src: t.thumbnailUrl, alt: t.name }] : [],
     ),

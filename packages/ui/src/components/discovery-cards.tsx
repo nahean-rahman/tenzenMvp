@@ -18,6 +18,7 @@ import { Button, IconButton } from "./button";
 import { DefaultLink, type LinkComponent } from "./link";
 import { IMAGE_SIZES, responsiveImage } from "../lib/responsive-image";
 import { Avatar, RecordId } from "./misc";
+import { RatingSummary } from "./rating";
 import { LoadingRegion, Skeleton, SkeletonProductCard } from "./skeleton";
 import { focusRing } from "./ui-classes";
 
@@ -565,6 +566,8 @@ export interface SupplierCardProps {
   /** Null while FF_SUPPLIER_METRICS is off or there is no data: shown as "—". */
   responseRate?: string | null;
   responseTime?: string | null;
+  /** Buyer rating (BR-ORD-26, FF_SUPPLIER_REVIEWS): null while the flag is off or there are no reviews (hidden). */
+  rating?: { average: number; count: number } | null;
   /** Up to 3 product thumbnails. */
   products?: readonly CardImage[];
   saveSlot?: ReactNode;
@@ -592,6 +595,7 @@ export function SupplierCard({
   exportMarkets = [],
   responseRate,
   responseTime,
+  rating,
   products = [],
   saveSlot,
   primaryAction,
@@ -640,6 +644,7 @@ export function SupplierCard({
           </H>
           <div className="flex flex-wrap items-center gap-2">
             <VerificationBadge level={verificationLevel} />
+            <RatingSummary rating={rating} variant="compact" data-testid="supplier-card-rating" />
           </div>
           {facts.length ? (
             <p className="t-small text-ink-muted [overflow-wrap:anywhere]">{facts.join(" · ")}</p>

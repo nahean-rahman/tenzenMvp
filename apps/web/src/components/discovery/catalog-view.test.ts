@@ -3,7 +3,9 @@
 import { describe, expect, it } from "vitest";
 import {
   categoryHref,
+  formatShownQuantity,
   productCardProps,
+  shownUnitLabel,
   supplierCardProps,
   unitLabel,
   type ProductCardDto,
@@ -84,6 +86,32 @@ describe("productCardProps", () => {
       displayPrice: { ...product.displayPrice, min: null, max: null },
     } as ProductCardDto);
     expect(p.price).toBeNull();
+  });
+  it("BR-ACC-16: converts the price unit and MOQ of a convertible unit for the viewer's units only", () => {
+    const kg = {
+      ...product,
+      unit: "kg",
+      moq: 500,
+      displayPrice: { ...product.displayPrice, currency: "USD", min: { amountMinor: 250, currency: "USD" }, max: { amountMinor: 400, currency: "USD" }, converted: false },
+    } as ProductCardDto;
+    expect(productCardProps(kg).price).toMatchObject({ minMinor: 250, maxMinor: 400, unit: "kg", approx: false });
+    expect(productCardProps(kg, "metric").moq).toEqual({ quantity: 500, unit: { one: "kg", other: "kg" } });
+    const imp = productCardProps(kg, "imperial");
+    expect(imp.price).toEqual({ minMinor: 113, maxMinor: 181, currency: "USD", unit: "lb", approx: true });
+    expect(imp.moq).toEqual({ quantity: 1102, unit: { one: "lb", other: "lb" } });
+    // Counted units never convert.
+    expect(productCardProps(product, "imperial").price).toEqual(productCardProps(product).price);
+    expect(productCardProps(product, "imperial").moq).toEqual(productCardProps(product).moq);
+  });
+});
+
+describe("unit display helpers (BR-ACC-16)", () => {
+  it("shownUnitLabel and formatShownQuantity follow the preference", () => {
+    expect(shownUnitLabel("kg", null)).toEqual({ one: "kg", other: "kg" });
+    expect(shownUnitLabel("kg", "imperial")).toEqual({ one: "lb", other: "lb" });
+    expect(formatShownQuantity(500, "kg", "imperial")).toBe("1,102 lb");
+    expect(formatShownQuantity(100, "yard", "metric")).toBe("91.4 Metres");
+    expect(formatShownQuantity(1000, "pc", "imperial")).toBe("1,000 Pieces");
   });
 });
 

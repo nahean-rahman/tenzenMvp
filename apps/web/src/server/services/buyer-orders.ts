@@ -76,7 +76,10 @@ type Flags = Record<FlagKey, boolean>;
 export const MAX_ORDER_LINES = 50;
 /** ORD-05 `includeLines=true` page size cap. */
 export const MAX_LIST_LIMIT_WITH_LINES = 20;
-/** The audit action that stores a supplier review while FF_SUPPLIER_REVIEWS is on (B-23: no review table in M4). */
+/**
+ * The audit action every ORD-14 review writes (BR-ORD-26, B-23 approved D-31). The review itself lives in
+ * `supplier_reviews` since migration 20261212300000_d31_discovery_trust, which copied the M4 audit-only reviews.
+ */
 export const ORDER_REVIEW_AUDIT_ACTION = "order.reviewed";
 
 // ---- Caller and ownership -------------------------------------------------------------------------------------------
@@ -232,13 +235,11 @@ async function recomputeTotals(tx: Prisma.TransactionClient, orderId: string): P
 }
 
 // ---- DTOs -----------------------------------------------------------------------------------------------------------
-async function reviewedOrderIds(orderIds: readonly string[]): Promise<Set<string>> {
-  if (!orderIds.length) return new Set();
-  const rows = await db().auditLog.findMany({
-    where: { action: ORDER_REVIEW_AUDIT_ACTION, entityType: "Order", entityId: { in: [...orderIds] } },
-    select: { entityId: true },
-  });
-  return new Set(rows.map((r) => r.entityId!).filter(Boolean));
+const reviewSelect = { id: true, rating: true, comment: true, createdAt: true } as const;
+
+/** components/schemas/SupplierReview (ORD-14 response and BuyerOrder.review). */
+function reviewDto(r: { id: string; rating: number; comment: string | null; createdAt: Date }, orderPublicId: string) {
+  return { id: r.id, orderId: orderPublicId, rating: r.rating, comment: r.comment, createdAt: r.createdAt.toISOString() };
 }
 
 /** components/schemas/BuyerOrderActions (BR-GEN-10): viewers get every action false. */
@@ -285,9 +286,18 @@ export async function buyerOrderView(ctx: SessionContext, orderId: string, flags
   const o = await db().order.findUniqueOrThrow({ where: { id: orderId }, select: orderViewSelect });
   const f = flags ?? (await getFlags());
   const { core, supplierRef, parts } = await orderDetailCore(db(), ctx, o, at, "party");
-  const reviewed = o.status === "completed" && (await reviewedOrderIds([o.id])).has(o.id);
+  // BR-ORD-26: the order's review (one per Completed order). Shown only while FF_SUPPLIER_REVIEWS is on.
+  const review =
+    o.status === "completed" ? await db().supplierReview.findUnique({ where: { orderId: o.id }, select: reviewSelect }) : null;
   const disputes = await orderDisputeRefs(db(), ctx, o);
-  return { ...core, supplier: supplierRef, ...parts, disputes, actions: buyerOrderActions(ctx, o, at, f, reviewed) };
+  return {
+    ...core,
+    supplier: supplierRef,
+    ...parts,
+    disputes,
+    review: f.FF_SUPPLIER_REVIEWS === true && review ? reviewDto(review, o.publicId) : null,
+    actions: buyerOrderActions(ctx, o, at, f, review !== null),
+  };
 }
 
 // ---- ORD-05 list ----------------------------------------------------------------------------------------------------
@@ -900,37 +910,53 @@ export async function reorder(ctx: SessionContext, publicId: string, meta: Reque
   return { order: await buyerOrderView(ctx, result.id, flags), skippedLines: result.skipped };
 }
 
-// ---- ORD-14 review supplier (proposed, FF_SUPPLIER_REVIEWS; the route answers 404 while off) -----------------------
+// ---- ORD-14 review supplier (BR-ORD-26 approved D-31, FF_SUPPLIER_REVIEWS; the route answers 404 while off) --------
 export async function reviewSupplier(ctx: SessionContext, publicId: string, input: { rating: number; comment?: string }, meta: RequestMeta) {
   assertOrderWriteAllowed(ctx);
   const row = await ownOrder(ctx, publicId, "buyer.reviews.write");
   const caller = buyerCaller(ctx, "buyer.reviews.write", meta);
   const flags = await getFlags();
   const comment = input.comment?.trim() || null;
-  const review = await runTradeTransaction(
-    async (t) => {
-      const locked = (await lockOrders(t, [row.id]))[0];
-      assertLockedOwn(locked, row.buyerCompanyId);
-      if (locked.status !== "completed") throw new InvalidTransitionError("order", locked.status, locked.status, "review");
-      const prior = await t.tx.auditLog.findFirst({ where: { action: ORDER_REVIEW_AUDIT_ACTION, entityType: "Order", entityId: locked.id }, select: { id: true } });
-      if (prior) throw conflict("already_exists", "You already reviewed this order.");
-      // B-23: reviews are stored only as their audit row until the founder decides where they live and are shown.
-      await audit(t.tx, {
-        actor: caller.audit,
-        action: ORDER_REVIEW_AUDIT_ACTION,
-        entityType: "Order",
-        entityId: locked.id,
-        entityPublicId: locked.publicId,
-        after: { rating: input.rating, comment },
-        metadata: { supplierId: locked.supplierId },
-        meta,
-      });
-      return t.tx.auditLog.findFirstOrThrow({
-        where: { action: ORDER_REVIEW_AUDIT_ACTION, entityType: "Order", entityId: locked.id },
-        select: { id: true, createdAt: true },
-      });
-    },
-    { flags },
-  );
-  return { id: review.id, orderId: publicId, rating: input.rating, comment, createdAt: review.createdAt.toISOString() };
+  const alreadyReviewed = () => conflict("already_exists", "You already reviewed this order.");
+  let review: { id: string; rating: number; comment: string | null; createdAt: Date };
+  try {
+    review = await runTradeTransaction(
+      async (t) => {
+        const locked = (await lockOrders(t, [row.id]))[0];
+        assertLockedOwn(locked, row.buyerCompanyId);
+        if (locked.status !== "completed") throw new InvalidTransitionError("order", locked.status, locked.status, "review");
+        // One review per Completed order (BR-ORD-26): the order row lock serialises writers; the unique index on
+        // supplier_reviews.order_id is the backstop (P2002 below).
+        const prior = await t.tx.supplierReview.findUnique({ where: { orderId: locked.id }, select: { id: true } });
+        if (prior) throw alreadyReviewed();
+        const created = await t.tx.supplierReview.create({
+          data: {
+            orderId: locked.id,
+            supplierId: locked.supplierId,
+            buyerCompanyId: locked.buyerCompanyId,
+            authorUserId: ctx.user.id,
+            rating: input.rating,
+            comment,
+          },
+          select: reviewSelect,
+        });
+        await audit(t.tx, {
+          actor: caller.audit,
+          action: ORDER_REVIEW_AUDIT_ACTION,
+          entityType: "Order",
+          entityId: locked.id,
+          entityPublicId: locked.publicId,
+          after: { rating: input.rating, comment },
+          metadata: { supplierId: locked.supplierId, reviewId: created.id },
+          meta,
+        });
+        return created;
+      },
+      { flags },
+    );
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw alreadyReviewed();
+    throw e;
+  }
+  return reviewDto(review, publicId);
 }
