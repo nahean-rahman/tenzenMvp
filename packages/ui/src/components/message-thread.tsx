@@ -380,6 +380,22 @@ export interface MessageComposerProps {
    * WF-050). Default `primary`.
    */
   sendVariant?: "primary" | "secondary";
+  /**
+   * Text to insert (WF-045 saved replies, B-73): each new `key` inserts `text` at the caret (or appends it, on its own
+   * paragraph, when the box was not focused), within `maxLength`, and focuses the box. The text stays editable.
+   */
+  insertText?: { text: string; key: number } | null;
+}
+
+/** `body` with `text` inserted at [start, end) (on its own paragraph when appended), clipped to `max`. */
+export function insertIntoBody(body: string, text: string, start: number | null, end: number | null, max: number) {
+  const at = start ?? body.length;
+  const to = end ?? at;
+  const before = body.slice(0, at);
+  const sep = start === null && before.trim() ? (before.endsWith("\n") ? "\n" : "\n\n") : "";
+  const room = Math.max(0, max - (before.length + sep.length + (body.length - to)));
+  const piece = text.slice(0, room);
+  return { body: `${before}${sep}${piece}${body.slice(to)}`, caret: before.length + sep.length + piece.length };
 }
 
 /**
@@ -401,6 +417,7 @@ export function MessageComposer({
   disabledReason,
   placeholder,
   className,
+  insertText = null,
 }: MessageComposerProps) {
   const uid = useId();
   const [mode, setMode] = useState<"reply" | "note">(allowInternal ? defaultMode : "reply");
@@ -421,6 +438,24 @@ export function MessageComposer({
   useEffect(() => {
     if (failures > 0) retryRef.current?.focus();
   }, [failures]);
+
+  // Saved replies (B-73): insert at the caret, then focus with the caret after the inserted text.
+  const insertKey = insertText?.key ?? null;
+  useEffect(() => {
+    if (insertKey === null || !insertText) return;
+    const el = textRef.current;
+    const focused = typeof document !== "undefined" && el !== null && document.activeElement === el;
+    setBody((prev) => {
+      const r = insertIntoBody(prev, insertText.text, focused ? el!.selectionStart : null, focused ? el!.selectionEnd : null, maxLength);
+      requestAnimationFrame(() => {
+        el?.focus();
+        el?.setSelectionRange(r.caret, r.caret);
+      });
+      return r.body;
+    });
+    setError(null);
+    // Only a new key inserts (`insertText` and `maxLength` are read for that key only).
+  }, [insertKey]);
 
   if (disabledReason) {
     return (

@@ -25,7 +25,9 @@ describe("CFG-01 public config", () => {
       currencies: ["USD", "BDT"],
       defaultCurrency: "USD",
       staffIdleTimeoutSeconds: 1800,
-      auth: { passwordMinLength: 8, otpExpiryMinutes: 5 },
+      // FF_AUTH_POLICY on (approved B-24, D-31): 10-character passwords, 15-minute codes. The flag-off library
+      // defaults (8 / 5, what production reports) are covered in auth-policy.api.test.ts.
+      auth: { passwordMinLength: 10, otpExpiryMinutes: 15 },
     });
     expect(c.features.FF_KB_EDITOR).toBe(true);
     expect(c.features.FF_SAVED_LISTS).toBe(false);

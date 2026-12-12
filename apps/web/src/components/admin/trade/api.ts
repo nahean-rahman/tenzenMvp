@@ -165,6 +165,8 @@ export interface TradeActions {
   remove: boolean;
   release: boolean;
   closeHeld: boolean;
+  /** ATRD-13/14 on held thread messages (FF_TRADE_HOLD, admin.trade.manage, the thread has one). */
+  releaseMessages: boolean;
 }
 
 interface TradeRow {
@@ -379,12 +381,12 @@ export const escalateRecord = (type: TradePath, id: string, reason: string) =>
 /** ATRD-11 */
 export const removeRfq = (id: string, reason: string) =>
   request<AdminRfq>(`/api/v1/admin/rfqs/${enc(id)}/remove`, { body: { reason } });
-/** ATRD-13 (FF_TRADE_HOLD) */
-export const releaseHeld = (type: "inquiries" | "rfqs", id: string) =>
-  request<unknown>(`${tradePath(type, id)}/release`, { method: "POST" });
+/** ATRD-13 (FF_TRADE_HOLD); `messages` takes the message UUID (inquiry or B-71 quotation thread). */
+export const releaseHeld = (type: "inquiries" | "rfqs" | "messages", id: string) =>
+  request<unknown>(`/api/v1/admin/trade/${type}/${enc(id)}/release`, { method: "POST" });
 /** ATRD-14 (FF_TRADE_HOLD) */
-export const closeHeld = (type: "inquiries" | "rfqs", id: string, reason: string) =>
-  request<unknown>(`${tradePath(type, id)}/close-held`, { body: { reason } });
+export const closeHeld = (type: "inquiries" | "rfqs" | "messages", id: string, reason: string) =>
+  request<unknown>(`/api/v1/admin/trade/${type}/${enc(id)}/close-held`, { body: { reason } });
 
 // ---- Assignees (AUSR-01) -------------------------------------------------------------------------------------------
 

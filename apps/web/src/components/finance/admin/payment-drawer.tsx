@@ -1,7 +1,9 @@
 "use client";
 // PAY-09 order-level financial detail (06 §11: amount, fees, FX rate used, net to supplier, receipts, holds, refunds;
 // scope §3 G2): a drawer opened from the WF-071 clearance queue, the exceptions list and the payments list. Offers the
-// payment actions the caller's keys and the payment's status allow; the server decides again.
+// payment actions the caller's keys and the payment's status allow; the server decides again. D-31: Add Instalment
+// (PAY-10, FF_PAYMENT_INSTALMENTS, B-13) and Close Payment (PAY-11, FF_REFUND_OUTCOMES, B-97); the instalment label,
+// the closed state and the buyer's receipt files (B-19) show in the drawer.
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -21,12 +23,21 @@ import { HOLD_SOURCE_LABEL, invoiceTypeLabel, paymentActions } from "../format";
 import { Amount, Field, TextLink } from "../ui";
 import { HistoryList } from "./history";
 import { PaymentActionDialog, type PaymentAction } from "./payment-actions";
+import { AddInstalmentDialog, ClosePaymentDialog, mayAddInstalment, mayClose } from "./payment-d31-actions";
 
 export interface FinanceCaps {
   clear: boolean;
   settle: boolean;
   export: boolean;
   refund: boolean;
+  /** D-31 B-18 FF_BANK_RECONCILIATION: adjustments, bank-statement import and matching, STL-08. */
+  reconciliation?: boolean;
+  /** D-31 B-13 FF_PAYMENT_INSTALMENTS: Add Instalment (PAY-10). */
+  instalments?: boolean;
+  /** D-31 B-97 FF_REFUND_OUTCOMES: Close Payment of a cancelled / rejected order (PAY-11). */
+  refundOutcomes?: boolean;
+  /** B-106: the viewer holds the Finance role (only Finance gives the second approval). */
+  financeRole?: boolean;
 }
 
 export function PaymentDrawer({
@@ -46,7 +57,10 @@ export function PaymentDrawer({
 }) {
   const { res, reload } = useResource(() => getPayment(paymentId), [paymentId]);
   const [act, setAct] = useState<PaymentAction | null>(null);
+  const [d31, setD31] = useState<"instalment" | "close" | null>(null);
   const p = res.state === "ready" ? res.data : null;
+  const canSplit = !!p && caps.instalments === true && caps.clear && mayAddInstalment(p);
+  const canClose = !!p && caps.refundOutcomes === true && caps.refund && mayClose(p);
   const a = p ? paymentActions(p, caps.clear) : null;
   const canRefund =
     !!p &&
@@ -55,7 +69,7 @@ export function PaymentDrawer({
     ["received", "pending_clearance", "cleared", "settled", "on_hold"].includes(p.status) &&
     p.disputes.some((d) => d.status === "resolved" || d.status === "closed");
   const footer =
-    p && a && (a.recordReceipt || a.clear || a.hold || a.release || canRefund) ? (
+    p && a && (a.recordReceipt || a.clear || a.hold || a.release || canRefund || canSplit || canClose) ? (
       <div className="flex flex-wrap gap-2">
         {a.clear ? (
           <Button variant="primary" onClick={() => setAct("clear")} data-testid="drawer-clear">
@@ -88,6 +102,16 @@ export function PaymentDrawer({
             data-testid="drawer-refund"
           >
             Record Refund
+          </Button>
+        ) : null}
+        {canSplit ? (
+          <Button variant="outline" onClick={() => setD31("instalment")} data-testid="drawer-instalment">
+            Add Instalment
+          </Button>
+        ) : null}
+        {canClose ? (
+          <Button variant="outline" onClick={() => setD31("close")} data-testid="drawer-close-payment">
+            Close Payment
           </Button>
         ) : null}
       </div>
@@ -127,7 +151,18 @@ export function PaymentDrawer({
               <div className="flex flex-wrap items-center gap-2">
                 <PaymentStatusBadge status={p.status} />
                 <ClearanceEligibility variant="inline" {...p.clearance} />
+                {p.label ? (
+                  <span className="t-body-strong text-ink" data-testid="drawer-label">
+                    {p.label}
+                  </span>
+                ) : null}
               </div>
+              {p.closedAt ? (
+                <p className="t-body text-ink" data-testid="drawer-closed">
+                  Closed on <DateText value={p.closedAt} />
+                  {p.closeReason ? `: ${p.closeReason}` : ""}
+                </p>
+              ) : null}
               {p.hold ? (
                 <p className="t-body text-ink" data-testid="drawer-hold-info">
                   {HOLD_SOURCE_LABEL[p.hold.source] ?? "On hold"} since{" "}
@@ -254,6 +289,18 @@ export function PaymentDrawer({
                       <li key={r.id} className="t-body text-ink">
                         {r.number} · <DateText value={r.issuedAt} /> ·{" "}
                         <Amount value={r.amount} masked={p.masked} />
+                        {r.file ? (
+                          <>
+                            {" · "}
+                            <a
+                              href={r.file.contentUrl}
+                              className="text-brand-orange-ink underline underline-offset-2"
+                              data-testid="drawer-receipt-file"
+                            >
+                              {r.file.fileName}
+                            </a>
+                          </>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -269,6 +316,28 @@ export function PaymentDrawer({
           </>
         ) : null}
       </div>
+      {d31 === "instalment" && p ? (
+        <AddInstalmentDialog
+          payment={p}
+          onClose={() => setD31(null)}
+          onDone={(created) => {
+            setD31(null);
+            onChanged(created);
+            void reload({ quiet: true });
+          }}
+        />
+      ) : null}
+      {d31 === "close" && p ? (
+        <ClosePaymentDialog
+          payment={p}
+          onClose={() => setD31(null)}
+          onDone={(updated) => {
+            setD31(null);
+            onChanged(updated);
+            void reload({ quiet: true });
+          }}
+        />
+      ) : null}
       {act && p ? (
         <PaymentActionDialog
           action={act}

@@ -41,6 +41,7 @@ import { INQUIRY_FILE_RULES } from "@/components/inquiry/inquiry-modal";
 import { productPath, supplierPath } from "@/components/buyer/inquiries/labels";
 import { focusAfter } from "@/lib/focus-after";
 import Link from "@/components/link";
+import { shipToLines } from "@tenzen/shared";
 import { LoadFailure } from "@/components/supplier/states";
 import {
   cancelOrder,
@@ -59,6 +60,7 @@ import {
   type OrderMessagePage,
 } from "./api";
 import { countryName, dayInstant, describeOrderActionFailure, PAYMENT_TERMS_LABELS } from "./labels";
+import { SupplierReviewCard } from "./supplier-review-card";
 
 type Loaded<T> = { state: "loading" } | { state: "error"; failure: ApiFailure } | { state: "ready"; data: T };
 type Notice = { tone: "success" | "error" | "info"; title: string; body?: string } | null;
@@ -94,14 +96,17 @@ const toDocument = (d: OrderDocumentList["items"][number]): DocumentItem => ({
 /**
  * WF-026 `/buyer/orders/:id` (ORD-06; spec 04 §11) with the WF-095 confirm-delivery view (ORD-08). Header with status
  * (D12 late-cancel text, Disputed chip), items with subtotal / shipping / total in the order currency, shipment summary
- * with a link to tracking, one payment tracking row (CTO D1: status read-only, no instalments, no bank details), the
+ * with a link to tracking, the payment tracking row (CTO D1: status read-only, no bank details; with instalment rows —
+ * B-13 approved D-31, FF_PAYMENT_INSTALMENTS, ORD-06 `instalments` — one line per row, e.g. Advance (30%) / Balance
+ * (70%), with its amount, status and received date), the
  * 10-step lifecycle, the party timeline (D8), documents with "Download all" (ORD-11/12) and the order thread with
  * attachments (ORD-09/10, BR-ORD-22). Actions follow the API's `actions` (BR-GEN-10): cancel with reason (Draft /
  * Pending), confirm delivery (In Transit / Delivered, owner and manager), reorder (Completed), and "Report a problem"
  * (`actions.reportProblem`, DSP-01 window, T5-19) → `/buyer/orders/:id/dispute`. The order's disputes (ORD-06
  * `disputes`) link to their case (`?case=`), and the payment card links to Invoices & Payments (WF-028) for callers
- * with `buyer.finance.view`; both are M5 entry points (T5-19, unconditional since T6-00). Not built: review
- * (FF_SUPPLIER_REVIEWS off), Request Return / Refund (D-06), Download PO. Impersonation is read-only.
+ * with `buyer.finance.view`; both are M5 entry points (T5-19, unconditional since T6-00). "Rate this supplier"
+ * (ORD-14, BR-ORD-26) on a Completed order while FF_SUPPLIER_REVIEWS is on, then the stored review. Not built: Request
+ * Return / Refund (D-06), Download PO. Impersonation is read-only.
  */
 export function OrderDetail({
   orderId,
@@ -230,10 +235,11 @@ export function OrderDetail({
 
   const o = order.data;
   const act = readOnly
-    ? { cancel: false, confirmDelivery: false, reorder: false, message: false, submit: false, reportProblem: false }
+    ? { cancel: false, confirmDelivery: false, reorder: false, message: false, submit: false, reportProblem: false, review: false }
     : o.actions;
   const lateCancel = o.effectiveStatus === "cancelled" && o.status !== "cancelled";
-  const shipment = o.shipments[0] ?? null;
+  // BR-SHP-12: with several shipments, Track Shipment opens the first one still on its way.
+  const shipment = o.shipments.find((s) => s.status !== "delivered") ?? o.shipments[0] ?? null;
   const showDelivery = ["in_transit", "delivered"].includes(o.status) || !!o.delivery.confirmedAt;
   const lastDelivered = [...o.timeline]
     .reverse()
@@ -498,47 +504,71 @@ export function OrderDetail({
             />
           </Card>
 
-          {shipment ? (
+          {o.shipments.length ? (
             <Card className="flex flex-col gap-3" data-testid="order-shipment">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="t-h2 text-ink">Shipping</h2>
-                <Button asChild variant="ghost" size="sm">
-                  <Link href={`/buyer/shipments/${shipment.id}`}>View tracking</Link>
-                </Button>
+                <h2 className="t-h2 text-ink">
+                  {o.shipments.length > 1 ? `Shipping (${o.shipments.length} shipments)` : "Shipping"}
+                </h2>
+                {o.shipments.length === 1 ? (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href={`/buyer/shipments/${o.shipments[0]!.id}`}>View tracking</Link>
+                  </Button>
+                ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <RecordId id={shipment.id} />
-                <ShipmentStatusBadge status={shipment.status} />
-                {shipment.delayed ? <ExceptionChip signal="shipment_delayed" /> : null}
-                {shipment.missingTracking ? <ExceptionChip signal="missing_tracking" /> : null}
-              </div>
-              <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
-                <Fact label="Method">{SHIPMENT_METHOD_LABELS[shipment.method]}</Fact>
-                <Fact label="Carrier">{shipment.carrierName ?? "Not added yet"}</Fact>
-                <Fact label="Tracking number">
-                  {shipment.trackingNumber ? (
-                    <span className="flex flex-col gap-0.5">
-                      <span className="t-mono-id [overflow-wrap:anywhere]">{shipment.trackingNumber}</span>
-                      {shipment.trackingUrl ? (
-                        <a href={shipment.trackingUrl} target="_blank" rel="noopener noreferrer" className={`t-small inline-flex items-center gap-1 ${linkClass}`}>
-                          Track on carrier site
-                          <ExternalLink aria-hidden="true" size={12} />
-                          <span className="sr-only">(opens in a new tab)</span>
-                        </a>
+              {o.shipments.length > 1 ? (
+                // BR-SHP-12 (FF_MULTI_SHIPMENT): the goods travel in several shipments; the order follows the least
+                // advanced one, and the delivery is confirmed once for the whole order.
+                <p className="t-small text-ink-muted" data-testid="order-shipments-rule">
+                  Your goods travel in {o.shipments.length} shipments. The order is shipped once every shipment has
+                  left and delivered once every shipment has arrived. You confirm the delivery once for the whole
+                  order.
+                </p>
+              ) : null}
+              <ul className="m-0 flex list-none flex-col gap-4 p-0">
+                {o.shipments.map((s) => (
+                  <li
+                    key={s.id}
+                    className={o.shipments.length > 1 ? "flex flex-col gap-3 rounded-md border border-line p-3" : "flex flex-col gap-3"}
+                    data-testid="order-shipment-item"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <RecordId id={s.id} />
+                      <ShipmentStatusBadge status={s.status} />
+                      {s.delayed ? <ExceptionChip signal="shipment_delayed" /> : null}
+                      {s.missingTracking ? <ExceptionChip signal="missing_tracking" /> : null}
+                      {o.shipments.length > 1 ? (
+                        <Link href={`/buyer/shipments/${s.id}`} className={`t-small ms-auto max-md:inline-flex max-md:min-h-11 max-md:items-center ${linkClass}`}>
+                          View tracking<span className="sr-only"> for {s.id}</span>
+                        </Link>
                       ) : null}
-                    </span>
-                  ) : (
-                    "Not added yet"
-                  )}
-                </Fact>
-                <Fact label={shipment.newEta ? "New ETA" : "ETA"}>
-                  {shipment.newEta ?? shipment.eta ? (
-                    <DateText value={dayInstant((shipment.newEta ?? shipment.eta) as string)} />
-                  ) : (
-                    "Not set"
-                  )}
-                </Fact>
-              </dl>
+                    </div>
+                    <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
+                      <Fact label="Method">{SHIPMENT_METHOD_LABELS[s.method]}</Fact>
+                      <Fact label="Carrier">{s.carrierName ?? "Not added yet"}</Fact>
+                      <Fact label="Tracking number">
+                        {s.trackingNumber ? (
+                          <span className="flex flex-col gap-0.5">
+                            <span className="t-mono-id [overflow-wrap:anywhere]">{s.trackingNumber}</span>
+                            {s.trackingUrl ? (
+                              <a href={s.trackingUrl} target="_blank" rel="noopener noreferrer" className={`t-small inline-flex items-center gap-1 ${linkClass}`}>
+                                Track on carrier site
+                                <ExternalLink aria-hidden="true" size={12} />
+                                <span className="sr-only">(opens in a new tab)</span>
+                              </a>
+                            ) : null}
+                          </span>
+                        ) : (
+                          "Not added yet"
+                        )}
+                      </Fact>
+                      <Fact label={s.newEta ? "New ETA" : "ETA"}>
+                        {s.newEta ?? s.eta ? <DateText value={dayInstant((s.newEta ?? s.eta) as string)} /> : "Not set"}
+                      </Fact>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
             </Card>
           ) : null}
 
@@ -629,6 +659,24 @@ export function OrderDetail({
               )}
             </Card>
           ) : null}
+
+          {/* WF-026 review (ORD-14, BR-ORD-26, FF_SUPPLIER_REVIEWS): form while `actions.review`, then the stored review. */}
+          <SupplierReviewCard
+            orderId={o.id}
+            supplierName={o.supplier.name}
+            review={o.review}
+            canReview={act.review}
+            onReviewed={(review) => {
+              if (review) {
+                setOrder({
+                  state: "ready",
+                  data: { ...o, review, actions: { ...o.actions, review: false } },
+                });
+                show({ tone: "success", title: "Review submitted", body: `Thank you. Your rating of ${o.supplier.name} is saved.` });
+              }
+              void loadOrder(true);
+            }}
+          />
 
           <Card className="flex flex-col gap-3" data-testid="order-tabs">
             <Tabs
@@ -745,7 +793,26 @@ export function OrderDetail({
                   )}
                 </span>
               </Fact>
-              {o.payment?.amount ? (
+              {o.instalments && o.instalments.length > 0 ? (
+                <Fact label="Instalments">
+                  <ul className="m-0 flex list-none flex-col gap-2 p-0" data-testid="order-instalments">
+                    {o.instalments.map((p, i) => (
+                      <li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="order-instalment">
+                        <span className="t-body-strong text-ink">{p.label ?? `Instalment ${i + 1}`}</span>
+                        <span className="t-body text-ink">
+                          {p.amount ? <Money amountMinor={p.amount.amountMinor} currency={p.amount.currency} /> : "—"}
+                        </span>
+                        <PaymentStatusBadge status={p.status} />
+                        {p.receivedAt ? (
+                          <span className="t-small text-ink-muted">
+                            Received <DateText value={p.receivedAt} />
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </Fact>
+              ) : o.payment?.amount ? (
                 <Fact label="Amount">
                   <Money amountMinor={o.payment.amount.amountMinor} currency={o.payment.amount.currency} />
                 </Fact>
@@ -812,18 +879,17 @@ export function OrderDetail({
             <h2 className="t-h3 text-ink">Shipping terms</h2>
             <dl className="m-0 flex flex-col gap-3">
               <Fact label="Incoterm">{o.incoterm ?? "Not set"}</Fact>
+              {o.buyerPoNumber ? <Fact label="Your PO number">{o.buyerPoNumber}</Fact> : null}
+              {o.forwarderNote ? <Fact label="Forwarder">{o.forwarderNote}</Fact> : null}
               <Fact label="Ship to">
                 {o.shipTo ? (
-                  <address className="not-italic">
-                    {o.shipTo.label ? <span className="block t-body-strong">{o.shipTo.label}</span> : null}
-                    {o.shipTo.contactName ? <span className="block">{o.shipTo.contactName}</span> : null}
-                    <span className="block">{o.shipTo.line1}</span>
-                    {o.shipTo.line2 ? <span className="block">{o.shipTo.line2}</span> : null}
-                    <span className="block">
-                      {[o.shipTo.postcode, o.shipTo.city].filter(Boolean).join(" ")}
-                      {o.shipTo.region ? `, ${o.shipTo.region}` : ""}
-                    </span>
-                    <span className="block">{countryName(o.shipTo.country)}</span>
+                  <address className="not-italic" data-testid="order-ship-to">
+                    {/* BR-ORD-32: an address snapshot, or the RFQ destination (port and country). */}
+                    {shipToLines(o.shipTo, countryName).map((line, i) => (
+                      <span key={i} className={i === 0 && o.shipTo?.label ? "block t-body-strong" : "block"}>
+                        {line}
+                      </span>
+                    ))}
                   </address>
                 ) : (
                   "Not set"

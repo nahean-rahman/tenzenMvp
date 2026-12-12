@@ -7,6 +7,8 @@
 // permission / session-expired states from the result.
 import type { Currency } from "@tenzen/shared";
 import { SESSION_EXPIRED_EVENT } from "@/components/shell/client-api";
+import type { QuotationThreadPage, QuotationThreadPostResult } from "@/components/quotation-thread/messages-panel";
+import type { TemplateTerms } from "./quotation-model";
 import {
   describeFailure,
   listProducts,
@@ -24,7 +26,7 @@ type Json = Record<string, unknown>;
 
 async function request<T>(
   path: string,
-  init: { method?: string; body?: unknown; idempotent?: boolean } = {},
+  init: { method?: string; body?: unknown; idempotent?: boolean; idempotencyKey?: string } = {},
 ): Promise<ApiResult<T>> {
   let res: Response;
   try {
@@ -35,7 +37,11 @@ async function request<T>(
       headers: {
         accept: "application/json",
         ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
-        ...(init.idempotent ? { "idempotency-key": crypto.randomUUID() } : {}),
+        ...(init.idempotencyKey
+          ? { "idempotency-key": init.idempotencyKey }
+          : init.idempotent
+            ? { "idempotency-key": crypto.randomUUID() }
+            : {}),
       },
       ...(init.body !== undefined
         ? {
@@ -365,6 +371,52 @@ export const reviseQuotation = (id: string, body: QuotationFieldsBody) =>
   });
 
 // ---- Sources (SRFQ-02, SINQ-02) -----------------------------------------------------------------------------------
+
+// ---- SQT-09…12 quotation templates (FF_QUOTATION_TEMPLATES, B-08) ---------------------------------------------------
+
+/** components/schemas/QuotationTemplate */
+export interface QuotationTemplate {
+  id: string;
+  name: string;
+  terms: TemplateTerms;
+  version: number;
+  createdBy: { id: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface QuotationTemplatePage {
+  items: QuotationTemplate[];
+  nextCursor: string | null;
+}
+/** SQT-09: most recently updated first. */
+export const listQuotationTemplates = (cursor: string | null = null) =>
+  request<QuotationTemplatePage>(
+    `/api/v1/supplier/quotation-templates?limit=50${cursor ? `&cursor=${enc(cursor)}` : ""}`,
+  );
+/** SQT-10 (409 `already_exists` when the company has a template with that name). */
+export const createQuotationTemplate = (body: { name: string; terms: TemplateTerms }) =>
+  request<QuotationTemplate>("/api/v1/supplier/quotation-templates", { body, idempotent: true });
+/** SQT-11 (ADR-005 `version`; omitted keys keep their value). */
+export const updateQuotationTemplate = (id: string, body: { version: number; name?: string; terms?: TemplateTerms }) =>
+  request<QuotationTemplate>(`/api/v1/supplier/quotation-templates/${enc(id)}`, { method: "PATCH", body });
+/** SQT-12 */
+export const deleteQuotationTemplate = (id: string) =>
+  request<null>(`/api/v1/supplier/quotation-templates/${enc(id)}`, { method: "DELETE" });
+
+// ---- SQT-13 / SQT-14 quotation thread (FF_RFQ_MESSAGES, B-71) ------------------------------------------------------
+
+/** SQT-13: the thread of one RFQ quotation, newest page first (items oldest first; `nextCursor` = older). */
+export const listQuotationMessages = (id: string, cursor: string | null) =>
+  request<QuotationThreadPage>(
+    `/api/v1/supplier/quotations/${enc(id)}/messages${cursor ? `?cursor=${enc(cursor)}` : ""}`,
+  );
+/** SQT-14 (optional Idempotency-Key: the caller keeps one per payload so a retry never posts twice). */
+export const sendQuotationMessage = (
+  id: string,
+  body: { body: string; attachmentUploadIds?: string[] },
+  idempotencyKey: string,
+) =>
+  request<QuotationThreadPostResult>(`/api/v1/supplier/quotations/${enc(id)}/messages`, { body, idempotencyKey });
 
 export const getSupplierRfq = (id: string) =>
   request<SupplierRfq>(`/api/v1/supplier/rfqs/${enc(id)}`);

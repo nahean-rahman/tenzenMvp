@@ -6,10 +6,10 @@
 //   kept and reappears when the item is public again. Only public items can be saved (422 `unavailable`). The
 //   predicate comes from the one visibility module (ADR-006 §9); cards from the shared catalog card builders.
 // - `rfq` saved items (supplier RFQ marketplace) are not served here.
-// - Every new save and every unsave writes an audit row (BR-GEN-07; the proposed exemption BR-GEN-23 / B-65 is open).
+// - Saves and unsaves write no audit row: per-user discovery state (BR-GEN-23, B-65, approved D-31).
 import { Prisma } from "@tenzen/db";
 import type { SavedItemCreateInput } from "@tenzen/shared";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import type { RequestMeta } from "../audit";
 import { convertedMinPriceSql, loadFxTable } from "../catalog/fx";
 import {
   isProductPublic,
@@ -29,7 +29,6 @@ import { offsetCursor, readOffset } from "./paging";
 import { decodeCursor, encodeCursor } from "./uploads";
 
 type ItemType = "product" | "supplier";
-const ENTITY = "SavedItem";
 const PREFIX: Record<ItemType, string> = { product: "PRD-", supplier: "SUP-" };
 
 /** `si` (saved_items) points at an item that passes BR-DISC-05 now. */
@@ -198,25 +197,14 @@ async function resolvePublicItem(type: ItemType, publicId: string): Promise<stri
   return p.id;
 }
 
-export async function saveItem(ctx: SessionContext, input: SavedItemCreateInput, meta: RequestMeta) {
+export async function saveItem(ctx: SessionContext, input: SavedItemCreateInput, _meta: RequestMeta) {
   const itemUuid = await resolvePublicItem(input.itemType, input.itemId);
   const key = { userId: ctx.user.id, itemType: input.itemType, itemId: itemUuid };
   let created = false;
   let row = await db().savedItem.findUnique({ where: { userId_itemType_itemId: key } });
   if (!row) {
     try {
-      row = await db().$transaction(async (tx) => {
-        const r = await tx.savedItem.create({ data: key });
-        await audit(tx, {
-          actor: actorOf(ctx, "buyer"),
-          action: "saved_item.created",
-          entityType: ENTITY,
-          entityId: r.id,
-          after: { itemType: input.itemType, itemId: input.itemId },
-          meta,
-        });
-        return r;
-      });
+      row = await db().savedItem.create({ data: key });
       created = true;
     } catch (err) {
       // A concurrent save of the same item won the unique (user, type, item) race: answer with that row.
@@ -243,25 +231,11 @@ export async function saveItem(ctx: SessionContext, input: SavedItemCreateInput,
 
 // ---- SAVE-03 ----------------------------------------------------------------------------------------------------------
 
-export async function unsaveItem(ctx: SessionContext, id: string, meta: RequestMeta): Promise<void> {
+export async function unsaveItem(ctx: SessionContext, id: string, _meta: RequestMeta): Promise<void> {
   const row = await db().savedItem.findFirst({
     where: { id, userId: ctx.user.id, itemType: { in: ["product", "supplier"] } },
   });
   if (!row) throw notFound("Saved item");
-  const publicId =
-    row.itemType === "product"
-      ? (await db().product.findUnique({ where: { id: row.itemId }, select: { publicId: true } }))?.publicId
-      : (await db().supplierCompany.findUnique({ where: { id: row.itemId }, select: { publicId: true } }))?.publicId;
-  await db().$transaction(async (tx) => {
-    const r = await tx.savedItem.deleteMany({ where: { id, userId: ctx.user.id } });
-    if (r.count !== 1) throw notFound("Saved item");
-    await audit(tx, {
-      actor: actorOf(ctx, "buyer"),
-      action: "saved_item.deleted",
-      entityType: ENTITY,
-      entityId: id,
-      before: { itemType: row.itemType, itemId: publicId ?? null, savedAt: row.createdAt.toISOString() },
-      meta,
-    });
-  });
+  const r = await db().savedItem.deleteMany({ where: { id, userId: ctx.user.id } });
+  if (r.count !== 1) throw notFound("Saved item");
 }

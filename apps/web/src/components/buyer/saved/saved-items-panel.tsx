@@ -1,4 +1,5 @@
 "use client";
+import { useDisplayUnits } from "@/components/units/display-units";
 import { Building2, Heart } from "lucide-react";
 import Link from "@/components/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -64,6 +65,7 @@ function SavedProductCard({
   p: ProductCardDto;
   unsave: { pending: boolean; onUnsave: () => void } | null;
 }) {
+  const units = useDisplayUnits();
   const target = useMemo<InquiryTarget>(
     () => ({
       supplier: { id: p.supplier.id, name: p.supplier.name, href: supplierHref(p.supplier) },
@@ -74,7 +76,7 @@ function SavedProductCard({
   const inquiry = useInquiryAction(target, { resume: false, label: PRODUCT_CARD_INQUIRY_LABEL });
   return (
     <ProductCard
-      {...productCardProps(p)}
+      {...productCardProps(p, units)}
       headingLevel={2}
       linkComponent={Link}
       {...(unsave

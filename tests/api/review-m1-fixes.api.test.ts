@@ -83,27 +83,29 @@ describe("R1 / S2: legal edits of a verified company are always held for re-revi
     expect((await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } })).legalName).toBe(company.legalName);
   });
 
-  it("FF_VERIFICATION_REREVIEW_RESTORE off: reject → Rejected, level kept; the next legal edit is held again on a new case", async () => {
-    const { company, vcase, owner } = await approvedSupplier();
-    expect((await rename(owner.jar, 1, "First Rename Ltd (fictional)")).status).toBe(200);
-    const r = await reject(vcase.id);
-    expect(r.status).toBe(200);
-    expect((await db.verificationCase.findUniqueOrThrow({ where: { id: vcase.id } })).status).toBe("rejected");
-    expect((await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } })).verificationLevel).toBe("verified");
+  it("FF_VERIFICATION_REREVIEW_RESTORE off: reject → Rejected, level kept; the next legal edit is held again on a new case", () =>
+    // Off branch kept for production (approved flags stay off there, D-31); the on branch is the next test.
+    withFlag("FF_VERIFICATION_REREVIEW_RESTORE", false, async () => {
+      const { company, vcase, owner } = await approvedSupplier();
+      expect((await rename(owner.jar, 1, "First Rename Ltd (fictional)")).status).toBe(200);
+      const r = await reject(vcase.id);
+      expect(r.status).toBe(200);
+      expect((await db.verificationCase.findUniqueOrThrow({ where: { id: vcase.id } })).status).toBe("rejected");
+      expect((await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } })).verificationLevel).toBe("verified");
 
-    const again = await rename(owner.jar, await companyVersion(company.id), "Second Rename Ltd (fictional)");
-    expect(again.status).toBe(200);
-    const body = await json(again);
-    expect(body.legalName).toBe(company.legalName); // held, not live
-    expect(body.lockedFields).toEqual(["legalName", "legal"]);
-    const cases = await db.verificationCase.findMany({ where: { supplierId: company.id }, orderBy: { createdAt: "asc" } });
-    expect(cases).toHaveLength(2);
-    expect(cases[1]).toMatchObject({ status: "in_review", levelRequested: "verified", assignedToId: null });
-    expect(cases[1]!.pendingChanges).toEqual({ legalName: { from: company.legalName, to: "Second Rename Ltd (fictional)" } });
-    const legal = await db.auditLog.findFirstOrThrow({ where: { entityId: company.id, action: "supplier_company.legal_updated" }, orderBy: { createdAt: "desc" } });
-    expect(legal.metadata).toMatchObject({ heldForReview: true });
-    expect(await db.auditLog.count({ where: { entityId: cases[1]!.id, action: { in: ["verification_case.created", "verification_case.reopened"] } } })).toBe(2);
-  });
+      const again = await rename(owner.jar, await companyVersion(company.id), "Second Rename Ltd (fictional)");
+      expect(again.status).toBe(200);
+      const body = await json(again);
+      expect(body.legalName).toBe(company.legalName); // held, not live
+      expect(body.lockedFields).toEqual(["legalName", "legal"]);
+      const cases = await db.verificationCase.findMany({ where: { supplierId: company.id }, orderBy: { createdAt: "asc" } });
+      expect(cases).toHaveLength(2);
+      expect(cases[1]).toMatchObject({ status: "in_review", levelRequested: "verified", assignedToId: null });
+      expect(cases[1]!.pendingChanges).toEqual({ legalName: { from: company.legalName, to: "Second Rename Ltd (fictional)" } });
+      const legal = await db.auditLog.findFirstOrThrow({ where: { entityId: company.id, action: "supplier_company.legal_updated" }, orderBy: { createdAt: "desc" } });
+      expect(legal.metadata).toMatchObject({ heldForReview: true });
+      expect(await db.auditLog.count({ where: { entityId: cases[1]!.id, action: { in: ["verification_case.created", "verification_case.reopened"] } } })).toBe(2);
+    }));
 
   it("FF_VERIFICATION_REREVIEW_RESTORE on: reject → back to Approved, change discarded and audited; edit again → held again", async () => {
     await withFlag("FF_VERIFICATION_REREVIEW_RESTORE", true, async () => {
@@ -250,28 +252,30 @@ describe("R2 / M-1: product files are served to the people who may see the produ
     expect(await db.fileObject.findUniqueOrThrow({ where: { id: second.extra.id } })).toMatchObject({ attachedType: "Product", attachedId: product.id });
   });
 
-  it("company images of a pending company: members and supplier / verification staff 302; buyers and other suppliers 404", async () => {
-    const { company } = await makeSupplierCompany();
-    const other = await makeSupplierCompany();
-    const owner = await memberOf(company.id, "owner");
-    const viewer = await memberOf(company.id, "viewer", "co-viewer");
-    const stranger = await memberOf(other.company.id, "owner", "co-stranger");
-    const buyer = await createBuyer("co-buyer");
-    const logo = await makeUpload(owner.id, "company_logo", company.id);
-    const res = await call(patchCompany, COMPANY, { method: "PATCH", jar: owner.jar, body: { version: 1, logoUploadId: logo.id } });
-    expect((await json(res)).logoUrl).toBe(`/api/v1/uploads/${logo.id}/content`);
-    for (const [who, jar, status] of [
-      ["owner", owner.jar, 302],
-      ["viewer", viewer.jar, 302],
-      ["verification", reviewer.jar, 302],
-      ["finance (admin.suppliers.view)", finance.jar, 302],
-      ["moderator", moderator.jar, 302],
-      ["buyer", buyer.jar, 404],
-      ["other supplier", stranger.jar, 404],
-    ] as const)
-      expect(await readAs(jar, logo.id), who).toBe(status);
-    expect(await servedPublicly(logo.id)).toBe(404);
-  });
+  it("company images of a pending company: members and supplier / verification staff 302; buyers and other suppliers 404", () =>
+    // B-61 (b) off branch, kept for production (D-31): pending-company images stay private; on, they are public (public-files-m2).
+    withFlag("FF_UNVERIFIED_PROFILE_MEDIA", false, async () => {
+      const { company } = await makeSupplierCompany();
+      const other = await makeSupplierCompany();
+      const owner = await memberOf(company.id, "owner");
+      const viewer = await memberOf(company.id, "viewer", "co-viewer");
+      const stranger = await memberOf(other.company.id, "owner", "co-stranger");
+      const buyer = await createBuyer("co-buyer");
+      const logo = await makeUpload(owner.id, "company_logo", company.id);
+      const res = await call(patchCompany, COMPANY, { method: "PATCH", jar: owner.jar, body: { version: 1, logoUploadId: logo.id } });
+      expect((await json(res)).logoUrl).toBe(`/api/v1/uploads/${logo.id}/content`);
+      for (const [who, jar, status] of [
+        ["owner", owner.jar, 302],
+        ["viewer", viewer.jar, 302],
+        ["verification", reviewer.jar, 302],
+        ["finance (admin.suppliers.view)", finance.jar, 302],
+        ["moderator", moderator.jar, 302],
+        ["buyer", buyer.jar, 404],
+        ["other supplier", stranger.jar, 404],
+      ] as const)
+        expect(await readAs(jar, logo.id), who).toBe(status);
+      expect(await servedPublicly(logo.id)).toBe(404);
+    }));
 });
 
 // ---- S3 / S4: appeals ----------------------------------------------------------------------------------------------
@@ -358,16 +362,18 @@ describe("M-3 / S1: verification document replacement and decisions", () => {
     expect((await call(decideDoc, VC(vcase.id, `/documents/${foreign.id}/decision`).path, { jar: reviewer.jar, params: { caseId: vcase.id, documentId: foreign.id }, body: { decision: "approve" } })).status).toBe(404);
   });
 
-  it("S1 FF_VERIFICATION_DOCUMENT_RENEWAL off: renewing an expiring document on an approved case keeps today's behaviour", async () => {
-    const { company, owner } = await approvedSupplier();
-    const tl = await db.document.findFirstOrThrow({ where: { ownerId: company.id, kind: "trade_license", deletedAt: null } });
-    await db.document.update({ where: { id: tl.id }, data: { status: "expiring" } });
-    const f = await pdfUpload(owner.id, company.id);
-    const res = await replace(owner.jar, tl.id, f.id);
-    expect(res.status).toBe(200);
-    expect((await json(res)).id).toBe(tl.id);
-    expect(await db.document.count({ where: { ownerId: company.id, kind: "trade_license", deletedAt: null } })).toBe(1);
-  });
+  it("S1 FF_VERIFICATION_DOCUMENT_RENEWAL off: renewing an expiring document on an approved case keeps today's behaviour", () =>
+    // Off branch kept for production (approved flags stay off there, D-31); the on branch is the next test.
+    withFlag("FF_VERIFICATION_DOCUMENT_RENEWAL", false, async () => {
+      const { company, owner } = await approvedSupplier();
+      const tl = await db.document.findFirstOrThrow({ where: { ownerId: company.id, kind: "trade_license", deletedAt: null } });
+      await db.document.update({ where: { id: tl.id }, data: { status: "expiring" } });
+      const f = await pdfUpload(owner.id, company.id);
+      const res = await replace(owner.jar, tl.id, f.id);
+      expect(res.status).toBe(200);
+      expect((await json(res)).id).toBe(tl.id);
+      expect(await db.document.count({ where: { ownerId: company.id, kind: "trade_license", deletedAt: null } })).toBe(1);
+    }));
 
   it("S1 flag on: the renewal is a separate document; the old one stays valid until a reviewer approves the renewal", async () => {
     await withFlag("FF_VERIFICATION_DOCUMENT_RENEWAL", true, async () => {

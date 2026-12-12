@@ -23,11 +23,14 @@ import { POST as closeRoute } from "../../apps/web/src/app/api/v1/admin/disputes
 import { GET as listMsgRoute, POST as postMsgRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/messages/route";
 import { POST as evidenceRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/evidence/route";
 import { POST as proposalsRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/proposals/route";
+import { POST as priorityRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/priority/route";
+import { getFlags } from "../../apps/web/src/server/flags";
 import { POST as confirmRoute } from "../../apps/web/src/app/api/v1/buyer/orders/[orderId]/confirm-delivery/route";
 import { POST as clearRoute } from "../../apps/web/src/app/api/v1/admin/finance/payments/[paymentId]/clear/route";
 import { resetClock, setClock } from "../../apps/web/src/server/clock";
 import { call, db, json, type Jar } from "./_helpers";
 import { staffWithout2fa } from "./_staff";
+import { withFlag } from "./_verification";
 import { auditOf, disputeRow, evidenceUpload, makeOrder, makePayment, makeWorld, noticesOf, type World } from "./_disputes";
 
 let w: World;
@@ -71,7 +74,10 @@ describe("ADSP-01 list / board", () => {
       const masked = role === "operations" || role === "support";
       expect(page.items[0]!.masked, role).toBe(masked);
       expect(page.items[0]!.amountAtStake, role).toEqual(masked ? null : { amountMinor: 300_000, currency: "USD" });
-      expect(page.items[0]).not.toHaveProperty("priority"); // FF_DISPUTE_MEDIATION off (B-31)
+      // BR-DSP-14 (B-31, approved D-31): priority and the 48 h first-response target are ungated (FF_DISPUTE_MEDIATION
+      // stays off and gates only the mediation channels and proposals).
+      expect(page.items[0]).toMatchObject({ priority: "medium" });
+      expect(page.items[0]!.firstResponseDue).toBeTruthy();
     }
     for (const m of [w.staff.moderator, w.staff.verification, w.buyer.owner, w.sup.owner]) expect((await list(m.jar)).status).toBe(403);
 
@@ -215,8 +221,14 @@ describe("ADSP-03…09 case actions", () => {
   });
 
   it("BR-DSP-11: two open disputes on one order keep the hold until the last one ends; a Finance hold survives", async () => {
-    const first = await openCase();
-    const second = await openCase({ orderId: first.order.id });
+    // Two open disputes on one order exist only with FF_DISPUTE_WINDOW_EXTENDED off (BR-DSP-05 allows one, B-11 / D-31);
+    // production keeps the flag off until launch, so the multi-dispute hold rule still matters there.
+    let first!: Awaited<ReturnType<typeof openCase>>;
+    let second!: Awaited<ReturnType<typeof openCase>>;
+    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", false, async () => {
+      first = await openCase();
+      second = await openCase({ orderId: first.order.id });
+    });
     for (const c of [first, second]) await start(w.staff.disputes.jar, c.id);
     await resolve(w.staff.disputes.jar, first.id, rejected);
     expect((await db.order.findUniqueOrThrow({ where: { id: first.order.id } })).hasOpenDispute).toBe(true);
@@ -237,7 +249,7 @@ describe("ADSP-03…09 case actions", () => {
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).hasOpenDispute).toBe(false);
   });
 
-  it("T5-28 R1: a dispute hold from Received survives delivery confirmation; resolve releases into Pending Clearance (+3 d) → clear → Completed", async () => {
+  it("T5-28 R1: a dispute hold from Received survives delivery confirmation; resolve releases into Pending Clearance (+3 d) → clear → Payment Cleared", async () => {
     const order = await makeOrder(w, "delivered");
     await db.order.update({ where: { id: order.id }, data: { deliveryConfirmedAt: null } });
     const p = await makePayment(order.id, "received");
@@ -267,25 +279,36 @@ describe("ADSP-03…09 case actions", () => {
       headers: { "idempotency-key": `k-${p.id}` },
     });
     expect(cl.status).toBe(200);
-    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("completed");
+    // FF_COMPLETE_ON_SETTLEMENT on (B-12, D-31): Completed waits for the settlement that includes the payment.
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("payment_cleared");
     expect(await auditOf(p.id)).toEqual(["payment.on_hold", "payment.hold_from_status_changed", "payment.released", "payment.cleared"]);
   });
 
-  it("ADSP-07 escalate: reason required, once, not on resolved; escalateToId refused while B-96 is off; staff-only timeline row", async () => {
+  it("ADSP-07 escalate: reason required, once, not on resolved; B-96 routing (D-31): a Super Admin target becomes owner and is alerted; off: no target; staff-only timeline row", async () => {
+    // Approved default FF_ESCALATION_ROUTING (on outside production): the escalator picks a Super Admin.
     const c = await openCase();
-    expect((await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, { reason: "" })).status).toBe(422);
-    const routed = await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, { reason: "High value", escalateToId: w.staff.super_admin.id });
-    expect(routed.status).toBe(422);
-    expect((await json(routed)).error.details.issues[0]).toMatchObject({ path: "escalateToId" });
-    expect((await post(escalateRoute, "escalate", w.staff.operations.jar, c.id, { reason: "High value" })).status).toBe(403);
-    const e = adminDisputeSchema.parse(await json(await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, { reason: "High value buyer, legal risk" })));
-    expect(e).toMatchObject({ escalated: true, status: "open", escalation: { reason: "High value buyer, legal risk", by: { id: w.staff.disputes.id }, to: null }, owner: null });
+    const sa = { reason: "High value buyer, legal risk", escalateToId: w.staff.super_admin.id };
+    expect((await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, { ...sa, reason: "" })).status).toBe(422);
+    const untargeted = await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, { reason: "High value" });
+    expect(untargeted.status).toBe(422);
+    expect((await json(untargeted)).error.details.issues[0]).toMatchObject({ path: "escalateToId", code: "required" });
+    const notSuper = await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, { reason: "High value", escalateToId: w.staff.disputes.id });
+    expect(notSuper.status).toBe(422);
+    expect((await json(notSuper)).error.details.issues[0]).toMatchObject({ path: "escalateToId" });
+    expect((await post(escalateRoute, "escalate", w.staff.operations.jar, c.id, sa)).status).toBe(403);
+    const e = adminDisputeSchema.parse(await json(await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, sa)));
+    expect(e).toMatchObject({
+      escalated: true,
+      status: "open",
+      escalation: { reason: "High value buyer, legal risk", by: { id: w.staff.disputes.id }, to: { id: w.staff.super_admin.id } },
+      owner: { id: w.staff.super_admin.id },
+    });
     expect(await auditOf(c.row.id)).toContain("dispute.escalated");
-    const again = await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, { reason: "Again" });
+    const again = await post(escalateRoute, "escalate", w.staff.disputes.jar, c.id, { ...sa, reason: "Again" });
     expect(again.status).toBe(409);
     expect((await json(again)).error.details).toMatchObject({ reason: "invalid_state_transition", attemptedAction: "escalate" });
-    // No Super Admin alert while FF_ESCALATION_ROUTING is off.
-    expect((await noticesOf(c.id, w.staff.super_admin.id)).filter((n) => n.type === "dispute.escalated_staff")).toHaveLength(0);
+    // Every Super Admin is alerted in-app.
+    expect((await noticesOf(c.id, w.staff.super_admin.id)).filter((n) => n.type === "dispute.escalated_staff")).toHaveLength(1);
     // Parties never see escalation details.
     const party = await call(getBuyer, `/api/v1/buyer/disputes/${c.id}`, { jar: w.buyer.owner.jar, params: { disputeId: c.id } });
     expect(JSON.stringify(await json(party))).not.toContain("legal risk");
@@ -295,7 +318,18 @@ describe("ADSP-03…09 case actions", () => {
     const r = await openCase();
     await start(w.staff.disputes.jar, r.id);
     await resolve(w.staff.disputes.jar, r.id, rejected);
-    expect((await post(escalateRoute, "escalate", w.staff.disputes.jar, r.id, { reason: "Late" })).status).toBe(409);
+    expect((await post(escalateRoute, "escalate", w.staff.disputes.jar, r.id, { ...sa, reason: "Late" })).status).toBe(409);
+
+    // Production keeps the flag off until launch: the escalation is recorded only (no target, no owner change, no alert).
+    await withFlag("FF_ESCALATION_ROUTING", false, async () => {
+      const o = await openCase();
+      const routed = await post(escalateRoute, "escalate", w.staff.disputes.jar, o.id, sa);
+      expect(routed.status).toBe(422);
+      expect((await json(routed)).error.details.issues[0]).toMatchObject({ path: "escalateToId" });
+      const off = adminDisputeSchema.parse(await json(await post(escalateRoute, "escalate", w.staff.disputes.jar, o.id, { reason: "High value buyer, legal risk" })));
+      expect(off).toMatchObject({ escalated: true, status: "open", escalation: { reason: "High value buyer, legal risk", by: { id: w.staff.disputes.id }, to: null }, owner: null });
+      expect((await noticesOf(o.id, w.staff.super_admin.id)).filter((n) => n.type === "dispute.escalated_staff")).toHaveLength(0);
+    });
   });
 });
 
@@ -339,6 +373,44 @@ describe("ADSP-10 / ADSP-11 thread and ADSP-12 staff evidence", () => {
     expect((await post(evidenceRoute, "evidence", w.staff.disputes.jar, c.id, { uploadIds: [lateEv.id] })).status).toBe(409);
     await post(closeRoute, "close", w.staff.disputes.jar, c.id);
     expect((await post(postMsgRoute, "messages", w.staff.disputes.jar, c.id, { body: "after close", internal: true })).status).toBe(409);
+  });
+});
+
+describe("ADSP-14 priority and the 48 h first-response target (BR-DSP-14, B-31 approved D-31, ungated)", () => {
+  it("every dispute opens Medium with a first response due 48 h after opening, while FF_DISPUTE_MEDIATION stays off", async () => {
+    expect((await getFlags()).FF_DISPUTE_MEDIATION).toBe(false);
+    const c = await openCase({ payment: "none" });
+    const row = await db.dispute.findUniqueOrThrow({ where: { id: c.row.id } });
+    expect(row.priority).toBe("medium");
+    expect(row.firstResponseDue!.getTime() - row.createdAt.getTime()).toBeGreaterThanOrEqual(48 * 3_600_000 - 5_000);
+    expect(row.firstResponseDue!.getTime() - row.createdAt.getTime()).toBeLessThanOrEqual(48 * 3_600_000 + 5_000);
+    const d = adminDisputeSchema.parse(await json(await detail(w.staff.disputes.jar, c.id)));
+    expect(d).toMatchObject({ priority: "medium", firstResponseDue: row.firstResponseDue!.toISOString() });
+  });
+
+  it("Disputes staff set Low / Medium / High (audited, staff timeline); same value is a no-op; readers 403; closed 409; 422 bad value", async () => {
+    const c = await openCase({ payment: "none" });
+    const r = await post(priorityRoute, "priority", w.staff.disputes.jar, c.id, { priority: "high" });
+    expect(r.status).toBe(200);
+    expect(adminDisputeSchema.parse(await json(r))).toMatchObject({ priority: "high" });
+    expect((await post(priorityRoute, "priority", w.staff.super_admin.jar, c.id, { priority: "high" })).status).toBe(200);
+    expect((await auditOf(c.row.id)).filter((a) => a === "dispute.priority_changed")).toHaveLength(1);
+    const audit = await db.auditLog.findFirstOrThrow({ where: { entityId: c.row.id, action: "dispute.priority_changed" } });
+    expect(audit).toMatchObject({ actorId: w.staff.disputes.id, before: { priority: "medium" }, after: { priority: "high" } });
+    expect(await db.disputeEvent.count({ where: { disputeId: c.row.id, kind: "priority_changed", visibility: "staff" } })).toBe(1);
+    expect((await post(priorityRoute, "priority", w.staff.disputes.jar, c.id, { priority: "low" })).status).toBe(200);
+    expect((await db.dispute.findUniqueOrThrow({ where: { id: c.row.id } })).priority).toBe("low");
+    for (const role of ["operations", "finance", "support", "moderator"] as const) {
+      expect((await post(priorityRoute, "priority", w.staff[role].jar, c.id, { priority: "high" })).status, role).toBe(403);
+    }
+    expect((await post(priorityRoute, "priority", w.buyer.owner.jar, c.id, { priority: "high" })).status).toBe(403);
+    expect((await post(priorityRoute, "priority", w.staff.disputes.jar, c.id, { priority: "urgent" })).status).toBe(422);
+    await start(w.staff.disputes.jar, c.id);
+    await resolve(w.staff.disputes.jar, c.id, rejected);
+    await post(closeRoute, "close", w.staff.disputes.jar, c.id);
+    const closed = await post(priorityRoute, "priority", w.staff.disputes.jar, c.id, { priority: "high" });
+    expect(closed.status).toBe(409);
+    expect((await json(closed)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "dispute" });
   });
 });
 

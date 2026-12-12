@@ -6,10 +6,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { writeAudit } from "@tenzen/db";
 import {
+  NON_REMEMBERED_SESSION_SECONDS,
   OTP_LENGTH,
   SESSION_MAX_AGE_SECONDS,
   TRUST_DEVICE_SECONDS,
@@ -194,6 +196,27 @@ export function createAuth(policy: AuthPolicy, env: Env = getEnv()) {
         // Same work as Better Auth's unknown-user branch, so response timing does not tell the cases apart.
         if (typeof body.password === "string") await ctx.context.password.hash(body.password);
         throw new APIError("UNAUTHORIZED", { ...INVALID_CREDENTIALS });
+      }),
+      // BR-AUTH-12 (FF_AUTH_POLICY): sessions Better Auth creates without asking about remember-me are browser
+      // sessions of at most 24 h too. AUTH-06 signs the new user in after the code (no remember-me was offered), and
+      // AUTH-12 with revokeOtherSessions re-issues the session (kept a browser session when the old one was).
+      // Password sign-in (AUTH-02) and the 2FA steps already follow `rememberMe: false` inside Better Auth.
+      after: createAuthMiddleware(async (ctx) => {
+        if (!policy.browserSessionWithoutRememberMe) return;
+        if (ctx.path !== "/email-otp/verify-email" && ctx.path !== "/change-password") return;
+        const created = ctx.context.newSession;
+        if (!created) return;
+        const browserOnly =
+          ctx.path === "/email-otp/verify-email" ||
+          !!(await ctx.getSignedCookie(ctx.context.authCookies.dontRememberToken.name, ctx.context.secret));
+        if (!browserOnly) return;
+        const cap = new Date(new Date(created.session.createdAt).getTime() + NON_REMEMBERED_SESSION_SECONDS * 1000);
+        if (new Date(created.session.expiresAt) > cap) {
+          await ctx.context.internalAdapter.updateSession(created.session.token, { expiresAt: cap });
+        }
+        if (ctx.path === "/email-otp/verify-email") {
+          await setSessionCookie(ctx, { ...created, session: { ...created.session, expiresAt: cap } }, true);
+        }
       }),
     },
 

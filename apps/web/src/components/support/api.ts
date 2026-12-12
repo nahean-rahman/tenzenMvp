@@ -156,6 +156,9 @@ export const updateTicket = (id: string, body: SupportTicketUpdateInput) =>
   request<SupportTicket>(`${T}/${enc(id)}`, { method: "PATCH", body });
 export const assignTicket = (id: string, assigneeId: string) =>
   request<SupportTicket>(`${T}/${enc(id)}/assign`, { body: { assigneeId }, idempotent: true });
+/** TKT-17 (B-30): Assigned → Open, back to the queue. */
+export const unassignTicket = (id: string, note?: string) =>
+  request<SupportTicket>(`${T}/${enc(id)}/unassign`, { body: note ? { note } : {} });
 export const changeTicketStatus = (id: string, body: TicketStatusChangeInput) =>
   request<SupportTicket>(`${T}/${enc(id)}/status`, { body });
 export const listTicketMessages = (id: string, cursor?: string | null) =>

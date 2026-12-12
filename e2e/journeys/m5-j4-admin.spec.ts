@@ -52,6 +52,7 @@ import {
   apiAs,
   auditRows,
   getJson,
+  recordFullReceipt,
   releaseTrade,
   staffApi,
 } from "./trade";
@@ -127,6 +128,9 @@ test.describe("@J4 admin & operations journey", () => {
     const supApi = await apiAs(w.s.owner.email);
     const buyerApi = await apiAs(w.b.owner.email);
     const { orderId } = await inTransitOrder(w);
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): Pending Clearance needs the full amount received AND the delivery
+    // confirmed, so Finance records the buyer's payment (PAY-03) first.
+    expect((await recordFullReceipt(orderId)).status).toBe("received");
     await confirmDeliveryApi(w, orderId);
     await clearanceClock(w, orderId, 3);
     let st = await orderState(reader, orderId);
@@ -266,11 +270,12 @@ test.describe("@J4 admin & operations journey", () => {
     );
     await checkPage(buyer);
 
-    // Resume, a mediation message both parties see (WF-108), then resolve (WF-109).
+    // B-31 (FF_DISPUTE_PARTY_RESUME, approved D-31): the named party's reply returned the case to Investigating (audit
+    // dispute.resumed by the buyer), so Disputes has nothing to resume. Then a mediation message both parties see
+    // (WF-108), then resolve (WF-109).
     await visit(off.page, `/admin/disputes/${id}`);
-    await off.page.getByTestId("action-resume").click();
-    await confirmDialog(off.page, "resume-dialog", "Tally sheet received (fictional).");
     await expect(status).toContainText("Investigating");
+    await expect(off.page.getByTestId("action-resume")).toHaveCount(0);
     await visit(off.page, `/admin/disputes/${id}?tab=mediation`);
     const med = off.page.getByTestId("dispute-mediation");
     await expect(med.locator("[data-case-thread]")).toContainText("58 cartons received");
@@ -386,6 +391,7 @@ test.describe("@J4 admin & operations journey", () => {
     if (isOnce()) expect(dispActions.slice(8)).toEqual(["dispute.closed"]);
     expect(await auditOf(reader, "Payment", st.payment.id)).toEqual([
       "payment.created",
+      "payment.received", // PAY-03 by Finance before the confirmation (B-13)
       "payment.pending_clearance",
       "payment.on_hold",
       "payment.released",
@@ -605,8 +611,11 @@ test.describe("@J4 admin & operations journey", () => {
         )
         .toContain(`Ticket ${id} is now Closed`);
       await openNotice(sup, "/supplier/notifications", `Ticket ${id} is now Closed`, detailUrl);
-      await expect(sup.getByTestId("ticket-closed")).toBeVisible();
-      await expect(sup.getByTestId("ticket-reply-form")).toHaveCount(0);
+      // B-64 (c) (FF_TICKET_CUSTOMER_REOPEN, approved D-31): within 30 days of closing the requester may still reply,
+      // which reopens the ticket, so the page keeps the reply form instead of the read-only "closed" notice.
+      await expect(sup.getByTestId("ticket-detail")).toHaveAttribute("data-status", "closed");
+      await expect(sup.getByTestId("ticket-reply-form")).toBeVisible();
+      await expect(sup.getByTestId("ticket-closed")).toHaveCount(0);
       await visit(ap, `/support/tickets/${id}`);
       await expect(detail).toHaveAttribute("data-status", "closed");
     }

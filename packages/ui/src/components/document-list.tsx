@@ -1,5 +1,13 @@
 "use client";
-import { ChevronDown, Download, FileArchive, FileText } from "lucide-react";
+import {
+  ChevronDown,
+  Download,
+  FileArchive,
+  FileText,
+  Lock,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../cn";
 import { DOCUMENT_RULE, formatBytes } from "../lib/file-validation";
@@ -10,7 +18,9 @@ import {
   documentVersions,
   type OrderDocumentKind,
 } from "../lib/orders";
+import { Badge } from "./badge";
 import { Button } from "./button";
+import { ConfirmDialog, Dialog } from "./dialog";
 import { FormField } from "./field";
 import { FileUpload, type UploadContext, type UploadItem, type UploadResult } from "./file-upload";
 import { Input } from "./inputs";
@@ -34,6 +44,25 @@ export interface DocumentItem {
   shipmentId?: string | null;
   uploadedBy: { name: string; companyName?: string | null };
   uploadedAt: string;
+  /** The newest version of its chain (contract `current`). */
+  current?: boolean;
+  /** Present only while FF_ORDER_DOCUMENT_LOCKS is on (BR-ORD-34): true until Operations unlock it. */
+  locked?: boolean;
+}
+
+/**
+ * Delete / Replace of a document Operations unlocked (BR-ORD-34; SORD-13 / SORD-14). The buttons show only on a
+ * current document with `locked === false` that `canManage` accepts; a locked document shows "Locked".
+ */
+export interface DocumentManageConfig {
+  /** Whether the caller's role may change this document (the key an upload of it needs). */
+  canManage: (doc: DocumentItem) => boolean;
+  /** Uploads the replacement file for `doc` and resolves the upload id. */
+  onUpload: (file: File, ctx: UploadContext, doc: DocumentItem) => Promise<UploadResult | void>;
+  /** SORD-13. Throw to keep the dialog open with the message. */
+  onDelete: (doc: DocumentItem) => Promise<void>;
+  /** SORD-14. Throw to keep the dialog open with the message. */
+  onReplace: (doc: DocumentItem, uploadId: string) => Promise<void>;
 }
 
 export interface DocumentUploadConfig {
@@ -54,6 +83,8 @@ export interface DocumentListProps {
   /** Show which shipment a document belongs to. */
   showAttachment?: boolean;
   upload?: DocumentUploadConfig;
+  /** Delete / Replace on unlocked documents (FF_ORDER_DOCUMENT_LOCKS on). */
+  manage?: DocumentManageConfig;
   loading?: boolean;
   error?: string;
   onRetry?: () => void;
@@ -65,8 +96,9 @@ export interface DocumentListProps {
 /**
  * Order and shipment documents (BR-ORD-21; WF-026, WF-050, WF-052, WF-069): one row per kind with its current version,
  * earlier versions behind a disclosure, a named download link per file, "Download All (.zip)" (ORD-12) and, for
- * writers, an add form with the kinds the caller may upload (PDF up to 20 MB, BR-FILE-02). Nothing is replaced or
- * deleted (B-85 off): a new upload of the same kind becomes the next version.
+ * writers, an add form with the kinds the caller may upload (PDF up to 20 MB, BR-FILE-02). A new upload of the same
+ * kind becomes the next version. With FF_ORDER_DOCUMENT_LOCKS on (BR-ORD-34) a locked document shows "Locked", and
+ * `manage` adds Delete / Replace (each behind a confirm dialog) to a current document Operations unlocked.
  */
 export function DocumentList({
   documents,
@@ -74,6 +106,7 @@ export function DocumentList({
   archiveUrl,
   showAttachment,
   upload,
+  manage,
   loading,
   error,
   onRetry,
@@ -148,6 +181,7 @@ export function DocumentList({
                 docs={g}
                 versions={versions}
                 showAttachment={showAttachment}
+                manage={manage}
               />
             ))}
           </ul>
@@ -162,10 +196,12 @@ function DocumentGroup({
   docs,
   versions,
   showAttachment,
+  manage,
 }: {
   docs: DocumentItem[];
   versions: Map<string, number>;
   showAttachment: boolean | undefined;
+  manage: DocumentManageConfig | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -178,6 +214,14 @@ function DocumentGroup({
         version={versions.get(current.id) ?? 1}
         showAttachment={showAttachment}
         current={older.length > 0}
+        manage={
+          manage &&
+          current.locked === false &&
+          current.current !== false &&
+          manage.canManage(current)
+            ? manage
+            : undefined
+        }
       />
       {older.length ? (
         <div className="flex flex-col gap-2 pl-12">
@@ -223,13 +267,16 @@ function DocumentRow({
   showAttachment,
   current,
   compact,
+  manage,
 }: {
   doc: DocumentItem;
   version: number;
   showAttachment: boolean | undefined;
   current?: boolean;
   compact?: boolean;
+  manage?: DocumentManageConfig | undefined;
 }) {
+  const [dialog, setDialog] = useState<"delete" | "replace" | null>(null);
   const name = documentKindLabel(doc.kind, doc.label);
   const facts: ReactNode[] = [
     <span key="f" className="[overflow-wrap:anywhere]">
@@ -264,6 +311,16 @@ function DocumentRow({
               v{version}
             </span>
             {current ? <span className="t-small font-normal text-ink-muted">Latest</span> : null}
+            {doc.locked ? (
+              <Badge
+                tone="neutral"
+                icon={<Lock aria-hidden="true" size={12} />}
+                className="font-normal"
+                data-testid="document-locked"
+              >
+                Locked
+              </Badge>
+            ) : null}
           </p>
           <p className="t-small text-ink-muted">
             {facts.map((f, i) => (
@@ -283,17 +340,176 @@ function DocumentRow({
           </p>
         </div>
       </div>
-      <Button asChild variant="outline" size="sm" className="self-start @xl:self-auto">
-        <a
-          href={doc.contentUrl}
-          download={doc.fileName}
-          aria-label={`Download ${name} v${version}, ${doc.fileName}`}
-        >
-          <Download aria-hidden="true" size={14} />
-          Download
-        </a>
-      </Button>
+      <div className="flex flex-wrap items-center gap-2 self-start @xl:self-auto">
+        <Button asChild variant="outline" size="sm">
+          <a
+            href={doc.contentUrl}
+            download={doc.fileName}
+            aria-label={`Download ${name} v${version}, ${doc.fileName}`}
+          >
+            <Download aria-hidden="true" size={14} />
+            Download
+          </a>
+        </Button>
+        {manage ? (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Replace ${name} v${version}`}
+              data-testid="document-replace"
+              onClick={() => setDialog("replace")}
+            >
+              <RefreshCw aria-hidden="true" size={14} />
+              Replace
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Delete ${name} v${version}`}
+              data-testid="document-delete"
+              onClick={() => setDialog("delete")}
+            >
+              <Trash2 aria-hidden="true" size={14} />
+              Delete
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {manage ? (
+        <>
+          <ConfirmDialog
+            open={dialog === "delete"}
+            onOpenChange={(o) => setDialog(o ? "delete" : null)}
+            title={`Delete ${name} v${version}?`}
+            description={`${doc.fileName} is removed from this order for your team and the buyer. ${
+              version > 1
+                ? `Version ${version - 1} becomes the latest again.`
+                : "The order then has no document of this type."
+            } You can delete or replace an unlocked document once.`}
+            confirmLabel="Delete Document"
+            tone="danger"
+            onConfirm={() => manage.onDelete(doc)}
+          />
+          <ReplaceDocumentDialog
+            open={dialog === "replace"}
+            onOpenChange={(o) => setDialog(o ? "replace" : null)}
+            doc={doc}
+            name={name}
+            version={version}
+            manage={manage}
+          />
+        </>
+      ) : null}
     </div>
+  );
+}
+
+function ReplaceDocumentDialog({
+  open,
+  onOpenChange,
+  doc,
+  name,
+  version,
+  manage,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  doc: DocumentItem;
+  name: string;
+  version: number;
+  manage: DocumentManageConfig;
+}) {
+  const [uploadId, setUploadId] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const close = (o: boolean) => {
+    if (busy) return;
+    if (!o) {
+      setUploadId(null);
+      setUploading(false);
+      setAttempted(false);
+      setFailure(null);
+    }
+    onOpenChange(o);
+  };
+  const fileError = uploading
+    ? "Wait for the upload to finish."
+    : !uploadId
+      ? "Choose a PDF file to upload."
+      : null;
+  const submit = async () => {
+    setAttempted(true);
+    if (fileError) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await manage.onReplace(doc, uploadId!);
+      setBusy(false);
+      setUploadId(null);
+      setAttempted(false);
+      onOpenChange(false);
+    } catch (e) {
+      setFailure(
+        e instanceof Error && e.message ? e.message : "The document wasn't replaced. Try again.",
+      );
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={close}
+      title={`Replace ${name} v${version}?`}
+      description={`The new file takes the place of ${doc.fileName}, which is not kept in the version history. The new file is locked once it's added.`}
+      size="sm"
+      alert
+      footer={
+        <>
+          <Button variant="outline" onClick={() => close(false)} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            data-testid="document-replace-confirm"
+            onClick={() => void submit()}
+          >
+            Replace Document
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <FileUpload
+          label="replacement file"
+          rules={[DOCUMENT_RULE]}
+          multiple={false}
+          maxFiles={1}
+          onUpload={(file, ctx) => manage.onUpload(file, ctx, doc)}
+          onItemsChange={(items) => {
+            const ok = items.find((i) => i.status === "done" && i.result?.id);
+            setUploadId(ok?.result?.id ?? null);
+            setUploading(items.some((i) => i.status === "uploading"));
+          }}
+          disabled={busy}
+        />
+        {attempted && fileError ? (
+          <p role="alert" className="t-small text-error-strong">
+            {fileError}
+          </p>
+        ) : null}
+        {failure ? (
+          <p role="alert" className="t-body text-error-strong">
+            {failure}
+          </p>
+        ) : null}
+      </div>
+    </Dialog>
   );
 }
 

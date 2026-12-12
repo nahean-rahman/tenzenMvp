@@ -25,6 +25,7 @@ import type { SessionContext } from "../session";
 import { latestCase, supplierMembership } from "./supplier-company";
 import { notifyStaff } from "./verification-notify";
 import { quotedUserText } from "../notify/registry";
+import { assertSuspendedSupplierMayWrite } from "./supplier-suspension";
 
 type DocRow = Prisma.DocumentGetPayload<{ include: { fileObject: true } }>;
 type CaseRow = Prisma.VerificationCaseGetPayload<object>;
@@ -352,6 +353,7 @@ async function ownDoc(tx: DbOrTx, companyId: string, documentId: string): Promis
 }
 
 export async function addVerificationDocument(ctx: SessionContext, input: CreateInput, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "verification"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierMembership(ctx);
   if (!(VERIFICATION_DOCUMENT_KINDS as readonly string[]).includes(input.kind)) {
     throw validationFailed([{ path: "kind", code: "invalid_kind", message: "This document type is not part of verification." }]);
@@ -436,6 +438,7 @@ export async function addVerificationDocument(ctx: SessionContext, input: Create
 }
 
 export async function replaceVerificationDocument(ctx: SessionContext, documentId: string, input: ReplaceInput, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "verification"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierMembership(ctx);
   assertDates(input);
   const actor = actorOf(ctx, "supplier");
@@ -594,6 +597,7 @@ async function renewDocument(
 }
 
 export async function deleteVerificationDocument(ctx: SessionContext, documentId: string, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "verification"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierMembership(ctx);
   const actor = actorOf(ctx, "supplier");
   await db().$transaction(async (tx) => {
@@ -647,6 +651,7 @@ export async function deleteVerificationDocument(ctx: SessionContext, documentId
 // ---- VER-05 -------------------------------------------------------------------------------------------------------
 
 export async function submitVerification(ctx: SessionContext, input: SubmitInput, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "verification"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierMembership(ctx);
   const flags = await getFlags();
   const actor = actorOf(ctx, "supplier");

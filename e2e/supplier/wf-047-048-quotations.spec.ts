@@ -11,6 +11,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
+import { FLAG_OFF, flagOn } from "../flags";
 import { NEEDS_DB, REMOTE, authPost } from "../remote";
 import {
   BUYER_OWNER,
@@ -526,5 +527,119 @@ test.describe("@WF-047 @WF-048 supplier quotations (T3-28)", () => {
     await page.goto("/supplier/quotations/new");
     await expect(page.getByTestId("quotation-no-source")).toContainText("Choose what to quote");
     await checkPage(page);
+  });
+});
+
+// ---- D-31 approved extras (flag-gated; each test runs on the side of its flag the environment runs) ----------------
+
+test.describe("@WF-047 approved quotation extras (D-31)", () => {
+  test("@WF-047 Templates (B-08, FF_QUOTATION_TEMPLATES): save the current terms, Use prefills another quotation, rename and delete", async ({
+    page,
+  }) => {
+    test.skip(!(await flagOn("FF_QUOTATION_TEMPLATES")), FLAG_OFF("FF_QUOTATION_TEMPLATES"));
+    test.setTimeout(150_000);
+    const tok = token();
+    const buyer = await fixtureBuyer(page, tok);
+    const first = await publishedRfq(buyer.api, tok);
+    const second = await publishedRfq(buyer.api, `${tok}b`);
+    await verifiedSupplier(page, tok);
+
+    await page.goto(`/supplier/quotations/new?rfq=${first.id}`);
+    const panel = page.getByTestId("quotation-templates");
+    await expect(panel.getByRole("heading", { name: "Templates" })).toBeVisible();
+    await expect(panel.getByTestId("templates-empty")).toBeVisible();
+    await unitPrice(page).fill("1.45");
+    await unitPrice(page).press("Tab");
+    await expect.poll(() => quotationIdOf(page), { timeout: 15_000 }).toMatch(/^QT-\d+$/);
+    await leadTime(page).fill("21");
+    await leadTime(page).press("Tab");
+    await notes(page).fill(`GOTS cotton lining, sample in 7 days ${tok}`);
+    await notes(page).press("Tab");
+    await checkPage(page);
+
+    // Save Current as Template (SQT-10): name required, the terms only.
+    const name = `Standard FOB ${tok}`;
+    await panel.getByTestId("templates-save-current").click();
+    const dlg = page.getByRole("dialog", { name: "Save these terms as a template" });
+    await dlg.getByTestId("template-name-confirm").click();
+    await expect(dlg).toContainText("Give the template a name.");
+    await dlg.getByTestId("template-name").fill(name);
+    await dlg.getByTestId("template-name-confirm").click();
+    await expect(dlg).toBeHidden();
+    await expect(panel.getByTestId("quotation-template")).toContainText(name);
+    const stored = await db.quotationTemplate.findFirstOrThrow({ where: { name }, select: { terms: true } });
+    expect(stored.terms).toMatchObject({ leadTimeDays: 21, notes: `GOTS cotton lining, sample in 7 days ${tok}`, unit: "pcs" });
+    expect(stored.terms).not.toHaveProperty("unitPrice");
+
+    // Use on another RFQ: terms prefilled, quantity and price untouched (B-08), and the draft autosaves.
+    await page.goto(`/supplier/quotations/new?rfq=${second.id}`);
+    await expect(leadTime(page)).toHaveValue("");
+    await page.getByTestId("quotation-templates").getByRole("button", { name: `Use template ${name}` }).click();
+    await expect(page.getByTestId("template-applied")).toContainText(`Terms from “${name}” filled in.`);
+    await expect(leadTime(page)).toHaveValue("21");
+    await expect(notes(page)).toHaveValue(`GOTS cotton lining, sample in 7 days ${tok}`);
+    await expect(unitPrice(page)).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: /^Quantity/ })).toHaveValue("2,000");
+    await checkPage(page);
+
+    // Manage: rename (SQT-11) and delete (SQT-12).
+    await page.getByTestId("templates-manage").click();
+    const manage = page.getByRole("dialog", { name: "Quotation templates" });
+    await manage.getByRole("button", { name: `Rename template ${name}` }).click();
+    const rename = page.getByRole("dialog", { name: new RegExp(`Rename template`) });
+    await rename.getByTestId("template-name").fill(`${name} v2`);
+    await rename.getByTestId("template-name-confirm").click();
+    await expect(rename).toBeHidden();
+    await expect(manage).toContainText(`${name} v2`);
+    await manage.getByRole("button", { name: `Delete template ${name} v2` }).click();
+    const del = page.getByRole("alertdialog", { name: new RegExp(`Delete template ${name} v2`) });
+    await del.getByRole("button", { name: "Delete Template" }).click();
+    await expect(del).toBeHidden();
+    await manage.getByRole("button", { name: "Done" }).first().click();
+    await expect(page.getByTestId("quotation-templates").getByTestId("templates-empty")).toBeVisible();
+    expect(await db.quotationTemplate.count({ where: { name: { startsWith: name } } })).toBe(0);
+  });
+
+  test("@WF-047 @WF-048 Messages on a submitted RFQ quotation (B-71, FF_RFQ_MESSAGES): the buyer shows as Buyer; the supplier replies", async ({
+    page,
+  }) => {
+    test.skip(!(await flagOn("FF_RFQ_MESSAGES")), FLAG_OFF("FF_RFQ_MESSAGES"));
+    test.setTimeout(120_000);
+    const tok = token();
+    const buyer = await fixtureBuyer(page, tok);
+    const rfq = await publishedRfq(buyer.api, tok);
+    const sup = await verifiedSupplier(page, tok);
+    const q = await apiQuotation(sup.api, rfq.id, true);
+    const question = `Can you do 1,500 pcs? ${tok}`;
+    const b = await buyer.api.post(`/api/v1/buyer/quotations/${q.id}/messages`, {
+      headers: { "idempotency-key": randomUUID() },
+      data: { body: question },
+    });
+    expect(b.status(), await b.text()).toBe(201);
+
+    await page.goto(`/supplier/quotations/${q.id}`);
+    const panel = page.getByTestId("quotation-messages");
+    await expect(panel.getByRole("heading", { name: "Messages", exact: true })).toBeVisible();
+    await expect(panel.getByText(question)).toBeVisible();
+    // BR-RFQ-13: the buyer person is never named to the supplier.
+    await expect(panel).toContainText("Buyer");
+    await expect(panel).not.toContainText("Lena Fischer");
+    await checkPage(page);
+
+    const reply = `Yes, same price per piece. ${tok}`;
+    await panel.getByRole("textbox", { name: /Reply to Buyer/ }).fill(reply);
+    await panel.getByRole("button", { name: /Send/ }).click();
+    await expect(panel.getByText(reply)).toBeVisible();
+    // The buyer's side of the same thread (BQT-08) has both messages.
+    await expect
+      .poll(async () => {
+        const seen = (await (await buyer.api.get(`/api/v1/buyer/quotations/${q.id}/messages`)).json()) as {
+          items: { body: string }[];
+        };
+        return seen.items.map((m) => m.body);
+      }, { timeout: 15_000 })
+      .toEqual(expect.arrayContaining([question, reply]));
+    await sup.api.dispose();
+    await buyer.api.dispose();
   });
 });

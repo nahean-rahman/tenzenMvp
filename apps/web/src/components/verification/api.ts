@@ -1,10 +1,13 @@
 "use client";
 // Typed browser client for the verification console (WF-085, WF-062, WF-086, WF-088). Mirrors docs/api/openapi.yaml
-// x-api-id VCASE-01..14 and AUSR-01 (reviewer picker); request bodies use the Zod-inferred types shared with the server
+// x-api-id VCASE-01..15 and AUSR-01 (reviewer picker); request bodies use the Zod-inferred types shared with the server
 // (@tenzen/shared). Same-origin, cookie session. Never throws: callers render loading / error / validation / conflict /
 // permission-denied / session-expired states from the result.
 import type { z } from "zod";
 import type {
+  DataMatchField,
+  DataMatchMark,
+  dataMatchUpdateSchema,
   caseApproveSchema,
   caseRejectSchema,
   documentDecisionSchema,
@@ -118,7 +121,7 @@ export type DocumentStatus =
   | "info_requested"
   | "expiring"
   | "expired";
-export type CaseAction = "assign" | "approve" | "reject" | "request_info" | "escalate" | "note";
+export type CaseAction = "assign" | "approve" | "reject" | "request_info" | "escalate" | "note" | "data_match";
 
 export interface ActorRef {
   id?: string | null;
@@ -267,6 +270,16 @@ export interface CaseDetail {
   allowedActions: CaseAction[];
   /** Returned by VCASE-03 (not yet in the OpenAPI schema): legal-field changes awaiting re-review. */
   pendingChanges?: PendingChanges | null;
+  /** WF-086 Data Match rows the reviewer recorded (VCASE-15, B-22). */
+  dataMatch?: Partial<Record<DataMatchField, DataMatchRow>>;
+}
+
+/** components/schemas/DataMatchRow */
+export interface DataMatchRow {
+  documentValue: string | null;
+  mark: DataMatchMark | null;
+  markedBy: ActorRef;
+  markedAt: string;
 }
 
 /** components/schemas/AuditEvent */
@@ -359,6 +372,10 @@ export const escalateCase = (caseId: string, body: z.input<typeof escalateSchema
 /** VCASE-10 */
 export const addNote = (caseId: string, body: string) =>
   request<InternalNote>(`${BASE}/cases/${enc(caseId)}/notes`, { body: { body }, idempotent: true });
+
+/** VCASE-15 WF-086 Data Match: one row (reviewer value and / or Match-Check mark). */
+export const updateDataMatch = (caseId: string, body: z.input<typeof dataMatchUpdateSchema>) =>
+  request<CaseDetail>(`${BASE}/cases/${enc(caseId)}/data-match`, { method: "PUT", body });
 
 /** VCASE-11 */
 export const caseHistory = (caseId: string, cursor?: string, limit = 50) =>

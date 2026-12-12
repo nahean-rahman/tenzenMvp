@@ -49,7 +49,7 @@ import {
   type TradeNote,
   type TradeSupplierRef,
 } from "./api";
-import { CasePanel, Field, FlagsPanel, HeldPanel, NotesPanel, PostedBy, SuspendBuyerLink } from "./detail-parts";
+import { CasePanel, Field, FlagsPanel, HeldMessagesPanel, HeldPanel, NotesPanel, PostedBy, SuspendBuyerLink } from "./detail-parts";
 import { KIND_TITLE, LIST_HREF, SOURCE_LABEL, VISIBILITY_LABEL, detailHref, type TradeKind } from "./labels";
 import { SignalBadges } from "./shared";
 
@@ -193,7 +193,12 @@ export function InquiryDetailScreen({ inquiryId, caps }: { inquiryId: string; ca
       signals={d.signals}
       openFlagCount={d.openFlagCount}
       headerActions={caps.canSuspendUsers ? <SuspendBuyerLink user={d.postedBy} /> : null}
-      alerts={<HeldPanel kind="inquiry" recordId={d.id} actions={d.actions} onChanged={refresh} />}
+      alerts={
+        <>
+          <HeldPanel kind="inquiry" recordId={d.id} actions={d.actions} onChanged={refresh} />
+          <HeldMessagesPanel messages={d.messages} actions={d.actions} onChanged={refresh} />
+        </>
+      }
       record={d}
       caps={caps}
       onChanged={refresh}
@@ -505,6 +510,7 @@ export function QuotationDetailScreen({ quotationId, caps }: { quotationId: stri
       signals={d.signals}
       openFlagCount={d.openFlagCount}
       record={{ ...d, notes: d.staffNotes }}
+      alerts={d.messages ? <HeldMessagesPanel messages={d.messages} actions={d.actions} onChanged={refresh} /> : null}
       caps={caps}
       onChanged={refresh}
       main={

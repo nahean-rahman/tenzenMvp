@@ -4,6 +4,7 @@ import { SupplierPageDenied, guardSupplierPage } from "@/components/supplier/pag
 import { RfqDetailScreen } from "@/components/supplier/rfqs/rfq-detail";
 import { isEnabled } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
+import { supplierRfqStanding } from "@/server/services/supplier-rfqs";
 
 /** A11Y-10 (M3 accessibility review): the record id in the tab title, e.g. "RFQ-8821 · RFQ". */
 export async function generateMetadata({
@@ -36,9 +37,7 @@ export default async function Page({ params }: { params: Promise<{ rfqId: string
       canQuote={can(r.ctx.principal, "supplier.quotations.write") && !r.ctx.impersonation}
       canViewQuotations={can(r.ctx.principal, "supplier.quotations.view")}
       feedRules={await isEnabled("FF_RFQ_FEED_RULES")}
-      accountPending={
-        r.ctx.memberships.find((m) => m.companyKind === "supplier")?.companyStatus === "pending"
-      }
+      accountPending={await supplierRfqStanding(r.ctx)}
     />
   );
 }

@@ -35,7 +35,7 @@ export default async function Page({ params }: { params: Promise<{ quotationId: 
   if (r.status === "layout") return null;
   if (r.status === "denied") return <SupplierPageDenied resource="quotations" />;
   const { quotationId } = await params;
-  const freight = await isEnabled("FF_QUOTATION_TEMPLATES");
+  const [freight, messages] = await Promise.all([isEnabled("FF_QUOTATION_TEMPLATES"), isEnabled("FF_RFQ_MESSAGES")]);
   return (
     <QuotationDetailScreen
       quotationId={decodeURIComponent(quotationId).slice(0, 40)}
@@ -43,6 +43,7 @@ export default async function Page({ params }: { params: Promise<{ quotationId: 
       workspaceKey={supplierWorkspaceKey(r.ctx)}
       readOnly={!!r.ctx.impersonation}
       freight={freight}
+      messages={messages}
     />
   );
 }

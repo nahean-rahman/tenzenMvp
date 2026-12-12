@@ -469,7 +469,7 @@ describe("BR-IMP-02 impersonation and BR-SUP-04 suspended supplier", () => {
     expect(() => assertOrderWriteAllowed(ctx.impersonation!.staff)).not.toThrow();
   });
 
-  it("suspended supplier, B-25 / B-90 off: reads unchanged and every write continues, accept included; flags on: accept 409, limited access from Accepted only", async () => {
+  it("suspended supplier, B-90 approved (D-31, flag on): accept 409, later orders continue; B-90 off (production): every write continues, accept included; B-25 approved (flag on): limited access from Accepted only", async () => {
     const SX = await supplierCo("suspended");
     const sxOwner = await supplierMember(SX.id, "owner");
     const pending = await order({ supplierId: SX.id, status: "pending_supplier_acceptance" });
@@ -478,28 +478,34 @@ describe("BR-IMP-02 impersonation and BR-SUP-04 suspended supplier", () => {
     const supplierStatus = (await db.supplierCompany.findUniqueOrThrow({ where: { id: SX.id } })).status;
     expect(supplierStatus).toBe("suspended");
 
+    // FF_SUSPENDED_SUPPLIER_ORDERS (B-90) and FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS (B-25) are approved (D-31): on by
+    // default outside production.
     const flags = await getFlags();
-    expect(flags.FF_SUSPENDED_SUPPLIER_ORDERS).toBe(false);
-    expect(flags.FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS).toBe(false);
-    expect(supplierOrderWriteAllowed(ctx, { status: pending.status, supplierStatus }, flags, "accept")).toBe(true);
-    expect(() => assertSupplierOrderWriteAllowed(ctx, { status: "processing", supplierStatus }, flags)).not.toThrow();
+    expect(flags.FF_SUSPENDED_SUPPLIER_ORDERS).toBe(true);
+    expect(flags.FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS).toBe(true);
+    let err: unknown;
+    try {
+      assertSupplierOrderWriteAllowed(ctx, { status: pending.status, supplierStatus }, flags, "accept");
+    } catch (e) {
+      err = e;
+    }
+    expect((err as ApiError).status).toBe(409);
+    expect((err as ApiError).details?.reason).toBe("supplier_suspended");
+    expect(supplierOrderWriteAllowed(ctx, { status: "processing", supplierStatus }, flags)).toBe(true);
+    // B-25 (limited access): writes only from Accepted onward.
+    expect(supplierOrderWriteAllowed(ctx, { status: "pending_supplier_acceptance", supplierStatus }, flags, "write")).toBe(false);
+    expect(supplierOrderWriteAllowed(ctx, { status: "shipped", supplierStatus }, flags)).toBe(true);
 
-    await withFlag("FF_SUSPENDED_SUPPLIER_ORDERS", true, async () => {
-      const on = await getFlags();
-      let err: unknown;
-      try {
-        assertSupplierOrderWriteAllowed(ctx, { status: pending.status, supplierStatus }, on, "accept");
-      } catch (e) {
-        err = e;
-      }
-      expect((err as ApiError).status).toBe(409);
-      expect((err as ApiError).details?.reason).toBe("supplier_suspended");
-      expect(supplierOrderWriteAllowed(ctx, { status: "processing", supplierStatus }, on)).toBe(true);
-    });
-    await withFlag("FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS", true, async () => {
-      const on = await getFlags();
-      expect(supplierOrderWriteAllowed(ctx, { status: "pending_supplier_acceptance", supplierStatus }, on, "write")).toBe(false);
-      expect(supplierOrderWriteAllowed(ctx, { status: "shipped", supplierStatus }, on)).toBe(true);
+    // Off branch (production keeps both flags off): approved rules only, every write continues, accept included.
+    await withFlag("FF_SUSPENDED_SUPPLIER_ORDERS", false, async () => {
+      await withFlag("FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS", false, async () => {
+        const off = await getFlags();
+        expect(off.FF_SUSPENDED_SUPPLIER_ORDERS).toBe(false);
+        expect(off.FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS).toBe(false);
+        expect(supplierOrderWriteAllowed(ctx, { status: pending.status, supplierStatus }, off, "accept")).toBe(true);
+        expect(supplierOrderWriteAllowed(ctx, { status: "pending_supplier_acceptance", supplierStatus }, off, "write")).toBe(true);
+        expect(() => assertSupplierOrderWriteAllowed(ctx, { status: "processing", supplierStatus }, off)).not.toThrow();
+      });
     });
   });
 });

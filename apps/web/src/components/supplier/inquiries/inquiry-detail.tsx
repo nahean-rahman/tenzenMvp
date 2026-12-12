@@ -52,6 +52,7 @@ import {
   quotationHref,
   sendQuotationHref,
 } from "./labels";
+import { SavedRepliesPanel } from "./saved-replies";
 
 type Load<T> =
   { state: "loading" } | { state: "error"; failure: ApiFailure } | { state: "ready"; data: T };
@@ -134,8 +135,8 @@ function AttachmentList({ files }: { files: readonly TradeAttachment[] }) {
  * `inquiry_attachment` uploads, with one Idempotency-Key per send attempt. The context panel holds the assignee
  * (SINQ-06, same-company members, BR-INQ-10), the buyer (business card only when the buyer shared it, "Email
  * verified"), the request (product, quantity, requirements, attachments) and this company's quotations with links.
- * Opening the thread marks the buyer's messages read (SINQ-05). Saved replies stay hidden (FF_SAVED_REPLIES off,
- * B-73). Convert to order (SINQ-08, D7, T4-32) opens the WF-121 drawer when the server's `actions.convertToOrder` allows
+ * Opening the thread marks the buyer's messages read (SINQ-05). With FF_SAVED_REPLIES on (B-73) the Saved Replies
+ * panel (SINQ-09…12) inserts a reply into the composer and lets the team manage them. Convert to order (SINQ-08, D7, T4-32) opens the WF-121 drawer when the server's `actions.convertToOrder` allows
  * it (unconditional since the M4 orders release switch was removed, T5-00, M5 D1); success links to the Draft order
  * (WF-050).
  */
@@ -148,8 +149,11 @@ export function InquiryDetail({
   members,
   meId,
   onInboxChange,
+  savedReplies = false,
 }: {
   inquiryId: string;
+  /** FF_SAVED_REPLIES (B-73): the Saved Replies panel, for members who may reply (not in view-as sessions). */
+  savedReplies?: boolean;
   /** Support "view as" (impersonation): every write is refused, so no action is offered. */
   readOnly: boolean;
   /** The caller holds supplier.inquiries.write (for the wording when the composer is off). */
@@ -168,6 +172,7 @@ export function InquiryDetail({
   const [thread, setThread] = useState<Load<Thread>>({ state: "loading" });
   const [olderBusy, setOlderBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const [insert, setInsert] = useState<{ text: string; key: number } | null>(null);
   const [closing, setClosing] = useState(false);
   const [converting, setConverting] = useState(false);
   const [convertKey, setConvertKey] = useState(0);
@@ -525,6 +530,7 @@ export function InquiryDetail({
                 uploadInquiryFile(file, ctx, workspaceKey).then((id) => ({ id }))
               }
               fileRules={INQUIRY_FILE_RULES}
+              insertText={insert}
               {...(composerBlocked ? { disabledReason: composerBlocked } : {})}
             />
           </div>
@@ -697,6 +703,14 @@ export function InquiryDetail({
               <p className="t-body text-ink-muted">No quotations on this inquiry yet.</p>
             )}
           </Section>
+          {/* WF-045 draws Saved Replies at the end of the context column. */}
+          {savedReplies && canWrite && !readOnly ? (
+            <SavedRepliesPanel
+              canInsert={!composerBlocked}
+              canManage
+              onInsert={(text) => setInsert((p) => ({ text, key: (p?.key ?? 0) + 1 }))}
+            />
+          ) : null}
         </aside>
       </div>
 

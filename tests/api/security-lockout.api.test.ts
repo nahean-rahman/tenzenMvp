@@ -11,6 +11,7 @@ import { MAX_FAILED_SIGN_INS } from "@tenzen/shared";
 import { LOCK_EMAIL_WINDOW_SECONDS, LOCKED_UNTIL_RESET, signInFailureKey } from "../../apps/web/src/server/auth-handler";
 import { advanceClock, resetClock } from "../../apps/web/src/server/clock";
 import { Jar, authCall, createUser, db, signIn, uniqueEmail } from "./_helpers";
+import { withFlag } from "./_verification";
 
 afterEach(() => resetClock());
 afterAll(async () => db.$disconnect());
@@ -27,17 +28,34 @@ async function shape(res: Response) {
 describe("atomic sign-in failure counter (M-3, B2)", () => {
   it("locks the account when 20 wrong passwords arrive in parallel, with one lock audit row and one e-mail", async () => {
     const u = await createUser({ email: uniqueEmail("race") });
+    const before = Date.now();
     const rs = await Promise.all(Array.from({ length: 20 }, () => wrongSignIn(u.email)));
     expect(rs.every((r) => r.status === 401)).toBe(true);
     const row = await db.user.findUniqueOrThrow({ where: { id: u.id } });
     expect(row.failedLoginCount).toBeGreaterThanOrEqual(MAX_FAILED_SIGN_INS);
-    expect(row.lockedUntil?.toISOString()).toBe(LOCKED_UNTIL_RESET.toISOString());
+    // FF_AUTH_POLICY on (approved B-24, D-31): a 15-minute lock, set by exactly one request.
+    const lockMs = row.lockedUntil!.getTime() - before;
+    expect(lockMs).toBeGreaterThan(14 * 60_000);
+    expect(lockMs).toBeLessThanOrEqual(15 * 60_000 + 60_000);
     expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.account_locked" } })).toBe(1);
     expect(await db.emailOutbox.count({ where: { toEmail: u.email, template: "account_locked" } })).toBe(1);
     // Locked: even the right password does not sign in.
     const right = await signIn(u.email);
     expect(right.res.status).toBe(401);
     expect(right.jar.has("session_token")).toBe(false);
+  });
+
+  it("FF_AUTH_POLICY off: parallel wrong passwords set the until-reset lock exactly once (B-24)", async () => {
+    // Off branch kept on purpose: production keeps approved flags off, and there the lock lasts until a reset.
+    await withFlag("FF_AUTH_POLICY", false, async () => {
+      const u = await createUser({ email: uniqueEmail("raceoff") });
+      const rs = await Promise.all(Array.from({ length: 20 }, () => wrongSignIn(u.email)));
+      expect(rs.every((r) => r.status === 401)).toBe(true);
+      const row = await db.user.findUniqueOrThrow({ where: { id: u.id } });
+      expect(row.lockedUntil?.toISOString()).toBe(LOCKED_UNTIL_RESET.toISOString());
+      expect(await db.auditLog.count({ where: { entityId: u.id, action: "auth.account_locked" } })).toBe(1);
+      expect(await db.emailOutbox.count({ where: { toEmail: u.email, template: "account_locked" } })).toBe(1);
+    });
   });
 });
 

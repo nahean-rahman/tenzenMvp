@@ -1,6 +1,7 @@
 "use client";
 import { FileText, Headset, Plus, Send, User } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Breadcrumbs,
@@ -47,6 +48,7 @@ export function TicketDetail({
   workspaceKey: string | null;
 }) {
   const ticket = useResource(() => getMyTicket(ticketId));
+  const router = useRouter();
   const next = `/buyer/support/${ticketId}`;
   if (ticket.res.state === "loading") {
     return (
@@ -90,7 +92,12 @@ export function TicketDetail({
       ticket={t}
       workspaceKey={workspaceKey}
       next={next}
-      onChanged={(nt) => ticket.set(nt)}
+      onChanged={(nt) => {
+        ticket.set(nt);
+        // BR-TKT-06 (FF_TICKET_CUSTOMER_REOPEN): a reply to a ticket closed over 30 days ago starts a new linked
+        // ticket; show it at its own address.
+        if (nt.id !== ticketId) router.replace(`/buyer/support/${encodeURIComponent(nt.id)}`);
+      }}
       onReload={() => ticket.reload({ quiet: true }).then(() => undefined)}
     />
   );

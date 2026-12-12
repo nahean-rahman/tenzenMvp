@@ -4,9 +4,11 @@ import { NEEDS_DB, REMOTE } from "../remote";
 import {
   STATE_OWNERS,
   SUP1001,
+  apiAddDocument,
   createSupplier,
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
+  pdfFile,
   signIn,
   signInFresh,
 } from "./helpers";
@@ -95,9 +97,22 @@ test.describe("@WF-036 company profile editing", () => {
     await expect(conflict).toHaveCount(0);
     await expect(page.getByLabel("Trading name")).toHaveValue("Meghna Test Renamed (fictional)");
 
-    // Submit profile for review (VER-05) from the profile.
+    // Submit profile for review (VER-05) from the profile. FF_VERIFICATION_SUBMIT_CHECK (B-49 (a) approved,
+    // BR-VER-19): the level's documents must be uploaded first; the panel names what is missing.
     const submit = page.getByTestId("company-submit-review");
     await expect(submit).toBeVisible();
+    await submit.getByTestId("verification-submit").click();
+    await expect(submit.getByRole("listitem")).toHaveText([
+      "Upload the Trade License.",
+      "Upload the TIN / BIN certificate.",
+      "Upload the Ownership proof.",
+      "Upload the Factory evidence (photos or lease).",
+    ]);
+    expect((await db.verificationCase.findUniqueOrThrow({ where: { id: s.caseId } })).status).toBe(
+      "not_started",
+    );
+    for (const kind of ["trade_license", "tin_bin", "ownership", "factory_evidence"])
+      await apiAddDocument(page, kind, pdfFile(`${kind}.pdf`));
     await submit.getByTestId("verification-submit").click();
     await expect(page.getByTestId("company-submit-review")).toHaveCount(0);
     expect((await db.verificationCase.findUniqueOrThrow({ where: { id: s.caseId } })).status).toBe(

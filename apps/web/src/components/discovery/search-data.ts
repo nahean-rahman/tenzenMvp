@@ -14,6 +14,7 @@ import { ApiError } from "@/server/http/errors";
 import { searchProducts } from "@/server/services/catalog/product-search";
 import { searchSuppliers } from "@/server/services/catalog/supplier-search";
 import { listRecentlyViewed } from "@/server/services/recently-viewed";
+import { recordSearch } from "@/server/services/search-log";
 import { loadCatalogContext, type FacetValue, type ProductPage } from "./category-data";
 import type { ProductCardDto, SupplierCardDto } from "./catalog-view";
 import { SEARCH_PAGE_SIZE, type SearchType } from "./search-url";
@@ -141,6 +142,7 @@ export const loadSearch = cache(async (type: SearchType, qs: string): Promise<Se
         query = base;
         result = await run(query);
       }
+      await recordSearch({ q: query.q, page: query.page, scope: "products", total: result.total });
       return { ok: true, type, result, query, invalid };
     }
     const parsed = catalogSuppliersQuerySchema.safeParse({ ...raw, facets: "true" });
@@ -163,6 +165,7 @@ export const loadSearch = cache(async (type: SearchType, qs: string): Promise<Se
       query = base;
       result = await run(query);
     }
+    await recordSearch({ q: query.q, page: query.page, scope: "suppliers", total: result.total });
     return { ok: true, type, result, query, invalid };
   } catch (e) {
     const ref = loaderErrorRef("search", e, errorRef);
@@ -198,9 +201,11 @@ export const loadSearchFlags = cache(async () => {
     return {
       metrics: f.FF_SUPPLIER_METRICS,
       savedSearches: f.FF_SAVED_SEARCHES,
+      // BR-DISC-19 (B-63): the guest "Recently viewed" strip from browser storage.
+      guestRecent: f.FF_GUEST_RECENTLY_VIEWED,
     };
   } catch {
-    return { metrics: false, savedSearches: false };
+    return { metrics: false, savedSearches: false, guestRecent: false };
   }
 });
 

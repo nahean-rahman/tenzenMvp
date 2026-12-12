@@ -14,6 +14,93 @@ const mitu = u("mitu.chowdhury");
 const arif = u("arif.hossain");
 const superAdmin = u("super.admin");
 
+/**
+ * Proposed flags approved by the founder (D-31, 12 Dec 2026); mirrored from APPROVED_FLAGS in @tenzen/shared
+ * feature-flags.ts (tests/api/db/seed.api.test.ts keeps the two equal). Seeded ON (the seed never runs in production).
+ */
+export const APPROVED_FEATURE_FLAGS: readonly string[] = [
+  "FF_ACCEPT_SHIP_TO",
+  "FF_AUTH_POLICY",
+  "FF_AUTO_DOWNGRADE",
+  "FF_BANK_CHANGE_ALERTS",
+  "FF_BANK_RECONCILIATION",
+  "FF_BLOCK_SELF_ORDERS",
+  "FF_CATEGORY_DELETE",
+  "FF_CATEGORY_HIDDEN_RULES",
+  "FF_COMPLETE_ON_SETTLEMENT",
+  "FF_CONTACT_FORM_TICKETS",
+  "FF_DELIVERY_CONDITION_ALERTS",
+  "FF_DIRECT_ORDER_MOQ_CHECK",
+  "FF_DISCOVERY_PERSONALIZATION",
+  "FF_DISPUTE_APPEAL",
+  "FF_DISPUTE_PARTY_RESUME",
+  "FF_DISPUTE_WINDOW_EXTENDED",
+  "FF_ESCALATION_ROUTING",
+  "FF_EXTRA_EXPORTS",
+  "FF_FLAG_RULE_EXTRAS",
+  "FF_FX_RATE_SANITY_BAND",
+  "FF_GUEST_RECENTLY_VIEWED",
+  "FF_HOLD_PAUSES_TIMERS",
+  "FF_INQUIRY_REOPEN_ON_DRAFT_END",
+  "FF_INQUIRY_STATUS_AUTOMATION",
+  "FF_INVOICE_STATUS",
+  "FF_MODERATION_PRIORITY",
+  "FF_MULTI_SHIPMENT",
+  "FF_NOTIFY_EXTRA",
+  "FF_NOTIFY_INQUIRY_MESSAGES",
+  "FF_NOTIFY_ORDER_EVENTS",
+  "FF_NOTIFY_TRADE_EVENTS",
+  "FF_ORDER_CHANGE_REQUESTS",
+  "FF_ORDER_DOCUMENT_LOCKS",
+  "FF_ORDER_EXCEPTION_RULES",
+  "FF_PAYMENT_INSTALMENTS",
+  "FF_PAYMENT_RECEIPTS",
+  "FF_PDP_REQUEST_QUOTE",
+  "FF_PLATFORM_FEE",
+  "FF_PRODUCT_FAQ",
+  "FF_PRODUCT_LIFECYCLE_EXT",
+  "FF_PRODUCT_ORDER_COUNT",
+  "FF_PRODUCT_REVISION_REPLACE",
+  "FF_PUBLIC_CERTIFICATE_DOWNLOAD",
+  "FF_QUOTATION_REASON_CODES",
+  "FF_QUOTATION_TEMPLATES",
+  "FF_REFUND_OUTCOMES",
+  "FF_REMINDER_LIMITS",
+  "FF_RFQ_CLOSE_RULES",
+  "FF_RFQ_FEED_RULES",
+  "FF_RFQ_LIMITS",
+  "FF_RFQ_MESSAGES",
+  "FF_SAVED_REPLIES",
+  "FF_SEARCH_RANKING_BOOSTS",
+  "FF_SETTLEMENT_AGGREGATE_THRESHOLD",
+  "FF_SETTLEMENT_GUARDS",
+  "FF_SHIPMENT_INCIDENTS",
+  "FF_SHIPMENT_REASSIGN",
+  "FF_STAFF_NO_COMPANY",
+  "FF_SUPPLIER_METRICS",
+  "FF_SUPPLIER_REVIEWS",
+  "FF_SUPPLIER_TYPE_BUCKETS",
+  "FF_SUPPORT_NO_ADMIN_CONSOLE",
+  "FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS",
+  "FF_SUSPENDED_SUPPLIER_ORDERS",
+  "FF_SUSPENDED_SUPPLIER_QUOTES",
+  "FF_TICKET_CUSTOMER_REOPEN",
+  "FF_TRADE_ESCALATION",
+  "FF_TRADE_HOLD",
+  "FF_UNIT_PREFERENCE",
+  "FF_UNVERIFIED_PRODUCT_PAGE",
+  "FF_UNVERIFIED_PROFILE_MEDIA",
+  "FF_UNVERIFIED_SUPPLIER_LISTING",
+  "FF_VERIFICATION_DOCUMENT_RENEWAL",
+  "FF_VERIFICATION_NEW_CASE",
+  "FF_VERIFICATION_PARTIAL_APPROVE",
+  "FF_VERIFICATION_REREVIEW_RESTORE",
+  "FF_VERIFICATION_SUBMIT_CHECK",
+];
+const APPROVED_FLAG_SET = new Set(APPROVED_FEATURE_FLAGS);
+const PROPOSED_OFF_DESCRIPTION = "Proposed default off. See docs/BLOCKERS.md.";
+const APPROVED_DESCRIPTION = "Approved by the founder (D-31): on in development, test and staging.";
+
 /** D-10 proposed-screen flags (docs/FEATURE_INVENTORY.md names); mirrored in @tenzen/shared feature-flags.ts. */
 export const D10_FEATURE_FLAGS = [
   "FF_COLLECTIONS",
@@ -620,48 +707,60 @@ export async function seedOps(db: Db): Promise<void> {
   });
 
   // ---- system: flags, settings, FX, flagging rules ------------------------------------------------------
-  await insertMany("feature flags", FEATURE_FLAGS, (rows) =>
+  await insertMany("feature flags", FEATURE_FLAGS.filter((k) => !APPROVED_FLAG_SET.has(k)), (rows) =>
     db.featureFlag.createMany({
       skipDuplicates: true,
       data: rows.map((key) => ({
         id: uid(`ff:${key}`),
         key,
         enabled: false,
-        description: "Proposed default off. See docs/BLOCKERS.md.",
+        description: PROPOSED_OFF_DESCRIPTION,
       })),
     }),
   );
-  await insertMany("feature flags (M3 proposed)", M3_FEATURE_FLAGS, (rows) =>
+  await insertMany("feature flags (M3 proposed)", M3_FEATURE_FLAGS.filter((k) => !APPROVED_FLAG_SET.has(k)), (rows) =>
     db.featureFlag.createMany({
       skipDuplicates: true,
       data: rows.map((key) => ({
         id: uid(`ff:${key}`),
         key,
         enabled: false,
-        description: "Proposed default off. See docs/BLOCKERS.md.",
+        description: PROPOSED_OFF_DESCRIPTION,
       })),
     }),
   );
-  await insertMany("feature flags (M4 proposed)", M4_FEATURE_FLAGS, (rows) =>
+  await insertMany("feature flags (M4 proposed)", M4_FEATURE_FLAGS.filter((k) => !APPROVED_FLAG_SET.has(k)), (rows) =>
     db.featureFlag.createMany({
       skipDuplicates: true,
       data: rows.map((key) => ({
         id: uid(`ff:${key}`),
         key,
         enabled: false,
-        description: "Proposed default off. See docs/BLOCKERS.md.",
+        description: PROPOSED_OFF_DESCRIPTION,
       })),
     }),
   );
-  await insertMany("feature flags (M5 proposed)", M5_FEATURE_FLAGS, (rows) =>
+  await insertMany("feature flags (M5 proposed)", M5_FEATURE_FLAGS.filter((k) => !APPROVED_FLAG_SET.has(k)), (rows) =>
     db.featureFlag.createMany({
       skipDuplicates: true,
       data: rows.map((key) => ({
         id: uid(`ff:${key}`),
         key,
         enabled: false,
-        description: "Proposed default off. See docs/BLOCKERS.md.",
+        description: PROPOSED_OFF_DESCRIPTION,
       })),
+    }),
+  );
+  // D-31 approved flags: on outside production. Rows the seed wrote off before D-31 (unchanged description) are turned
+  // on; a row an admin changed since keeps its value.
+  await db.featureFlag.updateMany({
+    where: { key: { in: [...APPROVED_FEATURE_FLAGS] }, enabled: false, description: PROPOSED_OFF_DESCRIPTION },
+    data: { enabled: true, description: APPROVED_DESCRIPTION },
+  });
+  await insertMany("feature flags (D-31 approved)", [...APPROVED_FEATURE_FLAGS], (rows) =>
+    db.featureFlag.createMany({
+      skipDuplicates: true,
+      data: rows.map((key) => ({ id: uid(`ff:${key}`), key, enabled: true, description: APPROVED_DESCRIPTION })),
     }),
   );
   // D-10 proposed screens: on for review outside production (the seed never runs in production).

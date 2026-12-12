@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { InquiryStatusBadge, QuotationStatusBadge, RfqStatusBadge } from "./badge";
 import { InboxList, type InboxItem } from "./inbox-list";
-import { MessageComposer, MessageThread, type ThreadMessage } from "./message-thread";
+import { MessageComposer, MessageThread, insertIntoBody, type ThreadMessage } from "./message-thread";
 import { RfqOpportunityCard, type RfqOpportunity } from "./rfq-opportunity-card";
 
 const NOW = Date.parse("2026-11-30T12:00:00Z");
@@ -113,6 +113,20 @@ describe("MessageThread", () => {
       h(MessageThread, { messages, label: "Conversation", maxHeight: "20rem" }),
     );
     expect(s).toMatch(/tabindex="0" role="region" aria-label="Conversation, messages"/);
+  });
+});
+
+describe("insertIntoBody (saved replies, B-73)", () => {
+  it("inserts at the caret, replacing a selection; appends on its own paragraph when the box was not focused", () => {
+    expect(insertIntoBody("Hello world", "dear ", 6, 6, 1000)).toEqual({ body: "Hello dear world", caret: 11 });
+    expect(insertIntoBody("Hello world", "team", 6, 11, 1000)).toEqual({ body: "Hello team", caret: 10 });
+    expect(insertIntoBody("", "Sample in 7 days.", null, null, 1000)).toEqual({ body: "Sample in 7 days.", caret: 17 });
+    expect(insertIntoBody("Hi,", "Sample in 7 days.", null, null, 1000).body).toBe("Hi,\n\nSample in 7 days.");
+    expect(insertIntoBody("Hi,\n", "Thanks", null, null, 1000).body).toBe("Hi,\n\nThanks");
+  });
+  it("never goes past maxLength", () => {
+    expect(insertIntoBody("abc", "defgh", 3, 3, 5)).toEqual({ body: "abcde", caret: 5 });
+    expect(insertIntoBody("abcde", "x", 5, 5, 5).body).toBe("abcde");
   });
 });
 

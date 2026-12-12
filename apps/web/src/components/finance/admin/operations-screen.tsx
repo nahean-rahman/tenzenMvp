@@ -3,8 +3,9 @@
 // (PAY-04: Clear, Hold with reason, Release, Record Payment Receipt), open settlement batches (STL-01: Scheduled,
 // Processing, Failed) with Approve (two-person rule over $50,000, BR-FIN-04/05), Mark Paid, Mark Failed and Retry,
 // Create Settlement (STL-02) and exports (STL-10). The two-person banner explains a pending second approval.
-// Scope §1: "Post Adjustment" and "Reconciliation" are B-18 (FF_BANK_RECONCILIATION off) and not shown; "Held" and
-// "Reconciled" are not settlement states (08 §I): payment holds show in the clearance queue.
+// D-31 B-18 (BR-FIN-19 approved; FF_BANK_RECONCILIATION): "Manual Adjustment" / "Post Adjustment" (STL-11/12) and the
+// "Reconciliation" link to WF-102's bank lines show only with the flag on. "Held" is not a settlement state (08 §I):
+// payment holds show in the clearance queue; a reconciled Paid batch carries a "Reconciled" badge.
 import { useState } from "react";
 import { Button, EmptyState, TwoPersonApprovalBanner } from "@tenzen/ui";
 import { FocusFallbackProvider, type FocusFallback } from "@tenzen/ui/focus";
@@ -13,6 +14,7 @@ import { financeExportPath, listSettlements, type ClearanceView } from "../api";
 import { ExportDialog, FinanceNav, TextLink } from "../ui";
 import { ClearanceQueue } from "./clearance-queue";
 import { CreateSettlementDialog } from "./create-settlement";
+import { AdjustmentsCard } from "./adjustments";
 import { FINANCE_REPORTS } from "./dashboard-screen";
 import type { FinanceCaps } from "./payment-drawer";
 import { SettlementActionDialog, approvalOf, type SettlementAction } from "./settlement-actions";
@@ -125,7 +127,12 @@ export function FinanceOperationsScreen({
               Finance approvals from different people.
             </p>
           </div>
-          <TextLink href="/admin/finance/settlements">All settlements</TextLink>
+          <span className="flex flex-wrap gap-4">
+            {caps.reconciliation ? (
+              <TextLink href="/admin/finance/settlements#bank-lines-heading">Reconciliation</TextLink>
+            ) : null}
+            <TextLink href="/admin/finance/settlements">All settlements</TextLink>
+          </span>
         </div>
         {open.res.state === "loading" ? (
           <ListSkeleton label="Loading settlements" columns={6} />
@@ -140,6 +147,7 @@ export function FinanceOperationsScreen({
           <SettlementTable
             rows={open.res.data.items}
             canSettle={caps.settle}
+            viewerIsFinance={caps.financeRole ?? true}
             viewerId={viewerId}
             onAction={(action, s, fallback) => setAct({ action, s, fallback })}
             headingId="batches-heading"
@@ -162,6 +170,8 @@ export function FinanceOperationsScreen({
           />
         )}
       </section>
+
+      {caps.reconciliation ? <AdjustmentsCard canPost={caps.settle} /> : null}
 
       {creating ? (
         <CreateSettlementDialog

@@ -546,6 +546,23 @@ enum PaymentHoldSource {
   @@map("payment_hold_source")
 }
 
+// D-31 B-18 (BR-FIN-19, F-ADM-28): direction of a manual ledger adjustment (credit = owed to the supplier) and of an
+// imported bank-statement line (credit = money in, debit = money out).
+enum LedgerDirection {
+  credit
+  debit
+
+  @@map("ledger_direction")
+}
+
+// D-31 B-18: an imported bank-statement line is matched by hand (no automatic matching) or still open.
+enum BankLineStatus {
+  unmatched
+  matched
+
+  @@map("bank_line_status")
+}
+
 // M5 S3 (ADR-011 item 8, CTO D9): dispute timeline entry kinds (dispute_events). A status move, including the
 // opening (from NULL to open), the decision (to resolved) and the CRON-08 close, is `status_changed`.
 enum DisputeEventKind {
@@ -793,7 +810,9 @@ model User {
   locale            String     @default("en")
   currency          String     @default("USD") @db.Char(3)
   timezone          String     @default("UTC")
-  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  // Display unit system (B-64 (a), BR-ACC-16, approved D-31; read and written only with FF_UNIT_PREFERENCE on).
+  units             UnitSystem @default(metric)
+  lastLoginAt      DateTime?  @map("last_login_at") @db.Timestamptz(3)
   twoFactorEnabled  Boolean    @default(false) @map("two_factor_enabled")
   failedLoginCount  Int        @default(0) @map("failed_login_count")
   lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(3)
@@ -881,7 +900,13 @@ model User {
   documentsUnlocked            Document[]               @relation("Document_unlockedBy")
   shipmentIncidentsOpened      ShipmentException[]      @relation("ShipmentException_openedBy")
   shipmentIncidentsResolved    ShipmentException[]      @relation("ShipmentException_resolvedBy")
+  shipmentIncidentEvents       ShipmentExceptionEvent[] @relation("ShipmentExceptionEvent_actor")
   paymentsHeld                 Payment[]                @relation("Payment_heldBy")
+  paymentsClosed               Payment[]                @relation("Payment_closedBy")
+  settlementsReconciled        Settlement[]             @relation("Settlement_reconciledBy")
+  ledgerAdjustmentsPosted      LedgerAdjustment[]       @relation("LedgerAdjustment_postedBy")
+  bankStatementImports         BankStatementImport[]    @relation("BankStatementImport_importedBy")
+  bankLinesMatched             BankStatementLine[]      @relation("BankStatementLine_matchedBy")
   disputesEscalated            Dispute[]                @relation("Dispute_escalatedBy")
   disputesEscalatedTo          Dispute[]                @relation("Dispute_escalatedTo")
   disputesDecided              Dispute[]                @relation("Dispute_decidedBy")
@@ -895,6 +920,7 @@ model User {
   customRolesUpdated           CustomRole[]             @relation("CustomRole_updatedBy")
   customRoles                  CustomRoleAssignment[]   @relation("CustomRoleAssignment_user")
   customRolesGranted           CustomRoleAssignment[]   @relation("CustomRoleAssignment_grantedBy")
+  supplierReviewsWritten       SupplierReview[]         @relation("SupplierReview_author")
   escalationRulesCreated       EscalationRule[]         @relation("EscalationRule_createdBy")
   escalationRulesUpdated       EscalationRule[]         @relation("EscalationRule_updatedBy")
   supportAgentProfile          SupportAgentProfile?     @relation("SupportAgentProfile_user")
@@ -1012,6 +1038,7 @@ model BuyerCompany {
   orders      Order[]      @relation("Order_buyerCompany")
   tickets     Ticket[]     @relation("Ticket_buyerCompany")
   addresses   Address[]    @relation("Address_buyerCompany")
+  reviews     SupplierReview[] @relation("SupplierReview_buyerCompany")
 
   @@index([country])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -1097,6 +1124,7 @@ model SupplierCompany {
   quotations         Quotation[]           @relation("Quotation_supplier")
   orders             Order[]               @relation("Order_supplier")
   settlements        Settlement[]          @relation("Settlement_supplier")
+  ledgerAdjustments  LedgerAdjustment[]    @relation("LedgerAdjustment_supplier")
   verificationCases  VerificationCase[]    @relation("VerificationCase_supplier")
   tickets            Ticket[]              @relation("Ticket_supplierCompany")
   flags              SupplierFlag[]        @relation("SupplierFlag_supplier")
@@ -1104,6 +1132,7 @@ model SupplierCompany {
   quotationTemplates QuotationTemplate[]   @relation("QuotationTemplate_supplier")
   rfqDismissals      RfqDismissal[]        @relation("RfqDismissal_supplier")
   savedReplies       SavedReply[]          @relation("SavedReply_supplier")
+  reviews            SupplierReview[]      @relation("SupplierReview_supplier")
 
   @@index([verificationLevel, status])
   @@index([status])
@@ -1494,6 +1523,9 @@ model Inquiry {
   orders     Order[]     @relation("Order_inquiry")
 
   @@index([buyerCompanyId, status])
+  // B-67 (b) daily inquiry limits (INQ-01): rolling 24-hour counts per buyer company and per buyer company + supplier.
+  @@index([buyerCompanyId, createdAt])
+  @@index([buyerCompanyId, supplierId, createdAt])
   @@index([supplierId, status])
   @@index([productId])
   @@index([lastMessageAt])
@@ -1770,16 +1802,18 @@ model Order {
   createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  items           OrderItem[]      @relation("OrderItem_order")
-  shipments       Shipment[]       @relation("Shipment_order")
-  payments        Payment[]        @relation("Payment_order")
-  settlementItems SettlementItem[] @relation("SettlementItem_order")
-  invoices        Invoice[]        @relation("Invoice_order")
-  disputes        Dispute[]        @relation("Dispute_order")
-  events          OrderEvent[]     @relation("OrderEvent_order")
-  flagHits        FlagHit[]        @relation("FlagHit_order")
-  tradeNotes      TradeNote[]      @relation("TradeNote_order")
-  reorders        Order[]          @relation("Order_reorderedFrom")
+  items             OrderItem[]        @relation("OrderItem_order")
+  shipments         Shipment[]         @relation("Shipment_order")
+  payments          Payment[]          @relation("Payment_order")
+  settlementItems   SettlementItem[]   @relation("SettlementItem_order")
+  ledgerAdjustments LedgerAdjustment[] @relation("LedgerAdjustment_order")
+  invoices          Invoice[]          @relation("Invoice_order")
+  disputes          Dispute[]          @relation("Dispute_order")
+  events            OrderEvent[]       @relation("OrderEvent_order")
+  flagHits          FlagHit[]          @relation("FlagHit_order")
+  tradeNotes        TradeNote[]        @relation("TradeNote_order")
+  reorders          Order[]            @relation("Order_reorderedFrom")
+  review            SupplierReview?    @relation("SupplierReview_order")
 
   @@index([buyerCompanyId, status])
   @@index([supplierId, status])
@@ -1946,11 +1980,18 @@ model Payment {
   refundDispute       Dispute?             @relation("Payment_refundDispute", fields: [refundDisputeId], references: [id], onDelete: Restrict)
   // M5 S1 (ADR-005 optimistic concurrency): bumped by every guarded write.
   version             Int                  @default(1)
+  // D-31 B-97 (BR-PAY-12, FF_REFUND_OUTCOMES): Finance closed the payment row of an order cancelled or rejected after
+  // acceptance (PAY-11), with a reason; a row with money received is refunded in the same step.
+  closedAt            DateTime?            @map("closed_at") @db.Timestamptz(3)
+  closedById          String?              @map("closed_by_id") @db.Uuid
+  closedBy            User?                @relation("Payment_closedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  closeReason         String?              @map("close_reason")
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  settlementItems SettlementItem[] @relation("SettlementItem_payment")
-  receipts        PaymentReceipt[] @relation("PaymentReceipt_payment")
+  settlementItems SettlementItem[]    @relation("SettlementItem_payment")
+  receipts        PaymentReceipt[]    @relation("PaymentReceipt_payment")
+  bankLines       BankStatementLine[] @relation("BankStatementLine_payment")
 
   @@index([orderId])
   @@index([status, clearanceEligibleAt])
@@ -1960,6 +2001,7 @@ model Payment {
   @@index([recordedById])
   @@index([heldById])
   @@index([refundDisputeId])
+  @@index([closedById])
   @@map("payments")
 }
 
@@ -1996,11 +2038,19 @@ model Settlement {
   // frozen at creation together with requires_second_approval.
   fxRateToUsd            Decimal          @default(1) @map("fx_rate_to_usd") @db.Decimal(18, 8)
   fxRateEffectiveAt      DateTime?        @map("fx_rate_effective_at") @db.Timestamptz(3)
+  // D-31 B-18 (STL-08, FF_BANK_RECONCILIATION): the bank-statement match of a Paid batch (non-status update).
+  reconciledAt           DateTime?        @map("reconciled_at") @db.Timestamptz(3)
+  reconciledById         String?          @map("reconciled_by_id") @db.Uuid
+  reconciledBy           User?            @relation("Settlement_reconciledBy", fields: [reconciledById], references: [id], onDelete: SetNull)
+  reconcileReference     String?          @map("reconcile_reference")
+  reconciledAmountMinor  BigInt?          @map("reconciled_amount_minor")
   version                Int              @default(1)
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  items SettlementItem[] @relation("SettlementItem_settlement")
+  items       SettlementItem[]    @relation("SettlementItem_settlement")
+  adjustments LedgerAdjustment[]  @relation("LedgerAdjustment_settlement")
+  bankLines   BankStatementLine[] @relation("BankStatementLine_settlement")
 
   @@index([supplierId, status])
   @@index([status, periodEnd])
@@ -2009,6 +2059,7 @@ model Settlement {
   @@index([createdById])
   @@index([firstApprovedById])
   @@index([secondApprovedById])
+  @@index([reconciledById])
   @@map("settlements")
 }
 
@@ -2026,7 +2077,9 @@ model SettlementItem {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@unique([settlementId, orderId])
+  // D-31 B-13 (FF_PAYMENT_INSTALMENTS): an order's instalment rows settle together, so one batch may hold several items
+  // of one order (one per payment; settlement_items_one_per_payment_uq keeps a payment in one batch).
+  @@index([settlementId, orderId])
   @@index([orderId])
   @@index([paymentId])
   @@map("settlement_items")
@@ -2090,6 +2143,9 @@ model VerificationCase {
   // Legal-field changes made after approval, held until re-review (BR-VER-08): { field: { from, to } }.
   // Only these fields go back to review; the live profile keeps the approved values until approval.
   pendingChanges      Json?              @map("pending_changes")
+  // WF-086 Data Match (B-22 / BR-VER-17, approved D-31; VCASE-15): per field the value the reviewer read off the
+  // document and the reviewer's mark: { field: { documentValue, mark: "match" | "check" | null, markedById, markedAt } }.
+  dataMatch           Json               @default("{}") @map("data_match")
   notes               String?
   createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -3037,32 +3093,55 @@ model Carrier {
   @@map("carriers")
 }
 
-// M4 S9 (B-32, BR-SHP-09 / BR-GEN-20 proposed, FF_SHIPMENT_INCIDENTS): shipment incident records, EXC- ids.
-// Written only with the flag on; ships empty.
+// M4 S9 (B-32, BR-SHP-09 / BR-GEN-20 approved D-31, FF_SHIPMENT_INCIDENTS): shipment incident records, EXC- ids, with
+// type, severity and impact (D-31: `impact`, the WF-098 "Impact" line), evidence and a timeline
+// (ShipmentExceptionEvent). Written only with the flag on.
 model ShipmentException {
-  id              String                  @id @default(uuid(7)) @db.Uuid
-  publicId        String                  @unique @default(dbgenerated("next_public_id('EXC'::text)")) @map("public_id")
-  shipmentId      String                  @map("shipment_id") @db.Uuid
-  shipment        Shipment                @relation("ShipmentException_shipment", fields: [shipmentId], references: [id], onDelete: Cascade)
+  id              String                   @id @default(uuid(7)) @db.Uuid
+  publicId        String                   @unique @default(dbgenerated("next_public_id('EXC'::text)")) @map("public_id")
+  shipmentId      String                   @map("shipment_id") @db.Uuid
+  shipment        Shipment                 @relation("ShipmentException_shipment", fields: [shipmentId], references: [id], onDelete: Cascade)
   type            String
-  severity        FlagSeverity            @default(medium)
+  severity        FlagSeverity             @default(medium)
   description     String
-  status          ShipmentExceptionStatus @default(open)
-  evidenceFileIds String[]                @default([]) @map("evidence_file_ids") @db.Uuid
-  openedById      String?                 @map("opened_by_id") @db.Uuid
-  openedBy        User?                   @relation("ShipmentException_openedBy", fields: [openedById], references: [id], onDelete: SetNull)
-  resolvedAt      DateTime?               @map("resolved_at") @db.Timestamptz(3)
-  resolvedById    String?                 @map("resolved_by_id") @db.Uuid
-  resolvedBy      User?                   @relation("ShipmentException_resolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
-  resolutionNote  String?                 @map("resolution_note")
-  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// WF-098 "Impact" (free text, e.g. "ETA 03 → 06 Dec (+3 days)"; ≤ 500 chars, D-31 migration 20261212200000).
+  impact          String?
+  status          ShipmentExceptionStatus  @default(open)
+  evidenceFileIds String[]                 @default([]) @map("evidence_file_ids") @db.Uuid
+  openedById      String?                  @map("opened_by_id") @db.Uuid
+  openedBy        User?                    @relation("ShipmentException_openedBy", fields: [openedById], references: [id], onDelete: SetNull)
+  resolvedAt      DateTime?                @map("resolved_at") @db.Timestamptz(3)
+  resolvedById    String?                  @map("resolved_by_id") @db.Uuid
+  resolvedBy      User?                    @relation("ShipmentException_resolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote  String?                  @map("resolution_note")
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  events          ShipmentExceptionEvent[] @relation("ShipmentExceptionEvent_exception")
 
   @@index([shipmentId, createdAt])
   @@index([status, createdAt(sort: Desc)])
   @@index([openedById])
   @@index([resolvedById])
   @@map("shipment_exceptions")
+}
+
+// D-31 (B-32, BR-SHP-09, FF_SHIPMENT_INCIDENTS): the WF-098 "Incident Timeline" of one EXC- record. `opened` and
+// `resolved` come with ASHP-06 / ASHP-07; `updated` records a change of note, impact or severity; `comment` is an
+// Operations timeline entry (ASHP-07 `comment`, e.g. "Carrier notice received"). Staff-only, like the incident.
+model ShipmentExceptionEvent {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  exceptionId String            @map("exception_id") @db.Uuid
+  exception   ShipmentException @relation("ShipmentExceptionEvent_exception", fields: [exceptionId], references: [id], onDelete: Cascade)
+  /// opened | updated | comment | resolved (CHECK shipment_exception_events_kind_ck)
+  kind        String
+  note        String?
+  actorId     String?           @map("actor_id") @db.Uuid
+  actor       User?             @relation("ShipmentExceptionEvent_actor", fields: [actorId], references: [id], onDelete: SetNull)
+  occurredAt  DateTime          @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([exceptionId, occurredAt])
+  @@index([actorId])
+  @@map("shipment_exception_events")
 }
 
 model IdCounter {
@@ -3355,4 +3434,132 @@ model PaymentReceipt {
   @@index([fileObjectId])
   @@index([issuedById])
   @@map("payment_receipts")
+}
+
+// ---- D-31 discovery and trust (migration 20261212300000_d31_discovery_trust) ---------------------------------------
+
+/// B-64 (a), BR-ACC-16 (approved D-31): the buyer's display unit system (FF_UNIT_PREFERENCE).
+enum UnitSystem {
+  metric
+  imperial
+
+  @@map("unit_system")
+}
+
+/// B-60, BR-DISC-09 (approved D-31; FF_DISCOVERY_PERSONALIZATION): one row per search a visitor ran (CATL-02 / CATL-05
+/// first page with words). Holds no user, company, session, IP or user-agent: only the normalised words, the result
+/// scope and count, and the time. Feeds the WF-001 popular-search chips (most frequent of the last 30 days).
+model SearchLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// Normalised query (ADR-006 §3: lower-cased, trimmed, collapsed spaces, at most 100 characters).
+  query       String
+  /// `products` or `suppliers` (CHECK search_logs_scope_ck).
+  scope       String
+  resultCount Int      @map("result_count")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("search_logs")
+}
+
+/// B-23, BR-ORD-26 (approved D-31; FF_SUPPLIER_REVIEWS): a buyer's 1-5 star rating and optional comment of the supplier
+/// on one Completed order (one per order; CHECK supplier_reviews_rating_ck). Replaces the M4 `order.reviewed` audit-row
+/// storage; the migration copied those rows. The write still writes its audit row.
+model SupplierReview {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  orderId        String          @unique @map("order_id") @db.Uuid
+  order          Order           @relation("SupplierReview_order", fields: [orderId], references: [id], onDelete: Restrict)
+  supplierId     String          @map("supplier_id") @db.Uuid
+  supplier       SupplierCompany @relation("SupplierReview_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  buyerCompanyId String          @map("buyer_company_id") @db.Uuid
+  buyerCompany   BuyerCompany    @relation("SupplierReview_buyerCompany", fields: [buyerCompanyId], references: [id], onDelete: Restrict)
+  authorUserId   String?         @map("author_user_id") @db.Uuid
+  author         User?           @relation("SupplierReview_author", fields: [authorUserId], references: [id], onDelete: SetNull)
+  rating         Int             @db.SmallInt
+  comment        String?
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([supplierId, createdAt])
+  @@index([buyerCompanyId])
+  @@index([authorUserId])
+  @@map("supplier_reviews")
+}
+
+// D-31 B-18 (BR-FIN-19, BR-GEN-20 ADJ-, F-ADM-28; FF_BANK_RECONCILIATION): a manual ledger adjustment Finance posts for a
+// supplier (WF-071 "Post Adjustment", WF-102), with a required reason; shown on the supplier ledger (WF-053). Tracking
+// only (D-24): no money moves and settlement totals are not changed. Append-only; audit `ledger_adjustment.posted`.
+model LedgerAdjustment {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  publicId     String          @unique @default(dbgenerated("next_public_id('ADJ'::text)")) @map("public_id")
+  supplierId   String          @map("supplier_id") @db.Uuid
+  supplier     SupplierCompany @relation("LedgerAdjustment_supplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  orderId      String?         @map("order_id") @db.Uuid
+  order        Order?          @relation("LedgerAdjustment_order", fields: [orderId], references: [id], onDelete: Restrict)
+  settlementId String?         @map("settlement_id") @db.Uuid
+  settlement   Settlement?     @relation("LedgerAdjustment_settlement", fields: [settlementId], references: [id], onDelete: Restrict)
+  direction    LedgerDirection
+  amountMinor  BigInt          @map("amount_minor")
+  currency     String          @default("USD") @db.Char(3)
+  reason       String
+  postedById   String?         @map("posted_by_id") @db.Uuid
+  postedBy     User?           @relation("LedgerAdjustment_postedBy", fields: [postedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([supplierId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@index([orderId])
+  @@index([settlementId])
+  @@index([postedById])
+  @@map("ledger_adjustments")
+}
+
+// D-31 B-18 (WF-102 "Import Bank Statement"): one CSV bank statement Finance imported; its lines are matched by hand.
+model BankStatementImport {
+  id           String              @id @default(uuid(7)) @db.Uuid
+  fileName     String              @map("file_name")
+  lineCount    Int                 @map("line_count")
+  importedById String?             @map("imported_by_id") @db.Uuid
+  importedBy   User?               @relation("BankStatementImport_importedBy", fields: [importedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  lines        BankStatementLine[] @relation("BankStatementLine_import")
+
+  @@index([createdAt(sort: Desc)])
+  @@index([importedById])
+  @@map("bank_statement_imports")
+}
+
+// D-31 B-18: one bank-statement line. Matched by hand to a payment (money in) or a settlement (payout, money out);
+// a difference from the expected amount is recorded as a fee difference. No automatic matching.
+model BankStatementLine {
+  id                  String              @id @default(uuid(7)) @db.Uuid
+  importId            String              @map("import_id") @db.Uuid
+  import              BankStatementImport @relation("BankStatementLine_import", fields: [importId], references: [id], onDelete: Cascade)
+  lineNo              Int                 @map("line_no")
+  valueDate           DateTime            @map("value_date") @db.Date
+  direction           LedgerDirection
+  amountMinor         BigInt              @map("amount_minor")
+  currency            String              @db.Char(3)
+  reference           String
+  description         String?
+  status              BankLineStatus      @default(unmatched)
+  matchedPaymentId    String?             @map("matched_payment_id") @db.Uuid
+  matchedPayment      Payment?            @relation("BankStatementLine_payment", fields: [matchedPaymentId], references: [id], onDelete: Restrict)
+  matchedSettlementId String?             @map("matched_settlement_id") @db.Uuid
+  matchedSettlement   Settlement?         @relation("BankStatementLine_settlement", fields: [matchedSettlementId], references: [id], onDelete: Restrict)
+  feeDifferenceMinor  BigInt              @default(0) @map("fee_difference_minor")
+  matchedById         String?             @map("matched_by_id") @db.Uuid
+  matchedBy           User?               @relation("BankStatementLine_matchedBy", fields: [matchedById], references: [id], onDelete: SetNull)
+  matchedAt           DateTime?           @map("matched_at") @db.Timestamptz(3)
+  matchNote           String?             @map("match_note")
+  version             Int                 @default(1)
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([importId, lineNo])
+  @@index([status, valueDate])
+  @@index([matchedPaymentId])
+  @@index([matchedSettlementId])
+  @@index([matchedById])
+  @@map("bank_statement_lines")
 }

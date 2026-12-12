@@ -9,6 +9,7 @@
 // fixture is new and fictional (e2e/admin/finance-fixtures.ts).
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
+import { flagEnabled } from "../shell/helpers";
 import {
   api,
   apiRecordInvoice,
@@ -134,9 +135,10 @@ test.describe("@WF-053 @WF-054 supplier finance", () => {
     await expect(tile(page, "Exceptions").getByTestId("kpi-value")).toHaveText("1");
     await expect(tile(page, "Exceptions")).toContainText("$2,000.00");
     await expect(page.getByTestId("supplier-bank")).toContainText("•••• 4417");
-    // D-03 / BR-FIN-17 rejected: nothing to request; FF_EXTRA_EXPORTS off: no export; B-18: no ledger.
+    // D-03 / BR-FIN-17 rejected: nothing to request; SFIN-05 export only while FF_EXTRA_EXPORTS is on (the Owner holds
+    // supplier.finance.manage); B-18: no ledger.
     await expect(page.getByRole("button", { name: /Request Payout|Withdraw/ })).toHaveCount(0);
-    await expect(page.getByTestId("supplier-finance-export")).toHaveCount(0);
+    await expect(page.getByTestId("supplier-finance-export")).toHaveCount((await flagEnabled(page, "FF_EXTRA_EXPORTS")) ? 1 : 0);
     await expect(fin).not.toContainText(/Available balance|Running balance/);
     await checkPage(page, "supplier finance");
 
@@ -189,7 +191,9 @@ test.describe("@WF-053 @WF-054 supplier finance", () => {
       "href",
       `/supplier/orders/${b.stO.publicId}`,
     );
-    await expect(d).not.toContainText("Fees"); // B-17
+    // FF_PLATFORM_FEE on (B-17 approved D-31, BR-FIN-07): the fee line shows, 0 % in V1, so gross equals net.
+    const fees = d.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Fees$/ }) });
+    await expect(fees.locator("dd")).toHaveText("$0.00");
     await checkPage(page, "supplier settlement");
   });
 

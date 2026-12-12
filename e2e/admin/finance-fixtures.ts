@@ -232,7 +232,9 @@ export async function eligible(w: FinWorld, o: { amount?: bigint; eligibleAt?: D
 
 /** Completed order with a Cleared payment that is in no settlement yet. */
 export async function cleared(w: FinWorld, o: { amount?: bigint } = {}) {
-  const order = await finOrder(w, "completed", { totalMinor: o.amount });
+  // FF_COMPLETE_ON_SETTLEMENT on (B-12 approved D-31, BR-ORD-20): a cleared, not yet settled payment's order stays
+  // Payment Cleared; it becomes Completed when its settlement is marked Paid.
+  const order = await finOrder(w, "payment_cleared", { totalMinor: o.amount });
   const payment = await finPayment(order.id, "cleared", {
     amount: o.amount,
     receivedAt: new Date(Date.now() - 6 * DAY),

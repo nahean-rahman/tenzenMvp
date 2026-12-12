@@ -2,7 +2,7 @@
 // "Inventory fixes", D13, D14), docs/ROLES_AND_PERMISSIONS.md "M5 endpoint keys" and the x-roles of every M5 operation
 // in docs/api/openapi.yaml (spec 12 keys win over API_INVENTORY scopes and wireframes). Same pattern as the M1..M4
 // matrices (API-level, through the real HTTP stack and Better Auth sessions):
-//   1. every M5 operation (PAY-01..09, STL-01..10, INV-01..10, SFIN-01..05, FX-02/03, DSP-01..10, ADSP-01..13, TKT-01..16,
+//   1. every M5 operation (PAY-01..11, STL-01..16, INV-01..10, SFIN-01..06, FX-02/03, DSP-01..10, ADSP-01..13, TKT-01..16,
 //      KB-01..11, SLA-01..07, SSET-01..04, ADASH-01, AUD-01..03, SET-01/02, ROLE-01..04, NTPL-01/02, ORD-15, NTF-01
 //      `type`, CFG-01, CRON-06..08) for each actor: guest, buyer owner / manager / viewer, supplier owner / manager /
 //      sales / logistics / finance / viewer and every staff role (2FA verified). Holders get the success status on a
@@ -10,7 +10,10 @@
 //      `missing_permission` (`staff_only` on console APIs for non-staff); guests 401; out-of-scope ticket / audit rows
 //      for the category-scoped Verification and Moderator roles 404; proposed operations with their flag off 404 for
 //      every caller (the D-10 flags FF_KB_EDITOR, FF_SLA_ESCALATION_RULES, FF_SUPPORT_SETTINGS default on outside
-//      production, so those operations are served); SLA-03 404 always (B-101); cron jobs 401 for every session;
+//      production, so those operations are served; D-31 approved FF_PAYMENT_INSTALMENTS B-13, FF_REFUND_OUTCOMES B-97,
+//      FF_BANK_RECONCILIATION B-18, FF_PAYMENT_RECEIPTS B-19 and FF_EXTRA_EXPORTS, so PAY-10/11, STL-08, STL-11..16,
+//      INV-09/10, SFIN-05/06 follow their keys; CRON-06 stays 404 with FF_AUTO_CLEAR approved off, B-14); SLA-03 404
+//      always (B-101); cron jobs 401 for every session;
 //   2. cross-tenant: buyer B on buyer A's invoice, dispute, evidence and ticket attachment; supplier S2 on S's
 //      settlement, invoice, dispute and evidence: 404, never listed, nothing changes;
 //   3. scope §7 named denials (supplier sales open dispute, buyer viewer dispute, disputes on /admin/finance, support on
@@ -74,8 +77,10 @@ test.afterEach(disposeContexts);
 // ---- key holders (scope §7) ----------------------------------------------------------------------------------------
 
 const B_ALL = buyers([...BUYER_ROLES]); // buyer.finance.view, buyer.orders.view
+const B_FIN_MANAGE = buyers(["owner"]); // buyer.finance.manage
 const B_DISPUTE = buyers(["owner", "manager"]); // buyer.disputes.manage
 const S_FIN = sups(["owner", "manager", "finance"]); // supplier.finance.view
+const S_FIN_MANAGE = sups(["owner", "finance"]); // supplier.finance.manage
 const S_OPEN = sups(["owner", "manager"]); // supplier.disputes.open
 const S_RESPOND = sups(["owner", "manager", "sales", "logistics"]); // supplier.disputes.respond
 const S_DVIEW = sups(["owner", "manager", "sales", "logistics", "finance"]); // supplier.disputes.view
@@ -205,7 +210,7 @@ const co = (w: World) => ({
 // ---- 1a. finance ---------------------------------------------------------------------------------------------------
 
 test.describe("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @WF-103 M5 finance APIs × every role", () => {
-  test("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @WF-103 PAY-01..09, STL-01..10, INV-01..10, SFIN-01..05, FX-02/03 and CRON-06 answer each actor per admin.finance.* / buyer.finance.view / supplier.finance.view; proposed operations 404", async () => {
+  test("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @WF-103 PAY-01..11, STL-01..16, INV-01..10, SFIN-01..06, FX-02/03 and CRON-06 answer each actor per admin.finance.* / buyer.finance.* / supplier.finance.*; CRON-06 404 (FF_AUTO_CLEAR approved off)", async () => {
     test.setTimeout(420_000);
     const w = await world();
     const s = await sessions(w);
@@ -239,6 +244,29 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @
     const usdBdt = fx.items.find((i) => i.pair === "USD-BDT")?.rate ?? fx.items[0]!.rate;
     const today = isoDay(0);
     const from = isoDay(-30);
+    // D-31 shared refusal targets: a cancelled order's Awaiting row (PAY-11), a Paid settlement (STL-08), an unmatched
+    // and a matched bank-statement line (STL-15 / STL-16).
+    const closable = async () => payment((await order(w.buyer, w.s, "cancelled")).id, "awaiting");
+    const closeShared = await closable();
+    const stlPaid = await settlement(w.buyer, w.s, "paid");
+    const bankLine = async (matchedPaymentId?: string) => {
+      const imp = await db.bankStatementImport.create({ data: { fileName: `m5mx-${token()}.csv`, lineCount: 1 } });
+      return db.bankStatementLine.create({
+        data: {
+          importId: imp.id,
+          lineNo: 1,
+          valueDate: new Date(),
+          direction: "credit",
+          amountMinor: 1_050_000n,
+          currency: "USD",
+          reference: `SWIFT ${token().slice(0, 8)}`,
+          ...(matchedPaymentId ? { status: "matched" as const, matchedPaymentId, matchedAt: new Date() } : {}),
+        },
+      });
+    };
+    const freshAwaiting = async () => payment((await order(w.buyer, w.s, "processing")).id, "awaiting");
+    const lineShared = await bankLine();
+    const matchedShared = await bankLine((await freshAwaiting()).id);
 
     const ops: Op[] = [
       {
@@ -431,14 +459,90 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @
             {},
           ),
       },
+      // B-13 (FF_PAYMENT_INSTALMENTS, approved D-31): split an Awaiting row (admin.finance.clear).
+      {
+        id: "PAY-10",
+        holders: T_FIN,
+        admin: true,
+        ok: 201,
+        run: async (c, h) =>
+          call(c, "POST", `${A}/finance/payments/${(h ? await freshAwaiting() : awaiting).id}/instalments`, {
+            amountMinor: 735_000,
+            label: "Balance (70%)",
+            sourceLabel: "Advance (30%)",
+          }),
+      },
+      // B-97 (FF_REFUND_OUTCOMES, approved D-31): close the Awaiting row of a cancelled order (admin.finance.refund_record).
+      {
+        id: "PAY-11",
+        holders: T_FIN,
+        admin: true,
+        run: async (c, h) =>
+          call(c, "POST", `${A}/finance/payments/${(h ? await closable() : closeShared).id}/close`, {
+            reason: "Order cancelled before payment (fictional)",
+          }),
+      },
+      // B-18 (FF_BANK_RECONCILIATION, approved D-31): reconcile a Paid settlement, adjustments, statement import and
+      // manual matching (admin.finance.settle; reads admin.finance.view).
       {
         id: "STL-08",
-        holders: "flag",
-        run: (c) =>
-          call(c, "POST", `${A}/finance/settlements/${stlShared.publicId}/reconcile`, {
-            statementReference: "ST-1",
-            matchedAmountMinor: 1,
+        holders: T_FIN,
+        admin: true,
+        run: async (c, h) =>
+          call(c, "POST", `${A}/finance/settlements/${(h ? await settlement(w.buyer, w.s, "paid") : stlPaid).publicId}/reconcile`, {
+            statementReference: `STMT-${token().slice(0, 8)}`,
+            matchedAmountMinor: 1_050_000,
           }),
+      },
+      {
+        id: "STL-11",
+        holders: T_FIN,
+        admin: true,
+        run: (c) => call(c, "GET", `${A}/finance/adjustments?supplierId=${w.s.publicId}`),
+      },
+      {
+        id: "STL-12",
+        holders: T_FIN,
+        admin: true,
+        ok: 201,
+        run: (c) =>
+          call(c, "POST", `${A}/finance/adjustments`, {
+            supplierId: w.s.publicId,
+            direction: "credit",
+            amountMinor: 4_500,
+            currency: "USD",
+            reason: "Freight reimbursement (fictional)",
+          }),
+      },
+      {
+        id: "STL-13",
+        holders: T_FIN,
+        admin: true,
+        ok: 201,
+        run: (c) =>
+          call(c, "POST", `${A}/finance/bank-statements`, {
+            fileName: `m5mx-${token().slice(0, 6)}.csv`,
+            csv: `date,amount,currency,reference
+${today},4680.00,USD,SWIFT ${token().slice(0, 8)}
+`,
+          }),
+      },
+      { id: "STL-14", holders: T_FIN, admin: true, run: (c) => call(c, "GET", `${A}/finance/bank-lines`) },
+      {
+        id: "STL-15",
+        holders: T_FIN,
+        admin: true,
+        run: async (c, h) => {
+          const [line, pay] = h ? [await bankLine(), await freshAwaiting()] : [lineShared, awaiting];
+          return call(c, "POST", `${A}/finance/bank-lines/${line.id}/match`, { paymentId: pay.id });
+        },
+      },
+      {
+        id: "STL-16",
+        holders: T_FIN,
+        admin: true,
+        run: async (c, h) =>
+          call(c, "POST", `${A}/finance/bank-lines/${(h ? await bankLine((await freshAwaiting()).id) : matchedShared).id}/unmatch`, {}),
       },
       {
         id: "INV-01",
@@ -491,18 +595,26 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @
         ok: 302,
         run: (c) => call(c, "GET", `${S}/invoices/${inv.publicId}/pdf`),
       },
-      { id: "INV-09", holders: "flag", run: (c) => call(c, "GET", `${B}/payment-receipts`) },
+      // B-19 (FF_PAYMENT_RECEIPTS, approved D-31): receipts read with buyer.finance.view, uploaded with
+      // buyer.finance.manage (Owner only) onto a payment of the holder's own order.
+      { id: "INV-09", holders: B_ALL, run: (c) => call(c, "GET", `${B}/payment-receipts`) },
       {
         id: "INV-10",
-        holders: "flag",
-        run: (c) =>
-          call(c, "POST", `${B}/payment-receipts`, {
-            orderId: shared.order.publicId,
-            number: "R-1",
-            amountMinor: 1,
-            issuedAt: iso(),
-            uploadId: randomUUID(),
-          }),
+        holders: B_FIN_MANAGE,
+        ok: 201,
+        run: async (c, h, a) => {
+          const o = h ? await order(w.buyer, w.s, "processing") : awaitingOrder;
+          const p = h ? await payment(o.id, "awaiting") : awaiting;
+          const up = h ? await upload("payment_receipt", s.user.get(a)!, co(w).buyer) : { id: randomUUID() };
+          return call(c, "POST", `${B}/payment-receipts`, {
+            orderId: o.publicId,
+            paymentId: p.id,
+            number: `RCPT-${token().slice(0, 10).toUpperCase()}`,
+            amountMinor: 315_000,
+            issuedAt: iso(-3_600_000),
+            uploadId: up.id,
+          });
+        },
       },
       { id: "SFIN-01", holders: S_FIN, run: (c) => call(c, "GET", `${S}/finance/summary`) },
       { id: "SFIN-02", holders: S_FIN, run: (c) => call(c, "GET", `${S}/finance/payments`) },
@@ -512,7 +624,13 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @
         holders: S_FIN,
         run: (c) => call(c, "GET", `${S}/finance/settlements/${stlShared.publicId}`),
       },
-      { id: "SFIN-05", holders: "flag", run: (c) => call(c, "GET", `${S}/finance/export`) },
+      // FF_EXTRA_EXPORTS (approved D-31): the CSV export needs supplier.finance.manage; B-18: the ledger, .view.
+      {
+        id: "SFIN-05",
+        holders: S_FIN_MANAGE,
+        run: (c) => call(c, "GET", `${S}/finance/export?report=payments&from=${from}&to=${today}`),
+      },
+      { id: "SFIN-06", holders: S_FIN, run: (c) => call(c, "GET", `${S}/finance/ledger`) },
       {
         id: "FX-02",
         holders: T_FIN,
@@ -555,6 +673,13 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @
       "failed",
     );
     expect(await db.invoice.count({ where: { orderId: invOrder.id } })).toBe(2); // the two holders only
+    // ... nor on the D-31 targets: no instalment, close, reconciliation, match, unmatch or receipt from a refused call.
+    expect(await db.payment.count({ where: { orderId: awaitingOrder.id } })).toBe(1);
+    expect(await db.paymentReceipt.count({ where: { paymentId: awaiting.id } })).toBe(0);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: closeShared.id } })).closedAt).toBeNull();
+    expect((await db.settlement.findUniqueOrThrow({ where: { id: stlPaid.id } })).reconciledAt).toBeNull();
+    expect((await db.bankStatementLine.findUniqueOrThrow({ where: { id: lineShared.id } })).status).toBe("unmatched");
+    expect((await db.bankStatementLine.findUniqueOrThrow({ where: { id: matchedShared.id } })).status).toBe("matched");
     expect(await auditOf(shared.payment.id)).toEqual([]);
   });
 });
@@ -562,7 +687,7 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @
 // ---- 1b. disputes --------------------------------------------------------------------------------------------------
 
 test.describe("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 M5 dispute APIs × every role", () => {
-  test("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 DSP-01..10, ADSP-01..13 and CRON-08 answer each actor per buyer.disputes.manage / supplier.disputes.* / admin.disputes.*; appeals and proposals 404", async () => {
+  test("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 DSP-01..10, ADSP-01..13 and CRON-08 answer each actor per buyer.disputes.manage / supplier.disputes.* / admin.disputes.*; proposals 404", async () => {
     test.setTimeout(420_000);
     const w = await world();
     const s = await sessions(w);
@@ -667,19 +792,21 @@ test.describe("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 M5 disput
             ],
           }),
       },
+      // B-31 (FF_DISPUTE_APPEAL, approved D-31): a party appeals a Resolved case within 7 days (→ Investigating); each
+      // holder appeals a fresh case of its own (an appeal moves the case, so a shared one would answer 409).
       {
         id: "DSP-09",
-        holders: "flag",
-        run: (ctx) =>
-          call(ctx, "POST", `${B}/disputes/${resolved.publicId}/appeal`, {
+        holders: B_DISPUTE,
+        run: async (ctx, h) =>
+          call(ctx, "POST", `${B}/disputes/${(h ? await freshDispute("resolved") : resolved).publicId}/appeal`, {
             reason: "We disagree (fictional).",
           }),
       },
       {
         id: "DSP-10",
-        holders: "flag",
-        run: (ctx) =>
-          call(ctx, "POST", `${S}/disputes/${resolved.publicId}/appeal`, {
+        holders: S_RESPOND,
+        run: async (ctx, h) =>
+          call(ctx, "POST", `${S}/disputes/${(h ? await freshDispute("resolved") : resolved).publicId}/appeal`, {
             reason: "We disagree (fictional).",
           }),
       },
@@ -761,7 +888,8 @@ test.describe("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 M5 disput
             ctx,
             "POST",
             `${A}/disputes/${(h ? await freshDispute("investigating") : investigating).publicId}/escalate`,
-            { reason: "Claim above the desk limit (fictional)." },
+            // B-96 (FF_ESCALATION_ROUTING, approved D-31): the escalator picks the Super Admin who becomes owner.
+            { reason: "Claim above the desk limit (fictional).", escalateToId: s.user.get("staff:super_admin")! },
           ),
       },
       {
@@ -1861,6 +1989,10 @@ test.describe("@WF-058 @WF-071 @WF-073 @WF-074 @WF-078 staff 2FA and the 30-minu
       ["STL-01", "GET", `${A}/finance/settlements`],
       ["STL-04", "POST", `${A}/finance/settlements/${stl.publicId}/approve`, {}],
       ["INV-01", "GET", `${A}/finance/invoices`],
+      // Served since D-31 (B-18 FF_BANK_RECONCILIATION, B-13 FF_PAYMENT_INSTALMENTS).
+      ["STL-11", "GET", `${A}/finance/adjustments`],
+      ["STL-14", "GET", `${A}/finance/bank-lines`],
+      ["PAY-10", "POST", `${A}/finance/payments/${p.payment.id}/instalments`, { amountMinor: 1, label: "No 2FA" }],
       ["FX-02", "GET", `${A}/settings/fx-rates`],
       ["ADSP-01", "GET", `${A}/disputes`],
       ["ADSP-04", "POST", `${A}/disputes/${d.publicId}/start-investigation`, {}],
@@ -1940,8 +2072,8 @@ test.describe("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 M5 impers
   test("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 Super Admin and Support in a view-as session get 403 impersonation_read_only on every served M5 write (party, finance, dispute, support, KB, SLA, settings, roles); each refusal is audited; nothing changes", async () => {
     test.setTimeout(240_000);
     const w = await world();
-    // Proposed operations with their flag off (INV-10, STL-08, DSP-09/10, ADSP-13) 404 for everyone and SLA-03 is B-101
-    // (404 always): both are covered by the matrix above, not here. CRON-* are not session calls.
+    // Proposed operations with their flag off (ADSP-13) 404 for everyone and SLA-03 is B-101 (404 always): both are
+    // covered by the matrix above, not here. CRON-* are not session calls.
     const cases: { staffRole: StaffRole; target: { id: string }; kind: "buyer" | "supplier" }[] = [
       { staffRole: "super_admin", target: w.s.members.owner, kind: "supplier" },
       { staffRole: "support", target: w.buyer.owner, kind: "buyer" },
@@ -1977,6 +2109,15 @@ test.describe("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 M5 impers
         ["STL-06", "POST", `${A}/finance/settlements/${stl.publicId}/mark-failed`],
         ["STL-07", "POST", `${A}/finance/settlements/${stl.publicId}/retry`],
         ["INV-04", "POST", `${A}/finance/invoices`],
+        // Served since D-31: B-13 instalments, B-97 close, B-18 reconciliation, B-19 receipts.
+        ["PAY-10", "POST", `${A}/finance/payments/${p.payment.id}/instalments`],
+        ["PAY-11", "POST", `${A}/finance/payments/${p.payment.id}/close`],
+        ["STL-08", "POST", `${A}/finance/settlements/${stl.publicId}/reconcile`],
+        ["STL-12", "POST", `${A}/finance/adjustments`],
+        ["STL-13", "POST", `${A}/finance/bank-statements`],
+        ["STL-15", "POST", `${A}/finance/bank-lines/${x}/match`],
+        ["STL-16", "POST", `${A}/finance/bank-lines/${x}/unmatch`],
+        ["INV-10", "POST", `${B}/payment-receipts`],
         ["FX-03", "PUT", `${A}/settings/fx-rates/USD-BDT`],
         ["DSP-01", "POST", `${B}/orders/${fresh.publicId}/disputes`],
         ["DSP-02", "POST", `${S}/orders/${fresh.publicId}/disputes`],
@@ -1984,6 +2125,9 @@ test.describe("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 M5 impers
         ["DSP-06", "POST", `${S}/disputes/${d.publicId}/messages`],
         ["DSP-07", "POST", `${B}/disputes/${d.publicId}/evidence`],
         ["DSP-08", "POST", `${S}/disputes/${d.publicId}/evidence`],
+        // Served since D-31 approved FF_DISPUTE_APPEAL (B-31).
+        ["DSP-09", "POST", `${B}/disputes/${d.publicId}/appeal`],
+        ["DSP-10", "POST", `${S}/disputes/${d.publicId}/appeal`],
         ["ADSP-03", "POST", `${A}/disputes/${d.publicId}/assign`],
         ["ADSP-04", "POST", `${A}/disputes/${d.publicId}/start-investigation`],
         ["ADSP-05", "POST", `${A}/disputes/${d.publicId}/request-info`],

@@ -126,11 +126,11 @@ test.describe("@WF-076 a support agent's consoles and customer portals", () => {
     await isolateClient(page);
   });
 
-  // BR-ACC-12: the switcher and the console guards agree. FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46) and
-  // FF_STAFF_NO_COMPANY (BR-ACC-05, B-29) are proposed and off, so a support agent holds both console shells, is
-  // refused the Admin dashboard page (admin.dashboard.view, spec 12 "Dashboard: V (support)") and is offered customer
-  // onboarding like any account. The flag-on behaviour is asserted in tests/api/permission-boundaries.api.test.ts.
-  test("@WF-076 a 2FA-verified support agent: switcher = console guards, Admin dashboard denied, portals offer set-up", async ({
+  // BR-ACC-12: the switcher and the console guards agree. D-31 approved FF_SUPPORT_NO_ADMIN_CONSOLE (BR-ACC-13, B-46)
+  // and FF_STAFF_NO_COMPANY (BR-ACC-05, B-29), both on outside production: a support-only agent holds only the
+  // Support console (the Admin shell itself denies it), and the customer portals deny staff instead of offering
+  // onboarding. The flag-off (production) branch is asserted in tests/api/permission-boundaries.api.test.ts.
+  test("@WF-076 a 2FA-verified support agent: switcher = console guards, Admin console denied, portals deny staff", async ({
     page,
   }) => {
     const u = await newStaffAccount(page, "support", "agentws");
@@ -140,31 +140,37 @@ test.describe("@WF-076 a support agent's consoles and customer portals", () => {
     await expect(page).toHaveURL(/\/support$/);
 
     const me = await getMe(page);
-    expect(me.workspaces.map((w) => w.kind)).toEqual(["admin", "support"]);
+    expect(me.workspaces.map((w) => w.kind)).toEqual(["support"]);
     await page.goto("/support");
     await hydrated(page);
     await page.getByTestId("account-menu-trigger").click();
     const options = page.getByTestId("workspace-option");
-    await expect(options).toHaveCount(2);
-    await expect(options.nth(0)).toHaveAttribute("data-workspace", "admin");
-    await expect(options.nth(1)).toHaveAttribute("data-workspace", "support");
+    await expect(options).toHaveCount(1);
+    await expect(options.nth(0)).toHaveAttribute("data-workspace", "support");
     await page.keyboard.press("Escape");
 
-    // The Admin shell admits the agent (same rule as the switcher), but the dashboard page checks its own key.
-    await page.goto("/admin");
-    await expect(page.getByTestId("portal-sidebar")).toHaveCount(1); // rendered only when the guard allowed (hidden < 768px)
-    const denied = page.getByTestId("page-permission-denied");
-    await expect(denied.getByRole("heading", { name: "You don't have access" })).toBeVisible();
-    await expect(denied.getByRole("link", { name: "Go to Support console" })).toHaveAttribute("href", "/support");
-    // WF-058 (T5-18) titles the admin dashboard "Command Center" (it was "Admin dashboard" before M5).
+    // The Admin shell refuses the agent (same rule as the switcher): no sidebar, no dashboard, exit to Support.
+    await expectDenied(page, "/admin", { name: "Go to Support console", href: "/support" });
     await expect(page.getByRole("heading", { name: "Command Center" })).toHaveCount(0);
     await expectNoAxeViolations(page);
+    await expectDenied(page, "/admin/users", { name: "Go to Support console", href: "/support" });
+    // ME-02 agrees: the Admin console cannot be selected.
+    const sw = await page.evaluate(
+      async () =>
+        (
+          await fetch("/api/v1/me/active-workspace", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ workspace: "admin" }),
+          })
+        ).status,
+    );
+    expect(sw).toBe(403);
 
-    for (const [path, label] of [
-      ["/buyer", "Set Up a Buyer Account"],
-      ["/supplier", "Set Up a Supplier Account"],
-    ] as const) {
-      await expectDenied(page, path, { name: label, href: `/onboarding${path}` });
+    // BR-ACC-05: staff hold no company, so the customer portals deny them (no onboarding offer).
+    for (const path of ["/buyer", "/supplier"]) {
+      await expectDenied(page, path, { name: "Go to Support console", href: "/support" });
+      await expect(page.getByRole("link", { name: /Set Up a (Buyer|Supplier) Account/ })).toHaveCount(0);
     }
   });
 });
@@ -177,8 +183,9 @@ test.describe("@WF-115 @WF-056 @WF-076 console access equals the workspace switc
       await enrolledStaffSession(page, [role], `agree-${role}`);
       const me = await getMe(page);
       const listed = me.workspaces.map((w) => w.kind);
-      // Spec 12: every role works tickets (Support console); every role holds the Admin shell while the flag is off.
-      expect(listed).toEqual(["admin", "support"]);
+      // Spec 12: every role works tickets (Support console). BR-ACC-13 (B-46, FF_SUPPORT_NO_ADMIN_CONSOLE, approved
+      // D-31): every role but a support-only user holds the Admin shell.
+      expect(listed).toEqual(role === "support" ? ["support"] : ["admin", "support"]);
       for (const kind of ["admin", "support"] as const) {
         await page.goto(`/${kind}`);
         await expect(page, `${role} /${kind}`).toHaveURL(new RegExp(`/${kind}$`));
@@ -189,9 +196,11 @@ test.describe("@WF-115 @WF-056 @WF-076 console access equals the workspace switc
           await expect(page.getByTestId("permission-denied"), `${role} /${kind}`).toBeVisible();
         }
       }
-      // The Admin dashboard page needs admin.dashboard.view: every role except Support.
+      // The Admin dashboard page needs admin.dashboard.view, held by every role that enters the Admin shell; Support is
+      // stopped by the shell itself (above), so no page-level denial renders for it.
       await page.goto("/admin");
-      await expect(page.getByTestId("page-permission-denied")).toHaveCount(role === "support" ? 1 : 0);
+      await expect(page.getByTestId("page-permission-denied")).toHaveCount(0);
+      await expect(page.getByTestId("permission-denied")).toHaveCount(role === "support" ? 1 : 0);
       // WF-058 (T5-18): the admin dashboard's h1 is "Command Center" (it was "Admin dashboard" before M5).
       if (role !== "support") await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible();
 

@@ -307,7 +307,10 @@ describe("SET-01 / SET-02 settings sections (WF-075, CTO D12)", () => {
     expect(orders["orders.clearance_days"]).toMatchObject({ value: 3, editable: false });
     const fees = await values("fees");
     expect(fees["finance.second_approval_threshold_usd"]).toMatchObject({ value: 50_000, editable: false, source: "BR-FIN-04" });
-    expect(fees["fees.platform_fee_percent"]).toMatchObject({ value: 0, editable: false });
+    // BR-FIN-07 (approved D-31, B-17): editable only while FF_PLATFORM_FEE is on (tests/api/finance-d31.api.test.ts).
+    await withFlag("FF_PLATFORM_FEE", false, async () => {
+      expect((await values("fees"))["fees.platform_fee_percent"]).toMatchObject({ value: 0, editable: false, flag: "FF_PLATFORM_FEE" });
+    });
     const security = await values("security");
     expect(security["security.staff_idle_timeout_minutes"]).toMatchObject({ value: 30, editable: false });
     expect(security["security.staff_2fa_required"]).toMatchObject({ value: true, editable: false });

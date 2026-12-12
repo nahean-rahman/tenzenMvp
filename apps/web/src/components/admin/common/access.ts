@@ -14,14 +14,14 @@ export async function adminPageAccess<P extends PermissionKey, F extends FlagKey
   flagKeys: readonly F[] = [],
 ): Promise<
   | { ok: false }
-  | { ok: true; userId: string; caps: Caps<P>; flags: Caps<F> }
+  | { ok: true; userId: string; caps: Caps<P>; flags: Caps<F>; staffRoles: readonly string[] }
 > {
   const r = await requirePermission("admin", key);
   if (!r.ok) return { ok: false };
   const caps = Object.fromEntries(capKeys.map((k) => [k, can(r.ctx.principal, k)])) as Caps<P>;
   const all = flagKeys.length ? await getFlags() : null;
   const flags = Object.fromEntries(flagKeys.map((k) => [k, all ? all[k] : false])) as Caps<F>;
-  return { ok: true, userId: r.ctx.user.id, caps, flags };
+  return { ok: true, userId: r.ctx.user.id, caps, flags, staffRoles: r.ctx.principal.staffRoles };
 }
 
 /** First value of a search param. */

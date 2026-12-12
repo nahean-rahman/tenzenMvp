@@ -46,6 +46,8 @@ export interface SessionUser {
   locale: string;
   currency: string;
   timezone: string;
+  /** Display unit system (BR-ACC-16, B-64); ME-01/03 expose it only with FF_UNIT_PREFERENCE on. */
+  units: "metric" | "imperial";
   twoFactorEnabled: boolean;
   signupAccountType: string | null;
   createdAt: Date;
@@ -125,6 +127,7 @@ const userSelect = {
   locale: true,
   currency: true,
   timezone: true,
+  units: true,
   twoFactorEnabled: true,
   signupAccountType: true,
   createdAt: true,
@@ -250,6 +253,7 @@ export async function buildSessionContext(
       locale: u.locale,
       currency: u.currency,
       timezone: u.timezone,
+      units: u.units,
       twoFactorEnabled: u.twoFactorEnabled,
       signupAccountType: u.signupAccountType,
       createdAt: u.createdAt,

@@ -7,12 +7,14 @@
 // since T5-19). Interventions (BR-ORD-08…11,
 // BR-GEN-14) confirm in OrderActionDialog with a required reason: put on hold / release (admin.orders.hold: also
 // Disputes), force status, extend the acceptance deadline, cancel before Processing (admin.orders.intervene). Every
-// control follows the server's `actions`; Unlock documents (FF_ORDER_DOCUMENT_LOCKS) and Reassign shipment
-// (FF_SHIPMENT_REASSIGN) are never offered while their flags are off (the API reports them false).
+// control follows the server's `actions`: Unlock documents (AORD-09, FF_ORDER_DOCUMENT_LOCKS, BR-ORD-34: a reason; the
+// supplier may then delete or replace each unlocked document once) and Reassign shipment (AORD-12,
+// FF_SHIPMENT_REASSIGN, BR-SHP-11: target order of the same parties + reason) are never offered while their flags are
+// off (the API reports them false). With FF_MULTI_SHIPMENT (BR-SHP-12) every shipment of the order is listed.
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Flag } from "lucide-react";
-import { forceStatusTargets, type Currency, type OrderStatus } from "@tenzen/shared";
+import { forceStatusTargets, shipToLines, type Currency, type OrderStatus } from "@tenzen/shared";
 import {
   ActivityTimeline,
   Badge,
@@ -25,6 +27,7 @@ import {
   ExceptionChip,
   FormField,
   InlineAlert,
+  Input,
   MessageThread,
   OrderActionDialog,
   OrderDeadline,
@@ -32,11 +35,13 @@ import {
   OrderLinesTable,
   OrderStatusBadge,
   PaymentStatusBadge,
+  RadioGroup,
   RecordId,
   ShipmentStatusBadge,
   TicketStatusBadge,
   Textarea,
   countryName,
+  documentKindLabel,
   getStatus,
   reachedAtFromOrder,
   useToast,
@@ -44,7 +49,7 @@ import {
 } from "@tenzen/ui";
 import { describeFailure, type ApiFailure } from "../common/api";
 import { focusAfter } from "@/lib/focus-after";
-import { DetailSkeleton, LoadFailure, PageHeader, useResource } from "../common/ui";
+import { DetailSkeleton, LoadFailure, PageHeader, ReasonDialog, useResource } from "../common/ui";
 import {
   addFlag,
   addOrderNote,
@@ -54,7 +59,9 @@ import {
   forceStatus,
   getOrder,
   holdOrder,
+  reassignShipment,
   releaseHold,
+  unlockDocument,
   type AdminOrder,
   type ApiResult,
   type OrderFlag,
@@ -200,16 +207,8 @@ function OrderDetail({
               </Field>
               {o.shipTo ? (
                 <Field label="Ship to">
-                  {[
-                    o.shipTo.line1,
-                    o.shipTo.line2,
-                    o.shipTo.city,
-                    o.shipTo.region,
-                    o.shipTo.postcode,
-                    countryName(o.shipTo.country),
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
+                  {/* BR-ORD-32: an address snapshot (without label or contact here), or the RFQ destination. */}
+                  {shipToLines({ ...o.shipTo, label: null, contactName: null }, countryName).join(", ")}
                 </Field>
               ) : null}
               {o.buyerPoNumber ? <Field label="Buyer PO">{o.buyerPoNumber}</Field> : null}
@@ -262,7 +261,7 @@ function OrderDetail({
             />
           </Card>
 
-          <ShipmentsCard o={o} />
+          <ShipmentsCard o={o} onChanged={onChanged} />
           <PaymentCard o={o} />
 
           <Card as="section" aria-labelledby="docs-h" className="flex flex-col gap-4">
@@ -450,7 +449,16 @@ function OrderDetail({
   );
 }
 
-function ShipmentsCard({ o }: { o: AdminOrder }) {
+function ShipmentsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: AdminOrder) => void }) {
+  const toast = useToast();
+  const [moving, setMoving] = useState<string | null>(null);
+  const [target, setTarget] = useState("");
+  const [targetError, setTargetError] = useState<string | null>(null);
+  const closeMove = () => {
+    setMoving(null);
+    setTarget("");
+    setTargetError(null);
+  };
   return (
     <Card
       as="section"
@@ -459,8 +467,14 @@ function ShipmentsCard({ o }: { o: AdminOrder }) {
       data-testid="order-shipments"
     >
       <h2 id="ship-h" className="t-h3 text-ink">
-        Shipments
+        {o.shipments.length > 1 ? `Shipments (${o.shipments.length})` : "Shipments"}
       </h2>
+      {o.shipments.length > 1 ? (
+        // BR-SHP-12 (FF_MULTI_SHIPMENT): the order follows the least advanced shipment.
+        <p className="t-small text-ink-muted" data-testid="order-shipments-rule">
+          The order status follows the least advanced shipment; delivery is confirmed once for the order.
+        </p>
+      ) : null}
       {o.shipments.length === 0 ? (
         <p className="t-body text-ink-muted">
           No shipment yet. The supplier creates it when the order is ready for shipment.
@@ -495,10 +509,65 @@ function ShipmentsCard({ o }: { o: AdminOrder }) {
                   {s.missingTracking ? <ExceptionChip signal="missing_tracking" /> : null}
                 </span>
               ) : null}
+              {o.actions.reassignShipment ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => setMoving(s.id)}
+                  data-testid={`reassign-${s.id}`}
+                >
+                  Reassign Shipment
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
+      {o.actions.reassignShipment ? (
+        <ReasonDialog
+          open={moving !== null}
+          onOpenChange={(v) => (v ? undefined : closeMove())}
+          title={`Reassign shipment ${moving ?? ""}?`}
+          description={`Moves the shipment record from ${o.id} to another order of the same buyer and supplier, to correct data. Neither order changes status; both get an entry on the staff timeline.`}
+          confirmLabel="Reassign Shipment"
+          reasonHint="Why the shipment belongs to the other order. Recorded in the audit log of both orders."
+          testId="reassign-dialog"
+          onConfirm={async (reason) => {
+            const id = target.trim().toUpperCase();
+            if (!/^ORD-\d{1,12}$/.test(id)) {
+              setTargetError("Enter the order ID, for example ORD-24031.");
+              return { ok: false, status: 422, code: "VALIDATION_FAILED", reason: null, message: "Check the target order.", issues: [], requestId: null, details: {} };
+            }
+            setTargetError(null);
+            const r = await reassignShipment(o.id, moving!, { targetOrderId: id, reason });
+            if (!r.ok) {
+              const issue = r.issues.find((i) => i.path.replace(/^body\./, "") === "targetOrderId");
+              if (issue) setTargetError(issue.message);
+              return r;
+            }
+            toast.toast({ tone: "success", title: `${moving} moved to ${id}`, description: "Both orders keep their status." });
+            closeMove();
+            onChanged(r.data);
+            return null;
+          }}
+        >
+          <FormField
+            label="Target order"
+            required
+            hint="Another order of the same buyer and supplier."
+            error={targetError}
+          >
+            <Input
+              value={target}
+              placeholder="ORD-24031"
+              autoComplete="off"
+              onChange={(e) => setTarget(e.target.value)}
+              data-testid="reassign-target"
+            />
+          </FormField>
+        </ReasonDialog>
+      ) : null}
     </Card>
   );
 }
@@ -574,7 +643,14 @@ const SUCCESS: Record<Intervention, string> = {
 function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: AdminOrder) => void }) {
   const toast = useToast();
   const [action, setAction] = useState<Intervention | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
   const a = o.actions;
+  // BR-ORD-34 (FF_ORDER_DOCUMENT_LOCKS): documents carry `locked` only while the flag is on. Operations unlock ONE
+  // current document at a time (B-85 approved D-31).
+  const lockedDocs = o.documents.filter((d) => d.locked === true && d.current);
+  const lockedCount = o.documents.filter((d) => d.locked === true).length;
+  const [unlockId, setUnlockId] = useState<string>("");
+  const chosen = lockedDocs.find((d) => d.id === unlockId) ?? lockedDocs[0];
   const buttons: { key: Intervention; label: string; show: boolean }[] = [
     { key: "hold", label: "Put On Hold", show: a.hold },
     { key: "release", label: "Release Hold", show: a.releaseHold },
@@ -583,6 +659,7 @@ function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
     { key: "cancel", label: "Cancel Order", show: a.cancel },
   ];
   const visible = buttons.filter((b) => b.show);
+  const none = visible.length === 0 && !a.unlockDocuments;
   const run = async (r: { reason?: string; toStatus?: OrderStatus; newDeadline?: string }) => {
     const reason = r.reason ?? "";
     let res: ApiResult<AdminOrder>;
@@ -610,7 +687,7 @@ function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
       <h2 id="ops-h" className="t-h3 text-ink">
         Operations Actions
       </h2>
-      {visible.length === 0 ? (
+      {none ? (
         <p className="t-body text-ink-muted" data-testid="no-actions">
           No intervention is available for your role at this status.
         </p>
@@ -627,8 +704,57 @@ function ActionsCard({ o, onChanged }: { o: AdminOrder; onChanged: (next?: Admin
               {b.label}
             </Button>
           ))}
+          {a.unlockDocuments ? (
+            <Button
+              variant="outline"
+              className="w-full justify-center"
+              onClick={() => setUnlocking(true)}
+              data-testid="action-unlock_documents"
+              disabled={lockedDocs.length === 0}
+            >
+              Unlock a Document
+            </Button>
+          ) : null}
         </div>
       )}
+      {a.unlockDocuments && lockedCount > 0 ? (
+        <p className="t-small text-ink-muted" data-testid="locked-documents">
+          {lockedCount === 1 ? "1 document is locked." : `${lockedCount} documents are locked.`} The supplier can
+          add newer versions but can&apos;t delete or replace a locked document.
+        </p>
+      ) : null}
+      <ReasonDialog
+        open={unlocking}
+        onOpenChange={setUnlocking}
+        title={`Unlock a document of ${o.id}?`}
+        description="The supplier may then delete or replace this document once. It locks again when a new version is uploaded. The buyer keeps seeing every document that is not deleted."
+        confirmLabel="Unlock Document"
+        reasonHint="Why the supplier needs to correct a document. Recorded in the audit log and on the staff timeline."
+        testId="unlock-dialog"
+        onConfirm={async (reason) => {
+          if (!chosen) return null;
+          const r = await unlockDocument(o.id, { documentId: chosen.id, reason });
+          if (!r.ok) return r;
+          toast.toast({ tone: "success", title: "Document unlocked", description: chosen.fileName });
+          onChanged(r.data);
+          focusAfter(() => document.querySelector<HTMLElement>('[data-testid="order-detail"] [data-testid="order-status"]'));
+          return null;
+        }}
+      >
+        {lockedDocs.length > 1 ? (
+          <FormField label="Document">
+            <RadioGroup
+              options={lockedDocs.map((d) => ({ value: d.id, label: `${documentKindLabel(d.kind, d.label)}: ${d.fileName}` }))}
+              value={chosen?.id ?? ""}
+              onValueChange={setUnlockId}
+            />
+          </FormField>
+        ) : chosen ? (
+          <p className="t-body text-ink" data-testid="unlock-document-name">
+            {chosen.fileName}
+          </p>
+        ) : null}
+      </ReasonDialog>
       <p className="t-small text-ink-muted">
         Every intervention needs a reason and is written to the audit log.
       </p>

@@ -12,6 +12,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { TEST_PASSWORD, createUser, db, isolateClient } from "../auth/helpers";
+import { FLAG_OFF, flagOn } from "../flags";
 import { NEEDS_DB, REMOTE, authPost } from "../remote";
 import {
   BUYER_OWNER,
@@ -253,7 +254,7 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await buyer.api.dispose();
   });
 
-  test("@WF-046 save → listed under Saved; Not interested hides it for this user only", async ({
+  test("@WF-046 save → listed under Saved; Not interested hides it for the company with Undo and a Hidden list (B-72)", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -284,18 +285,18 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await expect(item(page, rfq.id)).toBeVisible();
     await checkPage(page);
 
-    // Not interested (FF_RFQ_FEED_RULES off): hidden for this user, no Undo, no Hidden list.
+    // Not interested (FF_RFQ_FEED_RULES on, B-72 approved D-31, BR-RFQ-19): hidden for the whole supplier company, with
+    // Undo on the collapsed card and a "Hidden" list (SRFQ-06).
     await page.goto(feed(tok, "view=all"));
     await card.getByRole("button", { name: "Not Interested" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("rfq-feed-notice")).toContainText(
-      `${rfq.id} is hidden for you. Your teammates still see it.`,
+      `${rfq.id} is hidden for your company. Find it under Hidden.`,
     );
-    // A11Y-04: the button is gone; with no other card left, focus moves to the notice, not to <body>.
-    await expect(page.getByTestId("rfq-feed-notice")).toBeFocused();
+    // A11Y-04: the button is gone; focus moves to Undo on the collapsed card, not to <body>.
     await expect(card).toContainText("is hidden as not interested");
-    await expect(card.getByRole("button", { name: "Undo" })).toHaveCount(0);
-    await expect(page.getByTestId("rfq-tab-hidden")).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Undo" })).toBeFocused();
+    await expect(page.getByTestId("rfq-tab-hidden")).toHaveText("Hidden");
     await page.reload();
     await expect(page.getByTestId("rfq-feed-empty")).toBeVisible();
     await expect(items(page)).toHaveCount(0);
@@ -306,13 +307,25 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     expect(rows).toEqual([{ userId: s.owner.id }]);
     await checkPage(page);
 
-    // A teammate still sees it, and has saved nothing (saved is per user).
+    // A teammate no longer sees it in the feed (per company), finds it under Hidden, and has saved nothing (saved is
+    // per user).
     await switchUser(page, s.members.sales!.email);
+    await page.goto(feed(tok, "view=all"));
+    await expect(page.getByTestId("rfq-feed-empty")).toBeVisible();
+    await expect(item(page, rfq.id)).toHaveCount(0);
+    await page.goto(`/supplier/rfqs/saved?q=${tok}`);
+    await expect(page.getByTestId("rfq-feed-empty")).toBeVisible();
+    await page.goto(feed(tok, "hidden=1"));
+    await expect(page.getByTestId("rfq-tab-hidden")).toHaveAttribute("aria-current", "page");
+    const hidden = item(page, rfq.id);
+    await expect(hidden).toContainText("is hidden as not interested");
+    // The teammate's Undo restores it for the company (SRFQ-06 deletes the company's dismissal).
+    await hidden.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("rfq-feed-notice")).toContainText(`${rfq.id} shows in your RFQ feed again.`);
+    await expect.poll(() => db.rfqDismissal.count({ where: { supplierId: s.companyId } })).toBe(0);
     await page.goto(feed(tok, "view=all"));
     await expect(item(page, rfq.id)).toBeVisible();
     await expect(item(page, rfq.id)).not.toContainText("is hidden as not interested");
-    await page.goto(`/supplier/rfqs/saved?q=${tok}`);
-    await expect(page.getByTestId("rfq-feed-empty")).toBeVisible();
     await buyer.api.dispose();
   });
 
@@ -412,7 +425,7 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await buyer.api.dispose();
   });
 
-  test("@WF-046 a pending (not yet verified) company is told why it sees no open RFQs and gets a verification link (UX-3, B-81)", async ({
+  test("@WF-046 B-81: a pending company that finished registration reads open RFQs locked; one still registering is sent to registration", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -423,7 +436,8 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
       title: `Jute rug ${tok} (fictional)`,
       categoryId: a.id,
     });
-    // createSupplier: Unverified companies are `pending` until verification is approved (verification-review.ts).
+    // createSupplier: Unverified companies are `pending` until verification is approved (verification-review.ts), and
+    // registration is finished (onboarding_completed_at set).
     const s = await createSupplier({ tag: `rfq-p-${tok.slice(0, 6)}`, level: "unverified" });
     await db.supplierCompany.update({
       where: { id: s.companyId },
@@ -431,31 +445,55 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     });
     await signInFresh(page, s.owner.email);
 
-    // RFQ_VISIBLE unchanged (all_verified needs an active company; B-81 asks whether pending Unverified sees it).
-    expect((await page.request.get(`/api/v1/supplier/rfqs/${rfq.id}`)).status()).toBe(404);
+    // B-81 (approved D-31): RFQ_VISIBLE shows all_verified RFQs read-only, quote lock supplier_not_verified.
+    const api = await page.request.get(`/api/v1/supplier/rfqs/${rfq.id}`);
+    expect(api.status()).toBe(200);
+    const body = (await api.json()) as { quotable: boolean; quoteLock: { reason: string; message: string } };
+    expect(body).toMatchObject({ quotable: false, quoteLock: { reason: "supplier_not_verified" } });
 
-    // No search term: a filtered list shows the no-results state instead (nothing is invited to this new company).
-    await page.goto("/supplier/rfqs?view=all");
+    await page.goto(feed(tok, "view=all"));
     const pending = page.getByTestId("rfq-feed-pending");
+    await expect(pending).toHaveAttribute("data-standing", "verification");
     await expect(pending).toContainText("Your company isn't verified yet");
+    await expect(pending).toContainText("you can quote only after Tenzen approves your verification");
     await expect(pending.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
       "href",
       "/supplier/verification",
     );
-    const empty = page.getByTestId("rfq-feed-empty");
-    await expect(empty).toContainText("No RFQs to show until your company is verified");
-    await expect(empty.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
+    const card = item(page, rfq.id);
+    await expect(card).toContainText(body.quoteLock.message);
+    await expect(card.getByRole("button", { name: "Quote Now" })).toHaveAttribute("aria-disabled", "true");
+    await checkPage(page);
+
+    await page.goto(`/supplier/rfqs/${rfq.id}`);
+    await expect(page.getByTestId("rfq-quote-lock")).toContainText(body.quoteLock.message);
+    await expect(page.getByTestId("rfq-detail-quote")).toHaveAttribute("aria-disabled", "true");
+    await checkPage(page);
+
+    // Still registering: only invited RFQs; the feed and the detail say why and link to registration.
+    await db.supplierCompany.update({ where: { id: s.companyId }, data: { onboardingCompletedAt: null } });
+    expect((await page.request.get(`/api/v1/supplier/rfqs/${rfq.id}`)).status()).toBe(404);
+    // No search term: a filtered list shows the no-results state instead (nothing is invited to this new company).
+    await page.goto("/supplier/rfqs?view=all");
+    await expect(pending).toHaveAttribute("data-standing", "registration");
+    await expect(pending.getByRole("link", { name: "Finish registration" })).toHaveAttribute(
       "href",
-      "/supplier/verification",
+      "/onboarding/supplier",
+    );
+    const empty = page.getByTestId("rfq-feed-empty");
+    await expect(empty).toContainText("No RFQs to show until you finish registration");
+    await expect(empty.getByRole("link", { name: "Finish registration" })).toHaveAttribute(
+      "href",
+      "/onboarding/supplier",
     );
     await checkPage(page);
 
     await page.goto(`/supplier/rfqs/${rfq.id}`);
     const nf = page.getByTestId("rfq-not-found");
-    await expect(nf).toContainText("yours isn't verified yet");
-    await expect(nf.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
+    await expect(nf).toContainText("finished registration");
+    await expect(nf.getByRole("link", { name: "Finish registration" })).toHaveAttribute(
       "href",
-      "/supplier/verification",
+      "/onboarding/supplier",
     );
     await checkPage(page);
     await buyer.api.dispose();
@@ -644,5 +682,36 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await page.unroute("**/api/v1/supplier/rfqs/RFQ-*");
     await page.goto("/supplier/rfqs/RFQ-99999999");
     await expect(page.getByTestId("rfq-not-found")).toContainText("We couldn't find that RFQ");
+  });
+});
+
+test.describe("@WF-046 feed rules (B-72, FF_RFQ_FEED_RULES; approved D-31)", () => {
+  test("@WF-046 the card says \"Email verified\" for an RFQ whose author verified their e-mail, never naming the buyer", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    test.skip(!(await flagOn("FF_RFQ_FEED_RULES")), FLAG_OFF("FF_RFQ_FEED_RULES"));
+    test.setTimeout(90_000);
+    const tok = token();
+    const { a } = await twoCategories();
+    const buyer = await fixtureBuyer(tok);
+    const rfq = await publishedRfq(buyer.api, { title: `Jute rug ${tok} (fictional)`, categoryId: a.id });
+    const s = await createSupplier({ tag: `rfq-ev-${tok.slice(0, 6)}`, level: "verified" });
+    await signInFresh(page, s.owner.email);
+
+    await page.goto(feed(tok, "view=all"));
+    const card = item(page, rfq.id);
+    await expect(card).toContainText("Email verified");
+    // BR-RFQ-13: the summary only (country, type), never the buyer's company or person.
+    await expect(card).not.toContainText(buyer.companyName);
+    await expect(card).not.toContainText("Lena Fischer");
+    await checkPage(page);
+
+    // An author who has not verified their e-mail: no such line.
+    await db.user.update({ where: { id: buyer.id }, data: { emailVerified: false } });
+    await page.reload();
+    await expect(item(page, rfq.id)).toBeVisible();
+    await expect(item(page, rfq.id)).not.toContainText("Email verified");
+    await buyer.api.dispose();
   });
 });

@@ -25,6 +25,7 @@ import {
   FormField,
   InlineAlert,
   Input,
+  RatingSummary,
   RecordId,
   TrustPanel,
   VerificationBadge,
@@ -206,6 +207,8 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                   url: absoluteUrl(canonical),
                   logo: p.logoUrl ? absoluteUrl(p.logoUrl) : null,
                   locality: p.district || p.division || null,
+                  // BR-ORD-26: null while FF_SUPPLIER_REVIEWS is off or there are no reviews (no aggregateRating).
+                  rating: p.rating,
                 })}
               />
               <JsonLd
@@ -285,6 +288,7 @@ export default async function SupplierProfilePage({ params, searchParams }: Prop
                     <VerificationBadge level={level} />
                     {type ? <Badge tone="neutral">{type}</Badge> : null}
                     <RecordId id={p.id} className="text-ink-muted" />
+                    <RatingSummary rating={p.rating} data-testid="profile-rating" />
                   </div>
                   <p
                     className="t-body text-ink-muted [overflow-wrap:anywhere]"

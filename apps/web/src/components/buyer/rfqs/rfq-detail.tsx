@@ -22,6 +22,7 @@ import {
   Money,
   QuotationStatusBadge,
   ReasonDialog,
+  Select,
   RecordId,
   RfqStatusBadge,
   sanitiseRichTextHtml,
@@ -36,11 +37,16 @@ import {
 import Link from "@/components/link";
 import { OrderRef } from "@/components/buyer/orders/order-ref";
 import { LoadFailure } from "@/components/supplier/states";
+import { INQUIRY_FILE_RULES } from "@/components/inquiry/inquiry-modal";
+import { uploadInquiryFile } from "@/components/buyer/inquiries/api";
+import { QuotationMessagesPanel } from "@/components/quotation-thread/messages-panel";
 import {
   cancelRfq,
   closeRfq,
   getRfq,
+  listQuotationMessages,
   listRfqResponses,
+  sendQuotationMessage,
   type ApiFailure,
   type QuotationAcceptResult,
   type Rfq,
@@ -89,7 +95,8 @@ const refOf = (q: RfqQuotationRow): QuotationRef => ({
  * Delete draft (RFQ-02, RFQ-08, RFQ-09, RFQ-10). Every button is shown only when the server's `actions` (RFQ) or row
  * `actions` (quotation) say so; the UI re-derives no rule. After accept the order shows as
  * "Order ORD-… · Pending Supplier Acceptance" with the id linking to WF-026 (OrderRef). A 409 reloads the page data
- * and says what changed. The Messages panel is not shown (FF_RFQ_MESSAGES off, B-71). "Compare Quotes" (T3-24) opens
+ * and says what changed. With FF_RFQ_MESSAGES on (B-71, BR-RFQ-18) the Messages panel holds one thread per submitted
+ * quotation (BQT-08/09; pick the supplier); off, there is no panel. "Compare Quotes" (T3-24) opens
  * WF-018 with the 2–4 selected rows (BR-RFQ-15) when the server's `actions.compare` allows it (a read, so viewers too).
  */
 export function RfqDetail({
@@ -97,12 +104,21 @@ export function RfqDetail({
   readOnly,
   reasonCodes,
   formPath,
+  messages = null,
+  acceptShipTo = false,
 }: {
   rfqId: string;
   readOnly: boolean;
   reasonCodes: boolean;
   /** The RFQ form (WF-014/015, T3-22); a draft is continued there (`?draft=RFQ-…`) rather than in the edit dialog. */
   formPath?: string;
+  /**
+   * FF_RFQ_MESSAGES on (B-71): the Messages panel. `canWrite` = buyer.quotations.respond and not a view-as session
+   * (BQT-09 checks the same on the server); `workspaceKey` scopes attachment uploads.
+   */
+  messages?: { canWrite: boolean; workspaceKey: string | null } | null;
+  /** FF_ACCEPT_SHIP_TO (B-69): the accept modal shows the ship-to snapshot. */
+  acceptShipTo?: boolean;
 }) {
   const router = useRouter();
   const [rfq, setRfq] = useState<Load<Rfq>>({ state: "loading" });
@@ -663,6 +679,17 @@ export function RfqDetail({
           )}
         </Card>
 
+        {messages && rows.state === "ready" && rows.data.length > 0 ? (
+          <div className="min-w-0 lg:col-span-2">
+            <RfqMessages
+              rows={rows.data}
+              canWrite={messages.canWrite && !readOnly}
+              readOnly={readOnly}
+              workspaceKey={messages.workspaceKey}
+            />
+          </div>
+        ) : null}
+
         <div className="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-start-1">
           {live && r.deadline ? (
             <Card>
@@ -692,6 +719,7 @@ export function RfqDetail({
         reasonCodes={reasonCodes}
         onDone={done}
         onConflict={conflict}
+        shipTo={acceptShipTo ? { rfqDestination: { destinationCountry: r.destinationCountry, destinationPort: r.destinationPort } } : null}
       />
       <EditRfqDialog
         key={rfqDialog === "edit" ? `edit-${r.version}` : "edit"}
@@ -754,5 +782,59 @@ export function RfqDetail({
         }}
       />
     </div>
+  );
+}
+
+/**
+ * WF-017 Messages (B-71): one thread per submitted quotation (BQT-08/09). The buyer picks which supplier's thread to
+ * read; the first response is shown first. Writes need buyer.quotations.respond (viewers read only).
+ */
+function RfqMessages({
+  rows,
+  canWrite,
+  readOnly,
+  workspaceKey,
+}: {
+  rows: readonly RfqQuotationRow[];
+  canWrite: boolean;
+  readOnly: boolean;
+  workspaceKey: string | null;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const current = rows.find((q) => q.id === picked) ?? rows[0]!;
+  return (
+    <QuotationMessagesPanel
+      key={current.id}
+      quotationId={current.id}
+      counterpartyName={current.supplier.name}
+      list={listQuotationMessages}
+      send={sendQuotationMessage}
+      upload={(file, ctx) => uploadInquiryFile(file, ctx, workspaceKey)}
+      fileRules={INQUIRY_FILE_RULES}
+      describe={(f, fallback) => describeActionFailure(f, "quotation") || fallback}
+      disabledReason={
+        readOnly
+          ? "You're viewing as this user, which is read-only."
+          : canWrite
+            ? undefined
+            : "Your role can read these messages but not reply. Ask your company Owner for access."
+      }
+      header={
+        rows.length > 1 ? (
+          <div className="w-full max-w-sm" data-testid="quotation-messages-picker">
+            <Select
+              aria-label="Conversation with"
+              value={current.id}
+              onValueChange={setPicked}
+              options={rows.map((q) => ({ value: q.id, label: `${q.supplier.name} · ${q.id}` }))}
+            />
+          </div>
+        ) : (
+          <p className="t-body text-ink" data-testid="quotation-messages-with">
+            Conversation with {current.supplier.name} about {current.id}
+          </p>
+        )
+      }
+    />
   );
 }

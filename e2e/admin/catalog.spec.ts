@@ -5,7 +5,19 @@ import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "
 import { releaseStaffFixtures } from "../auth/staff-api";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { BUYER_OWNER, signIn } from "../shell/helpers";
-import { apiPost, auditRows, db, loaded, makeCategory, ready, shown, staffPage, unique } from "./fixtures";
+import {
+  apiPost,
+  auditRows,
+  db,
+  expectSupportConsoleOnly,
+  loaded,
+  makeCategory,
+  makePendingProduct,
+  ready,
+  shown,
+  staffPage,
+  unique,
+} from "./fixtures";
 
 // T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
 test.afterAll(async () => releaseStaffFixtures());
@@ -82,10 +94,19 @@ test.describe("@WF-065 category taxonomy editor", () => {
   test("@WF-065 archiving needs a reason and the typed name", async ({ page }) => {
     test.skip(REMOTE, NEEDS_DB);
     await staffPage(page, ["moderator"]);
+    // B-52 (approved D-31, FF_CATEGORY_DELETE): a category with no products and no sub-categories offers Delete
+    // instead of Archive; one that holds a product (any status) can only be archived.
+    const empty = await makeCategory({ name: unique("E2E Empty") });
     const c = await makeCategory({ name: unique("E2E Archive") });
+    await makePendingProduct("archive", c.id);
     await page.goto("/admin/categories");
     await ready(page);
-    await page.getByRole("tree", { name: "Category tree" }).getByRole("treeitem", { name: new RegExp(c.name) }).click();
+    const tree = page.getByRole("tree", { name: "Category tree" });
+    await tree.getByRole("treeitem", { name: new RegExp(empty.name) }).click();
+    await expect(page.getByTestId("category-delete")).toBeVisible();
+    await expect(page.getByTestId("category-archive")).toHaveCount(0);
+    await tree.getByRole("treeitem", { name: new RegExp(c.name) }).click();
+    await expect(page.getByTestId("category-delete")).toHaveCount(0);
     await page.getByTestId("category-archive").click();
     await page.getByTestId("archive-dialog-reason").fill("Fictional e2e: merged into another category");
     await page.getByTestId("archive-dialog-typed").fill(c.name);
@@ -100,7 +121,9 @@ test.describe("@WF-065 category taxonomy editor", () => {
       await page.context().clearCookies();
       await staffPage(page, [role]);
       await page.goto("/admin/categories");
-      await expect(page.getByTestId("page-permission-denied"), role).toBeVisible();
+      // B-46 (approved D-31): a support-only user holds no Admin console, so the shell denies it before the page.
+      if (role === "support") await expectSupportConsoleOnly(page);
+      else await expect(page.getByTestId("page-permission-denied"), role).toBeVisible();
       expect(await apiPost(page, "/api/v1/admin/categories", { name: "Not allowed" }), role).toEqual({
         status: 403,
         reason: "missing_permission",

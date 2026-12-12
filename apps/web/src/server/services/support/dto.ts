@@ -171,6 +171,7 @@ export function ticketActions(ctx: SessionContext, t: TicketRow): SupportTicketA
   const live = (OPEN_STATUSES as string[]).includes(t.status);
   return {
     assign: manage && live,
+    unassign: manage && t.status === "assigned",
     setPending: work && t.status === "assigned",
     resume: work && t.status === "pending",
     resolve: work && (t.status === "assigned" || t.status === "pending"),

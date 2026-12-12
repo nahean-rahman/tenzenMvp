@@ -179,6 +179,7 @@ const SCHEMAS: Record<string, unknown> = {
   OrderDraftUpdate: m4.orderDraftUpdateSchema,
   OrderSubmitRequest: m4.orderSubmitRequestSchema,
   ReasonRequest: reasonRequestSchema,
+  DocumentUnlock: m4.documentUnlockRequestSchema,
   ConfirmDeliveryRequest: m4.confirmDeliveryRequestSchema,
   ConfirmDeliveryResult: m4.confirmDeliveryResultSchema,
   OrderMessagePage: m4.orderMessagePageSchema,
@@ -202,6 +203,7 @@ const SCHEMAS: Record<string, unknown> = {
   ProgressNoteCreate: m4.progressNoteCreateSchema,
   OrderEvent: m4.orderEventSchema,
   OrderDocumentCreate: m4.orderDocumentCreateSchema,
+  OrderDocumentReplace: m4.orderDocumentReplaceSchema,
   OrderDocument: m4.orderDocumentSchema,
   SupplierShipmentPage: m4.supplierShipmentPageSchema,
   ShipmentCreate: m4.shipmentCreateSchema,
@@ -272,6 +274,8 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "AORD-01": { query: m4.adminOrdersQuerySchema },
   "AORD-03": {},
   "AORD-13": { path: m4.orderFlagParamsSchema },
+  "SORD-13": { path: m4.orderDocumentParamsSchema },
+  "SORD-14": { path: m4.orderDocumentParamsSchema },
   "AORD-12": { path: m4.orderShipmentParamsSchema },
   "ASHP-01": { query: m4.adminShipmentsQuerySchema },
   "ASHP-07": { path: m4.shipmentExceptionParamsSchema },
@@ -283,9 +287,9 @@ function paramsFor(op: Op): { path?: unknown; query?: unknown } {
   throw new Error(`no params for ${op.id}`);
 }
 
-describe("M4 operations are all covered (62, incl. SINQ-13)", () => {
-  it("the contract has 62 M4 operations", () => {
-    expect(M4_OPS).toHaveLength(62);
+describe("M4 operations are all covered (64, incl. SINQ-13 and SORD-13/14)", () => {
+  it("the contract has 64 M4 operations", () => {
+    expect(M4_OPS).toHaveLength(64);
     expect(M4_OPS.map((o) => o.id)).toContain("SINQ-13");
   });
 
@@ -608,8 +612,15 @@ describe("M4 round trips (AC: schema round-trips)", () => {
       nextCursor: null,
       counts: { all: 0 },
       exceptionCauses: [{ reason: "customs", count: 2 }],
+      onTimePerformance: null,
     };
     expect(m4.adminShipmentPageSchema.parse(adminPage)).toEqual(adminPage);
+    // D-31 (B-23, FF_SUPPLIER_METRICS): the WF-070 On-time Performance weeks.
+    const weeks = [{ weekStart: "2026-11-16", label: "W47", onTime: 3, delayed: 1 }];
+    expect(m4.adminShipmentPageSchema.parse({ ...adminPage, onTimePerformance: weeks }).onTimePerformance).toEqual(weeks);
+    expect(
+      m4.adminShipmentPageSchema.safeParse({ ...adminPage, onTimePerformance: [{ ...weeks[0], delayed: -1 }] }).success,
+    ).toBe(false);
     expect(
       m4.adminShipmentPageSchema.safeParse({ ...adminPage, exceptionCauses: [{ reason: "customs", count: 0 }] })
         .success,
@@ -796,5 +807,15 @@ describe("M4 permission data (scope §7, contract role fixes T4-02/T4-03)", () =
       expect(roleGrants(r, "admin.shipments.view")).toBe(false);
     expect(roleGrants("staff.disputes", "admin.orders.hold")).toBe(true);
     expect(roleGrants("staff.disputes", "admin.orders.intervene")).toBe(false);
+  });
+});
+
+describe("BR-ORD-27 directOrderShippingOptions (B-40, D-31)", () => {
+  it("common incoterms of the listing products; their union when none is shared; every incoterm when none lists any", () => {
+    expect(m4.directOrderShippingOptions([["CIF", "FOB"], ["FOB", "EXW", "CIF"]])).toEqual(["FOB", "CIF"]);
+    expect(m4.directOrderShippingOptions([["FOB"], [], ["FOB", "DDP"]])).toEqual(["FOB"]);
+    expect(m4.directOrderShippingOptions([["EXW"], ["DDP"]])).toEqual(["EXW", "DDP"]);
+    expect(m4.directOrderShippingOptions([[], []])).toEqual(["EXW", "FCA", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"]);
+    expect(m4.directOrderShippingOptions([])).toHaveLength(10);
   });
 });

@@ -182,7 +182,8 @@ test.describe("@WF-048 supplier quotation tabs (CTO D5) and row actions (T3-33)"
     const rfqRej = await publishedRfq(buyer.api, `Jute twine ${tok} rejected (fictional)`);
     const qRej = await apiQuotation(sApi, { rfqId: rfqRej.id }, true);
     const rej = await buyer.api.post(`/api/v1/buyer/quotations/${qRej}/reject`, {
-      data: { reason: "Price is above our budget." },
+      // FF_QUOTATION_REASON_CODES (B-74 approved): a reason code is required, the text travels as the note.
+      data: { reasonCode: "price_too_high", reason: "Price is above our budget." },
     });
     expect(rej.status(), await rej.text()).toBe(200);
     // Accepted (BQT-06) → an order in Pending Supplier Acceptance (D2).

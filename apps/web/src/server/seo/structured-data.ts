@@ -1,7 +1,7 @@
 // JSON-LD builders (ADR-007 §6, BR-MKT-06). Pure functions over the public DTOs a page already shows, never raw rows;
 // callers pass absolute URLs built with absoluteUrl() (primaryBaseUrl, never the Host header). Rendered by the
-// <JsonLd> server component (components/seo/json-ld.tsx). No aggregateRating or review while FF_SUPPLIER_REVIEWS is
-// off (B-23), no contactPoint / sameAs / address for Tenzen until D-18, and never a supplier phone or email
+// <JsonLd> server component (components/seo/json-ld.tsx). A supplier aggregateRating only while FF_SUPPLIER_REVIEWS is
+// on and the supplier has reviews (B-23, BR-ORD-26 approved D-31); never on products, never single reviews; no contactPoint / sameAs / address for Tenzen until D-18, and never a supplier phone or email
 // (BR-ACC-10). JSON-LD does not depend on MARKETING_MODE and is not a feed (D-11). Unit-tested in
 // structured-data.test.ts.
 import { richTextPlain } from "@tenzen/shared";
@@ -99,7 +99,9 @@ export function tenzenOrganizationJsonLd(opts: { url: string; logo?: string | nu
 }
 
 /**
- * A listable supplier's Organization (profile page): name, URL, logo, and an address with locality and country only.
+ * A listable supplier's Organization (profile page): name, URL, logo, an address with locality and country only, and
+ * the buyer rating as an AggregateRating when the profile shows one (BR-ORD-26, FF_SUPPLIER_REVIEWS on and at least
+ * one review: the caller passes the profile's `rating`, null otherwise). No individual reviews and no trust score.
  * The input type has no phone or email field on purpose (BR-ACC-10).
  */
 export function supplierOrganizationJsonLd(s: {
@@ -108,6 +110,7 @@ export function supplierOrganizationJsonLd(s: {
   logo?: string | null;
   locality?: string | null;
   country?: string;
+  rating?: { average: number; count: number } | null;
 }): Ld {
   return {
     "@context": CONTEXT,
@@ -121,6 +124,17 @@ export function supplierOrganizationJsonLd(s: {
             "@type": "PostalAddress",
             addressLocality: s.locality,
             addressCountry: s.country ?? "BD",
+          },
+        }
+      : {}),
+    ...(s.rating && s.rating.count > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: s.rating.average.toFixed(1),
+            reviewCount: s.rating.count,
+            bestRating: "5",
+            worstRating: "1",
           },
         }
       : {}),

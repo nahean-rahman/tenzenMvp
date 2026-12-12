@@ -54,6 +54,7 @@ import {
   notices,
   orderFacts,
   orderFor,
+  recordFullReceipt,
   releaseTrade,
   staffApi,
   tradeWorld,
@@ -251,7 +252,11 @@ test.describe("M4 fulfilment journey", () => {
       (u) => u.searchParams.get("step") === "review" && u.searchParams.get("order") === orderId,
     );
     await page.getByRole("radio", { name: /Hamburg warehouse/ }).check();
-    await pickOption(page, /Incoterm/, "FOB");
+    // FF_DIRECT_ORDER_MOQ_CHECK on (B-40 approved D-31, BR-ORD-27): the incoterm is the WF-021 "Shipping option" list of
+    // the incoterms the product offers (this product ships FOB only).
+    const shipping = page.getByRole("radiogroup", { name: /Shipping option/ });
+    await expect(shipping.getByRole("radio")).toHaveCount(1);
+    await shipping.getByRole("radio", { name: /^FOB/ }).click();
     await checkPage(page);
     await page.getByTestId("continue-to-payment").click();
     await page.waitForURL((u) => u.searchParams.get("step") === "confirm");
@@ -400,6 +405,10 @@ test.describe("M4 fulfilment journey", () => {
     expect(st.shipments[0]!.status).toBe("in_transit");
     await checkPage(sup);
     await sup.context().close();
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): Pending Clearance needs the full amount received AND the delivery
+    // confirmed, so Finance records the buyer's payment (PAY-03) before the buyer confirms.
+    expect((await recordFullReceipt(orderId)).status).toBe("received");
+    await expectState(reader, w, orderId, { status: "in_transit", payment: ["received"] });
 
     // ---- 6. Buyer: Shipments (nav) → the shipment (BSHP-03/01): tracking, delay → Confirm Delivery (ORD-08) -------
     await page.goto("/buyer");
@@ -822,6 +831,11 @@ test.describe("M4 order jobs (CRON-04, CRON-05)", () => {
     const confirm = await run("orders-auto-confirm", "1993-07-08T06:00:00.000Z");
     expect(confirm.affectedIds).toContain(confirmId);
     expect(confirm.affectedIds ?? []).not.toContain(disputedId);
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): the automatic confirmation alone leaves the unpaid payment Awaiting;
+    // Finance then records the full receipt (PAY-03) and it moves to Pending Clearance, eligible 3 days after the
+    // confirmation (not after the receipt).
+    await expectState(reader, w, confirmId, { status: "delivered", payment: ["awaiting"], events: ["auto_confirmed"] });
+    expect((await recordFullReceipt(confirmId)).status).toBe("pending_clearance");
     const auto = await expectState(reader, w, confirmId, {
       status: "delivered",
       payment: ["pending_clearance"],

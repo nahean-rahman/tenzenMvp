@@ -6,10 +6,12 @@
 //       Finance sees it as Upcoming with "Eligible on <date>" and PAY-05 refuses it (409 not_yet) — the clock has not
 //       moved;
 //   +3 days (controllable clock, see ./m5-helpers.ts);
-//   14. Finance clears it from the eligible queue (WF-071, PAY-05) → Payment Cleared → Completed; the buyer, the
-//       supplier and Finance are notified (BR-NOT-09); order events and audit rows for each step;
+//   14. Finance clears it from the eligible queue (WF-071, PAY-05) → Payment Cleared; the buyer, the supplier and
+//       Finance are notified (BR-NOT-09); order events and audit rows for each step. B-12 (FF_COMPLETE_ON_SETTLEMENT,
+//       approved D-31): the order stays Payment Cleared until the settlement that includes it is Paid, so Finance
+//       then settles it (STL-02 → STL-04 → STL-05, under $50,000: one approval) and the order becomes Completed;
 //   15. both sides see the clearance: the buyer opens the notice from the notification centre and lands on the order
-//       (Completed, payment Cleared); the supplier does the same and finds the payment Cleared in Finance (WF-053);
+//       (Completed, payment Settled); the supplier does the same and finds the payment in Finance (WF-053);
 //       the Finance dashboard (WF-099) reflects the cleared amount; the Admin dashboard (WF-058) shows live data.
 // Local and remote (T6-16): fixtures and "+3 days" through the test-support API when TEST_SUPPORT_SECRET is set, the
 // run's database otherwise (./trade.ts); every check reads the product API. 375 / 768 / 1280.
@@ -33,7 +35,7 @@ import {
   visit,
   write,
 } from "./m5-helpers";
-import { NEEDS_TRADE_HARNESS, TRADE_RUNNABLE, apiAs, releaseTrade, staffApi } from "./trade";
+import { NEEDS_TRADE_HARNESS, TRADE_RUNNABLE, apiAs, recordFullReceipt, releaseTrade, staffApi } from "./trade";
 
 test.beforeEach(() => {
   test.skip(!TRADE_RUNNABLE, NEEDS_TRADE_HARNESS);
@@ -62,6 +64,9 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     const buyer = await userOn(browser, w.b.owner.email);
     await visit(buyer, `/buyer/orders/${orderId}`);
     await expect(buyer.getByTestId("order-payment-status")).toContainText("Awaiting Payment");
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS): Pending Clearance needs the full amount received AND the delivery
+    // confirmed, so Finance records the buyer's payment (PAY-03) first.
+    expect((await recordFullReceipt(orderId)).status).toBe("received");
     await buyer.getByTestId("order-confirm-delivery").click();
     const confirm = buyer.getByRole("alertdialog", {
       name: new RegExp(`Confirm delivery of ${orderId}`),
@@ -135,14 +140,48 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     st = await orderState(reader, orderId);
     expect(st.payment.status).toBe("cleared");
     expect(st.payment.clearedById).toBe(fin.user.id);
-    expect(st.status).toBe("completed");
+    // B-12: Payment Cleared, not Completed yet (the settlement is not Paid).
+    expect(st.status).toBe("payment_cleared");
     expect(st.events).toEqual(
       expect.arrayContaining([
         "status_changed:delivered",
         "delivery_confirmed",
         "status_changed:payment_cleared",
-        "status_changed:completed",
       ]),
+    );
+    expect(st.events).not.toContain("status_changed:completed");
+    expect(await auditOf(reader, "Order", orderId)).not.toContain("order.completed");
+    expect(await auditOf(reader, "Payment", st.payment.id)).toEqual([
+      "payment.created",
+      "payment.received", // PAY-03 by Finance before the confirmation (B-13)
+      "payment.pending_clearance",
+      "payment.cleared",
+    ]);
+    // Clearing twice is refused.
+    expect(
+      (await write(fin.page, "POST", `/api/v1/admin/finance/payments/${st.payment.id}/clear`))
+        .status,
+    ).toBe(409);
+
+    // B-12: Finance settles the cleared payment (STL-02 → STL-04, one approval under $50,000 → STL-05 Paid); marking
+    // the settlement Paid completes the order.
+    const created = await write(fin.page, "POST", "/api/v1/admin/finance/settlements", {
+      supplierId: w.s.companyId,
+      paymentIds: [st.payment.id],
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const stlId = created.body!.id as string;
+    const approved = await write(fin.page, "POST", `/api/v1/admin/finance/settlements/${stlId}/approve`);
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    const paid = await write(fin.page, "POST", `/api/v1/admin/finance/settlements/${stlId}/mark-paid`, {
+      reference: `BEFTN-J1-${w.tok.slice(0, 4).toUpperCase()}`,
+    });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    st = await orderState(reader, orderId);
+    expect(st.payment.status).toBe("settled");
+    expect(st.status).toBe("completed");
+    expect(st.events).toEqual(
+      expect.arrayContaining(["status_changed:payment_cleared", "status_changed:completed"]),
     );
     expect(st.events.indexOf("status_changed:payment_cleared")).toBeLessThan(
       st.events.indexOf("status_changed:completed"),
@@ -156,13 +195,6 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
         "order.completed",
       ]),
     );
-    const payAudit = await auditOf(reader, "Payment", st.payment.id);
-    expect(payAudit).toEqual(["payment.created", "payment.pending_clearance", "payment.cleared"]);
-    // Clearing twice is refused.
-    expect(
-      (await write(fin.page, "POST", `/api/v1/admin/finance/payments/${st.payment.id}/clear`))
-        .status,
-    ).toBe(409);
 
     // BR-NOT-09: buyer members, supplier members and Finance are notified.
     const title = `Payment for order ${orderId} cleared`;
@@ -182,10 +214,10 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     await checkPage(fin.page);
 
     // ---- 15. Both sides see the clearance ---------------------------------------------------------------------------
-    // Buyer: the notice in the centre opens the order: Completed, payment Cleared.
+    // Buyer: the notice in the centre opens the order: Completed, payment Settled (the settlement was Paid).
     await openNotice(buyer, "/buyer/notifications", title, `/buyer/orders/${orderId}`);
     await expect(buyer.getByTestId("order-status")).toContainText("Completed");
-    await expect(buyer.getByTestId("order-payment-status")).toContainText("Cleared");
+    await expect(buyer.getByTestId("order-payment-status")).toContainText("Settled");
     await expect(buyer.getByTestId("order-confirm-delivery")).toHaveCount(0);
     await checkPage(buyer);
     const read = await notices(buyerApi, "payment.cleared_buyer", orderId);
@@ -193,13 +225,13 @@ test.describe("@J1 buyer journey: delivery → clearance → completed", () => {
     expect(read[0]!.readAt).not.toBeNull();
     await buyer.context().close();
 
-    // Supplier: the notice opens its order (Completed, Cleared); Finance & Settlements lists the payment as Cleared.
+    // Supplier: the notice opens its order (Completed, Settled); Finance & Settlements lists the payment as Settled.
     const sup = await userOn(browser, w.s.owner.email);
     await openNotice(sup, "/supplier/notifications", title, `/supplier/orders/${orderId}`);
     await expect(sup.getByTestId("order-status")).toContainText("Completed");
-    await expect(sup.getByTestId("order-payment")).toContainText("Cleared");
+    await expect(sup.getByTestId("order-payment")).toContainText("Settled");
     await checkPage(sup);
-    await visit(sup, "/supplier/finance?status=cleared");
+    await visit(sup, "/supplier/finance?status=settled");
     const payments = sup.getByTestId("supplier-payments");
     await expect(payments.getByRole("link", { name: orderId }).first()).toBeAttached();
     await checkPage(sup);

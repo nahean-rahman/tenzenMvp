@@ -568,7 +568,7 @@ describe("UPL-09 follows BR-DISC-05 (CTO decision D11a)", () => {
     expect(await served(img)).toBe(404);
   });
 
-  it("company assets: served for a listable supplier only (BR-DISC-14 proposed and off)", async () => {
+  it("company assets: served for a listable supplier; for an unverified one only with FF_UNVERIFIED_PROFILE_MEDIA (BR-DISC-14, B-61 approved D-31)", async () => {
     const s = await createSupplier("upl09-logo");
     const logo = await uploadPng(s.jar, "company_logo");
     await db.fileObject.update({
@@ -580,6 +580,14 @@ describe("UPL-09 follows BR-DISC-05 (CTO decision D11a)", () => {
       where: { id: s.company.id },
       data: { verificationLevel: "unverified" },
     });
+    // On (the default outside production since D-31): the unverified profile keeps its logo.
+    expect(await served(logo)).toBe(200);
+    // Off (production keeps approved flags off): only a listable supplier's assets are served.
+    await withFlag("FF_UNVERIFIED_PROFILE_MEDIA", false, async () => {
+      expect(await served(logo)).toBe(404);
+    });
+    // Suspended: never served, whatever the flag.
+    await db.supplierCompany.update({ where: { id: s.company.id }, data: { status: "suspended" } });
     expect(await served(logo)).toBe(404);
   });
 
@@ -622,12 +630,17 @@ describe("release switches (CTO decision D2, ADR-007 §8)", () => {
       for (const row of before) await db.featureFlag.create({ data: row });
       resetFlagCache();
     }
-    await withFlag("FF_SEARCH_RANKING_BOOSTS", true, async () => {
+    await withFlag("FF_SAVED_LISTS", true, async () => {
       // Proposed flags stay overridable (tests and the founder's later approval use rows).
-      expect((await json(await call(config, "/api/v1/config"))).features.FF_SEARCH_RANKING_BOOSTS).toBe(true);
+      expect((await json(await call(config, "/api/v1/config"))).features.FF_SAVED_LISTS).toBe(true);
+    });
+    await withFlag("FF_SEARCH_RANKING_BOOSTS", false, async () => {
+      // Approved flags (D-31) stay overridable too: a row turns one off again.
+      expect((await json(await call(config, "/api/v1/config"))).features.FF_SEARCH_RANKING_BOOSTS).toBe(false);
     });
     const body = await json(await call(config, "/api/v1/config"));
-    expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(false);
+    expect(body.features.FF_SAVED_LISTS).toBe(false); // proposed: off
+    expect(body.features.FF_SEARCH_RANKING_BOOSTS).toBe(true); // approved (B-66, D-31): on outside production
     expect(body.features.FF_COLLECTIONS).toBe(true); // D-10 flag on outside production
   });
 });

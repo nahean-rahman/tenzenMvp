@@ -170,7 +170,7 @@ describe("access: staff roles, 2FA, idle timeout", () => {
 
 // ---- AORD-01 / AORD-03 --------------------------------------------------------------------------------------------
 describe("AORD-01 monitor (CTO D3 signals)", () => {
-  it("approved signals only with FF_ORDER_EXCEPTION_RULES off; derived ones with it on; attention sort puts signals first", async () => {
+  it("derived signals with FF_ORDER_EXCEPTION_RULES on (B-84 approved, D-31); approved signals only with it off; attention sort puts signals first", async () => {
     const jar = S("support").jar;
     const plain = await makeOrder("processing");
     const soon = await makeOrder("pending_supplier_acceptance", { acceptanceDeadline: new Date(Date.now() + 24 * 3_600_000) });
@@ -189,12 +189,13 @@ describe("AORD-01 monitor (CTO D3 signals)", () => {
     const page = adminOrderPageSchema.parse(await json(await list(jar)));
     const sig = (id: string) => page.items.find((i) => i.id === id)?.signals;
     expect(sig(plain.publicId)).toEqual([]);
-    expect(sig(soon.publicId)).toEqual([]); // late_acceptance is derived (B-84): off
+    expect(sig(soon.publicId)).toEqual(["late_acceptance"]); // derived (B-84, FF_ORDER_EXCEPTION_RULES on by default)
     expect(sig(held.publicId)).toEqual(["on_hold"]);
-    expect(sig(disputed.publicId)).toEqual(["disputed"]);
-    expect(sig(awaiting.publicId)).toEqual(["awaiting_confirmation"]);
-    expect(sig(transit.publicId)).toEqual(["missing_tracking"]);
-    expect(sig(delayed.publicId)).toEqual(["shipment_delayed"]);
+    // document_missing is derived (B-84): an order Shipped or later with no B/L or AWB document.
+    expect(sig(disputed.publicId)).toEqual(["disputed", "document_missing"]);
+    expect(sig(awaiting.publicId)).toEqual(["awaiting_confirmation", "document_missing"]);
+    expect(sig(transit.publicId)).toEqual(["missing_tracking", "document_missing"]);
+    expect(sig(delayed.publicId)).toEqual(["shipment_delayed", "document_missing"]);
     expect(sig(flagged.publicId)).toEqual(["flagged"]);
     expect(page.items.find((i) => i.id === flagged.publicId)!.openFlagCount).toBe(1);
     expect(sig(ofSuspended.publicId)).toEqual(["supplier_suspended"]);
@@ -222,9 +223,15 @@ describe("AORD-01 monitor (CTO D3 signals)", () => {
     expect(paged.nextCursor).toEqual(expect.any(String));
     expect((await list(jar, "&signal=bogus")).status).toBe(422);
 
-    await withFlag("FF_ORDER_EXCEPTION_RULES", true, async () => {
-      const on = adminOrderPageSchema.parse(await json(await list(jar)));
-      expect(on.items.find((i) => i.id === soon.publicId)!.signals).toEqual(["late_acceptance"]);
+    // Off branch (production keeps FF_ORDER_EXCEPTION_RULES off): only the approved CTO D3 signals, no late_acceptance.
+    await withFlag("FF_ORDER_EXCEPTION_RULES", false, async () => {
+      const off = adminOrderPageSchema.parse(await json(await list(jar)));
+      expect(off.items.find((i) => i.id === soon.publicId)!.signals).toEqual([]);
+      expect(off.items.find((i) => i.id === held.publicId)!.signals).toEqual(["on_hold"]);
+      expect(off.items.find((i) => i.id === disputed.publicId)!.signals).toEqual(["disputed"]);
+      expect(off.items.find((i) => i.id === awaiting.publicId)!.signals).toEqual(["awaiting_confirmation"]);
+      expect(off.items.find((i) => i.id === transit.publicId)!.signals).toEqual(["missing_tracking"]);
+      expect(off.items.find((i) => i.id === delayed.publicId)!.signals).toEqual(["shipment_delayed"]);
     });
   });
 
@@ -320,7 +327,7 @@ describe("AORD-04 force status", () => {
 });
 
 describe("AORD-05 extend deadline", () => {
-  it("future deadline only; passed deadline 409 (D12); not pending 409; 14-day cap only with FF_ORDER_CHANGE_REQUESTS", async () => {
+  it("future deadline only; passed deadline 409 (D12); not pending 409; 14-day cap with FF_ORDER_CHANGE_REQUESTS (approved, D-31)", async () => {
     const o = await makeOrder("pending_supplier_acceptance");
     const path = `/api/v1/admin/orders/${o.publicId}/extend-deadline`;
     const current = (await orderRow(o.id)).acceptanceDeadline!;
@@ -328,15 +335,17 @@ describe("AORD-05 extend deadline", () => {
     expect((await post(extendRoute, S("disputes").jar, path, p(o.publicId), { newDeadline: plus(1), reason })).status).toBe(403);
     expect((await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: new Date(Date.now() - DAY).toISOString(), reason })).status).toBe(422);
     expect((await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: "tomorrow", reason })).status).toBe(422);
-    await withFlag("FF_ORDER_CHANGE_REQUESTS", true, async () => {
-      const r = await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: plus(15), reason });
-      expect(r.status).toBe(422);
-      expect((await json(r)).error.details.issues[0].code).toBe("extension_too_long");
-      expect((await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: plus(14), reason })).status).toBe(200);
-    });
+    // B-10 approved (D-31): FF_ORDER_CHANGE_REQUESTS is on by default, so Extend is capped at 14 days.
+    const tooLong = await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: plus(15), reason });
+    expect(tooLong.status).toBe(422);
+    expect((await json(tooLong)).error.details.issues[0].code).toBe("extension_too_long");
+    expect((await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: plus(14), reason })).status).toBe(200);
+    // Off branch (production keeps the flag off until launch): any future date is accepted.
     const later = (await orderRow(o.id)).acceptanceDeadline!;
-    const r = await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: new Date(later.getTime() + 20 * DAY).toISOString(), reason });
-    expect(r.status).toBe(200);
+    await withFlag("FF_ORDER_CHANGE_REQUESTS", false, async () => {
+      const r = await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: new Date(later.getTime() + 20 * DAY).toISOString(), reason });
+      expect(r.status).toBe(200);
+    });
     const row = await orderRow(o.id);
     expect(row.acceptanceDeadline!.getTime()).toBe(later.getTime() + 20 * DAY);
     expect(row.deadlineExtendedReason).toBe(reason);
@@ -483,13 +492,17 @@ describe("AORD-12 reassign shipment (FF_SHIPMENT_REASSIGN)", () => {
     const foreign = await makeOrder("shipped", { supplierId: otherSup.id });
     const path = `/api/v1/admin/orders/${from.publicId}/shipments/${s.publicId}/reassign`;
     const params = p(from.publicId, { shipmentId: s.publicId });
-    expect((await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: to.publicId, reason })).status).toBe(404);
+    await withFlag("FF_SHIPMENT_REASSIGN", false, async () => {
+      expect((await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: to.publicId, reason })).status).toBe(404);
+    });
     await withFlag("FF_SHIPMENT_REASSIGN", true, async () => {
       expect((await post(reassignRoute, S("disputes").jar, path, params, { targetOrderId: to.publicId, reason })).status).toBe(403);
       expect((await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: foreign.publicId, reason })).status).toBe(422);
-      const busyR = await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: busy.publicId, reason });
-      expect(busyR.status).toBe(409);
-      expect((await json(busyR)).error.details.reason).toBe("shipment_exists");
+      await withFlag("FF_MULTI_SHIPMENT", false, async () => {
+        const busyR = await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: busy.publicId, reason });
+        expect(busyR.status).toBe(409);
+        expect((await json(busyR)).error.details.reason).toBe("shipment_exists");
+      });
       const r = await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: to.publicId, reason });
       expect(r.status).toBe(200);
       expect(adminOrderSchema.parse(await json(r)).shipments).toEqual([]);
@@ -503,6 +516,25 @@ describe("AORD-12 reassign shipment (FF_SHIPMENT_REASSIGN)", () => {
       expect(await auditActions(s.id)).toEqual(["shipment.reassigned", "shipment.reassigned"]);
       // The shipment no longer belongs to the source order.
       expect((await post(reassignRoute, S("operations").jar, path, params, { targetOrderId: to.publicId, reason })).status).toBe(404);
+    });
+  });
+
+  it("with FF_MULTI_SHIPMENT on (BR-SHP-12) the target may already have shipments; both are listed and no status changes", async () => {
+    const from = await makeOrder("shipped");
+    const busy = await makeOrder("shipped");
+    const s = await makeShipment(from.id, "departed");
+    await makeShipment(busy.id, "departed");
+    await withFlag("FF_SHIPMENT_REASSIGN", true, async () => {
+      await withFlag("FF_MULTI_SHIPMENT", true, async () => {
+        const path = `/api/v1/admin/orders/${from.publicId}/shipments/${s.publicId}/reassign`;
+        const r = await post(reassignRoute, S("operations").jar, path, p(from.publicId, { shipmentId: s.publicId }), { targetOrderId: busy.publicId, reason });
+        expect(r.status).toBe(200);
+        expect(await db.shipment.count({ where: { orderId: busy.id } })).toBe(2);
+        const target = adminOrderSchema.parse(await json(await call(detailRoute, `/api/v1/admin/orders/${busy.publicId}`, { jar: S("operations").jar, params: p(busy.publicId) })));
+        expect(target.shipments.map((x) => x.id)).toContain(s.publicId);
+        expect(target.shipments).toHaveLength(2);
+        expect((await orderRow(busy.id)).status).toBe("shipped");
+      });
     });
   });
 });

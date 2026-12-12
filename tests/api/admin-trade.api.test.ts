@@ -26,6 +26,8 @@ import { POST as closeHeldRoute } from "../../apps/web/src/app/api/v1/admin/trad
 import { POST as buyerPost } from "../../apps/web/src/app/api/v1/buyer/inquiries/[inquiryId]/messages/route";
 import { POST as supplierPost } from "../../apps/web/src/app/api/v1/supplier/inquiries/[inquiryId]/messages/route";
 import { GET as supplierDetail } from "../../apps/web/src/app/api/v1/supplier/inquiries/[inquiryId]/route";
+import { POST as supQtPost } from "../../apps/web/src/app/api/v1/supplier/quotations/[quotationId]/messages/route";
+import { GET as buyQtMessages } from "../../apps/web/src/app/api/v1/buyer/quotations/[quotationId]/messages/route";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { call, db, json, type Jar, type Json } from "./_helpers";
 import { buyerMemberOf, makeBuyerCompany } from "./_buyer";
@@ -224,8 +226,12 @@ describe("ATRD role matrix and staff session rules", () => {
     const inq = await makeInquiry(w);
     const get = async (role: StaffRole) =>
       (await json(await call(getInq, `/api/v1/admin/inquiries/${inq.publicId}`, { jar: S(role).jar, params: { inquiryId: inq.publicId } }))).actions;
-    expect(await get("moderator")).toEqual({ flag: true, clearFlag: false, assign: false, note: false, escalate: false, remove: false, release: false, closeHeld: false });
-    expect(await get("operations")).toMatchObject({ flag: true, assign: true, note: true, escalate: false, release: false });
+    expect(await get("moderator")).toEqual({ flag: true, clearFlag: false, assign: false, note: false, escalate: false, remove: false, release: false, closeHeld: false, releaseMessages: false });
+    // B-75 approved (FF_TRADE_ESCALATION on): operations may escalate. Off branch kept: production keeps the flag off.
+    expect(await get("operations")).toMatchObject({ flag: true, assign: true, note: true, escalate: true, release: false });
+    await withFlag("FF_TRADE_ESCALATION", false, async () => {
+      expect(await get("operations")).toMatchObject({ flag: true, assign: true, note: true, escalate: false, release: false });
+    });
     expect(await get("support")).toMatchObject({ flag: false, assign: false, note: false });
   });
 });
@@ -308,9 +314,22 @@ describe("ATRD-01 / 03 / 05 lists, signals and filters", () => {
     const p2 = await json(await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&limit=3&cursor=${p1.nextCursor}`));
     expect([...ids(p1), ...ids(p2)].sort()).toEqual(ids(all).sort());
     expect(p2.nextCursor).toBeNull();
-    // held / escalated need their flags (422 while off).
-    expect((await list(listInq, "/api/v1/admin/inquiries", jar, "held=true")).status).toBe(422);
-    expect((await list(listInq, "/api/v1/admin/inquiries", jar, "signal=escalated")).status).toBe(422);
+    // held is available with B-70 approved (FF_TRADE_HOLD on; none of these rows is held) and 422 while off;
+    // escalated likewise with B-75 approved (FF_TRADE_ESCALATION on; none is escalated). The off branches are kept on
+    // purpose: production keeps both flags off.
+    const held = await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&held=true`);
+    expect(held.status).toBe(200);
+    expect(ids(await json(held))).toEqual([]);
+    expect(ids(await json(await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&held=false`))).sort()).toEqual(ids(all).sort());
+    await withFlag("FF_TRADE_HOLD", false, async () => {
+      expect((await list(listInq, "/api/v1/admin/inquiries", jar, "held=true")).status).toBe(422);
+    });
+    const escalated = await list(listInq, "/api/v1/admin/inquiries", jar, `${q}&signal=escalated`);
+    expect(escalated.status).toBe(200);
+    expect(ids(await json(escalated))).toEqual([]);
+    await withFlag("FF_TRADE_ESCALATION", false, async () => {
+      expect((await list(listInq, "/api/v1/admin/inquiries", jar, "signal=escalated")).status).toBe(422);
+    });
     expect((await list(listInq, "/api/v1/admin/inquiries", jar, "signal=bogus")).status).toBe(422);
   });
 
@@ -375,13 +394,25 @@ describe("ATRD-01 / 03 / 05 lists, signals and filters", () => {
     expect(ids(await json(await list(listQt, "/api/v1/admin/quotations", jar, `supplierId=${w.sup.publicId}&status=draft`)))).toEqual([b.publicId]);
     expect((await call(getQt, `/api/v1/admin/quotations/${snap.publicId}`, { jar, params: { quotationId: snap.publicId } })).status).toBe(404);
     const d = await json(await call(getQt, `/api/v1/admin/quotations/${a.publicId}`, { jar, params: { quotationId: a.publicId } }));
-    expect(d).toMatchObject({ id: a.publicId, heldAt: null, messages: null, source: { kind: "rfq", rfq: { id: rfq.publicId } }, buyer: { id: w.company.publicId } });
+    // B-71 approved (FF_RFQ_MESSAGES on): the quotation thread is listed, empty here; null while the flag is off
+    // (kept: production keeps the flag off).
+    expect(d).toMatchObject({ id: a.publicId, heldAt: null, messages: [], source: { kind: "rfq", rfq: { id: rfq.publicId } }, buyer: { id: w.company.publicId } });
     expect(d.versions.length).toBe(2);
+    await withFlag("FF_RFQ_MESSAGES", false, async () => {
+      const dOff = await json(await call(getQt, `/api/v1/admin/quotations/${a.publicId}`, { jar, params: { quotationId: a.publicId } }));
+      expect(dOff.messages).toBeNull();
+    });
     // ATRD-07 on a quotation: flagged signal.
     const f = await post(flagRoute, S("moderator").jar, flagPath("quotations", a.publicId), tp("quotations", a.publicId), { reason: "spam" });
     expect(f.status).toBe(201);
     expect(ids(await json(await list(listQt, "/api/v1/admin/quotations", jar, `${q}&signal=flagged`)))).toEqual([a.publicId]);
-    expect((await list(listQt, "/api/v1/admin/quotations", jar, "signal=held")).status).toBe(422);
+    // B-70 approved (FF_TRADE_HOLD on): the held signal filters (nothing held here); 422 while off (production).
+    const heldQt = await list(listQt, "/api/v1/admin/quotations", jar, `${q}&signal=held`);
+    expect(heldQt.status).toBe(200);
+    expect(ids(await json(heldQt))).toEqual([]);
+    await withFlag("FF_TRADE_HOLD", false, async () => {
+      expect((await list(listQt, "/api/v1/admin/quotations", jar, "signal=held")).status).toBe(422);
+    });
   });
 });
 
@@ -508,13 +539,16 @@ describe("ATRD-11 remove RFQ", () => {
     const qt = await makeQuotation(w, { rfqId: rfq.id });
     const path = `/api/v1/admin/rfqs/${rfq.publicId}/remove`;
     expect((await post(removeRfq, ops.jar, path, { rfqId: rfq.publicId }, {})).status).toBe(422);
-    await withFlag("FF_RFQ_CLOSE_RULES", false, async () => {
-      const r = await post(removeRfq, ops.jar, path, { rfqId: rfq.publicId }, { reason: `Prohibited goods ${w.T}` });
-      expect(r.status).toBe(200);
-      const body = await json(r);
-      expect(body).toMatchObject({ id: rfq.publicId, status: "removed", removedReason: `Prohibited goods ${w.T}` });
-      expect(body.actions.remove).toBe(false);
-    });
+    // Off branch kept on purpose: production keeps FF_RFQ_CLOSE_RULES and FF_NOTIFY_TRADE_EVENTS off.
+    await withFlag("FF_RFQ_CLOSE_RULES", false, () =>
+      withFlag("FF_NOTIFY_TRADE_EVENTS", false, async () => {
+        const r = await post(removeRfq, ops.jar, path, { rfqId: rfq.publicId }, { reason: `Prohibited goods ${w.T}` });
+        expect(r.status).toBe(200);
+        const body = await json(r);
+        expect(body).toMatchObject({ id: rfq.publicId, status: "removed", removedReason: `Prohibited goods ${w.T}` });
+        expect(body.actions.remove).toBe(false);
+      }),
+    );
     expect((await db.quotation.findUniqueOrThrow({ where: { id: qt.id } })).status).toBe("submitted");
     expect(await auditActions(rfq.id)).toEqual(["rfq.removed"]);
     expect(await auditActions(qt.id)).toEqual([]);
@@ -582,7 +616,7 @@ describe("ATRD-08 escalate (FF_TRADE_ESCALATION)", () => {
 // ---- hold: release / close-held (FF_TRADE_HOLD) --------------------------------------------------------------------
 
 describe("ATRD-13 / 14 held content (FF_TRADE_HOLD)", () => {
-  it("off → release and close-held 404; ATRD-12 then clears even a hit that was holding", async () => {
+  it("off → release and close-held 404; ATRD-12 on a holding hit releases the item as Release does (B-70 edge c)", async () => {
     const w = await world();
     const ops = await staffWith2fa(["operations"], `hold0-${w.T.slice(0, 6)}`);
     const inq = await makeInquiry(w);
@@ -594,10 +628,16 @@ describe("ATRD-13 / 14 held content (FF_TRADE_HOLD)", () => {
       expect((await post(closeHeldRoute, ops.jar, `/api/v1/admin/trade/inquiries/${inq.publicId}/close-held`, p, { reason: "Spam" })).status).toBe(404);
       const r = await post(clearRoute, ops.jar, `${flagPath("inquiries", inq.publicId)}/${hit.id}/clear`, tp("inquiries", inq.publicId, { flagId: hit.id }));
       expect(r.status).toBe(200);
+      expect(await json(r)).toMatchObject({ id: hit.id, status: "dismissed", holding: false });
     });
+    // B-70 edge (c), CTO D-31: the item is delivered (hold cleared, the deferred inquiry.received sent), never left hidden.
+    expect(await db.inquiry.findUniqueOrThrow({ where: { id: inq.id } })).toMatchObject({ heldAt: null, holdFlagHitId: null });
+    expect(await notesOf(w.sales.id, "inquiry.received")).toHaveLength(1);
+    expect(await auditActions(inq.id)).toEqual(["inquiry.released"]);
+    expect((await call(supplierDetail, `/api/v1/supplier/inquiries/${inq.publicId}`, { jar: w.sales.jar, params: { inquiryId: inq.publicId } })).status).toBe(200);
   });
 
-  it("inquiry: held first in the list, ATRD-12 on the holding hit 409, release delivers inquiry.received; not held → 409", async () => {
+  it("inquiry: held first in the list, release delivers inquiry.received; not held → 409; ATRD-12 on a holding hit releases too", async () => {
     const w = await world();
     const ops = await staffWith2fa(["operations"], `hold1-${w.T.slice(0, 6)}`);
     const plain = await makeInquiry(w, { createdAt: new Date(Date.now() - 10_000) });
@@ -610,11 +650,9 @@ describe("ATRD-13 / 14 held content (FF_TRADE_HOLD)", () => {
       expect((rows.items as Json[])[0]!.signals).toEqual(expect.arrayContaining(["held", "flagged"]));
       expect(ids(await json(await list(listInq, "/api/v1/admin/inquiries", ops.jar, `q=${w.T}&held=true`)))).toEqual([inq.publicId]);
       const d = await json(await call(getInq, `/api/v1/admin/inquiries/${inq.publicId}`, { jar: ops.jar, params: { inquiryId: inq.publicId } }));
-      expect(d.actions).toMatchObject({ release: true, closeHeld: true, clearFlag: false });
+      // ATRD-12 on the holding hit releases (B-70 edge c, D-31), so Clear Flag is offered too.
+      expect(d.actions).toMatchObject({ release: true, closeHeld: true, clearFlag: true });
       expect(d.flags[0]).toMatchObject({ id: hit.id, holding: true });
-      const clear = await post(clearRoute, ops.jar, `${flagPath("inquiries", inq.publicId)}/${hit.id}/clear`, tp("inquiries", inq.publicId, { flagId: hit.id }));
-      expect(clear.status).toBe(409);
-      expect((await json(clear)).error.details).toMatchObject({ entity: "flag", attemptedAction: "clear_flag" });
       // The supplier cannot see it yet.
       expect((await call(supplierDetail, `/api/v1/supplier/inquiries/${inq.publicId}`, { jar: w.sales.jar, params: { inquiryId: inq.publicId } })).status).toBe(404);
 
@@ -631,6 +669,24 @@ describe("ATRD-13 / 14 held content (FF_TRADE_HOLD)", () => {
     expect(await notesOf(w.sales.id, "inquiry.received")).toHaveLength(1);
     expect(await auditActions(inq.id)).toEqual(["inquiry.released"]);
     expect((await call(supplierDetail, `/api/v1/supplier/inquiries/${inq.publicId}`, { jar: w.sales.jar, params: { inquiryId: inq.publicId } })).status).toBe(200);
+
+    // ATRD-12 on another held inquiry's holding hit (flag on): released with the note, audit inquiry.released (via clear_flag).
+    const other = await makeInquiry(w);
+    const otherHit = await holdHit("inquiry", other.id);
+    await db.inquiry.update({ where: { id: other.id }, data: { heldAt: new Date(), holdFlagHitId: otherHit.id } });
+    await withFlag("FF_TRADE_HOLD", true, async () => {
+      const c = await post(clearRoute, ops.jar, `${flagPath("inquiries", other.publicId)}/${otherHit.id}/clear`, tp("inquiries", other.publicId, { flagId: otherHit.id }), {
+        note: "False positive",
+      });
+      expect(c.status).toBe(200);
+      expect(await json(c)).toMatchObject({ id: otherHit.id, status: "dismissed", resolutionNote: "False positive" });
+      // A hit of another record is still 404, even when it holds something.
+      expect((await post(clearRoute, ops.jar, `${flagPath("inquiries", plain.publicId)}/${hit.id}/clear`, tp("inquiries", plain.publicId, { flagId: hit.id }))).status).toBe(404);
+    });
+    expect(await db.inquiry.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({ heldAt: null });
+    const rel = (await db.auditLog.findMany({ where: { entityId: other.id, action: "inquiry.released" } }))[0]!;
+    expect(rel.metadata).toMatchObject({ flagHitId: otherHit.id, via: "clear_flag" });
+    expect(await notesOf(w.sales.id, "inquiry.received")).toHaveLength(2);
   });
 
   it("inquiry close-held → closed (closed_by caller), hit actioned with the reason, the buyer who sent it told in-app", async () => {
@@ -806,6 +862,164 @@ describe("held messages (FF_TRADE_HOLD): no side effects until Release; Release 
       expect(await auditActions(msgId)).toEqual(["message.hidden"]);
       // A hidden message is gone for staff paths too.
       expect((await post(releaseRoute, ops.jar, `/api/v1/admin/trade/messages/${msgId}/release`, tp("messages", msgId))).status).toBe(404);
+    });
+  });
+});
+
+// ---- B-70 edges settled by the CTO within the approved rule (D-31) -------------------------------------------------
+
+describe("B-70 edges (CTO, D-31): remove on a held RFQ, release after expiry, quotation-thread messages", () => {
+  it("(a) ATRD-11 Remove on a held RFQ clears held_at and actions the holding hit with the reason", async () => {
+    const w = await world();
+    const ops = await staffWith2fa(["operations"], `edgea-${w.T.slice(0, 6)}`);
+    const r = await makeRfq(w);
+    const hit = await holdHit("rfq", r.id);
+    await db.rfq.update({ where: { id: r.id }, data: { heldAt: new Date(), holdFlagHitId: hit.id } });
+    await withFlag("FF_TRADE_HOLD", true, async () => {
+      const res = await post(removeRfq, ops.jar, `/api/v1/admin/rfqs/${r.publicId}/remove`, { rfqId: r.publicId }, { reason: `Counterfeit ${w.T}` });
+      expect(res.status).toBe(200);
+      const d = await json(res);
+      expect(d).toMatchObject({ status: "removed", heldAt: null });
+      expect(d.actions).toMatchObject({ release: false, closeHeld: false });
+      expect(d.flags.find((f: Json) => f.id === hit.id)).toMatchObject({ status: "actioned", holding: false, resolutionNote: `Counterfeit ${w.T}` });
+      // Nothing is left for ATRD-13/14 to resolve.
+      expect((await post(releaseRoute, ops.jar, `/api/v1/admin/trade/rfqs/${r.publicId}/release`, tp("rfqs", r.publicId))).status).toBe(409);
+    });
+    expect(await db.rfq.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ status: "removed", heldAt: null, holdFlagHitId: null });
+    expect(await db.flagHit.findUniqueOrThrow({ where: { id: hit.id } })).toMatchObject({ status: "actioned", resolvedById: ops.id });
+  });
+
+  it("(b) Release of an RFQ that expired while held: delivered as Expired, the buyer gets the normal expiry notice, no supplier notice", async () => {
+    const w = await world();
+    const ops = await staffWith2fa(["operations"], `edgeb-${w.T.slice(0, 6)}`);
+    const owner = await memberOf(w.sup.id, "owner" as MembershipRole, `ownb-${w.T.slice(0, 6)}`);
+    // Deadline passed, CRON-03 has not run: stored `published`, effectively expired.
+    const late = await makeRfq(w, { deadline: new Date(Date.now() - HOUR) });
+    // CRON-03 already wrote `expired` (and told the buyer then).
+    const done = await makeRfq(w, { status: "expired", deadline: new Date(Date.now() - 2 * HOUR) });
+    for (const r of [late, done]) {
+      const hit = await holdHit("rfq", r.id);
+      await db.rfq.update({ where: { id: r.id }, data: { heldAt: new Date(), holdFlagHitId: hit.id } });
+    }
+    await withFlag("FF_TRADE_HOLD", true, async () => {
+      for (const r of [late, done]) {
+        const res = await post(releaseRoute, ops.jar, `/api/v1/admin/trade/rfqs/${r.publicId}/release`, tp("rfqs", r.publicId));
+        expect(res.status).toBe(200);
+        expect(await json(res)).toMatchObject({ entityType: "rfq", status: "expired", flag: { status: "dismissed" }, after: { notifiedSupplierCount: 0 } });
+      }
+    });
+    expect(await db.rfq.findUniqueOrThrow({ where: { id: late.id } })).toMatchObject({ status: "expired", heldAt: null });
+    expect(await auditActions(late.id)).toEqual(["rfq.released", "rfq.expired"]);
+    expect(await auditActions(done.id)).toEqual(["rfq.released"]);
+    // One normal BR-NOT-15 notice for the RFQ the release expired; none again for the one CRON-03 had expired.
+    expect(await db.notification.count({ where: { userId: w.owner.id, type: "rfq.expired_buyer", link: { contains: late.publicId } } })).toBe(1);
+    expect(await db.notification.count({ where: { userId: w.owner.id, type: "rfq.expired_buyer", link: { contains: done.publicId } } })).toBe(0);
+    expect(await db.notification.count({ where: { userId: { in: [owner.id, w.sales.id] }, type: { in: ["rfq.matching", "rfq.expired_supplier"] } } })).toBe(0);
+  });
+
+  async function heldQuotationMessage(w: World, kw: string) {
+    const rfq = await makeRfq(w);
+    const q = await makeQuotation(w, { rfqId: rfq.id });
+    const r = await call(supQtPost, `/api/v1/supplier/quotations/${q.publicId}/messages`, {
+      jar: w.sales.jar,
+      method: "POST",
+      params: { quotationId: q.publicId },
+      body: { body: `Pay by wire ${kw}` },
+    });
+    expect(r.status).toBe(201);
+    return { rfq, q, messageId: (await json(r)).message.id as string };
+  }
+  async function withQuoteHoldRule(kw: string, fn: () => Promise<void>) {
+    const rule = await db.flagRule.create({
+      data: { name: `Quote hold ${kw}`, target: "message", action: "hold", conditions: { matchType: "keyword_any", config: { keywords: [kw] } }, severity: "high" },
+    });
+    try {
+      await withFlag("FF_TRADE_HOLD", true, () => withFlag("FF_RFQ_MESSAGES", true, fn));
+    } finally {
+      await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
+    }
+  }
+  const buyerThread = async (w: World, qid: string) =>
+    ((await json(await call(buyQtMessages, `/api/v1/buyer/quotations/${qid}/messages`, { jar: w.owner.jar, params: { quotationId: qid } }))).items as Json[]).map(
+      (m) => m.id,
+    );
+
+  it("(d) a held quotation-thread message: quotation listed first and signalled held; Release delivers it with no notice (as an unheld message)", async () => {
+    const w = await world();
+    const ops = await staffWith2fa(["operations"], `edged-${w.T.slice(0, 6)}`);
+    const kw = token();
+    await withQuoteHoldRule(kw, async () => {
+      const plainRfq = await makeRfq(w);
+      const plain = await makeQuotation(w, { rfqId: plainRfq.id });
+      const { q, messageId } = await heldQuotationMessage(w, kw);
+      expect((await db.message.findUniqueOrThrow({ where: { id: messageId } })).heldAt).not.toBeNull();
+      expect(await buyerThread(w, q.publicId)).not.toContain(messageId);
+
+      // WF-067: held quotations sort first, carry the held + flagged signals; the detail shows the held message.
+      const rows = await json(await list(listQt, "/api/v1/admin/quotations", ops.jar, `q=${w.T}`));
+      expect(ids(rows).slice(0, 2)).toEqual([q.publicId, plain.publicId]);
+      expect((rows.items as Json[])[0]!.signals).toEqual(expect.arrayContaining(["held", "flagged"]));
+      expect(ids(await json(await list(listQt, "/api/v1/admin/quotations", ops.jar, `q=${w.T}&signal=held`)))).toEqual([q.publicId]);
+      const d = await json(await call(getQt, `/api/v1/admin/quotations/${q.publicId}`, { jar: ops.jar, params: { quotationId: q.publicId } }));
+      expect(d.messages.find((m: Json) => m.id === messageId)).toMatchObject({ side: "supplier", heldAt: expect.any(String) });
+      expect(d.actions).toMatchObject({ releaseMessages: true, release: false, closeHeld: false });
+      const holding = d.flags.find((f: Json) => f.entityType === "message" && f.entityId === messageId);
+      expect(holding).toMatchObject({ holding: true, status: "open" });
+      // Moderator may read but not release.
+      const m = await json(await call(getQt, `/api/v1/admin/quotations/${q.publicId}`, { jar: S("moderator").jar, params: { quotationId: q.publicId } }));
+      expect(m.actions).toMatchObject({ releaseMessages: false });
+      expect((await post(releaseRoute, S("moderator").jar, `/api/v1/admin/trade/messages/${messageId}/release`, tp("messages", messageId))).status).toBe(403);
+
+      const notesBefore = await db.notification.count({ where: { userId: { in: [w.owner.id, w.sales.id] } } });
+      const rel = await post(releaseRoute, ops.jar, `/api/v1/admin/trade/messages/${messageId}/release`, tp("messages", messageId));
+      expect(rel.status).toBe(200);
+      expect(await json(rel)).toMatchObject({
+        entityType: "message",
+        entityId: messageId,
+        status: "visible",
+        flag: { status: "dismissed", inquiryId: null },
+        after: { quotationStatus: "submitted", side: "supplier" },
+      });
+      expect(await buyerThread(w, q.publicId)).toContain(messageId);
+      // BR-RFQ-18 / B-71 define no quotation-thread notice: the release sends what an unheld message gets, nothing.
+      expect(await db.notification.count({ where: { userId: { in: [w.owner.id, w.sales.id] } } })).toBe(notesBefore);
+      expect(await auditActions(messageId)).toEqual(["message.released"]);
+      expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("submitted");
+      expect((await post(releaseRoute, ops.jar, `/api/v1/admin/trade/messages/${messageId}/release`, tp("messages", messageId))).status).toBe(409);
+      const after = await json(await call(getQt, `/api/v1/admin/quotations/${q.publicId}`, { jar: ops.jar, params: { quotationId: q.publicId } }));
+      expect(after.signals).not.toContain("held");
+      expect(after.actions.releaseMessages).toBe(false);
+    });
+  });
+
+  it("(d) close-held quotation-thread message: hidden, never delivered, the sender told in-app; ATRD-12 on its hit releases it", async () => {
+    const w = await world();
+    const ops = await staffWith2fa(["operations"], `edgee-${w.T.slice(0, 6)}`);
+    const kw = token();
+    await withQuoteHoldRule(kw, async () => {
+      const a = await heldQuotationMessage(w, kw);
+      const c = await post(closeHeldRoute, ops.jar, `/api/v1/admin/trade/messages/${a.messageId}/close-held`, tp("messages", a.messageId), {
+        reason: "Off-platform payment",
+      });
+      expect(c.status).toBe(200);
+      expect(await json(c)).toMatchObject({ entityType: "message", status: "hidden", flag: { status: "actioned" } });
+      expect((await db.message.findUniqueOrThrow({ where: { id: a.messageId } })).deletedAt).not.toBeNull();
+      expect(await buyerThread(w, a.q.publicId)).not.toContain(a.messageId);
+      const told = await notesOf(w.sales.id, "quotation.message_held_closed_supplier");
+      expect(told).toHaveLength(1);
+      expect(told[0]!).toMatchObject({ link: `/supplier/quotations/${a.q.publicId}` });
+      expect(told[0]!.body).toContain("Off-platform payment");
+      expect(await auditActions(a.messageId)).toEqual(["message.hidden"]);
+
+      // ATRD-12 on the holding hit of another held message, cleared from its quotation: delivered (B-70 edge c).
+      const b = await heldQuotationMessage(w, kw);
+      const hit = await db.flagHit.findFirstOrThrow({ where: { targetType: "message", targetId: b.messageId, action: "hold" } });
+      const clr = await post(clearRoute, ops.jar, `${flagPath("quotations", b.q.publicId)}/${hit.id}/clear`, tp("quotations", b.q.publicId, { flagId: hit.id }));
+      expect(clr.status).toBe(200);
+      expect(await json(clr)).toMatchObject({ id: hit.id, status: "dismissed" });
+      expect(await buyerThread(w, b.q.publicId)).toContain(b.messageId);
+      // The same hit through another quotation is 404.
+      expect((await post(clearRoute, ops.jar, `${flagPath("quotations", a.q.publicId)}/${hit.id}/clear`, tp("quotations", a.q.publicId, { flagId: hit.id }))).status).toBe(404);
     });
   });
 });

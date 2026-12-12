@@ -4,6 +4,8 @@ import { assertPublicPageRead, loaderErrorRef } from "@/server/http/page-rate-li
 import { getCurrentUser } from "@/server/guards";
 import { catalogDeps } from "@/server/services/catalog/deps";
 import { catalogHome } from "@/server/services/catalog/home";
+import { getFlags } from "@/server/flags";
+import { popularSearches } from "@/server/services/search-log";
 
 // In-process read of CATL-01 for the server-rendered homepage (ADR-007 §1: the same service and the same BR-DISC-05
 // visibility module as GET /api/v1/catalog/home; rendered per request, no ISR). `cache` dedupes the call between the
@@ -11,6 +13,18 @@ import { catalogHome } from "@/server/services/catalog/home";
 
 export type CatalogHome = Awaited<ReturnType<typeof catalogHome>>;
 export type HomeLoad = { ok: true; data: CatalogHome } | { ok: false; ref: string };
+
+/**
+ * WF-001 hero chips (BR-DISC-09, B-60, FF_DISCOVERY_PERSONALIZATION): the same `popularSearches` CATL-01 returns, read
+ * on its own so the hero does not wait for the sections. [] while the flag is off or on any error (chips are optional).
+ */
+export const loadPopularSearches = cache(async (): Promise<string[]> => {
+  try {
+    return await popularSearches(await getFlags());
+  } catch {
+    return [];
+  }
+});
 
 export const loadHome = cache(async (): Promise<HomeLoad> => {
   try {

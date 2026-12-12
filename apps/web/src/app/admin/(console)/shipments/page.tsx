@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * WF-070 Shipment Monitoring (ASHP-01; spec 06 §10; CTO D3). View: admin.shipments.view (Super Admin, Operations,
- * Finance, Disputes, Support). The on-time chart stays hidden while FF_SUPPLIER_METRICS is off (B-23).
+ * Finance, Disputes, Support). The on-time chart shows while FF_SUPPLIER_METRICS is on (B-23, approved D-31).
  */
 export default async function AdminShipmentsPage({
   searchParams,

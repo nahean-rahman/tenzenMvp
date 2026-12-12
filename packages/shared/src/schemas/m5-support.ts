@@ -571,6 +571,8 @@ export type TicketEvent = z.infer<typeof ticketEventSchema>;
 /** components/schemas/SupportTicketActions */
 export const supportTicketActionsSchema = z.strictObject({
   assign: z.boolean(),
+  /** TKT-17 (B-30): Assigned → Open, back to the queue (support.tickets.manage). */
+  unassign: z.boolean(),
   setPending: z.boolean(),
   resume: z.boolean(),
   resolve: z.boolean(),
@@ -730,6 +732,11 @@ export const ticketAssignRequestSchema = z.strictObject({
   assigneeId: uuidSchema,
 });
 export type TicketAssignRequestInput = z.input<typeof ticketAssignRequestSchema>;
+/** TKT-17 body (B-30): Assigned → Open, back to the queue; an optional note goes on the staff timeline. */
+export const ticketUnassignRequestSchema = z.strictObject({
+  note: z.string().trim().min(1).max(500).optional(),
+});
+export type TicketUnassignRequestInput = z.input<typeof ticketUnassignRequestSchema>;
 
 /** components/schemas/TicketBulkRequest */
 export const ticketBulkRequestSchema = z.strictObject({
@@ -926,6 +933,7 @@ export const SUPPORT_AUDIT_EVENTS = [
   "ticket.resumed",
   "ticket.sla_at_risk",
   "ticket.sla_breached",
+  "ticket.unassigned",
   "ticket.updated",
   "ticket_message.created",
 ] as const;

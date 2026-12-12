@@ -8,8 +8,8 @@ import { createUser } from "../auth/helpers";
 import { namespacedEmail, releaseStaffFixtures } from "../auth/staff-api";
 
 test.afterAll(async () => releaseStaffFixtures());
-import { BUYER_OWNER, signIn } from "../shell/helpers";
-import { apiPost, auditRows, db, loaded, shown, makeBuyer, ready, staffPage } from "./fixtures";
+import { BUYER_OWNER, flagEnabled, signIn } from "../shell/helpers";
+import { apiPost, auditRows, db, expectSupportConsoleOnly, loaded, shown, makeBuyer, ready, staffPage } from "./fixtures";
 
 test.describe("@WF-059 user management list", () => {
   test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
@@ -26,8 +26,8 @@ test.describe("@WF-059 user management list", () => {
       await expect(page.getByRole("tab", { name: t, exact: true })).toBeVisible();
     }
     await expect(page.getByTestId("invite-staff")).toBeVisible();
-    // FF_EXTRA_EXPORTS is off by default (proposed export, B-53): no export button.
-    await expect(page.getByTestId("export-users")).toHaveCount(0);
+    // AUSR-07 export (B-27 / B-53): the button shows only while FF_EXTRA_EXPORTS is on (Super Admin).
+    await expect(page.getByTestId("export-users")).toHaveCount((await flagEnabled(page, "FF_EXTRA_EXPORTS")) ? 1 : 0);
 
     await page.getByTestId("users-search").fill(buyer.email);
     await page.getByTestId("users-search-submit").click();
@@ -38,7 +38,8 @@ test.describe("@WF-059 user management list", () => {
   });
 
   test("@WF-059 filtered-empty state offers Clear Filters", async ({ page }) => {
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; a Moderator views the directory.
+    await staffPage(page, ["moderator"], "empty");
     await page.goto("/admin/users?q=no-such-person-zz9");
     await ready(page);
     await loaded(page);
@@ -150,10 +151,20 @@ test.describe("@WF-059 @WF-060 customers are denied", () => {
 test.describe("@WF-060 user detail and read-only impersonation", () => {
   test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
 
-  test("@WF-060 support views as a buyer read-only, writes are refused, End Session returns to the user", async ({ page }) => {
+  test("@WF-060 a Support agent views as a buyer read-only (support-only: no Admin console, B-46), writes are refused, End Session returns to the user", async ({ page }) => {
     test.skip(REMOTE, NEEDS_DB);
-    await staffPage(page, ["support"]);
     const buyer = await makeBuyer("imp");
+    // B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE): a support-only agent holds no Admin console, so WF-060 is
+    // denied to them at the shell; IMP-01 itself still admits the Support role (CLAUDE.md: Super Admin and Support).
+    await staffPage(page, ["support"], "imp-only");
+    await page.goto(`/admin/users/${buyer.id}`);
+    await ready(page);
+    await expectSupportConsoleOnly(page);
+    await expect(page.getByTestId("impersonate")).toHaveCount(0);
+    await page.context().clearCookies();
+    // A Support agent who also holds another staff role keeps the Admin console and views as the user from WF-060.
+    // Moderator adds only read access to users (no suspend, no impersonation of its own).
+    await staffPage(page, ["support", "moderator"], "imp");
     await page.goto(`/admin/users/${buyer.id}`);
     await ready(page);
     await loaded(page);
@@ -245,7 +256,8 @@ test.describe("@WF-060 user detail and read-only impersonation", () => {
   });
 
   test("@WF-060 an unknown user shows the not-found state", async ({ page }) => {
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; a Moderator views users.
+    await staffPage(page, ["moderator"], "notfound");
     await page.goto("/admin/users/00000000-0000-4000-8000-000000000000");
     await ready(page);
     await expect(page.getByTestId("not-found")).toBeVisible();
@@ -256,7 +268,8 @@ test.describe("@WF-060 user detail and read-only impersonation", () => {
 test.describe("@WF-059 session expired", () => {
   test.skip(REMOTE, NEEDS_DB);
   test("@WF-059 a staff session that ends sends the next list load to the staff sign-in with the timeout reason", async ({ page }) => {
-    const u = await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; a Moderator views the directory.
+    const u = await staffPage(page, ["moderator"], "expired");
     await page.goto("/admin/users");
     await ready(page);
     await loaded(page);

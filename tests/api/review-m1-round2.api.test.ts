@@ -18,7 +18,7 @@ import { POST as modApprove } from "../../apps/web/src/app/api/v1/admin/moderati
 import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
 import { call, createBuyer, createUser, db, json, signIn, uniqueEmail, type Json } from "./_helpers";
 import { makeCategory, makeSupplierCompany, memberOf } from "./_supplier";
-import { approveVerifiedSet, makeDoc } from "./_verification";
+import { approveVerifiedSet, factoryPhotos, makeDoc, withFlag } from "./_verification";
 import { categoryWithAttributes, completeProductBody, productUpload, staff, verifiedSupplier } from "./_products";
 
 afterAll(async () => db.$disconnect());
@@ -114,6 +114,8 @@ describe("NF-2: SONB-02 legal_bank for a company verified before registration (A
       await db.notification.count({ where: { userId: reviewer.id, type: "verification.case_reopened", data: { path: ["caseId"], equals: vcase.id } } }),
     ).toBe(1);
 
+    // FF_PRODUCT_LIFECYCLE_EXT on (approved B-39, D-31): registration needs 4 factory photos (WF-033).
+    await factoryPhotos(company.id, owner.id);
     const done = await call(completeOnboarding, `${ONB}/complete`, {
       method: "POST",
       jar: owner.jar,
@@ -234,22 +236,24 @@ describe("NF-4 / NF-5: re-review decisions tell the supplier about the legal cha
   const rename = (jar: Json, version: number, legalName: string) =>
     call(patchCompany, COMPANY, { method: "PATCH", jar: jar as never, body: { version, legalName } });
 
-  it("NF-4 flag off: rejecting a re-review sends the re-review wording, not 'Verification was not approved'", async () => {
-    const { company, vcase, owner } = await approvedSupplier();
-    expect((await rename(owner.jar, company.version, "Rejected Rename Ltd (fictional)")).status).toBe(200);
-    const r = await call(rejectCase, VC(vcase.id, "/reject").path, {
-      jar: reviewer.jar,
-      params: VC(vcase.id).params,
-      body: { reasonCode: "name_mismatch", comment: "The new name does not match the licence." },
-    });
-    expect(r.status).toBe(200);
-    expect((await db.verificationCase.findUniqueOrThrow({ where: { id: vcase.id } })).status).toBe("rejected");
-    expect((await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } })).verificationLevel).toBe("verified");
-    const n = await db.notification.findFirstOrThrow({ where: { userId: owner.id, type: "verification.re_review_rejected" } });
-    expect(n.title).toBe("Your legal detail changes were not approved");
-    expect(n.data).toMatchObject({ fields: ["legalName"] });
-    expect(await db.notification.count({ where: { userId: owner.id, type: "verification.rejected" } })).toBe(0);
-  });
+  it("NF-4 flag off: rejecting a re-review sends the re-review wording, not 'Verification was not approved'", () =>
+    // Off branch kept for production (approved flags stay off there, D-31).
+    withFlag("FF_VERIFICATION_REREVIEW_RESTORE", false, async () => {
+      const { company, vcase, owner } = await approvedSupplier();
+      expect((await rename(owner.jar, company.version, "Rejected Rename Ltd (fictional)")).status).toBe(200);
+      const r = await call(rejectCase, VC(vcase.id, "/reject").path, {
+        jar: reviewer.jar,
+        params: VC(vcase.id).params,
+        body: { reasonCode: "name_mismatch", comment: "The new name does not match the licence." },
+      });
+      expect(r.status).toBe(200);
+      expect((await db.verificationCase.findUniqueOrThrow({ where: { id: vcase.id } })).status).toBe("rejected");
+      expect((await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } })).verificationLevel).toBe("verified");
+      const n = await db.notification.findFirstOrThrow({ where: { userId: owner.id, type: "verification.re_review_rejected" } });
+      expect(n.title).toBe("Your legal detail changes were not approved");
+      expect(n.data).toMatchObject({ fields: ["legalName"] });
+      expect(await db.notification.count({ where: { userId: owner.id, type: "verification.rejected" } })).toBe(0);
+    }));
 
   it("NF-5: after an ASUP-05 upgrade the re-review is for the current level; approval keeps it and says so", async () => {
     const { company, vcase, owner } = await approvedSupplier();

@@ -14,8 +14,13 @@ import { conflict, notFound, validationFailed } from "../../http/errors";
 import { assertWriteAllowed } from "../../http/write-gate";
 import { mayViewStaffFinanceAmounts, moneyDto } from "../finance-access";
 import { clearanceBlockedWhere, clearanceEligibleWhere, clearanceUpcomingWhere } from "../finance/eligibility";
+import { platformFeeBps, platformFeeMinor, platformFeePercentText } from "../platform-settings";
+import { uploadContentPath } from "../uploads";
 import {
+  addInstalment,
+  advanceInstalmentsToClearance,
   clearPayment,
+  closePayment,
   holdPayment,
   lockDisputes,
   lockOrderGraph,
@@ -24,7 +29,6 @@ import {
   recordReceipt,
   recordRefund,
   releasePayment,
-  type LockedPayment,
 } from "../order-state";
 import { offsetCursor, readOffset } from "../paging";
 import { runTradeTransaction, type TradeContext } from "../trade-state";
@@ -179,12 +183,19 @@ export async function getAdminPayment(ctx: Ctx, paymentId: string) {
   const visible = mayViewStaffFinanceAmounts(ctx);
   const disputes = await openDisputeIds(client, row.holdSource === "dispute" ? [row.order.id] : []);
   const base = adminPaymentDto(ctx, row, at, disputes);
-  // B-17: the platform fee is 0 while FF_PLATFORM_FEE is off (no fee rule is approved, so 0 also with it on).
-  const feeMinor = 0n;
+  // BR-FIN-07 (approved D-31, B-17): the fee is the SET-02 platform fee percentage of what remains after a refund (0 %
+  // in V1; 0 while FF_PLATFORM_FEE is off), as STL-02 computes it per payment.
+  const bps = await platformFeeBps(flags);
+  const feeMinor = platformFeeMinor(row.amountMinor - row.refundedAmountMinor, bps);
   const net = row.amountMinor - feeMinor - row.refundedAmountMinor;
   const [receipts, invoices, orderDisputes, history] = await Promise.all([
     flags.FF_PAYMENT_RECEIPTS
-      ? client.paymentReceipt.findMany({ where: { paymentId: row.id }, orderBy: [{ issuedAt: "desc" }, { id: "asc" }], take: 50 })
+      ? client.paymentReceipt.findMany({
+          where: { paymentId: row.id },
+          orderBy: [{ issuedAt: "desc" }, { id: "asc" }],
+          take: 50,
+          include: { fileObject: { select: { originalName: true, sizeBytes: true, deletedAt: true } } },
+        })
       : Promise.resolve([]),
     invoiceSummaries(client, ctx, { orderId: row.order.id }, { take: 50 }),
     client.dispute.findMany({ where: { orderId: row.order.id }, select: { publicId: true, status: true }, orderBy: { createdAt: "asc" } }),
@@ -195,14 +206,18 @@ export async function getAdminPayment(ctx: Ctx, paymentId: string) {
     currency: row.currency,
     fxRateToUsd: row.order.fxRateToUsd.toFixed(8),
     amountUsd: shown(visible, row.currency === "USD" ? row.amountMinor : toUsdMinor(row.amountMinor, row.order.fxRateToUsd), "USD"),
-    fees: { platformFee: shown(visible, feeMinor, row.currency), platformFeePercent: "0" },
+    fees: { platformFee: shown(visible, feeMinor, row.currency), platformFeePercent: platformFeePercentText(bps) },
     netToSupplier: shown(visible, net < 0n ? 0n : net, row.currency),
     receipts: receipts.map((r) => ({
       id: r.id,
       number: r.number,
       amount: visible ? moneyDto(r.amountMinor, r.currency) : null,
       issuedAt: r.issuedAt.toISOString(),
-      file: null,
+      // B-19 (approved D-31): the buyer's `payment_receipt` upload, read by Finance through the receipt (UPL-05).
+      file:
+        r.fileObjectId && r.fileObject && !r.fileObject.deletedAt
+          ? { uploadId: r.fileObjectId, fileName: r.fileObject.originalName ?? r.number, sizeBytes: r.fileObject.sizeBytes ?? null, contentUrl: uploadContentPath(r.fileObjectId) }
+          : null,
       createdAt: r.createdAt.toISOString(),
     })),
     invoices,
@@ -232,7 +247,7 @@ async function lockPaymentGraph(t: TradeContext, orderId: string, paymentId: str
 async function financeWrite<T>(
   ctx: Ctx,
   paymentId: string,
-  fn: (t: TradeContext, g: { order: Awaited<ReturnType<typeof lockPaymentGraph>>["order"]; payment: LockedPayment }) => Promise<T>,
+  fn: (t: TradeContext, g: Awaited<ReturnType<typeof lockPaymentGraph>>) => Promise<T>,
 ): Promise<T> {
   assertWriteAllowed(ctx);
   const { orderId } = await paymentParent(paymentId);
@@ -259,12 +274,24 @@ export async function recordPaymentReceived(
   await financeWrite(ctx, paymentId, async (t, g) => {
     if (input.amountMinor !== undefined && g.payment.amountMinor !== undefined && BigInt(input.amountMinor) > g.payment.amountMinor)
       throw validationFailed([{ path: "amountMinor", code: "too_large", message: "The received amount can't exceed the payment amount." }]);
-    return recordReceipt(t, g.order, g.payment, orderCaller(ctx, "staff", "admin.finance.clear", null, meta), {
+    // B-13 (approved D-31): with instalments, Pending Clearance needs the full amount, so a row records its full amount
+    // and a part payment is a separate instalment row (PAY-10).
+    if (t.flags.FF_PAYMENT_INSTALMENTS && input.amountMinor !== undefined && g.payment.amountMinor !== undefined && BigInt(input.amountMinor) < g.payment.amountMinor)
+      throw validationFailed([
+        { path: "amountMinor", code: "partial_receipt", message: "Record the full amount of this payment row. Split the payment into instalments for part payments." },
+      ]);
+    const caller = orderCaller(ctx, "staff", "admin.finance.clear", null, meta);
+    const r = await recordReceipt(t, g.order, g.payment, caller, {
       amountMinor: input.amountMinor === undefined ? null : BigInt(input.amountMinor),
       receivedAt,
       reference: input.reference,
       note: input.note ?? null,
     });
+    if (r.result === "received") {
+      g.payment.receivedAmountMinor = input.amountMinor === undefined ? g.payment.amountMinor : BigInt(input.amountMinor);
+      await advanceInstalmentsToClearance(t, g.order, g.payments, caller);
+    }
+    return r;
   });
   return paymentView(ctx, paymentId);
 }
@@ -272,7 +299,7 @@ export async function recordPaymentReceived(
 /** PAY-05 (CTO D2, D4): clear → Payment Cleared (→ Completed while FF_COMPLETE_ON_SETTLEMENT is off). */
 export async function clearAdminPayment(ctx: Ctx, paymentId: string, input: { note?: string }, meta: RequestMeta) {
   const r = await financeWrite(ctx, paymentId, (t, g) =>
-    clearPayment(t, g.order, g.payment, orderCaller(ctx, "staff", "admin.finance.clear", null, meta), { note: input.note ?? null }),
+    clearPayment(t, g.order, g.payment, orderCaller(ctx, "staff", "admin.finance.clear", null, meta), { note: input.note ?? null, siblings: g.payments }),
   );
   return {
     payment: await paymentView(ctx, paymentId),
@@ -297,7 +324,8 @@ export async function releaseAdminPayment(ctx: Ctx, paymentId: string, input: { 
   return paymentView(ctx, paymentId);
 }
 
-const UNPAID_SETTLEMENT: readonly string[] = ["scheduled", "processing"];
+// T5-28 (review R3) Scheduled / Processing; B-107 (approved D-31): also Failed, since STL-07 retries the same batch.
+const UNPAID_SETTLEMENT: readonly string[] = ["scheduled", "processing", "failed"];
 
 /** PAY-08 (BR-PAY-07, D-06): the refund record of a resolved dispute's refund decision. */
 export async function recordAdminRefund(
@@ -333,7 +361,12 @@ export async function recordAdminRefund(
     if (item) {
       const [s] = await lockSettlements(t, [item.settlementId]);
       if (s && UNPAID_SETTLEMENT.includes(s.status))
-        throw conflict("invalid_state_transition", `This payment is in settlement ${s.publicId}, which is not paid yet. Mark that batch paid or failed first.`, {
+        throw conflict(
+          "invalid_state_transition",
+          s.status === "failed"
+            ? `This payment is in settlement ${s.publicId}, which failed and can be retried. Resolve that batch first.`
+            : `This payment is in settlement ${s.publicId}, which is not paid yet. Mark that batch paid or failed first.`,
+          {
           entity: "settlement",
           currentStatus: s.status,
           attemptedAction: "record_refund",
@@ -342,7 +375,11 @@ export async function recordAdminRefund(
     }
     const amount = BigInt(input.amountMinor);
     const issues = [];
-    if (d.refundAmountMinor !== null && amount > d.refundAmountMinor)
+    // B-13: with instalment rows, the refunds recorded for this dispute on the order's other rows count too.
+    const earlier = g.payments
+      .filter((p) => p.id !== g.payment.id && p.refundDisputeId === locked.id)
+      .reduce((sum, p) => sum + (p.refundedAmountMinor ?? 0n), 0n);
+    if (d.refundAmountMinor !== null && amount + earlier > d.refundAmountMinor)
       issues.push({ path: "amountMinor", code: "exceeds_decision", message: "The refund can't exceed the dispute's refund amount." });
     if (g.payment.amountMinor !== undefined && amount > g.payment.amountMinor)
       issues.push({ path: "amountMinor", code: "exceeds_payment", message: "The refund can't exceed the payment amount." });
@@ -359,8 +396,39 @@ export async function recordAdminRefund(
       amountMinor: amount,
       reference: input.reference,
       note: input.note ?? null,
+      siblings: g.payments,
     });
   });
+  return paymentView(ctx, paymentId);
+}
+
+/** PAY-10 (B-13, FF_PAYMENT_INSTALMENTS; the route serves it only with the flag on): split off an instalment row. */
+export async function addAdminInstalment(
+  ctx: Ctx,
+  paymentId: string,
+  input: { amountMinor: number; label: string; sourceLabel?: string; note?: string },
+  meta: RequestMeta,
+) {
+  const created = await financeWrite(ctx, paymentId, (t, g) =>
+    addInstalment(t, g.order, g.payments, g.payment, orderCaller(ctx, "staff", "admin.finance.clear", null, meta), {
+      amountMinor: BigInt(input.amountMinor),
+      label: input.label,
+      sourceLabel: input.sourceLabel ?? null,
+      note: input.note ?? null,
+    }),
+  );
+  return paymentView(ctx, created.id);
+}
+
+/** PAY-11 (B-97, FF_REFUND_OUTCOMES; the route serves it only with the flag on): close a cancelled / rejected order's row. */
+export async function closeAdminPayment(ctx: Ctx, paymentId: string, input: { reason: string; refundReference?: string }, meta: RequestMeta) {
+  await financeWrite(ctx, paymentId, (t, g) =>
+    closePayment(t, g.order, g.payment, orderCaller(ctx, "staff", "admin.finance.refund_record", null, meta), {
+      reason: input.reason,
+      refundReference: input.refundReference ?? null,
+      refundCaller: orderCaller(ctx, "staff", "admin.finance.refund_record", null, meta),
+    }),
+  );
   return paymentView(ctx, paymentId);
 }
 

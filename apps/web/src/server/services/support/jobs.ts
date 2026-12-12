@@ -212,13 +212,28 @@ function ruleBatch(rule: Rule, o: TicketJobOptions): Batch {
       if (rule.action === "notify") {
         notifySlaRule(t, tk, rule.notifyRoles as StaffRole[], kind, rule.name);
       } else if (rule.action === "reassign") {
-        // T5-28 (review R4): clearing the assignee would leave an Assigned ticket with no assignee and out of every queue;
-        // the ticket machine (CLAUDE.md) has no Assigned → Open move. Until the founder decides reassign-to-queue (B-30)
-        // the rule notifies the queue owners instead (its notify roles, else Support) and changes nothing on the ticket.
+        // B-30 update (approved D-31): an Assigned ticket goes back to the queue (Assigned → Open, `unassign` by the
+        // system, assignee cleared) so a Support manager assigns it again; the queue owners (the rule's notify roles,
+        // else Support) are told. An Open ticket is already in the queue and a Pending one waits on the customer: both
+        // keep their status and only the notice goes out.
         const roles = rule.notifyRoles.length ? (rule.notifyRoles as StaffRole[]) : (["support"] as StaffRole[]);
+        if (tk.status === "assigned") {
+          const previous = tk.assigneeId;
+          await moveTicket(t, tk, {
+            to: "open",
+            action: "unassign",
+            caller,
+            data: { assigneeId: null },
+            before: { assigneeId: previous },
+            after: { assigneeId: null },
+            metadata: { ruleId: rule.id, job: TICKET_SLA_JOB },
+            note: `Escalation rule: ${rule.name}`,
+          });
+          tk.assigneeId = null;
+          applied.unassigned = { from: previous };
+        }
         notifySlaRule(t, tk, roles, kind, rule.name);
         applied.notified = roles;
-        applied.reassignDeferred = "B-30";
       } else if (rule.action === "escalate" && rule.targetTeam) {
         const team = rule.targetTeam as TicketEscalationTarget;
         const open = await t.tx.ticketEscalation.count({ where: { ticketId: tk.id, targetTeam: team, status: "open" } });

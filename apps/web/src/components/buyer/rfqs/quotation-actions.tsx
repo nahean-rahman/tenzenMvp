@@ -1,7 +1,16 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { QUOTATION_REJECT_REASONS } from "@tenzen/shared";
+import {
+  QUOTATION_REJECT_REASON_LABELS as REJECT_REASON_LABELS,
+  QUOTATION_REJECT_REASONS,
+  shipToLines,
+  shipToSnapshotFrom,
+  type ShipToSnapshot,
+} from "@tenzen/shared";
 import { Button, Dialog, FormField, Money, ReasonDialog, Textarea } from "@tenzen/ui";
+import Link from "@/components/link";
+import { listAddresses } from "@/components/buyer/api";
+import { countryName } from "@/components/buyer/orders/labels";
 import {
   acceptQuotation,
   rejectQuotation,
@@ -22,13 +31,85 @@ export interface QuotationRef {
 
 export type QuotationDialog = { kind: "revision" | "reject" | "accept"; q: QuotationRef } | null;
 
-const REJECT_REASON_LABELS: Record<(typeof QUOTATION_REJECT_REASONS)[number], string> = {
-  price_too_high: "Price too high",
-  lead_time_too_long: "Lead time too long",
-  terms_not_acceptable: "Terms not acceptable",
-  chose_another_supplier: "Chose another supplier",
-  other: "Other",
-};
+/**
+ * FF_ACCEPT_SHIP_TO on (BR-ORD-32, B-69): the accept modal shows the ship-to the order will snapshot. `rfqDestination`
+ * is the RFQ's destination (null for an inquiry quotation, which has no RFQ).
+ */
+export interface AcceptShipTo {
+  rfqDestination: { destinationCountry: string | null; destinationPort: string | null } | null;
+}
+
+/** Where the buyer changes the default ship-to address (WF-029 addresses, BR-ACC-15). */
+export const ADDRESSES_PATH = "/buyer/settings/addresses";
+
+type ShipToLoad = { state: "loading" } | { state: "error" } | { state: "ready"; snapshot: ShipToSnapshot | null };
+
+/**
+ * The ship-to row of the accept modal: the company's default ship-to address (BUY-03), else the RFQ destination, else
+ * "To be agreed with the supplier", from the same rule BQT-06 applies (shared shipToSnapshotFrom), with a link to
+ * change the default address. BQT-06 takes the snapshot again under its lock, so the order always has the address
+ * current at accept time.
+ */
+function AcceptShipToRow({ shipTo }: { shipTo: AcceptShipTo }) {
+  const [load, setLoad] = useState<ShipToLoad>({ state: "loading" });
+  const hasRfq = shipTo.rfqDestination !== null;
+  const country = shipTo.rfqDestination?.destinationCountry ?? null;
+  const port = shipTo.rfqDestination?.destinationPort ?? null;
+  useEffect(() => {
+    let live = true;
+    void listAddresses().then((r) => {
+      if (!live) return;
+      if (!r.ok) return setLoad({ state: "error" });
+      const d = r.data.items.find((a) => a.type === "ship_to" && a.isDefault) ?? null;
+      const rfq = hasRfq ? { destinationCountry: country, destinationPort: port } : null;
+      setLoad({ state: "ready", snapshot: shipToSnapshotFrom(d, rfq) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [hasRfq, country, port]);
+  return (
+    <>
+      <dt className="t-small text-ink-muted">Ship to</dt>
+      <dd className="t-body text-ink" data-testid="accept-ship-to" data-state={load.state}>
+        {load.state === "loading" ? (
+          <span className="text-ink-muted">Loading your ship-to address…</span>
+        ) : load.state === "error" ? (
+          <span className="text-ink-muted">
+            We couldn&apos;t load your addresses. The order uses your default ship-to address, or the RFQ destination.
+          </span>
+        ) : load.snapshot ? (
+          <>
+            <address className="not-italic">
+              {shipToLines(load.snapshot, countryName).map((line, i) => (
+                <span key={i} className="block">
+                  {line}
+                </span>
+              ))}
+            </address>
+            <span className="t-small block text-ink-muted">
+              {load.snapshot.source === "default_address"
+                ? "Your company's default ship-to address."
+                : "From the RFQ destination: your company has no default ship-to address."}
+            </span>
+          </>
+        ) : (
+          "To be agreed with the supplier"
+        )}
+        <Link
+          href={ADDRESSES_PATH}
+          className="t-small mt-1 block text-brand-orange-ink underline underline-offset-2"
+          data-testid="accept-ship-to-change"
+        >
+          {load.state === "ready" && load.snapshot?.source === "default_address"
+            ? "Change default address"
+            : "Set a default ship-to address"}
+        </Link>
+      </dd>
+    </>
+  );
+}
+
 
 /** Thrown inside a dialog so it stays open with the message; `conflict` asks the page to reload (409). */
 class ActionError extends Error {}
@@ -57,8 +138,11 @@ export function QuotationDialogs({
   onConflict,
   acceptConsequence,
   revisionConsequence,
+  shipTo = null,
 }: {
   dialog: QuotationDialog;
+  /** FF_ACCEPT_SHIP_TO on (B-69): the accept modal shows the order's ship-to; null = off (no ship-to row). */
+  shipTo?: AcceptShipTo | null;
   onClose: () => void;
   /** FF_QUOTATION_REASON_CODES (BR-QT-12 proposed): reject takes a reason code instead of free text. */
   reasonCodes: boolean;
@@ -154,6 +238,7 @@ export function QuotationDialogs({
             </dd>
             <dt className="t-small text-ink-muted">Order status</dt>
             <dd className="t-body text-ink">Pending Supplier Acceptance</dd>
+            {shipTo ? <AcceptShipToRow shipTo={shipTo} /> : null}
           </dl>
         ) : null}
       </ReasonDialog>

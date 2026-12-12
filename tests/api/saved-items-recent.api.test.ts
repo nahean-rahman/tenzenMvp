@@ -7,8 +7,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { GET as listSaved, POST as save } from "../../apps/web/src/app/api/v1/me/saved-items/route";
 import { DELETE as unsave } from "../../apps/web/src/app/api/v1/me/saved-items/[savedItemId]/route";
 import { GET as listRecent, POST as record } from "../../apps/web/src/app/api/v1/me/recently-viewed/route";
+import { GET as productCards } from "../../apps/web/src/app/api/v1/catalog/product-cards/route";
 import { resetFxCache } from "../../apps/web/src/server/catalog/fx";
-import { type Jar, call, createBuyer, createSupplier, db, json } from "./_helpers";
+import { Jar, call, createBuyer, createSupplier, db, json } from "./_helpers";
 import { buyerTeam } from "./_buyer";
 import { staffWith2fa } from "./_staff";
 import { withFlag } from "./_products";
@@ -26,7 +27,7 @@ const recordView = (jar: Jar | undefined, body: unknown) => call(record, R, { ja
 const ids = (body: unknown) => (body as { items: { itemId: string }[] }).items.map((i) => i.itemId);
 
 describe("SAVE-02 save", () => {
-  it("owner, manager and viewer save products and suppliers (201, audit row); a repeat is 200 with the same row and no new audit", async () => {
+  it("owner, manager and viewer save products and suppliers (201, no audit row per BR-GEN-23); a repeat is 200 with the same row", async () => {
     const { owner, manager, viewer } = await buyerTeam();
     const p = await product();
     const s = await supplierCo();
@@ -35,11 +36,13 @@ describe("SAVE-02 save", () => {
       expect(res.status).toBe(201);
       const body = await json(res);
       expect(body).toMatchObject({ itemType: "product", itemId: p.publicId, product: { id: p.publicId, name: p.name }, supplier: null });
-      expect(await db.auditLog.count({ where: { entityId: body.id, action: "saved_item.created", actorId: m.id } })).toBe(1);
+      // BR-GEN-23 (B-65, approved D-31): per-user discovery state, no audit row.
+      expect(await db.auditLog.count({ where: { entityId: body.id } })).toBe(0);
+      expect(await db.savedItem.findUniqueOrThrow({ where: { id: body.id } })).toMatchObject({ userId: m.id, itemType: "product" });
       const again = await saveIt(m.jar, "product", p.publicId);
       expect(again.status).toBe(200);
       expect((await json(again)).id).toBe(body.id);
-      expect(await db.auditLog.count({ where: { entityId: body.id } })).toBe(1);
+      expect(await db.auditLog.count({ where: { entityId: body.id } })).toBe(0);
       const sup = await json(await saveIt(m.jar, "supplier", s.publicId));
       expect(sup).toMatchObject({ itemType: "supplier", itemId: s.publicId, product: null, supplier: { id: s.publicId, verificationLevel: "verified" } });
       expect(sup.supplier).not.toHaveProperty("contactEmail");
@@ -190,15 +193,14 @@ describe("SAVE-01 list", () => {
 });
 
 describe("SAVE-03 unsave", () => {
-  it("removes own saved item with an audit row (also when the item is no longer public); again → 404", async () => {
+  it("removes own saved item without an audit row (BR-GEN-23; also when the item is no longer public); again → 404", async () => {
     const b = await createBuyer("unsave");
     const p = await product();
     const saved = await json(await saveIt(b.jar, "product", p.publicId));
     await db.product.update({ where: { id: p.id }, data: { status: "archived", archivedAt: new Date() } });
     expect((await unsaveIt(b.jar, saved.id)).status).toBe(204);
     expect(await db.savedItem.count({ where: { id: saved.id } })).toBe(0);
-    const a = await db.auditLog.findFirstOrThrow({ where: { entityId: saved.id, action: "saved_item.deleted" } });
-    expect(a).toMatchObject({ actorId: b.id, before: expect.objectContaining({ itemType: "product", itemId: p.publicId }) });
+    expect(await db.auditLog.count({ where: { entityId: saved.id } })).toBe(0);
     expect((await unsaveIt(b.jar, saved.id)).status).toBe(404);
   });
 
@@ -219,7 +221,7 @@ describe("SAVE-03 unsave", () => {
 });
 
 describe("RECV-02 record a view", () => {
-  it("upserts (user, product) with viewed_at = now and an audit row per recorded view", async () => {
+  it("upserts (user, product) with viewed_at = now and writes no audit row (BR-GEN-23)", async () => {
     const { viewer } = await buyerTeam();
     const p = await product();
     expect((await recordView(viewer.jar, { productId: p.publicId })).status).toBe(204);
@@ -228,9 +230,8 @@ describe("RECV-02 record a view", () => {
     const second = await db.recentView.findUniqueOrThrow({ where: { userId_productId: { userId: viewer.id, productId: p.id } } });
     expect(second.id).toBe(first.id);
     expect(second.viewedAt.getTime()).toBeGreaterThanOrEqual(first.viewedAt.getTime());
-    const audits = await db.auditLog.findMany({ where: { entityId: first.id, action: "recent_view.recorded" } });
-    expect(audits.length).toBeGreaterThanOrEqual(1);
-    expect(audits[0]).toMatchObject({ actorId: viewer.id, entityType: "RecentView" });
+    expect(await db.auditLog.count({ where: { entityId: first.id } })).toBe(0);
+    expect(await db.auditLog.count({ where: { actorId: viewer.id, action: "recent_view.recorded" } })).toBe(0);
   });
 
   it("422 `unavailable` for non-public products and unknown ids; nothing recorded", async () => {
@@ -248,12 +249,16 @@ describe("RECV-02 record a view", () => {
   });
 
   it("FF_GUEST_RECENTLY_VIEWED off: the `items` merge is 422", async () => {
-    const b = await createBuyer("recv-merge-off");
-    const p = await product();
-    const res = await recordView(b.jar, { items: [{ productId: p.publicId, viewedAt: new Date(Date.now() - 60_000).toISOString() }] });
-    expect(res.status).toBe(422);
-    expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "items", code: "flag_off" });
-    expect(await db.recentView.count({ where: { userId: b.id } })).toBe(0);
+    // Off branch kept on purpose: the flag is approved (B-63 (b), D-31) and on outside production, but production
+    // keeps it off, where no guest views exist to merge.
+    await withFlag("FF_GUEST_RECENTLY_VIEWED", false, async () => {
+      const b = await createBuyer("recv-merge-off");
+      const p = await product();
+      const res = await recordView(b.jar, { items: [{ productId: p.publicId, viewedAt: new Date(Date.now() - 60_000).toISOString() }] });
+      expect(res.status).toBe(422);
+      expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "items", code: "flag_off" });
+      expect(await db.recentView.count({ where: { userId: b.id } })).toBe(0);
+    });
   });
 
   it("FF_GUEST_RECENTLY_VIEWED on: merges up to 10 browser views keeping the later time, skipping non-public products; future times and 11 items are 422", async () => {
@@ -337,5 +342,45 @@ describe("SAVE-01..03 and RECV-01/02 authorization", () => {
       for (const res of await Promise.all(ops(jar))) expect(res.status).toBe(403);
     }
     expect(await db.savedItem.count({ where: { id: saved.id } })).toBe(1);
+  });
+});
+
+describe("CATL-12 guest strip cards (BR-DISC-19, FF_GUEST_RECENTLY_VIEWED)", () => {
+  const P = "/api/v1/catalog/product-cards";
+  const cardsFor = (qs: string, jar: Jar = new Jar()) => call(productCards, `${P}?${qs}`, { jar });
+
+  it("flag off: 404 for everyone (the endpoint does not exist)", async () => {
+    // Off branch kept on purpose: approved (B-63 (b), D-31) and on outside production; production keeps it off.
+    await withFlag("FF_GUEST_RECENTLY_VIEWED", false, async () => {
+      const p = await product();
+      const res = await cardsFor(`ids=${p.publicId}`);
+      expect(res.status).toBe(404);
+    });
+  });
+
+  it("flag on: public cards for a guest in the order given; unknown and non-public ids are left out; no write", async () => {
+    const [a, c] = [await product(), await product()];
+    const gone = await product({ state: "archived" });
+    const hidden = await product({ supplierId: (await supplierCo("suspended")).id });
+    const views = await db.recentView.count();
+    await withFlag("FF_GUEST_RECENTLY_VIEWED", true, async () => {
+      const res = await cardsFor([c, gone, a, hidden].map((p) => `ids=${p.publicId}`).join("&") + "&ids=PRD-99999999&currency=BDT");
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      expect(body.items.map((i: { id: string }) => i.id)).toEqual([c.publicId, a.publicId]);
+      expect(body.items[0]).toMatchObject({ id: c.publicId, name: c.name });
+    });
+    expect(await db.recentView.count()).toBe(views);
+  });
+
+  it("flag on: 422 for more than 10 ids, a repeated id, a non-PRD id or no ids", async () => {
+    await withFlag("FF_GUEST_RECENTLY_VIEWED", true, async () => {
+      const eleven = Array.from({ length: 11 }, (_, i) => `ids=PRD-${7000 + i}`).join("&");
+      expect((await cardsFor(eleven)).status).toBe(422);
+      expect((await cardsFor("ids=PRD-7000&ids=PRD-7000")).status).toBe(422);
+      expect((await cardsFor("ids=SUP-7000")).status).toBe(422);
+      expect((await cardsFor("")).status).toBe(422);
+      expect((await cardsFor(Array.from({ length: 10 }, (_, i) => `ids=PRD-${7000 + i}`).join("&"))).status).toBe(200);
+    });
   });
 });

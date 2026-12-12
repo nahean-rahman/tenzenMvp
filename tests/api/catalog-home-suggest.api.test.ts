@@ -21,6 +21,7 @@ import { resetFxCache } from "../../apps/web/src/server/catalog/fx";
 import { loadPublicCategoryTree, loadPublicCategoryTreeWithoutCounts, resolveCategoryPath } from "../../apps/web/src/server/services/catalog/categories";
 import { catalogDeps } from "../../apps/web/src/server/services/catalog/deps";
 import { featuredProducts, sitemapEntries } from "../../apps/web/src/server/services/catalog/home";
+import { popularSearches } from "../../apps/web/src/server/services/search-log";
 import { call, createBuyer, db, json } from "./_helpers";
 import { withFlag } from "./_products";
 import { attachedFile, category, guest, product, supplier, token } from "./_catalog";
@@ -64,14 +65,22 @@ describe("FX-01", () => {
 });
 
 describe("CATL-01 home", () => {
-  it("sections from public data only; recommended = launch order and no chips while FF_DISCOVERY_PERSONALIZATION is off", async () => {
+  it("sections from public data only; guests get recommended = launch order; chips from the search log (no chips while FF_DISCOVERY_PERSONALIZATION is off)", async () => {
+    // Off branch kept on purpose: production keeps approved flags off (B-60 off → no chips).
+    await withFlag("FF_DISCOVERY_PERSONALIZATION", false, async () => {
+      const off = await get(home, "/api/v1/catalog/home");
+      expect(off.body.popularSearches).toEqual([]);
+      expect(off.body.recommendedCategories.map((c: { id: string }) => c.id)).toEqual(off.body.categories.map((c: { id: string }) => c.id));
+    });
     const { res, body } = await get(home, "/api/v1/catalog/home");
     expect(res.status).toBe(200);
     expect(body.featuredProducts[0]).toMatchObject({ id: item.publicId, featured: true });
     expect(body.featuredProducts.length).toBeLessThanOrEqual(8);
     expect(body.verifiedSuppliers.length).toBeLessThanOrEqual(6);
     for (const s of body.verifiedSuppliers) expect(["verified", "verified_exporter", "audited"]).toContain(s.verificationLevel);
-    expect(body.popularSearches).toEqual([]);
+    // FF_DISCOVERY_PERSONALIZATION on (approved B-60, D-31): chips are the most frequent searches of the last 30 days
+    // (content covered in popular-searches.api.test.ts); a guest has no sourcing categories, so the launch order stays.
+    expect(body.popularSearches).toEqual(await popularSearches({ FF_DISCOVERY_PERSONALIZATION: true }));
     expect(body.recommendedCategories.map((c: { id: string }) => c.id)).toEqual(body.categories.map((c: { id: string }) => c.id));
     expect(body.sourcingHubs.map((h: { key: string }) => h.key)).toEqual(["dhaka", "gazipur", "narayanganj", "chattogram", "khulna", "savar"]);
     expect(body.sourcingHubs[5]).toMatchObject({ label: "Savar EPZ", filter: { district: "Savar" } });
@@ -101,7 +110,8 @@ describe("CATL-01 home", () => {
     await withFlag("FF_DISCOVERY_PERSONALIZATION", true, async () => {
       const { body } = await get(home, "/api/v1/catalog/home", {}, buyer.jar);
       expect(body.recommendedCategories[0].id).toBe(root.id);
-      expect(body.popularSearches).toEqual([]);
+      // D-31 (B-60): chips now come from the search log; their content is covered in popular-searches.api.test.ts.
+      expect(body.popularSearches).toEqual(await popularSearches({ FF_DISCOVERY_PERSONALIZATION: true }));
     });
   });
 });
@@ -234,7 +244,9 @@ describe("BR-DISC-05: every public read goes through the one predicate", () => {
       inSearch: false,
       inSupplierList: false,
       inSuggest: false,
-      pdpState: 404,
+      // B-61 (a) approved (D-31, FF_UNVERIFIED_PRODUCT_PAGE on outside production): the page opens with the grey
+      // notice but stays out of search, related lists and the sitemap. Off (production) it is 404 (catalog-detail).
+      pdpState: "supplier_unverified",
       inRelated: false,
       profileStatus: "unverified",
       catalogTotal: 0,

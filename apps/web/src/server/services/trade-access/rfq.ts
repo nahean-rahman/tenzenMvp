@@ -7,7 +7,10 @@
 //   facts, plus three guards this module owns: a Draft RFQ is never visible (it was never open and nobody can have
 //   quoted it), a soft-deleted RFQ is never visible, and a held RFQ (`held_at` set, FF_TRADE_HOLD) is never visible to
 //   suppliers until ATRD-13 releases it.
-//   - `all_verified`: any active supplier company (Unverified sees it read-only).
+//   - `all_verified`: any active supplier company (Unverified sees it read-only), and (B-81, approved D-31) a `pending`
+//     company that finished registration (`onboarding_completed_at` set), read-only with the quote lock
+//     `supplier_not_verified`. It is not in the BR-NOT-03 `rfq.matching` audience (suppliersSeeingRfqWhere). A company
+//     still in registration sees only the RFQs it is invited to.
 //   - `exporters_only`: supplier level ≥ Verified Exporter.
 //   - `invited`: the supplier has an `rfq_invites` row.
 //   - Statuses: Published, Quotes Received, Shortlisted; any later status only for a supplier that quoted on it.
@@ -22,6 +25,7 @@ import {
   can,
   isRfqQuotable,
   isRfqVisible,
+  seesAllVerifiedRfqs,
   type RfqSupplierInput,
   type RfqVisibilityInput,
   type VerificationLevel,
@@ -86,9 +90,24 @@ export function rfqQuotableBy(rfq: RfqAccessRow, supplier: RfqSupplier, facts: R
 export async function loadRfqSupplier(db: DbOrTx, supplierId: string): Promise<RfqSupplier | null> {
   const s = await db.supplierCompany.findFirst({
     where: { id: supplierId, deletedAt: null },
-    select: { id: true, status: true, verificationLevel: true },
+    select: { id: true, status: true, verificationLevel: true, onboardingCompletedAt: true },
   });
-  return s ? { id: s.id, status: s.status, verificationLevel: s.verificationLevel as VerificationLevel } : null;
+  return s ? rfqSupplierOf(s) : null;
+}
+
+/** RfqSupplier from a supplier_companies row (B-81: `onboarded` = registration finished). */
+export function rfqSupplierOf(s: {
+  id: string;
+  status: RfqSupplier["status"];
+  verificationLevel: string;
+  onboardingCompletedAt: Date | null;
+}): RfqSupplier {
+  return {
+    id: s.id,
+    status: s.status,
+    verificationLevel: s.verificationLevel as VerificationLevel,
+    onboarded: s.onboardingCompletedAt !== null,
+  };
 }
 
 /** Invite and "already quoted" facts of one supplier on one RFQ. */
@@ -125,7 +144,7 @@ const LEVELS_EXPORTER: VerificationLevel[] = ["verified_exporter", "audited"];
 /** The visibility branches open to this supplier (BR-RFQ-03), as a Prisma `OR`. */
 function visibilityBranches(supplier: RfqSupplier): Prisma.RfqWhereInput[] {
   const out: Prisma.RfqWhereInput[] = [{ visibility: "invited", invites: { some: { supplierId: supplier.id } } }];
-  if (supplier.status === "active") out.push({ visibility: "all_verified" });
+  if (seesAllVerifiedRfqs(supplier)) out.push({ visibility: "all_verified" });
   if (LEVELS_EXPORTER.includes(supplier.verificationLevel)) out.push({ visibility: "exporters_only" });
   return out;
 }
@@ -154,7 +173,8 @@ export function rfqVisibleWhere(supplier: RfqSupplier): Prisma.RfqWhereInput {
 /**
  * SQL form of "suppliers for whom RFQ_VISIBLE holds on this RFQ" (BR-NOT-03 `rfq.matching` recipients on publish,
  * BR-RFQ-03 invites). For a held, deleted or draft RFQ nobody qualifies. Callers may narrow further (for example by
- * category match) but never widen.
+ * category match) but never widen. `all_verified` keeps active companies only: a pending company that finished
+ * registration may browse such an RFQ read-only (B-81) but is not in the `rfq.matching` notice audience.
  */
 export function suppliersSeeingRfqWhere(
   rfq: Pick<RfqAccessRow, "id" | "status" | "visibility" | "heldAt" | "deletedAt">,
@@ -240,6 +260,8 @@ export function rfqQuoteLock(
     return "rfq_not_open";
   }
   if (!rfq.deadline || rfq.deadline.getTime() <= at.getTime()) return "deadline_passed";
+  // B-81: a pending company (verification not approved yet) is locked as not verified, whatever its stored level.
+  if (supplier.status === "pending") return "supplier_not_verified";
   const min: VerificationLevel = rfq.visibility === "exporters_only" ? "verified_exporter" : "verified";
   if (LEVEL_ORDER.indexOf(supplier.verificationLevel) < LEVEL_ORDER.indexOf(min)) {
     return rfq.visibility === "exporters_only" ? "verified_exporter_required" : "supplier_not_verified";

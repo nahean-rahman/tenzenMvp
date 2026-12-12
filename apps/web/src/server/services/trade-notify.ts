@@ -76,6 +76,8 @@ export const TRADE_NOTIFICATION_FLAGS = {
   "inquiry.held_closed_buyer": "FF_TRADE_HOLD",
   "inquiry.held_closed_supplier": "FF_TRADE_HOLD",
   "rfq.held_closed": "FF_TRADE_HOLD",
+  "quotation.message_held_closed_buyer": "FF_TRADE_HOLD",
+  "quotation.message_held_closed_supplier": "FF_TRADE_HOLD",
 } as const satisfies Partial<Record<keyof Templates, FlagKey | null>>;
 export type TradeNotificationType = keyof typeof TRADE_NOTIFICATION_FLAGS;
 

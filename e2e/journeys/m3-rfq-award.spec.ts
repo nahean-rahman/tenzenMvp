@@ -374,7 +374,9 @@ test.describe("@J2 M3 RFQ → quotations → revision → award → order", () =
       incoterm: "FOB",
     });
     expect(orderId).toMatch(/^ORD-\d+$/);
-    expect(order.shipTo).toBeNull(); // FF_ACCEPT_SHIP_TO off
+    // FF_ACCEPT_SHIP_TO on (B-69 approved D-31, BR-ORD-32): the buyer company has no default ship-to address, so the
+    // order snapshots the RFQ destination (the RFQ named a port and no country).
+    expect(order.shipTo).toEqual({ source: "rfq_destination", country: null, port: "Rotterdam" });
     const deadline = new Date(order.acceptanceDeadline!).getTime();
     expect(deadline).toBeGreaterThanOrEqual(before + 5 * DAY - 5_000);
     expect(deadline).toBeLessThanOrEqual(after + 5 * DAY + 5_000);

@@ -415,3 +415,30 @@ export async function pickOption(page: Page, trigger: string | RegExp, option: s
  */
 export const tableView = (page: Page) =>
   page.locator('[data-testid="table-view"]:visible, [data-testid="card-view"]:visible').first();
+
+/**
+ * WF-033 step 3 factory evidence. With FF_PRODUCT_LIFECYCLE_EXT on (B-39, approved D-31) registration needs 4 factory
+ * photos, added in the multi-photo uploader; off, one file in the "Factory evidence" checklist row is enough.
+ */
+export async function uploadFactoryEvidence(page: Page) {
+  const cfg = (await (await page.request.get("/api/v1/config")).json()) as { features?: Record<string, boolean> };
+  if (cfg.features?.FF_PRODUCT_LIFECYCLE_EXT === true) {
+    const box = page.getByTestId("registration-factory-photos");
+    await expect(box.getByRole("heading", { name: "Factory photos (min. 4)" })).toBeVisible();
+    // Before a submit attempt the counter reads "0 of 4 …"; after one it is the inline error.
+    await expect(page.getByTestId("registration-factory-photo-count")).toHaveText(
+      /^(0 of 4 photos uploaded|Upload at least 4 factory photos \(0 uploaded\)\.)$/,
+    );
+    await harnessHeadersFirstPartyOnly(page);
+    await page
+      .getByTestId("registration-factory-photo-list")
+      .locator('input[type="file"]')
+      .setInputFiles([1, 2, 3, 4].map((n) => pngFile(`factory-${n}.png`)));
+    await expect(page.getByTestId("registration-factory-photo-count")).toHaveText("4 of 4 photos uploaded", {
+      timeout: 30_000,
+    });
+    return;
+  }
+  const row = await uploadInChecklist(page, "registration-factory-documents", "factory_evidence", pngFile());
+  await expect(row).toHaveAttribute("data-status", "pending_review");
+}

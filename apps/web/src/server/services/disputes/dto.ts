@@ -322,12 +322,16 @@ export async function partyDisputeDto(client: DbOrTx, ctx: SessionContext, side:
 // ---- Admin views (ADSP-01 / ADSP-02 and the admin write responses) ----------------------------------------------------
 const OPEN = DISPUTE_OPEN_STATUSES as readonly string[];
 
-function mediationFields(d: { priority: string; firstResponseDue: Date | null }, flags: MachineFlags) {
-  return flags.FF_DISPUTE_MEDIATION === true ? { priority: d.priority as "low" | "medium" | "high", firstResponseDue: iso(d.firstResponseDue) } : {};
+/**
+ * BR-DSP-14 (B-31, approved D-31, ungated): priority set by Disputes staff (ADSP-14) and the 48 h first-response target.
+ * FF_DISPUTE_MEDIATION keeps gating only the private mediation channels and shared proposals (WF-108, ADSP-13).
+ */
+function triageFields(d: { priority: string; firstResponseDue: Date | null }) {
+  return { priority: d.priority as "low" | "medium" | "high", firstResponseDue: iso(d.firstResponseDue) };
 }
 
 /** components/schemas/AdminDisputeSummary. Amount at stake = the claimed amount, else the order total. */
-export function adminSummaryDto(d: DisputeDetailRow, visible: boolean, flags: MachineFlags) {
+export function adminSummaryDto(d: DisputeDetailRow, visible: boolean, _flags: MachineFlags) {
   const stake = d.amountClaimedMinor ?? (d.currency === d.order.currency ? d.order.totalMinor : null);
   return {
     id: d.publicId,
@@ -341,7 +345,7 @@ export function adminSummaryDto(d: DisputeDetailRow, visible: boolean, flags: Ma
     openedBy: d.openedByKind as DisputeParty,
     openedAt: d.createdAt.toISOString(),
     escalated: d.escalatedAt !== null,
-    ...mediationFields(d, flags),
+    ...triageFields(d),
     updatedAt: d.updatedAt.toISOString(),
   };
 }

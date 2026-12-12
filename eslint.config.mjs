@@ -6,6 +6,7 @@ import nextTs from "eslint-config-next/typescript";
 export default tseslint.config(
   {
     ignores: [
+      ".claude/worktrees/**",
       "**/node_modules/**",
       "**/.next/**",
       ".local/**",

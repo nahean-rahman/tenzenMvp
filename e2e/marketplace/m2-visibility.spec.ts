@@ -10,9 +10,10 @@
 // Each non-public record must be absent from: CATL-01 home, CATL-02 results + facets, CATL-04 related, CATL-05
 // directory, CATL-07 supplier catalogue, CATL-08 collection, CATL-09 featured hub, SRCH-01 suggest, CAT-01 tree, the
 // sitemap, saved and recently viewed lists (BR-DISC-02), INQ-01 targets, UPL-09 files (images, catalog / brochure,
-// private document kinds, revision-only images, unverified profile media while FF_UNVERIFIED_PROFILE_MEDIA is off,
-// certificates while FF_PUBLIC_CERTIFICATE_DOWNLOAD is off), and their pages (/p 404 or the suspended notice, /s 404
-// or the grey Unverified notice, /c 404). Server output, so one width; layouts are covered by the WF specs.
+// private document kinds, revision-only images; unverified profile media are served under FF_UNVERIFIED_PROFILE_MEDIA
+// and public certificates under FF_PUBLIC_CERTIFICATE_DOWNLOAD, B-61), and their pages (/p 404, the suspended notice
+// or, for P_unv, the grey unverified notice under FF_UNVERIFIED_PRODUCT_PAGE; /s 404 or the grey Unverified notice;
+// /c 404). Server output, so one width; layouts are covered by the WF specs.
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -443,13 +444,14 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
     const failures: string[] = [];
 
     // CATL-03: P_ok 200 with its live name (not the revision); not-public products 404, except the suspended
-    // supplier's approved product, which answers the BR-SUP-01 notice state.
+    // supplier's approved product, which answers the BR-SUP-01 notice state, and the unverified supplier's approved
+    // product, which answers the grey notice state (FF_UNVERIFIED_PRODUCT_PAGE, B-61 (a) approved).
     const ok = await json(page, `/api/v1/catalog/products/${w.pOk.publicId}`);
     expect(ok).toContain(w.pOk.name);
     const live = await json(page, `/api/v1/catalog/products/${w.pRev.publicId}`);
     expect(live).toContain(w.pRev.name);
     expect(live).not.toContain(w.revTok);
-    for (const p of [w.pDraft, w.pPending, w.pArchived, w.pUnv, w.pHid, w.pAnc]) {
+    for (const p of [w.pDraft, w.pPending, w.pArchived, w.pHid, w.pAnc]) {
       const r = await page.request.get(`/api/v1/catalog/products/${p.publicId}`, {
         headers: ownIp(),
       });
@@ -457,6 +459,22 @@ test.describe("@WF-001 @WF-002 @WF-003 @WF-006 @WF-008 @WF-009 @WF-010 @WF-011 @
       const pg = await visit(page, `/p/${p.slug}-${p.publicId}`);
       if (pg?.status() !== 404) failures.push(`/p ${p.name}: ${pg?.status()}, expected 404`);
     }
+    const unvRead = await page.request.get(`/api/v1/catalog/products/${w.pUnv.publicId}`, {
+      headers: ownIp(),
+    });
+    if (unvRead.status() !== 200) failures.push(`CATL-03 unverified: ${unvRead.status()}, expected 200`);
+    else {
+      const body = (await unvRead.json()) as { state: string; notice: string; actions: Record<string, unknown> };
+      if (body.state !== "supplier_unverified" || body.notice !== "supplier_unverified")
+        failures.push(`CATL-03 unverified: state ${body.state}, notice ${body.notice}`);
+      if (Object.values(body.actions).some((a) => a === true))
+        failures.push(`CATL-03 unverified: actions ${JSON.stringify(body.actions)}`);
+    }
+    const unvPage = await visit(page, `/p/${w.pUnv.slug}-${w.pUnv.publicId}`);
+    if (unvPage?.status() !== 200) failures.push(`/p unverified: ${unvPage?.status()}, expected 200`);
+    await expect(page.getByTestId("pdp-unverified-notice")).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    await expect(page.getByRole("button", { name: /Send Inquiry/i })).toHaveCount(0);
     const susp = await page.request.get(`/api/v1/catalog/products/${w.pSusp.publicId}`, {
       headers: ownIp(),
     });
@@ -556,7 +574,13 @@ test.describe("@WF-006 @WF-009 BR-DISC-05 on public files (UPL-09)", () => {
       404,
       doc("product", w.pOk.id, "spec_sheet", "private"),
     );
-    await add("P_ok certificate (flag off)", 404, doc("product", w.pOk.id, "certification"));
+    // FF_PUBLIC_CERTIFICATE_DOWNLOAD (B-61 (c) approved): a certificate is downloadable when its row is public.
+    await add("P_ok certificate", 200, doc("product", w.pOk.id, "certification"));
+    await add(
+      "P_ok certificate (private row)",
+      404,
+      doc("product", w.pOk.id, "certification", "private"),
+    );
     await add("P_susp spec sheet", 404, doc("product", w.pSusp.id, "spec_sheet"));
     // Supplier media and documents.
     await add("S_ok photo", 200, file("SupplierCompany", w.sOk.id));
@@ -578,17 +602,25 @@ test.describe("@WF-006 @WF-009 BR-DISC-05 on public files (UPL-09)", () => {
       404,
       doc("supplier_company", w.sOk.id, "bank_certificate"),
     );
+    await add("S_ok certificate", 200, doc("supplier_company", w.sOk.id, "certification"));
     await add(
-      "S_ok certificate (flag off)",
+      "S_ok certificate (private row)",
       404,
-      doc("supplier_company", w.sOk.id, "certification"),
+      doc("supplier_company", w.sOk.id, "certification", "private"),
     );
     await add("S_susp logo", 404, file("SupplierCompany", w.sSusp.id, { purpose: "company_logo" }));
     await add("S_susp catalog", 404, doc("supplier_company", w.sSusp.id, "catalog"));
+    // FF_UNVERIFIED_PROFILE_MEDIA (B-61 (b) approved): the reachable unverified profile's images are served; its
+    // documents are not (not listable).
     await add(
-      "S_unv logo (FF_UNVERIFIED_PROFILE_MEDIA off)",
-      404,
+      "S_unv logo",
+      200,
       file("SupplierCompany", w.sUnv.id, { purpose: "company_logo" }),
+    );
+    await add(
+      "S_unv private-visibility logo",
+      404,
+      file("SupplierCompany", w.sUnv.id, { purpose: "company_logo", visibility: "private" }),
     );
     await add("S_unv catalog", 404, doc("supplier_company", w.sUnv.id, "catalog"));
     // Category images: hidden categories never.
@@ -610,7 +642,7 @@ test.describe("@WF-006 @WF-009 BR-DISC-05 on public files (UPL-09)", () => {
     }
     // Suspending S_ok takes its served files down on the next request (no stale cache in the app).
     await db.supplierCompany.update({ where: { id: w.sOk.id }, data: { status: "suspended" } });
-    for (const c of cases.filter((x) => x.want === 200)) {
+    for (const c of cases.filter((x) => x.want === 200 && !x.what.startsWith("S_unv"))) {
       const r = await page.request.get(`/api/v1/files/${c.id}`, { headers: ownIp() });
       if (r.status() !== 404)
         failures.push(`${c.what} after suspension: ${r.status()}, expected 404`);

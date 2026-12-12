@@ -14,6 +14,13 @@ import type {
   AdminPaymentPage,
   AdminSettlement,
   AdminSettlementPage,
+  BankLine,
+  BankLineMatchRequestInput,
+  BankLinePage,
+  BankLineStatus,
+  BankLineUnmatchRequestInput,
+  BankStatementImport,
+  BankStatementImportRequestInput,
   ClearanceQueuePage,
   ClearPaymentResult,
   Currency,
@@ -24,11 +31,17 @@ import type {
   InvoicePage,
   InvoiceSummary,
   InvoiceType,
+  LedgerAdjustment,
+  LedgerAdjustmentCreateInput,
+  LedgerAdjustmentPage,
+  PaymentCloseRequestInput,
+  PaymentInstalmentCreateInput,
   PaymentReceiptPage,
   PaymentStatus,
   RecordReceiptRequestInput,
   RecordRefundRequestInput,
   SettlementCreateInput,
+  SettlementReconcileRequestInput,
   SettlementStatus,
   SupplierFinanceSummary,
   SupplierPaymentRow,
@@ -48,8 +61,10 @@ export type {
   AdminPayment,
   AdminPaymentDetail,
   AdminSettlement,
+  BankLine,
   ClearanceQueuePage,
   FinanceDashboard,
+  LedgerAdjustment,
   FinanceExceptionKind,
   FinanceExceptionPage,
   InvoicePage,
@@ -439,3 +454,36 @@ export const buyerInvoicePdfHref = (id: string) => `/api/v1/buyer/invoices/${enc
 /** INV-09 (FF_PAYMENT_RECEIPTS) */
 export const listBuyerReceipts = (q: { orderId?: string; cursor?: string; limit?: number }) =>
   request<PaymentReceiptPage>(`/api/v1/buyer/payment-receipts${query({ ...q })}`);
+
+// ---- D-31 (B-13, B-18, B-97): instalments, closing, adjustments, bank reconciliation ----------------------------------
+
+/** PAY-10 (FF_PAYMENT_INSTALMENTS) */
+export const addInstalment = (id: string, body: PaymentInstalmentCreateInput) =>
+  request<AdminPayment>(payPath(id, "instalments"), { body, idempotent: true });
+/** PAY-11 (FF_REFUND_OUTCOMES) */
+export const closePayment = (id: string, body: PaymentCloseRequestInput) =>
+  request<AdminPayment>(payPath(id, "close"), { body, idempotent: true });
+/** STL-08 (FF_BANK_RECONCILIATION) */
+export const reconcileSettlement = (id: string, body: SettlementReconcileRequestInput) =>
+  request<AdminSettlement>(stlPath(id, "reconcile"), { body });
+/** STL-11 */
+export const listAdjustments = (q: { supplierId?: string; cursor?: string; limit?: number }) =>
+  request<LedgerAdjustmentPage>(`${FIN}/adjustments${query({ ...q })}`);
+/** STL-12 */
+export const postAdjustment = (body: LedgerAdjustmentCreateInput) =>
+  request<LedgerAdjustment>(`${FIN}/adjustments`, { body, idempotent: true });
+/** STL-13 */
+export const importBankStatement = (body: BankStatementImportRequestInput) =>
+  request<BankStatementImport>(`${FIN}/bank-statements`, { body, idempotent: true });
+/** STL-14 */
+export const listBankLines = (q: { status?: BankLineStatus; importId?: string; cursor?: string; limit?: number }) =>
+  request<BankLinePage>(`${FIN}/bank-lines${query({ ...q })}`);
+/** STL-15 */
+export const matchBankLine = (id: string, body: BankLineMatchRequestInput) =>
+  request<BankLine>(`${FIN}/bank-lines/${enc(id)}/match`, { body });
+/** STL-16 */
+export const unmatchBankLine = (id: string, body: BankLineUnmatchRequestInput) =>
+  request<BankLine>(`${FIN}/bank-lines/${enc(id)}/unmatch`, { body });
+/** PAY-02 rows of one order (bank-line matching picks one of them). */
+export const listOrderPayments = (orderId: string) =>
+  request<AdminPaymentPage>(`${FIN}/payments${query({ orderId, limit: 20 })}`);

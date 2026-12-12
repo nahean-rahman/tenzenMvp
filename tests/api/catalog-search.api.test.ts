@@ -283,8 +283,8 @@ describe("CATL-02 search and listing", () => {
       "page=0",
       "page=101",
       "pageSize=49",
-      "supplierType=exporter",
-      "sort=response_rate_desc",
+      // FF_SUPPLIER_TYPE_BUCKETS on (B-63 (a) approved, D-31): only the three buckets; stored-only values are 422.
+      "supplierType=buying_house",
       "moqMin=10&moqMax=5",
       "priceMin=10&priceMax=5",
       "verification=unverified",
@@ -296,6 +296,18 @@ describe("CATL-02 search and listing", () => {
       expect(res.status, qs).toBe(422);
       expect(body.error.code).toBe("VALIDATION_FAILED");
     }
+    // Off (production keeps approved flags off): the four stored types only, so the `exporter` bucket is 422.
+    await withFlag("FF_SUPPLIER_TYPE_BUCKETS", false, async () => {
+      const { res, body } = await search("supplierType=exporter");
+      expect(res.status).toBe(422);
+      expect(body.error.code).toBe("VALIDATION_FAILED");
+    });
+    // Off (production keeps approved flags off, B-23): no metrics, so sorting by response rate is 422.
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      const { res, body } = await search("sort=response_rate_desc");
+      expect(res.status).toBe(422);
+      expect(body.error.code).toBe("VALIDATION_FAILED");
+    });
     const { body } = await search(`category=${hidden.slug}`);
     expect(body.error.details.issues[0]).toMatchObject({ path: "category", code: "unknown_category" });
   });
@@ -311,13 +323,11 @@ describe("CATL-02 search and listing", () => {
     });
   });
 
-  it("FF_SUPPLIER_METRICS on: response_rate_desc is accepted", async () => {
-    await withFlag("FF_SUPPLIER_METRICS", true, async () => {
-      expect((await search(`category=${root.id}&sort=response_rate_desc`)).res.status).toBe(200);
-    });
+  it("FF_SUPPLIER_METRICS on (approved B-23, D-31): response_rate_desc is accepted", async () => {
+    expect((await search(`category=${root.id}&sort=response_rate_desc`)).res.status).toBe(200);
   });
 
-  it("cards carry the contract fields (live version, supplier ref, display price; metrics null while flag off)", async () => {
+  it("cards carry the contract fields (live version, supplier ref, display price; metrics fields, null until CRON-11 sets them)", async () => {
     const { body } = await search(`q=${JK}&category=${root.id}`);
     const card = body.items[0];
     expect(card).toMatchObject({
@@ -329,9 +339,15 @@ describe("CATL-02 search and listing", () => {
       moq: 300,
       availability: "in_stock",
       featured: true,
-      supplier: { verificationLevel: "verified", metrics: null, companyType: "manufacturer" },
+      // FF_SUPPLIER_METRICS on (approved B-23, D-31): the metric fields exist, null while nothing has been computed.
+      supplier: { verificationLevel: "verified", metrics: { responseRate: null, avgResponseHours: null, onTimeRate: null }, companyType: "manufacturer" },
     });
     expect(card.id).toMatch(/^PRD-\d+$/);
     expect(card.supplier.id).toMatch(/^SUP-\d+$/);
+    // Off (production keeps approved flags off): metrics null, shown as "—".
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      const off = await search(`q=${JK}&category=${root.id}`);
+      expect(off.body.items[0].supplier.metrics).toBeNull();
+    });
   });
 });

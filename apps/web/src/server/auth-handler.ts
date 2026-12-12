@@ -23,6 +23,8 @@ import {
   AUTH_BODY_SCHEMAS,
   MAX_FAILED_SIGN_INS,
   OTP_RESEND_COOLDOWN_SECONDS,
+  PASSWORD_EQUALS_EMAIL_MESSAGE,
+  passwordEqualsEmail,
   changePasswordSchema,
   revokeSessionSchema,
   twoFactorDisableSchema,
@@ -287,6 +289,21 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
       requestId,
     );
   }
+  // BR-AUTH-12 (FF_AUTH_POLICY): the password must not be the e-mail. Sign-up compares with the e-mail in the same
+  // body, so the answer reveals nothing about other accounts; AUTH-08 and AUTH-12 check below once the account is known.
+  const passwordIsEmail = () =>
+    authError(400, "PASSWORD_EQUALS_EMAIL", PASSWORD_EQUALS_EMAIL_MESSAGE, {
+      issues: [{ path: path === "/sign-up/email" ? "password" : "newPassword", code: "password_equals_email", message: PASSWORD_EQUALS_EMAIL_MESSAGE }],
+    });
+  if (
+    policy.passwordNotEmail &&
+    path === "/sign-up/email" &&
+    typeof body?.password === "string" &&
+    typeof body.email === "string" &&
+    passwordEqualsEmail(body.password, body.email)
+  ) {
+    return withHeaders(passwordIsEmail(), requestId);
+  }
 
   const auth = await getAuth();
 
@@ -316,6 +333,14 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
       }
       const early = await accountSecurityPreflight(path, pre, body, meta);
       if (early) return withHeaders(early, requestId);
+      if (
+        policy.passwordNotEmail &&
+        path === "/change-password" &&
+        typeof body?.newPassword === "string" &&
+        passwordEqualsEmail(body.newPassword, pre.user.email)
+      ) {
+        return withHeaders(passwordIsEmail(), requestId);
+      }
     }
   }
 
@@ -373,6 +398,12 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
     blockedByLock = true;
     forwarded = withJsonBody(req, { ...body, password: randomBytes(32).toString("base64url") });
   }
+  if (path === "/sign-in/email" && body && policy.browserSessionWithoutRememberMe && body.rememberMe !== true) {
+    // BR-AUTH-12 (FF_AUTH_POLICY): no remember-me (unticked or omitted) means a browser session of at most 24 h.
+    // Better Auth then sets the session cookie without Max-Age, keeps the session at 24 h and never extends it.
+    const sent = forwarded === req ? body : ((await readJson(forwarded)) ?? body);
+    forwarded = withJsonBody(req, { ...sent, rememberMe: false });
+  }
 
   if (path === "/email-otp/send-verification-otp" && email) {
     const wait = await claimResendSlot(email);
@@ -405,6 +436,11 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
       select: { value: true },
     });
     resetUserId = v?.value ?? null;
+    if (policy.passwordNotEmail && resetUserId && typeof body.newPassword === "string") {
+      // Only a valid, unexpired-or-not token reaches this check, and its holder was sent the link at that e-mail.
+      const u = await db().user.findUnique({ where: { id: resetUserId }, select: { email: true } });
+      if (u && passwordEqualsEmail(body.newPassword, u.email)) return withHeaders(passwordIsEmail(), requestId);
+    }
   }
 
   // AUTH-14: AUTH-13 never hands out tokens, so the wrapper resolves the (already checked) id to its token.
@@ -746,6 +782,14 @@ async function recordFailedSignIn(
   meta: { ip: string | null; userAgent: string | null },
 ): Promise<boolean> {
   return db().$transaction(async (tx) => {
+    // B-24 / BR-AUTH-07 (D-31): a timed lock that has run out starts a fresh count of 5 attempts. Without this the
+    // count stayed at 5 after expiry and the next single wrong password locked the account again, which is stricter
+    // than the approved rule and makes it easier to keep someone else locked out. The until-reset lock (flag off)
+    // never expires here, so it is unaffected.
+    await tx.user.updateMany({
+      where: { id: userId, lockedUntil: { lte: now() } },
+      data: { failedLoginCount: 0, lockedUntil: null },
+    });
     const { failedLoginCount: count } = await tx.user.update({
       where: { id: userId },
       data: { failedLoginCount: { increment: 1 } },

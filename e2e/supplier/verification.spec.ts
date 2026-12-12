@@ -153,6 +153,24 @@ test.describe("@WF-034 @WF-087 verification journeys", () => {
     await expectNoAxeViolations(page);
 
     await vc.getByRole("radio", { name: "Verified Exporter (ERC)" }).click();
+    // FF_VERIFICATION_SUBMIT_CHECK (B-49 (a) approved, BR-VER-19): every document the level needs must be uploaded
+    // first; the panel lists the missing ones and nothing is submitted.
+    await vc.getByTestId("verification-submit").click();
+    const missing = vc.getByTestId("verification-submit-panel").getByRole("listitem");
+    await expect(missing).toHaveText([
+      "Upload the TIN / BIN certificate.",
+      "Upload the Ownership proof.",
+      "Upload the Factory evidence (photos or lease).",
+      "Upload the Export Registration Certificate (ERC).",
+    ]);
+    await expect(vc.getByTestId("verification-case-status")).toHaveText("Not Started");
+    expect((await db.verificationCase.findUniqueOrThrow({ where: { id: s.caseId } })).status).toBe(
+      "not_started",
+    );
+    for (const kind of ["tin_bin", "ownership", "factory_evidence", "erc"]) {
+      const r = await uploadInChecklist(page, "verification-checklist", kind, pdfFile(`${kind}.pdf`));
+      await expect(r).toHaveAttribute("data-status", "pending_review");
+    }
     await vc.getByTestId("verification-submit").click();
     await expect(vc.getByTestId("verification-case-status")).toHaveText("Submitted");
     await expect(vc.getByRole("list", { name: "Status history" })).toContainText(
@@ -208,6 +226,10 @@ test.describe("@WF-034 @WF-087 verification journeys", () => {
     const s = await createSupplier({ tag: "vc-resub", caseStatus: "submitted" });
     await signInFresh(page, s.owner.email);
     await page.goto("/supplier");
+    // A submitted "Verified" case holds the level's documents (FF_VERIFICATION_SUBMIT_CHECK, B-49 (a) approved: a
+    // resubmission is checked too).
+    for (const kind of ["trade_license", "tin_bin", "ownership", "factory_evidence"])
+      await apiAddDocument(page, kind, pdfFile(`${kind}.pdf`));
     const doc = await apiAddDocument(page, "erc", pdfFile("erc-cropped.pdf"));
     await requestInfo(s.caseId, doc.id, "ERC copy is cropped. Please upload all pages.");
 

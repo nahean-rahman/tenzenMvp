@@ -89,9 +89,10 @@ test.describe("@WF-100 @WF-101 invoices", () => {
     await expect(list).toContainText(`PI-${w.tok.slice(0, 6)}`);
     await expect(list).toContainText("Proforma invoice");
     await expect(list).toContainText("$10,500.00");
-    // FF_INVOICE_STATUS off (B-98): the order's payment status, never Unpaid / Paid.
-    await expect(list).toContainText("Order payment");
-    await expect(list).not.toContainText(/Unpaid|Partially Paid|Overdue/);
+    // FF_INVOICE_STATUS on (B-98 approved D-31, BR-FIN-23): the invoice's own status, derived from the order payment
+    // (nothing received yet, no due date passed → Unpaid), instead of the order's payment status.
+    await expect(list).toContainText("Unpaid");
+    await expect(list).not.toContainText(/Partially Paid|Overdue|Order payment/);
     await checkPage(page, "invoice list");
 
     // Type filter with no match → "No invoices match" → Clear Filters.
@@ -189,7 +190,8 @@ test.describe("@WF-100 @WF-101 invoices", () => {
     await open(page, `${INVOICES}/${invId}`);
     await expect(page).toHaveTitle(`${invId} | Invoices | Admin Console | Tenzen.shop`);
     await expect(page.getByTestId("invoice-payment")).toContainText("Not recorded");
-    await expect(page.getByTestId("invoice-status")).toContainText("Order payment");
+    // FF_INVOICE_STATUS on (B-98 approved D-31): nothing received yet → Unpaid.
+    await expect(page.getByTestId("invoice-status")).toHaveText("StatusUnpaid");
     // The record as INV-04 left it: facts, the uploaded file and its authorised download (INV-03 302 → the PDF).
     const number = `CI-${w.tok.slice(0, 6)}`;
     await expect(page.getByRole("heading", { level: 1 })).toContainText(invId);
@@ -227,6 +229,8 @@ test.describe("@WF-100 @WF-101 invoices", () => {
       `LC-${w.tok.slice(0, 8).toUpperCase()}`,
     );
     await expect(page.getByTestId("invoice-record-receipt")).toHaveCount(0);
+    // B-98: the received amount covers the invoice amount → Paid.
+    await expect(page.getByTestId("invoice-status")).toHaveText("StatusPaid");
     const row = await db.payment.findUniqueOrThrow({ where: { id: p.id } });
     expect(row.status).toBe("received");
     expect(row.receivedAmountMinor).toBe(1_050_000n);
@@ -402,7 +406,10 @@ test.describe("@WF-102 settlements", () => {
     await expect(
       page.getByTestId("finance-nav").getByRole("link", { name: "Settlements" }),
     ).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("button", { name: /Import|Reconcil/ })).toHaveCount(0); // B-18
+    // FF_BANK_RECONCILIATION on (B-18 approved D-31): the bank reconciliation panel with Import Bank Statement (the
+    // import and match journey is in wf-071-102-d31-finance.spec.ts).
+    await expect(page.getByTestId("bank-reconciliation")).toBeVisible();
+    await expect(page.getByTestId("import-statement")).toHaveText("Import Bank Statement");
     await settlementSearch(page, w.tok);
     for (const s of [sPaid, sProc, sFail])
       await expect(shown(page.getByTestId(`review-${s.publicId}`))).toBeVisible();
@@ -442,7 +449,10 @@ test.describe("@WF-102 settlements", () => {
       "href",
       `/admin/orders/${c1.order.publicId}`,
     );
-    await expect(d).not.toContainText("Fees"); // FF_PLATFORM_FEE off (B-17)
+    // FF_PLATFORM_FEE on (B-17 approved D-31, BR-FIN-07): the fee line shows, 0 % in V1 (gross = net above).
+    await expect(d).toContainText("Fees$0.00");
+    // FF_BANK_RECONCILIATION on (B-18): a paid settlement offers Record Reconciliation (STL-08).
+    await expect(page.getByTestId("settlement-reconcile")).toHaveText("Record Reconciliation");
     for (const a of ["approve", "mark-paid", "mark-failed", "retry"])
       await expect(page.getByTestId(`settlement-${a}`)).toHaveCount(0);
     await checkPage(page, "paid settlement");
@@ -506,9 +516,19 @@ test.describe("@WF-102 settlements", () => {
       supplierId: w.supplier.publicId,
       paymentIds: [c.payment.id],
     });
-    // FF_SETTLEMENT_GUARDS is off (B-99): created without a bank account on file; the record warns.
-    expect(r.status, JSON.stringify(r.body)).toBe(201);
-    const id = (r.body as { id: string }).id;
+    // FF_SETTLEMENT_GUARDS on (B-99 approved D-31, BR-FIN-24): STL-02 refuses a batch for a supplier with no
+    // active payout bank account (422 bank_account_missing) and creates nothing.
+    expect(r.status, JSON.stringify(r.body)).toBe(422);
+    expect(r.reason).toBe("bank_account_missing");
+    expect(await db.settlement.count({ where: { supplierId: w.supplier.id } })).toBe(0);
+    // A batch recorded before the account went away (bank snapshot empty) still warns before the payout.
+    const legacy = await finSettlement(
+      w,
+      [{ id: c.payment.id, orderId: c.order.id, amountMinor: c.payment.amountMinor }],
+      { status: "processing" },
+    );
+    await db.settlement.update({ where: { id: legacy.id }, data: { bankLast4: null } });
+    const id = legacy.publicId;
     await open(page, `${SETTLEMENTS}/${id}`);
     await expect(page.getByText("No payout bank account on file")).toBeVisible();
     await expect(page.getByTestId("settlement-detail")).toContainText("Not on file");
@@ -593,8 +613,10 @@ test.describe("@WF-103 payment methods and currency rates", () => {
       await staffPage(p, [role]);
       await p.goto(CURRENCY);
       await ready(p);
-      if ((await p.getByTestId("page-permission-denied").count()) !== 1)
-        failures.push(`${role}: page not denied`);
+      // B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE): a support-only user holds no Admin console, so the
+      // shell denies it (console-level Permission Denied) before the page checks its own key.
+      const denial = role === "support" ? "permission-denied" : "page-permission-denied";
+      if ((await p.getByTestId(denial).count()) !== 1) failures.push(`${role}: page not denied`);
       if ((await p.getByTestId("rate-edit").count()) !== 0) failures.push(`${role}: editor shown`);
       const put = await api(p, "PUT", "/api/v1/admin/settings/fx-rates/USD-BDT", { rate: "1.00" });
       if (put.status !== 403) failures.push(`${role}: FX-03 ${put.status}`);

@@ -13,7 +13,7 @@ import { TEST_PASSWORD, createUser } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { NEEDS_STAFF_FIXTURE, REMOTE, authPost } from "../remote";
 import { createSupplier } from "../supplier/helpers";
-import { db, loaded, ready, shown, staffPage } from "./fixtures";
+import { db, expectSupportConsoleOnly, loaded, ready, shown, staffPage } from "./fixtures";
 
 test.beforeEach(() => {
   test.skip(REMOTE, NEEDS_STAFF_FIXTURE);
@@ -117,7 +117,6 @@ test.describe("@WF-067 trade monitoring roles and states (T3-33)", () => {
       { role: "moderator", flag: true, manage: false },
       { role: "verification", flag: false, manage: false },
       { role: "disputes", flag: false, manage: false },
-      { role: "support", flag: false, manage: false },
     ];
     for (const e of matrix) {
       const page = await rolePage(browser, [e.role]);
@@ -135,11 +134,25 @@ test.describe("@WF-067 trade monitoring roles and states (T3-33)", () => {
         if (kind === "inquiry") {
           await expect(page.getByTestId("suspend-buyer"), `${label} suspend`).toHaveCount(e.manage ? 1 : 0);
         }
-        await expect(page.getByTestId("escalate"), label).toHaveCount(0);
+        // FF_TRADE_ESCALATION on (B-75 approved D-31): Escalate Case for the roles that manage trade (ATRD-08);
+        // FF_TRADE_HOLD stays off, so there is never a Release.
+        await expect(page.getByTestId("escalate"), label).toHaveCount(e.manage ? 1 : 0);
         await expect(page.getByTestId("release-held"), label).toHaveCount(0);
       }
       await page.context().close();
     }
+
+    // B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE): a support-only user holds no Admin console, so the trade
+    // details are denied by the shell (support reads trade records through /support/search instead).
+    const sup = await rolePage(browser, ["support"]);
+    for (const path of [`/admin/inquiries/${t.inquiry}`, `/admin/quotations/${t.quotation}`]) {
+      await sup.goto(path);
+      await ready(sup);
+      await expectSupportConsoleOnly(sup, path);
+      await expect(sup.getByTestId("trade-detail-inquiry")).toHaveCount(0);
+      await expect(sup.getByTestId("trade-detail-quotation")).toHaveCount(0);
+    }
+    await sup.context().close();
 
     const fin = await rolePage(browser, ["finance"]);
     for (const path of [`/admin/inquiries/${t.inquiry}`, `/admin/quotations/${t.quotation}`]) {

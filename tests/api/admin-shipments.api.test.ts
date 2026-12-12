@@ -24,6 +24,7 @@ import { POST as openExcRoute } from "../../apps/web/src/app/api/v1/admin/shipme
 import { PATCH as updateExcRoute } from "../../apps/web/src/app/api/v1/admin/shipments/[shipmentId]/exceptions/[exceptionId]/route";
 import { GET as contentRoute } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/content/route";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
+import { isoWeekOf } from "../../apps/web/src/server/services/admin-shipments";
 import { call, db, json, type Jar } from "./_helpers";
 import { buyerMemberOf, makeBuyerCompany } from "./_buyer";
 import { supplier as makeSupplier } from "./_catalog";
@@ -148,7 +149,7 @@ describe("access", () => {
 
 // ---- ASHP-01 / 02 -------------------------------------------------------------------------------------------------
 describe("ASHP-01 tabs and ASHP-02 detail", () => {
-  it("06 §10 tabs with counts; filters; detail with events, notes, buyer identity; incidents null with the flag off", async () => {
+  it("06 §10 tabs with counts; filters; detail with events, notes, buyer identity; incidents listed with FF_SHIPMENT_INCIDENTS on, null with it off", async () => {
     const transit = await withShipment("in_transit", "in_transit");
     const missing = await withShipment("in_transit", "departed", { tracking: null });
     const delayed = await withShipment("shipped", "departed", { delayed: true });
@@ -175,7 +176,13 @@ describe("ASHP-01 tabs and ASHP-02 detail", () => {
     const d = shipmentSchema.parse(await json(await detail(S("support").jar, transit.shipment.publicId)));
     expect(d.events.map((e) => e.status)).toEqual(["in_transit"]);
     expect(d.notes!.map((n) => n.body)).toEqual(["Vessel re-routed via Colombo"]);
-    expect(d.incidents).toBeNull();
+    // FF_SHIPMENT_INCIDENTS (approved D-31) on by default: the incident list is present (none recorded yet).
+    expect(d.incidents).toEqual([]);
+    // Off branch (production keeps the flag off): no incident list at all.
+    await withFlag("FF_SHIPMENT_INCIDENTS", false, async () => {
+      const off = shipmentSchema.parse(await json(await detail(S("support").jar, transit.shipment.publicId)));
+      expect(off.incidents).toBeNull();
+    });
     expect(d.buyerInfo?.company.id).toBe(buyerCo.publicId);
     expect(d.actions).toMatchObject({ nudge: false, addNote: false, markDelivered: false });
     const opsView = shipmentSchema.parse(await json(await detail(S("operations").jar, transit.shipment.publicId)));
@@ -227,6 +234,60 @@ describe("T4-35b ASHP-01 exception causes and ASHP-02 hold / nudge flags", () =>
     expect(adminShipmentPageSchema.parse(await json(await call(listRoute, `/api/v1/admin/shipments?buyerId=${none.publicId}`, { jar: S("support").jar }))).exceptionCauses).toEqual([]);
   });
 
+  it("D-31 onTimePerformance (WF-070, BR-ADM-08): null while FF_SUPPLIER_METRICS is off; on: 4 ISO weeks, ETA-day boundary, filters apply", async () => {
+    const tag = randomUUID().slice(0, 6);
+    const own = await makeBuyerCompany(`ashp-ontime-${tag}`);
+    const ownBuyer = await buyerMemberOf(own.id, "owner", `ashp-t-${tag}`);
+    const C = isoWeekOf(new Date()).start.getTime();
+    const dayIso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    const mk = async (deliveredAt: number, eta: number | null) => {
+      const order = await db.order.create({
+        data: {
+          id: randomUUID(), buyerCompanyId: own.id, supplierId: sup.id, createdById: ownBuyer.id, placedByUserId: ownBuyer.id,
+          status: "delivered", subtotalMinor: 1000n, totalMinor: 1000n, currency: "USD", deliveredAt: new Date(deliveredAt),
+        },
+      });
+      await db.shipment.create({
+        data: {
+          id: randomUUID(), orderId: order.id, method: "air", status: "delivered", trackingNumber: `TRK${randomUUID().slice(0, 6)}`,
+          deliveredAt: new Date(deliveredAt), eta: eta === null ? null : new Date(`${dayIso(eta)}T00:00:00Z`),
+        },
+      });
+    };
+    await mk(C, C - DAY); // this week, Monday 00:00, ETA was Sunday → delayed (the ETA day ended at 00:00)
+    await mk(C - 6 * DAY - 1, C - 6 * DAY - DAY); // last week, last instant of the ETA day → on time
+    await mk(C - 5 * DAY, C - 7 * DAY); // last week, 2 days late → delayed
+    await mk(C - 6 * DAY, null); // no ETA → not counted
+    await mk(C - 21 * DAY, C - 20 * DAY); // 3 weeks ago, early → on time
+    await mk(C - 21 * DAY - 1, C - 20 * DAY); // the week before the window → not counted
+    await mk(Date.now() + 2 * DAY, Date.now() + 3 * DAY); // stamped after the clock → not counted
+    const pageOf = async () =>
+      adminShipmentPageSchema.parse(await json(await call(listRoute, `/api/v1/admin/shipments?buyerId=${own.publicId}&limit=1`, { jar: S("finance").jar })));
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      expect((await pageOf()).onTimePerformance).toBeNull();
+    });
+    await withFlag("FF_SUPPLIER_METRICS", true, async () => {
+      const week = (k: number) => ({ weekStart: dayIso(C - k * 7 * DAY), label: isoWeekOf(new Date(C - k * 7 * DAY)).label });
+      expect((await pageOf()).onTimePerformance).toEqual([
+        { ...week(3), onTime: 1, delayed: 0 },
+        { ...week(2), onTime: 0, delayed: 0 },
+        { ...week(1), onTime: 1, delayed: 1 },
+        { ...week(0), onTime: 0, delayed: 1 },
+      ]);
+      const none = await makeBuyerCompany(`ashp-ontime-none-${tag}`);
+      const empty = adminShipmentPageSchema.parse(await json(await call(listRoute, `/api/v1/admin/shipments?buyerId=${none.publicId}`, { jar: S("support").jar })));
+      expect(empty.onTimePerformance!.map((w) => w.onTime + w.delayed)).toEqual([0, 0, 0, 0]);
+    });
+  });
+
+  it("isoWeekOf: Monday start (UTC) and ISO week numbers across a year boundary", () => {
+    expect(isoWeekOf(new Date("2026-11-19T12:00:00Z"))).toEqual({ start: new Date("2026-11-16T00:00:00Z"), label: "W47" });
+    expect(isoWeekOf(new Date("2026-11-16T00:00:00Z")).start).toEqual(new Date("2026-11-16T00:00:00Z"));
+    expect(isoWeekOf(new Date("2026-11-15T23:59:59Z")).start).toEqual(new Date("2026-11-09T00:00:00Z"));
+    expect(isoWeekOf(new Date("2027-01-01T00:00:00Z")).label).toBe("W53"); // Fri 1 Jan 2027 is in 2026-W53
+    expect(isoWeekOf(new Date("2025-12-29T00:00:00Z")).label).toBe("W1"); // Mon 29 Dec 2025 starts 2026-W01
+  });
+
   it("actions.hold follows admin.orders.hold and the order status; nudgeSupplier / nudgeBuyer follow the ASHP-03 targets", async () => {
     const transit = await withShipment("in_transit", "in_transit");
     const awaiting = await withShipment("delivered", "delivered");
@@ -262,7 +323,8 @@ describe("ASHP-03 nudge", () => {
     expect(r.status).toBe(200);
     const res = reminderResultSchema.parse(await json(r));
     expect(res.recipientCount).toBe(1);
-    expect(res.nextAllowedAt).toBeNull();
+    // B-89 approved (D-31): FF_REMINDER_LIMITS is on by default, so the result names the next allowed time.
+    expect(res.nextAllowedAt).toEqual(expect.any(String));
     expect(await noticesOf(supOwner.id, "shipment.nudge_supplier")).toHaveLength(1);
     const bad = await post(nudgeRoute, S("operations").jar, path(live.shipment.publicId), p(live.shipment.publicId), { target: "buyer" });
     expect(bad.status).toBe(409);
@@ -277,14 +339,21 @@ describe("ASHP-03 nudge", () => {
     expect(await auditActions(live.shipment.id)).toEqual(["shipment.reminded"]);
     expect((await db.shipment.findUniqueOrThrow({ where: { id: live.shipment.id } })).lastStaffNudgeAt).not.toBeNull();
 
-    await withFlag("FF_REMINDER_LIMITS", true, async () => {
-      const again = await post(nudgeRoute, S("operations").jar, path(live.shipment.publicId), p(live.shipment.publicId), { target: "supplier" });
-      expect(again.status).toBe(429);
-      expect((await json(again)).error.details.reason).toBe("reminder_too_soon");
-      // The other side of another order is not limited.
-      const fresh = await withShipment("in_transit", "in_transit");
-      const ok = reminderResultSchema.parse(await json(await post(nudgeRoute, S("operations").jar, path(fresh.shipment.publicId), p(fresh.shipment.publicId), { target: "supplier" })));
-      expect(ok.nextAllowedAt).toEqual(expect.any(String));
+    const again = await post(nudgeRoute, S("operations").jar, path(live.shipment.publicId), p(live.shipment.publicId), { target: "supplier" });
+    expect(again.status).toBe(429);
+    expect((await json(again)).error.details.reason).toBe("reminder_too_soon");
+    // The other side of another order is not limited.
+    const fresh = await withShipment("in_transit", "in_transit");
+    const ok = reminderResultSchema.parse(await json(await post(nudgeRoute, S("operations").jar, path(fresh.shipment.publicId), p(fresh.shipment.publicId), { target: "supplier" })));
+    expect(ok.nextAllowedAt).toEqual(expect.any(String));
+
+    // Off branch (production keeps FF_REMINDER_LIMITS off): no per-order limit and no next allowed time.
+    const sentBefore = (await noticesOf(supOwner.id, "shipment.nudge_supplier")).length;
+    await withFlag("FF_REMINDER_LIMITS", false, async () => {
+      const repeat = await post(nudgeRoute, S("operations").jar, path(live.shipment.publicId), p(live.shipment.publicId), { target: "supplier" });
+      expect(repeat.status).toBe(200);
+      expect(reminderResultSchema.parse(await json(repeat)).nextAllowedAt).toBeNull();
+      expect(await noticesOf(supOwner.id, "shipment.nudge_supplier")).toHaveLength(sentBefore + 1);
     });
   });
 });
@@ -358,19 +427,39 @@ describe("ASHP-06 / ASHP-07 exceptions (FF_ORDER_EXCEPTION_RULES / FF_SHIPMENT_I
 
   it("404 while both flags are off", async () => {
     const { shipment } = await withShipment("in_transit", "in_transit");
-    expect((await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs" })).status).toBe(404);
-    expect((await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved" })).status).toBe(404);
+    await withFlag("FF_ORDER_EXCEPTION_RULES", false, async () => {
+      await withFlag("FF_SHIPMENT_INCIDENTS", false, async () => {
+        expect((await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs" })).status).toBe(404);
+        expect((await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved" })).status).toBe(404);
+        const d = shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId)));
+        expect(d.actions).toMatchObject({ openException: false, resolveException: false });
+        expect(d.exceptionFlag).toBeNull();
+      });
+    });
   });
 
   it("FF_ORDER_EXCEPTION_RULES: flag-only exception, one at a time, resolve via `current`, signal shown", async () => {
     const { shipment } = await withShipment("in_transit", "in_transit");
+    await withFlag("FF_SHIPMENT_INCIDENTS", false, async () => {
     await withFlag("FF_ORDER_EXCEPTION_RULES", true, async () => {
+      // WF-098 actions: Operations may set the flag; Finance (view only) may not.
+      expect(shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId))).actions).toMatchObject({ openException: true, resolveException: false });
+      expect(shipmentSchema.parse(await json(await detail(S("finance").jar, shipment.publicId))).actions).toMatchObject({ openException: false, resolveException: false });
+      // Incident fields need FF_SHIPMENT_INCIDENTS (422 incidents_off), nothing written.
+      const off = await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs", impact: "ETA +3 days" });
+      expect(off.status).toBe(422);
+      expect((await json(off)).error.details.issues[0]).toMatchObject({ path: "impact", code: "incidents_off" });
+      expect(await auditActions(shipment.id)).toEqual([]);
       expect((await open(S("finance").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs" })).status).toBe(403);
       const r = await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held at Hamburg customs" });
       expect(r.status).toBe(201);
       expect(shipmentExceptionSchema.parse(await json(r))).toMatchObject({ id: null, type: "customs_hold", status: "open" });
       expect((await open(S("operations").jar, shipment.publicId, { type: "lost", note: "Container missing" })).status).toBe(409);
-      expect(shipmentSchema.parse(await json(await detail(S("support").jar, shipment.publicId))).exception).toBe("customs_hold");
+      const flagged = shipmentSchema.parse(await json(await detail(S("support").jar, shipment.publicId)));
+      expect(flagged.exception).toBe("customs_hold");
+      expect(flagged.exceptionFlag).toMatchObject({ id: null, type: "customs_hold", status: "open", note: "Held at Hamburg customs" });
+      expect(shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId))).actions).toMatchObject({ openException: false, resolveException: true });
+      expect((await patch(S("operations").jar, shipment.publicId, "current", { comment: "Broker called" })).status).toBe(422);
       expect((await patch(S("operations").jar, shipment.publicId, "current", { note: "Broker contacted" })).status).toBe(200);
       const res = await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved", resolutionNote: "Released by customs" });
       expect(res.status).toBe(200);
@@ -378,6 +467,47 @@ describe("ASHP-06 / ASHP-07 exceptions (FF_ORDER_EXCEPTION_RULES / FF_SHIPMENT_I
       expect((await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved" })).status).toBe(409);
       expect((await patch(S("operations").jar, shipment.publicId, "EXC-1001", { status: "resolved" })).status).toBe(404);
       expect(await auditActions(shipment.id)).toEqual(["shipment.exception_opened", "shipment.exception_updated", "shipment.exception_updated"]);
+      expect(shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId))).exceptionFlag).toBeNull();
+    });
+    });
+  });
+
+  it("FF_SHIPMENT_INCIDENTS (B-32): type, severity, impact, evidence and a timeline (opened, updated, comment, resolved)", async () => {
+    const { shipment } = await withShipment("in_transit", "in_transit");
+    await withFlag("FF_SHIPMENT_INCIDENTS", true, async () => {
+      const r = await open(S("operations").jar, shipment.publicId, { type: "customs_hold", note: "Held for inspection at Hamburg", severity: "high", impact: "ETA 03 → 06 Dec (+3 days)" });
+      expect(r.status).toBe(201);
+      const exc = shipmentExceptionSchema.parse(await json(r));
+      expect(exc).toMatchObject({ type: "customs_hold", severity: "high", impact: "ETA 03 → 06 Dec (+3 days)", status: "open" });
+      expect(exc.timeline!.map((e) => [e.kind, e.note])).toEqual([["opened", "Held for inspection at Hamburg"]]);
+      expect(exc.timeline![0]!.actor).toMatchObject({ id: S("operations").id, kind: "staff" });
+      // Defaults: severity medium, no impact.
+      const u1 = await patch(S("operations").jar, shipment.publicId, exc.id!, { severity: "medium", impact: "ETA +2 days" });
+      expect(u1.status).toBe(200);
+      const u2 = await patch(S("operations").jar, shipment.publicId, exc.id!, { comment: "Carrier notice received" });
+      expect(u2.status).toBe(200);
+      expect((await patch(S("finance").jar, shipment.publicId, exc.id!, { comment: "Not allowed" })).status).toBe(403);
+      const d = shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId)));
+      expect(d.incidents![0]).toMatchObject({ id: exc.id, severity: "medium", impact: "ETA +2 days" });
+      expect(d.incidents![0]!.timeline!.map((e) => e.kind)).toEqual(["opened", "updated", "comment"]);
+      expect(d.actions).toMatchObject({ openException: false, resolveException: true });
+      const res = await patch(S("operations").jar, shipment.publicId, exc.id!, { status: "resolved", resolutionNote: "Released by customs" });
+      const done = shipmentExceptionSchema.parse(await json(res));
+      expect(done.timeline!.map((e) => [e.kind, e.note])).toEqual([
+        ["opened", "Held for inspection at Hamburg"],
+        ["updated", "Changed impact, severity."],
+        ["comment", "Carrier notice received"],
+        ["resolved", "Released by customs"],
+      ]);
+      expect(await db.shipmentExceptionEvent.count({ where: { exception: { publicId: exc.id! } } })).toBe(4);
+      expect(shipmentSchema.parse(await json(await detail(S("operations").jar, shipment.publicId))).actions).toMatchObject({ openException: true, resolveException: false });
+      // Resolving through `current` resolves the open incident too, with its timeline row.
+      const again = shipmentExceptionSchema.parse(await json(await open(S("operations").jar, shipment.publicId, { type: "lost", note: "Container not found at port" })));
+      expect(again.severity).toBe("medium");
+      expect((await patch(S("operations").jar, shipment.publicId, "current", { status: "resolved", resolutionNote: "Found at the depot" })).status).toBe(200);
+      const inc = await db.shipmentException.findFirstOrThrow({ where: { publicId: again.id! }, include: { events: true } });
+      expect(inc.status).toBe("resolved");
+      expect(inc.events.map((e) => e.kind).sort()).toEqual(["opened", "resolved"]);
     });
   });
 

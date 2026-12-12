@@ -156,7 +156,9 @@ export async function moveTicket(t: TradeContext, row: LockedTicket, m: TicketMo
     if (cols.resolutionDue instanceof Date) tk.resolutionDue = cols.resolutionDue;
     if (typeof cols.slaPausedMs === "bigint") tk.slaPausedMs = cols.slaPausedMs;
   }
-  if (typeof (m.data as { assigneeId?: unknown } | undefined)?.assigneeId === "string") tk.assigneeId = (m.data as { assigneeId: string }).assigneeId;
+  // A new assignee (assign) or none at all (unassign, B-30) is mirrored on the held row.
+  const nextAssignee = (m.data as { assigneeId?: unknown } | undefined)?.assigneeId;
+  if (typeof nextAssignee === "string" || nextAssignee === null) tk.assigneeId = nextAssignee;
   if (row !== tk) Object.assign(row, tk);
   return action;
 }

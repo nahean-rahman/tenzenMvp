@@ -25,3 +25,4 @@ packages/db/src/generated/
 lighthouse-reports/
 verify-output.log
 pnpm-audit-full.*
+.claude/worktrees/

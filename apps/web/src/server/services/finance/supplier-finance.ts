@@ -311,3 +311,106 @@ export async function exportSupplierFinance(ctx: Ctx, q: { report: "payments" | 
   });
   return { csv: toCsv(rows), fileName: `tenzen-${q.report}-${q.from}-${q.to}.csv` };
 }
+
+// ---- SFIN-06 ledger (D-31 B-18, BR-FIN-19; FF_BANK_RECONCILIATION, the route 404s otherwise) --------------------------
+export const LEDGER_MAX_ENTRIES = 5000;
+
+/** "0", "2.5" … the fee percentage of a settlement (fees / gross), for the ledger description. */
+const percentOf = (fees: bigint, gross: bigint): string => (gross > 0n ? String(Number((fees * 10_000n) / gross) / 100) : "0");
+
+/**
+ * WF-053 ledger: Paid settlements (credit = gross; reference STL-), their platform fee (debit; only with FF_PLATFORM_FEE
+ * on, "Platform commission 0%" in V1) and ADJ- adjustments (credit / debit with the reason). The running balance is
+ * summed per currency from the oldest entry (no conversion); the page is newest first. No payouts (D-03).
+ */
+export async function listSupplierLedger(ctx: Ctx, q: { cursor?: string; limit: number }) {
+  const { m, visible } = supplierScope(ctx);
+  const flags = await getFlags();
+  const [settlements, adjustments] = await Promise.all([
+    db().settlement.findMany({
+      where: { ...supplierSettlementsWhere(m.companyId), status: "paid", paidAt: { not: null } },
+      orderBy: [{ paidAt: "asc" }, { id: "asc" }],
+      take: LEDGER_MAX_ENTRIES,
+      select: {
+        publicId: true,
+        paidAt: true,
+        grossMinor: true,
+        feesMinor: true,
+        currency: true,
+        items: { select: { order: { select: { publicId: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 4 },
+      },
+    }),
+    db().ledgerAdjustment.findMany({
+      where: { supplierId: m.companyId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: LEDGER_MAX_ENTRIES,
+      select: { publicId: true, createdAt: true, direction: true, amountMinor: true, currency: true, reason: true },
+    }),
+  ]);
+  type Entry = {
+    at: Date;
+    seq: number;
+    kind: "settlement" | "fee" | "adjustment";
+    reference: string;
+    description: string;
+    currency: string;
+    delta: bigint;
+  };
+  const entries: Entry[] = [];
+  for (const s of settlements) {
+    const orders = [...new Set(s.items.map((i) => i.order.publicId))];
+    const shownOrders = orders.slice(0, 3).join(", ") + (orders.length > 3 ? ", …" : "");
+    entries.push({
+      at: s.paidAt!,
+      seq: 0,
+      kind: "settlement",
+      reference: s.publicId,
+      description: `Settlement — ${shownOrders} payment cleared`,
+      currency: s.currency,
+      delta: s.grossMinor,
+    });
+    if (flags.FF_PLATFORM_FEE)
+      entries.push({
+        at: s.paidAt!,
+        seq: 1,
+        kind: "fee",
+        reference: s.publicId,
+        description: `Platform commission ${percentOf(s.feesMinor, s.grossMinor)}%`,
+        currency: s.currency,
+        delta: -s.feesMinor,
+      });
+  }
+  for (const a of adjustments)
+    entries.push({
+      at: a.createdAt,
+      seq: 2,
+      kind: "adjustment",
+      reference: a.publicId,
+      description: `Manual adjustment — ${a.reason}`,
+      currency: a.currency,
+      delta: a.direction === "credit" ? a.amountMinor : -a.amountMinor,
+    });
+  entries.sort((x, y) => x.at.getTime() - y.at.getTime() || x.seq - y.seq || x.reference.localeCompare(y.reference));
+  const balance = new Map<string, bigint>();
+  const rows = entries.map((e) => {
+    const b = (balance.get(e.currency) ?? 0n) + e.delta;
+    balance.set(e.currency, b);
+    const debit = e.kind === "fee" || e.delta < 0n;
+    return {
+      date: e.at.toISOString(),
+      kind: e.kind,
+      reference: e.reference,
+      description: e.description,
+      debit: debit ? amountOrNull(visible, -e.delta, e.currency) : null,
+      credit: debit ? null : amountOrNull(visible, e.delta, e.currency),
+      balance: amountOrNull(visible, b, e.currency),
+    };
+  });
+  rows.reverse();
+  const offset = readOffset(q.cursor);
+  return {
+    items: rows.slice(offset, offset + q.limit),
+    nextCursor: rows.length > offset + q.limit ? offsetCursor(offset + q.limit) : null,
+    masked: !visible,
+  };
+}

@@ -1,6 +1,6 @@
 "use client";
 import Link from "@/components/link";
-import { CardGrid, RecordId, SupplierCard, VerificationBadge, metricText } from "@tenzen/ui";
+import { CardGrid, RatingSummary, RecordId, SupplierCard, VerificationBadge, metricText } from "@tenzen/ui";
 import { SendInquiryButton, useInquiryAction, type InquiryTarget } from "@/components/inquiry";
 import { SaveButton } from "./save-actions";
 import { PRIORITY_SUPPLIER_CARDS } from "./priority";
@@ -77,7 +77,8 @@ export function SupplierCardGrid({
 const cell = "px-3 py-3 text-left align-top";
 
 /**
- * WF-008 list view: one row per supplier (name + SUP- id, main categories, verification, location, response metrics
+ * WF-008 list view: one row per supplier (name + SUP- id, main categories, verification, location, rating (BR-ORD-26,
+ * "—" while FF_SUPPLIER_REVIEWS is off or without reviews), response metrics
  * "—" while FF_SUPPLIER_METRICS is off, Send Inquiry). The table scrolls inside its own focusable frame on narrow
  * screens, never the page.
  */
@@ -112,6 +113,9 @@ export function SupplierTable({
             </th>
             <th scope="col" className={cell}>
               Location
+            </th>
+            <th scope="col" className={cell}>
+              Rating
             </th>
             <th scope="col" className={cell}>
               Response rate
@@ -149,6 +153,15 @@ export function SupplierTable({
                   <VerificationBadge level={props.verificationLevel} />
                 </td>
                 <td className={cell}>{supplierPlace(s) ?? "—"}</td>
+                <td className={cell} data-testid="supplier-row-rating">
+                  {s.rating ? (
+                    <RatingSummary rating={s.rating} variant="compact" />
+                  ) : (
+                    <>
+                      —<span className="sr-only"> (no rating)</span>
+                    </>
+                  )}
+                </td>
                 <td className={cell}>
                   {metricText(props.responseRate)}
                   {props.responseRate == null ? (

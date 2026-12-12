@@ -151,6 +151,10 @@ export const SHIPMENT_DELAY_REASONS = [
 export type ShipmentDelayReason = (typeof SHIPMENT_DELAY_REASONS)[number];
 /** components/schemas/ShipmentExceptionType (BR-SHP-02). */
 export const SHIPMENT_EXCEPTION_TYPES = ["customs_hold", "lost", "damaged"] as const;
+/** components/schemas/ShipmentExceptionSeverity (WF-098 Low / Medium / High; B-32 incident records). */
+export const SHIPMENT_EXCEPTION_SEVERITIES = ["low", "medium", "high"] as const;
+/** components/schemas/ShipmentExceptionEventKind (WF-098 Incident Timeline, D-31 B-32). */
+export const SHIPMENT_EXCEPTION_EVENT_KINDS = ["opened", "updated", "comment", "resolved"] as const;
 /** components/schemas/OrderSourceKind */
 export const ORDER_SOURCE_KINDS = ["quotation", "direct", "inquiry", "reorder"] as const;
 /** components/schemas/OrderActor `kind`. */
@@ -217,6 +221,8 @@ export const orderParamsSchema = z.object({ orderId: orderIdSchema });
 export const shipmentParamsSchema = z.object({ shipmentId: shipmentIdSchema });
 /** AORD-13. */
 export const orderFlagParamsSchema = z.object({ orderId: orderIdSchema, flagId: uuidSchema });
+/** SORD-13 / SORD-14 (FF_ORDER_DOCUMENT_LOCKS). */
+export const orderDocumentParamsSchema = z.object({ orderId: orderIdSchema, documentId: uuidSchema });
 /** AORD-12 (FF_SHIPMENT_REASSIGN). */
 export const orderShipmentParamsSchema = z.object({
   orderId: orderIdSchema,
@@ -344,9 +350,22 @@ export const orderDraftUpdateSchema = z.strictObject({
   forwarderNote: z.string().trim().max(500).nullable().optional(),
 });
 export type OrderDraftUpdateInput = z.infer<typeof orderDraftUpdateSchema>;
+
+/**
+ * BR-ORD-27 (B-40, FF_DIRECT_ORDER_MOQ_CHECK): the WF-021 shipping options of a direct Draft = an incoterm from the
+ * products' incoterms. Given each product line's incoterm list: those every listing product offers; their union when
+ * they share none (so the buyer can still choose one a product offers); every incoterm when no product lists any.
+ * Always in INCOTERMS order.
+ */
+export function directOrderShippingOptions(lists: readonly (readonly string[])[]): (typeof INCOTERMS)[number][] {
+  const listed = lists.filter((l) => l.length > 0);
+  if (!listed.length) return [...INCOTERMS];
+  const common = INCOTERMS.filter((i) => listed.every((l) => l.includes(i)));
+  return common.length ? common : INCOTERMS.filter((i) => listed.some((l) => l.includes(i)));
+}
 /** components/schemas/OrderSubmitRequest (ORD-03). */
 export const orderSubmitRequestSchema = z.strictObject({ version: versionSchema });
-// components/schemas/ReasonRequest (ORD-07, SORD-04, AORD-06, AORD-08, AORD-09) and NoteCreate (AORD-11, ASHP-04,
+// components/schemas/ReasonRequest (ORD-07, SORD-04, AORD-06, AORD-08; AORD-09 takes DocumentUnlock since D-31) and NoteCreate (AORD-11, ASHP-04,
 // staff-only trade notes) are the M1 components: use `reasonRequestSchema` and `noteCreateSchema` from m1.ts.
 /** components/schemas/ConfirmDeliveryRequest (ORD-08). */
 export const confirmDeliveryRequestSchema = z.strictObject({
@@ -384,6 +403,10 @@ export const orderDocumentCreateSchema = z.strictObject({
   uploadId: uuidSchema,
   kind: z.enum(ORDER_DOCUMENT_KINDS),
   label: z.string().trim().min(1).max(120).optional(),
+});
+/** components/schemas/OrderDocumentReplace (SORD-14: the new file; kind and label stay those of the replaced document). */
+export const orderDocumentReplaceSchema = z.strictObject({
+  uploadId: uuidSchema,
 });
 const carrierName = z.string().trim().min(1).max(120);
 const trackingNumber = z.string().trim().min(3).max(64);
@@ -469,16 +492,27 @@ export const markDeliveredRequestSchema = z.strictObject({
   deliveredAt: isoDateTime.optional(),
   reason,
 });
-/** components/schemas/ShipmentExceptionCreate (ASHP-06, flagged). */
+/** WF-098 "Impact" line of an incident (free text, FF_SHIPMENT_INCIDENTS). */
+const incidentImpact = z.string().trim().min(3).max(500);
+/** components/schemas/ShipmentExceptionCreate (ASHP-06, flagged; `impact`, `severity` and evidence need FF_SHIPMENT_INCIDENTS). */
 export const shipmentExceptionCreateSchema = z.strictObject({
   type: z.enum(SHIPMENT_EXCEPTION_TYPES),
   note: z.string().trim().min(3).max(2000),
+  impact: incidentImpact.optional(),
+  severity: z.enum(SHIPMENT_EXCEPTION_SEVERITIES).optional(),
   evidenceUploadIds: uploadIds(5).optional(),
 });
-/** components/schemas/ShipmentExceptionUpdate (ASHP-07, flagged; at least one field). */
+export type ShipmentExceptionCreateInput = z.infer<typeof shipmentExceptionCreateSchema>;
+/**
+ * components/schemas/ShipmentExceptionUpdate (ASHP-07, flagged; at least one field). `impact`, `severity` and `comment`
+ * (a WF-098 timeline entry) exist on EXC- incidents only (FF_SHIPMENT_INCIDENTS).
+ */
 export const shipmentExceptionUpdateSchema = z
   .strictObject({
     note: z.string().trim().min(3).max(2000).optional(),
+    impact: incidentImpact.optional(),
+    severity: z.enum(SHIPMENT_EXCEPTION_SEVERITIES).optional(),
+    comment: z.string().trim().min(3).max(1000).optional(),
     status: z.enum(["resolved"]).optional(),
     resolutionNote: z.string().trim().min(3).max(1000).optional(),
   })
@@ -561,16 +595,21 @@ export const orderActorSchema = z.strictObject({
 });
 /** components/schemas/OrderShipTo */
 export const orderShipToSchema = z.strictObject({
+  /** BR-ORD-32 (B-69): how an order created on accept got it; absent on addresses chosen at checkout / ORD-13. */
+  source: z.enum(["default_address", "rfq_destination"]).optional(),
   addressId: uuidSchema.nullable().optional(),
   label: z.string().nullable().optional(),
   contactName: z.string().nullable().optional(),
   contactPhone: z.string().nullable().optional(),
-  line1: z.string(),
+  /** Absent only on an `rfq_destination` snapshot (country and port, no street address). */
+  line1: z.string().optional(),
   line2: z.string().nullable().optional(),
-  city: z.string(),
+  city: z.string().optional(),
   region: z.string().nullable().optional(),
   postcode: z.string().nullable().optional(),
-  country: countryCodeSchema,
+  country: countryCodeSchema.nullable(),
+  /** `rfq_destination` only: the RFQ destination port. */
+  port: z.string().nullable().optional(),
 });
 /** components/schemas/OrderLine */
 export const orderLineSchema = z.strictObject({
@@ -603,6 +642,8 @@ export const orderPaymentSchema = z.strictObject({
   receivedAt: dateTimeOrNull.optional(),
   clearanceEligibleAt: dateTimeOrNull.optional(),
   clearedAt: dateTimeOrNull.optional(),
+  /** B-13 (FF_PAYMENT_INSTALMENTS): instalment label, e.g. "Balance (70%)". */
+  label: z.string().nullable().optional(),
   createdAt: isoDateTime,
 });
 /** components/schemas/OrderDelivery */
@@ -665,6 +706,8 @@ export const orderEventSchema = z.strictObject({
   occurredAt: isoDateTime,
 });
 /** components/schemas/OrderDocument */
+/** components/schemas/DocumentUnlock (AORD-09, BR-ORD-34 approved D-31): Operations unlock ONE current locked document. */
+export const documentUnlockRequestSchema = z.strictObject({ documentId: uuidSchema, reason: reasonText });
 export const orderDocumentSchema = z.strictObject({
   id: uuidSchema,
   kind: z.enum(ORDER_DOCUMENT_KINDS),
@@ -867,10 +910,25 @@ const partyOrderShape = {
   /** T5-19: the order's disputes the caller may read (dispute-access), oldest first; empty otherwise. */
   disputes: z.array(orderDisputeRefSchema).max(50),
 };
+/** components/schemas/SupplierReview (ORD-14, BuyerOrder.review; BR-ORD-26, FF_SUPPLIER_REVIEWS). */
+export const supplierReviewSchema = z.strictObject({
+  id: uuidSchema,
+  orderId: orderIdSchema,
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().nullable().optional(),
+  createdAt: isoDateTime,
+});
+export type SupplierReview = z.infer<typeof supplierReviewSchema>;
 /** components/schemas/BuyerOrder (ORD-02/03/06/07). */
 export const buyerOrderSchema = orderCoreSchema.extend({
   supplier: tradeSupplierRefSchema,
   ...partyOrderShape,
+  /** BR-ORD-26: the order's supplier review; null when none or while FF_SUPPLIER_REVIEWS is off. */
+  review: supplierReviewSchema.nullable().optional(),
+  /** B-13 (FF_PAYMENT_INSTALMENTS): every payment row of the order when it was split into instalments; empty otherwise. */
+  instalments: z.array(orderPaymentSchema).max(20).optional(),
+  /** BR-ORD-27 (B-40): the direct Draft's incoterm choices with FF_DIRECT_ORDER_MOQ_CHECK on; null otherwise. */
+  shippingOptions: z.array(z.enum(INCOTERMS)).nullable().optional(),
   actions: buyerOrderActionsSchema,
 });
 export type BuyerOrder = z.infer<typeof buyerOrderSchema>;
@@ -955,14 +1013,6 @@ export const reorderResultSchema = z.strictObject({
       reason: z.enum(["product_unavailable"]),
     }),
   ),
-});
-/** components/schemas/SupplierReview (ORD-14, FF_SUPPLIER_REVIEWS). */
-export const supplierReviewSchema = z.strictObject({
-  id: uuidSchema,
-  orderId: orderIdSchema,
-  rating: z.number().int().min(1).max(5),
-  comment: z.string().nullable().optional(),
-  createdAt: isoDateTime,
 });
 /** components/schemas/SupplierOrderAcceptResult (SORD-03: D1 payment record, D11 RFQ close). */
 export const supplierOrderAcceptResultSchema = z.strictObject({
@@ -1100,6 +1150,10 @@ export const shipmentActionsSchema = z.strictObject({
   addNote: z.boolean(),
   markDelivered: z.boolean(),
   hold: z.boolean(),
+  /** ASHP-06 (staff, while served): set the Exception flag / open an incident. */
+  openException: z.boolean().optional(),
+  /** ASHP-07 (staff, while served): update or resolve the open exception. */
+  resolveException: z.boolean().optional(),
 });
 /** components/schemas/ShipmentEventEntry (BR-SHP-07). */
 export const shipmentEventEntrySchema = z.strictObject({
@@ -1112,12 +1166,23 @@ export const shipmentEventEntrySchema = z.strictObject({
   author: z.string().nullable().optional(),
   recordedAt: isoDateTime,
 });
-/** components/schemas/ShipmentException (ASHP-06/07, flagged). */
+/** components/schemas/ShipmentExceptionEvent (WF-098 Incident Timeline, oldest first). */
+export const shipmentExceptionEventSchema = z.strictObject({
+  id: uuidSchema,
+  kind: z.enum(SHIPMENT_EXCEPTION_EVENT_KINDS),
+  note: z.string().nullable().optional(),
+  actor: actorRefSchema,
+  occurredAt: isoDateTime,
+});
+/** components/schemas/ShipmentException (ASHP-06/07, flagged; `impact`, `severity`, `timeline` on EXC- incidents). */
 export const shipmentExceptionSchema = z.strictObject({
   id: exceptionIdSchema.nullable().optional(),
   type: z.enum(SHIPMENT_EXCEPTION_TYPES),
   status: z.enum(["open", "resolved"]),
   note: z.string(),
+  impact: z.string().nullable().optional(),
+  severity: z.enum(SHIPMENT_EXCEPTION_SEVERITIES).optional(),
+  timeline: z.array(shipmentExceptionEventSchema).optional(),
   evidence: z.array(tradeAttachmentSchema).optional(),
   createdBy: actorRefSchema,
   createdAt: isoDateTime,
@@ -1133,6 +1198,8 @@ export const shipmentSchema = shipmentSummarySchema.extend({
   buyerInfo: orderBuyerInfoSchema.nullable().optional(),
   notes: z.array(internalNoteSchema).nullable().optional(),
   incidents: z.array(shipmentExceptionSchema).nullable().optional(),
+  /** ASHP-02: the open shipment Exception flag (BR-ORD-33 / BR-SHP-09), while ASHP-06/07 are served; null when none. */
+  exceptionFlag: shipmentExceptionSchema.nullable().optional(),
   actions: shipmentActionsSchema,
 });
 export type Shipment = z.infer<typeof shipmentSchema>;
@@ -1156,6 +1223,20 @@ export const adminShipmentPageSchema = shipmentPageSchema.extend({
   exceptionCauses: z.array(
     z.strictObject({ reason: z.enum(SHIPMENT_DELAY_REASONS), count: z.number().int().min(1) }),
   ),
+  /**
+   * WF-070 "On-time Performance" (BR-ADM-08, B-23): the last 4 ISO weeks, oldest first, of shipments delivered on or
+   * before their ETA day vs after it. Null while FF_SUPPLIER_METRICS is off (the chart is not shown).
+   */
+  onTimePerformance: z
+    .array(
+      z.strictObject({
+        weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        label: z.string().regex(/^W\d{1,2}$/),
+        onTime: z.number().int().min(0),
+        delayed: z.number().int().min(0),
+      }),
+    )
+    .nullable(),
 });
 export type AdminShipmentPage = z.infer<typeof adminShipmentPageSchema>;
 /** components/schemas/SupplierShipmentRow (SSHP-01; `shipment` null on the To prepare tab). */
@@ -1222,6 +1303,8 @@ export const ORDER_WRITE_AUDIT_EVENTS = [
   "order.reviewed",
   "order.changes_requested",
   "order.document_added",
+  "order.document_deleted",
+  "order.document_replaced",
   "order.progress_note_added",
   "order.reminded",
   "shipment.created",
@@ -1231,6 +1314,8 @@ export const ORDER_WRITE_AUDIT_EVENTS = [
   "shipment.reminded",
   "shipment.note_added",
   "shipment.document_added",
+  "shipment.document_deleted",
+  "shipment.document_replaced",
   "shipment.reassigned",
   "shipment.exception_opened",
   "shipment.exception_updated",

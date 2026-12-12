@@ -14,6 +14,7 @@
 import { Prisma } from "@tenzen/db";
 import {
   can,
+  directOrderShippingOptions,
   effectiveOrderStatus,
   InvalidTransitionError,
   ORDER_LINE_QUANTITY_MAX,
@@ -38,7 +39,7 @@ import { getFlags } from "../flags";
 import { ApiError, conflict, forbidden, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
 import { orderDisputeRefs, partyMayOpenDispute } from "./dispute-access";
-import { assertNotSelfOrder, assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect } from "./order-access";
+import { assertNotSelfOrder, assertOrderWriteAllowed, buyerCanReadOrder, buyerOrdersWhere, orderAccessSelect, orderPaymentDto, orderPaymentSelect } from "./order-access";
 import {
   assertOrderMoney,
   cancelOrder,
@@ -76,7 +77,10 @@ type Flags = Record<FlagKey, boolean>;
 export const MAX_ORDER_LINES = 50;
 /** ORD-05 `includeLines=true` page size cap. */
 export const MAX_LIST_LIMIT_WITH_LINES = 20;
-/** The audit action that stores a supplier review while FF_SUPPLIER_REVIEWS is on (B-23: no review table in M4). */
+/**
+ * The audit action every ORD-14 review writes (BR-ORD-26, B-23 approved D-31). The review itself lives in
+ * `supplier_reviews` since migration 20261212300000_d31_discovery_trust, which copied the M4 audit-only reviews.
+ */
 export const ORDER_REVIEW_AUDIT_ACTION = "order.reviewed";
 
 // ---- Caller and ownership -------------------------------------------------------------------------------------------
@@ -232,13 +236,11 @@ async function recomputeTotals(tx: Prisma.TransactionClient, orderId: string): P
 }
 
 // ---- DTOs -----------------------------------------------------------------------------------------------------------
-async function reviewedOrderIds(orderIds: readonly string[]): Promise<Set<string>> {
-  if (!orderIds.length) return new Set();
-  const rows = await db().auditLog.findMany({
-    where: { action: ORDER_REVIEW_AUDIT_ACTION, entityType: "Order", entityId: { in: [...orderIds] } },
-    select: { entityId: true },
-  });
-  return new Set(rows.map((r) => r.entityId!).filter(Boolean));
+const reviewSelect = { id: true, rating: true, comment: true, createdAt: true } as const;
+
+/** components/schemas/SupplierReview (ORD-14 response and BuyerOrder.review). */
+function reviewDto(r: { id: string; rating: number; comment: string | null; createdAt: Date }, orderPublicId: string) {
+  return { id: r.id, orderId: orderPublicId, rating: r.rating, comment: r.comment, createdAt: r.createdAt.toISOString() };
 }
 
 /** components/schemas/BuyerOrderActions (BR-GEN-10): viewers get every action false. */
@@ -285,9 +287,62 @@ export async function buyerOrderView(ctx: SessionContext, orderId: string, flags
   const o = await db().order.findUniqueOrThrow({ where: { id: orderId }, select: orderViewSelect });
   const f = flags ?? (await getFlags());
   const { core, supplierRef, parts } = await orderDetailCore(db(), ctx, o, at, "party");
-  const reviewed = o.status === "completed" && (await reviewedOrderIds([o.id])).has(o.id);
+  // BR-ORD-26: the order's review (one per Completed order). Shown only while FF_SUPPLIER_REVIEWS is on.
+  const review =
+    o.status === "completed" ? await db().supplierReview.findUnique({ where: { orderId: o.id }, select: reviewSelect }) : null;
   const disputes = await orderDisputeRefs(db(), ctx, o);
-  return { ...core, supplier: supplierRef, ...parts, disputes, actions: buyerOrderActions(ctx, o, at, f, reviewed) };
+  // BR-ORD-27 (B-40): the WF-021 shipping options of a direct Draft (incoterms its products offer).
+  const shippingOptions =
+    f.FF_DIRECT_ORDER_MOQ_CHECK && o.status === "draft" && o.inquiryId === null && o.quotationId === null
+      ? directOrderShippingOptions(o.items.map((i) => i.product?.incoterms ?? []))
+      : null;
+  const instalments = await orderInstalments(ctx, o);
+  return {
+    ...core,
+    supplier: supplierRef,
+    ...parts,
+    disputes,
+    instalments,
+    shippingOptions,
+    review: f.FF_SUPPLIER_REVIEWS === true && review ? reviewDto(review, o.publicId) : null,
+    actions: buyerOrderActions(ctx, o, at, f, review !== null),
+  };
+}
+
+/**
+ * B-13 (BR-PAY-08 approved D-31, FF_PAYMENT_INSTALMENTS): every payment row of the order, oldest first, once Finance split
+ * it into instalments (WF-026 "Advance (30%)" / "Balance (70%)"); empty while there is one row. Amounts masked as `payment`.
+ */
+async function orderInstalments(ctx: SessionContext, o: OrderViewRow) {
+  const rows = await db().payment.findMany({
+    where: { orderId: o.id, createdReason: { in: ["order_accepted", "instalment"] } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 20,
+    select: { ...orderPaymentSelect, label: true, createdReason: true },
+  });
+  if (!rows.some((r) => r.createdReason === "instalment")) return [];
+  return rows.map((r) => ({ ...orderPaymentDto(ctx, o, r), label: r.label ?? null }));
+}
+
+
+/**
+ * BR-ORD-27 (B-40, FF_DIRECT_ORDER_MOQ_CHECK on): a direct Draft's incoterm must be one of its shipping options
+ * (`directOrderShippingOptions` over the product lines' incoterms) → else 422 `incoterm_not_offered`. Converted
+ * Drafts (inquiry / quotation) keep their agreed terms and are not checked.
+ */
+async function assertIncotermOffered(tx: Prisma.TransactionClient, orderId: string, incoterm: string | null, path: string): Promise<void> {
+  if (incoterm === null) return;
+  const o = await tx.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { inquiryId: true, quotationId: true, items: { select: { product: { select: { incoterms: true } } } } },
+  });
+  if (o.inquiryId !== null || o.quotationId !== null) return;
+  const options = directOrderShippingOptions(o.items.map((i) => i.product?.incoterms ?? []));
+  if (!(options as string[]).includes(incoterm)) {
+    throw unprocessable("incoterm_not_offered", "Choose a shipping option the products offer.", [
+      { path, code: "incoterm_not_offered", message: `Choose one of: ${options.join(", ")}.` },
+    ], { shippingOptions: options });
+  }
 }
 
 // ---- ORD-05 list ----------------------------------------------------------------------------------------------------
@@ -672,6 +727,10 @@ export async function updateDraft(ctx: SessionContext, publicId: string, input: 
         after[k] = input[k];
       }
       await t.tx.order.update({ where: { id: locked.id }, data });
+      // BR-ORD-27 (B-40): a chosen incoterm must be a shipping option of the lines as saved (ORD-03 checks it again).
+      if (t.flags.FF_DIRECT_ORDER_MOQ_CHECK && input.incoterm !== undefined) {
+        await assertIncotermOffered(t.tx, locked.id, input.incoterm, "incoterm");
+      }
       await audit(t.tx, {
         actor: caller.audit,
         action: "order.updated",
@@ -753,6 +812,7 @@ async function assertSubmittable(t: TradeContext, orderId: string): Promise<void
   if (issues.length) {
     throw unprocessable(issues.some((x) => x.code === "product_unavailable") ? "product_unavailable" : "below_moq", "Some lines can't be ordered as they are.", issues);
   }
+  if (t.flags.FF_DIRECT_ORDER_MOQ_CHECK) await assertIncotermOffered(t.tx, orderId, o.incoterm, "incoterm");
 }
 
 export async function submitDraft(ctx: SessionContext, publicId: string, input: { version: number }, meta: RequestMeta) {
@@ -900,37 +960,53 @@ export async function reorder(ctx: SessionContext, publicId: string, meta: Reque
   return { order: await buyerOrderView(ctx, result.id, flags), skippedLines: result.skipped };
 }
 
-// ---- ORD-14 review supplier (proposed, FF_SUPPLIER_REVIEWS; the route answers 404 while off) -----------------------
+// ---- ORD-14 review supplier (BR-ORD-26 approved D-31, FF_SUPPLIER_REVIEWS; the route answers 404 while off) --------
 export async function reviewSupplier(ctx: SessionContext, publicId: string, input: { rating: number; comment?: string }, meta: RequestMeta) {
   assertOrderWriteAllowed(ctx);
   const row = await ownOrder(ctx, publicId, "buyer.reviews.write");
   const caller = buyerCaller(ctx, "buyer.reviews.write", meta);
   const flags = await getFlags();
   const comment = input.comment?.trim() || null;
-  const review = await runTradeTransaction(
-    async (t) => {
-      const locked = (await lockOrders(t, [row.id]))[0];
-      assertLockedOwn(locked, row.buyerCompanyId);
-      if (locked.status !== "completed") throw new InvalidTransitionError("order", locked.status, locked.status, "review");
-      const prior = await t.tx.auditLog.findFirst({ where: { action: ORDER_REVIEW_AUDIT_ACTION, entityType: "Order", entityId: locked.id }, select: { id: true } });
-      if (prior) throw conflict("already_exists", "You already reviewed this order.");
-      // B-23: reviews are stored only as their audit row until the founder decides where they live and are shown.
-      await audit(t.tx, {
-        actor: caller.audit,
-        action: ORDER_REVIEW_AUDIT_ACTION,
-        entityType: "Order",
-        entityId: locked.id,
-        entityPublicId: locked.publicId,
-        after: { rating: input.rating, comment },
-        metadata: { supplierId: locked.supplierId },
-        meta,
-      });
-      return t.tx.auditLog.findFirstOrThrow({
-        where: { action: ORDER_REVIEW_AUDIT_ACTION, entityType: "Order", entityId: locked.id },
-        select: { id: true, createdAt: true },
-      });
-    },
-    { flags },
-  );
-  return { id: review.id, orderId: publicId, rating: input.rating, comment, createdAt: review.createdAt.toISOString() };
+  const alreadyReviewed = () => conflict("already_exists", "You already reviewed this order.");
+  let review: { id: string; rating: number; comment: string | null; createdAt: Date };
+  try {
+    review = await runTradeTransaction(
+      async (t) => {
+        const locked = (await lockOrders(t, [row.id]))[0];
+        assertLockedOwn(locked, row.buyerCompanyId);
+        if (locked.status !== "completed") throw new InvalidTransitionError("order", locked.status, locked.status, "review");
+        // One review per Completed order (BR-ORD-26): the order row lock serialises writers; the unique index on
+        // supplier_reviews.order_id is the backstop (P2002 below).
+        const prior = await t.tx.supplierReview.findUnique({ where: { orderId: locked.id }, select: { id: true } });
+        if (prior) throw alreadyReviewed();
+        const created = await t.tx.supplierReview.create({
+          data: {
+            orderId: locked.id,
+            supplierId: locked.supplierId,
+            buyerCompanyId: locked.buyerCompanyId,
+            authorUserId: ctx.user.id,
+            rating: input.rating,
+            comment,
+          },
+          select: reviewSelect,
+        });
+        await audit(t.tx, {
+          actor: caller.audit,
+          action: ORDER_REVIEW_AUDIT_ACTION,
+          entityType: "Order",
+          entityId: locked.id,
+          entityPublicId: locked.publicId,
+          after: { rating: input.rating, comment },
+          metadata: { supplierId: locked.supplierId, reviewId: created.id },
+          meta,
+        });
+        return created;
+      },
+      { flags },
+    );
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw alreadyReviewed();
+    throw e;
+  }
+  return reviewDto(review, publicId);
 }

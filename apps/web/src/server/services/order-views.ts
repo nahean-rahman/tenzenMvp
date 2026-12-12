@@ -121,6 +121,7 @@ export const orderViewSelect = {
           name: true,
           slug: true,
           moq: true,
+          incoterms: true,
           images: { orderBy: { position: "asc" }, take: 1, select: { fileObjectId: true } },
         },
       },

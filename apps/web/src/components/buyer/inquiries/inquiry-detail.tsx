@@ -98,8 +98,11 @@ export function InquiryDetail({
   workspaceKey,
   onInboxChange,
   orderViewer = null,
+  acceptShipTo = false,
 }: {
   inquiryId: string;
+  /** FF_ACCEPT_SHIP_TO (B-69): the accept modal shows the ship-to snapshot. */
+  acceptShipTo?: boolean;
   /** Support "view as" (impersonation): every write is refused, so no action is offered. */
   readOnly: boolean;
   workspaceKey: string | null;
@@ -695,6 +698,8 @@ export function InquiryDetail({
         onClose={() => setQDialog(null)}
         reasonCodes={false}
         acceptConsequence="An order is created for the supplier to accept. This can't be undone."
+        // An inquiry quotation has no RFQ destination: the default ship-to address, else to be agreed (BR-ORD-32).
+        shipTo={acceptShipTo ? { rfqDestination: null } : null}
         revisionConsequence="The supplier is notified and can send a revised quotation."
         onDone={quotationDone}
         onConflict={reload}

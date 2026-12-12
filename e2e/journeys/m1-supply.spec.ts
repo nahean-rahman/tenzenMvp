@@ -12,7 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { TEST_PASSWORD, db, ready as authReady } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { hydrated } from "../shell/helpers";
-import { pdfFile, pngFile, uploadInChecklist } from "../supplier/helpers";
+import { pdfFile, pngFile, uploadFactoryEvidence, uploadInChecklist } from "../supplier/helpers";
 import { REMOTE, authPost } from "../remote";
 import {
   JOURNEY_NEEDS_HARNESS,
@@ -133,13 +133,7 @@ test.describe("@J3 @J4 M1 supply-side journey", () => {
       await card.getByLabel("Floor area (sq ft)").fill("40,000");
       await card.getByLabel("Monthly capacity").fill("25000");
       await choose(page, card, "Capacity unit", "Pieces");
-      const photos = await uploadInChecklist(
-        page,
-        "registration-factory-documents",
-        "factory_evidence",
-        pngFile(),
-      );
-      await expect(photos).toHaveAttribute("data-status", "pending_review");
+      await uploadFactoryEvidence(page);
       await card.getByRole("checkbox", { name: /Supplier Terms/ }).click();
       await card.getByRole("checkbox", { name: /Prohibited Items/ }).click();
       await card.getByRole("checkbox", { name: /Privacy Policy/ }).click();
@@ -415,11 +409,16 @@ test.describe("@J3 @J4 M1 supply-side journey", () => {
         await expect(
           tree.getByRole("treeitem", { name: new RegExp(`${child} Renamed`) }),
         ).toBeVisible();
-        await admin.getByTestId("category-archive").click();
-        await admin.getByTestId("archive-dialog-reason").fill("Fictional e2e journey: not needed");
-        await admin.getByTestId("archive-dialog-typed").fill(`${child} Renamed`);
-        await admin.getByTestId("archive-dialog-confirm").click();
-        await expect(admin.getByText(`${child} Renamed archived`)).toBeVisible();
+        // B-52 (FF_CATEGORY_DELETE, approved D-31): a category with no products and no sub-categories is deleted
+        // (typed name), not archived; the editor offers Delete instead of Archive for it.
+        await expect(admin.getByTestId("category-archive")).toHaveCount(0);
+        await admin.getByTestId("category-delete").click();
+        const del = admin.getByRole("alertdialog", { name: `Delete ${child} Renamed?` });
+        await del.getByLabel(`Type ${child} Renamed to confirm`).fill(`${child} Renamed`);
+        await del.getByRole("button", { name: "Delete Category" }).click();
+        await expect(admin.getByText(`${child} Renamed deleted`)).toBeVisible();
+        await expect(tree.getByRole("treeitem", { name: new RegExp(`${child} Renamed`) })).toHaveCount(0);
+        expect(await db.category.count({ where: { name: `${child} Renamed` } })).toBe(0);
         await expectNoAxeViolations(admin);
 
         // Every state change of the journey wrote an audit row (CLAUDE.md fixed rule).

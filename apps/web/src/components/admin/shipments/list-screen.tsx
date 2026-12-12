@@ -3,7 +3,8 @@
 // (All · In transit · Delayed · Missing tracking · Delivered · Awaiting confirmation), search and carrier filter, the
 // exception column (supplier-reported delay with its BR-SHP-03 reason and new ETA, missing tracking per BR-SHP-05,
 // awaiting confirmation) and the "Top Exception Causes" card: the server's count of supplier-reported delays per
-// BR-SHP-03 reason for the current search and carrier filter (ASHP-01 `exceptionCauses`, T4-35b). The "On-time Performance" chart (BR-ADM-08) is not shown while FF_SUPPLIER_METRICS is off (B-23).
+// BR-SHP-03 reason for the current search and carrier filter (ASHP-01 `exceptionCauses`, T4-35b), and the "On-time
+// Performance" chart (BR-ADM-08, B-23 approved D-31; ASHP-01 `onTimePerformance`, sent only while FF_SUPPLIER_METRICS is on).
 // Read-only list: nudge, notes and mark delivered live on the WF-098 detail page.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,6 +13,7 @@ import { Search } from "lucide-react";
 import {
   Button,
   Card,
+  ColumnPairChart,
   CursorPagination,
   DataTable,
   DateText,
@@ -210,10 +212,15 @@ export function ShipmentMonitorScreen({
         title="Shipment Monitoring"
         subtitle="Track in-flight shipments and resolve exceptions."
       />
-      <TopCauses
-        causes={res.state === "ready" ? res.data.exceptionCauses : null}
-        failed={res.state === "error"}
-      />
+      <div className="grid grid-cols-1 gap-4 @4xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        {res.state === "ready" && res.data.onTimePerformance ? (
+          <OnTimePerformance weeks={res.data.onTimePerformance} />
+        ) : null}
+        <TopCauses
+          causes={res.state === "ready" ? res.data.exceptionCauses : null}
+          failed={res.state === "error"}
+        />
+      </div>
       <LinkTabs
         label="Shipment tabs"
         testId="shipment-tabs"
@@ -340,6 +347,29 @@ export function ShipmentMonitorScreen({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * On-time Performance (WF-070; BR-ADM-08, B-23 approved D-31): per ISO week, the filtered shipments delivered on or
+ * before their ETA day vs after it (ASHP-01 `onTimePerformance`). The server sends it only while FF_SUPPLIER_METRICS
+ * is on; otherwise the card is not rendered.
+ */
+function OnTimePerformance({ weeks }: { weeks: NonNullable<ShipmentPage["onTimePerformance"]> }) {
+  const delivered = weeks.reduce((n, w) => n + w.onTime + w.delayed, 0);
+  return (
+    <Card as="section" aria-labelledby="ontime-h" className="flex min-w-0 flex-col gap-3" data-testid="on-time-performance">
+      <h2 id="ontime-h" className="t-h3 text-ink">
+        On-time Performance
+      </h2>
+      <ColumnPairChart
+        title="Shipments on time vs delayed per week"
+        description="Delivered on or before the ETA day, last 4 weeks."
+        series={["On time", "Delayed"]}
+        data={delivered === 0 ? [] : weeks.map((w) => ({ label: w.label, values: [w.onTime, w.delayed] as const }))}
+        emptyText="No shipments with an ETA were delivered in the last 4 weeks."
+      />
+    </Card>
   );
 }
 

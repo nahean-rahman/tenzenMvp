@@ -2,7 +2,8 @@
 // WF-102 settlement record `/admin/finance/settlements/:id` (STL-03…07): supplier, period, gross / fees / net with the
 // USD snapshot and FX rate used, bank account last 4 (BR-FIN-14), payout reference, the two-person approval banner
 // (BR-FIN-04/05), the orders in the batch, and history. The action buttons follow the server's `actions` (which already
-// knows who approved first and the caller's keys); the server refuses anything else again.
+// knows who approved first and the caller's keys); the server refuses anything else again. D-31 B-18: a Paid batch
+// shows its bank-statement reconciliation and, with FF_BANK_RECONCILIATION on, Record Reconciliation (STL-08).
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -126,7 +127,7 @@ export function SettlementDetailScreen({
       cell: (i) => (i.paymentStatus ? <PaymentStatusBadge status={i.paymentStatus} /> : "—"),
     },
   ];
-  const anyAction = a.approve || a.markPaid || a.markFailed || a.retry;
+  const anyAction = a.approve || a.markPaid || a.markFailed || a.retry || a.reconcile === true;
 
   return (
     <div
@@ -181,6 +182,15 @@ export function SettlementDetailScreen({
                   data-testid="settlement-retry"
                 >
                   Retry Payout
+                </Button>
+              ) : null}
+              {a.reconcile ? (
+                <Button
+                  variant="outline"
+                  onClick={() => setAct("reconcile")}
+                  data-testid="settlement-reconcile"
+                >
+                  Record Reconciliation
                 </Button>
               ) : null}
             </>
@@ -277,6 +287,15 @@ export function SettlementDetailScreen({
                 {s.payoutReference ?? "—"}
               </Field>
               <Field label="Paid on">{s.paidAt ? <DateText value={s.paidAt} /> : "—"}</Field>
+              {s.reconciledAt ? (
+                <Field label="Reconciled" testId="settlement-reconciled">
+                  {s.reconcileReference ?? "—"}
+                  <span className="t-small block text-ink-muted">
+                    <Amount value={s.reconciledAmount ?? null} masked={s.masked} /> ·{" "}
+                    <DateText value={s.reconciledAt} />
+                  </span>
+                </Field>
+              ) : null}
               <Field label="Created">
                 <DateText value={s.createdAt} />
                 {s.createdBy ? (

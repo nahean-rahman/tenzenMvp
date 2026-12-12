@@ -1,6 +1,8 @@
 "use client";
 // WF-021 review step (`/buyer/orders/new?step=review&order=ORD-…`): the Draft's items, ship-to from the company's BUY-03
-// addresses (BR-ACC-15) and the incoterm (free choice, CTO D6). Shipping cost is 0 "per agreed incoterm": no freight
+// addresses (BR-ACC-15) and the incoterm (free choice, CTO D6). With FF_DIRECT_ORDER_MOQ_CHECK on (BR-ORD-27, B-40; the
+// API sends `shippingOptions`) the incoterm is the WF-021 "Shipping Option" list of the incoterms the products offer, and
+// the optional buyer PO number and forwarder fields are offered (shown to the supplier on WF-050). Shipping cost is 0 "per agreed incoterm": no freight
 // is quoted after acceptance (the wireframe's "Quoted later" options are not built). "Continue to Payment Terms" saves
 // with ORD-02 (versioned) and opens the confirm step. Guarded against leaving with unsaved choices (incl. Back, T4-15).
 import { useRouter } from "next/navigation";
@@ -11,8 +13,10 @@ import {
   FormField,
   InlineAlert,
   OrderLinesTable,
+  Input,
   RadioGroup,
   Select,
+  Textarea,
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "@tenzen/ui";
@@ -29,7 +33,7 @@ import {
   type BuyerOrder,
 } from "./api";
 import { NotADraft, OrderSummaryRail } from "./parts";
-import { INCOTERM_OPTIONS, addressLine, lineView, stepHref, type Incoterm } from "./model";
+import { INCOTERM_HINTS, INCOTERM_OPTIONS, addressLine, lineView, stepHref, type Incoterm } from "./model";
 
 type Data = { order: BuyerOrder; addresses: Address[] };
 
@@ -86,8 +90,14 @@ function ReviewForm({
     (addresses.length === 1 ? addresses[0]!.id : null);
   const [address, setAddress] = useState<string | null>(initialAddress);
   const [incoterm, setIncoterm] = useState<Incoterm | null>(savedIncoterm);
+  // BR-ORD-27 (B-40): non-null only with FF_DIRECT_ORDER_MOQ_CHECK on (direct Draft).
+  const options = order.shippingOptions ?? null;
+  const savedPo = order.buyerPoNumber ?? "";
+  const savedForwarder = order.forwarderNote ?? "";
+  const [po, setPo] = useState(savedPo);
+  const [forwarder, setForwarder] = useState(savedForwarder);
   const [touched, setTouched] = useState(false);
-  const [errors, setErrors] = useState<{ address?: string; incoterm?: string }>({});
+  const [errors, setErrors] = useState<{ address?: string; incoterm?: string; buyerPoNumber?: string; forwarderNote?: string }>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -101,16 +111,26 @@ function ReviewForm({
   }, [conflictFocus]);
   const editable = order.actions.edit;
 
-  const changed = (address !== savedAddress ? 1 : 0) + (incoterm !== savedIncoterm ? 1 : 0);
+  const poChanged = options !== null && po.trim() !== savedPo;
+  const forwarderChanged = options !== null && forwarder.trim() !== savedForwarder;
+  const changed =
+    (address !== savedAddress ? 1 : 0) +
+    (incoterm !== savedIncoterm ? 1 : 0) +
+    (poChanged ? 1 : 0) +
+    (forwarderChanged ? 1 : 0);
   const guard = useUnsavedChangesGuard(editable && touched && changed > 0);
   const lines = order.lines.map(lineView);
 
   const submit = async () => {
     const e: typeof errors = {};
     if (!address) e.address = "Choose where the goods ship to.";
-    if (!incoterm) e.incoterm = "Choose an incoterm.";
+    if (!incoterm) e.incoterm = options ? "Choose a shipping option." : "Choose an incoterm.";
+    else if (options && !options.includes(incoterm))
+      e.incoterm = `The products ship ${options.join(", ")}. Choose one of them.`;
+    if (options && po.trim().length > 60) e.buyerPoNumber = "Use 60 characters or fewer.";
+    if (options && forwarder.trim().length > 500) e.forwarderNote = "Use 500 characters or fewer.";
     setErrors(e);
-    if (e.address || e.incoterm) {
+    if (e.address || e.incoterm || e.buyerPoNumber || e.forwarderNote) {
       // A11Y-M6-04: move focus to the first invalid control once the errors have rendered.
       focusFirstInvalid(() => formRef.current);
       return;
@@ -125,12 +145,19 @@ function ReviewForm({
       version: order.version,
       ...(address !== savedAddress ? { shipToAddressId: address } : {}),
       ...(incoterm !== savedIncoterm ? { incoterm } : {}),
+      ...(poChanged ? { buyerPoNumber: po.trim() || null } : {}),
+      ...(forwarderChanged ? { forwarderNote: forwarder.trim() || null } : {}),
     });
     if (!r.ok) {
       setBusy(false);
       if (r.status === 409 && r.reason === "stale_version") {
         setConflict(true);
         setConflictFocus((n) => n + 1);
+      } else if (r.status === 422 && r.issues.some((i) => ["incoterm", "buyerPoNumber", "forwarderNote"].includes(i.path))) {
+        const next: typeof errors = {};
+        for (const i of r.issues) if (i.path === "incoterm" || i.path === "buyerPoNumber" || i.path === "forwarderNote") next[i.path] = i.message;
+        setErrors(next);
+        focusFirstInvalid(() => formRef.current);
       } else setFailure(describeFailure(r, "save your choices"));
       return;
     }
@@ -215,24 +242,85 @@ function ReviewForm({
           <h2 id="review-shipping-h" className="t-h3 text-ink">
             Shipping
           </h2>
-          <FormField
-            label="Incoterm"
-            required
-            error={errors.incoterm}
-            hint="The shipping terms you agree with the supplier. No freight is added to this order: shipping is arranged per the agreed incoterm."
-          >
-            <Select
-              options={INCOTERM_OPTIONS}
-              value={incoterm ?? undefined}
-              placeholder="Choose an incoterm"
-              disabled={!editable}
-              onValueChange={(v) => {
-                setIncoterm(v as Incoterm);
-                setTouched(true);
-                setErrors((x) => ({ ...x, incoterm: undefined }));
-              }}
-            />
-          </FormField>
+          {options ? (
+            <FormField
+              label="Shipping option"
+              required
+              error={errors.incoterm}
+              hint="The incoterms these products ship on. No freight is added to this order: shipping is arranged per the chosen incoterm."
+            >
+              <RadioGroup
+                value={incoterm ?? ""}
+                onValueChange={(v) => {
+                  setIncoterm(v as Incoterm);
+                  setTouched(true);
+                  setErrors((x) => ({ ...x, incoterm: undefined }));
+                }}
+                options={options.map((v) => ({
+                  value: v,
+                  label: v,
+                  hint: INCOTERM_HINTS[v],
+                  disabled: !editable,
+                }))}
+              />
+            </FormField>
+          ) : (
+            <FormField
+              label="Incoterm"
+              required
+              error={errors.incoterm}
+              hint="The shipping terms you agree with the supplier. No freight is added to this order: shipping is arranged per the agreed incoterm."
+            >
+              <Select
+                options={INCOTERM_OPTIONS}
+                value={incoterm ?? undefined}
+                placeholder="Choose an incoterm"
+                disabled={!editable}
+                onValueChange={(v) => {
+                  setIncoterm(v as Incoterm);
+                  setTouched(true);
+                  setErrors((x) => ({ ...x, incoterm: undefined }));
+                }}
+              />
+            </FormField>
+          )}
+          {options ? (
+            <>
+              <FormField label="Your PO number" optional error={errors.buyerPoNumber} hint="Shown to the supplier on the order. Up to 60 characters.">
+                <Input
+                  value={po}
+                  maxLength={60}
+                  disabled={!editable}
+                  autoComplete="off"
+                  onChange={(e) => {
+                    setPo(e.target.value);
+                    setTouched(true);
+                    setErrors((x) => ({ ...x, buyerPoNumber: undefined }));
+                  }}
+                  data-testid="checkout-po-number"
+                />
+              </FormField>
+              <FormField
+                label="Forwarder"
+                optional
+                error={errors.forwarderNote}
+                hint="Your freight forwarder and contact, if you nominate one. Shown to the supplier. Up to 500 characters."
+              >
+                <Textarea
+                  value={forwarder}
+                  rows={3}
+                  maxLength={500}
+                  disabled={!editable}
+                  onChange={(e) => {
+                    setForwarder(e.target.value);
+                    setTouched(true);
+                    setErrors((x) => ({ ...x, forwarderNote: undefined }));
+                  }}
+                  data-testid="checkout-forwarder"
+                />
+              </FormField>
+            </>
+          ) : null}
         </section>
         <div className="flex flex-col-reverse gap-3 md:flex-row md:justify-between">
           <Button

@@ -36,7 +36,8 @@ jobs:
           # (M3: CRON-02/03 landed with the M3 merge, T3-17. M4: CRON-04/05 stay pending until the M4 merge; T4-45
           # removes them from this list after the merge, B-83 note in T4-12. M5: CRON-07/08 landed with the M5 merge,
           # PR #41 `c53b7fc`, and were removed from this list then, C6-2. M6: CRON-10 rate-limits-purge (T6-06) landed
-          # with the M6 merge, PR #46 `6dbf8c5`, and was removed from this list then.) Nothing is pending now.
+          # with the M6 merge, PR #46 `6dbf8c5`, and was removed from this list then.) Nothing is pending now. D-31:
+          # CRON-11 supplier-metrics (BR-ADM-08, B-23) is served while FF_SUPPLIER_METRICS is on (MUST_BE_ON once approved).
           PENDING_ROUTES: ""
         run: |
           if [ -z "$BYPASS" ] || [ -z "$CRON_SECRET" ]; then
@@ -44,7 +45,7 @@ jobs:
           fi
           fail=0
           for route in documents-expiry saved-search-alerts quotations-expire rfqs-expire orders-auto-cancel orders-auto-confirm \
-            ticket-sla disputes-auto-close rate-limits-purge; do
+            ticket-sla disputes-auto-close rate-limits-purge supplier-metrics; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 \
               -H "x-vercel-protection-bypass: $BYPASS" -H "Authorization: Bearer $CRON_SECRET" \
               "$STAGING_URL/api/cron/$route") || code=000
@@ -75,20 +76,34 @@ jobs:
           # B-17, B-19, B-31, B-11, B-30, FF_EXTRA_EXPORTS, B-36, B-16). The M5 release switch FF_RELEASE_M5_MONEY_SUPPORT
           # ships on with the M5 PR and left this list in T5-19 (ADR-007 §8 M5 amendment, D1).
           MUST_BE_OFF: >-
-            FF_NOTIFY_TRADE_EVENTS FF_ACCEPT_SHIP_TO FF_TRADE_HOLD FF_RFQ_MESSAGES FF_RFQ_FEED_RULES FF_SAVED_REPLIES
-            FF_QUOTATION_REASON_CODES FF_TRADE_ESCALATION FF_NOTIFY_INQUIRY_MESSAGES FF_SUSPENDED_SUPPLIER_QUOTES
-            FF_ORDER_EXCEPTION_RULES FF_ORDER_DOCUMENT_LOCKS FF_HOLD_PAUSES_TIMERS FF_DELIVERY_CONDITION_ALERTS
-            FF_SHIPMENT_REASSIGN FF_MULTI_SHIPMENT FF_REMINDER_LIMITS FF_NOTIFY_ORDER_EVENTS FF_SUSPENDED_SUPPLIER_ORDERS
-            FF_INQUIRY_REOPEN_ON_DRAFT_END FF_BLOCK_SELF_ORDERS
-            FF_ESCALATION_ROUTING FF_REFUND_OUTCOMES FF_INVOICE_STATUS FF_SETTLEMENT_GUARDS FF_EDITABLE_PLATFORM_SETTINGS
-            FF_DISPUTE_PARTY_RESUME FF_BANK_CHANGE_ALERTS
-            FF_AUTO_CLEAR FF_COMPLETE_ON_SETTLEMENT FF_BANK_RECONCILIATION FF_PLATFORM_FEE FF_INVOICE_PDF
-            FF_PAYMENT_RECEIPTS FF_DISPUTE_MEDIATION FF_DISPUTE_APPEAL FF_DISPUTE_WINDOW_EXTENDED FF_TICKET_AUTO_ROUTING
-            FF_EXTRA_EXPORTS FF_NOTIFY_EXTRA FF_EDITABLE_ORDER_RULES
+            FF_EDITABLE_PLATFORM_SETTINGS FF_AUTO_CLEAR FF_INVOICE_PDF FF_DISPUTE_MEDIATION FF_TICKET_AUTO_ROUTING
+            FF_EDITABLE_ORDER_RULES
           # T5-31: the M5 D-10 screens (WF-081 SLA and escalation rules, WF-083 KB editor, WF-084 support settings) stay
           # on in staging for review (code default outside production plus seed rows `enabled: true`). `false` means an
           # admin override turned one off and fails; `absent` means the deployed build predates M5 and only warns.
-          MUST_BE_ON: FF_SLA_ESCALATION_RULES FF_KB_EDITOR FF_SUPPORT_SETTINGS
+          # D-31 (12 Dec 2026): the founder-approved flags (APPROVED_FLAGS in packages/shared/src/feature-flags.ts) are on
+          # in staging too.
+          MUST_BE_ON: >-
+            FF_SLA_ESCALATION_RULES FF_KB_EDITOR FF_SUPPORT_SETTINGS FF_ACCEPT_SHIP_TO FF_AUTH_POLICY
+            FF_AUTO_DOWNGRADE FF_BANK_CHANGE_ALERTS FF_BANK_RECONCILIATION FF_BLOCK_SELF_ORDERS FF_CATEGORY_DELETE
+            FF_CATEGORY_HIDDEN_RULES FF_COMPLETE_ON_SETTLEMENT FF_CONTACT_FORM_TICKETS FF_DELIVERY_CONDITION_ALERTS
+            FF_DIRECT_ORDER_MOQ_CHECK FF_DISCOVERY_PERSONALIZATION FF_DISPUTE_APPEAL FF_DISPUTE_PARTY_RESUME
+            FF_DISPUTE_WINDOW_EXTENDED FF_ESCALATION_ROUTING FF_EXTRA_EXPORTS FF_FLAG_RULE_EXTRAS
+            FF_FX_RATE_SANITY_BAND FF_GUEST_RECENTLY_VIEWED FF_HOLD_PAUSES_TIMERS FF_INQUIRY_REOPEN_ON_DRAFT_END
+            FF_INQUIRY_STATUS_AUTOMATION FF_INVOICE_STATUS FF_MODERATION_PRIORITY FF_MULTI_SHIPMENT FF_NOTIFY_EXTRA
+            FF_NOTIFY_INQUIRY_MESSAGES FF_NOTIFY_ORDER_EVENTS FF_NOTIFY_TRADE_EVENTS FF_ORDER_CHANGE_REQUESTS
+            FF_ORDER_DOCUMENT_LOCKS FF_ORDER_EXCEPTION_RULES FF_PAYMENT_INSTALMENTS FF_PAYMENT_RECEIPTS
+            FF_PDP_REQUEST_QUOTE FF_PLATFORM_FEE FF_PRODUCT_FAQ FF_PRODUCT_LIFECYCLE_EXT FF_PRODUCT_ORDER_COUNT
+            FF_PRODUCT_REVISION_REPLACE FF_PUBLIC_CERTIFICATE_DOWNLOAD FF_QUOTATION_REASON_CODES
+            FF_QUOTATION_TEMPLATES FF_REFUND_OUTCOMES FF_REMINDER_LIMITS FF_RFQ_CLOSE_RULES FF_RFQ_FEED_RULES
+            FF_RFQ_LIMITS FF_RFQ_MESSAGES FF_SAVED_REPLIES FF_SEARCH_RANKING_BOOSTS FF_SETTLEMENT_AGGREGATE_THRESHOLD
+            FF_SETTLEMENT_GUARDS FF_SHIPMENT_INCIDENTS FF_SHIPMENT_REASSIGN FF_STAFF_NO_COMPANY FF_SUPPLIER_METRICS
+            FF_SUPPLIER_REVIEWS FF_SUPPLIER_TYPE_BUCKETS FF_SUPPORT_NO_ADMIN_CONSOLE
+            FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS FF_SUSPENDED_SUPPLIER_ORDERS FF_SUSPENDED_SUPPLIER_QUOTES
+            FF_TICKET_CUSTOMER_REOPEN FF_TRADE_ESCALATION FF_TRADE_HOLD FF_UNIT_PREFERENCE FF_UNVERIFIED_PRODUCT_PAGE
+            FF_UNVERIFIED_PROFILE_MEDIA FF_UNVERIFIED_SUPPLIER_LISTING FF_VERIFICATION_DOCUMENT_RENEWAL
+            FF_VERIFICATION_NEW_CASE FF_VERIFICATION_PARTIAL_APPROVE FF_VERIFICATION_REREVIEW_RESTORE
+            FF_VERIFICATION_SUBMIT_CHECK
         run: |
           if [ -z "$BYPASS" ]; then
             echo "VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; exit 0
@@ -106,11 +121,11 @@ jobs:
           done
           for key in $MUST_BE_ON; do
             val=$(printf '%s' "$body" | jq -r --arg k "$key" 'if (.features | has($k)) then .features[$k] else "absent" end')
-            echo "$key = $val (D-10, expected true)"
+            echo "$key = $val (D-10 or D-31, expected true)"
             case "$val" in
               true) ;;
               absent) echo "::warning::$key is not registered on the deployed staging build yet (expected until M5 merges).";;
-              *) echo "::error::$key is OFF in staging; D-10 screens stay on for review (turn it on in the admin console)."; fail=1;;
+              *) echo "::error::$key is OFF in staging; D-10 screens and D-31 approved rules stay on (turn it on in the admin console)."; fail=1;;
             esac
           done
           exit $fail

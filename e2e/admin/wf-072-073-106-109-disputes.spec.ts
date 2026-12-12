@@ -20,7 +20,7 @@ import type { StaffRole } from "@tenzen/shared";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { releaseStaffFixtures } from "../auth/staff-api";
-import { loaded, ready, shown, staffPage } from "./fixtures";
+import { expectSupportConsoleOnly, loaded, ready, shown, staffPage } from "./fixtures";
 import {
   auditOf,
   disputeOrder,
@@ -36,6 +36,7 @@ import {
   pagePost,
   partyGet,
   partyPage,
+  partyPost,
   paymentRow,
 } from "./dispute-fixtures";
 import { pdfFile, pngFile } from "../supplier/helpers";
@@ -178,21 +179,24 @@ test.describe("@WF-072 @WF-106 dispute list and case board", () => {
     await open(page, `/admin/disputes?view=board&q=zz${w.tok}nomatch`);
     await expect(shown(page.getByText("No disputes match these filters"))).toBeVisible();
 
-    // Operations and Support view the queue with the claim masked (BR-FIN-11).
+    // Operations views the queue with the claim masked (BR-FIN-11). B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE):
+    // a support-only user holds no Admin console, so the shell denies the queue (the UX-10 Support-console crumb is
+    // only reachable while the flag is off, in production); the DSP list read still masks the claim for Support.
     for (const role of ["operations", "support"] as const) {
       const p = await rolePage(browser, [role]);
-      await open(p, `/admin/disputes?q=${w.tok}`);
-      await expect(shown(p.getByTestId(`dispute-link-${idA}`))).toBeVisible();
-      // UX-10: a Support agent's breadcrumb leads back to the Support console; Operations has no such crumb.
-      const crumb = p.getByTestId("dispute-support-breadcrumb");
       if (role === "support") {
-        await expect(crumb.getByRole("link", { name: "Support console" })).toHaveAttribute("href", "/support");
-        // UX-M6-5: the crumb uses the sidebar's name for the list, the heading stays the wireframe's.
-        await expect(crumb.getByRole("listitem").last()).toHaveText("Disputes");
-      } else await expect(crumb).toHaveCount(0);
-      await open(p, `/admin/disputes?view=board&q=${w.tok}`);
-      await expect(p.getByTestId(`board-card-${idA}`).locator("[data-masked]")).toBeVisible();
-      await expect(p.getByText("$750.00")).toHaveCount(0);
+        await p.goto(`/admin/disputes?q=${w.tok}`);
+        await ready(p);
+        await expectSupportConsoleOnly(p);
+        await expect(p.getByTestId(`dispute-link-${idA}`)).toHaveCount(0);
+      } else {
+        await open(p, `/admin/disputes?q=${w.tok}`);
+        await expect(shown(p.getByTestId(`dispute-link-${idA}`))).toBeVisible();
+        await expect(p.getByTestId("dispute-support-breadcrumb")).toHaveCount(0);
+        await open(p, `/admin/disputes?view=board&q=${w.tok}`);
+        await expect(p.getByTestId(`board-card-${idA}`).locator("[data-masked]")).toBeVisible();
+        await expect(p.getByText("$750.00")).toHaveCount(0);
+      }
       const api = await p.request.get(`/api/v1/admin/disputes?q=${w.tok}`);
       expect(api.status()).toBe(200);
       const items = (
@@ -311,6 +315,13 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     await expect(page.getByTestId("dispute-notices")).toContainText("Disputes team");
     await open(page, `/admin/disputes/${id}`);
 
+    // ADSP-14 (BR-DSP-14, B-31 approved D-31, ungated): Medium by default with the 48 h first-response target; set High.
+    await expect(page.getByTestId("dispute-first-response")).toContainText("Target: 48 hours from opening");
+    await page.getByRole("combobox", { name: "Priority" }).click();
+    await page.getByRole("option", { name: "High", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Notifications" }).getByText("Priority set to High")).toBeVisible();
+    expect((await disputeRow(id)).priority).toBe("high");
+
     // ADSP-03 assign to a named colleague.
     await page.getByTestId("action-assign").click();
     const assign = page.getByTestId("assign-dialog");
@@ -377,13 +388,15 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     await sup.getByTestId("evidence-form-submit").click();
     await expect(sup.getByTestId("dispute-evidence")).toContainText("Evidence (1)");
     await checkPage(sup);
-    // FF_DISPUTE_PARTY_RESUME is off (B-31): a party reply does not move the case; staff resume it.
-    expect((await disputeRow(id)).status).toBe("waiting_info");
-    // The buyer sees whom Tenzen is waiting for.
+    // FF_DISPUTE_PARTY_RESUME on (B-31 approved D-31, BR-DSP-14): the named party's reply returns the case to
+    // Investigating (machine row party_resume, audited as dispute.resumed); staff no longer resume it by hand.
+    expect((await disputeRow(id)).status).toBe("investigating");
+    await expect(sup.getByTestId("info-requested")).toHaveCount(0);
+    // The buyer is no longer told that Tenzen waits for the supplier.
     const buyer = await partyPage(browser, w.buyer.owner);
     await buyer.goto(`/buyer/orders/${orderId}/dispute?case=${id}`);
     await ready(buyer);
-    await expect(buyer.getByText("Waiting for information from the supplier")).toBeVisible();
+    await expect(buyer.getByText("Waiting for information from the supplier")).toHaveCount(0);
     await expect(buyer.getByTestId("info-requested")).toHaveCount(0);
     await expect(buyer.getByTestId("dispute-thread").locator("[data-case-thread]")).toContainText(
       "452 gsm average",
@@ -447,10 +460,10 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     const partyApi = await buyer.request.get(`/api/v1/buyer/disputes/${id}`);
     expect(JSON.stringify(await partyApi.json())).not.toContain(`credible ${w.tok}`);
 
-    // ADSP-06 resume, ADSP-07 escalate (once; status unchanged).
-    await page.getByTestId("action-resume").click();
-    await confirmDialog(page, "resume-dialog", "Lab report received (fictional).");
+    // The party reply already resumed the case (B-31): no ADSP-06 Resume is offered. ADSP-07 escalate (once;
+    // status unchanged).
     await expect(status(page)).toContainText("Investigating");
+    await expect(page.getByTestId("action-resume")).toHaveCount(0);
     // ADSP-12 staff evidence.
     await page
       .getByTestId("evidence-form")
@@ -464,18 +477,38 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
       .fill("Independent inspection, 10 samples (fictional).");
     await page.getByTestId("evidence-form-submit").click();
     await expect(page.getByTestId("dispute-evidence")).toContainText("Evidence (2)");
+    // FF_ESCALATION_ROUTING on (B-96 approved D-31, BR-DSP-12): the escalator picks a Super Admin, who becomes the
+    // owner; every Super Admin is notified in-app.
+    const seniorPage = await newActorPage(browser);
+    const senior = await namedStaff(seniorPage, ["super_admin"], `Sami Senior ${w.tok.slice(0, 6)} (fictional)`);
+    await seniorPage.context().close();
     await page.getByTestId("action-escalate").click();
-    await confirmDialog(
-      page,
-      "escalate-dialog",
-      "Claim close to the order value; needs a second opinion (fictional).",
-    );
+    const escDialog = page.getByTestId("escalate-dialog");
+    await expect(escDialog).toBeVisible();
+    await page.getByTestId("escalate-dialog-text").fill("Claim close to the order value; needs a second opinion (fictional).");
+    await page.getByTestId("escalate-dialog-confirm").click();
+    await expect(escDialog).toContainText("Choose a Super Admin.");
+    await escDialog.getByRole("combobox", { name: "Escalate to" }).click();
+    await page.getByRole("option", { name: senior.name }).click();
+    await page.getByTestId("escalate-dialog-confirm").click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(page.getByTestId("dispute-escalated")).toBeVisible();
     await expect(page.getByTestId("dispute-escalation")).toContainText(me.name);
+    await expect(page.getByTestId("dispute-owner")).toContainText(senior.name);
+    expect((await disputeRow(id)).ownerId).toBe(senior.id);
+    await expect
+      .poll(async () => (await noticesOf(id, senior.id)).length)
+      .toBeGreaterThan(0);
     await expect(page.getByTestId("action-escalate")).toHaveCount(0);
     await expect(status(page)).toContainText("Investigating");
+    // With routing on, a target is required (422 without one); a valid second escalation is refused (409, once).
+    const noTarget = await pagePost(page, `/api/v1/admin/disputes/${id}/escalate`, {
+      reason: "Twice (fictional)",
+    });
+    expect(noTarget.status).toBe(422);
     const again = await pagePost(page, `/api/v1/admin/disputes/${id}/escalate`, {
       reason: "Twice (fictional)",
+      escalateToId: senior.id,
     });
     expect(again.status).toBe(409);
 
@@ -558,14 +591,15 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
 
     expect(await auditOf(row.id)).toEqual([
       "dispute.opened",
+      "dispute.priority_changed", // ADSP-14 above: Medium → High (B-31 approved D-31)
       "dispute.assigned",
       "dispute.investigation_started",
       "dispute.info_requested",
       "dispute.message_posted",
+      "dispute.resumed",
       "dispute.evidence_added",
       "dispute.message_posted",
       "dispute.internal_note_added",
-      "dispute.resumed",
       "dispute.evidence_added",
       "dispute.escalated",
       "dispute.resolved",
@@ -574,7 +608,7 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     for (const p of [finance, sup, buyer]) await p.context().close();
   });
 
-  test("@WF-073 @WF-109 two open disputes on one order: resolving one keeps the hold; full refund needs an amount", async ({
+  test("@WF-073 @WF-109 one open dispute per order (B-11): a second is refused until the first is resolved; full refund needs an amount", async ({
     page,
   }) => {
     test.skip(REMOTE, NEEDS_DB);
@@ -584,16 +618,17 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
       payment: "pending_clearance",
     });
     const first = await openDisputeApi(w.buyer.owner, "buyer", orderId, { category: "damaged" });
-    const second = await openDisputeApi(w.supplier.owner, "supplier", orderId, {
+    // FF_DISPUTE_WINDOW_EXTENDED on (B-11 approved D-31, BR-DSP-05): at most one open dispute per order, for either
+    // party, so the supplier's claim waits until the buyer's case is resolved.
+    const refused = await partyPost(w.supplier.owner, `/api/v1/supplier/orders/${orderId}/disputes`, {
       category: "payment_issue",
+      description: "Balance not received (fictional).",
     });
+    expect([refused.status, refused.code, refused.reason]).toEqual([409, "CONFLICT", "already_exists"]);
+    expect((await paymentRow(payment!.id)).status).toBe("on_hold");
     await staffPage(page, ["disputes"]);
     await open(page, `/admin/disputes/${first}`);
-    await expect(page.getByText("Other open disputes on this order")).toBeVisible();
-    await expect(page.getByRole("link", { name: second })).toHaveAttribute(
-      "href",
-      `/admin/disputes/${second}`,
-    );
+    await expect(page.getByText("Other open disputes on this order")).toHaveCount(0);
 
     // Resolve from Open is refused (409); refund rules (ADSP-08) are enforced on the server too.
     expect(
@@ -604,11 +639,9 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
         })
       ).status,
     ).toBe(409);
-    for (const sid of [first, second]) {
-      expect(
-        (await pagePost(page, `/api/v1/admin/disputes/${sid}/start-investigation`, {})).status,
-      ).toBe(200);
-    }
+    expect(
+      (await pagePost(page, `/api/v1/admin/disputes/${first}/start-investigation`, {})).status,
+    ).toBe(200);
     const noAmount = await pagePost(page, `/api/v1/admin/disputes/${first}/resolve`, {
       decision: "full_refund",
       notes: "Full refund (fictional)",
@@ -622,7 +655,7 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     expect(tooMuch.status).toBe(422);
     expect((await disputeRow(first)).status).toBe("investigating");
 
-    // Full refund through the UI; the other dispute is still open, so the hold stays.
+    // Full refund through the UI; it was the only open dispute, so the hold is released.
     await open(page, `/admin/disputes/${first}?tab=resolution`);
     await page.getByTestId("resolve-form").getByRole("radio", { name: "Full refund" }).click();
     await page.getByTestId("resolve-submit").click();
@@ -634,10 +667,20 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     await page.getByTestId("resolve-submit").click();
     await page.getByTestId("resolve-confirm").click();
     await expect(page.getByTestId("dispute-decision")).toContainText("Full refund");
+    const afterFirst = await paymentRow(payment!.id);
+    expect([afterFirst.status, afterFirst.holdSource]).toEqual(["pending_clearance", null]);
+    expect((await orderRow(orderId)).hasOpenDispute).toBe(false);
+
+    // With no open dispute left, the supplier may open its own; it holds clearance again (an open dispute holds
+    // clearance), and rejecting it releases the hold.
+    const second = await openDisputeApi(w.supplier.owner, "supplier", orderId, {
+      category: "payment_issue",
+    });
     expect((await paymentRow(payment!.id)).status).toBe("on_hold");
     expect((await orderRow(orderId)).hasOpenDispute).toBe(true);
-
-    // Rejecting the second claim releases the hold.
+    expect(
+      (await pagePost(page, `/api/v1/admin/disputes/${second}/start-investigation`, {})).status,
+    ).toBe(200);
     const rejected = await pagePost(page, `/api/v1/admin/disputes/${second}/resolve`, {
       decision: "claim_rejected",
       notes: "Balance was received on time (fictional).",
@@ -672,14 +715,13 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
     for (const [role, masked] of [
       ["operations", true],
       ["finance", false],
-      ["support", true],
     ] as const) {
       const p = await rolePage(browser, [role]);
       await open(p, `/admin/disputes/${id}`);
       await expect(status(p)).toContainText("Open");
-      // UX-10: Support's detail breadcrumb starts at the Support console.
+      // UX-10: only a Support agent's detail breadcrumb starts at the Support console.
       const supportCrumb = p.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Support console" });
-      await expect(supportCrumb).toHaveCount(role === "support" ? 1 : 0);
+      await expect(supportCrumb).toHaveCount(0);
       // UX-M6-5: the middle crumb is "Disputes" for every role.
       await expect(
         p.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Disputes", exact: true }),
@@ -708,6 +750,23 @@ test.describe("@WF-073 @WF-107 @WF-108 @WF-109 dispute case actions", () => {
       }
       await p.context().close();
     }
+    // B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE): a support-only user holds no Admin console; the shell denies
+    // every case tab. The DSP-02 read still masks the claim for Support (BR-FIN-11) and every write is 403.
+    const sup = await rolePage(browser, ["support"]);
+    for (const tab of ["", "?tab=mediation", "?tab=resolution"]) {
+      await sup.goto(`/admin/disputes/${id}${tab}`);
+      await ready(sup);
+      await expectSupportConsoleOnly(sup, `support ${tab || "overview"}`);
+      await expect(sup.getByTestId("dispute-status")).toHaveCount(0);
+    }
+    const supRead = await sup.request.get(`/api/v1/admin/disputes/${id}`);
+    expect(supRead.status()).toBe(200);
+    expect(await supRead.json()).toMatchObject({ masked: true, amountAtStake: null, clearanceHeld: null });
+    for (const [path, data] of writes) {
+      const r = await pagePost(sup, `/api/v1/admin/disputes/${id}/${path}`, data);
+      expect(r.status, `support POST ${path}`).toBe(403);
+    }
+    await sup.context().close();
     const row = await disputeRow(id);
     expect([row.status, row.ownerId, row.escalatedAt]).toEqual(["open", null, null]);
     expect(await auditOf(row.id)).toEqual(["dispute.opened"]);

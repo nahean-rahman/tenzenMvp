@@ -637,9 +637,18 @@ export async function getAdminOrder(ctx: Ctx, publicId: string) {
   const at = now();
   const o = await client.order.findUniqueOrThrow({ where: { id: access.id }, select: listSelect });
   const { core, supplierRef, parts } = await orderDetailCore(client, ctx, o, at, "staff");
-  // AORD-09 (B-85): Unlock documents shows only while FF_ORDER_DOCUMENT_LOCKS is on and something is locked.
+  // AORD-09 (B-85): "Unlock a Document" shows only while FF_ORDER_DOCUMENT_LOCKS is on and a CURRENT version is locked
+  // (only current versions can be unlocked, deleted or replaced; superseded history stays locked).
   const lockedDocuments = flags.FF_ORDER_DOCUMENT_LOCKS
-    ? await client.document.count({ where: { ...orderDocumentsWhere(o.id, o.shipments.map((s) => s.id)), locked: true } })
+    ? await client.document.count({
+        where: {
+          AND: [
+            orderDocumentsWhere(o.id, o.shipments.map((s) => s.id)),
+            { locked: true },
+            { OR: [{ supersededBy: { is: null } }, { supersededBy: { is: { deletedAt: { not: null } } } }] },
+          ],
+        },
+      })
     : 0;
   const buyerInfo = await orderBuyerIdentity(client, "staff", o);
   const flagRows = await client.flagHit.findMany({

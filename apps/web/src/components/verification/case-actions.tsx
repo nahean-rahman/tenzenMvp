@@ -3,6 +3,10 @@ import { Check, CircleAlert, UserPlus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { focusAfter, focusFirstInvalid } from "@/lib/focus-after";
 import {
+  DATA_MATCH_FIELDS,
+  DATA_MATCH_MARKS,
+  type DataMatchField,
+  type DataMatchMark,
   caseApproveSchema,
   caseRejectSchema,
   documentDecisionSchema,
@@ -11,12 +15,14 @@ import {
   requestInfoSchema,
 } from "@tenzen/shared";
 import {
+  Badge,
   Button,
   Checkbox,
   ConfirmDialog,
   Dialog,
   FormField,
   InlineAlert,
+  Input,
   RadioGroup,
   Select,
   Textarea,
@@ -34,6 +40,7 @@ import {
   isSessionFailure,
   rejectCase,
   requestInfo,
+  updateDataMatch,
   type ApiFailure,
   type ApiResult,
   type CaseDetail,
@@ -774,6 +781,181 @@ export function NotesPanel({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// ---- WF-086 Data Match (VCASE-15, B-22) -----------------------------------------------------------------------
+
+const DATA_MATCH_LABELS: Record<DataMatchField, string> = {
+  legal_name: "Legal name",
+  trade_license_number: "Trade License number",
+  trade_license_expiry: "Trade License expiry",
+  tin_bin: "TIN / BIN",
+  erc_number: "ERC number",
+  registration_number: "Registration number",
+  address: "Address",
+};
+
+/** What the supplier entered for a Data Match field (company profile, SUP-02 / SONB-03). */
+export function supplierEnteredValue(c: CaseDetail, field: DataMatchField): string | null {
+  const legal = c.supplier.legal;
+  const a = c.supplier.address;
+  switch (field) {
+    case "legal_name":
+      return c.supplier.legalName || null;
+    case "trade_license_number":
+      return legal?.tradeLicense?.number ?? null;
+    case "trade_license_expiry":
+      return legal?.tradeLicense?.expiresAt ? dateText(legal.tradeLicense.expiresAt) : null;
+    case "tin_bin":
+      return legal?.tinBin ?? null;
+    case "erc_number":
+      return legal?.erc?.number ?? null;
+    case "registration_number":
+      return legal?.registrationNumber ?? null;
+    case "address":
+      return [a.addressLine, a.area, a.district, a.division, a.postcode].filter(Boolean).join(", ") || null;
+  }
+}
+
+/** The rows WF-086 shows: ERC only when it was entered or the requested level needs it. */
+export function dataMatchFields(c: CaseDetail): DataMatchField[] {
+  const exporter = c.levelRequested === "verified_exporter" || c.levelRequested === "audited";
+  return DATA_MATCH_FIELDS.filter((f) => f !== "erc_number" || exporter || !!c.supplier.legal?.erc || !!c.dataMatch?.erc_number);
+}
+
+/**
+ * WF-086 "Data Match" (B-22 / BR-VER-17, approved D-31): the supplier-entered value beside the value the reviewer reads
+ * off the document, and the reviewer's Match / Check mark. Manual only: nothing is compared automatically, no OCR and
+ * no registry lookup. Editable while the case allows `data_match` (in review); read-only otherwise.
+ */
+export function DataMatchPanel({ caseDetail: c, handlers }: { caseDetail: CaseDetail; handlers: WriteHandlers }) {
+  const route = useFailureRouting(handlers);
+  const editable = c.allowedActions.includes("data_match");
+  const [drafts, setDrafts] = useState<Partial<Record<DataMatchField, string>>>({});
+  const [busy, setBusy] = useState<DataMatchField | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<DataMatchField, string>>>({});
+
+  const save = async (field: DataMatchField, change: { documentValue?: string | null; mark?: DataMatchMark | null }) => {
+    setBusy(field);
+    const r = await updateDataMatch(c.id, { field, ...change });
+    setBusy(null);
+    if (!r.ok) {
+      const e = route(r, "save the data match");
+      if (e) setErrors((x) => ({ ...x, [field]: e.documentValue ?? e.mark ?? Object.values(e)[0] ?? "Check this value." }));
+      return;
+    }
+    setErrors((x) => ({ ...x, [field]: undefined }));
+    setDrafts((d) => ({ ...d, [field]: undefined }));
+    handlers.onCase(r.data);
+  };
+
+  return (
+    // UX-38: below 512 px of its own width each row stacks into a card, so nothing scrolls sideways inside the card.
+    <div className="relative @container" data-testid="data-match">
+      <table className="w-full border-collapse text-left">
+        <caption className="sr-only">Data match: supplier-entered details and the values on the documents</caption>
+        <thead className="@max-lg:sr-only">
+          <tr className="border-b border-line">
+            <th scope="col" className="t-label-caps py-2 pr-3 text-ink-muted uppercase">Field</th>
+            <th scope="col" className="t-label-caps py-2 pr-3 text-ink-muted uppercase">Supplier entered</th>
+            <th scope="col" className="t-label-caps py-2 pr-3 text-ink-muted uppercase">Document (reviewer)</th>
+            <th scope="col" className="t-label-caps py-2 text-ink-muted uppercase">Mark</th>
+          </tr>
+        </thead>
+        <tbody className="@max-lg:flex @max-lg:flex-col @max-lg:gap-2">
+          {dataMatchFields(c).map((field) => {
+            const row = c.dataMatch?.[field];
+            const label = DATA_MATCH_LABELS[field];
+            const submitted = supplierEnteredValue(c, field);
+            const draft = drafts[field] ?? row?.documentValue ?? "";
+            const mark = row?.mark ?? null;
+            const commitValue = () => {
+              const v = (drafts[field] ?? "").trim();
+              if (drafts[field] === undefined || v === (row?.documentValue ?? "")) return;
+              void save(field, { documentValue: v || null });
+            };
+            const toggle = (m: DataMatchMark) => {
+              const v = (drafts[field] ?? row?.documentValue ?? "").trim();
+              void save(field, { mark: mark === m ? null : m, ...(drafts[field] !== undefined ? { documentValue: v || null } : {}) });
+            };
+            return (
+              <tr
+                key={field}
+                className="border-b border-line align-top last:border-b-0 @max-lg:flex @max-lg:flex-col @max-lg:gap-1 @max-lg:rounded-md @max-lg:border @max-lg:p-3 @max-lg:last:border-b"
+                data-match={mark ?? "unmarked"}
+                data-field={field}
+                data-testid="data-match-row"
+              >
+                <th scope="row" className="t-body py-2 pr-3 font-normal text-ink @max-lg:p-0 @max-lg:font-semibold">
+                  {label}
+                </th>
+                <td className="t-body py-2 pr-3 text-ink @max-lg:p-0" data-testid="data-match-submitted">
+                  <span className="t-small text-ink-muted @lg:hidden">Supplier entered: </span>
+                  {submitted ?? <span className="text-ink-muted">Not entered</span>}
+                </td>
+                <td className="t-body py-2 pr-3 text-ink @max-lg:p-0">
+                  {editable ? (
+                    <FormField label={`${label} on the document`} error={errors[field]} className="[&>label]:sr-only">
+                      <Input
+                        value={draft}
+                        maxLength={300}
+                        placeholder="Type what the document shows"
+                        disabled={busy === field}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [field]: e.target.value }))}
+                        onBlur={(e) => {
+                          // Moving to this row's Match / Check sends the value with the mark (one request, no race).
+                          const next = e.relatedTarget as HTMLElement | null;
+                          if (next?.closest("tr") === e.currentTarget.closest("tr") && next?.dataset.markButton) return;
+                          commitValue();
+                        }}
+                        data-testid="data-match-document-input"
+                      />
+                    </FormField>
+                  ) : (
+                    <>
+                      <span className="t-small text-ink-muted @lg:hidden">Document: </span>
+                      {row?.documentValue ?? <span className="text-ink-muted">Not recorded</span>}
+                    </>
+                  )}
+                </td>
+                <td className="t-body py-2 text-ink @max-lg:p-0">
+                  {editable ? (
+                    <div className="flex flex-wrap gap-2" role="group" aria-label={`Mark ${label}`}>
+                      {DATA_MATCH_MARKS.map((m) => (
+                        <Button
+                          key={m}
+                          size="sm"
+                          variant={mark === m ? "primary" : "outline"}
+                          aria-pressed={mark === m}
+                          loading={busy === field}
+                          onClick={() => toggle(m)}
+                          data-testid={`data-match-mark-${m}`}
+                          data-mark-button="true"
+                        >
+                          {m === "match" ? "Match" : "Check"}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : mark === "match" ? (
+                    <Badge tone="success">Match</Badge>
+                  ) : mark === "check" ? (
+                    <Badge tone="warning">Check</Badge>
+                  ) : (
+                    <span className="t-small text-ink-muted">Not marked</span>
+                  )}
+                  {row ? (
+                    <p className="t-small mt-1 text-ink-muted" data-testid="data-match-marked-by">
+                      {row.markedBy.name}, {dateText(row.markedAt)}
+                    </p>
+                  ) : null}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

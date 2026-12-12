@@ -9,6 +9,7 @@ import { db, isolateClient } from "../auth/helpers";
 import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
 import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../shell/helpers";
+import { expectSupportConsoleOnly } from "./fixtures";
 
 // T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
 test.afterAll(async () => releaseStaffFixtures());
@@ -192,7 +193,9 @@ test.describe("@WF-058 admin dashboard", () => {
     test.setTimeout(90_000);
     await staff(page, "support", "deny");
     await page.goto("/admin");
-    await expect(page.getByTestId("page-permission-denied")).toBeVisible();
+    // FF_SUPPORT_NO_ADMIN_CONSOLE (approved D-31): a support-only user holds no Admin console, so the shell denies
+    // the whole console before the dashboard's own admin.dashboard.view check.
+    await expectSupportConsoleOnly(page);
     await expect(page.getByTestId("kpi-tile")).toHaveCount(0);
     const api = await page.request.get("/api/v1/admin/dashboard");
     expect(api.status()).toBe(403);

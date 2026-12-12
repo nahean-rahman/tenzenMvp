@@ -52,6 +52,8 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "PAY-06": { path: M5.paymentParamsSchema },
   "PAY-07": { path: M5.paymentParamsSchema },
   "PAY-08": { path: M5.paymentParamsSchema },
+  "PAY-10": { path: M5.paymentParamsSchema },
+  "PAY-11": { path: M5.paymentParamsSchema },
   "STL-01": { query: M5.adminListSettlementsQuerySchema },
   "STL-02": {  },
   "STL-03": { path: M5.settlementParamsSchema },
@@ -62,6 +64,12 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "STL-08": { path: M5.settlementParamsSchema },
   "STL-09": { query: M5.adminListFinanceExceptionsQuerySchema },
   "STL-10": { query: M5.adminExportFinanceReportQuerySchema },
+  "STL-11": { query: M5.adminListAdjustmentsQuerySchema },
+  "STL-12": {  },
+  "STL-13": {  },
+  "STL-14": { query: M5.adminListBankLinesQuerySchema },
+  "STL-15": { path: M5.bankLineParamsSchema },
+  "STL-16": { path: M5.bankLineParamsSchema },
   "INV-01": { query: M5.adminListInvoicesQuerySchema },
   "INV-04": {  },
   "INV-02": { path: M5.invoiceParamsSchema },
@@ -77,6 +85,7 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "SFIN-03": { query: M5.listSupplierSettlementsQuerySchema },
   "SFIN-04": { path: M5.settlementParamsSchema },
   "SFIN-05": { query: M5.exportSupplierFinanceQuerySchema },
+  "SFIN-06": { query: M5.listSupplierLedgerQuerySchema },
   "FX-02": {  },
   "FX-03": { path: M5.fxPairParamsSchema },
   "DSP-01": { path: m4.orderParamsSchema },
@@ -102,6 +111,7 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "ADSP-11": { path: M5.disputeParamsSchema },
   "ADSP-12": { path: M5.disputeParamsSchema },
   "ADSP-13": { path: M5.disputeParamsSchema },
+  "ADSP-14": { path: M5.disputeParamsSchema },
   "NTPL-01": { query: M5.adminListNotificationTemplatesQuerySchema },
   "NTPL-02": { path: M5.templateParamsSchema },
   "TKT-01": { query: M5.supportGetDashboardQuerySchema },
@@ -120,6 +130,7 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "TKT-14": { query: M5.supportLookupQuerySchema },
   "TKT-15": { query: M5.supportListEscalationsQuerySchema },
   "TKT-16": { path: M5.escalationParamsSchema },
+  "TKT-17": { path: M5.ticketParamsSchema },
   "SLA-01": { query: M5.supportGetSlaDashboardQuerySchema },
   "SLA-02": {  },
   "SLA-03": { path: M5.priorityParamsSchema },
@@ -155,8 +166,9 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
 };
 
 describe("M5 operations are all covered", () => {
-  it("the contract has 113 M5 operations, split over the four packages", () => {
-    expect(M5_OPS).toHaveLength(113);
+  // D-31: finance PAY-10/11, STL-11…16, SFIN-06 (+9), TKT-17 unassign (B-30) and ADSP-14 priority (B-31) (+2).
+  it("the contract has 124 M5 operations, split over the four packages (D-31)", () => {
+    expect(M5_OPS).toHaveLength(124);
     expect(Object.keys(PARAMS).sort()).toEqual(M5_OPS.map((o) => o.id).sort());
   });
 
@@ -207,6 +219,9 @@ describe("M5 enums mirror their components", () => {
     ["ClearanceBlockedBy", CLEARANCE_BLOCKERS],
     ["SlaIndicator", SLA_INDICATORS],
     ["PaymentHoldSource", fin.PAYMENT_HOLD_SOURCE_VALUES],
+    ["PaymentCreatedReason", fin.PAYMENT_CREATED_REASON_VALUES],
+    ["LedgerDirection", fin.LEDGER_DIRECTION_VALUES],
+    ["BankLineStatus", fin.BANK_LINE_STATUS_VALUES],
     ["InvoiceType", fin.INVOICE_TYPE_VALUES],
     ["DisputeCategory", dsp.DISPUTE_CATEGORY_VALUES],
     ["DisputeDecision", dsp.DISPUTE_DECISION_VALUES],

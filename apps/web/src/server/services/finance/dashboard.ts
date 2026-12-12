@@ -2,7 +2,8 @@
 // Live aggregate queries per request (BR-ADM-02; no snapshot, no cache). BR-ADM-17 definitions (B-100, implemented as
 // proposed): amounts in USD minor units via `orders.fx_rate_to_usd` (rounded half away from zero); "exceptions" =
 // payments On Hold, Refunded, Partially Refunded and Awaiting payments of orders cancelled or rejected after acceptance
-// (C5-1); "awaiting" excludes those C5-1 rows. Amounts are masked as a block (ADR-011 item 9).
+// (C5-1); "awaiting" excludes those C5-1 rows. Amounts are masked as a block (ADR-011 item 9). D-31 B-97: rows Finance
+// closed (PAY-11, FF_REFUND_OUTCOMES) are in no bucket and leave the Exceptions list.
 import { Prisma } from "@tenzen/db";
 import { now } from "../../clock";
 import { db } from "../../db";
@@ -38,7 +39,7 @@ export async function getFinanceDashboard(ctx: Ctx, q: { months: number }) {
   const [totals, invoiced, cleared, eligible, settlementCounts, exceptionTotal] = await Promise.all([
     client.$queryRaw<{ bucket: string; n: bigint; usd: bigint | null }[]>`
       SELECT bucket, COUNT(*)::bigint AS n, SUM(usd)::bigint AS usd FROM (
-        SELECT CASE WHEN ${EXCEPTION_SQL} THEN 'exceptions' ELSE p.status::text END AS bucket,
+        SELECT CASE WHEN p.closed_at IS NOT NULL THEN 'closed' WHEN ${EXCEPTION_SQL} THEN 'exceptions' ELSE p.status::text END AS bucket,
                ${usdSql(Prisma.sql`p.amount_minor`)} AS usd
           FROM payments p JOIN orders o ON o.id = p.order_id
          WHERE o.deleted_at IS NULL) x
@@ -63,7 +64,7 @@ export async function getFinanceDashboard(ctx: Ctx, q: { months: number }) {
       _count: { _all: true },
     }),
     client.$queryRaw<{ n: bigint }[]>`
-      SELECT COUNT(*)::bigint AS n FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.deleted_at IS NULL AND ${EXCEPTION_SQL}`,
+      SELECT COUNT(*)::bigint AS n FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.deleted_at IS NULL AND p.closed_at IS NULL AND ${EXCEPTION_SQL}`,
   ]);
   const usd = (v: bigint | null | undefined) => (visible ? moneyDto(v ?? 0n, "USD") : null);
   const totalOf = new Map(totals.map((t) => [t.bucket, t]));
@@ -114,7 +115,11 @@ export async function listFinanceExceptions(ctx: Ctx, q: { kind?: Kind[]; suppli
   const offset = readOffset(q.cursor);
   const want = offset + q.limit + 1;
   const kinds = new Set<Kind>(q.kind?.length ? q.kind : EXCEPTION_KINDS);
-  const supplierPay: Prisma.PaymentWhereInput = { order: { deletedAt: null, ...(q.supplierId ? { supplier: { publicId: q.supplierId } } : {}) } };
+  // B-97 (PAY-11): a row Finance closed is resolved and leaves the list.
+  const supplierPay: Prisma.PaymentWhereInput = {
+    closedAt: null,
+    order: { deletedAt: null, ...(q.supplierId ? { supplier: { publicId: q.supplierId } } : {}) },
+  };
   const supplierStl: Prisma.SettlementWhereInput = q.supplierId ? { supplier: { publicId: q.supplierId } } : {};
 
   const payWhere: Record<Exclude<Kind, `settlement_${string}`>, Prisma.PaymentWhereInput> = {

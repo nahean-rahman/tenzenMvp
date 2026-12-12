@@ -31,6 +31,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "verification_case.approved": "Approved",
   "verification_case.rejected": "Rejected",
   "verification_case.reopened": "Reopened for re-review",
+  "verification_case.data_match_updated": "Data match updated",
   "verification_document.uploaded": "Document uploaded",
   "verification_document.replaced": "Document replaced",
   "verification_document.deleted": "Document deleted",

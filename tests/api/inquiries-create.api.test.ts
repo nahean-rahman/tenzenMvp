@@ -219,12 +219,27 @@ describe("INQ-01 send", () => {
       data: { name: `Legacy hold ${T}`, target: "inquiry", action: "hold", conditions: { matchType: "keyword_any", config: { keywords: [`hold-${T}`] } }, severity: "medium" },
     });
     try {
-      const { res, body: out } = await post(buyer.jar, body({ message: `${MESSAGE} hold-${T}` }));
+      // This is the FF_TRADE_HOLD off branch (B-70), kept on purpose: production keeps the flag off.
+      await withFlag("FF_TRADE_HOLD", false, async () => {
+        const { res, body: out } = await post(buyer.jar, body({ message: `${MESSAGE} hold-${T}` }));
+        expect(res.status).toBe(201);
+        expect(out.status).toBe("sent");
+        const inq = await db.inquiry.findUniqueOrThrow({ where: { publicId: out.id } });
+        expect(inq.heldAt).toBeNull();
+        const hits = await db.flagHit.findMany({ where: { targetType: "inquiry", targetId: inq.id, ruleId: rule.id } });
+        expect(hits).toEqual([expect.objectContaining({ action: "flag", status: "open" })]);
+      });
+      // B-70 approved (FF_TRADE_HOLD on): the same rule holds the inquiry; it keeps its status. A second buyer, so the
+      // shared buyer stays under the 5-per-supplier daily limit the other tests rely on.
+      const held = await createBuyer("inq-hold-on");
+      const { res, body: out } = await post(held.jar, body({ message: `${MESSAGE} hold-${T}` }));
       expect(res.status).toBe(201);
       expect(out.status).toBe("sent");
       const inq = await db.inquiry.findUniqueOrThrow({ where: { publicId: out.id } });
       const hits = await db.flagHit.findMany({ where: { targetType: "inquiry", targetId: inq.id, ruleId: rule.id } });
-      expect(hits).toEqual([expect.objectContaining({ action: "flag", status: "open" })]);
+      expect(hits).toEqual([expect.objectContaining({ action: "hold", status: "open" })]);
+      expect(inq.heldAt).not.toBeNull();
+      expect(inq.holdFlagHitId).toBe(hits[0]!.id);
     } finally {
       await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
     }
@@ -264,9 +279,12 @@ describe("INQ-01 send", () => {
   });
 
   it("BR-INQ-16: quoteRequested is 422 while FF_PDP_REQUEST_QUOTE is off and stored while it is on", async () => {
-    const off = await post(buyer.jar, body({ quoteRequested: true }));
-    expect(off.res.status).toBe(422);
-    expect(off.body.error.details.issues[0]).toMatchObject({ path: "quoteRequested", code: "not_available" });
+    // Off branch kept on purpose: production keeps FF_PDP_REQUEST_QUOTE off (D-31 approves it outside production only).
+    await withFlag("FF_PDP_REQUEST_QUOTE", false, async () => {
+      const off = await post(buyer.jar, body({ quoteRequested: true }));
+      expect(off.res.status).toBe(422);
+      expect(off.body.error.details.issues[0]).toMatchObject({ path: "quoteRequested", code: "not_available" });
+    });
     await withFlag("FF_PDP_REQUEST_QUOTE", true, async () => {
       const on = await post(buyer.jar, body({ quoteRequested: true }));
       expect(on.res.status).toBe(201);
@@ -310,8 +328,11 @@ describe("INQ-01 send", () => {
   it("Idempotency-Key: a repeat replays the first response and creates one inquiry", async () => {
     const key = `inq-${randomUUID()}`;
     const b = body({ message: `${MESSAGE} idem ${T}` });
-    const first = await post(buyer.jar, b, { "idempotency-key": key });
-    const second = await call(send, PATH, { jar: buyer.jar, body: b, headers: { "idempotency-key": key } });
+    // Own buyer: the shared one has already sent this supplier more than B-67's 5 inquiries a day.
+    const idemBuyer = await createBuyer("inq-idem");
+    const first = await post(idemBuyer.jar, b, { "idempotency-key": key });
+    expect(first.res.status).toBe(201);
+    const second = await call(send, PATH, { jar: idemBuyer.jar, body: b, headers: { "idempotency-key": key } });
     expect(second.status).toBe(201);
     expect(second.headers.get("idempotent-replayed")).toBe("true");
     expect((await json(second)).id).toBe(first.body.id);
@@ -382,5 +403,56 @@ describe("BR-FILE-03 XLSX inquiry attachments (UPL-01 / UPL-02)", () => {
     const local = await call(localGet, read.headers.get("location")!, { params: { uploadId: r.uploadId } });
     expect(local.status).toBe(200);
     expect(local.headers.get("content-disposition")).toContain('filename="Legacy.xlsx"');
+  });
+});
+
+describe("INQ-01 daily limits (B-67 (b), approved D-31, no flag)", () => {
+  /** Inquiries the buyer company sent earlier, written directly (no notifications): `ageHours` ago. */
+  async function earlier(buyerCompanyId: string, createdById: string, supplierId: string, n: number, ageHours = 1) {
+    const createdAt = new Date(Date.now() - ageHours * 3_600_000);
+    await db.inquiry.createMany({
+      data: Array.from({ length: n }, () => ({
+        id: randomUUID(),
+        buyerCompanyId,
+        supplierId,
+        createdById,
+        status: "sent" as const,
+        createdAt,
+        lastMessageAt: createdAt,
+      })),
+    });
+  }
+
+  it("5 per buyer and supplier in 24 h: the 6th is 429 inquiry_supplier_daily_limit with Retry-After; nothing written", async () => {
+    const company = await makeBuyerCompany();
+    const owner = await buyerMemberOf(company.id, "owner");
+    await earlier(company.id, owner.id, target.id, 4);
+    await earlier(company.id, owner.id, target.id, 10, 25); // older than 24 h: not counted
+    expect((await post(owner.jar, body())).res.status).toBe(201);
+    const before = await db.inquiry.count({ where: { buyerCompanyId: company.id } });
+    const sixth = await post(owner.jar, body());
+    expect(sixth.res.status).toBe(429);
+    expect(sixth.body.error.code).toBe("RATE_LIMITED");
+    expect(sixth.body.error.details).toMatchObject({ reason: "inquiry_supplier_daily_limit", limit: 5 });
+    expect(sixth.body.error.message).toMatch(/5 inquiries a day to the same supplier/);
+    const wait = Number(sixth.res.headers.get("retry-after"));
+    expect(wait).toBeGreaterThan(22 * 3600);
+    expect(wait).toBeLessThanOrEqual(23 * 3600 + 60);
+    expect(await db.inquiry.count({ where: { buyerCompanyId: company.id } })).toBe(before);
+    // Another supplier is still fine.
+    expect((await post(owner.jar, body({ supplierId: otherSupplier.publicId }))).res.status).toBe(201);
+  });
+
+  it("50 per buyer company in 24 h across suppliers and members: the 51st is 429 inquiry_daily_limit", async () => {
+    const company = await makeBuyerCompany();
+    const owner = await buyerMemberOf(company.id, "owner");
+    const manager = await buyerMemberOf(company.id, "manager");
+    const fillers = [];
+    for (let i = 0; i < 10; i++) fillers.push(await supplier());
+    for (const f of fillers) await earlier(company.id, owner.id, f.id, 5);
+    const res = await post(manager.jar, body());
+    expect(res.res.status).toBe(429);
+    expect(res.body.error.details).toMatchObject({ reason: "inquiry_daily_limit", limit: 50 });
+    expect(res.res.headers.get("retry-after")).toMatch(/^\d+$/);
   });
 });

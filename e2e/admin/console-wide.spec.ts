@@ -37,7 +37,8 @@ test.describe("admin console tables at 1280 and 1440 px", () => {
 
   test("@WF-061 the supplier table fits: Status / Risk is whole and Open is inside the table box", async ({ page }, info) => {
     onlyWide(info);
-    await staffPage(page, ["support"], "wide-061");
+    // B-46 (approved D-31): a support-only user holds no Admin console; a Moderator views suppliers (B-27).
+    await staffPage(page, ["moderator"], "wide-061");
     await page.goto("/admin/suppliers");
     await ready(page);
     await loaded(page);

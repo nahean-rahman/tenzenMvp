@@ -13,6 +13,7 @@ import { POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonat
 import { call, db, json, type Jar } from "./_helpers";
 import { staffWith2fa } from "./_staff";
 import { makeTicket } from "./_support";
+import { withFlag } from "./_verification";
 import { makeOrder, makePayment, makeWorld, noticesOf, token, type World } from "./_disputes";
 
 let w: World;
@@ -46,9 +47,17 @@ describe("ORD-06 / SORD-02 `disputes` and the intake actions (T5-19, BR-DSP-03/0
     const first = partyDisputeSchema.parse(
       await json(await call(openBuyer, `/api/v1/buyer/orders/${order.publicId}/disputes`, { jar: w.buyer.owner.jar, body, params: { orderId: order.publicId } })),
     );
-    const second = partyDisputeSchema.parse(
-      await json(await call(openBuyer, `/api/v1/buyer/orders/${order.publicId}/disputes`, { jar: w.buyer.manager.jar, body, params: { orderId: order.publicId } })),
-    );
+    // BR-DSP-05 (FF_DISPUTE_WINDOW_EXTENDED on, B-11 / D-31): one open dispute per order.
+    const refused = await call(openBuyer, `/api/v1/buyer/orders/${order.publicId}/disputes`, { jar: w.buyer.manager.jar, body, params: { orderId: order.publicId } });
+    expect(refused.status).toBe(409);
+    expect((await buyerOrder(w.buyer.owner.jar, order.publicId)).disputes).toEqual([{ id: first.id, status: "open" }]);
+    // Several open cases on one order exist with the flag off (production until launch, CTO D7): listed oldest first.
+    let second!: ReturnType<typeof partyDisputeSchema.parse>;
+    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", false, async () => {
+      second = partyDisputeSchema.parse(
+        await json(await call(openBuyer, `/api/v1/buyer/orders/${order.publicId}/disputes`, { jar: w.buyer.manager.jar, body, params: { orderId: order.publicId } })),
+      );
+    });
     const expected = [
       { id: first.id, status: "open" },
       { id: second.id, status: "open" },
@@ -65,20 +74,34 @@ describe("ORD-06 / SORD-02 `disputes` and the intake actions (T5-19, BR-DSP-03/0
     expect((await supplierOrder(w.sup.viewer.jar, order.publicId)).disputes).toEqual([]);
   });
 
-  it("reportProblem: buyer owner / manager inside In Transit / Delivered only; viewer never", async () => {
-    for (const status of ["in_transit", "delivered"] as const) {
+  it("reportProblem: buyer owner / manager from Accepted through Payment Cleared (BR-DSP-05, D-31; off: In Transit / Delivered only); viewer never", async () => {
+    // Approved default FF_DISPUTE_WINDOW_EXTENDED (on outside production).
+    for (const status of ["accepted", "processing", "in_transit", "delivered", "payment_cleared"] as const) {
       const o = await makeOrder(w, status);
       expect((await buyerOrder(w.buyer.owner.jar, o.publicId)).actions.reportProblem, status).toBe(true);
       expect((await buyerOrder(w.buyer.manager.jar, o.publicId)).actions.reportProblem, status).toBe(true);
       expect((await buyerOrder(w.buyer.viewer.jar, o.publicId)).actions.reportProblem, status).toBe(false);
     }
-    for (const status of ["accepted", "processing", "completed", "cancelled"] as const) {
+    for (const status of ["pending_supplier_acceptance", "completed", "cancelled"] as const) {
       const o = await makeOrder(w, status);
       expect((await buyerOrder(w.buyer.owner.jar, o.publicId)).actions.reportProblem, status).toBe(false);
     }
+    // Production keeps the flag off until launch: the approved minimum BR-DSP-04.
+    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", false, async () => {
+      for (const status of ["in_transit", "delivered"] as const) {
+        const o = await makeOrder(w, status);
+        expect((await buyerOrder(w.buyer.owner.jar, o.publicId)).actions.reportProblem, status).toBe(true);
+        expect((await buyerOrder(w.buyer.manager.jar, o.publicId)).actions.reportProblem, status).toBe(true);
+        expect((await buyerOrder(w.buyer.viewer.jar, o.publicId)).actions.reportProblem, status).toBe(false);
+      }
+      for (const status of ["accepted", "processing", "completed", "cancelled"] as const) {
+        const o = await makeOrder(w, status);
+        expect((await buyerOrder(w.buyer.owner.jar, o.publicId)).actions.reportProblem, status).toBe(false);
+      }
+    });
   });
 
-  it("reportIssue: supplier owner / manager at any non-terminal status; other roles never", async () => {
+  it("reportIssue: supplier owner / manager from Accepted through Payment Cleared (BR-DSP-17, B-104); other roles never", async () => {
     for (const status of ["accepted", "processing", "delivered"] as const) {
       const o = await makeOrder(w, status);
       expect((await supplierOrder(w.sup.owner.jar, o.publicId)).actions.reportIssue, status).toBe(true);
@@ -86,7 +109,7 @@ describe("ORD-06 / SORD-02 `disputes` and the intake actions (T5-19, BR-DSP-03/0
       for (const role of ["sales", "logistics", "finance", "viewer"] as const)
         expect((await supplierOrder(w.sup[role].jar, o.publicId)).actions.reportIssue, `${role} ${status}`).toBe(false);
     }
-    for (const status of ["completed", "cancelled", "rejected"] as const) {
+    for (const status of ["pending_supplier_acceptance", "completed", "cancelled", "rejected"] as const) {
       const o = await makeOrder(w, status);
       expect((await supplierOrder(w.sup.owner.jar, o.publicId)).actions.reportIssue, status).toBe(false);
     }

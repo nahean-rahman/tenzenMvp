@@ -5,10 +5,15 @@
 // - Delivery confirmation (ORD-08, CRON-05) moves it to `pending_clearance` from `awaiting` (only while
 //   FF_PAYMENT_INSTALMENTS is off, B-13) or `received`, with `clearance_eligible_at` = confirmation + 3 days. With B-13 on
 //   and the row still `awaiting` it stays unchanged. No row (an order forced past Accepted) → created first.
-// - A payment of an order cancelled after acceptance stays `awaiting` until M5 defines refund records (CTO sign-off 5).
+// - A payment of an order cancelled after acceptance stays `awaiting` (CTO sign-off 5) until Finance closes it with
+//   FF_REFUND_OUTCOMES on (PAY-11 `closePayment`, BR-PAY-12 approved D-31, B-97).
+// - D-31 B-13 (FF_PAYMENT_INSTALMENTS, BR-PAY-08): Finance may split an Awaiting row into instalment rows
+//   (`addInstalment`, PAY-10). Pending Clearance then needs EVERY live row of the order received in full and the
+//   delivery confirmed: confirmation moves them together, and so does the last full receipt after confirmation
+//   (`advanceInstalmentsToClearance`). Clear (PAY-05) clears the rows together.
 import { ORDER_CLEARANCE_DAYS, PAYMENT_HOLDABLE, addOrderDays, clearanceState, type OrderStatus } from "@tenzen/shared";
 import { audit } from "../../audit";
-import { conflict, type ApiError } from "../../http/errors";
+import { conflict, validationFailed, type ApiError } from "../../http/errors";
 import { writeDisputeEvent } from "../dispute-state/events";
 import { hasOpenDispute } from "../finance/eligibility";
 import { concurrentUpdate, type TradeContext } from "../trade-state";
@@ -117,8 +122,16 @@ export async function movePaymentOnConfirmation(
     if (payment.version !== undefined) payment.version += 1;
     return { payment, result: "hold_updated" };
   }
-  const movable = payment.status === "received" || (payment.status === "awaiting" && t.flags.FF_PAYMENT_INSTALMENTS !== true);
-  if (!movable) return { payment, result: "unchanged" };
+  if (t.flags.FF_PAYMENT_INSTALMENTS === true) {
+    // B-13 (approved D-31): every live row received in full, then all of them move together.
+    const moved = await moveRowsToClearance(t, order, payments, trigger, t.at);
+    await completeIfFullyRefunded(t, order, payments, trigger);
+    return { payment, result: moved ? "moved" : "unchanged" };
+  }
+  if (payment.status !== "received" && payment.status !== "awaiting") {
+    await completeIfFullyRefunded(t, order, payments, trigger);
+    return { payment, result: "unchanged" };
+  }
   await movePayment(t, payment, {
     to: "pending_clearance",
     action: "delivery_confirmed",
@@ -128,6 +141,232 @@ export async function movePaymentOnConfirmation(
     metadata: { triggeredBy: trigger.party.userId },
   });
   return { payment, result: "moved" };
+}
+
+/** The payment rows of an order that still take part in its clearance: not refunded and not closed (B-13, B-97). */
+export function liveRows(order: Pick<LockedOrder, "id">, payments: readonly LockedPayment[]): LockedPayment[] {
+  return payments.filter(
+    (p) => p.orderId === order.id && p.createdReason !== "finance_manual" && p.status !== "refunded" && (p.closedAt ?? null) === null,
+  );
+}
+
+/** Received in full, held from Received with the full amount, or already past Pending Clearance. */
+const fullyReceived = (p: LockedPayment): boolean => {
+  if (p.status === "pending_clearance" || p.status === "cleared" || p.status === "settled") return true;
+  const full = p.amountMinor !== undefined && p.receivedAmountMinor !== undefined && p.receivedAmountMinor >= p.amountMinor;
+  return full && (p.status === "received" || (p.status === "on_hold" && p.onHoldFromStatus === "received"));
+};
+
+/**
+ * B-13 (BR-PAY-08 approved D-31; FF_PAYMENT_INSTALMENTS on): when every live row of the order is received in full,
+ * each `received` row moves to Pending Clearance (system, `delivery_confirmed`) and each row held from Received gets
+ * Pending Clearance as its return point, all with `clearance_eligible_at` = `confirmedAt` + 3 days. Returns whether
+ * anything changed.
+ */
+async function moveRowsToClearance(t: TradeContext, order: LockedOrder, payments: readonly LockedPayment[], trigger: OrderCaller, confirmedAt: Date): Promise<boolean> {
+  const rows = liveRows(order, payments).map((p) => lockedPayment(t, p));
+  if (!rows.length || !rows.every(fullyReceived)) return false;
+  const clearanceEligibleAt = addOrderDays(confirmedAt, ORDER_CLEARANCE_DAYS);
+  let changed = false;
+  for (const p of rows) {
+    if (p.status === "received") {
+      await movePayment(t, p, {
+        to: "pending_clearance",
+        action: "delivery_confirmed",
+        caller: systemCaller(trigger),
+        orderPublicId: order.publicId,
+        data: { clearanceEligibleAt },
+        metadata: { triggeredBy: trigger.party.userId, ...(rows.length > 1 ? { instalments: rows.length } : {}) },
+      });
+      p.clearanceEligibleAt = clearanceEligibleAt;
+      changed = true;
+    } else if (p.status === "on_hold" && p.onHoldFromStatus === "received") {
+      const { count } = await t.tx.payment.updateMany({
+        where: { id: p.id, status: "on_hold", onHoldFromStatus: "received" },
+        data: { onHoldFromStatus: "pending_clearance", clearanceEligibleAt, version: { increment: 1 } },
+      });
+      if (count !== 1) throw concurrentUpdate();
+      await audit(t.tx, {
+        actor: systemCaller(trigger).audit,
+        action: "payment.hold_from_status_changed",
+        entityType: "Payment",
+        entityId: p.id,
+        before: { status: "on_hold", onHoldFromStatus: "received", clearanceEligibleAt: null },
+        after: { status: "on_hold", onHoldFromStatus: "pending_clearance", clearanceEligibleAt: clearanceEligibleAt.toISOString() },
+        metadata: { orderId: order.publicId, reason: "full_receipt", holdSource: p.holdSource ?? null, triggeredBy: trigger.party.userId },
+        meta: trigger.meta,
+      });
+      Object.assign(p, { onHoldFromStatus: "pending_clearance", clearanceEligibleAt });
+      if (p.version !== undefined) p.version += 1;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * PAY-03 with FF_PAYMENT_INSTALMENTS on (B-13): after a receipt, an order whose delivery is already confirmed moves its
+ * rows to Pending Clearance once every live row is received in full (eligible 3 days after the confirmation).
+ */
+export async function advanceInstalmentsToClearance(t: TradeContext, order: LockedOrder, payments: readonly LockedPayment[], trigger: OrderCaller): Promise<boolean> {
+  if (t.flags.FF_PAYMENT_INSTALMENTS !== true || !order.deliveryConfirmedAt) return false;
+  return moveRowsToClearance(t, order, payments, trigger, order.deliveryConfirmedAt);
+}
+
+/**
+ * PAY-10 (B-13, BR-PAY-08 approved D-31; FF_PAYMENT_INSTALMENTS, checked by the caller): splits `amountMinor` off an
+ * `awaiting` row with nothing received into a new `instalment` row (same currency, `awaiting`). The source row keeps the
+ * rest (guarded non-status update) and takes `sourceLabel` when given. Audit `payment.instalment_added` on both rows.
+ */
+export async function addInstalment(
+  t: TradeContext,
+  order: LockedOrder,
+  payments: LockedPayment[],
+  row: LockedPayment,
+  caller: OrderCaller,
+  input: { amountMinor: bigint; label: string; sourceLabel?: string | null; note?: string | null },
+): Promise<LockedPayment> {
+  assertWritable(caller);
+  const p = lockedPayment(t, row);
+  const ENDED = ["cancelled", "rejected", "completed", "draft", "pending_supplier_acceptance"];
+  if (p.status !== "awaiting" || (p.receivedAmountMinor ?? 0n) > 0n || (p.closedAt ?? null) !== null || ENDED.includes(order.status))
+    throw paymentConflict(p, "add_instalment", { orderStatus: order.status });
+  const amount = p.amountMinor ?? 0n;
+  if (input.amountMinor >= amount)
+    throw validationFailed([{ path: "amountMinor", code: "too_large", message: "An instalment must be less than the payment amount." }]);
+  const rest = amount - input.amountMinor;
+  const { count } = await t.tx.payment.updateMany({
+    where: { id: p.id, status: "awaiting", amountMinor: amount, receivedAmountMinor: 0n },
+    data: { amountMinor: rest, ...(input.sourceLabel ? { label: input.sourceLabel } : {}), version: { increment: 1 } },
+  });
+  if (count !== 1) throw concurrentUpdate();
+  p.amountMinor = rest;
+  if (p.version !== undefined) p.version += 1;
+  const created = await t.tx.payment.create({
+    data: {
+      orderId: order.id,
+      amountMinor: input.amountMinor,
+      currency: p.currency ?? order.currency,
+      status: "awaiting",
+      createdReason: "instalment",
+      label: input.label,
+    },
+    select: { id: true },
+  });
+  const next: LockedPayment = {
+    id: created.id,
+    orderId: order.id,
+    status: "awaiting",
+    createdReason: "instalment",
+    amountMinor: input.amountMinor,
+    receivedAmountMinor: 0n,
+    refundedAmountMinor: 0n,
+    currency: p.currency ?? order.currency,
+    clearanceEligibleAt: null,
+    receivedAt: null,
+    onHoldFromStatus: null,
+    holdSource: null,
+    refundDisputeId: null,
+    closedAt: null,
+    version: 1,
+  };
+  t.locks.record("payment", [next], []);
+  payments.push(next);
+  const meta = { orderId: order.publicId, ...(input.note ? { note: input.note } : {}) };
+  await audit(t.tx, {
+    actor: caller.audit,
+    action: "payment.instalment_added",
+    entityType: "Payment",
+    entityId: p.id,
+    before: { amountMinor: Number(amount) },
+    after: { amountMinor: Number(rest), ...(input.sourceLabel ? { label: input.sourceLabel } : {}) },
+    metadata: { ...meta, instalmentPaymentId: next.id },
+    meta: caller.meta,
+  });
+  await audit(t.tx, {
+    actor: caller.audit,
+    action: "payment.instalment_added",
+    entityType: "Payment",
+    entityId: next.id,
+    after: { status: "awaiting", amountMinor: Number(input.amountMinor), currency: next.currency, createdReason: "instalment", label: input.label },
+    metadata: { ...meta, sourcePaymentId: p.id },
+    meta: caller.meta,
+  });
+  return next;
+}
+
+/**
+ * BR-PAY-12 (approved D-31, B-97; FF_REFUND_OUTCOMES): an order in Delivered or Payment Cleared whose every payment row
+ * is refunded moves to Completed without clearance (system `complete`). Returns whether it moved.
+ */
+async function completeIfFullyRefunded(t: TradeContext, order: LockedOrder, payments: readonly LockedPayment[], trigger: OrderCaller): Promise<boolean> {
+  if (t.flags.FF_REFUND_OUTCOMES !== true) return false;
+  const held = heldOrder(t, order.id) ?? order;
+  if (held.status !== "delivered" && held.status !== "payment_cleared") return false;
+  const rows = payments.filter((p) => p.orderId === order.id && p.createdReason !== "finance_manual" && (p.closedAt ?? null) === null);
+  if (!rows.length || !rows.every((p) => (heldPayment(t, p.id) ?? p).status === "refunded")) return false;
+  await moveOrder(t, held, {
+    to: "completed",
+    action: "complete",
+    caller: systemCaller(trigger),
+    metadata: { triggeredBy: trigger.party.userId, reason: "fully_refunded" },
+  });
+  if (order !== held) order.status = held.status;
+  return true;
+}
+
+/**
+ * PAY-11 (BR-PAY-12 approved D-31, B-97; FF_REFUND_OUTCOMES, checked by the caller): Finance closes the payment row of
+ * an order cancelled or rejected after acceptance. Nothing received (`awaiting`) → closed (guarded non-status update,
+ * audit `payment.closed`). Money received (`received`, `pending_clearance`, or held from one of them) → the received
+ * amount is recorded as refunded (`record_refund`, no dispute: D-06 has none for a cancelled order) and the row closed.
+ */
+export async function closePayment(
+  t: TradeContext,
+  order: Pick<LockedOrder, "publicId" | "status">,
+  row: LockedPayment,
+  caller: OrderCaller,
+  input: { reason: string; refundReference?: string | null; refundCaller: OrderCaller },
+): Promise<{ payment: LockedPayment; result: "closed" | "refunded" }> {
+  assertWritable(caller);
+  const p = lockedPayment(t, row);
+  const RECEIVED = p.status === "received" || p.status === "pending_clearance" || (p.status === "on_hold" && (p.onHoldFromStatus === "received" || p.onHoldFromStatus === "pending_clearance"));
+  if ((order.status !== "cancelled" && order.status !== "rejected") || (p.closedAt ?? null) !== null || (p.status !== "awaiting" && !RECEIVED))
+    throw paymentConflict(p, "close", { orderStatus: order.status });
+  let result: "closed" | "refunded" = "closed";
+  const received = p.receivedAmountMinor ?? 0n;
+  if (RECEIVED && received > 0n) {
+    if (!input.refundReference)
+      throw validationFailed([{ path: "refundReference", code: "required", message: "Money was received: enter the refund reference." }]);
+    await movePayment(t, p, {
+      to: "refunded",
+      action: "record_refund",
+      caller: input.refundCaller,
+      orderPublicId: order.publicId,
+      data: { ...HOLD_CLEARED, refundedAmountMinor: received },
+      metadata: { reference: input.refundReference, reason: "order_" + order.status },
+    });
+    Object.assign(p, { ...HOLD_CLEARED, refundedAmountMinor: received });
+    result = "refunded";
+  }
+  const { count } = await t.tx.payment.updateMany({
+    where: { id: p.id, closedAt: null },
+    data: { closedAt: t.at, closedById: caller.party.userId, closeReason: input.reason, version: { increment: 1 } },
+  });
+  if (count !== 1) throw concurrentUpdate();
+  await audit(t.tx, {
+    actor: caller.audit,
+    action: "payment.closed",
+    entityType: "Payment",
+    entityId: p.id,
+    before: { status: p.status, closedAt: null },
+    after: { status: p.status, closedAt: t.at.toISOString(), ...(result === "refunded" ? { refundedAmountMinor: Number(received) } : {}) },
+    metadata: { orderId: order.publicId, orderStatus: order.status, reason: input.reason, ...(input.refundReference ? { refundReference: input.refundReference } : {}) },
+    meta: caller.meta,
+  });
+  p.closedAt = t.at;
+  if (p.version !== undefined) p.version += 1;
+  return { payment: p, result };
 }
 
 // ==== M5 Finance moves (ADR-011 items 2–5; CTO D2–D4; contract PAY-03/05/06/07/08, STL-05, DSP-01/02, ADSP-08/09,
@@ -252,25 +491,32 @@ export async function clearPayment(
   order: LockedOrder,
   row: LockedPayment,
   caller: OrderCaller,
-  input: { note?: string | null } = {},
+  input: { note?: string | null; siblings?: readonly LockedPayment[] } = {},
 ): Promise<ClearPaymentResult> {
   assertWritable(caller);
   const p = lockedPayment(t, row);
   if (p.orderId !== order.id) throw new Error("order-state: payment does not belong to the locked order");
-  const state = clearanceState(
-    { status: p.status, clearanceEligibleAt: p.clearanceEligibleAt ?? null, holdSource: p.holdSource ?? null },
-    { hasOpenDispute: order.hasOpenDispute },
-    t.at,
-  );
-  if (!state.eligible) throw paymentConflict(p, "clear", { blockedBy: state.blockedBy, eligibleAt: state.eligibleAt });
-  await movePayment(t, p, {
-    to: "cleared",
-    action: "clear",
-    caller,
-    orderPublicId: order.publicId,
-    data: { clearedById: caller.party.userId, clearedAt: t.at },
-    metadata: input.note ? { note: input.note } : {},
-  });
+  // B-13 (FF_PAYMENT_INSTALMENTS): the order clears once, so every live instalment row of the order clears together and
+  // each must pass the predicate.
+  const others = t.flags.FF_PAYMENT_INSTALMENTS === true ? liveRows(order, input.siblings ?? []).filter((s) => s.id !== p.id).map((s) => lockedPayment(t, s)) : [];
+  for (const x of [p, ...others]) {
+    const state = clearanceState(
+      { status: x.status, clearanceEligibleAt: x.clearanceEligibleAt ?? null, holdSource: x.holdSource ?? null },
+      { hasOpenDispute: order.hasOpenDispute },
+      t.at,
+    );
+    if (!state.eligible)
+      throw paymentConflict(x, "clear", { blockedBy: state.blockedBy, eligibleAt: state.eligibleAt, ...(x !== p ? { paymentId: x.id } : {}) });
+  }
+  for (const x of [p, ...others])
+    await movePayment(t, x, {
+      to: "cleared",
+      action: "clear",
+      caller,
+      orderPublicId: order.publicId,
+      data: { clearedById: caller.party.userId, clearedAt: t.at },
+      metadata: { ...(input.note ? { note: input.note } : {}), ...(others.length ? { instalments: others.length + 1 } : {}) },
+    });
   const steps: OrderStatus[] = [];
   await moveOrder(t, order, { to: "payment_cleared", action: "clear_payment", caller, metadata: { paymentId: p.id } });
   steps.push("payment_cleared");
@@ -357,10 +603,17 @@ export async function recordReceipt(
  */
 export async function recordRefund(
   t: TradeContext,
-  order: Pick<LockedOrder, "publicId" | "buyerCompanyId" | "supplierId">,
+  order: Pick<LockedOrder, "id" | "publicId" | "buyerCompanyId" | "supplierId" | "status">,
   row: LockedPayment,
   caller: OrderCaller,
-  input: { dispute: { id: string; publicId: string }; amountMinor: bigint; reference: string; note?: string | null },
+  input: {
+    dispute: { id: string; publicId: string };
+    amountMinor: bigint;
+    reference: string;
+    note?: string | null;
+    /** All locked payment rows of the order (B-97: completes the order once every row is refunded). */
+    siblings?: readonly LockedPayment[];
+  },
 ): Promise<{ payment: LockedPayment; result: "refunded" | "partially_refunded" }> {
   assertWritable(caller);
   const p = lockedPayment(t, row);
@@ -368,6 +621,8 @@ export async function recordRefund(
   if (!POST_RECEIPT.includes(p.status) || (p.refundDisputeId ?? null) !== null) throw paymentConflict(p, "record_refund");
   const full = p.amountMinor !== undefined && input.amountMinor >= p.amountMinor;
   const to = full ? "refunded" : "partially_refunded";
+  // B-97: the status the remainder of a partial refund returns to (a held payment: its stored prior status).
+  const resumeTo = p.status === "on_hold" ? (p.onHoldFromStatus ?? null) : p.status;
   await movePayment(t, p, {
     to,
     action: full ? "record_refund" : "record_partial_refund",
@@ -383,6 +638,22 @@ export async function recordRefund(
     metadata: { partial: !full, paymentStatus: to },
   });
   Object.assign(p, { ...HOLD_CLEARED, refundDisputeId: input.dispute.id, refundedAmountMinor: input.amountMinor });
+  if (t.flags.FF_REFUND_OUTCOMES === true) {
+    // BR-PAY-12 (approved D-31, B-97): the remainder (amount − refunded) goes back to the normal path; a full refund that
+    // leaves every row refunded completes a Delivered / Payment Cleared order without clearance.
+    if (!full && resumeTo && resumeTo !== "on_hold" && resumeTo !== "partially_refunded")
+      await movePayment(t, p, {
+        to: resumeTo,
+        action: "resume_after_refund",
+        caller: systemCaller(caller),
+        orderPublicId: order.publicId,
+        metadata: { triggeredBy: caller.party.userId, disputeId: input.dispute.publicId, remainderMinor: Number((p.amountMinor ?? 0n) - input.amountMinor) },
+      });
+    if (full) {
+      const held = heldOrder(t, order.id);
+      if (held) await completeIfFullyRefunded(t, held, input.siblings?.length ? input.siblings : [p], caller);
+    }
+  }
   const params = { orderPublicId: order.publicId, disputePublicId: input.dispute.publicId, partial: !full };
   const data = { orderId: order.publicId, disputeId: input.dispute.publicId };
   t.notices.add("payment.refund_recorded_buyer", { kind: "buyer", companyId: order.buyerCompanyId, permission: "buyer.orders.view" }, params, { data });

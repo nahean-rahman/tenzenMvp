@@ -74,7 +74,10 @@ beforeAll(async () => {
 describe("CATL-03 product detail", () => {
   it("available: full live product, supplier rail, server actions (M3 and M4 switches on), trust and faq off", async () => {
     await db.productRevision.create({ data: { productId: P.live!.id, revisionNo: 1, status: "pending_review", snapshot: { name: `Revised ${T}` } } });
-    const { res, body } = await pdp(P.live!.publicId);
+    // FF_PRODUCT_FAQ is approved and on by default (D-31, B-60); this test pins the off branch production keeps
+    // (empty faq), and the FF_PRODUCT_FAQ test below covers the on branch. Without the pin the result depended on
+    // which product-faq articles other files had published.
+    const { res, body } = await withFlag("FF_PRODUCT_FAQ", false, () => pdp(P.live!.publicId));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(body).toMatchObject({
@@ -86,7 +89,14 @@ describe("CATL-03 product detail", () => {
       trust: { orderCount: null },
       faq: [],
       alternatives: [],
-      supplier: { id: active.publicId, verificationLevel: "audited", metrics: null, orderCount: null, exportMarkets: ["EU"] },
+      // FF_SUPPLIER_METRICS on (approved B-23, D-31): numbers once CRON-11 has computed them, null fields until then.
+      supplier: {
+        id: active.publicId,
+        verificationLevel: "audited",
+        metrics: { responseRate: null, avgResponseHours: null, onTimeRate: null },
+        orderCount: null,
+        exportMarkets: ["EU"],
+      },
     });
     expect(body.product).toMatchObject({
       id: P.live!.publicId,
@@ -121,12 +131,16 @@ describe("CATL-03 product detail", () => {
 
   it("every other case is the same 404 product_unavailable (BR-DISC-04): draft, archived, rejected, deleted, hidden category, pending or unverified supplier, unknown", async () => {
     const bodies: string[] = [];
-    for (const k of ["draft", "archived", "rejected", "deleted", "hidden", "suspendedHidden", "ofPending", "ofUnverified"]) {
+    const unavailable = async (k: string) => {
       const { res, body } = await pdp(P[k]!.publicId);
       expect(res.status, k).toBe(404);
       expect(body.error).toMatchObject({ code: "NOT_FOUND", details: { reason: "product_unavailable" } });
       bodies.push(JSON.stringify({ ...body.error, requestId: undefined }));
-    }
+    };
+    for (const k of ["draft", "archived", "rejected", "deleted", "hidden", "suspendedHidden", "ofPending"]) await unavailable(k);
+    // An active Unverified supplier's product is 404 only with FF_UNVERIFIED_PRODUCT_PAGE off, which production keeps
+    // (D-31); on (B-61 (a) approved, the default elsewhere) it opens with the grey notice (next test).
+    await withFlag("FF_UNVERIFIED_PRODUCT_PAGE", false, () => unavailable("ofUnverified"));
     const unknown = await pdp("PRD-99999999");
     expect(unknown.res.status).toBe(404);
     bodies.push(JSON.stringify({ ...unknown.body.error, requestId: undefined }));
@@ -159,11 +173,14 @@ describe("CATL-03 product detail", () => {
         { ownerType: "product", ownerId: P.live!.id, kind: "other", fileObjectId: other.id, fileName: "Other", visibility: "public", status: "approved" },
       ],
     });
-    const off = (await pdp(P.live!.publicId)).body.product.documents;
-    expect(off).toEqual([
-      expect.objectContaining({ kind: "spec_sheet", title: "Spec", badgeOnly: false, downloadUrl: expect.stringMatching(new RegExp(`/api/v1/files/${spec.id}$`)) }),
-      expect.objectContaining({ kind: "certification", title: "GOTS", badgeOnly: true, downloadUrl: null, issuer: "Body (fictional)" }),
-    ]);
+    // Off (production keeps approved flags off, D-31): the certificate is a badge only (B-61 (c)).
+    await withFlag("FF_PUBLIC_CERTIFICATE_DOWNLOAD", false, async () => {
+      const off = (await pdp(P.live!.publicId)).body.product.documents;
+      expect(off).toEqual([
+        expect.objectContaining({ kind: "spec_sheet", title: "Spec", badgeOnly: false, downloadUrl: expect.stringMatching(new RegExp(`/api/v1/files/${spec.id}$`)) }),
+        expect.objectContaining({ kind: "certification", title: "GOTS", badgeOnly: true, downloadUrl: null, issuer: "Body (fictional)" }),
+      ]);
+    });
     await withFlag("FF_PUBLIC_CERTIFICATE_DOWNLOAD", true, async () => {
       const on = (await pdp(P.live!.publicId)).body.product.documents;
       expect(on[1]).toMatchObject({ kind: "certification", badgeOnly: false, downloadUrl: expect.stringContaining(cert.id) });
@@ -186,11 +203,14 @@ describe("CATL-03 product detail", () => {
     });
   });
 
-  it("FF_SUPPLIER_METRICS on: supplier metrics are numbers (null fields when unset)", async () => {
+  it("FF_SUPPLIER_METRICS: stored metrics are numbers (null fields when unset); off, metrics are null (shown as —)", async () => {
     await db.supplierCompany.update({ where: { id: active.id }, data: { responseRate: "92.50" } });
-    await withFlag("FF_SUPPLIER_METRICS", true, async () => {
-      const { body } = await pdp(P.live!.publicId);
-      expect(body.supplier.metrics).toEqual({ responseRate: 92.5, avgResponseHours: null, onTimeRate: null });
+    const { body } = await pdp(P.live!.publicId);
+    expect(body.supplier.metrics).toEqual({ responseRate: 92.5, avgResponseHours: null, onTimeRate: null });
+    // Off branch kept on purpose: production keeps approved flags off (B-23 off → "—").
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      const off = await pdp(P.live!.publicId);
+      expect(off.body.supplier.metrics).toBeNull();
     });
   });
 });
@@ -232,6 +252,8 @@ describe("CATL-06 supplier profile", () => {
         { ownerType: "supplier_company", ownerId: active.id, kind: "certification", fileName: "Pending cert", status: "pending_review", visibility: "buyers" },
       ],
     });
+    // FF_SUPPLIER_METRICS on (approved B-23, D-31): the stored CRON-11 values (set here, not left to test order).
+    await db.supplierCompany.update({ where: { id: active.id }, data: { responseRate: "92.50", avgResponseHours: null, onTimeRate: null } });
     const { res, body } = await prof(active.publicId);
     expect(res.status).toBe(200);
     expect(body).toMatchObject({
@@ -243,7 +265,7 @@ describe("CATL-06 supplier profile", () => {
       contact: { mode: "via_tenzen", person: null, website: null },
       actions: { sendInquiry: true, save: true, requestQuote: true }, // M3 switch on (T3-30)
       trust: { orderCount: null },
-      metrics: null,
+      metrics: { responseRate: 92.5, avgResponseHours: null, onTimeRate: null },
       companyDocumentBadges: [{ kind: "trade_license", label: "Trade licence verified" }],
       certificationBadges: [{ name: "BSCI", issuer: "Auditor (fictional)", expiresAt: "2026-12-20", status: "expiring", downloadUrl: null }],
       verificationTimeline: [
@@ -281,16 +303,19 @@ describe("CATL-06 supplier profile", () => {
   it("unverified (BR-VER-15): grey notice, actions off, no products, media hidden unless FF_UNVERIFIED_PROFILE_MEDIA", async () => {
     const logo = await attachedFile({ attachedType: "SupplierCompany", attachedId: pending.id, purpose: "company_logo" });
     await db.supplierCompany.update({ where: { id: pending.id }, data: { logoUrl: `/api/v1/files/${logo.id}`, photoUrls: [`/api/v1/files/${logo.id}`] } });
-    const off = await prof(pending.publicId);
-    expect(off.res.status).toBe(200);
-    expect(off.body).toMatchObject({
-      state: "unverified",
-      notice: "supplier_unverified",
-      actions: { sendInquiry: false, save: false, requestQuote: false },
-      logoUrl: null,
-      photos: [],
-      productThumbnails: [],
-      publicProductCount: 0,
+    // Off (production keeps approved flags off, D-31): placeholder logo, no photos (B-61 (b)).
+    await withFlag("FF_UNVERIFIED_PROFILE_MEDIA", false, async () => {
+      const off = await prof(pending.publicId);
+      expect(off.res.status).toBe(200);
+      expect(off.body).toMatchObject({
+        state: "unverified",
+        notice: "supplier_unverified",
+        actions: { sendInquiry: false, save: false, requestQuote: false },
+        logoUrl: null,
+        photos: [],
+        productThumbnails: [],
+        publicProductCount: 0,
+      });
     });
     await withFlag("FF_UNVERIFIED_PROFILE_MEDIA", true, async () => {
       const on = await prof(pending.publicId);
@@ -319,9 +344,12 @@ describe("CATL-06 supplier profile", () => {
         { ownerType: "supplier_company", ownerId: other.id, kind: "certification", fileObjectId: certFile.id, fileName: "GOTS", visibility: "public", status: "approved" },
       ],
     });
-    const off = (await prof(other.publicId)).body;
-    expect(off.documents).toEqual([expect.objectContaining({ kind: "catalog", title: "Catalog 2026", badgeOnly: false, downloadUrl: expect.stringContaining(cat.id) })]);
-    expect(off.certificationBadges).toEqual([expect.objectContaining({ name: "GOTS", status: "valid", downloadUrl: null })]);
+    // Off (production keeps approved flags off, D-31): certificates are badges only (B-61 (c)).
+    await withFlag("FF_PUBLIC_CERTIFICATE_DOWNLOAD", false, async () => {
+      const off = (await prof(other.publicId)).body;
+      expect(off.documents).toEqual([expect.objectContaining({ kind: "catalog", title: "Catalog 2026", badgeOnly: false, downloadUrl: expect.stringContaining(cat.id) })]);
+      expect(off.certificationBadges).toEqual([expect.objectContaining({ name: "GOTS", status: "valid", downloadUrl: null })]);
+    });
     await withFlag("FF_PUBLIC_CERTIFICATE_DOWNLOAD", true, async () => {
       const on = (await prof(other.publicId)).body;
       expect(on.certificationBadges[0].downloadUrl).toContain(certFile.id);

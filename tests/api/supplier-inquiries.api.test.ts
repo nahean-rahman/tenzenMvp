@@ -246,8 +246,13 @@ describe("SINQ-02 detail", () => {
     await db.inquiry.update({ where: { id: inq.id }, data: { shareBusinessCard: true } });
     expect((await json(await get(detail, w.supOwner.jar, inq.publicId))).buyerInfo.contact).toMatchObject({ name: "Buyer owner", email: w.owner.email });
 
+    // B-09 approved (FF_UNVERIFIED_SUPPLIER_LISTING on): an Unverified supplier may quote an inquiry. The off branch is
+    // kept on purpose because production keeps the flag off.
     await db.supplierCompany.update({ where: { id: w.sup.id }, data: { verificationLevel: "unverified" } });
-    expect((await json(await get(detail, w.supSales.jar, inq.publicId))).actions.sendQuotation).toBe(false);
+    expect((await json(await get(detail, w.supSales.jar, inq.publicId))).actions.sendQuotation).toBe(true);
+    await withFlag("FF_UNVERIFIED_SUPPLIER_LISTING", false, async () => {
+      expect((await json(await get(detail, w.supSales.jar, inq.publicId))).actions.sendQuotation).toBe(false);
+    });
     await db.supplierCompany.update({ where: { id: w.sup.id }, data: { status: "suspended", verificationLevel: "verified" } });
     expect((await json(await get(detail, w.supOwner.jar, inq.publicId))).actions).toEqual({
       reply: false, note: false, sendQuotation: false, assign: false, close: false, convertToOrder: false,
@@ -372,7 +377,11 @@ describe("SINQ-04 reply", () => {
     // Read-only still works (B-25 off-behaviour).
     expect((await get(detail, w.supOwner.jar, inq.publicId)).status).toBe(200);
     expect((await post(markRead, w.supOwner.jar, inq.publicId, "/read")).status).toBe(200);
-    expect(await auditRows(inq.id).then((a) => a.filter((x) => x.action !== "inquiry.read"))).toHaveLength(0);
+    // Nothing but, with B-05 approved (FF_INQUIRY_STATUS_AUTOMATION on), the system's Sent → Awaiting Supplier move on
+    // first open (the read receipt itself is not audited, BR-GEN-24); no refused write left a row.
+    expect(await auditRows(inq.id).then((a) => a.map((x) => [x.action, x.actorRole]))).toEqual([
+      ["inquiry.awaiting_supplier", "system"],
+    ]);
   });
 
   it("attachments: own ready upload attaches; foreign → 422; reused → 409", async () => {
@@ -402,10 +411,13 @@ describe("SINQ-04 reply", () => {
       data: { name: `Reply hold ${kw}`, target: "message", action: "hold", conditions: { matchType: "keyword_any", config: { keywords: [kw] } }, severity: "high" },
     });
     try {
-      const a = await makeInquiry(w);
-      const off = await json(await post(postMessage, w.supSales.jar, a.publicId, "/messages", { body: `wire to ${kw}` }));
-      expect((await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } })).action).toBe("flag");
-      expect(off.inquiry.status).toBe("replied");
+      // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+      await withFlag("FF_TRADE_HOLD", false, async () => {
+        const a = await makeInquiry(w);
+        const off = await json(await post(postMessage, w.supSales.jar, a.publicId, "/messages", { body: `wire to ${kw}` }));
+        expect((await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } })).action).toBe("flag");
+        expect(off.inquiry.status).toBe("replied");
+      });
 
       await withFlag("FF_TRADE_HOLD", true, async () => {
         const b = await makeInquiry(w);
@@ -554,14 +566,17 @@ describe("SINQ-05 read receipts", () => {
     const inq = await makeInquiry(w);
     await buyerMessage(w, inq.id);
     await db.message.create({ data: { id: randomUUID(), threadType: "inquiry", threadId: inq.id, senderId: w.supSales.id, body: "r", attachmentFileIds: [] } });
-    const r = await post(markRead, w.supViewer.jar, inq.publicId, "/read");
-    expect(r.status).toBe(200);
-    expect(await json(r)).toEqual({ inquiryId: inq.publicId, markedCount: 2, status: "sent" });
-    expect(await db.message.count({ where: { threadId: inq.id, senderId: w.supSales.id, readAt: { not: null } } })).toBe(0);
-    expect((await json(await post(markRead, w.supViewer.jar, inq.publicId, "/read"))).markedCount).toBe(0);
-    const audits = await auditRows(inq.id);
-    expect(audits.map((a) => a.action)).toEqual(["inquiry.read"]);
-    expect(audits[0]!.actorRole).toBe("supplier:viewer");
+    // Off branch kept on purpose: production keeps FF_INQUIRY_STATUS_AUTOMATION off (B-05 approved outside production
+    // only), so the status stays Sent here; the approved (on) move is asserted on `auto` below.
+    await withFlag("FF_INQUIRY_STATUS_AUTOMATION", false, async () => {
+      const r = await post(markRead, w.supViewer.jar, inq.publicId, "/read");
+      expect(r.status).toBe(200);
+      expect(await json(r)).toEqual({ inquiryId: inq.publicId, markedCount: 2, status: "sent" });
+      expect(await db.message.count({ where: { threadId: inq.id, senderId: w.supSales.id, readAt: { not: null } } })).toBe(0);
+      expect((await json(await post(markRead, w.supViewer.jar, inq.publicId, "/read"))).markedCount).toBe(0);
+    });
+    // BR-GEN-24 (B-76, approved D-31): read receipts write no audit row.
+    expect(await auditRows(inq.id)).toEqual([]);
     const bm = await json(await bGet(buyerMessages, w.owner.jar, inq.publicId, "/messages"));
     expect(bm.items.filter((m: { side: string; readAt: string | null }) => m.side === "buyer" && m.readAt)).toHaveLength(2);
 
@@ -576,8 +591,8 @@ describe("SINQ-05 read receipts", () => {
       expect((await json(await post(markRead, w.supLogistics.jar, auto.publicId, "/read"))).status).toBe("awaiting_supplier");
     });
     const autoAudits = await auditRows(auto.id);
-    expect(autoAudits.map((a) => a.action)).toEqual(["inquiry.read", "inquiry.awaiting_supplier"]);
-    expect(autoAudits[1]!.actorRole).toBe("system");
+    expect(autoAudits.map((a) => a.action)).toEqual(["inquiry.awaiting_supplier"]);
+    expect(autoAudits[0]!.actorRole).toBe("system");
   });
 });
 
@@ -632,7 +647,10 @@ describe("SINQ-07 close", () => {
     const audits = await auditRows(inq.id);
     expect(audits.map((a) => a.action)).toEqual(["inquiry.closed"]);
     expect(audits[0]).toMatchObject({ before: { status: "replied" }, after: { status: "closed" }, actorRole: "supplier:sales" });
-    expect(await notesOf(w.owner.id, "inquiry.closed_buyer")).toHaveLength(0);
+    // B-68 approved (FF_NOTIFY_TRADE_EVENTS on): the buyer team hears inquiry.closed_buyer; the closing side does not.
+    expect(await notesOf(w.owner.id, "inquiry.closed_buyer")).toHaveLength(1);
+    expect(await notesOf(w.viewer.id, "inquiry.closed_buyer")).toHaveLength(1);
+    expect(await notesOf(w.supSales.id, "inquiry.closed_buyer")).toHaveLength(0);
 
     const again = await post(closeInq, w.supSales.jar, inq.publicId, "/close");
     expect(again.status).toBe(409);
@@ -645,11 +663,12 @@ describe("SINQ-07 close", () => {
     expect((await post(closeInq, (await memberOf(otherSup.id, "owner")).jar, other.publicId, "/close")).status).toBe(404);
     expect((await db.inquiry.findUniqueOrThrow({ where: { id: other.id } })).status).toBe("sent");
 
-    await withFlag("FF_NOTIFY_TRADE_EVENTS", true, async () => {
+    // Off branch kept on purpose: production keeps FF_NOTIFY_TRADE_EVENTS off, and then nobody is told.
+    await withFlag("FF_NOTIFY_TRADE_EVENTS", false, async () => {
       expect((await post(closeInq, w.supOwner.jar, other.publicId, "/close")).status).toBe(200);
     });
+    expect(await notesOf(w.owner.id, "inquiry.closed_buyer")).toHaveLength(1);
     expect(await notesOf(w.viewer.id, "inquiry.closed_buyer")).toHaveLength(1);
-    expect(await notesOf(w.supSales.id, "inquiry.closed_buyer")).toHaveLength(0);
   });
 });
 

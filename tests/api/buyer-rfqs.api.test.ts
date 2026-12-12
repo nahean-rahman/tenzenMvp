@@ -240,7 +240,10 @@ describe("RFQ-01 create draft", () => {
 
   it("FF_CATEGORY_HIDDEN_RULES: a Hidden category is accepted while off and refused (422) while on", async () => {
     const hidden = await makeCategory({ visibility: "hidden" });
-    expect((await call(createRoute, P, { jar: team.owner.jar, body: draftBody({ categoryId: hidden.id }) })).status).toBe(201);
+    // Off branch kept on purpose: production keeps FF_CATEGORY_HIDDEN_RULES off (D-31 approves it outside production only).
+    await withFlag("FF_CATEGORY_HIDDEN_RULES", false, async () => {
+      expect((await call(createRoute, P, { jar: team.owner.jar, body: draftBody({ categoryId: hidden.id }) })).status).toBe(201);
+    });
     await withFlag("FF_CATEGORY_HIDDEN_RULES", true, async () => {
       const res = await call(createRoute, P, { jar: team.owner.jar, body: draftBody({ categoryId: hidden.id }) });
       expect(res.status).toBe(422);
@@ -333,9 +336,12 @@ describe("RFQ-02 edit / autosave / extend", () => {
   it("FF_RFQ_LIMITS: off → edits after the first quotation are allowed; on → 409 locked (deadline still extends)", async () => {
     const r = await rfqRow(team.company.id, team.owner.id, { status: "quotes_received" });
     await quotation(r);
-    const off = await patch(team.owner.jar, r.publicId, { version: r.version, quantity: 900 });
-    expect(off.status).toBe(200);
-    expect((await json(off)).lockedFields).toEqual([]);
+    // Off branch kept on purpose: production keeps FF_RFQ_LIMITS off (D-31 approves B-06 outside production only).
+    await withFlag("FF_RFQ_LIMITS", false, async () => {
+      const off = await patch(team.owner.jar, r.publicId, { version: r.version, quantity: 900 });
+      expect(off.status).toBe(200);
+      expect((await json(off)).lockedFields).toEqual([]);
+    });
     await withFlag("FF_RFQ_LIMITS", true, async () => {
       const v = (await rowOf(r.publicId)).version;
       const locked = await patch(team.owner.jar, r.publicId, { version: v, quantity: 800, unit: "pcs" });
@@ -465,23 +471,25 @@ describe("RFQ-03 publish", () => {
       data: { id: randomUUID(), name: `Rfq rule ${kw}`, target: "rfq", action: "hold", severity: "high", enabled: true, conditions: { matchType: "keyword_any", config: { keywords: [kw] } } } as never,
     });
     try {
-      const flagged = await create(team.owner.jar, draftBody({ title: `Bags ${kw}` }));
-      const fo = await json(await publish(team.owner.jar, flagged.id));
-      const fRow = await rowOf(flagged.id);
-      expect(await db.flagHit.findMany({ where: { targetType: "rfq", targetId: fRow.id }, select: { action: true } })).toEqual([{ action: "flag" }]);
-      expect(fRow.heldAt).toBeNull();
-      expect(fo.notifiedSupplierCount).toBe(3);
-
-      await withFlag("FF_TRADE_HOLD", true, async () => {
-        const held = await create(team.owner.jar, draftBody({ title: `Bags ${kw}` }));
-        const ho = await json(await publish(team.owner.jar, held.id));
-        const hRow = await rowOf(held.id);
-        expect(hRow.status).toBe("published");
-        expect(hRow.heldAt).not.toBeNull();
-        expect((await db.flagHit.findUniqueOrThrow({ where: { id: hRow.holdFlagHitId! } })).action).toBe("hold");
-        expect(ho.notifiedSupplierCount).toBe(0);
-        expect((await notified("rfq.matching", held.id)).size).toBe(0);
+      // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+      await withFlag("FF_TRADE_HOLD", false, async () => {
+        const flagged = await create(team.owner.jar, draftBody({ title: `Bags ${kw}` }));
+        const fo = await json(await publish(team.owner.jar, flagged.id));
+        const fRow = await rowOf(flagged.id);
+        expect(await db.flagHit.findMany({ where: { targetType: "rfq", targetId: fRow.id }, select: { action: true } })).toEqual([{ action: "flag" }]);
+        expect(fRow.heldAt).toBeNull();
+        expect(fo.notifiedSupplierCount).toBe(3);
       });
+
+      // B-70 approved (FF_TRADE_HOLD on): the RFQ is held and nobody is notified.
+      const held = await create(team.owner.jar, draftBody({ title: `Bags ${kw}` }));
+      const ho = await json(await publish(team.owner.jar, held.id));
+      const hRow = await rowOf(held.id);
+      expect(hRow.status).toBe("published");
+      expect(hRow.heldAt).not.toBeNull();
+      expect((await db.flagHit.findUniqueOrThrow({ where: { id: hRow.holdFlagHitId! } })).action).toBe("hold");
+      expect(ho.notifiedSupplierCount).toBe(0);
+      expect((await notified("rfq.matching", held.id)).size).toBe(0);
     } finally {
       await db.flagHit.deleteMany({ where: { ruleId: rule.id } });
       await db.flagRule.delete({ where: { id: rule.id } });
@@ -567,10 +575,12 @@ describe("RFQ-05 detail", () => {
     const live = await rfqRow(team.company.id, team.owner.id, { status: "quotes_received" });
     await quotation(live);
     await quotation(live, { supplierId: sup.exporter!.id });
+    // Approved rule (B-07, FF_RFQ_CLOSE_RULES on): Close before award is offered (it cancels). The off branch stays
+    // covered because production keeps the flag off.
     const o = await json(await get(team.owner.jar, live.publicId));
-    expect(o.actions).toEqual({ edit: true, extendDeadline: true, publish: false, delete: false, close: false, cancel: true, compare: true });
-    await withFlag("FF_RFQ_CLOSE_RULES", true, async () => {
-      expect((await json(await get(team.owner.jar, live.publicId))).actions.close).toBe(true);
+    expect(o.actions).toEqual({ edit: true, extendDeadline: true, publish: false, delete: false, close: true, cancel: true, compare: true });
+    await withFlag("FF_RFQ_CLOSE_RULES", false, async () => {
+      expect((await json(await get(team.owner.jar, live.publicId))).actions.close).toBe(false);
     });
     const awarded = await rfqRow(team.company.id, team.owner.id, { status: "awarded" });
     expect((await json(await get(team.owner.jar, awarded.publicId))).actions).toMatchObject({ close: true, cancel: false, edit: false });
@@ -686,9 +696,12 @@ describe("RFQ-08 close", () => {
   it("before award with FF_RFQ_CLOSE_RULES off: 409 (the buyer cancels), nothing written", async () => {
     const r = await rfqRow(team.company.id, team.owner.id, { status: "quotes_received" });
     await quotation(r);
-    const res = await close(team.owner.jar, r.publicId);
-    expect(res.status).toBe(409);
-    expect((await error(res)).details).toMatchObject({ reason: "invalid_state_transition", entity: "rfq", currentStatus: "quotes_received", attemptedAction: "close" });
+    // Off branch kept on purpose: production keeps FF_RFQ_CLOSE_RULES off (B-07 is approved outside production only).
+    await withFlag("FF_RFQ_CLOSE_RULES", false, async () => {
+      const res = await close(team.owner.jar, r.publicId);
+      expect(res.status).toBe(409);
+      expect((await error(res)).details).toMatchObject({ reason: "invalid_state_transition", entity: "rfq", currentStatus: "quotes_received", attemptedAction: "close" });
+    });
     expect(await rowOf(r.publicId)).toMatchObject({ status: "quotes_received", version: r.version });
     expect(await auditActions(r.publicId)).toEqual([]);
   });
@@ -725,7 +738,7 @@ describe("RFQ-09 cancel", () => {
     team = await buyerTeam(); // a fresh team per block keeps each user under the 60/min write limit (C11)
   });
 
-  it("live → Cancelled with the reason (audit rfq.cancelled); open quotations stay while FF_RFQ_CLOSE_RULES is off; no notice while FF_NOTIFY_TRADE_EVENTS is off", async () => {
+  it("live → Cancelled with the reason (audit rfq.cancelled); open quotations Not Selected (FF_RFQ_CLOSE_RULES, B-07); quoting supplier told (FF_NOTIFY_TRADE_EVENTS, B-68)", async () => {
     const r = await rfqRow(team.company.id, team.owner.id, { status: "quotes_received" });
     const qt = await quotation(r);
     const res = await cancel(team.owner.jar, r.publicId, { reason: "Budget moved to next season" });
@@ -734,8 +747,22 @@ describe("RFQ-09 cancel", () => {
     expect(await auditActions(r.publicId)).toEqual(["rfq.cancelled"]);
     const row = await db.auditLog.findFirstOrThrow({ where: { entityPublicId: r.publicId } });
     expect(row).toMatchObject({ actorId: team.owner.id, before: { status: "quotes_received" }, after: { status: "cancelled", cancelReason: "Budget moved to next season" } });
-    expect((await db.quotation.findUniqueOrThrow({ where: { id: qt.id } })).status).toBe("submitted");
-    expect((await notified("rfq.cancelled", r.publicId)).size).toBe(0);
+    expect((await db.quotation.findUniqueOrThrow({ where: { id: qt.id } })).status).toBe("not_selected");
+    expect(await notified("rfq.cancelled", r.publicId)).toEqual(new Set([sup.verified!.members.owner, sup.verified!.members.sales]));
+  });
+
+  it("with FF_RFQ_CLOSE_RULES and FF_NOTIFY_TRADE_EVENTS off (production): open quotations stay open and nobody is told", async () => {
+    // Off branch kept on purpose: production keeps both flags off (D-31 approves them outside production only).
+    await withFlag("FF_RFQ_CLOSE_RULES", false, () =>
+      withFlag("FF_NOTIFY_TRADE_EVENTS", false, async () => {
+        const r = await rfqRow(team.company.id, team.owner.id, { status: "quotes_received" });
+        const qt = await quotation(r);
+        expect((await cancel(team.owner.jar, r.publicId, { reason: "Budget moved to next season" })).status).toBe(200);
+        expect(await auditActions(r.publicId)).toEqual(["rfq.cancelled"]);
+        expect((await db.quotation.findUniqueOrThrow({ where: { id: qt.id } })).status).toBe("submitted");
+        expect((await notified("rfq.cancelled", r.publicId)).size).toBe(0);
+      }),
+    );
   });
 
   it("FF_NOTIFY_TRADE_EVENTS on: quoting suppliers (non-draft quotation) hear rfq.cancelled", async () => {

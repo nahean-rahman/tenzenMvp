@@ -239,7 +239,8 @@ test.describe("@WF-068 order operations monitor", () => {
     test.setTimeout(120_000);
     const p = await parties();
     const o = await makeOrder(p, "accepted");
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; Finance reads the order monitor.
+    await staffPage(page, ["finance"], "ord-states");
     let release: () => void = () => {};
     const held = new Promise<void>((r) => (release = r));
     let mode: "hold" | "fail" | "pass" = "hold";

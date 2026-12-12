@@ -43,9 +43,9 @@ import {
   makeWorld,
   resolvedDispute,
   send,
-  setFlag,
   type World,
 } from "./_finance";
+import { withFlag } from "./_verification";
 
 let w: World;
 beforeAll(async () => {
@@ -154,7 +154,7 @@ describe("PAY-02 / PAY-04 / PAY-09 / PAY-01 reads: roles, filters, contract shap
 });
 
 describe("PAY-05 clear (CTO D2, D4)", () => {
-  it("eligible at exactly clearance_eligible_at: payment Cleared, order Payment Cleared → Completed, audit rows, notices; not before (409 not_yet)", async () => {
+  it("eligible at exactly clearance_eligible_at: payment Cleared, order Payment Cleared (Completed waits for the settlement, B-12 / D-31), audit rows, notices; not before (409 not_yet)", async () => {
     const at = new Date(Date.now() + 60_000); // inside the 30-minute staff idle window
     const early = await eligiblePayment(w, { eligibleAt: new Date(at.getTime() + 1) });
     const { order, payment } = await eligiblePayment(w, { eligibleAt: at });
@@ -165,13 +165,14 @@ describe("PAY-05 clear (CTO D2, D4)", () => {
     const r = await clear(w.staff.finance.jar, payment.id, { note: "Bank confirmed (fictional)" });
     expect(r.status).toBe(200);
     const body = clearPaymentResultSchema.parse(await json(r));
-    expect(body).toMatchObject({ order: { id: order.publicId, status: "completed" }, receiptRecorded: false, payment: { status: "cleared" } });
+    // FF_COMPLETE_ON_SETTLEMENT on (approved default outside production): the order stops at Payment Cleared.
+    expect(body).toMatchObject({ order: { id: order.publicId, status: "payment_cleared" }, receiptRecorded: false, payment: { status: "cleared" } });
     expect(await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({ status: "cleared", clearedById: w.staff.finance.id });
-    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("completed");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("payment_cleared");
     expect(await auditOf(payment.id)).toEqual(["payment.cleared"]);
-    expect(await auditOf(order.id)).toEqual(["order.payment_cleared", "order.completed"]);
+    expect(await auditOf(order.id)).toEqual(["order.payment_cleared"]);
     const events = await db.orderEvent.findMany({ where: { orderId: order.id, kind: "status_changed" }, orderBy: { occurredAt: "asc" } });
-    expect(events.map((e) => e.toStatus)).toEqual(["payment_cleared", "completed"]);
+    expect(events.map((e) => e.toStatus)).toEqual(["payment_cleared"]);
     // BR-NOT-09: buyer + supplier members and Finance staff.
     const types = (await db.notification.findMany({ where: { data: { path: ["orderId"], equals: order.publicId } } })).map((n) => n.type);
     expect(types).toEqual(expect.arrayContaining(["payment.cleared_buyer", "payment.cleared_supplier", "payment.cleared_finance"]));
@@ -202,19 +203,18 @@ describe("PAY-05 clear (CTO D2, D4)", () => {
     const [a, b] = await Promise.all([clear(w.staff.finance.jar, payment.id), clear(w.finance2.jar, payment.id)]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect(await auditOf(payment.id)).toEqual(["payment.cleared"]);
-    expect(await auditOf(order.id)).toEqual(["order.payment_cleared", "order.completed"]);
+    expect(await auditOf(order.id)).toEqual(["order.payment_cleared"]);
   });
 
-  it("FF_COMPLETE_ON_SETTLEMENT on (B-12): the order stops at Payment Cleared", async () => {
-    await setFlag("FF_COMPLETE_ON_SETTLEMENT", true);
-    resetFlagCache();
-    try {
+  it("FF_COMPLETE_ON_SETTLEMENT off (B-12; production until launch, D-31): the system completes the order right after Payment Cleared", async () => {
+    await withFlag("FF_COMPLETE_ON_SETTLEMENT", false, async () => {
       const { order, payment } = await eligiblePayment(w);
       const body = clearPaymentResultSchema.parse(await json(await clear(w.staff.finance.jar, payment.id)));
-      expect(body.order).toEqual({ id: order.publicId, status: "payment_cleared" });
-    } finally {
-      await setFlag("FF_COMPLETE_ON_SETTLEMENT", false);
-    }
+      expect(body.order).toEqual({ id: order.publicId, status: "completed" });
+      expect(await auditOf(order.id)).toEqual(["order.payment_cleared", "order.completed"]);
+      const events = await db.orderEvent.findMany({ where: { orderId: order.id, kind: "status_changed" }, orderBy: { occurredAt: "asc" } });
+      expect(events.map((e) => e.toStatus)).toEqual(["payment_cleared", "completed"]);
+    });
   });
 });
 
@@ -254,7 +254,7 @@ describe("PAY-06 / PAY-07 holds (CTO D3)", () => {
     expect(await auditOf(fHold.id)).toEqual(["payment.hold_source_changed"]);
   });
 
-  it("T5-28 R1: a Finance hold from Received survives delivery confirmation, then releases into Pending Clearance (+3 d) → clear → Completed", async () => {
+  it("T5-28 R1: a Finance hold from Received survives delivery confirmation, then releases into Pending Clearance (+3 d) → clear → Payment Cleared", async () => {
     const order = await makeOrder(w, "delivered");
     await db.order.update({ where: { id: order.id }, data: { deliveryConfirmedAt: null } });
     const p = await makePayment(order.id, "on_hold", { hold: { source: "finance", from: "received" }, receivedAt: new Date(Date.now() - 6 * DAY), eligibleAt: null });
@@ -275,7 +275,8 @@ describe("PAY-06 / PAY-07 holds (CTO D3)", () => {
     expect(adminPaymentSchema.parse(await json(rel))).toMatchObject({ status: "pending_clearance", hold: null, clearance: { eligible: true } });
     const r = await clear(w.staff.finance.jar, p.id);
     expect(r.status).toBe(200);
-    expect(clearPaymentResultSchema.parse(await json(r))).toMatchObject({ payment: { status: "cleared" }, order: { status: "completed" } });
+    // FF_COMPLETE_ON_SETTLEMENT on (B-12, D-31): Completed waits for the settlement.
+    expect(clearPaymentResultSchema.parse(await json(r))).toMatchObject({ payment: { status: "cleared" }, order: { status: "payment_cleared" } });
     expect(await auditOf(p.id)).toEqual(["payment.hold_from_status_changed", "payment.released", "payment.cleared"]);
   });
 });
@@ -334,10 +335,13 @@ describe("PAY-08 record refund (BR-PAY-07, D-06)", () => {
     await db.settlement.update({ where: { id: s.id }, data: { status: "paid", paidAt: new Date(), payoutReference: "BANK-0901" } });
     const ok = await send(refundRoute, w.staff.finance.jar, P(p.id, "record-refund"), pp(p.id), body);
     expect(ok.status).toBe(200);
-    expect(adminPaymentSchema.parse(await json(ok))).toMatchObject({ status: "partially_refunded" });
+    // FF_REFUND_OUTCOMES on (BR-PAY-12, B-97 approved D-31): the partial refund is recorded and the remainder returns to
+    // its normal path (here: settled). The off branch (partially_refunded stays) is covered by the next test.
+    expect(adminPaymentSchema.parse(await json(ok))).toMatchObject({ status: "settled", refundDisputeId: d.publicId, refundedAmount: { amountMinor: 150_000 } });
+    expect(await auditOf(p.id)).toEqual(["payment.partially_refunded", "payment.refund_remainder_resumed"]);
   });
 
-  it("needs Idempotency-Key; dispute of the same order with a refund decision; amount ≤ decision; partial → partially_refunded; second 409", async () => {
+  it("needs Idempotency-Key; dispute of the same order with a refund decision; amount ≤ decision; partial → remainder resumes (B-97 on) / partially_refunded (off); second 409", async () => {
     const order = await makeOrder(w, "delivered");
     const p = await makePayment(order.id, "pending_clearance", { receivedAt: new Date(Date.now() - 6 * DAY) });
     const d = await resolvedDispute(w, order.id, { decision: "partial_refund", refund: 200_000n });
@@ -357,12 +361,27 @@ describe("PAY-08 record refund (BR-PAY-07, D-06)", () => {
     expect((await send(refundRoute, w.staff.operations.jar, path, pp(p.id), body)).status).toBe(403);
     const r = await send(refundRoute, w.staff.finance.jar, path, pp(p.id), body);
     expect(r.status).toBe(200);
-    expect(adminPaymentSchema.parse(await json(r))).toMatchObject({ status: "partially_refunded", refundDisputeId: d.publicId, refundedAmount: { amountMinor: 150_000 } });
-    expect(await auditOf(p.id)).toEqual(["payment.partially_refunded"]);
+    // FF_REFUND_OUTCOMES on (BR-PAY-12, B-97 approved D-31): partially_refunded, then the remainder (amount − refunded)
+    // returns to the normal path: back to Pending Clearance.
+    expect(adminPaymentSchema.parse(await json(r))).toMatchObject({ status: "pending_clearance", refundDisputeId: d.publicId, refundedAmount: { amountMinor: 150_000 } });
+    expect(await auditOf(p.id)).toEqual(["payment.partially_refunded", "payment.refund_remainder_resumed"]);
     expect(await db.disputeEvent.count({ where: { disputeId: d.id, kind: "refund_recorded" } })).toBe(1);
     expect((await send(refundRoute, w.staff.finance.jar, path, pp(p.id), body)).status).toBe(409);
-    // FF_REFUND_OUTCOMES off (B-97): the order keeps its status.
+    // A partial refund does not complete the order.
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("delivered");
+
+    // Off branch (production keeps FF_REFUND_OUTCOMES off): the payment stays partially_refunded and the order keeps its
+    // status.
+    const order2 = await makeOrder(w, "delivered");
+    const p2 = await makePayment(order2.id, "pending_clearance", { receivedAt: new Date(Date.now() - 6 * DAY) });
+    const d2 = await resolvedDispute(w, order2.id, { decision: "partial_refund", refund: 200_000n });
+    await withFlag("FF_REFUND_OUTCOMES", false, async () => {
+      const off = await send(refundRoute, w.staff.finance.jar, P(p2.id, "record-refund"), pp(p2.id), { ...body, disputeId: d2.publicId });
+      expect(off.status).toBe(200);
+      expect(adminPaymentSchema.parse(await json(off))).toMatchObject({ status: "partially_refunded", refundDisputeId: d2.publicId, refundedAmount: { amountMinor: 150_000 } });
+    });
+    expect(await auditOf(p2.id)).toEqual(["payment.partially_refunded"]);
+    expect((await db.order.findUniqueOrThrow({ where: { id: order2.id } })).status).toBe("delivered");
   });
 
   it("full refund amount → refunded; a payment without a recorded receipt can't be refunded beyond the received amount (422)", async () => {

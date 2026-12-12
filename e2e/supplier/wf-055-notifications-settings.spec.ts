@@ -152,7 +152,13 @@ test.describe("@WF-055 supplier notifications and settings", () => {
       await expect(sms.nth(i).getByRole("checkbox")).toBeDisabled();
       await expect(sms.nth(i)).toContainText("Later");
     }
-    await expect(page.getByTestId("npref-auto-cancel-warning")).toHaveCount(0); // FF_NOTIFY_EXTRA off (B-36)
+    // FF_NOTIFY_EXTRA (B-36 approved): the order row names the auto-cancel warning, once.
+    await expect(page.getByTestId("npref-auto-cancel-warning")).toHaveCount(1);
+    await expect(
+      page
+        .locator('[data-testid=npref-row][data-event="order.status"]')
+        .getByTestId("npref-auto-cancel-warning"),
+    ).toContainText("Includes the order auto-cancel warning before an unaccepted order expires.");
     await expectNoHorizontalOverflow(page);
     if (info.project.name === "chromium-1280") await expectNoAxeViolations(page);
 

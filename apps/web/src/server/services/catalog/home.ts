@@ -9,6 +9,7 @@ import { productCards, supplierCards } from "./cards";
 import { categoryNode, categoryRef, type PublicCategory, type PublicCategoryTree } from "./categories";
 import { LEVEL_ORDER_SQL } from "./detail";
 import type { ProductSearchDeps } from "./product-search";
+import { popularSearches } from "../search-log";
 
 /** spec 04 §1 "Popular sourcing destinations" with the CATL-02 filter each tile applies. */
 export const SOURCING_HUBS = [
@@ -34,7 +35,7 @@ export async function topVerifiedSupplierIds(ctx: VisibilityContext, limit: numb
 }
 
 /**
- * BR-DISC-09 (proposed, FF_DISCOVERY_PERSONALIZATION, B-60). Off: the launch categories in their stored (spec 01)
+ * BR-DISC-09 (approved D-31, FF_DISCOVERY_PERSONALIZATION, B-60). Off: the launch categories in their stored (spec 01)
  * order. On, for a signed-in buyer: the company's sourcing categories, then categories of products viewed in the last
  * 30 days, then the launch order.
  */
@@ -91,10 +92,11 @@ export async function catalogHome(deps: ProductSearchDeps, session: SessionConte
   const hubCounts = SOURCING_HUBS.map((h) =>
     db().product.count({ where: { ...publicProductWhere(ctx), supplier: { ...listableSupplierWhere, district: h.filter.district } } }),
   );
-  const [featuredIds, supplierIds, recommended, liveProducts, verifiedSuppliers, buyerCountries, ...hubs] = await Promise.all([
+  const [featuredIds, supplierIds, recommended, popular, liveProducts, verifiedSuppliers, buyerCountries, ...hubs] = await Promise.all([
     featuredProductIds(ctx, 8),
     topVerifiedSupplierIds(ctx, 6),
     recommendedCategories(deps, session),
+    popularSearches(deps.flags),
     db().product.count({ where: publicProductWhere(ctx) }),
     db().supplierCompany.count({ where: listableSupplierWhere }),
     db().$queryRaw<{ n: bigint }[]>`SELECT count(DISTINCT country) AS n FROM buyer_companies WHERE deleted_at IS NULL`,
@@ -107,8 +109,8 @@ export async function catalogHome(deps: ProductSearchDeps, session: SessionConte
   return {
     categories: tree.roots.map((c) => categoryNode(c, 2)),
     recommendedCategories: recommended.map(categoryRef),
-    // No search log exists (scope §4 S8 is built only with the flag), so there are no chips in either state.
-    popularSearches: [] as string[],
+    // BR-DISC-09 / B-60 (FF_DISCOVERY_PERSONALIZATION): the most frequent searches of the last 30 days; [] while off.
+    popularSearches: popular as string[],
     featuredProducts,
     verifiedSuppliers: suppliers,
     sourcingHubs: SOURCING_HUBS.map((h, i) => ({ key: h.key, label: h.label, filter: { ...h.filter }, productCount: hubs[i] as number })),

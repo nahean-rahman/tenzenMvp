@@ -11,6 +11,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { createUser, db, isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
+import { flagsOn } from "../admin/d31-flags";
 import {
   SUPPLIER_OWNER,
   expectNoAxeViolations,
@@ -110,7 +111,9 @@ async function draftsFrom(page: Page, suppliers: number, linesPerDraft = 1): Pro
     const ok: Draft[] = [];
     for (const p of products) {
       if (ok.length === linesPerDraft) break;
-      const below = out.length === 0 && ok.length === 0 && (p.moq ?? 1) > 1;
+      // A below-MOQ first line only while it is a warning (FF_DIRECT_ORDER_MOQ_CHECK off); with the flag on it would
+      // block the checkout these journeys walk through (that block is wf-020-022-d31-checkout).
+      const below = !(await moqBlocks()) && out.length === 0 && ok.length === 0 && (p.moq ?? 1) > 1;
       const res = await addToDraft(page, supplierId, [
         { productId: p.id, quantity: below ? 1 : Math.max(p.moq ?? 1, 1) },
       ]);
@@ -127,6 +130,26 @@ async function draftsFrom(page: Page, suppliers: number, linesPerDraft = 1): Pro
   }
   expect(out.length, "enough orderable seed products").toBe(suppliers);
   return out;
+}
+
+let moqFlag: Promise<boolean> | null = null;
+/** FF_DIRECT_ORDER_MOQ_CHECK (B-40, D-31) for this run. */
+const moqBlocks = () => (moqFlag ??= flagsOn(["FF_DIRECT_ORDER_MOQ_CHECK"]));
+
+/**
+ * WF-021: picks `prefer` as the incoterm: the Incoterm select while FF_DIRECT_ORDER_MOQ_CHECK is off; with it on the
+ * Shipping option radio (`prefer` when the products offer it, else their first option). Returns the code chosen.
+ */
+async function chooseIncoterm(page: Page, orderId: string, prefer: string, avoid?: string): Promise<string> {
+  if (!(await moqBlocks())) {
+    await pickOption(page, /Incoterm/, prefer);
+    return prefer;
+  }
+  const res = await page.request.get(`/api/v1/buyer/orders/${orderId}`);
+  const options = ((await res.json()) as { shippingOptions: string[] }).shippingOptions;
+  const pick = options.includes(prefer) ? prefer : (options.find((o) => o !== avoid) ?? options[0]!);
+  await page.getByRole("radiogroup", { name: /Shipping option/ }).getByRole("radio", { name: new RegExp(`^${pick}`) }).click();
+  return pick;
 }
 
 const getOrder = async (page: Page, id: string) => {
@@ -192,16 +215,20 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
 
-    // MOQ is a warning only while FF_DIRECT_ORDER_MOQ_CHECK is off (B-40); "Move to RFQ" prefills the RFQ form.
+    // MOQ is a warning only while FF_DIRECT_ORDER_MOQ_CHECK is off (B-40); with it on (D-31) it blocks that supplier's
+    // checkout (wf-020-022-d31-checkout.spec.ts). "Move to RFQ" prefills the RFQ form either way.
+    const moqOn = await moqBlocks();
     const aOrder = await getOrder(page, a!.id);
     if (aOrder.lines.some((l) => l.belowMoq)) {
       const notice = card(page, a!.id).getByTestId("draft-moq-notice");
-      await expect(notice).toContainText("You can still check out; the supplier decides");
+      await expect(notice).toContainText(
+        moqOn ? "Increase the quantity to check out this supplier" : "You can still check out; the supplier decides",
+      );
       const rfq = notice.getByRole("link", { name: "Move to RFQ" });
       const href = new URL((await rfq.getAttribute("href"))!, "https://x.test");
       expect(href.pathname).toBe("/buyer/rfqs/new");
       expect(href.searchParams.get("supplier")).toBe(a!.supplier.id);
-      await expect(card(page, a!.id).getByTestId("checkout-supplier")).toBeEnabled();
+      if (!moqOn) await expect(card(page, a!.id).getByTestId("checkout-supplier")).toBeEnabled();
     }
 
     // Quantity edit (ORD-02): Update Quantities appears once a value changes.
@@ -236,18 +263,28 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     await expect(page.getByText(/quoted later/i)).toHaveCount(0);
     // Continue without an incoterm → the field error, nothing saved.
     await page.getByTestId("continue-to-payment").click();
-    await expect(page.getByText("Choose an incoterm.")).toBeVisible();
-    // A11Y-M6-04: focus moves to the first invalid control (the incoterm Select), not left on Continue.
-    const incotermTrigger = page.getByRole("combobox", { name: /Incoterm/ });
-    await expect(incotermTrigger).toHaveAttribute("aria-invalid", "true");
-    await expect(incotermTrigger).toBeFocused();
-    await expectNoHorizontalOverflow(page);
-    await expectNoAxeViolations(page);
-    await pickOption(page, /Incoterm/, "FOB");
+    let chosen = "FOB";
+    if (!moqOn) {
+      await expect(page.getByText("Choose an incoterm.")).toBeVisible();
+      // A11Y-M6-04: focus moves to the first invalid control (the incoterm Select), not left on Continue.
+      const incotermTrigger = page.getByRole("combobox", { name: /Incoterm/ });
+      await expect(incotermTrigger).toHaveAttribute("aria-invalid", "true");
+      await expect(incotermTrigger).toBeFocused();
+      await expectNoHorizontalOverflow(page);
+      await expectNoAxeViolations(page);
+      await pickOption(page, /Incoterm/, "FOB");
+    } else {
+      // FF_DIRECT_ORDER_MOQ_CHECK on (B-40): the incoterm is a shipping option from the products' incoterms.
+      await expect(page.getByText("Choose a shipping option.")).toBeVisible();
+      const group = page.getByRole("radiogroup", { name: /Shipping option/ });
+      const first = group.getByRole("radio").first();
+      chosen = ((await first.getAttribute("value")) ?? "FOB") as string;
+      await first.click();
+    }
     await page.getByTestId("continue-to-payment").click();
     await page.waitForURL((u) => u.searchParams.get("step") === "confirm");
     const saved = await getOrder(page, b!.id);
-    expect(saved.incoterm).toBe("FOB");
+    expect(saved.incoterm).toBe(chosen);
     expect(saved.shipTo?.addressId).toBe(address.id);
 
     // WF-022: payment terms (BR-PAY-10), instructions only; no bank-details line (BR-FIN-21 rejected).
@@ -261,7 +298,7 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     for (const t of ["T/T", "30/70 T/T", "L/C at sight", "D/P"]) {
       await expect(page.getByRole("radio", { name: t, exact: true })).toBeVisible();
     }
-    await expect(page.getByTestId("order-review")).toContainText("FOB");
+    await expect(page.getByTestId("order-review")).toContainText(chosen);
     await page.getByTestId("place-order").click();
     await expect(
       page.getByText("Choose the payment terms you agreed with the supplier."),
@@ -401,7 +438,7 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
 
     // An unsaved incoterm: Back asks; Keep Editing keeps the choice and the URL.
     await toReview(page, d!);
-    await pickOption(page, /Incoterm/, "CIF");
+    const unsaved = await chooseIncoterm(page, d!.id, "CIF");
     await page.goBack();
     await expect(dlg).toBeVisible();
     await expect(dlg.getByRole("button", { name: "Keep Editing" })).toBeFocused();
@@ -409,7 +446,9 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     await expectNoAxeViolations(page);
     await dlg.getByRole("button", { name: "Keep Editing" }).click();
     await expect(dlg).toBeHidden();
-    await expect(page.getByRole("combobox", { name: /Incoterm/ })).toContainText("CIF");
+    if (await moqBlocks())
+      await expect(page.getByRole("radio", { name: new RegExp(`^${unsaved}`) })).toBeChecked();
+    else await expect(page.getByRole("combobox", { name: /Incoterm/ })).toContainText("CIF");
     // The in-page "Back to Cart" asks too.
     await page.getByRole("button", { name: "Back to Cart" }).click();
     await expect(dlg).toBeVisible();
@@ -427,7 +466,7 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
 
     // Saved choices leave quietly: Continue saves, Back from the confirm step goes to review with no prompt.
     await toReview(page, d!);
-    await pickOption(page, /Incoterm/, "FOB");
+    await chooseIncoterm(page, d!.id, "FOB");
     await page.getByTestId("continue-to-payment").click();
     await page.waitForURL((u) => u.searchParams.get("step") === "confirm");
     await expect(page.getByTestId("confirm-step")).toBeVisible();
@@ -521,12 +560,14 @@ test.describe("@WF-020 @WF-021 @WF-022 @WF-023 direct order checkout", () => {
     const [d] = await draftsFrom(page, 1);
     // Place one order as the owner (API) so the viewer can read its confirmation.
     const o = await getOrder(page, d!.id);
+    // With FF_DIRECT_ORDER_MOQ_CHECK on the incoterm must be one the products offer (ORD-06 shippingOptions).
+    const offered = ((await (await page.request.get(`/api/v1/buyer/orders/${d!.id}`)).json()) as { shippingOptions: string[] | null }).shippingOptions;
     const p = await page.request.patch(`/api/v1/buyer/orders/${d!.id}`, {
       headers: origin(),
       data: {
         version: o.version,
         shipToAddressId: address.id,
-        incoterm: "FOB",
+        incoterm: offered?.includes("FOB") === false ? offered[0] : "FOB",
         paymentTerms: "tt",
       },
     });

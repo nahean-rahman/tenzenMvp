@@ -46,7 +46,10 @@ import {
 import {
   categoryHref,
   companyTypeLabel,
+  formatShownQuantity,
+  priceRangeInUnits,
   productCardProps,
+  shownUnitLabel,
   supplierCardProps,
   supplierHref,
   unitLabel,
@@ -82,6 +85,15 @@ import {
 import { InquiryProductCard, InquirySupplierCard } from "@/components/product/related-cards";
 import { JsonLd } from "@/components/seo/json-ld";
 import { getCurrentUser } from "@/server/guards";
+import { loadDisplayUnits } from "@/components/units/load-display-units";
+import {
+  displayQuantity,
+  displayUnitPrice,
+  isConvertibleUnit,
+  roundForDisplay,
+  type UnitSystem,
+} from "@/lib/units";
+import { GuestViewRecorder } from "@/components/discovery/guest-recently-viewed";
 import { failPublicPageLoad } from "@/server/seo/load-failure";
 import {
   absoluteUrl,
@@ -184,6 +196,7 @@ async function SuspendedProduct({
   detail: Extract<ProductDetailDto, { state: "supplier_suspended" }>;
 }) {
   const viewer = inquiryViewerOf(await getCurrentUser());
+  const units = await loadDisplayUnits();
   const crumbs = detail.product.category;
   return (
     <div
@@ -250,7 +263,11 @@ async function SuspendedProduct({
           <InquiryProvider viewer={viewer}>
             <CardGrid kind="products" label={`More in ${crumbs.name}`}>
               {detail.alternatives.map((p) => (
-                <InquiryProductCard key={p.id} card={productCardProps(p)} target={cardTarget(p)} />
+                <InquiryProductCard
+                  key={p.id}
+                  card={productCardProps(p, units)}
+                  target={cardTarget(p)}
+                />
               ))}
             </CardGrid>
           </InquiryProvider>
@@ -320,6 +337,43 @@ function displayTiers(detail: AvailableDetail, deps: Deps) {
   return { tiers: tierRows(rows), currency, approx: rows.some((r) => r.approx) };
 }
 
+/** BR-ACC-16: tier quantities and unit prices in the viewer's unit system when the stored unit converts (≈). */
+function tiersInUnits(
+  t: ReturnType<typeof displayTiers>,
+  unit: string | null | undefined,
+  units: UnitSystem | null,
+): ReturnType<typeof displayTiers> {
+  if (!t || !units || !isConvertibleUnit(unit)) return t;
+  const q = (n: number) => displayQuantity(n, unit, units, "").value;
+  const rows = t.tiers.map((r) => {
+    const price = displayUnitPrice(r.unitPriceMinor, unit, units);
+    return {
+      minQty: q(r.minQty),
+      maxQty: r.maxQty == null ? null : q(r.maxQty),
+      unitPriceMinor: price ? price.minor : r.unitPriceMinor,
+    };
+  });
+  const converted = rows.some(
+    (r, i) => r.unitPriceMinor !== t.tiers[i]!.unitPriceMinor || r.minQty !== t.tiers[i]!.minQty,
+  );
+  return { ...t, tiers: rows, approx: t.approx || converted };
+}
+
+/** A specification value shown in the viewer's units when it is a number with a convertible unit (BR-ACC-16). */
+function specText(
+  value: string,
+  unit: string | null | undefined,
+  units: UnitSystem | null,
+): string {
+  const n = Number(value);
+  if (unit && Number.isFinite(n) && value.trim() !== "") {
+    const q = displayQuantity(n, unit, units, unit);
+    if (q.converted)
+      return `≈ ${roundForDisplay(q.value)} ${typeof q.unit === "string" ? q.unit : q.value === 1 ? q.unit.one : q.unit.other}`;
+  }
+  return `${value}${unit ? ` ${unit}` : ""}`;
+}
+
 function displayRange(p: AvailableDetail["product"], unit: string): PriceRange | null {
   const d = p.displayPrice;
   const lo = d.min ?? d.max;
@@ -380,7 +434,13 @@ async function ProductView({
   const unit = unitLabel(p.unit);
   const range = displayRange(p, unitOne(unit));
   const original = range?.approx ? storedRange(p) : null;
-  const tiers = displayTiers(detail, deps);
+  // BR-ACC-16 (FF_UNIT_PREFERENCE): what the page shows converts measurements stored with a convertible unit; the
+  // inquiry / order target below keeps the supplier's unit, since those quantities are written as stored.
+  const units = await loadDisplayUnits();
+  const shownUnit = shownUnitLabel(p.unit, units);
+  const shownRange = range ? priceRangeInUnits(range, p.unit, units) : null;
+  const qty = (n: number) => formatShownQuantity(n, p.unit, units);
+  const tiers = tiersInUnits(displayTiers(detail, deps), p.unit, units);
   const url = absoluteUrl(productPath(p));
   const path = p.breadcrumbs;
   const level = levelOf(s.verificationLevel);
@@ -407,12 +467,12 @@ async function ProductView({
     {
       id: "specifications",
       label: "Specifications",
-      content: <SpecificationsTab detail={detail} />,
+      content: <SpecificationsTab detail={detail} units={units} />,
     },
     {
       id: "packaging",
       label: "Packaging & Shipping",
-      content: <PackagingTab detail={detail} unit={unit} />,
+      content: <PackagingTab detail={detail} unit={unit} units={units} />,
     },
     {
       id: "documents",
@@ -506,14 +566,14 @@ async function ProductView({
             </div>
 
             <div className="flex flex-col gap-1" data-testid="pdp-price">
-              {range ? (
+              {shownRange ? (
                 <p className="t-h2 text-ink">
                   <span aria-hidden="true">
-                    {range.approx ? "≈ " : ""}
-                    {formatPriceRange(range)}
-                    <span className="t-body text-ink-muted"> / {unitOne(unit)}</span>
+                    {shownRange.approx ? "≈ " : ""}
+                    {formatPriceRange(shownRange)}
+                    <span className="t-body text-ink-muted"> / {unitOne(shownUnit)}</span>
                   </span>
-                  <span className="sr-only">{priceRangeSpoken(range)}</span>
+                  <span className="sr-only">{priceRangeSpoken(shownRange)}</span>
                   {p.incoterms[0] ? (
                     <span className="t-body text-ink-muted">
                       {" "}
@@ -537,7 +597,9 @@ async function ProductView({
               <PriceTierTable
                 tiers={tiers.tiers}
                 currency={tiers.currency}
-                unit={typeof unit === "string" ? { one: unit, other: unit } : unit}
+                unit={
+                  typeof shownUnit === "string" ? { one: shownUnit, other: shownUnit } : shownUnit
+                }
                 {...(p.incoterms[0] ? { incoterm: p.incoterms[0] } : {})}
                 approx={tiers.approx}
               />
@@ -548,7 +610,7 @@ async function ProductView({
               data-testid="pdp-facts"
             >
               <Fact label="MOQ" testId="pdp-moq">
-                {p.moq ? formatQuantity(p.moq, unit) : "—"}
+                {p.moq ? qty(p.moq) : "—"}
               </Fact>
               <Fact label="Lead time">
                 {p.leadTimeDays ? formatLeadTime(null, p.leadTimeDays) : "—"}
@@ -557,12 +619,10 @@ async function ProductView({
                 {AVAILABILITY_LABELS[p.availability] ?? p.availability}
               </Fact>
               {p.availability === "in_stock" && p.availableQty ? (
-                <Fact label="Available now">{formatQuantity(p.availableQty, unit)}</Fact>
+                <Fact label="Available now">{qty(p.availableQty)}</Fact>
               ) : null}
               {p.monthlyCapacity ? (
-                <Fact label="Supply ability">
-                  {formatQuantity(p.monthlyCapacity, unit)} / month
-                </Fact>
+                <Fact label="Supply ability">{qty(p.monthlyCapacity)} / month</Fact>
               ) : null}
               {p.portOfLoading ? <Fact label="Port of loading">{p.portOfLoading}</Fact> : null}
               {p.incoterms.length ? (
@@ -597,16 +657,23 @@ async function ProductView({
               </div>
             ) : null}
 
-            <ProductActions
-              target={target}
-              saveViewer={saveViewer}
-              initialSavedId={savedId}
-              requestQuote={detail.actions.requestQuote}
-              orderViewer={detail.actions.requestOrder ? orderViewerOf(session) : null}
-              summary={`${priceLine}${p.moq ? ` · MOQ ${formatQuantity(p.moq, unit)}` : ""}`}
-              recordRecentView={saveViewer.kind === "allowed" && detail.state === "available"}
-            />
+            {/* B-61 (a), FF_UNVERIFIED_PRODUCT_PAGE: an unverified supplier's product page hides every action
+                (CATL-03 `actions` all false). */}
+            {detail.actions.sendInquiry ? (
+              <ProductActions
+                target={target}
+                saveViewer={saveViewer}
+                initialSavedId={savedId}
+                requestQuote={detail.actions.requestQuote}
+                orderViewer={detail.actions.requestOrder ? orderViewerOf(session) : null}
+                summary={`${shownRange ? `${shownRange.approx ? "≈ " : ""}${formatPriceRange(shownRange)} / ${unitOne(shownUnit)}` : priceLine}${p.moq ? ` · MOQ ${qty(p.moq)}` : ""}`}
+                recordRecentView={saveViewer.kind === "allowed" && detail.state === "available"}
+              />
+            ) : null}
             <CurrencySwitch path={productPath(p)} current={range?.currency ?? deps.display} />
+            {!session && deps.flags.FF_GUEST_RECENTLY_VIEWED && detail.state === "available" ? (
+              <GuestViewRecorder productId={p.id} />
+            ) : null}
           </section>
         </div>
 
@@ -699,7 +766,11 @@ function SupplierRail({
         >
           {s.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- served by UPL-09
-            <img {...responsiveImage(s.logoUrl, "48px")} alt="" className="size-full object-cover" />
+            <img
+              {...responsiveImage(s.logoUrl, "48px")}
+              alt=""
+              className="size-full object-cover"
+            />
           ) : (
             <span className="t-body-strong">{s.name.slice(0, 1)}</span>
           )}
@@ -765,12 +836,14 @@ function SupplierRail({
         </p>
       ) : null}
       <div className="flex flex-col gap-2">
-        <SendInquiryButton
-          target={{ supplier: { id: s.id, name: s.name, href: supplierPath }, product: null }}
-          variant="outline"
-          fullWidth
-          data-testid="pdp-supplier-inquiry"
-        />
+        {detail.actions.sendInquiry ? (
+          <SendInquiryButton
+            target={{ supplier: { id: s.id, name: s.name, href: supplierPath }, product: null }}
+            variant="outline"
+            fullWidth
+            data-testid="pdp-supplier-inquiry"
+          />
+        ) : null}
         <Button asChild variant="ghost" fullWidth>
           <Link href={supplierPath} data-testid="pdp-supplier-profile">
             <ShieldCheck aria-hidden="true" size={16} />
@@ -854,13 +927,16 @@ function KeyValueTable({
   );
 }
 
-function SpecificationsTab({ detail }: { detail: AvailableDetail }) {
+function SpecificationsTab({
+  detail,
+  units,
+}: {
+  detail: AvailableDetail;
+  units: UnitSystem | null;
+}) {
   const p = detail.product;
   const rows: [string, ReactNode][] = [
-    ...p.specifications.map((x): [string, ReactNode] => [
-      x.name,
-      `${x.value}${x.unit ? ` ${x.unit}` : ""}`,
-    ]),
+    ...p.specifications.map((x): [string, ReactNode] => [x.name, specText(x.value, x.unit, units)]),
     ...p.customSpecs.map((x): [string, ReactNode] => [x.name, x.value]),
     ...(p.materials ? [["Material", p.materials] as [string, ReactNode]] : []),
     ...(p.certifications.length
@@ -874,20 +950,27 @@ function SpecificationsTab({ detail }: { detail: AvailableDetail }) {
   return <KeyValueTable caption="Specifications" rows={rows} testId="pdp-specs" />;
 }
 
-function PackagingTab({ detail, unit }: { detail: AvailableDetail; unit: UnitLabel | string }) {
+function PackagingTab({
+  detail,
+  unit: storedUnit,
+  units,
+}: {
+  detail: AvailableDetail;
+  unit: UnitLabel | string;
+  units: UnitSystem | null;
+}) {
   const p = detail.product;
+  // BR-ACC-16: quantities show in the viewer's unit system when the stored unit converts.
+  const unit = shownUnitLabel(p.unit, units) || storedUnit;
+  const formatQuantity = (n: number) => formatShownQuantity(n, p.unit, units);
+  const shownCount = (n: number) => formatCount(displayQuantity(n, p.unit, units, "").value);
   const rows: [string, ReactNode][] = [
     ["Packaging", p.packaging ?? "—"],
     ["Port of loading", p.portOfLoading ?? "—"],
     ["Shipping terms", p.incoterms.length ? p.incoterms.join(", ") : "—"],
     ["Lead time", p.leadTimeDays ? formatLeadTime(null, p.leadTimeDays) : "—"],
     ...(p.monthlyCapacity
-      ? [
-          ["Supply ability", `${formatQuantity(p.monthlyCapacity, unit)} / month`] as [
-            string,
-            ReactNode,
-          ],
-        ]
+      ? [["Supply ability", `${formatQuantity(p.monthlyCapacity)} / month`] as [string, ReactNode]]
       : []),
     ...(p.samplePolicy ? [["Samples", p.samplePolicy] as [string, ReactNode]] : []),
     ...(p.exportMarkets.length
@@ -925,7 +1008,7 @@ function PackagingTab({ detail, unit }: { detail: AvailableDetail; unit: UnitLab
               {leadTiers.map((t) => (
                 <tr key={t.minQty} className="border-b border-line last:border-b-0">
                   <th scope="row" className="t-body px-3 py-2 font-normal text-ink">
-                    {formatCount(t.minQty)}+ {typeof unit === "string" ? unit : unit.other}
+                    {shownCount(t.minQty)}+ {typeof unit === "string" ? unit : unit.other}
                   </th>
                   <td className="t-body px-3 py-2 text-right text-ink">
                     {formatLeadTime(null, t.days)}
@@ -990,7 +1073,7 @@ function DocumentsTab({ detail }: { detail: AvailableDetail }) {
 }
 
 async function Related({ id, currency }: { id: string; currency: Currency | undefined }) {
-  const r = await loadRelated(id, currency);
+  const [r, units] = await Promise.all([loadRelated(id, currency), loadDisplayUnits()]);
   if (!r.ok) {
     return (
       <div data-testid="pdp-related-error">
@@ -1021,7 +1104,11 @@ async function Related({ id, currency }: { id: string; currency: Currency | unde
         ) : (
           <CardGrid kind="products" label="Similar products">
             {products.map((x) => (
-              <InquiryProductCard key={x.id} card={productCardProps(x)} target={cardTarget(x)} />
+              <InquiryProductCard
+                key={x.id}
+                card={productCardProps(x, units)}
+                target={cardTarget(x)}
+              />
             ))}
           </CardGrid>
         )}

@@ -5,7 +5,8 @@ import { Prisma } from "@tenzen/db";
 import { db } from "../../db";
 import { listableSupplierSql, publicProductSql } from "../../catalog/visibility";
 import { parseQuery, synonymVocabulary } from "../search/query";
-import { rankSql, textMatchSql, tsQuerySql, trigramApplies } from "../search/sql";
+import { rankBoost, rankSql, textMatchSql, tsQuerySql, trigramApplies } from "../search/sql";
+import { now } from "../../clock";
 import { servedUrls, supplierRef, supplierRefSelect, uploadIdOfPath } from "./cards";
 import { categoryRef } from "./categories";
 import { productTotalFor, timed, type ProductSearchDeps } from "./product-search";
@@ -25,13 +26,14 @@ export async function searchSuggest(input: SuggestInput, deps: ProductSearchDeps
   const want = (s: SuggestInput["scope"]) => input.scope === "all" || input.scope === s;
   const like = `${parsed.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const prefixLike = parsed.prefix ? `${parsed.prefix}%` : like;
+  const at = now();
 
   const productRows = want("products")
     ? timed<{ id: string }[]>(Prisma.sql`
         WITH sq AS (SELECT ${tsq} AS tsq)
-        SELECT p.id::text AS id FROM products p CROSS JOIN sq
+        SELECT p.id::text AS id FROM products p JOIN supplier_companies s ON s.id = p.supplier_id CROSS JOIN sq
         WHERE ${publicProductSql(deps.ctx, "p")} AND ${textMatchSql(parsed, "p", "search_vector", ["name"], { prefix: true })}
-        ORDER BY ${rankSql(parsed, "p", "search_vector", ["name"])} DESC, p.published_at DESC NULLS LAST, p.id
+        ORDER BY ${rankSql(parsed, "p", "search_vector", ["name"], "sq.tsq", rankBoost(deps.flags, "s", { row: "p", column: "published_at" }, at))} DESC, p.published_at DESC NULLS LAST, p.id
         LIMIT ${input.limit}`)
     : Promise.resolve([]);
   const supplierRows = want("suppliers")
@@ -39,7 +41,7 @@ export async function searchSuggest(input: SuggestInput, deps: ProductSearchDeps
         WITH sq AS (SELECT ${tsq} AS tsq)
         SELECT s.id::text AS id FROM supplier_companies s CROSS JOIN sq
         WHERE ${listableSupplierSql("s")} AND ${textMatchSql(parsed, "s", "search_vector", ["legal_name", "brand_name"], { prefix: true })}
-        ORDER BY ${rankSql(parsed, "s", "search_vector", ["legal_name", "brand_name"])} DESC, s.id
+        ORDER BY ${rankSql(parsed, "s", "search_vector", ["legal_name", "brand_name"], "sq.tsq", rankBoost(deps.flags, "s", undefined, at))} DESC, s.id
         LIMIT ${input.limit}`)
     : Promise.resolve([]);
   const termRows = timed<{ w: string }[]>(Prisma.sql`

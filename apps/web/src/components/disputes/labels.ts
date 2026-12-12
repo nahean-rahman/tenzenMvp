@@ -191,14 +191,15 @@ export const otherSide = (side: "buyer" | "supplier") => (side === "buyer" ? "su
 
 /**
  * BR-DSP-04 window as the API enforces it while FF_DISPUTE_WINDOW_EXTENDED is off: buyers from In Transit or Delivered;
- * suppliers in any non-terminal status. Only used to explain why the form is not offered; the server decides (409).
+ * suppliers from Accepted through Payment Cleared whatever the flag (BR-DSP-17, B-104). Only used to explain why the
+ * form is not offered; the server decides (409).
  */
 export function partyWindowOpen(
   side: "buyer" | "supplier",
   orderStatus: string,
   extended: boolean,
 ): boolean {
-  if (extended)
+  if (extended || side === "supplier")
     return [
       "accepted",
       "processing",
@@ -208,6 +209,5 @@ export function partyWindowOpen(
       "delivered",
       "payment_cleared",
     ].includes(orderStatus);
-  if (side === "buyer") return orderStatus === "in_transit" || orderStatus === "delivered";
-  return !["completed", "cancelled", "rejected"].includes(orderStatus);
+  return orderStatus === "in_transit" || orderStatus === "delivered";
 }

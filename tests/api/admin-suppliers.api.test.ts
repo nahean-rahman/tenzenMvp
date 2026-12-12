@@ -183,20 +183,22 @@ describe("ASUP-08 activity", () => {
   });
 });
 
-describe("ASUP-09 export (proposed, FF_EXTRA_EXPORTS)", () => {
-  it("404 while off (even Super Admin); on: Super Admin gets CSV without bank data (audited); Verification 403", async () => {
-    expect((await call(exportCsv, `${S}/export`, { jar: sa.jar })).status).toBe(404);
-    const { company } = await makeSupplierCompany();
-    await withFlag("FF_EXTRA_EXPORTS", true, async () => {
-      expect((await call(exportCsv, `${S}/export`, { jar: ver.jar })).status).toBe(403);
-      const res = await call(exportCsv, `${S}/export?q=${company.publicId}`, { jar: sa.jar });
-      expect(res.status).toBe(200);
-      const csv = await res.text();
-      const lines = csv.trim().split("\r\n");
-      expect(lines[0]).toBe("id,legal_name,brand_name,company_type,division,district,verification_level,status,case_status,approved_products,total_products,created_at");
-      expect(lines).toHaveLength(2);
-      expect(lines[1]).toContain(company.publicId);
-      expect(await db.auditLog.count({ where: { actorId: sa.id, action: "supplier_company.exported" } })).toBe(1);
+describe("ASUP-09 export (FF_EXTRA_EXPORTS, approved D-31)", () => {
+  it("404 with the flag off (production, even Super Admin); on: Super Admin gets CSV without bank data (audited); Verification 403", async () => {
+    // Off branch (production keeps FF_EXTRA_EXPORTS off).
+    await withFlag("FF_EXTRA_EXPORTS", false, async () => {
+      expect((await call(exportCsv, `${S}/export`, { jar: sa.jar })).status).toBe(404);
     });
+    const { company } = await makeSupplierCompany();
+    // Approved default (D-31): FF_EXTRA_EXPORTS is on outside production.
+    expect((await call(exportCsv, `${S}/export`, { jar: ver.jar })).status).toBe(403);
+    const res = await call(exportCsv, `${S}/export?q=${company.publicId}`, { jar: sa.jar });
+    expect(res.status).toBe(200);
+    const csv = await res.text();
+    const lines = csv.trim().split("\r\n");
+    expect(lines[0]).toBe("id,legal_name,brand_name,company_type,division,district,verification_level,status,case_status,approved_products,total_products,created_at");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(company.publicId);
+    expect(await db.auditLog.count({ where: { actorId: sa.id, action: "supplier_company.exported" } })).toBe(1);
   });
 });

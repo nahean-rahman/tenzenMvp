@@ -186,6 +186,8 @@ export interface SupplierOnboarding {
   warnings?: { code: string; message: string }[];
   /** SONB-03 only: legal fields sent to re-verification instead of applied (review M1 NF-8). */
   heldForReview?: string[];
+  /** B-39 (FF_PRODUCT_LIFECYCLE_EXT): factory photos SONB-04 needs (`minimum` 0 = none) and those uploaded. */
+  factoryPhotos?: { minimum: number; uploaded: number };
 }
 
 /** components/schemas/VerificationDocument */

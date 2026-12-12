@@ -47,7 +47,7 @@ import {
   type SupplierRfq,
 } from "./api";
 import { FEED_PATH } from "./feed-query";
-import { composerHref, quotationHref, rfqHref, VERIFICATION_PATH } from "./links";
+import { composerHref, ONBOARDING_PATH, quotationHref, rfqHref, VERIFICATION_PATH, type AccountPending } from "./links";
 
 const LIVE = new Set(["published", "quotes_received", "shortlisted"]);
 
@@ -65,8 +65,8 @@ export function RfqDetailScreen({
   accountPending = false,
 }: {
   rfqId: string;
-  /** The company is `pending` (not verified yet): a 404 says why (UX-3, B-81). */
-  accountPending?: boolean;
+  /** The company is `pending` (B-81): a 404 says why and links to the next step (UX-3). */
+  accountPending?: AccountPending;
   canWrite: boolean;
   /** `supplier.quotations.write` (not in view-as): Quote Now and the lock note. */
   canQuote: boolean;
@@ -99,14 +99,14 @@ export function RfqDetailScreen({
               headingLevel={1}
               title="We couldn't find that RFQ"
               description={
-                accountPending
-                  ? `${rfqId} isn't open to your company. Open RFQs are shown to verified supplier companies, and yours isn't verified yet.`
+                accountPending === "registration"
+                  ? `${rfqId} isn't open to your company. Open RFQs are shown once your company has finished registration.`
                   : `${rfqId} isn't open to your company. It may have closed or been removed.`
               }
               action={
-                accountPending ? (
+                accountPending === "registration" ? (
                   <Button asChild variant="secondary">
-                    <Link href={VERIFICATION_PATH}>Go to Verification</Link>
+                    <Link href={ONBOARDING_PATH}>Finish registration</Link>
                   </Button>
                 ) : (
                   <Button asChild variant="secondary">

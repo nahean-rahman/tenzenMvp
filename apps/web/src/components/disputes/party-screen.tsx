@@ -254,9 +254,7 @@ function Intake({
           ? windowExtended
             ? "Buyers can raise a dispute from Accepted until Payment Cleared."
             : "Buyers can raise a dispute while the order is In Transit or Delivered."
-          : windowExtended
-            ? "Suppliers can raise a dispute from Accepted until Payment Cleared."
-            : "Disputes can't be opened on completed, cancelled or rejected orders."}
+          : "Suppliers can raise a dispute from Accepted until Payment Cleared."}
       </InlineAlert>
     );
   }
@@ -408,6 +406,9 @@ function IntakeForm({
     if (amountText) e.amountClaimedMinor = amountText;
     else if (amount !== null && minorForBody(amount) === null)
       e.amountClaimedMinor = "Enter an amount above zero.";
+    // B-105: the server refuses a claim above the order total (422 exceeds_order_total); say so before sending.
+    else if (amount !== null && amount > BigInt(order.total.amountMinor))
+      e.amountClaimedMinor = "The claimed amount can't be more than the order total.";
     if (note.trim().length > NOTE_MAX)
       e.evidenceNote = `Use ${NOTE_MAX.toLocaleString("en-US")} characters or fewer.`;
     return e;
@@ -563,7 +564,9 @@ function IntakeForm({
           <InlineAlert tone="warning">
             {side === "buyer"
               ? "Opening a dispute holds the supplier's payment clearance for this order until it is resolved."
-              : "Opening a dispute holds payment clearance for this order until it is resolved."}
+              : "Opening a dispute holds payment clearance for this order until it is resolved."}{" "}
+            {/* BR-DSP-14 (B-31, approved D-31, WF-105). */}
+            <span data-testid="dispute-first-response-target">Target first response: 48 hours.</span>
           </InlineAlert>
         </div>
         {formError ? (

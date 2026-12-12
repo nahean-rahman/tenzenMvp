@@ -5,7 +5,8 @@
 // - Keys (BR-DSP-03, scope §3): buyer `buyer.disputes.manage` (owner, manager; viewers 403 at the route); supplier opens
 //   with `supplier.disputes.open` (owner, manager; sales / logistics 403), reads with `supplier.disputes.view`, replies /
 //   adds evidence / appeals with `supplier.disputes.respond`. Another company's order or dispute → 404.
-// - Window (BR-DSP-04): buyer In Transit or Delivered; supplier any non-terminal status. With FF_DISPUTE_WINDOW_EXTENDED
+// - Window (BR-DSP-04): buyer In Transit or Delivered; supplier Accepted … Payment Cleared (BR-DSP-17, B-104: Draft,
+//   Pending Supplier Acceptance and On Hold refused). With FF_DISPUTE_WINDOW_EXTENDED
 //   (BR-DSP-05 proposed, B-11): both parties Accepted … Payment Cleared and one open dispute per order (409
 //   `already_exists`); off: several open disputes per order (CTO D7).
 // - Every write refuses a "view as" session first (403 `impersonation_read_only`; route() also records the attempt),
@@ -22,14 +23,13 @@ import {
 import { audit, type RequestMeta } from "../../audit";
 import { db } from "../../db";
 import { getFlags } from "../../flags";
-import { conflict, notFound } from "../../http/errors";
+import { ApiError, conflict, notFound } from "../../http/errors";
 import { assertWriteAllowed } from "../../http/write-gate";
 import type { SessionContext } from "../../session";
 import { appealDispute, createDispute, moveDispute, notifyDispute, writeDisputeEvent } from "../dispute-state";
 import {
   BUYER_DISPUTE_WINDOW,
   EXTENDED_DISPUTE_WINDOW,
-  SUPPLIER_DISPUTE_CLOSED,
   disputeWindowOpen,
 } from "../dispute-access";
 import { buyerCanReadOrder, orderAccessSelect, supplierCanReadOrder } from "../order-access";
@@ -49,8 +49,8 @@ const OPEN_KEY = { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.
 const WRITE_KEY = { buyer: "buyer.disputes.manage", supplier: "supplier.disputes.respond" } as const;
 
 /** BR-DSP-04 / BR-DSP-05 window (dispute-access, shared with the order pages' `actions`, T5-19). */
-export { BUYER_DISPUTE_WINDOW, EXTENDED_DISPUTE_WINDOW, SUPPLIER_DISPUTE_CLOSED, disputeWindowOpen };
-/** BR-DSP-14 (proposed, FF_DISPUTE_MEDIATION): the first-response target. */
+export { BUYER_DISPUTE_WINDOW, EXTENDED_DISPUTE_WINDOW, disputeWindowOpen };
+/** BR-DSP-14 (B-31, approved D-31; no flag): the 48 h first-response target, set on every opened dispute. */
 const FIRST_RESPONSE_MS = 48 * 3_600_000;
 
 const target = (order: Pick<LockedOrder, "publicId" | "buyerCompanyId" | "supplierId">, d: Pick<LockedDispute, "publicId" | "status">) => ({
@@ -88,13 +88,20 @@ export async function openDispute(ctx: SessionContext, side: DisputeParty, order
       if (extended && g.order.hasOpenDispute) {
         throw conflict("already_exists", "This order already has an open dispute.", { entity: "order", attemptedAction: "open_dispute" });
       }
+      // B-105 (approved D-31, no flag): the claim is in the order currency and can't be more than the order total.
+      if (input.amountClaimedMinor !== undefined && BigInt(input.amountClaimedMinor) > g.order.totalMinor) {
+        throw new ApiError("VALIDATION_FAILED", "The claimed amount can't be more than the order total.", {
+          reason: "exceeds_order_total",
+          issues: [{ path: "amountClaimedMinor", code: "exceeds_order_total", message: "The claimed amount can't be more than the order total." }],
+        });
+      }
       const { dispute } = await createDispute(t, g.order, g.payments, caller, {
         openedByKind: side,
         category: input.category,
         description: input.description,
         amountClaimedMinor: input.amountClaimedMinor === undefined ? null : BigInt(input.amountClaimedMinor),
         currency: g.order.currency,
-        firstResponseDue: t.flags.FF_DISPUTE_MEDIATION === true ? new Date(t.at.getTime() + FIRST_RESPONSE_MS) : null,
+        firstResponseDue: new Date(t.at.getTime() + FIRST_RESPONSE_MS),
         evidence: { fileObjectIds: uploads, note: input.evidenceNote?.trim() || null },
       });
       await attachDisputeUploads(t.tx, ctx.user.id, uploads, "Dispute", dispute.id);

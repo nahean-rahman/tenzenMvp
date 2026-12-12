@@ -76,11 +76,14 @@ export function RfqCompare({
   quotationIds,
   readOnly,
   reasonCodes,
+  acceptShipTo = false,
 }: {
   rfqId: string;
   quotationIds: string[];
   readOnly: boolean;
   reasonCodes: boolean;
+  /** FF_ACCEPT_SHIP_TO (B-69): the accept modal shows the ship-to snapshot. */
+  acceptShipTo?: boolean;
 }) {
   const count = compareCount(quotationIds.length);
   const [rfq, setRfq] = useState<Load<Rfq>>({ state: "loading" });
@@ -381,6 +384,16 @@ export function RfqCompare({
         reasonCodes={reasonCodes}
         onDone={done}
         onConflict={reload}
+        shipTo={
+          acceptShipTo
+            ? {
+                rfqDestination:
+                  rfq.state === "ready"
+                    ? { destinationCountry: rfq.data.destinationCountry, destinationPort: rfq.data.destinationPort }
+                    : null,
+              }
+            : null
+        }
       />
     </div>
   );

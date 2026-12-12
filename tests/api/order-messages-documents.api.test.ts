@@ -1,5 +1,5 @@
 // T4-17: the order thread (ORD-09/10, SORD-11/12) and order / shipment documents (SORD-08, SSHP-07, ORD-11, ORD-12 zip,
-// with FF_ORDER_DOCUMENT_LOCKS off; AORD-09 and the locks are in order-document-locks.api.test.ts) against the real routes and database, plus the UPL-01 / UPL-05 order
+// on the flag default (FF_ORDER_DOCUMENT_LOCKS on outside production); AORD-09, SORD-13/14 and the locks are in order-document-locks.api.test.ts) against the real routes and database, plus the UPL-01 / UPL-05 order
 // purposes they attach: kind → key rule per supplier role, cross-company 404s on orders, documents and files (through
 // UPL-05), upload ownership / purpose / in-use rules, 20 MB and type limits, zip contents, audit rows (BR-GEN-07) and
 // `document_uploaded` timeline rows. Every test builds its own orders, so the file is order-independent.
@@ -258,18 +258,22 @@ describe("ORD-09/10 and SORD-11/12 order thread", () => {
     expect(p2.body.nextCursor).toBeNull();
   });
 
-  it("BR-SUP-04: a suspended supplier keeps messaging (flags off); FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS on refuses a not-yet-accepted order with 409", async () => {
+  it("BR-SUP-04: FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS on (B-25 approved D-31) refuses a not-yet-accepted order with 409; a suspended supplier keeps messaging with the flags off (production)", async () => {
     const sus = await supplierCo("suspended");
     const owner = await supplierMember(sus.id, "owner");
     const pending = await order("pending_supplier_acceptance", { supplierId: sus.id });
     const accepted = await order("accepted", { supplierId: sus.id });
-    expect((await req(supplierPost, sPath(pending.publicId, "/messages"), { jar: owner.jar, params: { orderId: pending.publicId }, body: { body: "Still here" } })).status).toBe(201);
-    await withFlag("FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS" as FlagKey, true, async () => {
-      const r = await req(supplierPost, sPath(pending.publicId, "/messages"), { jar: owner.jar, params: { orderId: pending.publicId }, body: { body: "x" } });
-      expect(r.status).toBe(409);
-      expect(r.body.error.details.reason).toBe("supplier_suspended");
-      expect((await req(supplierPost, sPath(accepted.publicId, "/messages"), { jar: owner.jar, params: { orderId: accepted.publicId }, body: { body: "Shipping soon" } })).status).toBe(201);
+    // Off branch (production keeps FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS and FF_SUSPENDED_SUPPLIER_ORDERS off).
+    await withFlag("FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS" as FlagKey, false, async () => {
+      await withFlag("FF_SUSPENDED_SUPPLIER_ORDERS" as FlagKey, false, async () => {
+        expect((await req(supplierPost, sPath(pending.publicId, "/messages"), { jar: owner.jar, params: { orderId: pending.publicId }, body: { body: "Still here" } })).status).toBe(201);
+      });
     });
+    // Approved default (on outside production): limited access from Accepted only.
+    const r = await req(supplierPost, sPath(pending.publicId, "/messages"), { jar: owner.jar, params: { orderId: pending.publicId }, body: { body: "x" } });
+    expect(r.status).toBe(409);
+    expect(r.body.error.details.reason).toBe("supplier_suspended");
+    expect((await req(supplierPost, sPath(accepted.publicId, "/messages"), { jar: owner.jar, params: { orderId: accepted.publicId }, body: { body: "Shipping soon" } })).status).toBe(201);
   });
 });
 
@@ -286,12 +290,14 @@ describe("SORD-08 order documents (kind → key rule) and ORD-11 list", () => {
     expect(r1.status).toBe(201);
     const d1 = orderDocumentSchema.parse(r1.body);
     expect(d1).toMatchObject({ kind: "pi", attachedTo: "order", current: true, uploadedBy: { kind: "supplier" }, contentUrl: `/api/v1/uploads/${f1.id}/content` });
-    expect(d1.locked).toBeUndefined();
+    // FF_ORDER_DOCUMENT_LOCKS on (B-85 approved D-31): an uploaded document is locked; a newer version of the kind is
+    // always allowed and the old one stays in history (the off branch and delete / replace are in order-document-locks.api.test.ts).
+    expect(d1.locked).toBe(true);
     expect(await db.fileObject.findUniqueOrThrow({ where: { id: f1.id } })).toMatchObject({ status: "attached", attachedType: "Document", attachedId: d1.id });
     const f2 = await supUpload(s.sales);
     const d2 = (await addDoc(s.sales, o.publicId, { uploadId: f2.id, kind: "pi" })).body;
     expect(d2.current).toBe(true);
-    expect(await db.document.findUniqueOrThrow({ where: { id: d2.id } })).toMatchObject({ version: 2, supersedesId: d1.id, locked: false });
+    expect(await db.document.findUniqueOrThrow({ where: { id: d2.id } })).toMatchObject({ version: 2, supersedesId: d1.id, locked: true });
     expect(await audits(o.id)).toEqual(["order.document_added", "order.document_added"]);
     const events = await db.orderEvent.findMany({ where: { orderId: o.id, kind: "document_uploaded" } });
     expect(events).toHaveLength(2);

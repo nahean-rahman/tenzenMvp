@@ -54,6 +54,12 @@ const ipOrCidr = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);
 const uniqueArray = <T extends z.ZodType>(item: T, max: number) =>
   z.array(item).max(max).refine((a) => new Set(a as unknown[]).size === a.length, "Values must be unique");
 const days = z.number().int().min(1).max(60);
+/** A percentage from 0 to 100 with at most two decimals (basis points are whole numbers). */
+const platformFeePercentSchema = z
+  .number()
+  .min(0)
+  .max(100)
+  .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-9, "Use at most two decimals.");
 
 interface SettingDef {
   key: string;
@@ -132,7 +138,16 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     // B-101 default: empty = every ISO 3166 country (no restriction).
     fixed: () => [],
   },
-  { key: "fees.platform_fee_percent", section: "fees", source: "B-17, BR-FIN-07", fixed: () => 0 },
+  {
+    // BR-FIN-07 (approved D-31, B-17): 0 % in V1, editable by Super Admin and Finance (`admin.settings.fees`) while
+    // FF_PLATFORM_FEE is on. STL-02 and PAY-09 compute the fee from this value (`platformFeePercent`).
+    key: "fees.platform_fee_percent",
+    section: "fees",
+    source: "B-17, BR-FIN-07",
+    flag: "FF_PLATFORM_FEE",
+    schema: platformFeePercentSchema,
+    fixed: () => 0,
+  },
   {
     key: "finance.second_approval_threshold_usd",
     section: "fees",
@@ -282,3 +297,23 @@ export async function updateSettingsSection(
   });
   return sectionView(section, flags);
 }
+
+/**
+ * BR-FIN-07 (approved D-31, B-17): the platform fee in basis points (1 % = 100) the finance engines apply. 0 while
+ * FF_PLATFORM_FEE is off or nothing is stored (0 % in V1); with the flag on, the stored SET-02 value.
+ */
+export async function platformFeeBps(flags: Partial<Flags>, client: Pick<ReturnType<typeof db>, "systemSetting"> = db()): Promise<bigint> {
+  if (flags.FF_PLATFORM_FEE !== true) return 0n;
+  const row = await client.systemSetting.findUnique({ where: { key: "fees.platform_fee_percent" }, select: { value: true } });
+  const parsed = platformFeePercentSchema.safeParse(row?.value ?? 0);
+  return parsed.success ? BigInt(Math.round(parsed.data * 100)) : 0n;
+}
+
+/** The fee on `grossMinor` at `bps` basis points, half up (amounts are non-negative). */
+export function platformFeeMinor(grossMinor: bigint, bps: bigint): bigint {
+  if (bps <= 0n || grossMinor <= 0n) return 0n;
+  return (grossMinor * bps * 2n + 10_000n) / 20_000n;
+}
+
+/** "0", "2.5" … the percentage text of `bps`. */
+export const platformFeePercentText = (bps: bigint): string => String(Number(bps) / 100);

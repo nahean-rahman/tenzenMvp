@@ -6,16 +6,19 @@
 // - ATRD-07 flag: a manual `flag_hits` row (S6: rule NULL, `reason_code`, `created_by_id` = the staff user). Nothing
 //   changes for the parties and nobody is notified.
 // - ATRD-12 clear: `open` → `dismissed` (flag_hit machine), `resolved_*`. Another record's hit 404; already resolved
-//   409; with FF_TRADE_HOLD on a hit that holds an item 409 (Release / Close resolve it).
+//   409. A hit that holds an item releases it exactly as ATRD-13 does, flag on or off (B-70 edge c, CTO D-31).
 // - ATRD-09 assign / ATRD-08 escalate (FF_TRADE_ESCALATION, B-75): the per-record `trade_cases` row, created on first
 //   use under a row lock. The assignee must be an active staff user holding `admin.trade.view` (422 `invalid_assignee`).
 // - ATRD-10 notes: append-only `trade_notes` (S7), never shown to buyers or suppliers.
 // - ATRD-11 remove: RFQ live → `removed` through trade-state (ADR-008) with FF_RFQ_CLOSE_RULES deciding the open
 //   quotations (on: `not_selected`; off: they stay open, cannot be accepted and expire on validity); buyer notice only
-//   with FF_NOTIFY_TRADE_EVENTS (BR-NOT-20).
+//   with FF_NOTIFY_TRADE_EVENTS (BR-NOT-20). A held RFQ's hold ends with it: mark cleared, holding hit `actioned`
+//   (B-70 edge a, CTO D-31).
 // - ATRD-13 release / ATRD-14 close-held (FF_TRADE_HOLD, B-70): see releaseHeld / closeHeld. Release delivers the item
 //   and applies what its sending endpoint deferred (INQ-01 `inquiry.received`; RFQ-03 `rfq.matching`; INQ-05 / SINQ-04
-//   last_message_at, first_replied_at, the status side effect and the notice). Close ends it and tells the sender only.
+//   last_message_at, first_replied_at, the status side effect and the notice; a B-71 quotation-thread message just
+//   becomes visible, with no notice, as an unheld one; an RFQ that expired while held is delivered as Expired, B-70
+//   edges b and d). Close ends it and tells the sender only.
 import { randomUUID } from "node:crypto";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
@@ -45,13 +48,21 @@ import {
   type TradeRecord,
 } from "./admin-trade";
 import { matchingSupplierIds } from "./rfqs";
-import { canReadInquiryMessage, inquiryAccessSelect, messageSideOf } from "./trade-access";
+import {
+  canReadInquiryMessage,
+  inquiryAccessSelect,
+  messageSideOf,
+  quotationMessageReadVia,
+  quotationMessageSideOf,
+} from "./trade-access";
+import { expireLockedRfqs } from "./trade-expiry";
 import { notifyTrade, notifyTradeEscalation, notifyTradeUser } from "./trade-notify";
 import {
   TRADE_SIDE_EFFECTS,
   applySideEffect,
   effectiveStatusOf,
   lockInquiry,
+  lockQuotation,
   lockQuotations,
   lockRfq,
   move,
@@ -114,14 +125,19 @@ export async function flagTradeRecord(
 
 // ---- ATRD-12 clear flag -------------------------------------------------------------------------------------------
 
-/** The hit targets this record or, for an inquiry, one of its messages (ownership of ATRD-12). */
+/** The hit targets this record or one of its thread's messages (inquiry or B-71 quotation thread; ATRD-12 ownership). */
 async function hitBelongs(tx: DbOrTx, rec: TradeRecord, h: { target_type: string; target_id: string }): Promise<boolean> {
   if (h.target_type === rec.kind) return h.target_id === rec.id;
-  if (rec.kind !== "inquiry" || h.target_type !== "message") return false;
-  const m = await tx.message.findFirst({ where: { id: h.target_id, threadType: "inquiry", threadId: rec.id }, select: { id: true } });
+  if (rec.kind === "rfq" || h.target_type !== "message") return false;
+  const m = await tx.message.findFirst({ where: { id: h.target_id, threadType: rec.kind, threadId: rec.id }, select: { id: true } });
   return m !== null;
 }
 
+/**
+ * ATRD-12. B-70 edge (c), settled by the CTO within the approved rule (D-31): dismissing a hit that holds an item
+ * releases the item exactly as ATRD-13 Release does (delivered + the deferred notices), whatever FF_TRADE_HOLD says, so
+ * a cleared flag never leaves content hidden. Any other open hit: `open` → `dismissed` with the note.
+ */
 export async function clearTradeFlag(
   ctx: SessionContext,
   kind: TradeKind,
@@ -133,6 +149,12 @@ export async function clearTradeFlag(
   const rec = await findTradeRecord(ctx, kind, publicId);
   const flags = await getFlags();
   const note = input.note?.trim() || null;
+  const held = await heldItemOfHit(db(), flagId);
+  if (held) {
+    if (!(await hitBelongs(db(), rec, { target_type: held.hitTargetType, target_id: held.hitTargetId }))) throw notFound("Flag");
+    const released = await releaseTarget(ctx, held.target, flags, meta, { note, via: "clear_flag" });
+    return released.flag;
+  }
   const hit = await db().$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<{ id: string; target_type: string; target_id: string; status: string; rule_id: string | null }[]>`
       SELECT id::text AS id, target_type::text AS target_type, target_id::text AS target_id, status::text AS status,
@@ -142,8 +164,9 @@ export async function clearTradeFlag(
     if (row.status !== "open") {
       throw stateConflict("flag", row.status, "clear_flag", "This flag is already resolved.");
     }
-    if (flags.FF_TRADE_HOLD && (await holdingHitIds(tx, [row.id])).has(row.id)) {
-      throw stateConflict("flag", row.status, "clear_flag", "This flag is holding content for review. Release or close the held item instead.");
+    if ((await holdingHitIds(tx, [row.id])).has(row.id)) {
+      // It started holding an item after the check above (a concurrent D-09 hold): let the caller retry.
+      throw conflict("concurrent_update", "Someone else is changing this. Try again.");
     }
     assertTransition(flagHitMachine, "open", "dismissed", "dismiss");
     const updated = await tx.flagHit.update({
@@ -326,6 +349,11 @@ async function removeLockedRfq(
   }
 }
 
+/**
+ * ATRD-11. B-70 edge (a), settled by the CTO within the approved rule (D-31): removing a held RFQ also ends the hold in
+ * the same transaction: `held_at` / `hold_flag_hit_id` are cleared and the holding hit is `actioned` with the removal
+ * reason, so no hold is left that ATRD-12/13/14 would have to resolve. The buyer notice is the normal removal one.
+ */
 export async function removeRfq(ctx: SessionContext, publicId: string, input: { reason: string }, meta: RequestMeta) {
   const rec = await findTradeRecord(ctx, "rfq", publicId);
   const flags = await getFlags();
@@ -334,14 +362,16 @@ export async function removeRfq(ctx: SessionContext, publicId: string, input: { 
     async (t) => {
       const row = await lockRfq(t, rec.id);
       if (row.deletedAt) throw notFound("RFQ");
-      await removeLockedRfq(t, ctx, row, reason, {}, meta);
-      const title = (await t.tx.rfq.findUniqueOrThrow({ where: { id: row.id }, select: { title: true } })).title;
+      const r = await t.tx.rfq.findUniqueOrThrow({ where: { id: row.id }, select: { title: true, holdFlagHitId: true } });
+      const held = !!row.heldAt;
+      await removeLockedRfq(t, ctx, row, reason, held ? { heldAt: null, holdFlagHitId: null } : {}, meta);
+      if (held && r.holdFlagHitId) await resolveHoldHit(t, r.holdFlagHitId, "actioned", ctx.user.id, reason);
       // BR-NOT-20 (proposed, B-68): the buyer hears about it only with FF_NOTIFY_TRADE_EVENTS (trade-notify gate).
       await notifyTrade(
         t,
         "rfq.removed",
         { kind: "buyer", companyId: row.buyerCompanyId, permission: "buyer.rfqs.view" },
-        { rfqPublicId: row.publicId, rfqTitle: title },
+        { rfqPublicId: row.publicId, rfqTitle: r.title },
         { data: { rfqId: row.publicId } },
       );
     },
@@ -356,11 +386,24 @@ export type HoldKind = "inquiry" | "rfq" | "message";
 
 interface HoldTarget {
   kind: HoldKind;
-  /** Inquiry / RFQ id, or for a message its inquiry's id. */
+  /** Inquiry / RFQ id, or for a message the id of its thread's record (the inquiry, or the B-71 head quotation). */
   id: string;
   publicId: string;
   messageId?: string;
+  /** A message's thread: the inquiry thread, or the B-71 quotation thread (BR-RFQ-18, FF_RFQ_MESSAGES). */
+  thread?: "inquiry" | "quotation";
 }
+
+/** The quotation head columns a quotation-thread hold needs. */
+const holdQuotationSelect = {
+  id: true,
+  publicId: true,
+  supplierId: true,
+  buyerCompanyId: true,
+  status: true,
+  rfqId: true,
+  parentQuotationId: true,
+} as const;
 
 /** The held item by its path id, through trade-access (unknown, soft-deleted, an RFQ draft or a hidden message → 404). */
 async function findHoldTarget(ctx: SessionContext, kind: HoldKind, entityId: string): Promise<HoldTarget> {
@@ -372,11 +415,50 @@ async function findHoldTarget(ctx: SessionContext, kind: HoldKind, entityId: str
     where: { id: entityId },
     select: { id: true, threadType: true, threadId: true, isInternal: true, heldAt: true, deletedAt: true },
   });
-  if (!m || m.threadType !== "inquiry") throw notFound("Message");
+  if (!m) throw notFound("Message");
+  if (m.threadType === "quotation") {
+    const q = await db().quotation.findFirst({ where: { id: m.threadId, parentQuotationId: null }, select: holdQuotationSelect });
+    const side = q ? await quotationMessageSideOf(db(), m.id) : null;
+    if (!q || !side || quotationMessageReadVia(ctx, q, { ...m, side }) !== "staff") throw notFound("Message");
+    return { kind, id: q.id, publicId: q.publicId, messageId: m.id, thread: "quotation" };
+  }
+  if (m.threadType !== "inquiry") throw notFound("Message");
   const inq = await db().inquiry.findUnique({ where: { id: m.threadId }, select: inquiryAccessSelect });
   const side = await messageSideOf(db(), m.id);
   if (!inq || !side || !canReadInquiryMessage(ctx, inq, { ...m, side })) throw notFound("Message");
-  return { kind, id: inq.id, publicId: inq.publicId, messageId: m.id };
+  return { kind, id: inq.id, publicId: inq.publicId, messageId: m.id, thread: "inquiry" };
+}
+
+/** The item a hit currently holds (held inquiry, RFQ or not-hidden message), with the hit's own target; else null. */
+async function heldItemOfHit(
+  client: DbOrTx,
+  hitId: string,
+): Promise<{ target: HoldTarget; hitTargetType: string; hitTargetId: string } | null> {
+  const hit = await client.flagHit.findUnique({ where: { id: hitId }, select: { targetType: true, targetId: true, status: true } });
+  if (!hit || hit.status !== "open") return null;
+  const base = { hitTargetType: hit.targetType as string, hitTargetId: hit.targetId };
+  const inq = await client.inquiry.findFirst({
+    where: { holdFlagHitId: hitId, heldAt: { not: null }, deletedAt: null },
+    select: { id: true, publicId: true },
+  });
+  if (inq) return { ...base, target: { kind: "inquiry", id: inq.id, publicId: inq.publicId } };
+  const rfq = await client.rfq.findFirst({
+    where: { holdFlagHitId: hitId, heldAt: { not: null }, deletedAt: null },
+    select: { id: true, publicId: true },
+  });
+  if (rfq) return { ...base, target: { kind: "rfq", id: rfq.id, publicId: rfq.publicId } };
+  const m = await client.message.findFirst({
+    where: { holdFlagHitId: hitId, heldAt: { not: null }, deletedAt: null },
+    select: { id: true, threadType: true, threadId: true },
+  });
+  if (!m) return null;
+  if (m.threadType === "quotation") {
+    const q = await client.quotation.findUnique({ where: { id: m.threadId }, select: { id: true, publicId: true } });
+    return q ? { ...base, target: { kind: "message", id: q.id, publicId: q.publicId, messageId: m.id, thread: "quotation" } } : null;
+  }
+  if (m.threadType !== "inquiry") return null;
+  const i = await client.inquiry.findUnique({ where: { id: m.threadId }, select: { id: true, publicId: true } });
+  return i ? { ...base, target: { kind: "message", id: i.id, publicId: i.publicId, messageId: m.id, thread: "inquiry" } } : null;
 }
 
 /** Resolves the holding hit (`dismissed` on release, `actioned` on close) and returns it for the response. */
@@ -407,11 +489,12 @@ function holdResult(
   after: Record<string, unknown>,
   reason: string | null,
 ) {
+  const inquiryPublicId = target.kind === "rfq" || target.thread === "quotation" ? null : target.publicId;
   return {
     entityType: target.kind,
     entityId: target.kind === "message" ? target.messageId! : target.publicId,
     status,
-    flag: tradeFlagDto(hit, { publicId: target.publicId, inquiryPublicId: target.kind === "rfq" ? null : target.publicId }, false, flags),
+    flag: tradeFlagDto(hit, { publicId: target.publicId, inquiryPublicId }, false, flags),
     after,
     reason,
   };
@@ -420,7 +503,21 @@ function holdResult(
 /** ATRD-13 Release (B-70 default). */
 export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId: string, meta: RequestMeta) {
   const target = await findHoldTarget(ctx, kind, entityId);
-  const flags = await getFlags();
+  return releaseTarget(ctx, target, await getFlags(), meta, { note: null, via: "release" });
+}
+
+/**
+ * Release of one held item (ATRD-13, and ATRD-12 on a holding hit, B-70 edge c): the hold mark is cleared, the holding
+ * hit `dismissed` (with the ATRD-12 note), one `*.released` audit row (`metadata.via`), and the effects and notices the
+ * sending endpoint deferred are applied now.
+ */
+async function releaseTarget(
+  ctx: SessionContext,
+  target: HoldTarget,
+  flags: Awaited<ReturnType<typeof getFlags>>,
+  meta: RequestMeta,
+  o: { note: string | null; via: "release" | "clear_flag" },
+) {
   const actor = actorOf(ctx);
   return runTradeTransaction(
     async (t) => {
@@ -434,7 +531,7 @@ export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId:
         });
         await t.tx.rfq.update({ where: { id: row.id }, data: { heldAt: null, holdFlagHitId: null } });
         row.heldAt = null;
-        const hit = await resolveHoldHit(t, r.holdFlagHitId, "dismissed", ctx.user.id, null);
+        const hit = await resolveHoldHit(t, r.holdFlagHitId, "dismissed", ctx.user.id, o.note);
         await audit(t.tx, {
           actor,
           action: "rfq.released",
@@ -443,11 +540,21 @@ export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId:
           entityPublicId: row.publicId,
           before: { held: true },
           after: { held: false },
-          metadata: { flagHitId: hit.id },
+          metadata: { flagHitId: hit.id, via: o.via },
           meta,
         });
-        // BR-NOT-03 suppressed at publish: `rfq.matching` to the audience RFQ-03 would have notified. An RFQ that time
-        // already ended (expiry ignores the hold) has no matching audience any more.
+        // B-70 edge (b), settled by the CTO (D-31): an RFQ whose deadline passed while it was held is delivered as
+        // Expired. If CRON-03 has not written that yet, the release does (system `expire`, the FF_RFQ_CLOSE_RULES side
+        // effect) and sends the buyer the normal BR-NOT-15 expiry notice; if CRON-03 already expired it, the buyer had
+        // that notice then. No supplier is told: no supplier could see the RFQ, and it is no longer open to quote.
+        if (effectiveStatusOf(t, "rfq", row) === "expired") {
+          if (row.status !== "expired") {
+            await expireLockedRfqs(t, [row], { metadata: { releasedBy: ctx.user.id, via: o.via }, notifySuppliers: false, meta });
+          }
+          return holdResult(target, "expired", hit, flags, { notifiedSupplierCount: 0 }, null);
+        }
+        // BR-NOT-03 suppressed at publish: `rfq.matching` to the audience RFQ-03 would have notified. An RFQ that has
+        // otherwise ended (cancelled while held) has no matching audience any more.
         const audience = await matchingSupplierIds(t, {
           id: row.id,
           status: effectiveStatusOf(t, "rfq", row),
@@ -470,6 +577,8 @@ export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId:
         return holdResult(target, effectiveStatusOf(t, "rfq", row), hit, flags, { notifiedSupplierCount: notified }, null);
       }
 
+      if (target.thread === "quotation") return releaseQuotationMessage(t, ctx, target, flags, meta, o);
+
       const inq = await lockInquiry(t, target.id);
       if (inq.deletedAt) throw notFound("Inquiry");
       const facts = await t.tx.inquiry.findUniqueOrThrow({
@@ -486,7 +595,7 @@ export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId:
         if (!inq.heldAt) throw notHeld("inquiry", inq.status, "release");
         await t.tx.inquiry.update({ where: { id: inq.id }, data: { heldAt: null, holdFlagHitId: null } });
         inq.heldAt = null;
-        const hit = await resolveHoldHit(t, facts.holdFlagHitId, "dismissed", ctx.user.id, null);
+        const hit = await resolveHoldHit(t, facts.holdFlagHitId, "dismissed", ctx.user.id, o.note);
         await audit(t.tx, {
           actor,
           action: "inquiry.released",
@@ -495,7 +604,7 @@ export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId:
           entityPublicId: inq.publicId,
           before: { held: true },
           after: { held: false },
-          metadata: { flagHitId: hit.id },
+          metadata: { flagHitId: hit.id, via: o.via },
           meta,
         });
         // BR-NOT-01 suppressed by INQ-01 while held.
@@ -518,7 +627,7 @@ export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId:
       if (!m.heldAt) throw notHeld("message", "visible", "release");
       const side = await messageSideOf(t.tx, m.id);
       await t.tx.message.update({ where: { id: m.id }, data: { heldAt: null, holdFlagHitId: null } });
-      const hit = await resolveHoldHit(t, m.holdFlagHitId, "dismissed", ctx.user.id, null);
+      const hit = await resolveHoldHit(t, m.holdFlagHitId, "dismissed", ctx.user.id, o.note);
       await audit(t.tx, {
         actor,
         action: "message.released",
@@ -527,7 +636,7 @@ export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId:
         entityPublicId: inq.publicId,
         before: { held: true },
         after: { held: false },
-        metadata: { flagHitId: hit.id, inquiryId: inq.publicId, side },
+        metadata: { flagHitId: hit.id, inquiryId: inq.publicId, side, via: o.via },
         meta,
       });
       await deliverReleasedMessage(t, ctx, inq, m.id, side, facts, meta);
@@ -535,6 +644,44 @@ export async function releaseHeld(ctx: SessionContext, kind: HoldKind, entityId:
     },
     { flags },
   );
+}
+
+/**
+ * Release of a held B-71 quotation-thread message (BQT-09 / SQT-14 posted it; B-70 edge d, settled by the CTO, D-31).
+ * It becomes visible to the other party (BQT-08 / SQT-13 list it again) and gets exactly the notice a message that was
+ * never held gets: BR-RFQ-18 / B-71 define no quotation-thread notice (08 §L has no such event), so none is sent, the
+ * same as BQT-09 / SQT-14 for an unheld message. The quotation's status does not change.
+ */
+async function releaseQuotationMessage(
+  t: TradeContext,
+  ctx: SessionContext,
+  target: HoldTarget,
+  flags: Awaited<ReturnType<typeof getFlags>>,
+  meta: RequestMeta,
+  o: { note: string | null; via: "release" | "clear_flag" },
+) {
+  const q = await lockQuotation(t, target.id);
+  const m = await t.tx.message.findUniqueOrThrow({
+    where: { id: target.messageId! },
+    select: { id: true, heldAt: true, holdFlagHitId: true, deletedAt: true },
+  });
+  if (m.deletedAt) throw notFound("Message");
+  if (!m.heldAt) throw notHeld("message", "visible", "release");
+  const side = await quotationMessageSideOf(t.tx, m.id);
+  await t.tx.message.update({ where: { id: m.id }, data: { heldAt: null, holdFlagHitId: null } });
+  const hit = await resolveHoldHit(t, m.holdFlagHitId, "dismissed", ctx.user.id, o.note);
+  await audit(t.tx, {
+    actor: actorOf(ctx),
+    action: "message.released",
+    entityType: "Message",
+    entityId: m.id,
+    entityPublicId: q.publicId,
+    before: { held: true },
+    after: { held: false },
+    metadata: { flagHitId: hit.id, quotationId: q.publicId, side, via: o.via },
+    meta,
+  });
+  return holdResult(target, "visible", hit, flags, { quotationStatus: effectiveStatusOf(t, "quotation", q), side }, null);
 }
 
 /**
@@ -595,6 +742,40 @@ export async function closeHeld(ctx: SessionContext, kind: HoldKind, entityId: s
         const hit = await resolveHoldHit(t, r.holdFlagHitId, "actioned", ctx.user.id, reason);
         await notifyTradeUser(t, "rfq.held_closed", r.createdById, { what: "rfq", rfqPublicId: row.publicId, reason }, { data: { rfqId: row.publicId } });
         return holdResult(target, "removed", hit, flags, { status: "removed" }, reason);
+      }
+
+      if (target.thread === "quotation") {
+        // A held B-71 quotation-thread message: hidden (soft-deleted), never delivered; the sender is told why.
+        const q = await lockQuotation(t, target.id);
+        const head = await t.tx.quotation.findUniqueOrThrow({ where: { id: q.id }, select: { rfq: { select: { publicId: true } } } });
+        const m = await t.tx.message.findUniqueOrThrow({
+          where: { id: target.messageId! },
+          select: { id: true, heldAt: true, holdFlagHitId: true, deletedAt: true, senderId: true },
+        });
+        if (m.deletedAt) throw notFound("Message");
+        if (!m.heldAt) throw notHeld("message", "visible", "close_held");
+        const side = await quotationMessageSideOf(t.tx, m.id);
+        await t.tx.message.update({ where: { id: m.id }, data: { deletedAt: t.at, heldAt: null, holdFlagHitId: null } });
+        const hit = await resolveHoldHit(t, m.holdFlagHitId, "actioned", ctx.user.id, reason);
+        await audit(t.tx, {
+          actor,
+          action: "message.hidden",
+          entityType: "Message",
+          entityId: m.id,
+          entityPublicId: q.publicId,
+          before: { held: true, hidden: false },
+          after: { held: false, hidden: true },
+          metadata: { flagHitId: hit.id, quotationId: q.publicId, side, reason },
+          meta,
+        });
+        await notifyTradeUser(
+          t,
+          side === "supplier" ? "quotation.message_held_closed_supplier" : "quotation.message_held_closed_buyer",
+          m.senderId,
+          { what: "message", quotationPublicId: q.publicId, rfqPublicId: head.rfq?.publicId, reason },
+          { data: { quotationId: q.publicId, messageId: m.id } },
+        );
+        return holdResult(target, "hidden", hit, flags, { quotationStatus: effectiveStatusOf(t, "quotation", q) }, reason);
       }
 
       const inq = await lockInquiry(t, target.id);

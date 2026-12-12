@@ -32,6 +32,8 @@ import {
 import { PortalNavDrawer, PortalSearch, Sidebar } from "./sidebar";
 import { StaffIdleTimeout } from "./staff-idle-timeout";
 import { ImpersonationExit } from "@/components/admin/users/impersonation-exit";
+import { DisplayUnitsProvider } from "@/components/units/display-units";
+import { loadDisplayUnits } from "@/components/units/load-display-units";
 import { getEnv } from "@/env";
 import type { Me, PublicConfig, WorkspaceKind } from "./types";
 
@@ -70,12 +72,13 @@ function ImpersonationBanner({ me }: { me: Me }) {
  * Loads ME-01, CAT-01 and CFG-01 on the server; each piece renders its own error state if its call fails.
  */
 export async function MarketplaceShell({ children }: { children: ReactNode }) {
-  const [me, cats, cfg, path, viewer] = await Promise.all([
+  const [me, cats, cfg, path, viewer, units] = await Promise.all([
     getOptionalMe(),
     getCategories(),
     getPublicConfig(),
     currentPath("/"),
     getMarketplaceViewer(),
+    loadDisplayUnits(),
   ]);
   const config = cfg.ok ? cfg.data : null;
   // D-10 flags from CFG-01: off when the config read failed.
@@ -83,28 +86,30 @@ export async function MarketplaceShell({ children }: { children: ReactNode }) {
   const collections = await getCollectionLinks(config?.features.FF_COLLECTIONS === true);
   return (
     <ToastProvider>
-      <SearchProvider saveSearch={config?.features.FF_SAVED_SEARCHES === true}>
-        <SkipLink />
-        <MaintenanceBanner config={config} />
-        {me ? <ImpersonationBanner me={me} /> : null}
-        <MarketplaceHeader
-          me={me}
-          categories={cats.ok ? cats.data : null}
-          currencies={config?.currencies ?? ["USD", "BDT"]}
-          defaultCurrency={config?.defaultCurrency ?? "USD"}
-          signInHref={signInPath("buyer", path)}
-          gates={gates}
-          viewer={viewer}
-          collections={collections}
-        />
-        <main id="main" tabIndex={-1} className="min-h-[60vh] outline-none">
-          {children}
-        </main>
-        <SiteFooter gates={gates} viewer={viewer} />
-        {/* Room for the fixed bottom nav on phones (taller under the PDP sticky action bar). Height: theme.css, A11Y-02. */}
-        <div aria-hidden="true" data-bottom-spacer className="bg-night-deep md:hidden" />
-        <BottomNav viewer={viewer} />
-      </SearchProvider>
+      <DisplayUnitsProvider units={units}>
+        <SearchProvider saveSearch={config?.features.FF_SAVED_SEARCHES === true}>
+          <SkipLink />
+          <MaintenanceBanner config={config} />
+          {me ? <ImpersonationBanner me={me} /> : null}
+          <MarketplaceHeader
+            me={me}
+            categories={cats.ok ? cats.data : null}
+            currencies={config?.currencies ?? ["USD", "BDT"]}
+            defaultCurrency={config?.defaultCurrency ?? "USD"}
+            signInHref={signInPath("buyer", path)}
+            gates={gates}
+            viewer={viewer}
+            collections={collections}
+          />
+          <main id="main" tabIndex={-1} className="min-h-[60vh] outline-none">
+            {children}
+          </main>
+          <SiteFooter gates={gates} viewer={viewer} />
+          {/* Room for the fixed bottom nav on phones (taller under the PDP sticky action bar). Height: theme.css, A11Y-02. */}
+          <div aria-hidden="true" data-bottom-spacer className="bg-night-deep md:hidden" />
+          <BottomNav viewer={viewer} />
+        </SearchProvider>
+      </DisplayUnitsProvider>
     </ToastProvider>
   );
 }
@@ -168,9 +173,7 @@ function PortalTopBar({
               {APP_LABEL[kind]}
             </span>
             <div className="flex min-w-0 flex-1 justify-end md:justify-start">
-              {searchOn ? (
-                <PortalSearch {...s} slashFocus={kind !== "buyer"} />
-              ) : null}
+              {searchOn ? <PortalSearch {...s} slashFocus={kind !== "buyer"} /> : null}
             </div>
           </>
         ) : (
@@ -186,9 +189,7 @@ function PortalTopBar({
               />
             </span>
           ) : null}
-          {nav ? (
-            <NotificationsButton workspace={kind} signInHref={signInHref} />
-          ) : null}
+          {nav ? <NotificationsButton workspace={kind} signInHref={signInHref} /> : null}
           <Link
             href={HELP[kind]}
             aria-label="Help"
@@ -216,77 +217,86 @@ export async function PortalShell({
   access: WorkspaceAccess;
   children: ReactNode;
 }) {
-  const [cfg, path, viewer] = await Promise.all([
+  const [cfg, path, viewer, units] = await Promise.all([
     getPublicConfig(),
     currentPath(`/${kind}`),
     getMarketplaceViewer(),
+    loadDisplayUnits(),
   ]);
   const config = cfg.ok ? cfg.data : null;
   const me = access.me;
   const allowed = access.status === "ok";
   const signInHref = signInPath(kind, path);
   // Spec 12: staff see only the console areas their role holds (shared can(), the same rule the server enforces).
-  const nav = allowed ? navFor(SIDEBARS[kind], access.principal) : null;
+  // Links into the other staff console show only when the caller holds it (BR-ACC-12/13: guard = switcher, M3 D4).
+  const nav = allowed
+    ? navFor(SIDEBARS[kind], access.principal, { kind, held: me.workspaces.map((w) => w.kind) })
+    : null;
   return (
     <ToastProvider>
-      <SearchProvider>
-        <SkipLink />
-        <MaintenanceBanner config={config} />
-        <ImpersonationBanner me={me} />
-        <PortalTopBar
-          kind={kind}
-          me={me}
-          config={config}
-          signInHref={signInHref}
-          nav={nav}
-          searchOn={portalSearchOn(kind, access.principal)}
-        />
-        <div className="flex min-h-[calc(100dvh-64px)]">
-          {nav ? <Sidebar groups={nav} appLabel={APP_LABEL[kind]} /> : null}
-          <main
-            id="main"
-            tabIndex={-1}
-            className="@container min-w-0 flex-1 px-4 py-6 outline-none md:px-8 md:py-8"
-            data-testid="portal-main"
-          >
-            {allowed ? (
-              children
-            ) : (
-              <div className="mx-auto max-w-(--layout-content-max)" data-testid="permission-denied">
-                <PermissionDenied
-                  headingLevel={1}
-                  resource={`the ${APP_LABEL[kind]} ${kind === "admin" || kind === "support" ? "console" : "workspace"}`}
-                  hint={
-                    kind === "admin" || kind === "support"
-                      ? "Staff consoles are for Tenzen staff with an assigned role. Ask a Super Admin if you need access."
-                      : access.status === "denied" && access.reason === "onboarding_required"
-                        ? `Set up a ${APP_LABEL[kind].toLowerCase()} account to use this workspace, or ask a company owner to invite you.`
-                        : "Ask the account owner of that company to invite you, or switch to a workspace you belong to."
-                  }
-                  exit={
-                    access.status === "denied"
-                      ? access.home
-                      : { href: "/", label: "Go to Homepage" }
-                  }
-                />
-              </div>
-            )}
-          </main>
-        </div>
-        {(kind === "admin" || kind === "support") && access.idle ? (
-          <StaffIdleTimeout
-            console={kind}
-            remainingSeconds={access.idle.remainingSeconds}
-            testHooks={getEnv().APP_ENV === "test"}
+      <DisplayUnitsProvider units={units}>
+        <SearchProvider>
+          <SkipLink />
+          <MaintenanceBanner config={config} />
+          <ImpersonationBanner me={me} />
+          <PortalTopBar
+            kind={kind}
+            me={me}
+            config={config}
+            signInHref={signInHref}
+            nav={nav}
+            searchOn={portalSearchOn(kind, access.principal)}
           />
-        ) : null}
-        {kind === "buyer" && allowed ? (
-          <>
-            <div aria-hidden="true" className="h-16 md:hidden" />
-            <BottomNav viewer={viewer} />
-          </>
-        ) : null}
-      </SearchProvider>
+          <div className="flex min-h-[calc(100dvh-64px)]">
+            {nav ? <Sidebar groups={nav} appLabel={APP_LABEL[kind]} /> : null}
+            <main
+              id="main"
+              tabIndex={-1}
+              className="@container min-w-0 flex-1 px-4 py-6 outline-none md:px-8 md:py-8"
+              data-testid="portal-main"
+            >
+              {allowed ? (
+                children
+              ) : (
+                <div
+                  className="mx-auto max-w-(--layout-content-max)"
+                  data-testid="permission-denied"
+                >
+                  <PermissionDenied
+                    headingLevel={1}
+                    resource={`the ${APP_LABEL[kind]} ${kind === "admin" || kind === "support" ? "console" : "workspace"}`}
+                    hint={
+                      kind === "admin" || kind === "support"
+                        ? "Staff consoles are for Tenzen staff with an assigned role. Ask a Super Admin if you need access."
+                        : access.status === "denied" && access.reason === "onboarding_required"
+                          ? `Set up a ${APP_LABEL[kind].toLowerCase()} account to use this workspace, or ask a company owner to invite you.`
+                          : "Ask the account owner of that company to invite you, or switch to a workspace you belong to."
+                    }
+                    exit={
+                      access.status === "denied"
+                        ? access.home
+                        : { href: "/", label: "Go to Homepage" }
+                    }
+                  />
+                </div>
+              )}
+            </main>
+          </div>
+          {(kind === "admin" || kind === "support") && access.idle ? (
+            <StaffIdleTimeout
+              console={kind}
+              remainingSeconds={access.idle.remainingSeconds}
+              testHooks={getEnv().APP_ENV === "test"}
+            />
+          ) : null}
+          {kind === "buyer" && allowed ? (
+            <>
+              <div aria-hidden="true" className="h-16 md:hidden" />
+              <BottomNav viewer={viewer} />
+            </>
+          ) : null}
+        </SearchProvider>
+      </DisplayUnitsProvider>
     </ToastProvider>
   );
 }

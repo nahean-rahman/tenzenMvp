@@ -1,7 +1,8 @@
 // WF-129 About Us and WF-130 Contact Us (T2-22), plus the spec 03 §A info pages /how-it-works, /trade-assurance and
 // /sell (no wireframe; B-35 / D-19 DRAFT). Static content marked DRAFT; contact facts are labelled placeholders and the
 // wireframes' phone, email, address, DBID number, founding year and map are absent (BR-DISC-07 rejected, D-18, B-03).
-// The contact form (CONT-01) stays hidden while FF_CONTACT_FORM_TICKETS is off (CTO decision D4). Metadata and
+// The contact form (CONT-01) shows under FF_CONTACT_FORM_TICKETS (B-35 approved): a guest's message is received, a
+// signed-in buyer's or supplier's becomes their ticket. Metadata and
 // canonical URLs come from the site URL (ADR-007); every staging-config response is noindex (BR-MKT-04).
 import { expect, test, type Page } from "@playwright/test";
 import { isolateClient, siteAbs } from "../auth/helpers";
@@ -97,7 +98,7 @@ test.describe("@WF-129 about us", () => {
 });
 
 test.describe("@WF-130 contact us", () => {
-  test("@WF-130 a guest sees placeholder details, no form while FF_CONTACT_FORM_TICKETS is off, and sign-in routes", async ({
+  test("@WF-130 a guest sees placeholder details and sends a message through the contact form (FF_CONTACT_FORM_TICKETS)", async ({
     page,
   }) => {
     const res = await page.goto("/contact");
@@ -127,25 +128,12 @@ test.describe("@WF-130 contact us", () => {
     await expect(contact.locator('a[href*="facebook"], a[href*="linkedin"]')).toHaveCount(0);
     await expectNoRejectedContent(page);
 
-    // D4: no form while the flag is off; CONT-01 answers 404.
-    await expect(contact.getByTestId("contact-form")).toHaveCount(0);
-    const api = await page.request.post("/api/v1/contact-requests", {
-      data: {
-        name: "Ola Nordmann",
-        email: "ola@example.test",
-        message: "Hello there, a question.",
-      },
-      headers: { origin: new URL(page.url()).origin },
-    });
-    expect(api.status()).toBe(404);
-
+    // FF_CONTACT_FORM_TICKETS (B-35 approved): the form (CONT-01) replaces the sign-in / Help Center routes.
     const message = contact.getByTestId("contact-message");
+    const form = message.getByTestId("contact-form");
+    await expect(form).toBeVisible();
+    await expect(message.getByTestId("contact-sign-in")).toHaveCount(0);
     await expect(message.locator('[data-variant="primary"]')).toHaveCount(1);
-    await expect(message.getByTestId("contact-sign-in")).toHaveAttribute(
-      "href",
-      "/auth/sign-in?next=%2Fbuyer%2Fsupport%2Fnew",
-    );
-    await expect(message.getByTestId("contact-help")).toHaveAttribute("href", "/help");
     await expect(contact.getByTestId("contact-vendor").getByRole("link")).toHaveAttribute(
       "href",
       "/sell",
@@ -154,29 +142,53 @@ test.describe("@WF-130 contact us", () => {
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
 
-    await message.getByTestId("contact-help").click();
-    await expect(page).toHaveURL(/\/help$/);
+    // Validation, then a guest message: received (no account, so no ticket) and acknowledged.
+    await form.getByTestId("contact-submit").click();
+    await expect(form.getByText("Enter your name.")).toBeVisible();
+    await expect(form.getByText("Write at least 10 characters so we can help.")).toBeVisible();
+    await form.getByRole("textbox", { name: "Your name" }).fill("Ola Nordmann (fictional)");
+    await form.getByRole("textbox", { name: "Email" }).fill("ola.nordmann@example.test");
+    await form.getByRole("textbox", { name: "Message" }).fill("Hello there, a question about jute sacks.");
+    await form.getByTestId("contact-submit").click();
+    const sent = message.getByTestId("contact-sent");
+    await expect(sent).toContainText("Message sent");
+    await expect(sent).toContainText("We received your message and reply by email.");
+    await expect(sent).toBeFocused();
+    await expectNoAxeViolations(page);
   });
 
-  test("@WF-130 a signed-in buyer is offered a support ticket; a supplier-only user the Help Center", async ({
+  test("@WF-130 a signed-in buyer's or supplier's message becomes their support ticket (B-35)", async ({
     page,
   }) => {
     test.skip(test.info().project.name !== "chromium-1280", "role variants, one width is enough");
-    await signIn(page, BUYER_OWNER);
-    await page.goto("/contact");
-    const message = page.getByTestId("contact-message");
-    await expect(message.getByTestId("contact-create-ticket")).toHaveAttribute(
-      "href",
-      "/buyer/support/new",
-    );
-    await expect(message.getByTestId("contact-sign-in")).toHaveCount(0);
-    await expectNoAxeViolations(page);
-
-    await page.context().clearCookies();
-    await signIn(page, SUPPLIER_OWNER);
-    await page.goto("/contact");
-    await expect(message.getByTestId("contact-help")).toBeVisible();
-    await expect(message.getByTestId("contact-create-ticket")).toHaveCount(0);
+    for (const [email, portal] of [
+      [BUYER_OWNER, "buyer"],
+      [SUPPLIER_OWNER, "supplier"],
+    ] as const) {
+      await page.context().clearCookies();
+      await signIn(page, email);
+      await page.goto("/contact");
+      const message = page.getByTestId("contact-message");
+      const form = message.getByTestId("contact-form");
+      await expect(message.getByTestId("contact-create-ticket"), portal).toHaveCount(0);
+      await expect(message.getByTestId("contact-help"), portal).toHaveCount(0);
+      // Prefilled from the account.
+      await expect(form.getByRole("textbox", { name: "Email" }), portal).toHaveValue(email);
+      const subject = `Contact form ${portal} ${Date.now()} (fictional)`;
+      await form.getByRole("textbox", { name: "Subject" }).fill(subject);
+      await form.getByRole("textbox", { name: "Message" }).fill("A question about payment clearance (fictional).");
+      await form.getByTestId("contact-submit").click();
+      const sent = message.getByTestId("contact-sent");
+      await expect(sent, portal).toContainText(/Your message is ticket TKT-\d+; we reply by email\./);
+      if (portal === "buyer") await expectNoAxeViolations(page);
+      const id = /TKT-\d+/.exec((await sent.innerText()) ?? "")![0];
+      // The ticket is the requester's own (RTKT-03), category Other.
+      await page.goto(`/${portal}/support/${id}`);
+      const detail = page.getByTestId("ticket-detail");
+      await expect(detail, portal).toHaveAttribute("data-status", "open");
+      await expect(detail.getByRole("heading", { level: 1 }), portal).toHaveText(subject);
+      await expect(detail, portal).toContainText("Other");
+    }
   });
 });
 

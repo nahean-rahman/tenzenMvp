@@ -31,6 +31,7 @@ import {
   yearsInBusiness,
 } from "./cards";
 import { categoryRef, subtreeIds } from "./categories";
+import { supplierRatings } from "./ratings";
 import { searchProducts, type ProductSearchDeps } from "./product-search";
 
 type Flags = Record<FlagKey, boolean>;
@@ -415,6 +416,8 @@ export async function supplierProfile(publicId: string, deps: ProductSearchDeps,
     certifications: s.certifications,
     productThumbnails: [],
     publicProductCount: 0,
+    // BR-ORD-26 (FF_SUPPLIER_REVIEWS): the same aggregate the card carries.
+    rating: (await supplierRatings(client, [s.id], flags)).get(s.id) ?? null,
   };
   return {
     ...base,

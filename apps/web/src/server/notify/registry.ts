@@ -135,8 +135,10 @@ export interface QuotationExpiredParams {
 /** B-70 (FF_TRADE_HOLD): held content closed by staff; the sender is told why (reason is staff-typed: body only). */
 export interface TradeHeldClosedParams {
   inquiryPublicId?: string;
-  rfqPublicId?: string;
-  /** What was closed: the inquiry, the RFQ or one message of the inquiry thread. */
+  rfqPublicId?: string | undefined;
+  /** A message of the B-71 quotation thread (BR-RFQ-18): its quotation. */
+  quotationPublicId?: string;
+  /** What was closed: the inquiry, the RFQ or one message of the inquiry or quotation thread. */
   what: "inquiry" | "rfq" | "message";
   reason: string;
 }
@@ -152,7 +154,7 @@ const heldClosedTitle = (p: TradeHeldClosedParams) =>
     ? `Inquiry ${p.inquiryPublicId} was closed after review`
     : p.what === "rfq"
       ? `RFQ ${p.rfqPublicId} was removed after review`
-      : `Your message on ${p.inquiryPublicId} was not delivered`;
+      : `Your message on ${p.inquiryPublicId ?? p.quotationPublicId} was not delivered`;
 
 export interface OrderCreatedParams {
   orderPublicId: string;
@@ -570,7 +572,8 @@ export const NOTIFICATION_TEMPLATES = {
   // quotation on it (event `rfq.matching`), as the CRON-03 contract and scope §7 list them. `quotation.decision` has no
   // buyer preference switch, so buyers always get this notice on both channels until B-80 is ruled on.
   "rfq.expired_buyer": {
-    event: "quotation.decision",
+    // B-80 (approved D-31): the buyer's switch "Quotations and RFQ deadlines" (buyer key quotation.received).
+    event: "quotation.received",
     category: "rfqs",
     workspace: "buyer",
     render: (p: RfqNoticeParams) => ({
@@ -693,6 +696,27 @@ export const NOTIFICATION_TEMPLATES = {
       title: heldClosedTitle(p),
       body: labelledLines([["Reason", p.reason]]),
       link: `/buyer/rfqs/${p.rfqPublicId}`,
+    }),
+  } satisfies TemplateDef<TradeHeldClosedParams>,
+  // B-70 edge (d) with B-71 (FF_TRADE_HOLD + FF_RFQ_MESSAGES): ATRD-14 Close of a held quotation-thread message.
+  "quotation.message_held_closed_buyer": {
+    event: "quotation.received",
+    category: "quotations",
+    workspace: "buyer",
+    render: (p: TradeHeldClosedParams) => ({
+      title: heldClosedTitle(p),
+      body: labelledLines([["Reason", p.reason]]),
+      link: p.rfqPublicId ? `/buyer/rfqs/${p.rfqPublicId}` : "/buyer/rfqs",
+    }),
+  } satisfies TemplateDef<TradeHeldClosedParams>,
+  "quotation.message_held_closed_supplier": {
+    event: "quotation.decision",
+    category: "quotations",
+    workspace: "supplier",
+    render: (p: TradeHeldClosedParams) => ({
+      title: heldClosedTitle(p),
+      body: labelledLines([["Reason", p.reason]]),
+      link: `/supplier/quotations/${p.quotationPublicId}`,
     }),
   } satisfies TemplateDef<TradeHeldClosedParams>,
   // B-75 (BR-ADM-15 proposed, FF_TRADE_ESCALATION): ATRD-08 Escalate → every Super Admin, in-app `system.alert`.

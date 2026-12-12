@@ -8,6 +8,7 @@ import { now } from "../../clock";
 import { publicProductSql, publicProductWhere, type VisibilityContext } from "../../catalog/visibility";
 import { PUBLIC_FILE_SELECT, publicFileIds, publicFileUrl } from "../uploads";
 import { categoryRef, type PublicCategoryTree } from "./categories";
+import { supplierRatings } from "./ratings";
 
 type Flags = Record<FlagKey, boolean>;
 
@@ -129,10 +130,11 @@ export async function supplierCards(
   flags: Flags,
 ) {
   if (ids.length === 0) return [];
-  const [rows, counts, thumbs] = await Promise.all([
+  const [rows, counts, thumbs, ratings] = await Promise.all([
     client.supplierCompany.findMany({ where: { id: { in: [...ids] } }, select: supplierCardSelect }),
     client.product.groupBy({ by: ["supplierId"], where: { ...publicProductWhere(ctx), supplierId: { in: [...ids] } }, _count: { _all: true } }),
     publicThumbnails(client, ids, ctx),
+    supplierRatings(client, ids, flags),
   ]);
   const thumbImageIds = [...thumbs.values()].flat().map((t) => t.imageId);
   const urls = await servedUrls(client, [
@@ -166,6 +168,8 @@ export async function supplierCards(
           thumbnailUrl: t.imageId ? (urls.get(t.imageId) ?? null) : null,
         })),
         publicProductCount: countBy.get(id) ?? 0,
+        // BR-ORD-26 (FF_SUPPLIER_REVIEWS): null while off or without reviews.
+        rating: ratings.get(id) ?? null,
       },
     ];
   });

@@ -272,20 +272,24 @@ describe("console page guards (/admin, /support)", () => {
   });
 
   it("for all 7 staff roles the console guards allow exactly the consoles ME-01 lists (flag off: both, spec 12)", async () => {
-    for (const role of STAFF_ROLES) {
-      const s = await enrolled(role);
-      const r = await ctxOf(s.jar);
-      expect(r.ctx?.twoFactorSatisfied, role).toBe(true);
-      const me = await json(await call(getMe, "/api/v1/me", { jar: s.jar }));
-      const listed = me.workspaces.map((w: { kind: string }) => w.kind);
-      expect(listed, role).toEqual(["admin", "support"]);
-      for (const kind of ["admin", "support"] as const) {
-        const d = decideAccess(r, { workspace: kind }, `/${kind}`);
-        expect(d.type === "ok", `${role} ${kind}: guard vs switcher`).toBe(listed.includes(kind));
+    // Off branch kept on purpose: production keeps FF_SUPPORT_NO_ADMIN_CONSOLE off (D-31 approves it outside
+    // production only); the approved (on) behaviour is the next test.
+    await withFlag("FF_SUPPORT_NO_ADMIN_CONSOLE", false, async () => {
+      for (const role of STAFF_ROLES) {
+        const s = await enrolled(role);
+        const r = await ctxOf(s.jar);
+        expect(r.ctx?.twoFactorSatisfied, role).toBe(true);
+        const me = await json(await call(getMe, "/api/v1/me", { jar: s.jar }));
+        const listed = me.workspaces.map((w: { kind: string }) => w.kind);
+        expect(listed, role).toEqual(["admin", "support"]);
+        for (const kind of ["admin", "support"] as const) {
+          const d = decideAccess(r, { workspace: kind }, `/${kind}`);
+          expect(d.type === "ok", `${role} ${kind}: guard vs switcher`).toBe(listed.includes(kind));
+        }
+        // The /admin page (dashboard) needs admin.dashboard.view: every role but Support (spec 12 "Dashboard: V (support)").
+        expect(can(r.ctx!.principal, "admin.dashboard.view"), `${role} admin.dashboard.view`).toBe(role !== "support");
       }
-      // The /admin page (dashboard) needs admin.dashboard.view: every role but Support (spec 12 "Dashboard: V (support)").
-      expect(can(r.ctx!.principal, "admin.dashboard.view"), `${role} admin.dashboard.view`).toBe(role !== "support");
-    }
+    });
   });
 
   it("with FF_SUPPORT_NO_ADMIN_CONSOLE on, a support-only user loses the Admin console in both guard and switcher (BR-ACC-13)", async () => {
@@ -316,19 +320,23 @@ describe("console page guards (/admin, /support)", () => {
   });
 
   it("BR-ACC-05 is not enforced while FF_STAFF_NO_COMPANY is off: staff are offered onboarding and may create a buyer company", async () => {
-    const s = await enrolled("operations");
-    const r = await ctxOf(s.jar);
-    for (const kind of ["buyer", "supplier"] as const) {
-      expect(decideAccess(r, { workspace: kind }, `/${kind}`), kind).toMatchObject({
-        type: "denied",
-        reason: "onboarding_required",
-        onboardingPath: `/onboarding/${kind}`,
-      });
-    }
-    const res = await call(onboard, "/api/v1/onboarding/buyer", { jar: s.jar, body: onboardingBody("staff-off") });
-    expect(res.status).toBe(201);
-    expect(await db.membership.count({ where: { userId: s.id, companyKind: "buyer" } })).toBe(1);
-    expect(decideAccess(await ctxOf(s.jar), { workspace: "buyer" }, "/buyer").type).toBe("ok");
+    // Off branch kept on purpose: production keeps FF_STAFF_NO_COMPANY off (D-31 approves BR-ACC-05 outside
+    // production only); the approved (on) behaviour is the next test.
+    await withFlag("FF_STAFF_NO_COMPANY", false, async () => {
+      const s = await enrolled("operations");
+      const r = await ctxOf(s.jar);
+      for (const kind of ["buyer", "supplier"] as const) {
+        expect(decideAccess(r, { workspace: kind }, `/${kind}`), kind).toMatchObject({
+          type: "denied",
+          reason: "onboarding_required",
+          onboardingPath: `/onboarding/${kind}`,
+        });
+      }
+      const res = await call(onboard, "/api/v1/onboarding/buyer", { jar: s.jar, body: onboardingBody("staff-off") });
+      expect(res.status).toBe(201);
+      expect(await db.membership.count({ where: { userId: s.id, companyKind: "buyer" } })).toBe(1);
+      expect(decideAccess(await ctxOf(s.jar), { workspace: "buyer" }, "/buyer").type).toBe("ok");
+    });
   });
 
   it("BR-ACC-05 is enforced while FF_STAFF_NO_COMPANY is on: customer portals deny staff and ONB-01 refuses them", async () => {

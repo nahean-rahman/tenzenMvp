@@ -57,23 +57,22 @@ describe("notification workspace rule (N2)", () => {
   });
 });
 
-describe("read state is audit-logged (BR-GEN-07)", () => {
-  it("NTF-03 writes notification.read once; NTF-04 writes one notification.read_all row with the count", async () => {
+describe("read state is not audit-logged (BR-GEN-21, B-47, approved D-31)", () => {
+  it("NTF-03 and NTF-04 change read state idempotently and write no audit row", async () => {
     const s = await createSupplier("ntfaudit");
     const a = await notify(s.id, "a", "/supplier/orders/ORD-3");
     await notify(s.id, "b", "/supplier/orders/ORD-4");
     await notify(s.id, "c", "/supplier/orders/ORD-5");
+    const before = await db.auditLog.count({ where: { actorId: s.id } });
 
     expect((await call(markRead, "/x", { jar: s.jar, body: {}, params: { notificationId: a.id } })).status).toBe(200);
     expect((await call(markRead, "/x", { jar: s.jar, body: {}, params: { notificationId: a.id } })).status).toBe(200);
-    const one = await db.auditLog.findMany({ where: { actorId: s.id, action: "notification.read" } });
-    expect(one).toHaveLength(1); // idempotent: the second call changes nothing and writes nothing
-    expect(one[0]).toMatchObject({ entityType: "Notification", entityId: a.id });
+    expect((await db.notification.findUniqueOrThrow({ where: { id: a.id } })).readAt).not.toBeNull();
 
     expect(await json(await call(readAll, "/api/v1/notifications/read-all", { jar: s.jar, body: {} }))).toEqual({ updated: 2 });
     expect(await json(await call(readAll, "/api/v1/notifications/read-all", { jar: s.jar, body: {} }))).toEqual({ updated: 0 });
-    const all = await db.auditLog.findMany({ where: { actorId: s.id, action: "notification.read_all" } });
-    expect(all).toHaveLength(1);
-    expect(all[0]!.after).toMatchObject({ updated: 2 });
+    expect(await db.notification.count({ where: { userId: s.id, readAt: null } })).toBe(0);
+    expect(await db.auditLog.count({ where: { actorId: s.id } })).toBe(before);
+    expect(await db.auditLog.count({ where: { action: { in: ["notification.read", "notification.read_all"] } } })).toBe(0);
   });
 });

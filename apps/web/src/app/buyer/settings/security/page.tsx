@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LIBRARY_DEFAULTS } from "@tenzen/shared";
+import { passwordRuleOf } from "@/components/auth/password-rule";
 import { BuyerPageDenied, guardBuyerPage } from "@/components/buyer/page-guard";
 import { SecuritySettings } from "@/components/buyer/security-settings";
 import { getPublicConfig } from "@/components/shell/session";
@@ -16,11 +16,7 @@ export default async function Page() {
   if (r.status === "layout") return null;
   if (r.status === "denied")
     return <BuyerPageDenied resource="security settings" headingLevel={2} />;
-  // CFG-01 carries the password rule in force (B-24: 8 by default, 10 while FF_AUTH_POLICY is on).
-  const cfg = await getPublicConfig();
-  const minLength =
-    (cfg.ok
-      ? (cfg.data as { auth?: { passwordMinLength?: number } }).auth?.passwordMinLength
-      : null) ?? LIBRARY_DEFAULTS.passwordMinLength;
-  return <SecuritySettings passwordMinLength={minLength} />;
+  // CFG-01 carries the password rule in force (B-24 / BR-AUTH-12, FF_AUTH_POLICY).
+  const rule = passwordRuleOf(await getPublicConfig());
+  return <SecuritySettings passwordMinLength={rule.minLength} strengthMeter={rule.strengthMeter} />;
 }

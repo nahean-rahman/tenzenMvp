@@ -94,6 +94,9 @@ describe("finance format helpers (T5-15)", () => {
     expect(settlementRowActions(s, true, "u1").approve).toBe(false);
     expect(settlementRowActions(s, true, "u2").approve).toBe(true);
     expect(settlementRowActions({ ...s, firstApprovedBy: null }, true, "u1").approve).toBe(true);
+    // B-106 (approved D-31): a second approval only from a Finance user; a first approval from anyone with the key.
+    expect(settlementRowActions(s, true, "u2", false).approve).toBe(false);
+    expect(settlementRowActions({ ...s, firstApprovedBy: null }, true, "u2", false).approve).toBe(true);
     expect(settlementRowActions({ ...s, status: "processing" }, true, "u1")).toMatchObject({
       markPaid: true,
       markFailed: true,

@@ -155,6 +155,39 @@ test.describe("@WF-132 sign up and buyer onboarding", () => {
     await expect(page.getByTestId("permission-denied")).toHaveCount(0);
   });
 
+  test("@WF-132 password rule: strength meter and not-the-email while FF_AUTH_POLICY is on (BR-AUTH-12, B-24)", async ({
+    page,
+  }) => {
+    await page.goto("/auth/sign-up?type=buyer");
+    await ready(page);
+    const cfg = (await (await page.request.get("/api/v1/config")).json()) as {
+      features: Record<string, boolean>;
+      auth: { passwordMinLength: number };
+    };
+    const card = page.getByTestId("sign-up-card");
+    const email = uniqueEmail("meter");
+    await card.getByLabel("Work email").fill(email);
+    const pw = card.getByRole("textbox", { name: "Password", exact: true });
+    await pw.fill("abcdefghij");
+    if (!cfg.features.FF_AUTH_POLICY) {
+      // Off: library defaults, no meter.
+      await expect(card.getByTestId("password-strength")).toHaveCount(0);
+      return;
+    }
+    expect(cfg.auth.passwordMinLength).toBe(10);
+    const meter = card.getByTestId("password-strength");
+    await expect(meter).toHaveAttribute("data-level", "1");
+    await expect(card.getByTestId("password-strength-label")).toContainText("Weak");
+    await pw.fill("Abcdefghij12!x");
+    await expect(meter).toHaveAttribute("data-level", "4");
+    await expect(card.getByTestId("password-strength-label")).toContainText("Strong");
+    await pw.fill(email);
+    await pw.blur();
+    await expect(card.getByText("Choose a password that is different from your email.")).toBeVisible();
+    await expect(meter).toHaveAttribute("data-level", "0");
+    await expectNoAxeViolations(page);
+  });
+
   test("@WF-132 signing up with an existing email does not reveal the account (BR-AUTH-06)", async ({
     page,
   }) => {

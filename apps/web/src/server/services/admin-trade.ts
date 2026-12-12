@@ -11,8 +11,9 @@
 //   `quote_count = 0`, published > 72 h ago.
 // - `flagged`: at least one open flag_hits row on the record or, for an inquiry, on one of its messages (rule hits,
 //   staff flags ATRD-07, buyer reports INQ-10).
-// - `held` (FF_TRADE_HOLD only): the inquiry / RFQ carries a hold mark, or (inquiry) one of its messages is held and not
-//   hidden. Held items sort first while the flag is on (B-70).
+// - `held` (FF_TRADE_HOLD only): the inquiry / RFQ carries a hold mark, or one message of its thread (inquiry thread, or
+//   the B-71 quotation thread of an RFQ quotation) is held and not hidden. Held items sort first in all three lists
+//   while the flag is on (B-70). A quotation itself is never held; only its thread's messages can be.
 // - `escalated` (FF_TRADE_ESCALATION only): the trade case has `escalated_at`.
 // Asking for `held` / `escalated` (filter or signal) while its flag is off is 422 `not_available`.
 //
@@ -179,7 +180,13 @@ const rfqZeroQuotes = (at: Date) =>
     AND r.published_at < ${new Date(at.getTime() - ZERO_QUOTES_HOURS * HOUR_MS)})`;
 
 const QT_OPEN_FLAGS = Prisma.sql`(SELECT count(*)::int FROM flag_hits fh
-  WHERE fh.status = 'open' AND fh.target_type = 'quotation' AND fh.target_id = q.id)`;
+  WHERE fh.status = 'open' AND ((fh.target_type = 'quotation' AND fh.target_id = q.id)
+    OR (fh.target_type = 'message' AND EXISTS (
+      SELECT 1 FROM messages fm WHERE fm.id = fh.target_id AND fm.thread_type = 'quotation' AND fm.thread_id = q.id))))`;
+/** A held, not hidden message in the quotation's B-71 thread (FF_TRADE_HOLD with FF_RFQ_MESSAGES). */
+const QT_HELD = Prisma.sql`(EXISTS (
+  SELECT 1 FROM messages hm WHERE hm.thread_type = 'quotation' AND hm.thread_id = q.id
+     AND hm.held_at IS NOT NULL AND hm.deleted_at IS NULL))`;
 
 const CASE_ESCALATED = Prisma.sql`(tc.escalated_at IS NOT NULL)`;
 
@@ -343,22 +350,23 @@ export async function holdingHitIds(client: DbOrTx, hitIds: readonly string[]): 
 
 /** Every flag hit on a record (and, for an inquiry, on its messages), newest first. */
 export async function recordFlags(client: DbOrTx, rec: TradeRecord, flags: Partial<Flags>) {
+  // An inquiry's and a quotation's thread messages (inquiry thread; B-71 quotation thread) carry their own hits.
   const where: Prisma.FlagHitWhereInput =
-    rec.kind === "inquiry"
-      ? {
+    rec.kind === "rfq"
+      ? { targetType: rec.kind, targetId: rec.id }
+      : {
           OR: [
-            { targetType: "inquiry", targetId: rec.id },
+            { targetType: rec.kind, targetId: rec.id },
             {
               targetType: "message",
               targetId: {
                 in: (
-                  await client.message.findMany({ where: { threadType: "inquiry", threadId: rec.id }, select: { id: true } })
+                  await client.message.findMany({ where: { threadType: rec.kind, threadId: rec.id }, select: { id: true } })
                 ).map((m) => m.id),
               },
             },
           ],
-        }
-      : { targetType: rec.kind, targetId: rec.id };
+        };
   const hits = await client.flagHit.findMany({ where, select: flagHitSelect, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
   const holding = await holdingHitIds(client, hits.map((h) => h.id));
   const inquiryPublicId = rec.kind === "inquiry" ? rec.publicId : null;
@@ -391,11 +399,12 @@ export function tradeNoteDto(n: { id: string; body: string; authorRole: string |
 export function tradeActions(
   ctx: SessionContext,
   flags: Partial<Flags>,
-  s: { clearable: boolean; escalated: boolean; held: boolean; removable?: boolean },
+  s: { clearable: boolean; escalated: boolean; held: boolean; removable?: boolean; heldMessages?: boolean },
 ) {
   const flag = can(ctx.principal, "admin.trade.flag");
   const manage = can(ctx.principal, "admin.trade.manage");
-  const hold = flags.FF_TRADE_HOLD === true && manage && s.held;
+  const holdOn = flags.FF_TRADE_HOLD === true && manage;
+  const hold = holdOn && s.held;
   return {
     flag,
     clearFlag: flag && s.clearable,
@@ -405,6 +414,8 @@ export function tradeActions(
     remove: manage && s.removable === true,
     release: hold,
     closeHeld: hold,
+    // ATRD-13/14 on the record's held thread messages (the inquiry thread or the B-71 quotation thread).
+    releaseMessages: holdOn && s.heldMessages === true,
   };
 }
 
@@ -689,9 +700,11 @@ export async function getAdminInquiry(ctx: SessionContext, publicId: string) {
     flags: flagDtos,
     notes,
     actions: tradeActions(ctx, flags, {
-      clearable: flagDtos.some((f) => f.status === "open" && !f.holding),
+      // ATRD-12 on a holding hit releases the item (B-70 edge c, D-31), so every open hit is clearable.
+      clearable: flagDtos.some((f) => f.status === "open"),
       escalated: !!s.row.tradeCase?.escalatedAt,
       held: !!s.row.heldAt,
+      heldMessages: messages.some((m) => m.held_at !== null),
     }),
   };
 }
@@ -850,7 +863,8 @@ export async function adminRfqDto(ctx: SessionContext, rec: TradeRecord) {
     flags: flagDtos,
     notes,
     actions: tradeActions(ctx, flags, {
-      clearable: flagDtos.some((f) => f.status === "open" && !f.holding),
+      // ATRD-12 on a holding hit releases the item (B-70 edge c, D-31), so every open hit is clearable.
+      clearable: flagDtos.some((f) => f.status === "open"),
       escalated: !!s.row.tradeCase?.escalatedAt,
       held: !!s.row.heldAt,
       // ATRD-11: stored published / quotes_received / shortlisted (a passed deadline does not stop a remove).
@@ -888,8 +902,9 @@ async function quotationSummaries(ids: readonly string[], flags: Flags, at: Date
   const client = db();
   const [rows, facts] = await Promise.all([
     client.quotation.findMany({ where: { id: { in: [...ids] } }, select: quotationSummarySelect }),
-    client.$queryRaw<{ id: string; open_flags: number }[]>`
-      SELECT q.id::text AS id, ${QT_OPEN_FLAGS} AS open_flags FROM quotations q WHERE q.id = ANY(${[...ids]}::uuid[])`,
+    client.$queryRaw<{ id: string; open_flags: number; held: boolean }[]>`
+      SELECT q.id::text AS id, ${QT_OPEN_FLAGS} AS open_flags, ${QT_HELD} AS held
+        FROM quotations q WHERE q.id = ANY(${[...ids]}::uuid[])`,
   ]);
   const logos = await servedUrls(client, rows.map((r) => uploadIdOfPath(r.supplier.logoUrl)));
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -898,9 +913,11 @@ async function quotationSummaries(ids: readonly string[], flags: Flags, at: Date
     const r = byId.get(id);
     if (!r) return [];
     const open = factBy.get(id)!.open_flags;
+    const held = factBy.get(id)!.held;
     return [
       {
         row: r,
+        held,
         dto: {
           id: r.publicId,
           version: r.version,
@@ -926,7 +943,7 @@ async function quotationSummaries(ids: readonly string[], flags: Flags, at: Date
           createdAt: r.createdAt.toISOString(),
           updatedAt: r.updatedAt.toISOString(),
           order: r.orders[0] ? { id: r.orders[0].publicId, status: r.orders[0].status } : null,
-          signals: tradeSignals({ openFlagCount: open, held: false, escalated: !!r.tradeCase?.escalatedAt }, flags),
+          signals: tradeSignals({ openFlagCount: open, held, escalated: !!r.tradeCase?.escalatedAt }, flags),
           openFlagCount: open,
           case: tradeCaseDto("quotation", r.publicId, r.tradeCase, flags),
           heldAt: null,
@@ -949,8 +966,8 @@ export async function listAdminQuotations(ctx: SessionContext, q: QuotationsQuer
     unanswered_48h: Prisma.sql`false`,
     zero_quotes_72h: Prisma.sql`false`,
     flagged: Prisma.sql`${QT_OPEN_FLAGS} > 0`,
-    // Quotations are never held (ADR-008 item 8).
-    held: Prisma.sql`false`,
+    // Quotations are never held (ADR-008 item 8); a held message of the B-71 thread is (B-70).
+    held: QT_HELD,
     escalated: CASE_ESCALATED,
   };
   const where = and([
@@ -972,11 +989,12 @@ export async function listAdminQuotations(ctx: SessionContext, q: QuotationsQuer
           OR b.name ILIKE ${pat} OR r.title ILIKE ${pat})`
       : null,
   ]);
-  const order = {
+  const sort = {
     created_desc: Prisma.sql`q.created_at DESC, q.id DESC`,
     updated_desc: Prisma.sql`q.updated_at DESC, q.id DESC`,
     valid_until_asc: Prisma.sql`q.valid_until ASC NULLS LAST, q.id ASC`,
   }[q.sort];
+  const order = flags.FF_TRADE_HOLD ? Prisma.sql`${QT_HELD} DESC, ${sort}` : sort;
   const rows = await db().$queryRaw<{ id: string }[]>`
     SELECT q.id::text AS id
       FROM quotations q
@@ -1041,6 +1059,7 @@ export async function getAdminQuotation(ctx: SessionContext, publicId: string) {
       clearable: flagDtos.some((f) => f.status === "open"),
       escalated: !!s.row.tradeCase?.escalatedAt,
       held: false,
+      heldMessages: flags.FF_RFQ_MESSAGES === true && s.held,
     }),
   };
 }

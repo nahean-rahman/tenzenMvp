@@ -1,16 +1,22 @@
 // T4-17: order and shipment documents (BR-ORD-21; `documents.owner_type` `order` / `shipment`), one service for every
 // side: SORD-08 (supplier uploads on the order, kind → key rule), SSHP-07 (supplier uploads on the shipment), ORD-11
-// (buyer list), ORD-12 (buyer zip) and AORD-09 (Ops unlock, proposed B-85). Readers and the "current" rule come from
-// order-access (`orderReadVia`, `orderDocumentsWhere`, `currentDocumentIds`); files are private and always served
-// through UPL-05 (`order-access/files.ts`), never by a storage URL (BR-FILE-06).
+// (buyer list), ORD-12 (buyer zip), AORD-09 (Ops unlock) and SORD-13 / SORD-14 (supplier delete / replace of an
+// unlocked document). Readers and the "current" rule come from order-access (`orderReadVia`, `orderDocumentsWhere`,
+// `currentDocumentIds`); files are private and always served through UPL-05 (`order-access/files.ts`), never by a
+// storage URL (BR-FILE-06).
 //
-// - Versions (B-85 off-behaviour): a new upload of a kind supersedes the current document of that kind on the same
-//   owner (`version` + 1, `supersedes_id`); nothing is deleted, the newest of each chain is `current`.
-// - FF_ORDER_DOCUMENT_LOCKS on (BR-ORD-34 proposed): documents lock on upload; replacing a locked document is 409
-//   `document_locked` until Operations unlock the order's documents (AORD-09), which allows one replacement each
-//   (the replacement is locked again).
+// - Versions (flag on or off): a new upload of a kind supersedes the current document of that kind on the same owner
+//   (`version` + 1, `supersedes_id`); the old version stays in history and the newest of each chain is `current`.
+// - FF_ORDER_DOCUMENT_LOCKS off (B-85 off-behaviour): nothing is locked or deleted; SORD-13 / SORD-14 and AORD-09 404.
+// - FF_ORDER_DOCUMENT_LOCKS on (BR-ORD-34, B-85 approved D-31): every upload is locked. A locked document can't be
+//   deleted or replaced (409 `document_locked`); a newer version is always allowed. An Operations unlock (AORD-09,
+//   reason, audit) lets the supplier delete (SORD-13: soft delete, the previous version is current again) or replace
+//   (SORD-14: the replaced row is soft-deleted and leaves the history, the new row takes its place) the current
+//   document once; the remaining / new document is locked again, and so is an unlocked document the next upload
+//   supersedes.
 // - Every upload writes audit `order.document_added` / `shipment.document_added` (BR-GEN-07) and a party-visible
-//   `document_uploaded` timeline row. No notification.
+//   `document_uploaded` timeline row; a delete / replace writes `*.document_deleted` / `*.document_replaced` (a
+//   replacement also the `document_uploaded` row). No notification.
 import { crc32 } from "node:zlib";
 import type { DbOrTx } from "@tenzen/db";
 import {
@@ -108,9 +114,8 @@ export async function addDocumentLocked(t: TradeContext, order: LockedOrder, cal
   const current = currentDocumentIds(live);
   const previous = live.filter((d) => current.has(d.id)).sort((a, b) => b.version - a.version)[0] ?? null;
   const locksOn = t.flags.FF_ORDER_DOCUMENT_LOCKS === true;
-  if (locksOn && previous?.locked) {
-    throw conflict("document_locked", "This document is locked. Ask Tenzen Operations to unlock it before replacing it.", { documentId: previous.id });
-  }
+  // BR-ORD-34: a newer version is always allowed; an unlocked previous version locks again on the next upload.
+  if (locksOn && previous && !previous.locked) await t.tx.document.update({ where: { id: previous.id }, data: { locked: true } });
   const version = previous ? previous.version + 1 : 1;
   const doc = await t.tx.document
     .create({
@@ -424,8 +429,13 @@ export async function buyerOrderDocumentArchive(
   return { fileName: `${order.publicId}-documents.zip`, stream };
 }
 
-// ---- AORD-09 (proposed, FF_ORDER_DOCUMENT_LOCKS; the route answers 404 while off) ---------------------------------
-export async function unlockOrderDocuments(ctx: SessionContext, publicId: string, input: { reason: string }, meta: RequestMeta): Promise<string> {
+// ---- AORD-09 (BR-ORD-34 approved D-31, FF_ORDER_DOCUMENT_LOCKS; the route answers 404 while off) ------------------
+export async function unlockOrderDocuments(
+  ctx: SessionContext,
+  publicId: string,
+  input: { documentId: string; reason: string },
+  meta: RequestMeta,
+): Promise<string> {
   assertOrderWriteAllowed(ctx);
   if (!can(ctx.principal, "admin.orders.intervene")) throw forbidden("missing_permission");
   const row = await db().order.findUnique({ where: { publicId }, select: { id: true, deletedAt: true } });
@@ -437,11 +447,19 @@ export async function unlockOrderDocuments(ctx: SessionContext, publicId: string
       const order = (await lockOrders(t, [row.id]))[0];
       if (!order || order.deletedAt) throw notFound("Order");
       const shipments = await t.tx.shipment.findMany({ where: { orderId: order.id }, select: { id: true } });
-      const where = { ...orderDocumentsWhere(order.id, shipments.map((s) => s.id)), locked: true };
-      const locked = await t.tx.document.findMany({ where, select: { id: true } });
-      if (!locked.length) throw new InvalidTransitionError("order", order.status, order.status, "unlock_documents");
-      await t.tx.document.updateMany({
-        where: { id: { in: locked.map((d) => d.id) } },
+      // B-85 (approved D-31): Operations unlock ONE document, the current live version of its kind; the supplier may
+      // then delete or replace it once (SORD-13 / SORD-14). Another order's document, or a deleted one, is 404.
+      const docWhere = orderDocumentsWhere(order.id, shipments.map((s) => s.id));
+      const doc = await t.tx.document.findFirst({
+        where: { ...docWhere, id: input.documentId },
+        select: { id: true, locked: true, supersededBy: { select: { id: true, deletedAt: true } } },
+      });
+      if (!doc) throw notFound("Document");
+      if (doc.supersededBy && doc.supersededBy.deletedAt === null) throw conflict("not_current", "Only the current version of a document can be unlocked.", { documentId: doc.id });
+      if (!doc.locked) throw new InvalidTransitionError("order", order.status, order.status, "unlock_documents");
+      const locked = [{ id: doc.id }];
+      await t.tx.document.update({
+        where: { id: doc.id },
         data: { locked: false, unlockedAt: t.at, unlockedById: ctx.user.id, unlockReason: input.reason },
       });
       await audit(t.tx, {
@@ -452,7 +470,7 @@ export async function unlockOrderDocuments(ctx: SessionContext, publicId: string
         entityPublicId: order.publicId,
         before: { locked: locked.length },
         after: { locked: 0, unlocked: locked.map((d) => d.id) },
-        metadata: { reason: input.reason },
+        metadata: { reason: input.reason, documentId: doc.id },
         meta,
       });
       await writeOrderEvent(t, {
@@ -467,4 +485,169 @@ export async function unlockOrderDocuments(ctx: SessionContext, publicId: string
     { flags },
   );
   return row.id;
+}
+
+// ---- SORD-13 delete / SORD-14 replace (BR-ORD-34, FF_ORDER_DOCUMENT_LOCKS; the routes answer 404 while off) -------
+type ManageAction = "delete_document" | "replace_document";
+
+const manageSelect = {
+  id: true,
+  ownerType: true,
+  ownerId: true,
+  kind: true,
+  label: true,
+  version: true,
+  supersedesId: true,
+  locked: true,
+} as const;
+
+/**
+ * The supplier's view of one live document of the order or its shipments: 404 for another company's order, a document
+ * of another order or a deleted one; 403 `missing_permission` without the key an upload of that document needs (SORD-08
+ * kind → key rule on the order, `supplier.shipments.write` on a shipment).
+ */
+async function supplierDocumentTarget(ctx: SessionContext, publicId: string, documentId: string, meta: RequestMeta) {
+  assertOrderWriteAllowed(ctx);
+  const client = db();
+  const row = await client.order.findUnique({ where: { publicId }, select: { ...orderAccessSelect, shipments: { select: { id: true } } } });
+  if (!row || !supplierCanReadOrder(ctx, row)) throw notFound("Order");
+  const doc = await client.document.findFirst({
+    where: { AND: [{ id: documentId }, orderDocumentsWhere(row.id, row.shipments.map((s) => s.id))] },
+    select: { ownerType: true, kind: true },
+  });
+  if (!doc) throw notFound("Document");
+  const keys: PermissionKey[] = doc.ownerType === "shipment" ? ["supplier.shipments.write"] : keysForOrderDocumentKind(doc.kind as OrderDocumentKind);
+  const by = keys.find((k) => can(ctx.principal, k, { supplierCompanyId: row.supplierId }));
+  if (!by) throw new ApiError("FORBIDDEN", "Your role can't change this kind of document.", { reason: "missing_permission" });
+  return { row, caller: supplierCaller(ctx, by, row.supplierId, meta) };
+}
+
+/** Under the order lock: the gates of an upload, then the document must be unlocked and the current version of its chain. */
+async function lockedManageTarget(
+  t: TradeContext,
+  row: { id: string; supplierId: string },
+  caller: OrderCaller,
+  documentId: string,
+  action: ManageAction,
+) {
+  const order = (await lockOrders(t, [row.id]))[0];
+  if (!order || order.deletedAt || order.supplierId !== row.supplierId) throw notFound("Order");
+  await assertSupplierOrderWrite(t, caller, order, { attemptedAction: action, hold: false });
+  assertOrderNotHeld(t, order, caller, action);
+  if (t.flags.FF_ORDER_DOCUMENT_LOCKS !== true) throw notFound("Document");
+  if (!documentsWritable(order)) throw new InvalidTransitionError("order", order.status, order.status, action);
+  const shipments = await t.tx.shipment.findMany({ where: { orderId: order.id }, select: { id: true, publicId: true } });
+  const doc = await t.tx.document.findFirst({
+    where: { AND: [{ id: documentId }, orderDocumentsWhere(order.id, shipments.map((s) => s.id))] },
+    select: manageSelect,
+  });
+  if (!doc) throw notFound("Document");
+  if (doc.locked) {
+    throw conflict("document_locked", "This document is locked. Ask Tenzen Operations to unlock it, or upload a newer version.", { documentId: doc.id });
+  }
+  const newer = await t.tx.document.findFirst({ where: { supersedesId: doc.id, deletedAt: null }, select: { id: true } });
+  if (newer) throw conflict("not_current", "Only the latest version of a document can be deleted or replaced.", { documentId: doc.id });
+  const shipment = doc.ownerType === "shipment" ? (shipments.find((s) => s.id === doc.ownerId) ?? null) : null;
+  return { order, doc, shipment };
+}
+
+/**
+ * SORD-13: soft-deletes an unlocked current document (`deleted_at`): it leaves ORD-11 / SORD-02 and its chain, so the
+ * previous version, if any, is current again (and locked). Audit `order.document_deleted` / `shipment.document_deleted`.
+ */
+export async function deleteSupplierOrderDocument(ctx: SessionContext, publicId: string, documentId: string, meta: RequestMeta): Promise<void> {
+  const { row, caller } = await supplierDocumentTarget(ctx, publicId, documentId, meta);
+  const flags = await getFlags();
+  await runTradeTransaction(
+    async (t) => {
+      const { order, doc, shipment } = await lockedManageTarget(t, row, caller, documentId, "delete_document");
+      // `supersedes_id` is unique: the deleted row lets go of its predecessor so the next upload can supersede it.
+      await t.tx.document.update({ where: { id: doc.id }, data: { deletedAt: t.at, supersedesId: null } });
+      if (doc.supersedesId) await t.tx.document.update({ where: { id: doc.supersedesId }, data: { locked: true } });
+      await audit(t.tx, {
+        actor: caller.audit,
+        action: shipment ? "shipment.document_deleted" : "order.document_deleted",
+        entityType: shipment ? "Shipment" : "Order",
+        entityId: shipment ? shipment.id : order.id,
+        entityPublicId: shipment ? shipment.publicId : order.publicId,
+        before: { documentId: doc.id, kind: doc.kind, version: doc.version, locked: false },
+        after: { documentId: doc.id, deleted: true, current: doc.supersedesId },
+        metadata: { orderId: order.publicId },
+        meta: caller.meta,
+      });
+    },
+    { flags },
+  );
+}
+
+/**
+ * SORD-14: replaces an unlocked current document with the caller's own new upload (`order_document`, or
+ * `shipment_document` for a shipment's document): the replaced row is soft-deleted and is not kept as a version; the new
+ * row takes its version and predecessor and is locked. Audit `order.document_replaced` / `shipment.document_replaced`
+ * and a party-visible `document_uploaded` timeline row.
+ */
+export async function replaceSupplierOrderDocument(
+  ctx: SessionContext,
+  publicId: string,
+  documentId: string,
+  input: { uploadId: string },
+  meta: RequestMeta,
+) {
+  const { row, caller } = await supplierDocumentTarget(ctx, publicId, documentId, meta);
+  const flags = await getFlags();
+  const docId = await runTradeTransaction(
+    async (t) => {
+      const { order, doc, shipment } = await lockedManageTarget(t, row, caller, documentId, "replace_document");
+      const userId = caller.party.userId!;
+      const purpose = shipment ? "shipment_document" : "order_document";
+      const [file] = await assertOrderUploads(t.tx, userId, purpose, [input.uploadId], "uploadId");
+      await t.tx.document.update({ where: { id: doc.id }, data: { deletedAt: t.at, supersedesId: null } });
+      // Like any upload, the replacement locks an unlocked predecessor it supersedes.
+      if (doc.supersedesId) await t.tx.document.update({ where: { id: doc.supersedesId }, data: { locked: true } });
+      const created = await t.tx.document
+        .create({
+          data: {
+            ownerType: doc.ownerType,
+            ownerId: doc.ownerId,
+            kind: doc.kind,
+            label: doc.label,
+            fileObjectId: file!.id,
+            fileName: file!.originalName ?? `${doc.kind}.pdf`,
+            sizeBytes: file!.sizeBytes,
+            visibility: "private",
+            uploadedById: userId,
+            version: doc.version,
+            supersedesId: doc.supersedesId,
+            locked: true,
+          },
+          select: { id: true },
+        })
+        .catch((err: unknown) => {
+          if ((err as { code?: unknown })?.code === "P2002") throw conflict("concurrent_update", "Someone else is changing this. Try again.");
+          throw err;
+        });
+      await attachOrderUploads(t.tx, userId, purpose, [file!.id], created.id);
+      await audit(t.tx, {
+        actor: caller.audit,
+        action: shipment ? "shipment.document_replaced" : "order.document_replaced",
+        entityType: shipment ? "Shipment" : "Order",
+        entityId: shipment ? shipment.id : order.id,
+        entityPublicId: shipment ? shipment.publicId : order.publicId,
+        before: { documentId: doc.id, kind: doc.kind, version: doc.version, locked: false },
+        after: { documentId: created.id, kind: doc.kind, version: doc.version, locked: true },
+        metadata: { orderId: order.publicId, replaces: doc.id },
+        meta: caller.meta,
+      });
+      await writeOrderEvent(t, {
+        orderId: order.id,
+        shipmentId: shipment?.id ?? null,
+        kind: "document_uploaded",
+        party: caller.party,
+        metadata: { documentId: created.id, kind: doc.kind, ...(shipment ? { shipmentId: shipment.publicId } : {}) },
+      });
+      return created.id;
+    },
+    { flags },
+  );
+  return documentResult(ctx, row.id, docId);
 }

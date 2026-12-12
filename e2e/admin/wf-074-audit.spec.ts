@@ -10,6 +10,7 @@ import { isolateClient } from "../auth/helpers";
 import { enrolledStaffSession } from "../auth/staff-api";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../shell/helpers";
+import { expectSupportConsoleOnly } from "./fixtures";
 import {
   A,
   call,
@@ -225,7 +226,8 @@ test.describe("@WF-074 audit logs", () => {
     await page.context().clearCookies();
     await staff(page, "support", "sup");
     await page.goto("/admin/audit");
-    await expect(page.getByTestId("page-permission-denied")).toBeVisible();
+    // B-46 (approved D-31): a support-only user holds no Admin console; the shell denies it before the page.
+    await expectSupportConsoleOnly(page);
     expect((await page.request.get("/api/v1/admin/audit-logs")).status()).toBe(403);
 
     if (info.project.name !== "chromium-1280") return; // export writes an audit row and a file: once

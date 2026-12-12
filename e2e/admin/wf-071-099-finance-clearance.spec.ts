@@ -80,12 +80,24 @@ test.describe("@WF-071 clearance eligibility: 3 days after confirmation", () => 
     await buyer.context().close();
 
     const row = await db.order.findUniqueOrThrow({ where: { id: o.id } });
-    const p = await payment(o.id);
-    expect(p.status).toBe("pending_clearance");
     expect(row.deliveryConfirmedAt).not.toBeNull();
+    // FF_PAYMENT_INSTALMENTS on (B-13 approved D-31, BR-PAY-08): Pending Clearance needs the full amount received AND the
+    // delivery confirmed, so the confirmation alone leaves the payment Awaiting with no eligibility date.
+    let p = await payment(o.id);
+    expect([p.status, p.clearanceEligibleAt]).toEqual(["awaiting", null]);
+    // Finance records the full receipt (PAY-03) after the confirmation: the payment moves to Pending Clearance, still
+    // eligible exactly 72 h after the confirmation (not after the receipt).
+    await staffPage(page, ["finance"]);
+    const receipt = await api(page, "POST", `/api/v1/admin/finance/payments/${p.id}/record-received`, {
+      receivedAt: new Date(Date.now() - 60_000).toISOString(),
+      reference: `E2E-RCPT-${w.tok.slice(0, 6)}`,
+    });
+    expect(receipt.status, JSON.stringify(receipt.body)).toBe(200);
+    p = await payment(o.id);
+    expect(p.status).toBe("pending_clearance");
+    expect(p.receivedAmountMinor).toBe(p.amountMinor);
     expect(p.clearanceEligibleAt!.getTime() - row.deliveryConfirmedAt!.getTime()).toBe(72 * HOUR);
 
-    await staffPage(page, ["finance"]);
     await view(page, "upcoming", w.tok);
     await expect(shown(page.getByTestId(`details-${o.publicId}`))).toBeVisible();
     await expect(clearance(page, "not_yet").first()).toContainText(
@@ -125,7 +137,8 @@ test.describe("@WF-071 clearance eligibility: 3 days after confirmation", () => 
       confirmed: false,
       autoConfirmDueAt: new Date(earlyAt.getTime() - 1000),
     });
-    await finPayment(early.id, "awaiting", { eligibleAt: null });
+    // B-13 (FF_PAYMENT_INSTALMENTS): Finance has recorded the full receipt (PAY-03) before the job confirms delivery.
+    await finPayment(early.id, "received", { eligibleAt: null, receivedAt: new Date(now - 4 * DAY), reference: `E2E-RCPT-early` });
     await runAt(earlyAt);
     // Late: created after the first run, confirmed at 3 days − 10 min before now.
     const lateAt = new Date(now - 3 * DAY + 10 * 60_000);
@@ -133,7 +146,8 @@ test.describe("@WF-071 clearance eligibility: 3 days after confirmation", () => 
       confirmed: false,
       autoConfirmDueAt: new Date(lateAt.getTime() - 1000),
     });
-    await finPayment(late.id, "awaiting", { eligibleAt: null });
+    // B-13 (FF_PAYMENT_INSTALMENTS): Finance has recorded the full receipt (PAY-03) before the job confirms delivery.
+    await finPayment(late.id, "received", { eligibleAt: null, receivedAt: new Date(now - 4 * DAY), reference: `E2E-RCPT-late` });
     await runAt(lateAt);
 
     const e = await payment(early.id);
@@ -164,8 +178,9 @@ test.describe("@WF-071 clearance eligibility: 3 days after confirmation", () => 
     await page.getByTestId("clear-dialog-confirm").click();
     await expect(page.getByText("Payment cleared", { exact: true }).first()).toBeVisible();
     expect((await payment(early.id)).status).toBe("cleared");
+    // FF_COMPLETE_ON_SETTLEMENT on (B-12 approved D-31, BR-ORD-20): Payment Cleared until the settlement is Paid.
     expect((await db.order.findUniqueOrThrow({ where: { id: early.id } })).status).toBe(
-      "completed",
+      "payment_cleared",
     );
     expect((await payment(late.id)).status).toBe("pending_clearance");
   });

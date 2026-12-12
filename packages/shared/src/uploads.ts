@@ -42,6 +42,7 @@ export const UPLOAD_PURPOSES = [
   "kb_attachment",
   "category_image",
   "product_import_csv",
+  "payment_receipt",
 ] as const;
 export type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
@@ -186,6 +187,17 @@ export const PURPOSE_RULES: Record<UploadPurpose, PurposeRule> = {
     permissions: { admin: "admin.finance.clear" },
     view: {},
   },
+  // WF-028 buyer payment receipt (INV-10; BR-FIN-09 approved D-31, B-19): a bank SWIFT copy or L/C advice, PDF or
+  // image, uploaded by `buyer.finance.manage` with FF_PAYMENT_RECEIPTS on. Teammates read it through the company with
+  // `buyer.finance.view`; once attached, the company's finance viewers and `admin.finance.view` staff read it through
+  // the receipt (UPL-05 `PaymentReceipt` case).
+  payment_receipt: {
+    contentTypes: DOC_OR_IMG,
+    visibility: "private",
+    permissions: { buyer: "buyer.finance.manage" },
+    view: { buyer: "buyer.finance.view" },
+    flag: "FF_PAYMENT_RECEIPTS",
+  },
   ticket_attachment: {
     contentTypes: DOC_OR_IMG,
     visibility: "private",
@@ -248,6 +260,7 @@ export const AUDITED_DOWNLOAD_PURPOSES: readonly UploadPurpose[] = [
   "delivery_evidence",
   "dispute_evidence",
   "invoice_document",
+  "payment_receipt",
   "ticket_attachment",
 ];
 

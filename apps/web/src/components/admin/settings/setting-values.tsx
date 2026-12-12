@@ -30,7 +30,10 @@ export const SETTING_META: Record<string, SettingMeta> = {
     label: "Supported countries",
     hint: "Two-letter ISO country codes, one per line or comma separated. Empty means every country.",
   },
-  "fees.platform_fee_percent": { label: "Platform fee" },
+  "fees.platform_fee_percent": {
+    label: "Platform fee",
+    hint: "0 % in V1. Applies to settlements created after the change; changes are audit-logged.",
+  },
   "finance.second_approval_threshold_usd": { label: "Settlement second approval above" },
   "orders.auto_cancel_days": { label: "Unaccepted order auto-cancel", hint: "Days before an order nobody accepted is cancelled." },
   "orders.auto_confirm_days": { label: "Delivered order auto-confirm", hint: "Days after delivery before the order confirms itself." },

@@ -178,6 +178,7 @@ export const VERIFICATION_AUDIT_ACTIONS = [
   "verification_case.approved",
   "verification_case.rejected",
   "verification_case.reopened",
+  "verification_case.data_match_updated",
   "verification_document.uploaded",
   "verification_document.replaced",
   "verification_document.deleted",
@@ -695,6 +696,34 @@ export const caseRejectSchema = z.strictObject({
 });
 /** components/schemas/EscalateRequest (VCASE-09; BR-VER-07, BR-VER-23) */
 export const escalateSchema = z.strictObject({ reason: reasonText, assigneeUserId: uuidSchema });
+/**
+ * VCASE-15 Data Match (WF-086, B-22 / BR-VER-17, approved D-31): the fields the reviewer compares by hand (no OCR, no
+ * registry lookup). The supplier-entered value comes from the company profile; the reviewer types what the document
+ * shows and marks the row Match or Check.
+ */
+export const DATA_MATCH_FIELDS = [
+  "legal_name",
+  "trade_license_number",
+  "trade_license_expiry",
+  "tin_bin",
+  "erc_number",
+  "registration_number",
+  "address",
+] as const;
+export type DataMatchField = (typeof DATA_MATCH_FIELDS)[number];
+export const DATA_MATCH_MARKS = ["match", "check"] as const;
+export type DataMatchMark = (typeof DATA_MATCH_MARKS)[number];
+/** VCASE-15 body: one row. `documentValue` / `mark` null clears it; at least one of them is sent. */
+export const dataMatchUpdateSchema = z
+  .strictObject({
+    field: z.enum(DATA_MATCH_FIELDS),
+    documentValue: z.string().trim().max(300).nullable().optional(),
+    mark: z.enum(DATA_MATCH_MARKS).nullable().optional(),
+  })
+  .refine((v) => v.documentValue !== undefined || v.mark !== undefined, {
+    message: "Send documentValue, mark or both",
+    path: ["mark"],
+  });
 /** VCASE-13 query (and VCASE-14 without paging) */
 export const verificationAuditQuerySchema = z.object({
   supplierId: supplierIdSchema.optional(),

@@ -4,6 +4,8 @@
 // the buyer's revision request, the outcome (reject / withdraw reason), "View Order" for an accepted quotation
 // (unconditional since T5-00, M5 D1), the current terms, and the version history with the diff between versions
 // (BR-QT-05). Withdraw (SQT-06) and Revise (SQT-07, in the composer) appear only when the server's `actions` allow.
+// With FF_RFQ_MESSAGES on (B-71), a submitted RFQ quotation has the Messages panel (SQT-13/14); the buyer is "Buyer"
+// (BR-RFQ-13) and replying follows `actions.message`.
 import { ArrowRight, CircleCheck, Lock } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import {
@@ -19,7 +21,10 @@ import {
   VersionDiff,
 } from "@tenzen/ui";
 import Link from "@/components/link";
-import type { SupplierQuotation } from "./api";
+import { INQUIRY_FILE_RULES } from "@/components/inquiry/inquiry-modal";
+import { QuotationMessagesPanel } from "@/components/quotation-thread/messages-panel";
+import { uploadInquiryFile } from "@/components/supplier/inquiries/api";
+import { describeFailure, listQuotationMessages, sendQuotationMessage, type SupplierQuotation } from "./api";
 import { LIST_PATH, buyerText, sourceText } from "./labels";
 import { termRows, versionDiffRows } from "./quotation-model";
 import { WithdrawAction } from "./quotation-dialogs";
@@ -29,12 +34,15 @@ const OPEN = new Set(["submitted", "revised", "revision_requested"]);
 export function QuotationView({
   quotation: q,
   canWrite,
+  messages = null,
   flash,
   onChanged,
   onRevise,
 }: {
   quotation: SupplierQuotation;
   canWrite: boolean;
+  /** FF_RFQ_MESSAGES on: the Messages panel (RFQ quotations only; the server's `actions.message` decides replying). */
+  messages?: { workspaceKey: string | null; readOnly: boolean } | null;
   /** Success message after an action on this page (submit, revise, withdraw). */
   flash: ReactNode;
   onChanged: (q: SupplierQuotation, flash: ReactNode) => void;
@@ -178,6 +186,25 @@ export function QuotationView({
           ) : null}
         </Card>
       </div>
+
+      {messages && q.source.kind === "rfq" ? (
+        <QuotationMessagesPanel
+          quotationId={q.id}
+          counterpartyName="Buyer"
+          list={listQuotationMessages}
+          send={sendQuotationMessage}
+          upload={(file, ctx) => uploadInquiryFile(file, ctx, messages.workspaceKey)}
+          fileRules={INQUIRY_FILE_RULES}
+          describe={(f, fallback) => (f.status === 0 ? fallback : describeFailure(f))}
+          disabledReason={
+            messages.readOnly
+              ? "You're viewing as this user, which is read-only."
+              : q.actions.message
+                ? undefined
+                : "Your role can read these messages but not reply. Ask your company Owner for access."
+          }
+        />
+      ) : null}
 
       {q.versions.length ? (
         <Card className="flex flex-col gap-4" data-testid="quotation-versions">

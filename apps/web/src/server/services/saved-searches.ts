@@ -8,9 +8,11 @@
 //   (`exporter` / the four stored supplier types per FF_SUPPLIER_TYPE_BUCKETS, response-rate filter and sort only with
 //   FF_SUPPLIER_METRICS) and the category (must be public, BR-DISC-05). page, pageSize and facets are never stored.
 // - A `filter_set` carries no `q`; alerts only for `kind = search` and `type = products` (CRON-09 counts products).
-// - Every write is audited (BR-GEN-07; the proposed exemption BR-GEN-23 / B-65 is not approved).
-import type { Prisma } from "@tenzen/db";
+// - Writes are not audited: per-user discovery state (BR-GEN-23, B-65, approved D-31). B-67 caps: 25 per user, 10
+//   with alerts (429 RATE_LIMITED).
+import type { DbOrTx, Prisma } from "@tenzen/db";
 import {
+  SAVED_SEARCH_LIMITS,
   catalogProductsQuerySchema,
   catalogSuppliersQuerySchema,
   searchQuerySchema,
@@ -19,19 +21,17 @@ import {
   type SavedSearchUpdateInput,
   type SearchQueryInput,
 } from "@tenzen/shared";
-import { actorOf, audit, type RequestMeta } from "../audit";
+import type { RequestMeta } from "../audit";
 import { loadVisibility, publicCategoryWhere } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
 import { getFlags } from "../flags";
-import { notFound, validationFailed, type ValidationIssue } from "../http/errors";
+import { ApiError, notFound, validationFailed, type ValidationIssue } from "../http/errors";
 import type { SessionContext } from "../session";
 import { decodeCursor, encodeCursor } from "./uploads";
 
 type SavedSearchRow = Prisma.SavedSearchGetPayload<object>;
 type Flags = Record<FlagKey, boolean>;
-
-const ENTITY = "SavedSearch";
 
 /** Keys each stored query type may carry (the CATL-02 / CATL-05 parameter names minus page, pageSize, facets). */
 const PRODUCT_KEYS = new Set([
@@ -196,9 +196,34 @@ export async function listSavedSearches(
   };
 }
 
+// ---- B-67 (a) limits ------------------------------------------------------------------------------------------------
+
+/**
+ * B-67 (a), approved D-31: at most 25 saved searches per user, 10 of them with alerts. Runs inside the write transaction
+ * after a per-user advisory lock, so parallel requests cannot pass the cap together. 429 RATE_LIMITED with a reason;
+ * no Retry-After, because the cap frees up only when the user deletes a search or turns its alerts off.
+ */
+async function assertSavedSearchLimits(tx: DbOrTx, userId: string, adding: { search: boolean; alert: boolean }) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`saved-search:${userId}`}))`;
+  const where = { userId, deletedAt: null };
+  if (adding.search && (await tx.savedSearch.count({ where })) >= SAVED_SEARCH_LIMITS.total) {
+    throw new ApiError("RATE_LIMITED", `You can keep up to ${SAVED_SEARCH_LIMITS.total} saved searches. Delete one to save a new search.`, {
+      reason: "saved_search_limit",
+      limit: SAVED_SEARCH_LIMITS.total,
+    });
+  }
+  if (adding.alert && (await tx.savedSearch.count({ where: { ...where, alertsEnabled: true } })) >= SAVED_SEARCH_LIMITS.withAlerts) {
+    throw new ApiError(
+      "RATE_LIMITED",
+      `Alerts can be on for up to ${SAVED_SEARCH_LIMITS.withAlerts} saved searches. Turn alerts off on another search first.`,
+      { reason: "saved_search_alert_limit", limit: SAVED_SEARCH_LIMITS.withAlerts },
+    );
+  }
+}
+
 // ---- SAVE-05 ----------------------------------------------------------------------------------------------------------
 
-export async function createSavedSearch(ctx: SessionContext, input: SavedSearchCreateInput, meta: RequestMeta) {
+export async function createSavedSearch(ctx: SessionContext, input: SavedSearchCreateInput, _meta: RequestMeta) {
   const flags = await getFlags();
   const issues = [
     ...(await storedQueryIssues(input.query, input.kind, flags)),
@@ -206,7 +231,8 @@ export async function createSavedSearch(ctx: SessionContext, input: SavedSearchC
   ];
   if (issues.length) throw validationFailed(issues);
   const row = await db().$transaction(async (tx) => {
-    const created = await tx.savedSearch.create({
+    await assertSavedSearchLimits(tx, ctx.user.id, { search: true, alert: input.alertsEnabled === true });
+    return tx.savedSearch.create({
       data: {
         userId: ctx.user.id,
         name: input.name,
@@ -215,15 +241,6 @@ export async function createSavedSearch(ctx: SessionContext, input: SavedSearchC
         alertsEnabled: input.alertsEnabled,
       },
     });
-    await audit(tx, {
-      actor: actorOf(ctx, "buyer"),
-      action: "saved_search.created",
-      entityType: ENTITY,
-      entityId: created.id,
-      after: { name: created.name, kind: created.kind, query: input.query, alertsEnabled: created.alertsEnabled },
-      meta,
-    });
-    return created;
   });
   return savedSearchDto(row);
 }
@@ -234,7 +251,7 @@ export async function updateSavedSearch(
   ctx: SessionContext,
   id: string,
   input: SavedSearchUpdateInput,
-  meta: RequestMeta,
+  _meta: RequestMeta,
 ) {
   const current = await ownSearch(ctx, id);
   const flags = await getFlags();
@@ -249,45 +266,20 @@ export async function updateSavedSearch(
   if (issues.length) throw validationFailed(issues);
 
   const data: Prisma.SavedSearchUpdateManyMutationInput = {};
-  const before: Record<string, unknown> = {};
-  const after: Record<string, unknown> = {};
-  if (input.name !== undefined) {
-    data.name = input.name;
-    before.name = current.name;
-    after.name = input.name;
-  }
-  if (input.query !== undefined) {
-    data.query = input.query as Prisma.InputJsonValue;
-    before.query = current.query;
-    after.query = input.query;
-  }
-  if (input.alertsEnabled !== undefined) {
-    data.alertsEnabled = input.alertsEnabled;
-    before.alertsEnabled = current.alertsEnabled;
-    after.alertsEnabled = input.alertsEnabled;
-  }
+  if (input.name !== undefined) data.name = input.name;
+  if (input.query !== undefined) data.query = input.query as Prisma.InputJsonValue;
+  if (input.alertsEnabled !== undefined) data.alertsEnabled = input.alertsEnabled;
   if (input.markSeen) {
-    const at = now();
-    data.lastSeenAt = at;
+    data.lastSeenAt = now();
     data.newMatchCount = 0;
-    before.lastSeenAt = current.lastSeenAt?.toISOString() ?? null;
-    before.newMatchCount = current.newMatchCount;
-    after.lastSeenAt = at.toISOString();
-    after.newMatchCount = 0;
   }
 
   const row = await db().$transaction(async (tx) => {
+    if (input.alertsEnabled === true && !current.alertsEnabled) {
+      await assertSavedSearchLimits(tx, ctx.user.id, { search: false, alert: true });
+    }
     const r = await tx.savedSearch.updateMany({ where: { id, userId: ctx.user.id, deletedAt: null }, data });
     if (r.count !== 1) throw notFound("Saved search");
-    await audit(tx, {
-      actor: actorOf(ctx, "buyer"),
-      action: "saved_search.updated",
-      entityType: ENTITY,
-      entityId: id,
-      before,
-      after,
-      meta,
-    });
     return tx.savedSearch.findUniqueOrThrow({ where: { id } });
   });
   return savedSearchDto(row);
@@ -295,21 +287,11 @@ export async function updateSavedSearch(
 
 // ---- SAVE-07 ----------------------------------------------------------------------------------------------------------
 
-export async function deleteSavedSearch(ctx: SessionContext, id: string, meta: RequestMeta): Promise<void> {
-  const current = await ownSearch(ctx, id);
-  await db().$transaction(async (tx) => {
-    const r = await tx.savedSearch.updateMany({
-      where: { id, userId: ctx.user.id, deletedAt: null },
-      data: { deletedAt: now() },
-    });
-    if (r.count !== 1) throw notFound("Saved search");
-    await audit(tx, {
-      actor: actorOf(ctx, "buyer"),
-      action: "saved_search.deleted",
-      entityType: ENTITY,
-      entityId: id,
-      before: { name: current.name, kind: current.kind, alertsEnabled: current.alertsEnabled },
-      meta,
-    });
+export async function deleteSavedSearch(ctx: SessionContext, id: string, _meta: RequestMeta): Promise<void> {
+  await ownSearch(ctx, id);
+  const r = await db().savedSearch.updateMany({
+    where: { id, userId: ctx.user.id, deletedAt: null },
+    data: { deletedAt: now() },
   });
+  if (r.count !== 1) throw notFound("Saved search");
 }

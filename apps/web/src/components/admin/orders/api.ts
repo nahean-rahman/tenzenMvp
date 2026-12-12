@@ -19,6 +19,9 @@ import type {
   orderNoteResultSchema,
   reminderResultSchema,
   Shipment,
+  shipmentExceptionSchema,
+  SHIPMENT_EXCEPTION_SEVERITIES,
+  SHIPMENT_EXCEPTION_TYPES,
   shipmentEventResultSchema,
   adminShipmentPageSchema,
   shipmentSummarySchema,
@@ -57,12 +60,12 @@ export function query(q: Record<string, QueryValue>): string {
 
 async function request<T>(
   path: string,
-  init: { body?: unknown; idempotent?: boolean } = {},
+  init: { body?: unknown; idempotent?: boolean; method?: "PATCH" } = {},
 ): Promise<ApiResult<T>> {
   let res: Response;
   try {
     res = await fetch(path, {
-      method: init.body !== undefined ? "POST" : "GET",
+      method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
       credentials: "same-origin",
       cache: "no-store",
       headers: {
@@ -163,6 +166,15 @@ export const releaseHold = (id: string, body: { reason: string }) =>
 /** AORD-08 */
 export const cancelOrder = (id: string, body: { reason: string }) =>
   request<AdminOrder>(orderPath(id, "cancel"), { body, idempotent: true });
+/** AORD-09 (FF_ORDER_DOCUMENT_LOCKS, BR-ORD-34): unlocks the order's locked documents for one replacement. */
+export const unlockDocument = (id: string, body: { documentId: string; reason: string }) =>
+  request<AdminOrder>(orderPath(id, "unlock-documents"), { body });
+/** AORD-12 (FF_SHIPMENT_REASSIGN, BR-SHP-11): moves a shipment to another order of the same buyer and supplier. */
+export const reassignShipment = (
+  id: string,
+  shipmentId: string,
+  body: { targetOrderId: string; reason: string },
+) => request<AdminOrder>(orderPath(id, `shipments/${enc(shipmentId)}/reassign`), { body });
 /** AORD-10 */
 export const addFlag = (id: string, body: { type: OrderFlagType; note: string }) =>
   request<OrderFlag>(orderPath(id, "flags"), { body });
@@ -200,6 +212,31 @@ export const nudge = (id: string, body: { target: "supplier" | "buyer"; message?
 /** ASHP-04 */
 export const addShipmentNote = (id: string, body: { body: string }) =>
   request<z.infer<typeof orderNoteResultSchema>>(shipmentPath(id, "notes"), { body });
+export type ShipmentException = z.infer<typeof shipmentExceptionSchema>;
+/** ASHP-06 (FF_ORDER_EXCEPTION_RULES / FF_SHIPMENT_INCIDENTS): set the Exception flag; with incidents, an EXC- record. */
+export const openShipmentException = (
+  id: string,
+  body: {
+    type: (typeof SHIPMENT_EXCEPTION_TYPES)[number];
+    note: string;
+    impact?: string;
+    severity?: (typeof SHIPMENT_EXCEPTION_SEVERITIES)[number];
+    evidenceUploadIds?: string[];
+  },
+) => request<ShipmentException>(shipmentPath(id, "exceptions"), { body, idempotent: true });
+/** ASHP-07: update (`note`, incident `impact` / `severity` / `comment`) or resolve; `current` = the flag-only form. */
+export const updateShipmentException = (
+  id: string,
+  exceptionId: string,
+  body: {
+    note?: string;
+    impact?: string;
+    severity?: (typeof SHIPMENT_EXCEPTION_SEVERITIES)[number];
+    comment?: string;
+    status?: "resolved";
+    resolutionNote?: string;
+  },
+) => request<ShipmentException>(shipmentPath(id, `exceptions/${enc(exceptionId)}`), { body, method: "PATCH" });
 /** ASHP-05 (evidence required, BR-ORD-15) */
 export const markDelivered = (
   id: string,

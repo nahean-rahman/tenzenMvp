@@ -23,12 +23,12 @@ export async function staffWithout2fa(role: StaffRole) {
 }
 
 /** Turns a flag on or off for `fn` (feature_flags row + cache), then restores it. */
-export async function withFlag(key: FlagKey, enabled: boolean, fn: () => Promise<void>) {
+export async function withFlag<T>(key: FlagKey, enabled: boolean, fn: () => Promise<T>): Promise<T> {
   const before = await db.featureFlag.findUnique({ where: { key } });
   await db.featureFlag.upsert({ where: { key }, create: { id: randomUUID(), key, enabled }, update: { enabled } });
   resetFlagCache();
   try {
-    await fn();
+    return await fn();
   } finally {
     if (before) await db.featureFlag.update({ where: { key }, data: { enabled: before.enabled } });
     else await db.featureFlag.delete({ where: { key } });

@@ -1,5 +1,6 @@
 // Verification console permission boundaries (spec 12 "Verification queue & documents": F Super Admin and
-// Verification; V Moderator, Operations, Disputes, Support; none for Finance; customers never). The pages render the
+// Verification; V Moderator, Operations, Disputes, Support; none for Finance; customers never; Support without the
+// Admin console under FF_SUPPORT_NO_ADMIN_CONSOLE, B-46). The pages render the
 // read-only or denied state AND the server refuses the writes: hiding a button is never the control.
 import { expect, test, type Page } from "@playwright/test";
 import type { StaffRole } from "@tenzen/shared";
@@ -36,7 +37,7 @@ async function writesRefused(page: Page, caseId: string, documentId: string) {
   }
 }
 
-for (const role of ["moderator", "operations", "disputes", "support"] as const satisfies readonly StaffRole[]) {
+for (const role of ["moderator", "operations", "disputes"] as const satisfies readonly StaffRole[]) {
   test(`@WF-085 @WF-062 @WF-086 @WF-088 ${role} views the console read-only and every write is refused`, async ({ page }) => {
     await enrolledStaffSession(page, [role], `vb-${role}`);
     const c = await makeCase({ tag: `vb-${role}`, status: "in_review" });
@@ -57,6 +58,34 @@ for (const role of ["moderator", "operations", "disputes", "support"] as const s
     await writesRefused(page, c.caseId, c.documentIds.trade_license!);
   });
 }
+
+// FF_SUPPORT_NO_ADMIN_CONSOLE (B-46 approved, BR-ACC-13): a support-only user holds only the Support console, so the
+// Admin shell denies every verification page (its read-only lookups go through /support/search). Its spec 12 read key
+// (admin.verification.view) is unchanged, so the case API still answers reads; every write stays refused.
+test("@WF-085 @WF-062 @WF-086 @WF-088 support has no Admin console: the verification pages are denied and every write is refused", async ({
+  page,
+}) => {
+  await enrolledStaffSession(page, ["support"], "vb-support");
+  const c = await makeCase({ tag: "vb-support", status: "in_review" });
+  for (const path of ["/admin/verification", `/admin/verification/${c.caseId}/review`, "/admin/verification/audit"]) {
+    await page.goto(path);
+    const denied = page.getByTestId("permission-denied");
+    await expect(denied, path).toBeVisible();
+    await expect(denied.getByRole("heading", { level: 1, name: "You don't have access" }), path).toBeVisible();
+    await expect(denied.getByRole("link", { name: "Go to Support console" }), path).toHaveAttribute("href", "/support");
+    await expect(page.getByTestId("portal-sidebar"), path).toHaveCount(0);
+    await expect(page.getByTestId("case-title"), path).toHaveCount(0);
+  }
+  await expectNoAxeViolations(page);
+  for (const url of [
+    "/api/v1/admin/verification/dashboard",
+    `/api/v1/admin/verification/cases/${c.caseId}`,
+    "/api/v1/admin/verification/audit",
+  ]) {
+    expect((await page.request.get(url)).status(), url).toBe(200);
+  }
+  await writesRefused(page, c.caseId, c.documentIds.trade_license!);
+});
 
 test("@WF-085 @WF-062 @WF-086 @WF-088 finance is denied the verification console (page and API)", async ({ page }) => {
   await enrolledStaffSession(page, ["finance"], "vb-finance");

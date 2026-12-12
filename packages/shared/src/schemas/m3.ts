@@ -103,6 +103,14 @@ export const QUOTATION_REJECT_REASONS = [
   "chose_another_supplier",
   "other",
 ] as const;
+/** Display labels of QuotationRejectReason (B-74), shared by the buyer reject dialog and the supplier notice. */
+export const QUOTATION_REJECT_REASON_LABELS: Record<(typeof QUOTATION_REJECT_REASONS)[number], string> = {
+  price_too_high: "Price too high",
+  lead_time_too_long: "Lead time too long",
+  terms_not_acceptable: "Terms not acceptable",
+  chose_another_supplier: "Chose another supplier",
+  other: "Other",
+};
 /** components/schemas/TradeSignal (ATRD-01/03/05). */
 export const TRADE_SIGNALS = [
   "unanswered_48h",
@@ -554,15 +562,14 @@ export const TRADE_TRANSITION_AUDIT_EVENTS = [
   ...QUOTATION_TRANSITION_AUDIT_EVENTS,
 ] as const;
 /**
- * Plain-write audit actions (no status change, BR-GEN-07; ADR-008 item 2.2), including the B-76 items (read receipts,
- * RFQ saves) that stay audited under the proposed default (BR-GEN-24, CTO D6), the hold release / hide moves
+ * Plain-write audit actions (no status change, BR-GEN-07; ADR-008 item 2.2). Read receipts and RFQ save / unsave /
+ * not-interested are not audited (BR-GEN-24, B-76, approved D-31). Also the hold release / hide moves
  * (FF_TRADE_HOLD), the flag moves and `order.created` on accept (ADR-008 item 4.6, CTO D2).
  */
 export const TRADE_WRITE_AUDIT_EVENTS = [
   "inquiry.created",
   "inquiry.message_sent",
   "inquiry.internal_note_added",
-  "inquiry.read",
   "inquiry.quotation_requested",
   "inquiry.reported",
   "inquiry.assigned",
@@ -574,10 +581,6 @@ export const TRADE_WRITE_AUDIT_EVENTS = [
   "rfq.updated",
   "rfq.deadline_extended",
   "rfq.deleted",
-  "rfq.saved",
-  "rfq.unsaved",
-  "rfq.dismissed",
-  "rfq.dismissal_undone",
   "rfq.flagged",
   "rfq.flag_cleared",
   "rfq.released",
@@ -706,6 +709,10 @@ export const API_ERROR_REASONS = [
   "not_staff",
   // T5-28 (M5 security S6): INV-04 invoice currency ≠ order currency (also STL-02 mixed currencies, `details.issues`).
   "currency_mismatch",
+  // D-31: STL-04 second approver without the Finance role (B-106), STL-08 / STL-15 bank reconciliation (B-18).
+  "finance_approver_required",
+  "already_reconciled",
+  "already_matched",
 ] as const;
 export type ApiErrorReason = (typeof API_ERROR_REASONS)[number];
 /** `details.entity` with `invalid_state_transition` (ADR-008 item 9): which record refused the move. */
@@ -723,6 +730,8 @@ export const TRANSITION_ERROR_ENTITIES = [
   "settlement",
   "dispute",
   "ticket",
+  // D-31 B-18: STL-15 / STL-16 bank-statement lines.
+  "bank_line",
 ] as const;
 export type TransitionErrorEntity = (typeof TRANSITION_ERROR_ENTITIES)[number];
 /** components/schemas/Error `error.details` as the frontend reads it (unknown keys pass through). */

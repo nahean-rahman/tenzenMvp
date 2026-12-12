@@ -26,7 +26,7 @@
 // which runTradeTransaction flushes once per batch: recipients, users and NPREF preferences are read once for the whole
 // batch and the in-app rows and outbox e-mails are written with one `createMany` each, instead of a fan-out per RFQ.
 import { QUOTATION_OPEN, RFQ_LIVE, type MachineFlags } from "@tenzen/shared";
-import { SYSTEM_ACTOR } from "../audit";
+import { SYSTEM_ACTOR, type RequestMeta } from "../audit";
 import { db } from "../db";
 import { getFlags } from "../flags";
 import { ApiError } from "../http/errors";
@@ -41,6 +41,7 @@ import {
   lockRfqs,
   move,
   runTradeTransaction,
+  type LockedRfq,
   type TradeContext,
 } from "./trade-state";
 
@@ -184,68 +185,86 @@ export async function runRfqsExpire(at: Date): Promise<CronResult> {
       const locked = (await lockRfqs(t, ids, { skipLocked: true })).filter(
         (r) => !r.deletedAt && r.status !== "expired" && effectiveStatusOf(t, "rfq", r) === "expired",
       );
-      const expired: string[] = [];
-      for (const r of locked) {
-        await move(t, "rfq", r, {
-          to: "expired",
-          action: "expire",
-          actor: SYSTEM_ACTOR,
-          before: { status: r.status, deadline: r.deadline?.toISOString() ?? null },
-          metadata: { job: RFQS_EXPIRE_JOB },
-        });
-        expired.push(r.publicId);
-      }
-      if (!expired.length) return expired;
+      return expireLockedRfqs(t, locked, { metadata: { job: RFQS_EXPIRE_JOB }, notifySuppliers: true });
+    },
+    flags,
+  );
+}
 
-      // FF_RFQ_CLOSE_RULES (B-07): open head quotations → not_selected, locked after every RFQ of this batch in one
-      // ascending call (a waiting lock: the RFQ locks already keep user requests out).
-      if (t.flags.FF_RFQ_CLOSE_RULES) {
-        const open = await t.tx.quotation.findMany({
-          where: { rfqId: { in: locked.map((r) => r.id) }, parentQuotationId: null, status: { in: [...QUOTATION_OPEN] } },
-          select: { id: true },
-          orderBy: { id: "asc" },
-        });
-        const byId = new Map(locked.map((r) => [r.id, r.publicId]));
-        for (const q of await lockQuotations(t, open.map((x) => x.id))) {
-          await applySideEffect(t, TRADE_SIDE_EFFECTS.quotationOnRfqEnded, q, {
-            actor: SYSTEM_ACTOR,
-            data: { decidedAt: t.at },
-            metadata: { job: RFQS_EXPIRE_JOB, rfqId: byId.get(q.rfqId ?? "") ?? null },
-          });
-        }
-      }
+/**
+ * CRON-03's effect on RFQs already locked in this transaction whose time ended (`expire`, system actor): the
+ * FF_RFQ_CLOSE_RULES side effect on their open head quotations and the BR-NOT-15 notices. `notifySuppliers` false sends
+ * the buyer notice only: ATRD-13 releasing an RFQ that expired while held (B-70 edge b, approved D-31) delivers it as
+ * Expired, tells the buyer as usual and tells no supplier (none could see it). Returns the expired public ids.
+ */
+export async function expireLockedRfqs(
+  t: TradeContext,
+  locked: LockedRfq[],
+  o: { metadata: Record<string, unknown>; notifySuppliers: boolean; meta?: RequestMeta },
+): Promise<string[]> {
+  const expired: string[] = [];
+  for (const r of locked) {
+    await move(t, "rfq", r, {
+      to: "expired",
+      action: "expire",
+      actor: SYSTEM_ACTOR,
+      before: { status: r.status, deadline: r.deadline?.toISOString() ?? null },
+      metadata: o.metadata,
+      ...(o.meta ? { meta: o.meta } : {}),
+    });
+    expired.push(r.publicId);
+  }
+  if (!expired.length) return expired;
 
-      // BR-NOT-15: buyer and every quoting supplier (non-draft head quotation); in-app rows when the batch flushes at the
-      // end of this transaction, e-mail after commit.
-      const details = await t.tx.rfq.findMany({
-        where: { id: { in: locked.map((r) => r.id) } },
-        select: { id: true, publicId: true, title: true, heldAt: true, buyerCompanyId: true },
-        orderBy: { id: "asc" },
+  // FF_RFQ_CLOSE_RULES (B-07): open head quotations → not_selected, locked after every RFQ of this batch in one
+  // ascending call (a waiting lock: the RFQ locks already keep user requests out).
+  if (t.flags.FF_RFQ_CLOSE_RULES) {
+    const open = await t.tx.quotation.findMany({
+      where: { rfqId: { in: locked.map((r) => r.id) }, parentQuotationId: null, status: { in: [...QUOTATION_OPEN] } },
+      select: { id: true },
+      orderBy: { id: "asc" },
+    });
+    const byId = new Map(locked.map((r) => [r.id, r.publicId]));
+    for (const q of await lockQuotations(t, open.map((x) => x.id))) {
+      await applySideEffect(t, TRADE_SIDE_EFFECTS.quotationOnRfqEnded, q, {
+        actor: SYSTEM_ACTOR,
+        data: { decidedAt: t.at },
+        metadata: { ...o.metadata, rfqId: byId.get(q.rfqId ?? "") ?? null },
+        ...(o.meta ? { meta: o.meta } : {}),
       });
-      const quoting = await t.tx.quotation.findMany({
+    }
+  }
+
+  // BR-NOT-15: buyer and every quoting supplier (non-draft head quotation); in-app rows when the batch flushes at the
+  // end of this transaction, e-mail after commit.
+  const details = await t.tx.rfq.findMany({
+    where: { id: { in: locked.map((r) => r.id) } },
+    select: { id: true, publicId: true, title: true, heldAt: true, buyerCompanyId: true },
+    orderBy: { id: "asc" },
+  });
+  const quoting = o.notifySuppliers
+    ? await t.tx.quotation.findMany({
         where: { rfqId: { in: details.map((d) => d.id) }, parentQuotationId: null, status: { not: "draft" } },
         select: { rfqId: true, supplierId: true },
         distinct: ["rfqId", "supplierId"],
         orderBy: [{ rfqId: "asc" }, { supplierId: "asc" }],
-      });
-      for (const d of details) {
-        const params = { rfqPublicId: d.publicId, rfqTitle: d.title };
-        const data = { rfqId: d.publicId };
-        t.notices.add("rfq.expired_buyer", { kind: "buyer", companyId: d.buyerCompanyId, permission: "buyer.rfqs.view" }, params, {
-          data,
-        });
-        for (const q of quoting.filter((x) => x.rfqId === d.id)) {
-          t.notices.add(
-            "rfq.expired_supplier",
-            { kind: "supplier", companyId: q.supplierId, permission: "supplier.rfqs.view" },
-            params,
-            // A held RFQ is invisible to suppliers (ADR-008 item 8): they are not told until staff release it.
-            { held: !!d.heldAt, data },
-          );
-        }
-      }
-      return expired;
-    },
-    flags,
-  );
+      })
+    : [];
+  for (const d of details) {
+    const params = { rfqPublicId: d.publicId, rfqTitle: d.title };
+    const data = { rfqId: d.publicId };
+    t.notices.add("rfq.expired_buyer", { kind: "buyer", companyId: d.buyerCompanyId, permission: "buyer.rfqs.view" }, params, {
+      data,
+    });
+    for (const q of quoting.filter((x) => x.rfqId === d.id)) {
+      t.notices.add(
+        "rfq.expired_supplier",
+        { kind: "supplier", companyId: q.supplierId, permission: "supplier.rfqs.view" },
+        params,
+        // A held RFQ is invisible to suppliers (ADR-008 item 8): they are not told until staff release it.
+        { held: !!d.heldAt, data },
+      );
+    }
+  }
+  return expired;
 }

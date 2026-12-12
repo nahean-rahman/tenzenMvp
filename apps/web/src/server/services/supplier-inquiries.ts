@@ -558,18 +558,7 @@ export async function markSupplierInquiryRead(ctx: SessionContext, publicId: str
          WHERE id IN (
            SELECT m.id FROM inquiries i JOIN messages m ON ${otherPartyMessageSql("supplier", "m", "i")}
             WHERE i.id = ${inq.id}::uuid AND m.read_at IS NULL)`;
-      // CTO D6 / B-76: BR-GEN-24 (no audit for read receipts) is proposed, so the row is written while markedCount > 0.
-      if (marked > 0) {
-        await audit(t.tx, {
-          actor: actorOf(ctx, "supplier"),
-          action: "inquiry.read",
-          entityType: "Inquiry",
-          entityId: inq.id,
-          entityPublicId: inq.publicId,
-          after: { markedCount: marked },
-          meta,
-        });
-      }
+      // BR-GEN-24 (B-76, approved D-31): read receipts are per-user UI state and write no audit row.
       // BR-INQ-13 (proposed, B-05): sent → awaiting_supplier only with FF_INQUIRY_STATUS_AUTOMATION (system move).
       await applySideEffect(t, TRADE_SIDE_EFFECTS.inquiryOnSupplierOpened, inq, {
         actor: SYSTEM_ACTOR,

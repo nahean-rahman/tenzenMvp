@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  APPROVED_FLAGS,
   D10_FLAGS,
   DISPUTE_STATUSES,
   FLAG_KEYS,
@@ -25,7 +26,12 @@ import { SEED_FLAG_RULES, seedFlagRules } from "../../../packages/db/seed/flag-r
 import { NOW, addDays, uid } from "../../../packages/db/seed/helpers";
 import { repairSeedBuyerContacts } from "../../../packages/db/seed/repair";
 import * as seedOps from "../../../packages/db/seed/ops";
-import { M3_FEATURE_FLAGS, M4_FEATURE_FLAGS, M5_FEATURE_FLAGS } from "../../../packages/db/seed/ops";
+import {
+  APPROVED_FEATURE_FLAGS,
+  M3_FEATURE_FLAGS,
+  M4_FEATURE_FLAGS,
+  M5_FEATURE_FLAGS,
+} from "../../../packages/db/seed/ops";
 import { NOTIFICATION_EVENT_KEYS } from "../../../packages/db/seed/data/money-support";
 
 // The seed runs in its own fresh database: other API tests insert users, companies and categories into the
@@ -303,7 +309,7 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     ]);
   });
 
-  it("keeps public-ID counters above every seeded ID; proposed flags off, D-10 flags on (D-10)", async () => {
+  it("keeps public-ID counters above every seeded ID; proposed flags off, D-10 and D-31 approved flags on (D-10, D-31)", async () => {
     const counters = Object.fromEntries(
       (await db.idCounter.findMany()).map((c) => [c.prefix, c.value]),
     );
@@ -323,9 +329,12 @@ describe("seed (fictional, docs/spec/11-sample-data.md)", () => {
     expect("RELEASE_FEATURE_FLAGS" in seedOps).toBe(false);
     expect(flags.filter((f) => f.key.startsWith("FF_RELEASE_"))).toEqual([]);
     expect(flags.map((f) => f.key).sort()).toEqual([...new Set([...FLAG_KEYS, ...m3])].sort());
-    for (const key of m3) expect(flags.find((f) => f.key === key)?.enabled, key).toBe(false);
+    // D-31: the approved flags are seeded on; the seed mirror equals APPROVED_FLAGS in @tenzen/shared.
+    expect([...APPROVED_FEATURE_FLAGS].sort()).toEqual([...APPROVED_FLAGS].sort());
+    const approved = new Set<string>(APPROVED_FLAGS);
+    for (const key of m3) expect(flags.find((f) => f.key === key)?.enabled, key).toBe(approved.has(key));
     expect(flags.filter((f) => f.enabled).map((f) => f.key).sort()).toEqual(
-      D10_FLAGS.map((f) => f.key).sort(),
+      [...D10_FLAGS.map((f) => f.key), ...APPROVED_FLAGS].sort(),
     );
   });
 

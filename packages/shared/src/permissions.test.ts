@@ -403,6 +403,15 @@ describe("RFQ_VISIBLE / RFQ_QUOTABLE: exporters-only, invites and BR-VER-13", ()
     expect(isRfqVisible(rfq, sup("verified", "pending"))).toBe(false);
   });
 
+  it("B-81 (approved D-31): a pending company that finished registration sees all_verified read-only", () => {
+    const rfq = { status: "published", visibility: "all_verified" as const, deadline: future };
+    const pending = (onboarded: boolean) => ({ ...sup("unverified", "pending"), onboarded });
+    expect(isRfqVisible(rfq, pending(true))).toBe(true);
+    expect(isRfqQuotable(rfq, pending(true), now)).toBe(false);
+    expect(isRfqVisible(rfq, pending(false))).toBe(false);
+    expect(isRfqVisible({ ...rfq, visibility: "exporters_only" as const }, pending(true))).toBe(false);
+  });
+
   it("exporters_only: a Verified supplier neither sees nor quotes; Verified Exporter and Audited do", () => {
     const rfq = { status: "quotes_received", visibility: "exporters_only" as const, deadline: future };
     expect(isRfqVisible(rfq, sup("verified"))).toBe(false);

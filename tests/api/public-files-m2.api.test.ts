@@ -98,7 +98,10 @@ describe("UPL-09 public documents", () => {
     const buyersCert = await doc("supplier_company", active.id, "certification", { visibility: "buyers" });
     const productCert = await doc("product", live.id, "certification");
     const pendingCert = await doc("supplier_company", pending.id, "certification");
-    for (const f of [supplierCert, buyersCert, productCert, pendingCert]) expect(await status(f.id)).toBe(404);
+    // Off (production keeps approved flags off, D-31): certificates are badges only (B-61 (c)).
+    await withFlag("FF_PUBLIC_CERTIFICATE_DOWNLOAD", false, async () => {
+      for (const f of [supplierCert, buyersCert, productCert, pendingCert]) expect(await status(f.id)).toBe(404);
+    });
     await withFlag("FF_PUBLIC_CERTIFICATE_DOWNLOAD", true, async () => {
       expect(await status(supplierCert.id)).toBe(200);
       expect(await status(productCert.id)).toBe(200);
@@ -126,7 +129,10 @@ describe("UPL-09 supplier media (BR-DISC-14)", () => {
     const suspendedLogo = await attachedFile({ attachedType: "SupplierCompany", attachedId: suspended.id, purpose: "company_logo", bytes: PNG, mime: "image/png" });
     const activeLogo = await attachedFile({ attachedType: "SupplierCompany", attachedId: active.id, purpose: "company_logo", bytes: PNG, mime: "image/png" });
     expect(await status(activeLogo.id)).toBe(200);
-    for (const f of [logo, photo, suspendedLogo]) expect(await status(f.id)).toBe(404);
+    // Off (production keeps approved flags off, D-31): placeholder logo / cover, no photos (B-61 (b)).
+    await withFlag("FF_UNVERIFIED_PROFILE_MEDIA", false, async () => {
+      for (const f of [logo, photo, suspendedLogo]) expect(await status(f.id)).toBe(404);
+    });
     await withFlag("FF_UNVERIFIED_PROFILE_MEDIA", true, async () => {
       expect(await status(logo.id)).toBe(200);
       expect(await status(photo.id)).toBe(200);

@@ -4,7 +4,7 @@
 // on a path boundary (/supplier, /supplier/…, /supplier?…; never /supplierx); else the first workspace the user
 // holds (the same default as the active workspace, D-13), or buyer (the Marketplace app) when they hold none.
 // NTF-03/04 change read state and are audit-logged (BR-GEN-07; proposed exception BR-GEN-21, B-47).
-import { Prisma, writeAudit } from "@tenzen/db";
+import { Prisma } from "@tenzen/db";
 import { WORKSPACE_KINDS, workspacesFor, type NotificationCategory, type WorkspaceKind } from "@tenzen/shared";
 import { now } from "../clock";
 import { db } from "../db";
@@ -202,7 +202,8 @@ export async function unreadCountFor(
 }
 
 /**
- * NTF-03: idempotent; someone else's notification is 404. A change of read state is audit-logged (BR-GEN-07).
+ * NTF-03: idempotent; someone else's notification is 404. Read state is per-user UI state and writes no audit row
+ * (BR-GEN-21, B-47, approved D-31: the exception to BR-GEN-07).
  * `ctx` is the caller's session: a "view as" overlay is refused first (ADR-011 item 10 layer 3, T5-28 security S4).
  */
 export async function markRead(ctx: WriteGateCaller & { user: { id: string } }, id: string, meta: Meta = { ip: null, userAgent: null }) {
@@ -212,27 +213,13 @@ export async function markRead(ctx: WriteGateCaller & { user: { id: string } }, 
   if (!n) throw notFound("Notification");
   const fallback = await defaultWorkspaceFor(userId);
   if (n.readAt) return notificationDto(n, fallback);
-  const updated = await db().$transaction(async (tx) => {
-    const at = now();
-    const r = await tx.notification.updateMany({ where: { id, userId, readAt: null }, data: { readAt: at } });
-    if (r.count === 1) {
-      await writeAudit(tx, {
-        actor: { id: userId, role: "self" },
-        action: "notification.read",
-        entityType: "Notification",
-        entityId: id,
-        before: { readAt: null },
-        after: { readAt: at.toISOString() },
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
-    }
-    return tx.notification.findUniqueOrThrow({ where: { id } });
-  });
+  void meta;
+  await db().notification.updateMany({ where: { id, userId, readAt: null }, data: { readAt: now() } });
+  const updated = await db().notification.findUniqueOrThrow({ where: { id } });
   return notificationDto(updated, fallback);
 }
 
-/** NTF-04: marks the filtered unread notifications read; one audit row with the count when anything changed. */
+/** NTF-04: marks the filtered unread notifications read; no audit row (BR-GEN-21, B-47, approved D-31). */
 export async function markAllRead(
   ctx: WriteGateCaller & { user: { id: string } },
   workspace?: WorkspaceKind,
@@ -243,18 +230,7 @@ export async function markAllRead(
   const userId = ctx.user.id;
   const where = filters(userId, await defaultWorkspaceFor(userId), workspace, category);
   (where.AND as Prisma.NotificationWhereInput[]).push({ readAt: null });
-  return db().$transaction(async (tx) => {
-    const r = await tx.notification.updateMany({ where, data: { readAt: now() } });
-    if (r.count > 0) {
-      await writeAudit(tx, {
-        actor: { id: userId, role: "self" },
-        action: "notification.read_all",
-        entityType: "Notification",
-        after: { updated: r.count, workspace: workspace ?? null, category: category ?? null },
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
-    }
-    return { updated: r.count };
-  });
+  void meta;
+  const r = await db().notification.updateMany({ where, data: { readAt: now() } });
+  return { updated: r.count };
 }

@@ -60,8 +60,7 @@ export function disputeWriteSide(
 
 /** BR-DSP-04: the order statuses a party may open a dispute from (flag off). */
 export const BUYER_DISPUTE_WINDOW: readonly OrderStatus[] = ["in_transit", "delivered"];
-export const SUPPLIER_DISPUTE_CLOSED: readonly OrderStatus[] = ["completed", "cancelled", "rejected"];
-/** BR-DSP-05 (proposed, FF_DISPUTE_WINDOW_EXTENDED): both parties, Accepted through Payment Cleared. */
+/** BR-DSP-05 (approved D-31, FF_DISPUTE_WINDOW_EXTENDED): both parties, Accepted through Payment Cleared. */
 export const EXTENDED_DISPUTE_WINDOW: readonly OrderStatus[] = [
   "accepted",
   "processing",
@@ -72,9 +71,15 @@ export const EXTENDED_DISPUTE_WINDOW: readonly OrderStatus[] = [
   "payment_cleared",
 ];
 
+/**
+ * The intake window. BR-DSP-17 (B-104, approved D-31, no flag): the supplier opens only from Accepted through Payment
+ * Cleared (the BR-DSP-05 window) whatever FF_DISPUTE_WINDOW_EXTENDED says, so Draft, Pending Supplier Acceptance, On
+ * Hold and the terminal statuses are refused (409 `invalid_state_transition`). The buyer keeps BR-DSP-04 (In Transit,
+ * Delivered) while the flag is off.
+ */
 export function disputeWindowOpen(side: "buyer" | "supplier", status: OrderStatus, extended: boolean): boolean {
-  if (extended) return EXTENDED_DISPUTE_WINDOW.includes(status);
-  return side === "buyer" ? BUYER_DISPUTE_WINDOW.includes(status) : !SUPPLIER_DISPUTE_CLOSED.includes(status);
+  if (extended || side === "supplier") return EXTENDED_DISPUTE_WINDOW.includes(status);
+  return BUYER_DISPUTE_WINDOW.includes(status);
 }
 
 /**

@@ -271,6 +271,20 @@ function Editor({
       </div>
     );
   }
+  if (draft.kind === "percent") {
+    return (
+      <FormField label={`${label} (%)`} hint={hint} error={error}>
+        <Input
+          inputMode="decimal"
+          value={draft.text}
+          onChange={(e) => onChange({ ...draft, text: e.target.value })}
+          className="max-w-32"
+          suffix="%"
+          data-testid={`setting-input-${k}`}
+        />
+      </FormField>
+    );
+  }
   if (draft.kind === "days") {
     return (
       <FormField label={label} hint={hint} error={error}>

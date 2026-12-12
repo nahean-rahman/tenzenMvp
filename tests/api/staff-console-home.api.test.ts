@@ -11,22 +11,23 @@ import { consoleHomePath } from "../../apps/web/src/lib/workspace-home";
 import { continueTarget } from "../../apps/web/src/server/continue-target";
 import { resolveSession } from "../../apps/web/src/server/session";
 import { call, db, json, makeRequest, type Jar } from "./_helpers";
-import { staff, staffWithout2fa } from "./_verification";
+import { staff, staffWithout2fa, withFlag } from "./_verification";
 
 afterAll(async () => db.$disconnect());
 
 /**
  * Expected homes per role (admin console, support console): the ticket queue /support/tickets is the support home of
- * roles without the dashboard key (no release switch is left, T6-00); null = no such console.
+ * roles without the dashboard key (no release switch is left, T6-00); null = no such console. A Support-only user holds
+ * no Admin console (BR-ACC-13, FF_SUPPORT_NO_ADMIN_CONSOLE on outside production since D-31, B-46).
  */
-const EXPECTED: Record<StaffRole, { admin: string; support: string | null }> = {
+const EXPECTED: Record<StaffRole, { admin: string | null; support: string | null }> = {
   super_admin: { admin: "/admin", support: "/support" },
   verification: { admin: "/admin", support: "/support/tickets" },
   moderator: { admin: "/admin", support: "/support/tickets" },
   operations: { admin: "/admin", support: "/support/tickets" },
   finance: { admin: "/admin", support: "/support/tickets" },
   disputes: { admin: "/admin", support: "/support/tickets" },
-  support: { admin: "/admin/verification", support: "/support" },
+  support: { admin: null, support: "/support" },
 };
 
 const users = new Map<StaffRole, Awaited<ReturnType<typeof staff>>>();
@@ -71,10 +72,25 @@ describe("/auth/continue redirect (BR-AUTH-17) opens the same home", () => {
     expect(continueTarget(ctx, "/admin/users")).toBe("/admin/users");
   });
 
-  it("Support Agent lands on Admin › Verification, not the denied admin dashboard", async () => {
-    const ctx = (await ctxOf(users.get("support")!.jar))!;
+  it("Support Agent lands on the Support console (BR-ACC-13, D-31); flag off: Admin › Verification, not the denied admin dashboard", async () => {
+    const u = users.get("support")!;
+    const ctx = (await ctxOf(u.jar))!;
     expect(can(ctx.principal, "admin.dashboard.view")).toBe(false);
-    expect(continueTarget(ctx, null)).toBe("/admin/verification");
+    expect(ctx.workspaces.map((ws) => ws.kind)).not.toContain("admin");
+    expect(continueTarget(ctx, null)).toBe("/support");
+    // Production keeps FF_SUPPORT_NO_ADMIN_CONSOLE off until launch: Support enters the Admin shell, whose home must not be
+    // the dashboard it is denied.
+    await withFlag("FF_SUPPORT_NO_ADMIN_CONSOLE", false, async () => {
+      const off = (await ctxOf(u.jar))!;
+      const admin = off.workspaces.find((ws) => ws.kind === "admin");
+      expect(admin).toBeTruthy();
+      const home = consoleHomePath("admin", off.principal);
+      expect(home).toBe("/admin/verification");
+      const me = await call(getMe, "/api/v1/me", { jar: u.jar });
+      const ws = (await json(me)).workspaces as { kind: string; homePath: string }[];
+      expect(ws.find((w) => w.kind === "admin")?.homePath).toBe("/admin/verification");
+      if ((off.activeWorkspace ?? off.workspaces[0]!).kind === "admin") expect(continueTarget(off, null)).toBe("/admin/verification");
+    });
   });
 
   it("staff without 2FA still go to the 2FA step first; signed out goes to sign-in", async () => {

@@ -90,17 +90,33 @@ export const paymentTermsLabel = (code: string | null | undefined): string | nul
 
 export const INCOTERM_OPTIONS = INCOTERMS.map((v) => ({ value: v, label: v }));
 
+/** WF-021 shipping option lines: the Incoterms 2020 rule each code names (who arranges the main carriage). */
+export const INCOTERM_HINTS: Record<Incoterm, string> = {
+  EXW: "Ex Works: you collect from the supplier's premises and arrange all transport.",
+  FCA: "Free Carrier: the supplier hands the goods to your carrier at the named place.",
+  FOB: "Free On Board: the supplier loads the goods on your vessel at the port of shipment.",
+  CFR: "Cost and Freight: the supplier pays sea freight to the destination port.",
+  CIF: "Cost, Insurance and Freight: the supplier pays sea freight and insurance to the destination port.",
+  CPT: "Carriage Paid To: the supplier pays carriage to the named destination.",
+  CIP: "Carriage and Insurance Paid To: the supplier pays carriage and insurance to the named destination.",
+  DAP: "Delivered At Place: the supplier delivers to your named place, import duties not included.",
+  DPU: "Delivered at Place Unloaded: the supplier delivers and unloads at your named place.",
+  DDP: "Delivered Duty Paid: the supplier delivers to your named place with import duties paid.",
+};
+
 /** One-line address for summaries ("Am Sandtorkai 41, 20457 Hamburg, DE"). */
 export function addressLine(a: {
-  line1: string;
+  line1?: string;
   line2?: string | null;
-  city: string;
+  city?: string;
   region?: string | null;
   postcode?: string | null;
-  country: string;
+  country: string | null;
+  /** BR-ORD-32 `rfq_destination` snapshots carry a port instead of a street address. */
+  port?: string | null;
 }): string {
   const city = [a.postcode, a.city].filter(Boolean).join(" ");
-  return [a.line1, a.line2, city, a.region, a.country].filter(Boolean).join(", ");
+  return [a.line1, a.line2, city, a.region, a.port, a.country].filter(Boolean).join(", ");
 }
 
 /** Parses a quantity field: a whole number 1…100,000,000 (the ORD-02 `quantity` range), else null. */

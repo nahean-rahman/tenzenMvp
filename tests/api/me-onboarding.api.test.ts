@@ -24,7 +24,8 @@ describe("ME-01 workspaces match the caller's roles (D-13)", () => {
     expect(me).toMatchObject({ memberships: [], staff: null, workspaces: [], activeWorkspace: null, impersonation: null });
     expect(me.user).toMatchObject({ id: u.id, email: u.email, locale: "en", currency: "USD", status: "active" });
     expect(me.features.FF_COLLECTIONS).toBe(true); // D-10 flag on outside production
-    expect(me.features.FF_AUTH_POLICY).toBe(false);
+    expect(me.features.FF_AUTH_POLICY).toBe(true); // approved (B-24, D-31): on outside production
+    expect(me.features.FF_SAVED_LISTS).toBe(false); // proposed: off
     const anon = await call(getMe, "/api/v1/me");
     expect(anon.status).toBe(401);
   });

@@ -89,9 +89,12 @@ export function InquiryThreadScreen({
   canWrite,
   canViewQuotations,
   workspaceKey,
+  savedReplies = false,
 }: {
   inquiryId: string;
   view: InboxView;
+  /** FF_SAVED_REPLIES (B-73). */
+  savedReplies?: boolean;
   readOnly: boolean;
   canWrite: boolean;
   canViewQuotations: boolean;
@@ -129,6 +132,7 @@ export function InquiryThreadScreen({
             members={members}
             meId={meId}
             onInboxChange={refreshInbox}
+            savedReplies={savedReplies}
           />
         </div>
       </div>

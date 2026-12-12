@@ -1,5 +1,6 @@
 // VER-01..05: supplier verification center (WF-034, WF-087, WF-032). Real route handlers, real database.
 import { randomUUID } from "node:crypto";
+import { requiredDocumentKinds, type VerificationLevelValue } from "@tenzen/shared";
 import { afterAll, describe, expect, it } from "vitest";
 import { GET as getVerification } from "../../apps/web/src/app/api/v1/supplier/verification/route";
 import { POST as addDoc } from "../../apps/web/src/app/api/v1/supplier/verification/documents/route";
@@ -15,6 +16,11 @@ afterAll(async () => db.$disconnect());
 const V = "/api/v1/supplier/verification";
 const DOCS = `${V}/documents`;
 const doc = (id: string) => ({ path: `${DOCS}/${id}`, params: { documentId: id } });
+
+/** BR-VER-19 (B-49 (a), approved D-31): Submit needs every document the requested level requires, uploaded. */
+async function uploadRequired(companyId: string, level: VerificationLevelValue, caseId?: string) {
+  for (const kind of requiredDocumentKinds(level)) await makeDoc(companyId, kind, { status: "pending_review", caseId: caseId ?? null });
+}
 
 async function supplierWith(role: "owner" | "manager" = "owner", caseStatus?: "not_started" | "submitted" | "in_review" | "approved" | "rejected") {
   const { company, vcase } = await makeSupplierCompany({ caseStatus });
@@ -196,6 +202,7 @@ describe("VER-05 submit / resubmit", () => {
     const reviewer = await staff("verification");
     const { company, vcase, m } = await supplierWith("owner");
     const other = await makeSupplierCompany();
+    await uploadRequired(company.id, "verified_exporter", vcase.id);
     const res = await call(submit, `${V}/submit`, { jar: m.jar, body: { levelRequested: "verified_exporter" } });
     expect(res.status).toBe(200);
     const body = await json(res);
@@ -220,7 +227,8 @@ describe("VER-05 submit / resubmit", () => {
   });
 
   it("info_requested → resubmitted with a note; the level can't change on a resubmission (422)", async () => {
-    const { vcase, m } = await supplierWith("owner");
+    const { company, vcase, m } = await supplierWith("owner");
+    await uploadRequired(company.id, "verified", vcase.id);
     await db.verificationCase.update({ where: { id: vcase.id }, data: { status: "info_requested", infoRequestedAt: new Date(), infoRequestMessage: "Clearer TIN" } });
     expect((await call(submit, `${V}/submit`, { jar: m.jar, body: { levelRequested: "audited" } })).status).toBe(422);
     const res = await call(submit, `${V}/submit`, { jar: m.jar, body: { levelRequested: "verified", note: "New TIN uploaded" } });
@@ -232,9 +240,14 @@ describe("VER-05 submit / resubmit", () => {
 
   it("FF_VERIFICATION_NEW_CASE off: submitting after a decision is 409; on: a new case is opened and submitted", async () => {
     const { company, vcase, m } = await supplierWith("owner", "rejected");
-    const off = await call(submit, `${V}/submit`, { jar: m.jar, body: { levelRequested: "verified" } });
-    expect(off.status).toBe(409);
-    expect((await json(off)).error.details.currentStatus).toBe("rejected");
+    await uploadRequired(company.id, "verified");
+    // The off branch is what production keeps (approved flags stay off there, D-31): a rejected case is final.
+    await withFlag("FF_VERIFICATION_NEW_CASE", false, async () => {
+      const off = await call(submit, `${V}/submit`, { jar: m.jar, body: { levelRequested: "verified" } });
+      expect(off.status).toBe(409);
+      expect((await json(off)).error.details.currentStatus).toBe("rejected");
+    });
+    // On (the default outside production since D-31): a new case is opened and submitted.
     await withFlag("FF_VERIFICATION_NEW_CASE", true, async () => {
       const on = await call(submit, `${V}/submit`, { jar: m.jar, body: { levelRequested: "verified" } });
       expect(on.status).toBe(200);
@@ -248,7 +261,10 @@ describe("VER-05 submit / resubmit", () => {
 
   it("FF_VERIFICATION_SUBMIT_CHECK off: submit with no documents; on: 422 listing the missing kinds", async () => {
     const a = await supplierWith("owner");
-    expect((await call(submit, `${V}/submit`, { jar: a.m.jar, body: { levelRequested: "verified" } })).status).toBe(200);
+    // The off branch is what production keeps (approved flags stay off there, D-31): Submit is unrestricted.
+    await withFlag("FF_VERIFICATION_SUBMIT_CHECK", false, async () => {
+      expect((await call(submit, `${V}/submit`, { jar: a.m.jar, body: { levelRequested: "verified" } })).status).toBe(200);
+    });
     const b = await supplierWith("owner");
     await makeDoc(b.company.id, "trade_license", { status: "pending_review" });
     await withFlag("FF_VERIFICATION_SUBMIT_CHECK", true, async () => {

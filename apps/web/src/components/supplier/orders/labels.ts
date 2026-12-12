@@ -59,6 +59,8 @@ export type OrderAction =
   | "start"
   | "note"
   | "document"
+  | "document_delete"
+  | "document_replace"
   | "ready"
   | "remind"
   | "message"
@@ -73,6 +75,8 @@ export const ORDER_ACTION_TEXT: Record<OrderAction, string> = {
   start: "start processing",
   note: "add the progress note",
   document: "add the document",
+  document_delete: "delete the document",
+  document_replace: "replace the document",
   ready: "mark the order ready for shipment",
   remind: "send the reminder",
   message: "send the message",
@@ -101,6 +105,10 @@ export function describeOrderFailure(f: ApiFailure, action: OrderAction): string
       return "The acceptance deadline has passed, so this order was cancelled automatically. We've reloaded it.";
     if (f.reason === "shipment_exists")
       return "This order already has a shipment. We've reloaded it.";
+    if (f.reason === "document_locked")
+      return "This document is locked. Upload a newer version, or ask Tenzen Operations to unlock it. We've reloaded the order.";
+    if (f.reason === "not_current")
+      return "Only the latest version of a document can be changed. We've reloaded the order.";
     if (f.reason === "upload_in_use")
       return "This file is already attached elsewhere. Upload it again.";
     return "This order changed meanwhile. We've reloaded it, so check its status and try again.";

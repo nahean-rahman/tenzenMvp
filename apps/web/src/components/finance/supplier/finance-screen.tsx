@@ -1,9 +1,10 @@
 "use client";
 // WF-053 Finance & Settlements `/supplier/finance` (SFIN-01, SFIN-02, SFIN-03, SFIN-05; 05 §12). Built to 05 §12: the
 // four tiles (pending clearance, cleared in 30 days, settled this year, exceptions), the explainer, order payments with
-// a status filter and search, recent settlements and the export. Scope §1: the debit / credit running-balance ledger
-// and ADJ- adjustments are B-18 (FF_BANK_RECONCILIATION off); "Request Payout" and PAY- payouts are removed (D-03,
-// BR-FIN-17 rejected); the fee line is hidden while FF_PLATFORM_FEE is off (B-17); the bank shows "•••• 4417" only
+// a status filter and search, recent settlements and the export. The debit / credit running-balance ledger with ADJ-
+// adjustments (SFIN-06, ./ledger.tsx) is B-18 (BR-FIN-19 approved D-31), shown while FF_BANK_RECONCILIATION is on;
+// "Request Payout" and PAY- payouts are removed (D-03, BR-FIN-17 rejected); fee lines show only with FF_PLATFORM_FEE
+// on (B-17, 0 % in V1); the bank shows "•••• 4417" only
 // (BR-FIN-14). Export (SFIN-05) only with FF_EXTRA_EXPORTS for `supplier.finance.manage`, outside view-as sessions.
 import { useState } from "react";
 import { Search } from "lucide-react";
@@ -32,6 +33,7 @@ import {
 } from "../api";
 import { bankText, totalsText } from "../format";
 import { ExportDialog, PortalLoadFailure, SUPPLIER_FINANCE_RESTRICTED, TextLink } from "../ui";
+import { SupplierLedger } from "./ledger";
 import { SupplierFinanceNav, SupplierPaymentsTable, SupplierSettlementsTable } from "./parts";
 
 const PAYMENT_FILTERS: { value: string; label: string; status?: PaymentStatus[] }[] = [
@@ -48,11 +50,14 @@ const PAYMENT_FILTERS: { value: string; label: string; status?: PaymentStatus[] 
 export function SupplierFinanceScreen({
   canExport,
   platformFee,
+  ledger = false,
   initialStatus,
 }: {
   /** `supplier.finance.manage` + FF_EXTRA_EXPORTS, outside a view-as session. */
   canExport: boolean;
   platformFee: boolean;
+  /** FF_BANK_RECONCILIATION (B-18): the SFIN-06 ledger. */
+  ledger?: boolean;
   /** `?status=` (e.g. from the Pending clearance tile). */
   initialStatus?: string | undefined;
 }) {
@@ -108,6 +113,7 @@ export function SupplierFinanceScreen({
       ) : (
         <>
           <Summary s={summary.res.data} />
+          {ledger ? <SupplierLedger /> : null}
           <PaymentsSection initialStatus={initialStatus} />
           <RecentSettlements platformFee={platformFee} />
         </>

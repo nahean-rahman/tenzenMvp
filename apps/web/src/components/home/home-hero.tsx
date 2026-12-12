@@ -43,8 +43,8 @@ function suggestionsOf(r: SuggestResponse, scope: Scope): SearchSuggestion[] {
 /**
  * WF-001 hero (spec 04 §1 item 1): the page h1, the Products / Suppliers switch and the search box with SRCH-01
  * type-ahead (debounced 250 ms, public records only). Submitting goes to `/search?q=&type=` and is remembered in this
- * browser's recent searches (the WF-113 overlay list). Popular-search chips stay empty while
- * FF_DISCOVERY_PERSONALIZATION is off (BR-DISC-09, B-60): the API returns none.
+ * browser's recent searches (the WF-113 overlay list). Popular-search chips (BR-DISC-09, B-60) are the most frequent
+ * searches of the last 30 days, and none while FF_DISCOVERY_PERSONALIZATION is off.
  */
 export function HomeHero({
   popular,
@@ -144,7 +144,7 @@ export function HomeHero({
             ? "Search jute bags, denim, leather wallets, HS code or spec…"
             : "Search suppliers by name, product or district…",
       }}
-      popular={popular.map((p) => ({ label: p, href: searchHref("/search", p, "products") }))}
+      popular={popular.map((p) => ({ label: p.charAt(0).toUpperCase() + p.slice(1), href: searchHref("/search", p, "products") }))}
       trustLine={trustLine}
       footer={footer}
       headingLevel={1}

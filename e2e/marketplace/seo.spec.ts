@@ -8,7 +8,8 @@
 //   response (pages, sitemap, robots.txt, API, 404), and the robots meta `noindex, nofollow` on every page;
 // - canonical rules for filtered / sorted / currency / search views (§4);
 // - every JSON-LD block parses and matches schema basics (Product AggregateOffer, Organization without contacts,
-//   BreadcrumbList positions), no rating or review (FF_SUPPLIER_REVIEWS off);
+//   BreadcrumbList positions), no rating or review on pages whose supplier has no review (a supplier aggregateRating
+//   appears only with FF_SUPPLIER_REVIEWS on and at least one review: e2e/buyer/wf-026-009-supplier-review.spec.ts);
 // - no GA4 / Meta Pixel / feeds (D-11).
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -479,7 +480,8 @@ test.describe("@WF-001 @WF-002 @WF-006 @WF-009 structured data (ADR-007 §6)", (
       expect(items[items.length - 1]!.item, loc).toBe(loc);
     }
 
-    // No rating or review anywhere (FF_SUPPLIER_REVIEWS off).
+    // No rating or review anywhere: products never carry one, and these suppliers have no review (BR-ORD-26; the
+    // aggregateRating case is in wf-026-009-supplier-review.spec.ts).
     for (const b of [...home, ...pdp, ...prof]) {
       expect(JSON.stringify(b)).not.toMatch(/aggregateRating|"review"/);
     }

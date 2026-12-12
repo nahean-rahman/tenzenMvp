@@ -40,7 +40,7 @@ const issuePaths = async (res: Response) =>
   ((await json(res)).error.details.issues as { path: string }[]).map((i) => i.path);
 
 describe("SAVE-05 create", () => {
-  it("owner, manager and viewer save a search (201) with an audit row; the list returns it", async () => {
+  it("owner, manager and viewer save a search (201) without an audit row (BR-GEN-23); the list returns it", async () => {
     const { owner, manager, viewer } = await buyerTeam();
     for (const m of [owner, manager, viewer]) {
       const body = await make(m.jar, { alertsEnabled: true });
@@ -53,9 +53,9 @@ describe("SAVE-05 create", () => {
         lastRunAt: null,
         lastSeenAt: null,
       });
-      const a = await db.auditLog.findFirstOrThrow({ where: { entityId: body.id, action: "saved_search.created" } });
-      expect(a).toMatchObject({ actorId: m.id, entityType: "SavedSearch" });
-      expect(a.actorRole).toMatch(/^buyer:/);
+      // BR-GEN-23 (B-65, approved D-31): per-user discovery state, no audit row.
+      expect(await db.auditLog.count({ where: { entityId: body.id } })).toBe(0);
+      expect(await db.savedSearch.findUniqueOrThrow({ where: { id: body.id } })).toMatchObject({ userId: m.id, alertsEnabled: true });
     }
   });
 
@@ -108,9 +108,8 @@ describe("SAVE-05 create", () => {
       [{ query: { type: "products", yearsInBusiness: ["10+"] } }, "query.yearsInBusiness"],
       [{ query: { type: "suppliers", moqMax: 10 } }, "query.moqMax"],
       [{ query: { type: "suppliers", employeeRange: ["lots"] } }, "query.employeeRange.0"],
-      [{ query: { type: "products", supplierType: ["exporter"] } }, "query.supplierType.0"],
-      [{ query: { type: "suppliers", responseRateMin: 90 } }, "query.responseRateMin"],
-      [{ query: { type: "products", sort: "response_rate_desc" } }, "query.sort"],
+      // FF_SUPPLIER_TYPE_BUCKETS on (B-63 (a) approved, D-31): stored-only types don't replay; off case below.
+      [{ query: { type: "products", supplierType: ["buying_house"] } }, "query.supplierType.0"],
       [{ query: { type: "products", category: "no-such-category" } }, "query.category"],
       [{ query: { type: "products", moqMin: 500, moqMax: 100 } }, "query.moqMax"],
       [{ query: { type: "products", priceMin: 900, priceMax: 100 } }, "query.priceMax"],
@@ -125,6 +124,24 @@ describe("SAVE-05 create", () => {
       expect(res.status, JSON.stringify(over)).toBe(422);
       if (path) expect(await issuePaths(res), JSON.stringify(over)).toContain(path);
     }
+    // Off (production keeps approved flags off): the `exporter` bucket would not replay.
+    await withFlag("FF_SUPPLIER_TYPE_BUCKETS", false, async () => {
+      const res = await call(create, P, { jar: b.jar, body: productSearch({ query: { type: "products", supplierType: ["exporter"] } }) });
+      expect(res.status).toBe(422);
+      expect(await issuePaths(res)).toContain("query.supplierType.0");
+    });
+    // Off (production keeps approved flags off, B-23): no metrics, so the response-rate filter and sort would not
+    // replay. With FF_SUPPLIER_METRICS on (approved D-31) they are accepted (next test).
+    await withFlag("FF_SUPPLIER_METRICS", false, async () => {
+      for (const [query, path] of [
+        [{ type: "suppliers", responseRateMin: 90 }, "query.responseRateMin"],
+        [{ type: "products", sort: "response_rate_desc" }, "query.sort"],
+      ] as const) {
+        const res = await call(create, P, { jar: b.jar, body: productSearch({ query }) });
+        expect(res.status, JSON.stringify(query)).toBe(422);
+        expect(await issuePaths(res), JSON.stringify(query)).toContain(path);
+      }
+    });
     expect(await db.savedSearch.count({ where: { userId: b.id } })).toBe(0);
   });
 
@@ -218,11 +235,13 @@ describe("SAVE-06 update", () => {
     expect(seen.newMatchCount).toBe(0);
     expect(new Date(seen.lastSeenAt).getTime()).toBeGreaterThanOrEqual(before - 1000);
 
-    const rows = await db.auditLog.findMany({ where: { entityId: s.id, action: "saved_search.updated" }, orderBy: { createdAt: "asc" } });
-    expect(rows).toHaveLength(3);
-    expect(rows[0]!.before).toEqual({ name: "Jute bags under 5000 MOQ" });
-    expect(rows[0]!.after).toEqual({ name: "Renamed" });
-    expect(rows[2]!.after).toMatchObject({ newMatchCount: 0 });
+    // BR-GEN-23 (B-65, approved D-31): updates are stored but not audited.
+    expect(await db.auditLog.count({ where: { entityId: s.id } })).toBe(0);
+    expect(await db.savedSearch.findUniqueOrThrow({ where: { id: s.id } })).toMatchObject({
+      name: "Renamed",
+      alertsEnabled: true,
+      newMatchCount: 0,
+    });
   });
 
   it("422 for an empty body, markSeen false, alerts on a filter set, or a query the kind does not allow", async () => {
@@ -262,12 +281,12 @@ describe("SAVE-06 update", () => {
 });
 
 describe("SAVE-07 delete", () => {
-  it("soft-deletes with an audit row; a second delete is 404", async () => {
+  it("soft-deletes without an audit row (BR-GEN-23); a second delete is 404", async () => {
     const b = await createBuyer("ss-del");
     const s = await make(b.jar);
     expect((await del(b.jar, s.id)).status).toBe(204);
     expect((await db.savedSearch.findUniqueOrThrow({ where: { id: s.id } })).deletedAt).not.toBeNull();
-    expect(await db.auditLog.count({ where: { entityId: s.id, action: "saved_search.deleted", actorId: b.id } })).toBe(1);
+    expect(await db.auditLog.count({ where: { entityId: s.id } })).toBe(0);
     expect((await del(b.jar, s.id)).status).toBe(404);
   });
 });
@@ -307,5 +326,37 @@ describe("SAVE-04..07 authorization and flag", () => {
     });
     expect(await db.savedSearch.count({ where: { userId: b.id, deletedAt: null } })).toBe(1);
     expect((await call(list, P, { jar: b.jar })).status).toBe(200);
+  });
+});
+
+describe("saved search limits (B-67 (a), approved D-31, no flag)", () => {
+  it("25 saved searches per user, 10 with alerts: 429 saved_search_limit / saved_search_alert_limit, nothing written", async () => {
+    const b = await createBuyer("ss-limit");
+    const created: string[] = [];
+    for (let i = 0; i < 10; i++) created.push((await make(b.jar, { name: `Alert ${i}`, alertsEnabled: true })).id);
+    const eleventhAlert = await call(create, P, { jar: b.jar, body: productSearch({ name: "Alert 11", alertsEnabled: true }) });
+    expect(eleventhAlert.status).toBe(429);
+    expect((await json(eleventhAlert)).error).toMatchObject({
+      code: "RATE_LIMITED",
+      details: { reason: "saved_search_alert_limit", limit: 10 },
+    });
+
+    for (let i = 0; i < 15; i++) created.push((await make(b.jar, { name: `Plain ${i}` })).id);
+    const twentySixth = await call(create, P, { jar: b.jar, body: productSearch({ name: "One too many" }) });
+    expect(twentySixth.status).toBe(429);
+    expect((await json(twentySixth)).error.details).toMatchObject({ reason: "saved_search_limit", limit: 25 });
+    expect(await db.savedSearch.count({ where: { userId: b.id, deletedAt: null } })).toBe(25);
+
+    // Turning alerts on for an 11th search is refused too; turning one off frees a slot.
+    const plain = created[10]!;
+    const on = await patch(b.jar, plain, { alertsEnabled: true });
+    expect(on.status).toBe(429);
+    expect((await json(on)).error.details.reason).toBe("saved_search_alert_limit");
+    expect((await patch(b.jar, created[0]!, { alertsEnabled: false })).status).toBe(200);
+    expect((await patch(b.jar, plain, { alertsEnabled: true })).status).toBe(200);
+
+    // Deleting a search frees a slot.
+    expect((await del(b.jar, created[24]!)).status).toBe(204);
+    await make(b.jar, { name: "Fits again" });
   });
 });

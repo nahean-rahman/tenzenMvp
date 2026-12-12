@@ -25,3 +25,19 @@ export async function invoiceFileReadVia(db: DbOrTx, ctx: Caller, f: FinanceFile
   const via = invoiceReadVia(ctx, inv.order);
   return via === null ? null : via === "staff" ? "staff" : "entity";
 }
+
+/**
+ * D-31 B-19 (BR-FIN-09): the UPL-05 attached-entity path for `payment_receipt`. A file passes only when its purpose is
+ * `payment_receipt`, its `attached_type` is `PaymentReceipt` and that receipt row's `file_object_id` is the file. Readers:
+ * the buyer company of the order with `buyer.finance.view` (entity) and `admin.finance.view` staff; never the supplier.
+ */
+export async function paymentReceiptFileReadVia(db: DbOrTx, ctx: Caller, f: FinanceFileRow): Promise<"entity" | "staff" | null> {
+  if (f.purpose !== "payment_receipt" || f.attachedType !== "PaymentReceipt" || !f.attachedId) return null;
+  const r = await db.paymentReceipt.findFirst({
+    where: { id: f.attachedId, fileObjectId: f.id },
+    select: { payment: { select: { order: { select: financeOrderAccessSelect } } } },
+  });
+  if (!r) return null;
+  const via = invoiceReadVia(ctx, r.payment.order);
+  return via === "buyer" ? "entity" : via === "staff" ? "staff" : null;
+}

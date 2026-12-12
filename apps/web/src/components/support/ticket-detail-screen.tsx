@@ -54,8 +54,11 @@ import {
   type UploadItem,
 } from "@tenzen/ui";
 import { attachmentState, TicketAttachments } from "@/components/buyer/ticket-attachments";
+import { startImpersonation } from "@/components/admin/common/api";
+import { ReasonDialog } from "@/components/admin/common/ui";
 import {
   assignTicket,
+  unassignTicket,
   changeTicketStatus,
   closeEscalation,
   escalateTicket,
@@ -126,10 +129,13 @@ export interface TicketDetailProps {
   canManage: boolean;
   /** support.kb.manage + FF_KB_EDITOR: "Edit" on KB suggestions. */
   canEditKb: boolean;
+  /** admin.users.impersonate: "View as Requester" (IMP-01, read-only; B-46 leaves Support no Admin user page). */
+  canImpersonate?: boolean;
 }
 
 type ActionDialog =
   | { kind: "assign" }
+  | { kind: "unassign" }
   | { kind: "pending" }
   | { kind: "resume" }
   | { kind: "resolve" }
@@ -383,11 +389,18 @@ function Loaded({
             <p className="t-body text-ink" data-testid="ticket-assignee">
               {t.assignee?.name ?? <span className="text-ink-muted">Unassigned</span>}
             </p>
-            {a.assign && props.canManage ? (
-              <div>
-                <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "assign" })}>
-                  {t.assignee ? "Reassign Ticket" : "Assign Ticket"}
-                </Button>
+            {(a.assign || a.unassign) && props.canManage ? (
+              <div className="flex flex-wrap gap-2">
+                {a.assign ? (
+                  <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "assign" })}>
+                    {t.assignee ? "Reassign Ticket" : "Assign Ticket"}
+                  </Button>
+                ) : null}
+                {a.unassign ? (
+                  <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "unassign" })} data-testid="ticket-unassign">
+                    Unassign
+                  </Button>
+                ) : null}
               </div>
             ) : null}
           </SidePanel>
@@ -457,6 +470,16 @@ function Loaded({
                 }
               />
             ) : null}
+            {props.canImpersonate && t.requesterDetail.kind !== "staff" && t.requesterDetail.accountStatus === "active" ? (
+              <ViewAsRequester
+                userId={t.requesterDetail.userId}
+                name={t.requesterDetail.name}
+                workspaceKind={
+                  t.requesterDetail.kind === "buyer" || t.requesterDetail.kind === "supplier" ? t.requesterDetail.kind : undefined
+                }
+                ticketId={t.id}
+              />
+            ) : null}
           </SidePanel>
 
           {t.related ? (
@@ -506,6 +529,9 @@ function Loaded({
 
       {dialog?.kind === "assign" ? (
         <AssignDialog t={t} next={next} onClose={() => setDialog(null)} onDone={(u) => done(`${t.id} assigned to ${u.assignee?.name ?? "the agent"}`, u)} />
+      ) : null}
+      {dialog?.kind === "unassign" ? (
+        <UnassignDialog t={t} next={next} onClose={() => setDialog(null)} onDone={(u) => done(`${t.id} is back in the queue`, u)} onConflict={refreshAll} />
       ) : null}
       {dialog?.kind === "pending" || dialog?.kind === "resume" || dialog?.kind === "close" ? (
         <NoteStatusDialog
@@ -1252,6 +1278,50 @@ function AssignDialog({
   );
 }
 
+/** TKT-17 (B-30 update, approved D-31): Assigned → Open, the assignee is cleared and the ticket waits in the queue. */
+function UnassignDialog({
+  t,
+  next,
+  onClose,
+  onDone,
+  onConflict,
+}: {
+  t: SupportTicket;
+  next: string;
+  onClose: () => void;
+  onDone: (t: SupportTicket) => void;
+  onConflict: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const r = await unassignTicket(t.id, note.trim() || undefined);
+    setBusy(false);
+    if (r.ok) return onDone(r.data);
+    if (r.status === 409) onConflict();
+    setFailure(r);
+  };
+  return (
+    <ActionDialog
+      title={`Unassign ${t.id}`}
+      description={`${t.assignee?.name ?? "The agent"} is removed and the ticket goes back to Open in the queue.`}
+      confirm="Unassign"
+      busy={busy}
+      onClose={onClose}
+      formId="unassign-form"
+      onSubmit={submit}
+    >
+      <FormField label="Note" optional hint="Staff only. Shown on the ticket timeline.">
+        <Textarea rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} data-testid="unassign-note" />
+      </FormField>
+      <FormError failure={failure} testId="unassign-error" next={next} />
+    </ActionDialog>
+  );
+}
+
 function NoteStatusDialog({
   t,
   to,
@@ -1534,5 +1604,53 @@ function EscalateDialog({
       </FormField>
       <FormError failure={failure} testId="escalate-error" next={next} />
     </ActionDialog>
+  );
+}
+
+/**
+ * IMP-01 from the Support console (CLAUDE.md: Super Admin and Support may impersonate, read-only, audit-logged). With
+ * FF_SUPPORT_NO_ADMIN_CONSOLE (B-46, D-31) a support-only agent has no Admin user page, so the requester panel offers
+ * the same read-only view here. The server checks `admin.users.impersonate`, 2FA and the target again.
+ */
+function ViewAsRequester({
+  userId,
+  name,
+  workspaceKind,
+  ticketId,
+}: {
+  userId: string;
+  name: string;
+  /** The ticket's workspace; undefined lets IMP-01 pick the requester's only workspace. Staff are never viewed (B-37). */
+  workspaceKind: "buyer" | "supplier" | undefined;
+  ticketId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)} data-testid="ticket-view-as">
+        View as Requester (Read-only)
+      </Button>
+      <ReasonDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`View as ${name}?`}
+        description="You see their workspace exactly as they do, read-only. Every change is blocked, the session ends after 30 minutes and it is audit-logged with your reason."
+        confirmLabel="Start Read-only View"
+        reasonLabel="Reason for viewing"
+        reasonHint={`For example: checking the issue in ticket ${ticketId}. Recorded in the audit log.`}
+        testId="ticket-view-as-dialog"
+        onConfirm={async (reason) => {
+          const r = await startImpersonation({ targetUserId: userId, ...(workspaceKind ? { workspaceKind } : {}), reason });
+          if (!r.ok) return r;
+          // Full navigation: the next server render resolves the read-only overlay and shows the banner.
+          window.location.href = r.data.workspace?.homePath ?? "/";
+          return null;
+        }}
+      >
+        <InlineAlert tone="info" title="Read-only">
+          Actions are disabled while you view as this user. Use End Session in the banner to come back.
+        </InlineAlert>
+      </ReasonDialog>
+    </>
   );
 }

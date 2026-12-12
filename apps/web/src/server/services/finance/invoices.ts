@@ -363,13 +363,14 @@ export async function listBuyerPaymentReceipts(ctx: Ctx, q: { orderId?: string; 
 }
 
 /**
- * INV-10 (proposed BR-FIN-09, B-19): the buyer Owner records a receipt against the payment of one of the company's
- * orders (tracking only, D-24; never changes the payment). B-19 has not fixed the upload purpose, so the file must be the
- * caller's own `ready`, unattached private upload; it stays readable by its owner only until B-19 adds a read rule.
+ * INV-10 (BR-FIN-09 approved D-31, B-19): the buyer records a receipt against a payment row of one of the company's
+ * orders (tracking only, D-24; never changes the payment). The file is the caller's own `ready`, unattached private
+ * `payment_receipt` upload; once attached, the company's `buyer.finance.view` members and `admin.finance.view` staff read
+ * it through the receipt (finance-access `paymentReceiptFileReadVia`). `paymentId` picks an instalment row (B-13).
  */
 export async function createBuyerPaymentReceipt(
   ctx: Ctx,
-  input: { orderId: string; number: string; amountMinor: number; issuedAt: string; uploadId: string },
+  input: { orderId: string; paymentId?: string; number: string; amountMinor: number; issuedAt: string; uploadId: string },
   meta: RequestMeta,
 ) {
   assertWriteAllowed(ctx);
@@ -378,10 +379,17 @@ export async function createBuyerPaymentReceipt(
     .$transaction(async (tx) => {
       const order = await tx.order.findFirst({ where: { publicId: input.orderId, buyerCompanyId: m.companyId, deletedAt: null }, select: { id: true, publicId: true, status: true } });
       if (!order) throw notFound("Order");
-      const payment = await tx.payment.findFirst({ where: { orderId: order.id }, orderBy: { createdAt: "asc" }, select: { id: true, currency: true, status: true } });
+      const payment = await tx.payment.findFirst({
+        where: { orderId: order.id, ...(input.paymentId ? { id: input.paymentId } : {}) },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, currency: true, status: true },
+      });
       if (!payment || (payment.status === "awaiting" && ["cancelled", "rejected"].includes(order.status))) throw notFound("Payment");
-      const f = await tx.fileObject.findUnique({ where: { id: input.uploadId }, select: { ownerId: true, status: true, attachedId: true, deletedAt: true, visibility: true } });
-      if (!f || f.deletedAt || f.ownerId !== ctx.user.id || f.status !== "ready" || f.attachedId || f.visibility !== "private")
+      const f = await tx.fileObject.findUnique({
+        where: { id: input.uploadId },
+        select: { ownerId: true, status: true, attachedId: true, deletedAt: true, visibility: true, purpose: true, originalName: true, sizeBytes: true },
+      });
+      if (!f || f.deletedAt || f.ownerId !== ctx.user.id || f.status !== "ready" || f.attachedId || f.visibility !== "private" || f.purpose !== "payment_receipt")
         throw invalid("uploadId", "invalid_upload", "Upload the receipt again and use the new upload.");
       const r = await tx.paymentReceipt.create({
         data: {
@@ -405,9 +413,10 @@ export async function createBuyerPaymentReceipt(
         entityType: "PaymentReceipt",
         entityId: r.id,
         after: { orderId: order.publicId, number: r.number, amountMinor: input.amountMinor, currency: r.currency },
+        metadata: { paymentId: payment.id, uploadId: input.uploadId },
         meta,
       });
-      return r;
+      return { ...r, fileName: f.originalName ?? r.number, sizeBytes: f.sizeBytes ?? null };
     })
     .catch((e: unknown) => {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw conflict("already_exists", "A receipt with this number already exists.");
@@ -418,7 +427,7 @@ export async function createBuyerPaymentReceipt(
     number: row.number,
     amount: moneyDto(row.amountMinor, row.currency),
     issuedAt: row.issuedAt.toISOString(),
-    file: { uploadId: input.uploadId, fileName: row.number, sizeBytes: null, contentUrl: uploadContentPath(input.uploadId) },
+    file: { uploadId: input.uploadId, fileName: row.fileName, sizeBytes: row.sizeBytes, contentUrl: uploadContentPath(input.uploadId) },
     createdAt: row.createdAt.toISOString(),
   };
 }

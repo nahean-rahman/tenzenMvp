@@ -8,19 +8,62 @@
 // the supplier does not see it and is not notified until staff release it (ATRD-13). `threadPath` links the buyer
 // thread (WF-019) once the M3 release switch is on (scope C9).
 import { randomUUID } from "node:crypto";
-import { inquiryMachine, roleGrants, type InquiryCreateInput, type RoleCode } from "@tenzen/shared";
+import type { DbOrTx } from "@tenzen/db";
+import { INQUIRY_DAILY_LIMITS, inquiryMachine, roleGrants, type InquiryCreateInput, type RoleCode } from "@tenzen/shared";
 import { actorOf, audit, type RequestMeta } from "../audit";
 import { isProductPublic, isSupplierListable, loadVisibility } from "../catalog/visibility";
 import { now } from "../clock";
 import { db } from "../db";
 import { getFlags } from "../flags";
-import { conflict, forbidden, validationFailed } from "../http/errors";
+import { ApiError, conflict, forbidden, validationFailed } from "../http/errors";
 import { dispatchNotification, flushNotificationEmails, type PendingNotificationEmail } from "../notify/registry";
 import type { SessionContext } from "../session";
 import { recordInquiryHits } from "./flag-rules";
 import { assertInquiryUploads, attachInquiryUploads } from "./inquiry-threads";
 
 export { INQUIRY_ATTACH_TYPE } from "./inquiry-threads";
+
+/**
+ * B-67 (b), approved D-31: at most 50 inquiries per buyer company and 5 per buyer company and supplier in any rolling
+ * 24 hours. Runs in the create transaction after a per-buyer-company advisory lock, so parallel sends cannot pass the
+ * cap together. 429 RATE_LIMITED with a reason and Retry-After (when the oldest inquiry in the window leaves it).
+ */
+async function assertInquiryDailyLimits(tx: DbOrTx, buyerCompanyId: string, supplierId: string, at: Date) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`inquiry-daily:${buyerCompanyId}`}))`;
+  const since = new Date(at.getTime() - INQUIRY_DAILY_LIMITS.windowSeconds * 1000);
+  const checks = [
+    {
+      where: { buyerCompanyId, createdAt: { gt: since } },
+      limit: INQUIRY_DAILY_LIMITS.perBuyer,
+      reason: "inquiry_daily_limit",
+      message: `Your company can send up to ${INQUIRY_DAILY_LIMITS.perBuyer} inquiries a day.`,
+    },
+    {
+      where: { buyerCompanyId, supplierId, createdAt: { gt: since } },
+      limit: INQUIRY_DAILY_LIMITS.perBuyerSupplier,
+      reason: "inquiry_supplier_daily_limit",
+      message: `Your company can send up to ${INQUIRY_DAILY_LIMITS.perBuyerSupplier} inquiries a day to the same supplier. Continue in an existing inquiry instead.`,
+    },
+  ];
+  for (const c of checks) {
+    if ((await tx.inquiry.count({ where: c.where })) < c.limit) continue;
+    // The window frees a slot when the oldest of the last `limit` inquiries turns 24 hours old.
+    const oldest = await tx.inquiry.findFirst({
+      where: c.where,
+      orderBy: { createdAt: "desc" },
+      skip: c.limit - 1,
+      select: { createdAt: true },
+    });
+    const freeAt = (oldest?.createdAt.getTime() ?? at.getTime()) + INQUIRY_DAILY_LIMITS.windowSeconds * 1000;
+    const wait = Math.max(1, Math.ceil((freeAt - at.getTime()) / 1000));
+    throw new ApiError(
+      "RATE_LIMITED",
+      `${c.message} Try again later.`,
+      { reason: c.reason, limit: c.limit, retryAfterSeconds: wait, nextAllowedAt: new Date(at.getTime() + wait * 1000).toISOString() },
+      { "Retry-After": String(wait) },
+    );
+  }
+}
 
 const unavailable = (path: "supplierId" | "productId", what: string) =>
   validationFailed([{ path, code: "unavailable", message: `This ${what} is not available for inquiries.` }]);
@@ -78,6 +121,7 @@ export async function createInquiry(ctx: SessionContext, input: InquiryCreateInp
   const supplierName = supplier.brandName?.trim() || supplier.legalName;
   let emails: PendingNotificationEmail[] = [];
   const inquiry = await db().$transaction(async (tx) => {
+    await assertInquiryDailyLimits(tx, buyer.companyId, supplier.id, at);
     const inq = await tx.inquiry.create({
       data: {
         id: randomUUID(),

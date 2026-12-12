@@ -7,6 +7,7 @@ import {
 } from "@/components/supplier/page-guard";
 import { InquiryThreadScreen } from "@/components/supplier/inquiries/inquiry-screens";
 import { assigneeFilter, inquiryTab, searchText } from "@/components/supplier/inquiries/labels";
+import { isEnabled } from "@/server/flags";
 import { privateMetadata } from "@/server/seo/metadata";
 
 /** A11Y-03 / A11Y-10: the record id in the tab title ("INQ-3303 · Inquiry"); the screen adds the subject once loaded. */
@@ -52,6 +53,7 @@ export default async function Page({
       canWrite={can(r.ctx.principal, "supplier.inquiries.write")}
       canViewQuotations={can(r.ctx.principal, "supplier.quotations.view")}
       workspaceKey={supplierWorkspaceKey(r.ctx)}
+      savedReplies={await isEnabled("FF_SAVED_REPLIES")}
     />
   );
 }

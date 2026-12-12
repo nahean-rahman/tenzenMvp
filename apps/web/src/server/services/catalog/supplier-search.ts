@@ -9,7 +9,7 @@ import { db } from "../../db";
 import { validationFailed } from "../../http/errors";
 import { listableSupplierSql, publicProductSql } from "../../catalog/visibility";
 import { parseQuery, type ParsedQuery } from "../search/query";
-import { rankSql, textMatchSql, tsQuerySql } from "../search/sql";
+import { rankBoost, rankSql, textMatchSql, tsQuerySql } from "../search/sql";
 import { supplierCards } from "./cards";
 import { resolveCategoryFilter, subtreeIds, type PublicCategory, type PublicCategoryTree } from "./categories";
 import {
@@ -100,7 +100,7 @@ function build(q: SupplierSearchInput, category: PublicCategory | null, deps: Pr
     years: cond(selectedYears.length ? Prisma.sql`(${Prisma.join(selectedYears, " OR ")})` : null),
     emp: cond(q.employeeRange ? Prisma.sql`s.employee_range = ANY(${textArray(q.employeeRange)})` : null),
   };
-  const rank = hasText ? rankSql(parsed!, "s", "search_vector", ["legal_name", "brand_name"]) : Prisma.sql`0::real`;
+  const rank = hasText ? rankSql(parsed!, "s", "search_vector", ["legal_name", "brand_name"], "sq.tsq", rankBoost(deps.flags, "s", undefined, now())) : Prisma.sql`0::real`;
   const cte = Prisma.sql`
     sq AS (SELECT ${tsq ?? Prisma.sql`NULL::tsquery`} AS tsq),
     base AS (

@@ -184,15 +184,20 @@ describe("SQT-02 create draft", () => {
   });
 
   it("freight is 422 not_available while FF_QUOTATION_TEMPLATES is off", async () => {
-    const rfq = await makeRfq();
-    const res = await post(m.sales!.jar, { rfqId: rfq.publicId, freight: price(100) });
-    expect(res.status).toBe(422);
-    expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "freight", code: "not_available" });
+    // Off branch kept on purpose: B-08 is approved (flag on outside production; the ON freight line is covered by the
+    // BR-QT-11 tests below) but production keeps FF_QUOTATION_TEMPLATES off.
+    await withFlag("FF_QUOTATION_TEMPLATES", false, async () => {
+      const rfq = await makeRfq();
+      const res = await post(m.sales!.jar, { rfqId: rfq.publicId, freight: price(100) });
+      expect(res.status).toBe(422);
+      expect((await json(res)).error.details.issues[0]).toMatchObject({ path: "freight", code: "not_available" });
+    });
   });
 
   it("permission matrix: owner / manager / sales create; finance, viewer, logistics, buyers and staff get 403", async () => {
     const rfq = await makeRfq();
-    for (const role of ["owner", "manager"] as const) expect((await post(m[role]!.jar, { rfqId: rfq.publicId })).status, role).toBe(201);
+    // One RFQ per creating role: FF_RFQ_LIMITS (B-06, approved) allows one non-terminal quotation per supplier per RFQ.
+    for (const role of ["owner", "manager"] as const) expect((await post(m[role]!.jar, { rfqId: (await makeRfq()).publicId })).status, role).toBe(201);
     for (const role of ["finance", "viewer", "logistics"] as const) {
       const res = await post(m[role]!.jar, { rfqId: rfq.publicId });
       expect(res.status, role).toBe(403);
@@ -213,13 +218,27 @@ describe("SQT-02 create draft", () => {
     expect(await db.quotation.count({ where: { supplierId: unv.id } })).toBe(0);
   });
 
+  it("B-81: a pending company that finished registration reads an all_verified RFQ but cannot quote (403 supplier_not_verified)", async () => {
+    const pend = await supplierCo("unverified", "pending");
+    await db.supplierCompany.update({ where: { id: pend.id }, data: { onboardingCompletedAt: new Date() } });
+    const u = await member(pend.id, "owner");
+    const rfq = await makeRfq();
+    const res = await post(u.jar, { rfqId: rfq.publicId });
+    expect(res.status).toBe(403);
+    expect((await json(res)).error.details.reason).toBe("supplier_not_verified");
+    expect(await db.quotation.count({ where: { supplierId: pend.id } })).toBe(0);
+  });
+
   it("inquiry quotes need ≥ Verified while FF_UNVERIFIED_SUPPLIER_LISTING is off; on, Unverified may quote", async () => {
     const unv = await supplierCo("unverified");
     const u = await member(unv.id, "owner");
     const inq = await makeInquiry(unv.id);
-    const res = await post(u.jar, { inquiryId: inq.publicId });
-    expect(res.status).toBe(403);
-    expect((await json(res)).error.details.reason).toBe("supplier_not_verified");
+    // Off branch kept on purpose: production keeps FF_UNVERIFIED_SUPPLIER_LISTING off (B-09 approved outside production only).
+    await withFlag("FF_UNVERIFIED_SUPPLIER_LISTING", false, async () => {
+      const res = await post(u.jar, { inquiryId: inq.publicId });
+      expect(res.status).toBe(403);
+      expect((await json(res)).error.details.reason).toBe("supplier_not_verified");
+    });
     await withFlag("FF_UNVERIFIED_SUPPLIER_LISTING", true, async () => {
       expect((await post(u.jar, { inquiryId: inq.publicId })).status).toBe(201);
     });
@@ -291,12 +310,15 @@ describe("SQT-02 create draft", () => {
     ]);
     const f = await db.fileObject.findUniqueOrThrow({ where: { id: mine.id } });
     expect(f).toMatchObject({ status: "attached", attachedType: "Quotation" });
-    // Already attached → 409 upload_in_use; a teammate's upload or a wrong purpose → 422.
-    expect((await post(m.sales!.jar, { rfqId: rfq.publicId, attachmentUploadIds: [mine.id] })).status).toBe(409);
+    // Already attached → 409 upload_in_use; a teammate's upload or a wrong purpose → 422. Each try uses a fresh RFQ:
+    // FF_RFQ_LIMITS (B-06, approved) would otherwise refuse a second open quotation on the same RFQ first.
+    const reused = await post(m.sales!.jar, { rfqId: (await makeRfq()).publicId, attachmentUploadIds: [mine.id] });
+    expect(reused.status).toBe(409);
+    expect((await json(reused)).error.details.reason).toBe("upload_in_use");
     const teammate = await makeUpload(m.owner!.id, "quotation_attachment", sup.id);
-    expect((await post(m.sales!.jar, { rfqId: rfq.publicId, attachmentUploadIds: [teammate.id] })).status).toBe(422);
+    expect((await post(m.sales!.jar, { rfqId: (await makeRfq()).publicId, attachmentUploadIds: [teammate.id] })).status).toBe(422);
     const wrong = await makeUpload(m.sales!.id, "rfq_attachment", sup.id);
-    expect((await post(m.sales!.jar, { rfqId: rfq.publicId, attachmentUploadIds: [wrong.id] })).status).toBe(422);
+    expect((await post(m.sales!.jar, { rfqId: (await makeRfq()).publicId, attachmentUploadIds: [wrong.id] })).status).toBe(422);
   });
 });
 
@@ -481,8 +503,8 @@ describe("SQT-06 withdraw and the BR-QT-13 expiry boundary", () => {
     expect(w).toHaveLength(1);
     expect(w[0]!.after).toMatchObject({ status: "withdrawn", withdrawReason: "Raw material prices changed" });
     expect(await db.rfq.findUniqueOrThrow({ where: { id: rfq.id } })).toMatchObject({ status: "quotes_received", quoteCount: 1 });
-    // BR-NOT-20 is proposed (FF_NOTIFY_TRADE_EVENTS off): no withdrawn notice.
-    expect(await db.notification.count({ where: { userId: buyerOwner.id, type: "quotation.withdrawn" } })).toBe(0);
+    // BR-NOT-20 approved (B-68, FF_NOTIFY_TRADE_EVENTS on): the buyer hears quotation.withdrawn once.
+    expect(await db.notification.count({ where: { userId: buyerOwner.id, type: "quotation.withdrawn", title: { contains: id } } })).toBe(1);
     const again = await withdraw(ds.s.jar, id);
     expect(again.status).toBe(409);
     expect((await json(again)).error.details).toMatchObject({ currentStatus: "withdrawn", attemptedAction: "withdraw" });

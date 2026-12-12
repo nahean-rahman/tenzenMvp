@@ -1,4 +1,5 @@
 "use client";
+import { useDisplayUnits } from "@/components/units/display-units";
 import Link from "@/components/link";
 import { useMemo } from "react";
 import { CardGrid, ProductCard } from "@tenzen/ui";
@@ -16,6 +17,7 @@ import { PRIORITY_CARDS } from "./priority";
 // supplier (INQ-01 through InquiryProvider). Server rules decide who may act.
 
 function ActionProductCard({ p, priority }: { p: ProductCardDto; priority: boolean }) {
+  const units = useDisplayUnits();
   const target = useMemo<InquiryTarget>(
     () => ({
       supplier: { id: p.supplier.id, name: p.supplier.name, href: supplierHref(p.supplier) },
@@ -26,7 +28,7 @@ function ActionProductCard({ p, priority }: { p: ProductCardDto; priority: boole
   const inquiry = useInquiryAction(target, { label: PRODUCT_CARD_INQUIRY_LABEL });
   return (
     <ProductCard
-      {...productCardProps(p)}
+      {...productCardProps(p, units)}
       priority={priority}
       linkComponent={Link}
       saveSlot={<SaveButton type="product" id={p.id} name={p.name} />}

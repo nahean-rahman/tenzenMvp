@@ -136,4 +136,19 @@ describe("Organization", () => {
     expect(bare).not.toHaveProperty("logo");
     expect(JSON.stringify(ld)).not.toMatch(/telephone|email|aggregateRating|review/);
   });
+  it("supplier aggregateRating only with a rating (BR-ORD-26, FF_SUPPLIER_REVIEWS on and count > 0); no single reviews", () => {
+    const s = { name: "A", url: "https://staging.example.test/s/a-SUP-1001", locality: "Khulna" };
+    expect(supplierOrganizationJsonLd({ ...s, rating: null })).not.toHaveProperty("aggregateRating");
+    expect(supplierOrganizationJsonLd({ ...s, rating: { average: 4, count: 0 } })).not.toHaveProperty("aggregateRating");
+    const ld = supplierOrganizationJsonLd({ ...s, rating: { average: 4.3, count: 12 } });
+    expect(ld.aggregateRating).toEqual({
+      "@type": "AggregateRating",
+      ratingValue: "4.3",
+      reviewCount: 12,
+      bestRating: "5",
+      worstRating: "1",
+    });
+    expect(supplierOrganizationJsonLd({ ...s, rating: { average: 5, count: 1 } }).aggregateRating).toMatchObject({ ratingValue: "5.0" });
+    expect(JSON.stringify(ld)).not.toMatch(/"review"|trust/i);
+  });
 });

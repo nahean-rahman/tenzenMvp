@@ -7,9 +7,9 @@ import {
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
   pdfFile,
-  pngFile,
   signIn,
   signInFresh,
+  uploadFactoryEvidence,
   uploadInChecklist,
 } from "./helpers";
 
@@ -141,6 +141,11 @@ test.describe("@WF-031 @WF-032 @WF-033 supplier registration journey", () => {
       buffer: Buffer.from("not a document"),
     });
     await expect(own).toContainText("Unsupported type");
+    // …and the real ownership proof is uploaded: Submit for review needs every document of the requested level
+    // (FF_VERIFICATION_SUBMIT_CHECK, B-49 (a) approved).
+    // (The upload panel is still open after the refused file.)
+    await own.locator('input[type="file"]').setInputFiles(pdfFile("ownership.pdf"));
+    await expect(own).toHaveAttribute("data-status", "pending_review");
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
     await card.getByTestId("registration-continue").click();
@@ -171,13 +176,7 @@ test.describe("@WF-031 @WF-032 @WF-033 supplier registration journey", () => {
     await expect(card.getByText("Choose the unit for the monthly capacity.")).toBeVisible();
     await pick(page, card, "Capacity unit", "Pieces");
     await card.getByLabel("Certifications held").fill("ISO 9001:2015, OEKO-TEX Standard 100");
-    const photos = await uploadInChecklist(
-      page,
-      "registration-factory-documents",
-      "factory_evidence",
-      pngFile(),
-    );
-    await expect(photos).toHaveAttribute("data-status", "pending_review");
+    await uploadFactoryEvidence(page);
 
     // Team invite (TEAM-02).
     const team = page.getByTestId("team-panel");

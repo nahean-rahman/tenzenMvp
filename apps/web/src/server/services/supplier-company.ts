@@ -8,6 +8,7 @@ import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
   DOCUMENT_KIND_LABELS,
   LEGAL_LOCK_CASE_STATUSES,
+  MIN_REGISTRATION_FACTORY_PHOTOS,
   PROVIDED_DOCUMENT_STATUSES,
   VERIFICATION_EXPIRY_WARNING_DAYS,
   SUPPLIER_LEGAL_FIELDS,
@@ -40,6 +41,7 @@ import { notifyStaff } from "./verification-notify";
 import { quotedUserText, type PendingNotificationEmail } from "../notify/registry";
 import { getFlags } from "../flags";
 import { queueBankChangedAlert, sendBankChangedEmails } from "./finance/bank-alerts";
+import { assertSuspendedSupplierMayWrite } from "./supplier-suspension";
 
 type BankInput = z.infer<typeof bankAccountInputSchema>;
 type LegalInput = z.infer<typeof supplierLegalSchema>;
@@ -286,13 +288,46 @@ export async function companyView(tx: DbOrTx, companyId: string, includeBank: bo
   return { row: c, dto: companyDto(c, docs, vcase, bank, urls) };
 }
 
-function onboardingDto(view: Awaited<ReturnType<typeof companyView>>, extra: Record<string, unknown> = {}) {
+/** Registration rules in force for SONB-01..04 (flag-dependent, read once per request outside the transaction). */
+interface RegistrationRules {
+  /** BR-PRD-14 / B-39 (FF_PRODUCT_LIFECYCLE_EXT): factory photos SONB-04 needs (0 = no minimum). */
+  minFactoryPhotos: number;
+}
+
+async function registrationRules(): Promise<RegistrationRules> {
+  return { minFactoryPhotos: (await getFlags()).FF_PRODUCT_LIFECYCLE_EXT ? MIN_REGISTRATION_FACTORY_PHOTOS : 0 };
+}
+
+/**
+ * Factory photos of a supplier (B-39): verification documents of kind `factory_evidence` whose file is an image and
+ * that were not rejected. A lease or ownership PDF is still factory evidence for verification, but not a photo.
+ */
+async function factoryPhotoCount(tx: DbOrTx, supplierId: string): Promise<number> {
+  return tx.document.count({
+    where: {
+      ownerType: "supplier_company",
+      ownerId: supplierId,
+      kind: "factory_evidence",
+      deletedAt: null,
+      status: { notIn: ["not_uploaded", "rejected"] },
+      fileObject: { mime: { startsWith: "image/" } },
+    },
+  });
+}
+
+async function onboardingDto(
+  tx: DbOrTx,
+  view: Awaited<ReturnType<typeof companyView>>,
+  rules: RegistrationRules,
+  extra: Record<string, unknown> = {},
+) {
   const c = view.row;
   const steps = completedSteps(c);
   const nextStep = c.onboardingCompletedAt
     ? null
     : (ONBOARDING_STEPS.find((s) => !steps.includes(s)) ?? ("terms" as const));
-  return { company: view.dto, completedSteps: steps, nextStep, bankAccount: view.dto.bankAccount, ...extra };
+  const factoryPhotos = { minimum: rules.minFactoryPhotos, uploaded: await factoryPhotoCount(tx, c.id) };
+  return { company: view.dto, completedSteps: steps, nextStep, bankAccount: view.dto.bankAccount, factoryPhotos, ...extra };
 }
 
 // ---- validation helpers -------------------------------------------------------------------------------------------
@@ -593,6 +628,7 @@ async function createSupplierCompany(
   meta: RequestMeta,
   suffixedSlug: boolean,
 ) {
+  const rules = await registrationRules();
   return await db().$transaction(async (tx) => {
       const categoryIds = await assertCategories(tx, input.mainCategoryIds, "mainCategoryIds");
       // BR-ACC-08: a duplicate legal name is a warning, not a block.
@@ -650,7 +686,7 @@ async function createSupplierCompany(
         meta,
       });
       const view = await companyView(tx, company.id, true);
-      return onboardingDto(view, {
+      return onboardingDto(tx, view, rules, {
         warnings: duplicates > 0 ? [{ code: "duplicate_legal_name", message: "Another supplier uses this legal name." }] : [],
       });
     });
@@ -660,7 +696,7 @@ async function createSupplierCompany(
 
 export async function getSupplierOnboarding(ctx: SessionContext) {
   const m = supplierMembership(ctx);
-  return onboardingDto(await companyView(db(), m.companyId, holds(ctx, m, "supplier.bank.manage")));
+  return onboardingDto(db(), await companyView(db(), m.companyId, holds(ctx, m, "supplier.bank.manage")), await registrationRules());
 }
 
 function assertInOnboarding(c: CompanyRow, attemptedAction: string) {
@@ -675,6 +711,7 @@ function assertInOnboarding(c: CompanyRow, attemptedAction: string) {
 export async function saveSupplierOnboardingStep(ctx: SessionContext, input: SupplierOnboardingStepInput, meta: RequestMeta) {
   const m = supplierMembership(ctx);
   const actor = actorOf(ctx, "supplier");
+  const rules = await registrationRules();
   return db().$transaction(async (tx) => {
     const c = await tx.supplierCompany.findFirst({ where: { id: m.companyId, deletedAt: null } });
     if (!c) throw notFound("Supplier company");
@@ -773,7 +810,7 @@ export async function saveSupplierOnboardingStep(ctx: SessionContext, input: Sup
       await openReReview(tx, c, vcase, held, actor, m.companyName, meta, input.version + 1);
     }
     // Review M1 NF-8: the fields this save sent to re-verification (the response carries the live values).
-    return onboardingDto(await companyView(tx, c.id, holds(ctx, m, "supplier.bank.manage")), {
+    return onboardingDto(tx, await companyView(tx, c.id, holds(ctx, m, "supplier.bank.manage")), rules, {
       heldForReview: Object.keys(held),
     });
   });
@@ -782,6 +819,7 @@ export async function saveSupplierOnboardingStep(ctx: SessionContext, input: Sup
 export async function completeSupplierOnboarding(ctx: SessionContext, meta: RequestMeta) {
   const m = supplierMembership(ctx);
   const actor = actorOf(ctx, "supplier");
+  const rules = await registrationRules();
   return db().$transaction(async (tx) => {
     const c = await tx.supplierCompany.findFirst({ where: { id: m.companyId, deletedAt: null } });
     if (!c) throw notFound("Supplier company");
@@ -797,6 +835,22 @@ export async function completeSupplierOnboarding(ctx: SessionContext, meta: Requ
         missing.map((s) => ({ path: "step", code: "step_incomplete", message: `Complete the ${s.replace("_", " & ")} step first.` })),
         "Complete the required registration steps first.",
       );
+    }
+    // BR-PRD-14 / B-39 (FF_PRODUCT_LIFECYCLE_EXT, approved D-31): registration needs at least 4 factory photos (WF-033).
+    if (rules.minFactoryPhotos > 0) {
+      const uploaded = await factoryPhotoCount(tx, c.id);
+      if (uploaded < rules.minFactoryPhotos) {
+        throw validationFailed(
+          [
+            {
+              path: "documents.factory_evidence",
+              code: "factory_photos_minimum",
+              message: `Upload at least ${rules.minFactoryPhotos} factory photos (${uploaded} uploaded).`,
+            },
+          ],
+          `Upload at least ${rules.minFactoryPhotos} factory photos before finishing registration.`,
+        );
+      }
     }
     const at = now();
     // Conditional on "still in onboarding" so two concurrent completions cannot both succeed.
@@ -833,7 +887,7 @@ export async function completeSupplierOnboarding(ctx: SessionContext, meta: Requ
       },
       meta,
     });
-    return onboardingDto(await companyView(tx, c.id, holds(ctx, m, "supplier.bank.manage")));
+    return onboardingDto(tx, await companyView(tx, c.id, holds(ctx, m, "supplier.bank.manage")), rules);
   });
 }
 
@@ -847,6 +901,7 @@ export async function getSupplierCompany(ctx: SessionContext) {
 type LegalSnapshot = { legalName: string; legal: ReturnType<typeof legalDto> };
 
 export async function updateSupplierCompany(ctx: SessionContext, input: SupplierCompanyUpdateInput, meta: RequestMeta) {
+  await assertSuspendedSupplierMayWrite(ctx, "company_profile"); // BR-SUP-06 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS)
   const m = supplierMembership(ctx);
   const legalFields = SUPPLIER_LEGAL_FIELDS.filter((f) => input[f] !== undefined);
   if (legalFields.length && !holds(ctx, m, "supplier.company.legal.manage")) {

@@ -42,7 +42,7 @@ export const DISPUTE_SIDE_VALUES = ["buyer", "supplier", "staff"] as const;
 export type DisputeSide = (typeof DISPUTE_SIDE_VALUES)[number];
 export const disputeSideSchema = z.enum(DISPUTE_SIDE_VALUES);
 
-/** components/schemas/DisputePriority: BR-DSP-14 proposed (B-31, FF_DISPUTE_MEDIATION): returned only with the flag on */
+/** components/schemas/DisputePriority: BR-DSP-14 (B-31, approved D-31, ungated), set by Disputes staff (ADSP-14) */
 export const DISPUTE_PRIORITY_VALUES = ["low", "medium", "high"] as const;
 export type DisputePriority = (typeof DISPUTE_PRIORITY_VALUES)[number];
 export const disputePrioritySchema = z.enum(DISPUTE_PRIORITY_VALUES);
@@ -234,6 +234,12 @@ export const disputeAssignRequestSchema = z.strictObject({
   ownerId: uuidSchema,
 });
 export type DisputeAssignRequestInput = z.input<typeof disputeAssignRequestSchema>;
+
+/** components/schemas/DisputePriorityRequest (ADSP-14, BR-DSP-14) */
+export const disputePriorityRequestSchema = z.strictObject({
+  priority: disputePrioritySchema,
+});
+export type DisputePriorityRequestInput = z.input<typeof disputePriorityRequestSchema>;
 
 /** components/schemas/DisputeCreate */
 export const disputeCreateSchema = z.strictObject({
@@ -433,6 +439,7 @@ export const DISPUTE_AUDIT_EVENTS = [
   "dispute.investigation_started",
   "dispute.message_posted",
   "dispute.opened",
+  "dispute.priority_changed",
   "dispute.proposal_agreed",
   "dispute.proposal_shared",
   "dispute.resolved",

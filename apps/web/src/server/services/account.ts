@@ -22,6 +22,7 @@ const userSelect = {
   locale: true,
   currency: true,
   timezone: true,
+  units: true,
   twoFactorEnabled: true,
   signupAccountType: true,
   createdAt: true,
@@ -38,19 +39,11 @@ export function canonicalTimeZone(tz: string): string | null {
 }
 
 export async function updateMe(ctx: SessionContext, input: MeUpdateInput, meta: RequestMeta) {
-  if (input.units !== undefined) {
-    // BR-ACC-16 is proposed (FF_UNIT_PREFERENCE, B-64): with the flag off there is no units setting. The column waits
-    // for the flag (CTO decision D11 f), so the value is refused either way until database-engineer adds `User.units`.
-    const flags = await getFlags();
-    throw validationFailed([
-      {
-        path: "units",
-        code: flags.FF_UNIT_PREFERENCE ? "not_supported" : "unavailable",
-        message: flags.FF_UNIT_PREFERENCE
-          ? "Units can't be saved yet. Measurements show as listed by the supplier."
-          : "The units preference is not available.",
-      },
-    ]);
+  const unitsOn = (await getFlags()).FF_UNIT_PREFERENCE;
+  if (input.units !== undefined && !unitsOn) {
+    // BR-ACC-16 (B-64 (a), approved D-31) runs only with FF_UNIT_PREFERENCE on: with the flag off there is no units
+    // setting, so the value is refused and nothing is stored.
+    throw validationFailed([{ path: "units", code: "unavailable", message: "The units preference is not available." }]);
   }
   let timezone: string | undefined;
   if (input.timezone !== undefined) {
@@ -64,6 +57,7 @@ export async function updateMe(ctx: SessionContext, input: MeUpdateInput, meta: 
     ...(input.locale !== undefined ? { locale: input.locale } : {}),
     ...(input.currency !== undefined ? { currency: input.currency } : {}),
     ...(timezone !== undefined ? { timezone } : {}),
+    ...(input.units !== undefined ? { units: input.units } : {}),
   };
   return db().$transaction(async (tx) => {
     const before = await tx.user.findUniqueOrThrow({ where: { id: ctx.user.id }, select: userSelect });
@@ -71,7 +65,7 @@ export async function updateMe(ctx: SessionContext, input: MeUpdateInput, meta: 
     for (const [k, v] of Object.entries(wanted)) {
       if ((before as Record<string, unknown>)[k] !== v) data[k] = v;
     }
-    if (Object.keys(data).length === 0) return meUserDto(before as SessionUser);
+    if (Object.keys(data).length === 0) return meUserDto(before as SessionUser, unitsOn);
     const after = await tx.user.update({ where: { id: ctx.user.id }, data, select: userSelect });
     await audit(tx, {
       actor: actorOf(ctx),
@@ -82,7 +76,7 @@ export async function updateMe(ctx: SessionContext, input: MeUpdateInput, meta: 
       after: data,
       meta,
     });
-    return meUserDto(after as SessionUser);
+    return meUserDto(after as SessionUser, unitsOn);
   });
 }
 

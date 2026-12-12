@@ -1,7 +1,8 @@
 // WF-070 Shipment Monitoring (`/admin/shipments`) and WF-098 shipment detail (`/admin/shipments/:id`) (T4-35; spec 06
 // §10; ASHP-01…05, AORD-06; BR-SHP-02/03/05/08, BR-ORD-15; CTO D2, D3; B-23, B-32). Covers: the 06 §10 tabs with
 // counts, the exception column (supplier-reported delay with its reason and new ETA, missing tracking, awaiting
-// confirmation), Top Exception Causes from the BR-SHP-03 reasons, no on-time chart (FF_SUPPLIER_METRICS off), search
+// confirmation), Top Exception Causes from the BR-SHP-03 reasons, the On-time Performance chart (shown only with
+// FF_SUPPLIER_METRICS on, B-23 approved D-31; the test checks whichever state the server reports), search
 // and the filtered-empty state; the detail with FF_SHIPMENT_INCIDENTS off (no EXC- incident): tracker, parties,
 // delivery and payment status without amounts; Nudge supplier, Add ops note, Put order on hold, Mark delivered with
 // evidence (the order steps to Delivered) and Nudge buyer to confirm, each with its audit row; the role matrix
@@ -13,8 +14,9 @@ import { expectNoAxeViolations, expectNoHorizontalOverflow, expectTableFitsBox }
 import { NEEDS_DB, NEEDS_STAFF_FIXTURE, REMOTE, STAFF_FIXTURE_AVAILABLE } from "../remote";
 import { releaseStaffFixtures } from "../auth/staff-api";
 import { pdfFile } from "../supplier/helpers";
-import { apiPost, auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
+import { apiPost, auditRows, db, expectSupportConsoleOnly, loaded, ready, shown, staffPage } from "./fixtures";
 import { isoDay, makeOrder, makeShipment, parties, token } from "./order-fixtures";
+import { flagsOn } from "./d31-flags";
 
 // T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
 test.afterAll(async () => releaseStaffFixtures());
@@ -56,6 +58,9 @@ async function listedIds(page: Page): Promise<string[]> {
 }
 
 const reason = "Carrier confirmed delivery by phone (fictional)";
+const DAY = 86_400_000;
+/** `YYYY-MM-DD` (UTC) of an epoch-ms instant. */
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** A delayed In Transit shipment, a departed one without tracking, and a delivered unconfirmed one. */
 async function monitorFixture() {
@@ -81,7 +86,7 @@ async function monitorFixture() {
 }
 
 test.describe("@WF-070 shipment monitoring", () => {
-  test("@WF-070 tabs with counts, exception column, top causes, no on-time chart, search and empty states", async ({
+  test("@WF-070 tabs with counts, exception column, top causes, search and empty states", async ({
     page,
   }) => {
     test.skip(REMOTE, NEEDS_DB);
@@ -125,12 +130,11 @@ test.describe("@WF-070 shipment monitoring", () => {
     );
 
     // Top Exception Causes: the server counts the BR-SHP-03 reasons over the search (ASHP-01 `exceptionCauses`,
-    // T4-35b); the on-time chart stays hidden (FF_SUPPLIER_METRICS off).
+    // T4-35b). The on-time chart has its own test below (it follows FF_SUPPLIER_METRICS).
     await expect(page.getByTestId("causes").locator("li")).toHaveCount(1);
     await expect(page.getByTestId("causes").locator('[data-reason="customs"]')).toHaveText(
       /Customs\s*1$/,
     );
-    await expect(page.getByText("On-time Performance")).toHaveCount(0);
     await checkPage(page);
 
     for (const [label, id] of [
@@ -161,18 +165,69 @@ test.describe("@WF-070 shipment monitoring", () => {
     await expect(page).toHaveURL(new RegExp(`/admin/shipments/${f.delayed}$`));
   });
 
-  test("@WF-070 roles: Finance and Support read; Verification and Moderator are denied (page and API)", async ({
+  test("@WF-070 On-time Performance chart follows FF_SUPPLIER_METRICS (BR-ADM-08, B-23 approved D-31)", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    test.setTimeout(180_000);
+    // This week's Monday 00:00 UTC (ISO week) and last week's: one delayed delivery this week (ETA was the Sunday
+    // before) and one on-time delivery last week (delivered on its ETA day).
+    const now = new Date();
+    const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - ((now.getUTCDay() + 6) % 7) * DAY;
+    const p = await parties();
+    const late = await makeShipment((await makeOrder(p, "delivered")).id, "delivered", { eta: dayOf(monday - DAY) });
+    const onTime = await makeShipment((await makeOrder(p, "delivered")).id, "delivered", { eta: dayOf(monday - 7 * DAY) });
+    await db.shipment.update({ where: { id: late.id }, data: { deliveredAt: new Date(monday) } });
+    await db.shipment.update({ where: { id: onTime.id }, data: { deliveredAt: new Date(monday - 7 * DAY + 3_600_000) } });
+
+    await staffPage(page, ["operations"]);
+    const config = await (await page.request.get("/api/v1/config")).json();
+    await open(page, `/admin/shipments?q=${p.tok}`);
+    await expect(page.getByTestId("top-causes")).toBeVisible();
+    if (!config.features.FF_SUPPLIER_METRICS) {
+      // Flag off: no chart and no on-time numbers (B-23 off-behaviour).
+      await expect(page.getByTestId("on-time-performance")).toHaveCount(0);
+      await expect(page.getByText("On-time Performance")).toHaveCount(0);
+      return;
+    }
+    const card = page.getByTestId("on-time-performance");
+    await expect(card.getByRole("heading", { name: "On-time Performance" })).toBeVisible();
+    await expect(card.getByRole("list", { name: "Legend" })).toHaveText(/On time\s*Delayed/);
+    await card.getByText("Show data table").click();
+    const rows = card.locator("tbody tr");
+    await expect(rows).toHaveCount(4);
+    // Oldest first: W-3, W-2, last week (1 on time), this week (1 delayed).
+    await expect(rows.nth(2).locator("td")).toHaveText(["1", "0"]);
+    await expect(rows.nth(3).locator("td")).toHaveText(["0", "1"]);
+    await expect(rows.nth(0).locator("td")).toHaveText(["0", "0"]);
+    await checkPage(page);
+    // A search with no shipments: the card shows its empty state.
+    await open(page, `/admin/shipments?q=${token()}`);
+    await expect(
+      page.getByTestId("on-time-performance").getByText("No shipments with an ETA were delivered in the last 4 weeks."),
+    ).toBeVisible();
+  });
+
+  test("@WF-070 roles: Finance reads; Support has no Admin console (B-46); Verification and Moderator are denied (page and API)", async ({
     browser,
   }) => {
     test.skip(REMOTE, NEEDS_DB);
     test.setTimeout(180_000);
     const f = await monitorFixture();
-    for (const role of ["finance", "support"] as const) {
-      const page = await rolePage(browser, [role]);
-      await open(page, `/admin/shipments?q=${f.p.tok}`);
-      await expect(shown(page.getByTestId(`open-${f.delayed}`)), role).toBeVisible();
-      await page.context().close();
+    const fin = await rolePage(browser, ["finance"]);
+    await open(fin, `/admin/shipments?q=${f.p.tok}`);
+    await expect(shown(fin.getByTestId(`open-${f.delayed}`)), "finance").toBeVisible();
+    await fin.context().close();
+    // B-46 (approved D-31, FF_SUPPORT_NO_ADMIN_CONSOLE): a support-only user holds no Admin console.
+    const sup = await rolePage(browser, ["support"]);
+    for (const path of [`/admin/shipments?q=${f.p.tok}`, `/admin/shipments/${f.delayed}`]) {
+      await sup.goto(path);
+      await ready(sup);
+      await expectSupportConsoleOnly(sup, path);
+      await expect(sup.getByTestId("shipment-monitor")).toHaveCount(0);
+      await expect(sup.getByTestId("shipment-detail")).toHaveCount(0);
     }
+    await sup.context().close();
     for (const role of ["verification", "moderator"] as const) {
       const page = await rolePage(browser, [role]);
       for (const path of ["/admin/shipments", `/admin/shipments/${f.delayed}`]) {
@@ -254,8 +309,8 @@ test.describe("@WF-098 shipment detail", () => {
     await expect(page.getByTestId("shipment-buyer")).toContainText(p.buyerName);
     await expect(page.getByTestId("shipment-supplier")).toContainText(p.supplierName);
     await expect(page.getByTestId("shipment-detail")).toContainText("Maersk (fictional)");
-    // FF_SHIPMENT_INCIDENTS off: no EXC- incident record, severity or incident timeline.
-    await expect(page.getByTestId("shipment-detail")).not.toContainText("EXC-");
+    // FF_SHIPMENT_INCIDENTS off: no EXC- incident record, severity or incident timeline (on: wf-069-098-d31-orders).
+    if (!(await flagsOn(["FF_SHIPMENT_INCIDENTS"]))) await expect(page.getByTestId("shipment-detail")).not.toContainText("EXC-");
     await expect(page.getByTestId("shipment-delivery")).not.toContainText("$");
     await expect(page.getByTestId("action-nudge_buyer")).toHaveCount(0);
     await checkPage(page);
@@ -381,7 +436,8 @@ test.describe("@WF-098 shipment detail", () => {
     const p = await parties();
     const o = await makeOrder(p, "shipped");
     const s = await makeShipment(o.id, "departed");
-    await staffPage(page, ["support"]);
+    // B-46 (approved D-31): a support-only user holds no Admin console; Finance reads shipments without actions.
+    await staffPage(page, ["finance"], "ship-states");
     let release: () => void = () => {};
     const held = new Promise<void>((r) => (release = r));
     let fail = true;

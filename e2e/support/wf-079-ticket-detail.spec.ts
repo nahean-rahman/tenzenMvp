@@ -100,6 +100,63 @@ test.describe("@WF-079 ticket detail journeys", () => {
     expect((await ticketAudit(t.id)).length).toBeGreaterThanOrEqual(2); // created + assigned
   });
 
+  test("@WF-079 unassign an Assigned ticket: back to Open in the queue, assignee cleared, audited (TKT-17, B-30)", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    const me = await staffSession(page, ["support"], "unassign");
+    const buyer = await makeBuyer("unassign");
+    const t = await createTicket(page, buyer, { subject: "Return label for a damaged carton" });
+    await assign(page, t.id, me.id);
+
+    await openTicket(page, t.id);
+    await expect(detail(page)).toHaveAttribute("data-status", "assigned");
+    await page.getByTestId("ticket-unassign").click();
+    const dialog = page.getByRole("dialog", { name: `Unassign ${t.id}` });
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("unassign-note").fill("Needs the logistics desk instead.");
+    await expectNoAxeViolations(page);
+    await page.getByTestId("unassign-form-confirm").click();
+    await expect(toast(page, `${t.id} is back in the queue`)).toBeVisible();
+    await expect(detail(page)).toHaveAttribute("data-status", "open");
+    await expect(page.getByTestId("ticket-assignee")).toHaveText("Unassigned");
+    await expect(page.getByTestId("ticket-unassign")).toHaveCount(0);
+    await expectFocusKept(page);
+
+    const row = await db.ticket.findUniqueOrThrow({ where: { publicId: t.id } });
+    expect(row).toMatchObject({ status: "open", assigneeId: null });
+    expect(await ticketAudit(t.id)).toContain("ticket.unassigned");
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("@WF-079 View as Requester: a support-only agent starts the read-only view from the ticket (IMP-01, B-46)", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    await staffSession(page, ["support"], "viewas");
+    const buyer = await makeBuyer("viewas");
+    const t = await createTicket(page, buyer, { subject: "My dashboard shows the wrong totals" });
+
+    await openTicket(page, t.id);
+    const button = page.getByTestId("ticket-view-as");
+    await expect(button).toHaveText("View as Requester (Read-only)");
+    await button.click();
+    await expect(page.getByRole("heading", { name: `View as ${buyer.name}?` })).toBeVisible();
+    await page.getByTestId("ticket-view-as-dialog-reason").fill(`Fictional e2e: checking ${t.id}`);
+    await expectNoAxeViolations(page);
+    await page.getByTestId("ticket-view-as-dialog-confirm").click();
+
+    await expect(page).toHaveURL(/\/buyer$/);
+    const banner = page.getByTestId("impersonation-banner");
+    await expect(banner).toContainText(`You are viewing as ${buyer.name}`);
+    const started = await db.auditLog.findMany({ where: { action: "impersonation.started" }, select: { metadata: true } });
+    expect(
+      started.some((r) => (r.metadata as { reason?: string } | null)?.reason === `Fictional e2e: checking ${t.id}`),
+    ).toBe(true);
+    await page.getByTestId("impersonation-end").click();
+    await expect(page.getByTestId("impersonation-banner")).toHaveCount(0);
+  });
+
   test("@WF-079 reply and internal note: the requester sees the reply, never the note (TKT-09, BR-TKT-08)", async ({
     page,
     browser,

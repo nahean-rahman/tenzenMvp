@@ -9,6 +9,7 @@
 // own: header Post RFQ + Find Suppliers, Active Shipments with Track All (BSHP-03 `tab=active`), Recent activity (the
 // latest order updates, ORD-05 `sort=updated_desc`), Quick actions, and Saved suppliers (SAVE-01 `itemType=supplier`).
 import { Heart, History, LayoutDashboard, Truck } from "lucide-react";
+import { useDisplayUnits } from "@/components/units/display-units";
 import { useMemo, type ReactNode } from "react";
 import {
   Button,
@@ -659,6 +660,7 @@ function RecentRfqsInquiries({ data }: { data: Data }) {
 }
 
 function SavedProductCard({ p }: { p: ProductCardDto }) {
+  const units = useDisplayUnits();
   const target = useMemo<InquiryTarget>(
     () => ({
       supplier: { id: p.supplier.id, name: p.supplier.name, href: supplierHref(p.supplier) },
@@ -669,7 +671,7 @@ function SavedProductCard({ p }: { p: ProductCardDto }) {
   const inquiry = useInquiryAction(target, { resume: false, label: PRODUCT_CARD_INQUIRY_LABEL });
   return (
     <ProductCard
-      {...productCardProps(p)}
+      {...productCardProps(p, units)}
       headingLevel={3}
       linkComponent={Link}
       primaryAction={inquiry}

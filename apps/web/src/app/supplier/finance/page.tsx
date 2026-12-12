@@ -23,6 +23,7 @@ export default async function SupplierFinancePage({
       key={status ?? ""}
       canExport={r.canExport}
       platformFee={r.platformFee}
+      ledger={r.ledger}
       initialStatus={status}
     />
   );

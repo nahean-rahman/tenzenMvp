@@ -171,7 +171,10 @@ async function pending(
   });
 }
 
-/** A Delivered, unconfirmed order delivered at `deliveredAt` (due = + 7 days) with an `awaiting` payment record. */
+/**
+ * A Delivered, unconfirmed order delivered at `deliveredAt` (due = + 7 days) with an `awaiting` payment record (or the
+ * given status; `received` = received in full).
+ */
 async function delivered(
   deliveredAt: Date,
   over: { status?: OrderStatus; dispute?: boolean; payment?: PaymentStatus | null } = {},
@@ -217,6 +220,11 @@ async function delivered(
             amountMinor: 250_000n,
             currency: "USD",
             status: over.payment ?? "awaiting",
+            // A `received` row records its received amount (PAY-03 always does): B-13 (approved D-31,
+            // FF_PAYMENT_INSTALMENTS) needs the full amount received before Pending Clearance.
+            ...(over.payment === "received"
+              ? { receivedAmountMinor: 250_000n, receivedAt: new Date(deliveredAt.getTime() - DAY) }
+              : {}),
           },
         });
   return { order: o, payment: p };
@@ -285,9 +293,14 @@ describe("CRON-04 orders-auto-cancel (BR-ORD-05)", () => {
     });
     expect(a.actorRole).toBe("system");
     expect(a.actorId).toBeNull();
+    // FF_NOTIFY_EXTRA is on by default (B-36 approved, D-31): the run 1 minute before the deadline also wrote the
+    // BR-NOT-19 24-hour warning event.
     expect(
       (await eventsOf(o.id)).map((e) => [e.kind, e.fromStatus, e.toStatus, e.actorKind]),
-    ).toEqual([["status_changed", "pending_supplier_acceptance", "cancelled", "system"]]);
+    ).toEqual([
+      ["deadline_warning", null, null, "system"],
+      ["status_changed", "pending_supplier_acceptance", "cancelled", "system"],
+    ]);
     expect(
       (await noticesOf("order.auto_cancelled_buyer", o.publicId)).map((n) => n.userId),
     ).toEqual([buyerOwner]);
@@ -457,23 +470,25 @@ describe("CRON-04 orders-auto-cancel (BR-ORD-05)", () => {
     expect((await runCancel(deadline)).affectedIds).toEqual([o.publicId]);
   });
 
-  it("BR-NOT-19 24-hour warning only with FF_NOTIFY_EXTRA on, once per deadline value", async () => {
+  it("BR-NOT-19 24-hour warning with FF_NOTIFY_EXTRA on (B-36 approved, D-31), once per deadline value; none with it off", async () => {
     const submitted = nextWindow();
     const o = await pending(submitted);
     const deadline = new Date(submitted.getTime() + 5 * DAY);
     const inWindow = new Date(deadline.getTime() - 23 * 3_600_000);
-    await runCancel(inWindow);
-    expect(await noticesOf("order.acceptance_warning", o.publicId)).toHaveLength(0);
-    await withFlag("FF_NOTIFY_EXTRA", true, async () => {
-      await runCancel(new Date(deadline.getTime() - 25 * 3_600_000)); // outside (at, at + 24 h]
-      expect(await noticesOf("order.acceptance_warning", o.publicId)).toHaveLength(0);
+    // Off branch (production keeps FF_NOTIFY_EXTRA off): no warning inside the window.
+    await withFlag("FF_NOTIFY_EXTRA", false, async () => {
       await runCancel(inWindow);
-      await runCancel(new Date(inWindow.getTime() + 3_600_000));
-      expect(
-        (await noticesOf("order.acceptance_warning", o.publicId)).map((n) => n.userId),
-      ).toEqual([supplierOwner]);
-      expect((await eventsOf(o.id)).filter((e) => e.kind === "deadline_warning")).toHaveLength(1);
     });
+    expect(await noticesOf("order.acceptance_warning", o.publicId)).toHaveLength(0);
+    // Approved default (flag on).
+    await runCancel(new Date(deadline.getTime() - 25 * 3_600_000)); // outside (at, at + 24 h]
+    expect(await noticesOf("order.acceptance_warning", o.publicId)).toHaveLength(0);
+    await runCancel(inWindow);
+    await runCancel(new Date(inWindow.getTime() + 3_600_000));
+    expect(
+      (await noticesOf("order.acceptance_warning", o.publicId)).map((n) => n.userId),
+    ).toEqual([supplierOwner]);
+    expect((await eventsOf(o.id)).filter((e) => e.kind === "deadline_warning")).toHaveLength(1);
     expect((await runCancel(deadline)).affectedIds).toEqual([o.publicId]);
   });
 });
@@ -482,7 +497,8 @@ describe("CRON-04 orders-auto-cancel (BR-ORD-05)", () => {
 describe("CRON-05 orders-auto-confirm (BR-ORD-16, D1)", () => {
   it("boundary: 1 minute before 7 days nothing; at exactly 7 days → confirmed, payment pending_clearance, notices", async () => {
     const deliveredAt = nextWindow();
-    const { order: o, payment: p } = await delivered(deliveredAt);
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS on): Pending Clearance needs the full amount received.
+    const { order: o, payment: p } = await delivered(deliveredAt, { payment: "received" });
     const due = new Date(deliveredAt.getTime() + 7 * DAY);
 
     expect((await runConfirm(new Date(due.getTime() - MIN))).affectedIds).not.toContain(o.publicId);
@@ -555,29 +571,57 @@ describe("CRON-05 orders-auto-confirm (BR-ORD-16, D1)", () => {
     );
   });
 
-  it("a payment record already `received` also moves; no payment record → one is created then moved (D1)", async () => {
+  it("a payment record already `received` (in full) moves; B-13 on: an `awaiting` or newly created record stays Awaiting; B-13 off (production): both move (D1)", async () => {
     const deliveredAt = nextWindow();
     const due = new Date(deliveredAt.getTime() + 7 * DAY);
     const received = await delivered(deliveredAt, { payment: "received" });
+    const awaiting = await delivered(deliveredAt);
     const none = await delivered(deliveredAt, { payment: null });
+    // Approved default (B-13, FF_PAYMENT_INSTALMENTS on): Pending Clearance requires the full amount Payment Received
+    // and the delivery confirmed. Every order is confirmed; only the fully received payment moves.
     const r = await runConfirm(due);
     expect([...r.affectedIds].sort()).toEqual(
-      [received.order.publicId, none.order.publicId].sort(),
+      [received.order.publicId, awaiting.order.publicId, none.order.publicId].sort(),
     );
     expect(
       (await db.payment.findUniqueOrThrow({ where: { id: received.payment!.id } })).status,
     ).toBe("pending_clearance");
+    expect(
+      (await db.payment.findUniqueOrThrow({ where: { id: awaiting.payment!.id } })).status,
+    ).toBe("awaiting");
+    expect(await auditActions(awaiting.payment!.id)).toEqual([]);
     const created = await db.payment.findMany({ where: { orderId: none.order.id } });
     expect(created.map((p) => [p.status, p.createdReason])).toEqual([
-      ["pending_clearance", "order_accepted"],
+      ["awaiting", "order_accepted"],
     ]);
+
+    // Off branch (production keeps FF_PAYMENT_INSTALMENTS off): confirmation moves an `awaiting` record, and a
+    // missing one is created then moved (D1).
+    await withFlag("FF_PAYMENT_INSTALMENTS", false, async () => {
+      const at2 = new Date(deliveredAt.getTime() - 10 * DAY);
+      const due2 = new Date(at2.getTime() + 7 * DAY);
+      const awaiting2 = await delivered(at2);
+      const none2 = await delivered(at2, { payment: null });
+      const r2 = await runConfirm(due2);
+      expect([...r2.affectedIds].sort()).toEqual(
+        [awaiting2.order.publicId, none2.order.publicId].sort(),
+      );
+      expect(
+        (await db.payment.findUniqueOrThrow({ where: { id: awaiting2.payment!.id } })).status,
+      ).toBe("pending_clearance");
+      const created2 = await db.payment.findMany({ where: { orderId: none2.order.id } });
+      expect(created2.map((p) => [p.status, p.createdReason])).toEqual([
+        ["pending_clearance", "order_accepted"],
+      ]);
+    });
   });
 
   it("parallel buyer confirm vs the job route: exactly one confirmation and one payment move", async () => {
     for (let i = 0; i < 3; i += 1) {
       const deliveredAt = nextWindow();
       const due = new Date(deliveredAt.getTime() + 7 * DAY);
-      const { order: o, payment: p } = await delivered(deliveredAt);
+      // Received in full, so both confirmation paths move it under B-13 (FF_PAYMENT_INSTALMENTS on in the job route).
+      const { order: o, payment: p } = await delivered(deliveredAt, { payment: "received" });
       await Promise.allSettled([
         runTradeTransaction(
           (t) => confirmDelivery(t, o.id, buyer("buyer.orders.confirm_delivery")),

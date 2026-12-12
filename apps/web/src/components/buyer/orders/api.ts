@@ -25,7 +25,11 @@ import type {
   shipmentPageSchema,
   shipmentSchema,
   shipmentSummarySchema,
+  supplierReviewCreateSchema,
+  supplierReviewSchema,
 } from "@tenzen/shared";
+
+type SupplierReviewCreateInput = z.infer<typeof supplierReviewCreateSchema>;
 import type { UploadContext } from "@tenzen/ui";
 import { uploadFile, type ApiFailure, type ApiResult, type FieldIssue } from "@/components/supplier/api";
 import { orderRequest as request, requestOrder } from "./request-order-api";
@@ -108,6 +112,16 @@ export const confirmDelivery = (orderId: string, body: ConfirmDeliveryInput, ide
 export const reorder = (orderId: string, idempotencyKey: string) =>
   request<ReorderResult>(`/api/v1/buyer/orders/${enc(orderId)}/reorder`, {
     body: {},
+    idempotencyKey,
+  });
+
+// ---- ORD-14 review supplier (BR-ORD-26, FF_SUPPLIER_REVIEWS) --------------------------------------------------------
+
+export type SupplierReview = z.infer<typeof supplierReviewSchema>;
+
+export const reviewSupplier = (orderId: string, body: SupplierReviewCreateInput, idempotencyKey: string) =>
+  request<SupplierReview>(`/api/v1/buyer/orders/${enc(orderId)}/review`, {
+    body,
     idempotencyKey,
   });
 

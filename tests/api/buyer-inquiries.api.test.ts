@@ -285,11 +285,14 @@ describe("INQ-05 send message", () => {
     expect(r.status).toBe(201);
     const out = await json(r);
     expect(out.message).toMatchObject({ body: `Follow-up ${T}`, side: "buyer", isMine: true, isInternal: false });
-    // FF_INQUIRY_STATUS_AUTOMATION off (B-05): status unchanged.
-    expect(out.inquiry).toMatchObject({ id: inq.publicId, status: "replied" });
+    // B-05 approved (FF_INQUIRY_STATUS_AUTOMATION on): a buyer message after Replied → Awaiting Supplier, audited as
+    // the sender's move.
+    expect(out.inquiry).toMatchObject({ id: inq.publicId, status: "awaiting_supplier" });
     const audits = await auditRows(inq.id);
-    expect(audits.map((a) => a.action)).toEqual(["inquiry.message_sent"]);
-    expect(audits[0]!.actorRole).toBe("buyer:manager");
+    expect(audits.map((a) => [a.action, a.actorRole])).toEqual([
+      ["inquiry.message_sent", "buyer:manager"],
+      ["inquiry.awaiting_supplier", "buyer:manager"],
+    ]);
 
     expect((await post(postMessage, w.viewer.jar, inq.publicId, "/messages", { body: "x" })).status).toBe(403);
     const stranger = await createBuyer("inq-stranger");
@@ -334,6 +337,13 @@ describe("INQ-05 send message", () => {
     const actions = (await auditRows(inq.id)).map((a) => a.action);
     expect(actions).toEqual(["inquiry.message_sent", "inquiry.awaiting_supplier"]);
     expect((await auditRows(sent.id)).map((a) => a.action)).toEqual(["inquiry.message_sent"]);
+
+    // Off branch kept on purpose: production keeps FF_INQUIRY_STATUS_AUTOMATION off, and then the status is unchanged.
+    const offInq = await makeInquiry(w, { status: "replied" });
+    await withFlag("FF_INQUIRY_STATUS_AUTOMATION", false, async () => {
+      expect((await json(await post(postMessage, w.owner.jar, offInq.publicId, "/messages", { body: `off ${T}` }))).inquiry.status).toBe("replied");
+    });
+    expect((await auditRows(offInq.id)).map((a) => a.action)).toEqual(["inquiry.message_sent"]);
   });
 
   it("attachments: own ready inquiry_attachment attaches; foreign, wrong purpose, pending → 422; attached elsewhere → 409", async () => {
@@ -371,24 +381,26 @@ describe("INQ-05 send message", () => {
     });
     try {
       await withFlag("FF_NOTIFY_INQUIRY_MESSAGES", true, async () => {
-        const off = await json(await post(postMessage, w.owner.jar, inq.publicId, "/messages", { body: `pay me at ${kw}` }));
-        const offHit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } });
-        expect(offHit).toMatchObject({ targetType: "message", action: "flag", status: "open" });
-        expect((await db.message.findUniqueOrThrow({ where: { id: off.message.id } })).heldAt).toBeNull();
-        expect(await notesOf(w.supSales.id, "inquiry.buyer_message")).toHaveLength(1);
-
-        await withFlag("FF_TRADE_HOLD", true, async () => {
-          const on = await json(await post(postMessage, w.owner.jar, inq.publicId, "/messages", { body: `again ${kw}` }));
-          const m = await db.message.findUniqueOrThrow({ where: { id: on.message.id } });
-          const hit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: on.message.id } });
-          expect(hit.action).toBe("hold");
-          expect(m.heldAt).not.toBeNull();
-          expect(m.holdFlagHitId).toBe(hit.id);
-          expect(await notesOf(w.supSales.id, "inquiry.buyer_message")).toHaveLength(1); // no second notice
-          // The sender's company still sees its held message.
-          const thread = await json(await get(messages, w.viewer.jar, inq.publicId, "/messages"));
-          expect(thread.items.map((x: { id: string }) => x.id)).toContain(on.message.id);
+        // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+        await withFlag("FF_TRADE_HOLD", false, async () => {
+          const off = await json(await post(postMessage, w.owner.jar, inq.publicId, "/messages", { body: `pay me at ${kw}` }));
+          const offHit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.message.id } });
+          expect(offHit).toMatchObject({ targetType: "message", action: "flag", status: "open" });
+          expect((await db.message.findUniqueOrThrow({ where: { id: off.message.id } })).heldAt).toBeNull();
+          expect(await notesOf(w.supSales.id, "inquiry.buyer_message")).toHaveLength(1);
         });
+
+        // B-70 approved (FF_TRADE_HOLD on): the message is held and not notified.
+        const on = await json(await post(postMessage, w.owner.jar, inq.publicId, "/messages", { body: `again ${kw}` }));
+        const m = await db.message.findUniqueOrThrow({ where: { id: on.message.id } });
+        const hit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: on.message.id } });
+        expect(hit.action).toBe("hold");
+        expect(m.heldAt).not.toBeNull();
+        expect(m.holdFlagHitId).toBe(hit.id);
+        expect(await notesOf(w.supSales.id, "inquiry.buyer_message")).toHaveLength(1); // no second notice
+        // The sender's company still sees its held message.
+        const thread = await json(await get(messages, w.viewer.jar, inq.publicId, "/messages"));
+        expect(thread.items.map((x: { id: string }) => x.id)).toContain(on.message.id);
       });
     } finally {
       await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
@@ -441,9 +453,8 @@ describe("INQ-06 read receipts", () => {
     // The buyer's own first message stays unread for the supplier.
     expect(await db.message.count({ where: { threadId: inq.id, senderId: w.owner.id, readAt: { not: null } } })).toBe(0);
     expect((await json(await post(markRead, w.viewer.jar, inq.publicId, "/read"))).markedCount).toBe(0);
-    const audits = await auditRows(inq.id);
-    expect(audits.map((a) => a.action)).toEqual(["inquiry.read"]);
-    expect(audits[0]!.actorRole).toBe("buyer:viewer");
+    // BR-GEN-24 (B-76, approved D-31): read receipts are per-user UI state, so no audit row is written.
+    expect(await auditRows(inq.id)).toEqual([]);
     const msgs = await json(await get(messages, w.owner.jar, inq.publicId, "/messages"));
     expect(msgs.items.filter((m: { side: string; readAt: string | null }) => m.side === "supplier" && m.readAt)).toHaveLength(2);
 
@@ -484,7 +495,7 @@ describe("INQ-07 request quotation", () => {
 // ---- INQ-09 ---------------------------------------------------------------------------------------------------------
 
 describe("INQ-09 close", () => {
-  it("open → closed with closedAt/closedBy and exactly one audit row; repeat 409; no supplier notice while FF_NOTIFY_TRADE_EVENTS is off", async () => {
+  it("open → closed with closedAt/closedBy and exactly one audit row; repeat 409; supplier told (FF_NOTIFY_TRADE_EVENTS, B-68)", async () => {
     const w = await world();
     const inq = await makeInquiry(w, { status: "quoted" });
     const r = await post(closeInq, w.manager.jar, inq.publicId, "/close");
@@ -499,7 +510,7 @@ describe("INQ-09 close", () => {
     expect(audits.map((a) => a.action)).toEqual(["inquiry.closed"]);
     expect(audits[0]!.before).toMatchObject({ status: "quoted" });
     expect(audits[0]!.after).toMatchObject({ status: "closed" });
-    expect(await notesOf(w.supSales.id, "inquiry.closed_supplier")).toHaveLength(0);
+    expect(await notesOf(w.supSales.id, "inquiry.closed_supplier")).toHaveLength(1);
 
     const again = await post(closeInq, w.manager.jar, inq.publicId, "/close");
     expect(again.status).toBe(409);
@@ -521,6 +532,13 @@ describe("INQ-09 close", () => {
     });
     expect(await notesOf(w.supSales.id, "inquiry.closed_supplier")).toHaveLength(1);
     expect(await notesOf(w.supFinance.id, "inquiry.closed_supplier")).toHaveLength(0);
+
+    // Off branch kept on purpose: production keeps FF_NOTIFY_TRADE_EVENTS off, and then nobody is told.
+    const quiet = await makeInquiry(w);
+    await withFlag("FF_NOTIFY_TRADE_EVENTS", false, async () => {
+      expect((await post(closeInq, w.owner.jar, quiet.publicId, "/close")).status).toBe(200);
+    });
+    expect(await notesOf(w.supSales.id, "inquiry.closed_supplier")).toHaveLength(1);
   });
 });
 
@@ -569,21 +587,23 @@ describe("INQ-01 D-09 inquiry hold (FF_TRADE_HOLD, B-70)", () => {
     };
     try {
       const before = (await notesOf(w.supSales.id, "inquiry.received")).length;
-      const off = await sendOne();
-      expect(off.heldAt).toBeNull();
-      expect((await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.id } })).action).toBe("flag");
-      expect(await notesOf(w.supSales.id, "inquiry.received")).toHaveLength(before + 1);
-
-      await withFlag("FF_TRADE_HOLD", true, async () => {
-        const on = await sendOne();
-        const hit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: on.id } });
-        expect(hit.action).toBe("hold");
-        expect(on.heldAt).not.toBeNull();
-        expect(on.holdFlagHitId).toBe(hit.id);
+      // Off branch kept on purpose: FF_TRADE_HOLD (B-70) is approved but production keeps it off.
+      await withFlag("FF_TRADE_HOLD", false, async () => {
+        const off = await sendOne();
+        expect(off.heldAt).toBeNull();
+        expect((await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: off.id } })).action).toBe("flag");
         expect(await notesOf(w.supSales.id, "inquiry.received")).toHaveLength(before + 1);
-        // The buyer still sees the held inquiry it sent.
-        expect((await get(detail, w.viewer.jar, on.publicId)).status).toBe(200);
       });
+
+      // B-70 approved (FF_TRADE_HOLD on): the inquiry is held and the supplier is not notified.
+      const on = await sendOne();
+      const hit = await db.flagHit.findFirstOrThrow({ where: { ruleId: rule.id, targetId: on.id } });
+      expect(hit.action).toBe("hold");
+      expect(on.heldAt).not.toBeNull();
+      expect(on.holdFlagHitId).toBe(hit.id);
+      expect(await notesOf(w.supSales.id, "inquiry.received")).toHaveLength(before + 1);
+      // The buyer still sees the held inquiry it sent.
+      expect((await get(detail, w.viewer.jar, on.publicId)).status).toBe(200);
     } finally {
       await db.flagRule.update({ where: { id: rule.id }, data: { enabled: false } });
     }

@@ -7,7 +7,7 @@
 // notices link to the order pages, ADR-008 item 4.7; unconditional since the M4 orders release switch was removed in T5-00). Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { FlagKey, MembershipRole } from "@tenzen/shared";
+import { orderShipToSchema, shipToSnapshotFrom, type FlagKey, type MembershipRole } from "@tenzen/shared";
 import * as listRoute from "../../apps/web/src/app/api/v1/buyer/quotations/route";
 import * as itemRoute from "../../apps/web/src/app/api/v1/buyer/quotations/[quotationId]/route";
 import * as shortlistRoute from "../../apps/web/src/app/api/v1/buyer/quotations/[quotationId]/shortlist/route";
@@ -224,7 +224,12 @@ describe("BQT-01 list and BQT-02 detail (never drafts, BR-QT-09; IDOR → 404)",
 
     const owner = await json(await getOne(b.owner.jar, q.publicId));
     expect(owner).toMatchObject({ id: q.publicId, status: "submitted", versions: [{ version: 1, isCurrent: true }], diff: null });
-    expect(owner.actions).toEqual({ shortlist: true, unshortlist: false, requestRevision: true, reject: true, accept: true, message: false });
+    // B-71 approved (FF_RFQ_MESSAGES on): the owner may message the supplier on a submitted RFQ quotation.
+    expect(owner.actions).toEqual({ shortlist: true, unshortlist: false, requestRevision: true, reject: true, accept: true, message: true });
+    // Off branch kept on purpose (production keeps FF_RFQ_MESSAGES off): no message action.
+    await withFlag("FF_RFQ_MESSAGES", false, async () => {
+      expect((await json(await getOne(b.owner.jar, q.publicId))).actions.message).toBe(false);
+    });
     const viewer = await json(await getOne(b.viewer.jar, q.publicId));
     expect(viewer.actions).toEqual({ shortlist: false, unshortlist: false, requestRevision: false, reject: false, accept: false, message: false });
 
@@ -485,7 +490,9 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       quotationId: q1.publicId,
       quotationVersion: 1,
       supplier: { id: s1.publicId },
-      shipTo: null,
+      // B-69 approved (FF_ACCEPT_SHIP_TO on): no default ship-to address here, so the RFQ destination is snapshotted.
+      // The flag-off branch (ship_to null) is covered by the BR-ORD-32 test below.
+      shipTo: { source: "rfq_destination", country: "DE", port: "Hamburg" },
     });
     expect(body.order.id).toMatch(/^ORD-/);
 
@@ -505,7 +512,7 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       currency: "USD",
       incoterm: "FOB",
       paymentTerms: "30% deposit, 70% before shipment",
-      shipTo: null,
+      shipTo: { source: "rfq_destination", country: "DE", port: "Hamburg" },
     });
     expect(o.fxRateToUsd.toString()).toBe("1");
     expect(o.acceptanceDeadline!.toISOString()).toBe(new Date(at.getTime() + 5 * DAY).toISOString());
@@ -548,8 +555,8 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       const n = (await noticesFor(m.id, "order.created_buyer")).filter((x) => x.title.includes(o.publicId));
       expect(n.map((x) => x.link)).toEqual([`/buyer/orders/${o.publicId}`]);
     }
-    // BR-NOT-20 (B-68): no Not Selected notice while FF_NOTIFY_TRADE_EVENTS is off.
-    expect((await noticesFor(s2Owner.id, "quotation.not_selected")).filter((n) => n.title.includes(q2.publicId))).toHaveLength(0);
+    // BR-NOT-20 (B-68, approved: FF_NOTIFY_TRADE_EVENTS on): the sibling supplier hears Not Selected once.
+    expect((await noticesFor(s2Owner.id, "quotation.not_selected")).filter((n) => n.title.includes(q2.publicId))).toHaveLength(1);
 
     // A later accept of a sibling is 409 (RFQ awarded / quotation not selected), and no second order.
     await expectConflict(await accept(b.owner.jar, q2.publicId), { entity: "quotation", currentStatus: "not_selected", attemptedAction: "accept" });
@@ -714,12 +721,17 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       const q1 = await mk("NL");
       const r1 = await json(await accept(owner.jar, q1.publicId));
       expect(r1.order.shipTo).toEqual({ source: "rfq_destination", country: "NL", port: "Hamburg" });
+      // Both snapshot shapes are valid OrderShipTo (the order screens read them), and equal the shared rule the accept
+      // modal shows before the buyer confirms (WF-017, shipToSnapshotFrom).
+      expect(orderShipToSchema.safeParse(r1.order.shipTo).success).toBe(true);
+      expect(r1.order.shipTo).toEqual(shipToSnapshotFrom(null, { destinationCountry: "NL", destinationPort: "Hamburg" }));
       await db.address.create({
         data: { buyerCompanyId: company.id, type: "ship_to", label: "Warehouse", line1: "Kai 1", city: "Hamburg", country: "DE", isDefault: true },
       });
       const q2 = await mk("NL");
       const r2 = await json(await accept(owner.jar, q2.publicId));
       expect(r2.order.shipTo).toMatchObject({ source: "default_address", label: "Warehouse", line1: "Kai 1", city: "Hamburg", country: "DE" });
+      expect(orderShipToSchema.safeParse(r2.order.shipTo).success).toBe(true);
       const [o2] = await ordersFor([q2.id]);
       expect(o2!.shipTo).toMatchObject({ source: "default_address", country: "DE" });
     });
@@ -781,7 +793,10 @@ describe("BQT-06 accept: self-orders (B-95)", () => {
     });
     expect(await ordersFor([q.id])).toEqual([]);
     expect((await db.quotation.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("submitted");
-    expect((await accept(both.jar, q.publicId)).status).toBe(200);
+    // Off branch kept on purpose: production keeps FF_BLOCK_SELF_ORDERS off, and then the accept goes through.
+    await withFlag("FF_BLOCK_SELF_ORDERS", false, async () => {
+      expect((await accept(both.jar, q.publicId)).status).toBe(200);
+    });
     expect(await ordersFor([q.id])).toHaveLength(1);
   });
 });

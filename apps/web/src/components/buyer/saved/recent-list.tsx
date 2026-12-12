@@ -1,4 +1,5 @@
 "use client";
+import { useDisplayUnits } from "@/components/units/display-units";
 import { History } from "lucide-react";
 import Link from "@/components/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +28,7 @@ type Load =
   | { state: "ready"; items: RecentView[]; nextCursor: string | null };
 
 function RecentCard({ p, canSave }: { p: ProductCardDto; canSave: boolean }) {
+  const units = useDisplayUnits();
   const target = useMemo<InquiryTarget>(
     () => ({
       supplier: { id: p.supplier.id, name: p.supplier.name, href: supplierHref(p.supplier) },
@@ -37,7 +39,7 @@ function RecentCard({ p, canSave }: { p: ProductCardDto; canSave: boolean }) {
   const inquiry = useInquiryAction(target, { resume: false, label: PRODUCT_CARD_INQUIRY_LABEL });
   return (
     <ProductCard
-      {...productCardProps(p)}
+      {...productCardProps(p, units)}
       headingLevel={2}
       linkComponent={Link}
       {...(canSave ? { saveSlot: <SaveButton type="product" id={p.id} name={p.name} /> } : {})}

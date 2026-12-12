@@ -32,6 +32,7 @@ import {
   effectiveQuotationStatus,
   effectiveRfqStatus,
   findTransition,
+  shipToSnapshotFrom,
   type InquiryStatus,
   type MachineFlags,
   type QuotationStatus,
@@ -758,7 +759,7 @@ async function fxRateToUsd(t: TradeContext, currency: string): Promise<string> {
 }
 
 /**
- * BR-ORD-32 (proposed, B-69): with FF_ACCEPT_SHIP_TO on, a snapshot of the buyer company's default ship-to address
+ * BR-ORD-32 (approved D-31, B-69): with FF_ACCEPT_SHIP_TO on, a snapshot of the buyer company's default ship-to address
  * (BR-ACC-15), else the RFQ destination country and port; off (or nothing to snapshot) → null ("To be agreed with the
  * supplier").
  */
@@ -784,14 +785,8 @@ async function shipToSnapshot(
       country: true,
     },
   });
-  if (a) {
-    const { id, ...rest } = a;
-    return { source: "default_address", addressId: id, ...rest };
-  }
-  if (rfq && (rfq.destinationCountry || rfq.destinationPort)) {
-    return { source: "rfq_destination", country: rfq.destinationCountry, port: rfq.destinationPort };
-  }
-  return null;
+  // One rule with the accept confirm modal (packages/shared ship-to.ts).
+  return shipToSnapshotFrom(a, rfq) as Record<string, unknown> | null;
 }
 
 /**

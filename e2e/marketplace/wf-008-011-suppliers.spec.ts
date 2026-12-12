@@ -20,6 +20,7 @@ import {
   TEST_PASSWORD,
 } from "../auth/helpers";
 import { NEEDS_DB, REMOTE, getPacingRateLimit, submitAuthForm } from "../remote";
+import { expectCardMetrics, type CardMetrics } from "./supplier-metrics";
 import {
   BUYER_OWNER,
   SUPPLIER_OWNER,
@@ -45,6 +46,8 @@ interface SupplierCard {
   name: string;
   verificationLevel: string;
   mainCategories: { slug: string; name: string }[];
+  metrics?: CardMetrics["metrics"];
+  rating?: CardMetrics["rating"];
 }
 interface SupplierPage {
   total: number;
@@ -180,7 +183,7 @@ test.describe("@WF-008 supplier directory", () => {
     await expect(category.getByRole("radio")).toHaveCount(7);
   });
 
-  test('@WF-008 a guest sees the listable suppliers from CATL-05 with metrics "—", SEO and no unverified row', async ({
+  test("@WF-008 a guest sees the listable suppliers from CATL-05 with their metrics (B-23), SEO and no unverified row", async ({
     page,
   }) => {
     const api = await getJson<SupplierPage>(page, "/api/v1/catalog/suppliers?pageSize=24");
@@ -202,9 +205,10 @@ test.describe("@WF-008 supplier directory", () => {
     // BR-VER-15 / BR-DISC-06: no unverified supplier in the list.
     expect(api.items.every((s) => s.verificationLevel !== "unverified")).toBe(true);
     await expect(root).not.toContainText("Tangail Weavers");
-    // B-23: metrics read "—", never a rating; D2: no RFQ entry point anywhere on the page.
-    await expect(cards.first()).toContainText("—");
-    await expect(root).not.toContainText(/★|4\.8|Responds in/);
+    // B-23 approved D-31 (FF_SUPPLIER_METRICS / FF_SUPPLIER_REVIEWS on): each card shows the API's metrics, and a rating
+    // only when the supplier has reviews; D2: no RFQ entry point anywhere on the page.
+    for (const s of api.items) await expectCardMetrics(cards.filter({ hasText: s.name }).first(), s);
+    await expect(root).not.toContainText(/Responds in/);
     await expect(page.locator('main a[href^="/rfq/new"]')).toHaveCount(0);
     // Each card: View Profile link and an enabled Send Inquiry (guest gets the prompt on click).
     const first = api.items[0]!;
@@ -301,15 +305,15 @@ test.describe("@WF-008 supplier directory", () => {
     await expect(page).toHaveURL(/\/suppliers$/);
   });
 
-  test("@WF-008 supplier type shows the stored types while FF_SUPPLIER_TYPE_BUCKETS is off; bucket links warn", async ({
+  test("@WF-008 supplier type shows the Manufacturer / Trader / Exporter buckets (FF_SUPPLIER_TYPE_BUCKETS); stored-type links warn", async ({
     page,
   }) => {
     test.skip(test.info().project.name !== WIDE, "facet content, one width is enough");
     const api = await getJson<SupplierPage>(page, "/api/v1/catalog/suppliers?pageSize=1");
     const labels = api.facets.supplierType.map((f) => f.label ?? f.value);
-    expect(labels.length).toBeGreaterThan(0);
-    // BR-DISC-18 off: no "Exporter" bucket, only the stored company types.
-    expect(api.facets.supplierType.map((f) => f.value)).not.toContain("exporter");
+    // BR-DISC-18 (B-63 (a) approved): the three buckets replace the four stored company types.
+    expect(api.facets.supplierType.map((f) => f.value)).toEqual(["manufacturer", "trader", "exporter"]);
+    expect(labels).toEqual(["Manufacturer", "Trader", "Exporter"]);
     await page.goto("/suppliers");
     await hydrated(page);
     const group = page
@@ -322,19 +326,25 @@ test.describe("@WF-008 supplier directory", () => {
       .getByRole("button", { name: /^Supplier type/ });
     if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
     for (const l of labels) await expect(group).toContainText(l);
-    await expect(group.getByRole("checkbox", { name: /^Exporter\b/ })).toHaveCount(0);
+    await expect(group.getByRole("checkbox", { name: /^Exporter\b/ })).toHaveCount(1);
+    await expect(group.getByRole("checkbox", { name: /^Buying house\b/i })).toHaveCount(0);
 
-    // A bucket value (only valid with the flag on) is a 422 for CATL-05: the page drops it with a warning.
-    const res = await page.goto("/suppliers?supplierType=exporter");
+    // A stored company type (only valid with the flag off) is a 422 for CATL-05: the page drops it with a warning.
+    expect(
+      (await page.request.get("/api/v1/catalog/suppliers?supplierType=buying_house")).status(),
+    ).toBe(422);
+    const res = await page.goto("/suppliers?supplierType=buying_house");
     expect(res?.status()).toBe(200);
     await expect(page.getByTestId("suppliers-invalid-filters")).toBeVisible();
     await expect(page.getByTestId("supplier-results").getByRole("article").first()).toBeVisible();
-    // FF_SUPPLIER_METRICS off: no response-rate sort or filter.
+    // FF_SUPPLIER_METRICS on (B-23 approved D-31): the response-rate sort and the "90% or more" filter are offered.
     await page.getByRole("combobox", { name: "Sort by" }).click();
-    await expect(page.getByRole("option", { name: "Response rate" })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "Response rate" })).toHaveCount(1);
     await expect(page.getByRole("option", { name: "Years in business" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("group", { name: "Response rate" })).toHaveCount(0);
+    await expect(
+      page.getByTestId("facet-panel").first().getByRole("button", { name: /^Response rate/ }),
+    ).toHaveCount(1);
   });
 
   test("@WF-008 search, sort, list view, pages, past the end and the filtered empty state", async ({
@@ -984,8 +994,9 @@ test.describe("@WF-011 trending and featured suppliers", () => {
     await expect(featured).toHaveCount(hub.featured.length);
     for (const s of hub.featured)
       await expect(root.getByTestId("hub-featured")).toContainText(s.name);
-    await expect(featured.first()).toContainText("—");
-    await expect(root).not.toContainText(/★|4\.8|Responds in/);
+    // B-23 approved D-31 (FF_SUPPLIER_METRICS / FF_SUPPLIER_REVIEWS on): the API's metrics, a rating only with reviews.
+    for (const s of hub.featured) await expectCardMetrics(featured.filter({ hasText: s.name }).first(), s);
+    await expect(root).not.toContainText(/Responds in/);
     // Trending reflects CATL-09 (other tests may add inquiries meanwhile, so compare after a fresh read).
     await expect
       .poll(async () => {
