@@ -202,6 +202,7 @@ const SCHEMAS: Record<string, unknown> = {
   ProgressNoteCreate: m4.progressNoteCreateSchema,
   OrderEvent: m4.orderEventSchema,
   OrderDocumentCreate: m4.orderDocumentCreateSchema,
+  OrderDocumentReplace: m4.orderDocumentReplaceSchema,
   OrderDocument: m4.orderDocumentSchema,
   SupplierShipmentPage: m4.supplierShipmentPageSchema,
   ShipmentCreate: m4.shipmentCreateSchema,
@@ -272,6 +273,8 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "AORD-01": { query: m4.adminOrdersQuerySchema },
   "AORD-03": {},
   "AORD-13": { path: m4.orderFlagParamsSchema },
+  "SORD-13": { path: m4.orderDocumentParamsSchema },
+  "SORD-14": { path: m4.orderDocumentParamsSchema },
   "AORD-12": { path: m4.orderShipmentParamsSchema },
   "ASHP-01": { query: m4.adminShipmentsQuerySchema },
   "ASHP-07": { path: m4.shipmentExceptionParamsSchema },
@@ -283,9 +286,9 @@ function paramsFor(op: Op): { path?: unknown; query?: unknown } {
   throw new Error(`no params for ${op.id}`);
 }
 
-describe("M4 operations are all covered (62, incl. SINQ-13)", () => {
-  it("the contract has 62 M4 operations", () => {
-    expect(M4_OPS).toHaveLength(62);
+describe("M4 operations are all covered (64, incl. SINQ-13 and SORD-13/14)", () => {
+  it("the contract has 64 M4 operations", () => {
+    expect(M4_OPS).toHaveLength(64);
     expect(M4_OPS.map((o) => o.id)).toContain("SINQ-13");
   });
 

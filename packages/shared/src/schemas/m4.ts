@@ -221,6 +221,8 @@ export const orderParamsSchema = z.object({ orderId: orderIdSchema });
 export const shipmentParamsSchema = z.object({ shipmentId: shipmentIdSchema });
 /** AORD-13. */
 export const orderFlagParamsSchema = z.object({ orderId: orderIdSchema, flagId: uuidSchema });
+/** SORD-13 / SORD-14 (FF_ORDER_DOCUMENT_LOCKS). */
+export const orderDocumentParamsSchema = z.object({ orderId: orderIdSchema, documentId: uuidSchema });
 /** AORD-12 (FF_SHIPMENT_REASSIGN). */
 export const orderShipmentParamsSchema = z.object({
   orderId: orderIdSchema,
@@ -401,6 +403,10 @@ export const orderDocumentCreateSchema = z.strictObject({
   uploadId: uuidSchema,
   kind: z.enum(ORDER_DOCUMENT_KINDS),
   label: z.string().trim().min(1).max(120).optional(),
+});
+/** components/schemas/OrderDocumentReplace (SORD-14: the new file; kind and label stay those of the replaced document). */
+export const orderDocumentReplaceSchema = z.strictObject({
+  uploadId: uuidSchema,
 });
 const carrierName = z.string().trim().min(1).max(120);
 const trackingNumber = z.string().trim().min(3).max(64);
@@ -1295,6 +1301,8 @@ export const ORDER_WRITE_AUDIT_EVENTS = [
   "order.reviewed",
   "order.changes_requested",
   "order.document_added",
+  "order.document_deleted",
+  "order.document_replaced",
   "order.progress_note_added",
   "order.reminded",
   "shipment.created",
@@ -1304,6 +1312,8 @@ export const ORDER_WRITE_AUDIT_EVENTS = [
   "shipment.reminded",
   "shipment.note_added",
   "shipment.document_added",
+  "shipment.document_deleted",
+  "shipment.document_replaced",
   "shipment.reassigned",
   "shipment.exception_opened",
   "shipment.exception_updated",

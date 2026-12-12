@@ -206,6 +206,90 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     else await expect(page.getByTestId("order-create-shipment")).toHaveCount(0);
   });
 
+  test("@WF-050 document locks (BR-ORD-34): Locked chip, a newer version, Replace and Delete once on an unlocked document", async ({
+    page,
+  }) => {
+    test.skip(!(await flagsOn(["FF_ORDER_DOCUMENT_LOCKS"])), "FF_ORDER_DOCUMENT_LOCKS off in this run");
+    test.setTimeout(150_000);
+    const w = await orderWorld(token());
+    const o = await makeOrder(w, "processing");
+    const ownerId = (await db.user.findUniqueOrThrow({ where: { email: w.supplier.owner.email } })).id;
+    // Three documents as SORD-08 leaves them: a locked PI, and a CI and a packing list Operations unlocked (AORD-09).
+    const doc = (kind: "pi" | "ci" | "packing_list", fileName: string, locked: boolean) =>
+      db.document.create({
+        data: {
+          ownerType: "order",
+          ownerId: o.id,
+          kind,
+          fileName,
+          sizeBytes: 2048,
+          visibility: "private",
+          uploadedById: ownerId,
+          locked,
+          ...(locked
+            ? {}
+            : { unlockedAt: new Date(), unlockReason: "Wrong file uploaded (fictional)" }),
+        },
+      });
+    const pi = await doc("pi", `pi-${w.tok}.pdf`, true);
+    const ci = await doc("ci", `ci-old-${w.tok}.pdf`, false);
+    const pl = await doc("packing_list", `pl-${w.tok}.pdf`, false);
+    await signInFresh(page, w.supplier.owner.email);
+    await page.goto(path(o.publicId));
+    const docs = page.getByTestId("order-documents");
+    const row = (kind: string) => docs.locator(`li[data-kind="${kind}"]`);
+    await expect(page.getByTestId("order-document-count")).toContainText("3 documents on this order");
+    // A locked document shows "Locked" and offers no Delete / Replace.
+    await expect(row("pi").getByTestId("document-locked")).toHaveText("Locked");
+    await expect(row("pi").getByTestId("document-delete")).toHaveCount(0);
+    await expect(row("pi").getByTestId("document-replace")).toHaveCount(0);
+    await expect(row("ci").getByTestId("document-locked")).toHaveCount(0);
+    await expect(row("ci").getByTestId("document-replace")).toBeVisible();
+    await checkPage(page);
+
+    // Replace (SORD-14): a confirm dialog with the new file; the old file leaves the history; the new one is locked.
+    await row("ci").getByTestId("document-replace").click();
+    const replace = page.getByRole("alertdialog", { name: "Replace Commercial invoice v1?" });
+    await expect(replace).toContainText(`ci-old-${w.tok}.pdf`);
+    await replace.getByTestId("document-replace-confirm").click();
+    await expect(replace.getByText("Choose a PDF file to upload.")).toBeVisible();
+    await chooseFileAndAwaitUpload(page, replace.locator('input[type="file"]'), pdfFile(`ci-new-${w.tok}.pdf`));
+    await checkPage(page);
+    await replace.getByTestId("document-replace-confirm").click();
+    await expect(replace).toBeHidden();
+    await expect(row("ci")).toContainText(`ci-new-${w.tok}.pdf`);
+    await expect(row("ci")).not.toContainText(`ci-old-${w.tok}.pdf`);
+    await expect(row("ci").getByTestId("document-locked")).toHaveText("Locked");
+    await expect(row("ci").getByTestId("document-replace")).toHaveCount(0);
+    await expect
+      .poll(async () => (await db.document.findUniqueOrThrow({ where: { id: ci.id } })).deletedAt)
+      .not.toBeNull();
+
+    // Delete (SORD-13): a danger confirm; the document leaves the list for both parties.
+    await row("packing_list").getByTestId("document-delete").click();
+    const del = page.getByRole("alertdialog", { name: "Delete Packing list v1?" });
+    await expect(del).toBeVisible();
+    await checkPage(page);
+    await del.getByRole("button", { name: "Delete Document" }).click();
+    await expect(del).toBeHidden();
+    await expect(row("packing_list")).toHaveCount(0);
+    await expect(page.getByTestId("order-document-count")).toContainText("2 documents on this order");
+    expect((await db.document.findUniqueOrThrow({ where: { id: pl.id } })).deletedAt).not.toBeNull();
+    expect((await db.document.findUniqueOrThrow({ where: { id: pi.id } })).deletedAt).toBeNull();
+
+    // A newer version of the locked PI needs no unlock (SORD-08); the old one stays in the history.
+    const form = docs.getByRole("form", { name: "Add a document" });
+    await form.getByRole("combobox", { name: "Document type" }).click();
+    await page.getByRole("option", { name: "Proforma invoice", exact: true }).click();
+    await chooseFileAndAwaitUpload(page, form.locator('input[type="file"]'), pdfFile(`pi-v2-${w.tok}.pdf`));
+    await form.getByRole("button", { name: "Add Document" }).click();
+    await expect(row("pi")).toContainText(`pi-v2-${w.tok}.pdf`);
+    await expect(row("pi")).toContainText("Earlier versions (1)");
+    await expect(page.getByTestId("order-document-count")).toContainText("3 documents on this order");
+    const audits = await db.auditLog.findMany({ where: { entityId: o.id }, select: { action: true } });
+    expect(audits.map((a) => a.action).sort()).toEqual(["order.document_added", "order.document_deleted", "order.document_replaced"]);
+  });
+
   test("@WF-050 reject with a reason, late accept 409 shows the effective cancellation (D12), remind buyer", async ({
     page,
   }) => {

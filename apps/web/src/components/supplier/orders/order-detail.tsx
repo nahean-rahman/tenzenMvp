@@ -8,7 +8,9 @@
 // items with totals (never masked, B-28), order terms, the buyer company and contact from order creation (D5 /
 // T4-F6), the payment tracking record (D1; amounts masked without supplier.finance.view, BR-FIN-11), the shipment,
 // documents by kind with download (SORD-02 `documents`, T4-35b) and the add form for the kinds the caller may upload
-// (SORD-08 kind → key rule; `uploadableKinds` from the server: Logistics adds the shipping papers), the order thread (SORD-11/12) and
+// (SORD-08 kind → key rule; `uploadableKinds` from the server: Logistics adds the shipping papers; with
+// FF_ORDER_DOCUMENT_LOCKS on a "Locked" chip, and Delete / Replace behind a confirm on a document Operations unlocked,
+// SORD-13 / SORD-14, BR-ORD-34), the order thread (SORD-11/12) and
 // the party timeline (D8). A late accept answers 409 with `effectiveStatus: cancelled` (D12) and the page shows the
 // effective cancellation. View-as sessions are read-only. M5 entry points (T5-19, unconditional since T6-00): the
 // Disputes section offers "Report issue" (`actions.reportIssue`, DSP-02 window) → `/supplier/orders/:id/dispute` and
@@ -55,14 +57,17 @@ import {
   acceptOrder,
   addOrderDocument,
   addProgressNote,
+  deleteOrderDocument,
   getOrder,
   listOrderMessages,
   markReady,
   postOrderMessage,
   rejectOrder,
   remindBuyer,
+  replaceOrderDocument,
   startProcessing,
   uploadOrderDocument,
+  uploadShipmentDocument,
   uploadOrderMessageFile,
   type ApiFailure,
   type OrderMessage,
@@ -788,6 +793,36 @@ export function SupplierOrderDetail({
                           throw new Error(describeOrderFailure(r, "document"));
                         }
                         // SORD-02 lists the new document with its version (`current`) and the new count.
+                        await fetchOrder();
+                      },
+                    },
+                    // BR-ORD-34 (FF_ORDER_DOCUMENT_LOCKS on): Delete / Replace once on a document Operations
+                    // unlocked (SORD-13 / SORD-14); the key is the one an upload of that document needs.
+                    manage: {
+                      canManage: (d) =>
+                        d.attachedTo === "shipment"
+                          ? kinds.includes("packing_list")
+                          : kinds.includes(d.kind as (typeof kinds)[number]),
+                      onUpload: (file, ctx, d) =>
+                        (d.attachedTo === "shipment" ? uploadShipmentDocument : uploadOrderDocument)(
+                          file,
+                          ctx,
+                          workspaceKey,
+                        ).then((id) => ({ id })),
+                      onDelete: async (d) => {
+                        const r = await deleteOrderDocument(o.id, d.id);
+                        if (!r.ok) {
+                          if (r.status === 409 || r.status === 404) reload();
+                          throw new Error(describeOrderFailure(r, "document_delete"));
+                        }
+                        await fetchOrder();
+                      },
+                      onReplace: async (d, uploadId) => {
+                        const r = await replaceOrderDocument(o.id, d.id, uploadId);
+                        if (!r.ok) {
+                          if (r.status === 409 && r.reason !== "upload_in_use") reload();
+                          throw new Error(describeOrderFailure(r, "document_replace"));
+                        }
                         await fetchOrder();
                       },
                     },

@@ -1,8 +1,9 @@
 "use client";
 // Browser client for the supplier order screens (WF-049 list, WF-050 detail): SORD-01 list, SORD-02 detail, SORD-03
 // accept, SORD-04 reject, SORD-05 request changes, SORD-06 start processing, SORD-07 progress note, SORD-08 document,
-// SORD-09 mark ready, SORD-10 remind buyer, SORD-11/12 order messages, SSHP-02 create shipment, CARR-01 carriers;
-// files go through UPL-01/02 (purposes `order_document`, `order_message_attachment`). Mirrors docs/api/openapi.yaml;
+// SORD-09 mark ready, SORD-10 remind buyer, SORD-11/12 order messages, SORD-13/14 delete / replace an unlocked
+// document (FF_ORDER_DOCUMENT_LOCKS), SSHP-02 create shipment, CARR-01 carriers;
+// files go through UPL-01/02 (purposes `order_document`, `shipment_document`, `order_message_attachment`). Mirrors docs/api/openapi.yaml;
 // the response types are the shared Zod schemas of packages/shared/src/schemas/m4.ts. Same-origin, cookie session.
 // Never throws: callers render the loading / error / permission / session-expired states from the result.
 import type { z } from "zod";
@@ -163,6 +164,17 @@ export const addOrderDocument = (
   body: { uploadId: string; kind: OrderDocumentKind; label?: string },
 ) => request<OrderDocument>(P(id, "/documents"), { body, idempotencyKey: key() });
 
+/** SORD-13 (FF_ORDER_DOCUMENT_LOCKS): deletes a document Operations unlocked; 204. */
+export const deleteOrderDocument = (id: string, documentId: string) =>
+  request<null>(P(id, `/documents/${enc(documentId)}`), { method: "DELETE" });
+
+/** SORD-14 (FF_ORDER_DOCUMENT_LOCKS): replaces a document Operations unlocked with a new upload. */
+export const replaceOrderDocument = (id: string, documentId: string, uploadId: string) =>
+  request<OrderDocument>(P(id, `/documents/${enc(documentId)}/replace`), {
+    body: { uploadId },
+    idempotencyKey: key(),
+  });
+
 export const markReady = (id: string) =>
   request<SupplierOrder>(P(id, "/mark-ready"), { body: {}, idempotencyKey: key() });
 
@@ -201,6 +213,13 @@ export const createShipment = (id: string, body: ShipmentCreateInput, idempotenc
 
 export const uploadOrderDocument = (file: File, ctx: UploadContext, workspaceKey: string | null) =>
   uploadFile(file, "order_document", ctx, workspaceKey);
+
+/** SORD-14 replacing a shipment's document takes a `shipment_document` upload. */
+export const uploadShipmentDocument = (
+  file: File,
+  ctx: UploadContext,
+  workspaceKey: string | null,
+) => uploadFile(file, "shipment_document", ctx, workspaceKey);
 
 export const uploadOrderMessageFile = (
   file: File,

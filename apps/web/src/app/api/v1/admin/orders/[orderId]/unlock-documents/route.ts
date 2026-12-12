@@ -1,4 +1,4 @@
-// AORD-09 POST unlock documents (proposed BR-ORD-34, B-85): served only while FF_ORDER_DOCUMENT_LOCKS is on, 404 while
+// AORD-09 POST unlock documents (BR-ORD-34, B-85 approved D-31): served only while FF_ORDER_DOCUMENT_LOCKS is on, 404 while
 // off. Operations / Super Admin with a reason; audit `order.documents_unlocked`, staff-only timeline row. Returns the
 // AdminOrder (AORD-02 view).
 import { reasonRequestSchema } from "@tenzen/shared";

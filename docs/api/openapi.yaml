@@ -7,7 +7,7 @@ info:
   title: Tenzen.shop V1 API
   version: "1.0.0-m6"
   summary: "B2B marketplace API: marketplace/buyer, supplier portal, admin and support consoles."
-  description: "Contract-first API for Tenzen.shop V1 (ADR-001: Next.js Route Handlers under /api/v1, Zod validation shared with the UI).\n\nConventions (errors, auth, pagination, idempotency, money, dates, IDs, rate limits) are described in docs/API_REFERENCE.md.\n\nInventory with one row per operation: docs/API_INVENTORY.md. Extensions on every operation: x-api-id, x-milestone, x-scope, x-detail (full | outline), x-wf-ids, x-roles, x-ownership, x-entities, x-audit, x-idempotency, x-rate-limit, x-feature-flag (endpoint served only while the flag is on; 404 otherwise; a list = served while any listed flag is on), x-behaviour-flags (flags that change the behaviour of an always-served endpoint, no release switch is left: the M3 quoting and M4 orders switches were removed in T5-00 (M5 scope §9 D1) and the M5 money and support switch in T6-00), x-public-visibility (the endpoint applies the single public-visibility predicate BR-DISC-05 / ADR-006 §9), x-permission (ROLES_AND_PERMISSIONS key), x-audit-event (AuditLog action names written), x-non-production / x-internal (test-support harness, never served in production, stripped from the public reference).\n\nM0, M1, M2, M3 and M4 operations are fully specified (M3: inquiries and RFQs in T3-02; quotations BQT-01…09, SQT-01…14, trade monitoring ATRD-01…14 and CRON-02/03 in T3-03; M4 in T4-02: ORD-01…14, BDASH-01, SORD-01…12, SINQ-08, BSHP-01…03, CARR-01, SSHP-01…07, AORD-01…13, ASHP-01…07, CRON-04/05, per the CTO decisions D1–D12 of 2 Dec 2026). M5 part 1 (T5-02, 4 Dec 2026, CTO decisions D1–D16 of the M5 scope and ADR-011) is fully specified: finance PAY-01…09, STL-01…10, INV-01…10, SFIN-01…05, FX-02/03, CRON-06; admin platform ADASH-01, AUD-01…03, SET-01/02, ROLE-01…04, NTPL-01/02, ORD-15, NTF-01 `type`. M5 part 2 (T5-03) is fully specified: disputes DSP-01…10, ADSP-01…13, CRON-08; support TKT-01…16, SLA-01…07, SSET-01…04, KB-01…11, CRON-07; upload purposes `dispute_evidence`, `invoice_document`, `ticket_attachment`. Every operation is at x-detail full. M6 (T6-03, 5 Dec 2026, ADR-012) adds the remote test harness contracts (TSUP-03 trade fixture kinds and `label`, TSUP-04 trade reset, TSUP-07 age rows, TSUP-08 facts; TSUP-06 is not used) and CRON-10 (rate_limits purge, carry-over C6-8).\n\nBetter Auth serves /api/auth/*; only the subset used by Tenzen is documented and its error shape differs (BetterAuthError). The wrapper serves exactly the documented M0 operations (AUTH-01..11, plus the e-mailed reset link GET /api/auth/reset-password/{token}); every other /api/auth path answers 404 NOT_FOUND and a documented path with the wrong method 405 METHOD_NOT_ALLOWED (with Allow). AUTH-12..15 are served from M2 (AUTH-13 strips session tokens; AUTH-14 takes a session id). A POST whose Origin is not this deployment's origin answers 403 INVALID_ORIGIN."
+  description: "Contract-first API for Tenzen.shop V1 (ADR-001: Next.js Route Handlers under /api/v1, Zod validation shared with the UI).\n\nConventions (errors, auth, pagination, idempotency, money, dates, IDs, rate limits) are described in docs/API_REFERENCE.md.\n\nInventory with one row per operation: docs/API_INVENTORY.md. Extensions on every operation: x-api-id, x-milestone, x-scope, x-detail (full | outline), x-wf-ids, x-roles, x-ownership, x-entities, x-audit, x-idempotency, x-rate-limit, x-feature-flag (endpoint served only while the flag is on; 404 otherwise; a list = served while any listed flag is on), x-behaviour-flags (flags that change the behaviour of an always-served endpoint, no release switch is left: the M3 quoting and M4 orders switches were removed in T5-00 (M5 scope §9 D1) and the M5 money and support switch in T6-00), x-public-visibility (the endpoint applies the single public-visibility predicate BR-DISC-05 / ADR-006 §9), x-permission (ROLES_AND_PERMISSIONS key), x-audit-event (AuditLog action names written), x-non-production / x-internal (test-support harness, never served in production, stripped from the public reference).\n\nM0, M1, M2, M3 and M4 operations are fully specified (M3: inquiries and RFQs in T3-02; quotations BQT-01…09, SQT-01…14, trade monitoring ATRD-01…14 and CRON-02/03 in T3-03; M4 in T4-02: ORD-01…14, BDASH-01, SORD-01…14 (SORD-13/14 added for B-85, D-31), SINQ-08, BSHP-01…03, CARR-01, SSHP-01…07, AORD-01…13, ASHP-01…07, CRON-04/05, per the CTO decisions D1–D12 of 2 Dec 2026). M5 part 1 (T5-02, 4 Dec 2026, CTO decisions D1–D16 of the M5 scope and ADR-011) is fully specified: finance PAY-01…09, STL-01…10, INV-01…10, SFIN-01…05, FX-02/03, CRON-06; admin platform ADASH-01, AUD-01…03, SET-01/02, ROLE-01…04, NTPL-01/02, ORD-15, NTF-01 `type`. M5 part 2 (T5-03) is fully specified: disputes DSP-01…10, ADSP-01…13, CRON-08; support TKT-01…16, SLA-01…07, SSET-01…04, KB-01…11, CRON-07; upload purposes `dispute_evidence`, `invoice_document`, `ticket_attachment`. Every operation is at x-detail full. M6 (T6-03, 5 Dec 2026, ADR-012) adds the remote test harness contracts (TSUP-03 trade fixture kinds and `label`, TSUP-04 trade reset, TSUP-07 age rows, TSUP-08 facts; TSUP-06 is not used) and CRON-10 (rate_limits purge, carry-over C6-8).\n\nBetter Auth serves /api/auth/*; only the subset used by Tenzen is documented and its error shape differs (BetterAuthError). The wrapper serves exactly the documented M0 operations (AUTH-01..11, plus the e-mailed reset link GET /api/auth/reset-password/{token}); every other /api/auth path answers 404 NOT_FOUND and a documented path with the wrong method 405 METHOD_NOT_ALLOWED (with Allow). AUTH-12..15 are served from M2 (AUTH-13 strips session tokens; AUTH-14 takes a session id). A POST whose Origin is not this deployment's origin answers 403 INVALID_ORIGIN."
   x-machine-audit-events:
     - name: order.payment_cleared
       writtenBy: [PAY-05, CRON-06]
@@ -14793,7 +14793,7 @@ paths:
       operationId: addOrderDocument
       summary: "Upload PI / CI / packing list / B/L / AWB / CoO / inspection"
       tags: [Orders]
-      description: "WF-050 document uploads (BR-ORD-21; 05 §10). **Kind → key rule** (scope §3): `pi`, `ci`, `inspection` need `supplier.orders.update` (owner, manager, sales); `packing_list`, `bl`, `awb`, `coo` need `supplier.shipments.write` (owner, manager, logistics); `other` (with `label`) needs either. A role without the key for the kind gets 403 `missing_permission` (`details.fields = [\"kind\"]`). Allowed from `accepted` through `completed` (Draft, Pending Supplier Acceptance, Cancelled and Rejected answer 409 `invalid_state_transition`, attemptedAction `upload_document`).\n\n`uploadId`: the caller's own `order_document` upload in status `ready` (BR-FILE-02: pdf ≤ 20 MB), else 422 `invalid_upload`; attached elsewhere 409 `upload_in_use`; it becomes `attached` in the same transaction. Documents are versions: the newest per kind is `current`; nothing is deleted or replaced while FF_ORDER_DOCUMENT_LOCKS is off (B-85 off-behaviour). The file is private and readable by both parties and order staff through UPL-05 (view keys `buyer.orders.view` / `supplier.orders.view` / `admin.orders.view`, ADR-009 item 3). `order_events` `document_uploaded` (party-visible). No notification. A suspended supplier company keeps working its orders (BR-SUP-04: active orders continue; the Ops monitor shows `supplier_suspended`). With FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS on only active orders and shipments stay writable (BR-SUP-06 proposed, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`, before any lock is taken.\n\nPermission: `supplier.orders.update` or `supplier.shipments.write` (by kind). Audit: `order.document_added`.\n\nOwnership: order.supplier_id = caller's active supplier company; Accepted through Completed."
+      description: "WF-050 document uploads (BR-ORD-21; 05 §10). **Kind → key rule** (scope §3): `pi`, `ci`, `inspection` need `supplier.orders.update` (owner, manager, sales); `packing_list`, `bl`, `awb`, `coo` need `supplier.shipments.write` (owner, manager, logistics); `other` (with `label`) needs either. A role without the key for the kind gets 403 `missing_permission` (`details.fields = [\"kind\"]`). Allowed from `accepted` through `completed` (Draft, Pending Supplier Acceptance, Cancelled and Rejected answer 409 `invalid_state_transition`, attemptedAction `upload_document`).\n\n`uploadId`: the caller's own `order_document` upload in status `ready` (BR-FILE-02: pdf ≤ 20 MB), else 422 `invalid_upload`; attached elsewhere 409 `upload_in_use`; it becomes `attached` in the same transaction. Documents are versions: a new upload of a kind is always allowed, the old version stays in history and the newest per kind is `current`. FF_ORDER_DOCUMENT_LOCKS off: nothing is locked, deleted or replaced (B-85 off-behaviour). On (BR-ORD-34, B-85 approved D-31): every upload is `locked: true`, and an unlocked previous version locks again when the new one supersedes it; delete / replace of an Operations-unlocked document is SORD-13 / SORD-14. The file is private and readable by both parties and order staff through UPL-05 (view keys `buyer.orders.view` / `supplier.orders.view` / `admin.orders.view`, ADR-009 item 3). `order_events` `document_uploaded` (party-visible). No notification. A suspended supplier company keeps working its orders (BR-SUP-04: active orders continue; the Ops monitor shows `supplier_suspended`). With FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS on only active orders and shipments stay writable (BR-SUP-06 proposed, B-25). Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`, before any lock is taken.\n\nPermission: `supplier.orders.update` or `supplier.shipments.write` (by kind). Audit: `order.document_added`.\n\nOwnership: order.supplier_id = caller's active supplier company; Accepted through Completed."
       parameters:
         - name: orderId
           in: path
@@ -14840,6 +14840,107 @@ paths:
       x-permission: "supplier.orders.update | supplier.shipments.write"
       x-audit-event: [order.document_added]
       x-behaviour-flags: [FF_ORDER_DOCUMENT_LOCKS]
+  /api/v1/supplier/orders/{orderId}/documents/{documentId}:
+    delete:
+      operationId: deleteOrderDocument
+      summary: "Delete an unlocked order or shipment document"
+      tags: [Orders]
+      description: "WF-050 \"Delete\" on a document Operations unlocked (BR-ORD-34, B-85 approved D-31). Served only while FF_ORDER_DOCUMENT_LOCKS is on; **404 while off** (documents are never deleted, B-85 off-behaviour). `documentId`: a live document of the order or of one of its shipments (else 404). Key: the one an upload of that document needs (SORD-08 kind → key rule for an order document; `supplier.shipments.write` for a shipment document), else 403 `missing_permission`. Allowed from `accepted` through `completed` (else 409 `invalid_state_transition`, attemptedAction `delete_document`). A locked document is 409 `document_locked` (ask Operations to unlock it, AORD-09, or upload a newer version with SORD-08); an earlier version (a newer live version supersedes it) is 409 `not_current`.\n\nEffect: soft delete (`deleted_at`). The document leaves ORD-11 / SORD-02 / ORD-12 and its version chain, so the previous version, if any, is `current` again; it is locked (the unlock is used up). Its file stays stored for the audit trail. No timeline row; no notification. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`.\n\nPermission: `supplier.orders.update` or `supplier.shipments.write` (by kind / owner). Audit: `order.document_deleted` / `shipment.document_deleted`.\n\nOwnership: order.supplier_id = caller's active supplier company; document of the order or its shipments; Accepted through Completed."
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/OrderId"
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "204":
+          description: "Document deleted"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SORD-13
+      x-milestone: M4
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-050]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales", "supplier:logistics"]
+      x-ownership: "order.supplier_id = caller's active supplier company; document of the order or its shipments; Accepted through Completed"
+      x-entities: [Document]
+      x-audit: "yes"
+      x-idempotency: "yes"
+      x-rate-limit: write
+      x-permission: "supplier.orders.update | supplier.shipments.write"
+      x-audit-event: [order.document_deleted, shipment.document_deleted]
+      x-feature-flag: FF_ORDER_DOCUMENT_LOCKS
+  /api/v1/supplier/orders/{orderId}/documents/{documentId}/replace:
+    post:
+      operationId: replaceOrderDocument
+      summary: "Replace an unlocked order or shipment document"
+      tags: [Orders]
+      description: "WF-050 \"Replace\" on a document Operations unlocked (BR-ORD-34, B-85 approved D-31). Served only while FF_ORDER_DOCUMENT_LOCKS is on; **404 while off**. Same target, key, status and lock rules as SORD-13 (attemptedAction `replace_document`; locked 409 `document_locked`; earlier version 409 `not_current`).\n\n`uploadId`: the caller's own upload in status `ready` with purpose `order_document` (an order document) or `shipment_document` (a shipment document), else 422 `invalid_upload`; attached elsewhere 409 `upload_in_use`. Effect, in one transaction: the replaced row is soft-deleted and is **not** kept as a version; a new row with the same kind, label, version and predecessor takes its place, `current` and **locked** (the unlock is used up). `order_events` `document_uploaded` (party-visible). No notification. Impersonation (\"view as\") is read-only: 403 `impersonation_read_only`.\n\nPermission: `supplier.orders.update` or `supplier.shipments.write` (by kind / owner). Audit: `order.document_replaced` / `shipment.document_replaced`.\n\nOwnership: order.supplier_id = caller's active supplier company; document of the order or its shipments; Accepted through Completed."
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/OrderId"
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderDocumentReplace"
+      responses:
+        "201":
+          description: "Document replaced"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderDocument"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: SORD-14
+      x-milestone: M4
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-050]
+      x-roles: ["supplier:owner", "supplier:manager", "supplier:sales", "supplier:logistics"]
+      x-ownership: "order.supplier_id = caller's active supplier company; document of the order or its shipments; Accepted through Completed"
+      x-entities: [Document, FileObject, OrderEvent]
+      x-audit: "yes"
+      x-idempotency: key-optional
+      x-rate-limit: write
+      x-permission: "supplier.orders.update | supplier.shipments.write"
+      x-audit-event: [order.document_replaced, shipment.document_replaced]
+      x-feature-flag: FF_ORDER_DOCUMENT_LOCKS
   /api/v1/supplier/orders/{orderId}/mark-ready:
     post:
       operationId: markOrderReady
@@ -15803,9 +15904,9 @@ paths:
   /api/v1/admin/orders/{orderId}/unlock-documents:
     post:
       operationId: adminUnlockOrderDocuments
-      summary: "Unlock documents (proposed)"
+      summary: "Unlock documents"
       tags: ["Order operations"]
-      description: "**Proposed** (BR-ORD-34, B-85; scope §3 inventory fix): served only while FF_ORDER_DOCUMENT_LOCKS is on; **404 while off**. The action is approved (BR-ORD-11 \"unlock documents\") but its meaning is not. With the flag on: order and shipment documents lock on upload; Unlock (reason) allows the supplier one delete or replace of the order's locked documents (`unlocked_by_id`, `unlocked_at`, `unlock_reason`, scope §6 S8). An order without locked documents is 409 `invalid_state_transition` (attemptedAction `unlock_documents`). Manual intervention (BR-ORD-11): Operations or Super Admin, reason required, audit row with before / after. Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). `order_events` `documents_unlocked` (staff-only). Idempotency: guarded.\n\nPermission: `admin.orders.intervene`. Audit: `order.documents_unlocked`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "BR-ORD-34 (B-85 approved D-31; scope §3 inventory fix): served only while FF_ORDER_DOCUMENT_LOCKS is on; **404 while off**. With the flag on: order and shipment documents lock on upload; Unlock (reason) allows the supplier one delete (SORD-13) or replace (SORD-14) of the order's locked documents, after which the remaining / new document is locked again (a newer upload with SORD-08 never needs an unlock) (`unlocked_by_id`, `unlocked_at`, `unlock_reason`, scope §6 S8). An order without locked documents is 409 `invalid_state_transition` (attemptedAction `unlock_documents`). Manual intervention (BR-ORD-11): Operations or Super Admin, reason required, audit row with before / after. Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). `order_events` `documents_unlocked` (staff-only). Idempotency: guarded.\n\nPermission: `admin.orders.intervene`. Audit: `order.documents_unlocked`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - name: orderId
           in: path
@@ -33170,6 +33271,15 @@ components:
           minLength: 1
           maxLength: 120
           description: "Required for `other` (e.g. \"Phytosanitary certificate\")"
+      additionalProperties: false
+    OrderDocumentReplace:
+      type: object
+      description: "SORD-14: the new file; kind and label stay those of the replaced document"
+      required: [uploadId]
+      properties:
+        uploadId:
+          $ref: "#/components/schemas/Uuid"
+          description: "The caller's own upload in status `ready` (`order_document`, or `shipment_document` for a shipment document)"
       additionalProperties: false
     OrderMessage:
       type: object

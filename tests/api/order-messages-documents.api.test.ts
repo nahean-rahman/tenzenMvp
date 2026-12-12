@@ -1,5 +1,5 @@
 // T4-17: the order thread (ORD-09/10, SORD-11/12) and order / shipment documents (SORD-08, SSHP-07, ORD-11, ORD-12 zip,
-// with FF_ORDER_DOCUMENT_LOCKS off; AORD-09 and the locks are in order-document-locks.api.test.ts) against the real routes and database, plus the UPL-01 / UPL-05 order
+// on the flag default (FF_ORDER_DOCUMENT_LOCKS on outside production); AORD-09, SORD-13/14 and the locks are in order-document-locks.api.test.ts) against the real routes and database, plus the UPL-01 / UPL-05 order
 // purposes they attach: kind → key rule per supplier role, cross-company 404s on orders, documents and files (through
 // UPL-05), upload ownership / purpose / in-use rules, 20 MB and type limits, zip contents, audit rows (BR-GEN-07) and
 // `document_uploaded` timeline rows. Every test builds its own orders, so the file is order-independent.
@@ -29,7 +29,6 @@ import { POST as addShipmentDoc } from "../../apps/web/src/app/api/v1/supplier/s
 import { POST as intent } from "../../apps/web/src/app/api/v1/uploads/route";
 import { GET as content } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/content/route";
 import { POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonation/route";
-import { POST as unlockDocs } from "../../apps/web/src/app/api/v1/admin/orders/[orderId]/unlock-documents/route";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { localDriver } from "../../apps/web/src/server/storage";
 import { Jar, call, createUser, db, freshIp, signIn, uniqueEmail, type Json } from "./_helpers";
@@ -134,11 +133,6 @@ const sPath = (id: string, tail: string) => `/api/v1/supplier/orders/${id}${tail
 const audits = async (entityId: string) => (await db.auditLog.findMany({ where: { entityId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] })).map((x) => x.action);
 const readFile = (m: Member, fileId: string) => call(content, `/api/v1/uploads/${fileId}/content`, { jar: m.jar, params: { uploadId: fileId } });
 const allowed = (status: number) => status === 302 || status === 200 || status === 307;
-/** AORD-09 (FF_ORDER_DOCUMENT_LOCKS on, B-85 approved D-31): Operations unlock, which allows one newer upload per kind. */
-async function unlockOrderDocs(orderPublicId: string) {
-  const r = await req(unlockDocs, `/api/v1/admin/orders/${orderPublicId}/unlock-documents`, { jar: ops.jar, params: { orderId: orderPublicId }, body: { reason: "Supplier sends a corrected version" } });
-  expect(r.status).toBe(200);
-}
 
 /** Entry names and contents of a zip (central directory). */
 function unzip(buf: Buffer): Map<string, Buffer> {
@@ -296,16 +290,15 @@ describe("SORD-08 order documents (kind → key rule) and ORD-11 list", () => {
     expect(r1.status).toBe(201);
     const d1 = orderDocumentSchema.parse(r1.body);
     expect(d1).toMatchObject({ kind: "pi", attachedTo: "order", current: true, uploadedBy: { kind: "supplier" }, contentUrl: `/api/v1/uploads/${f1.id}/content` });
-    // FF_ORDER_DOCUMENT_LOCKS on (B-85 approved D-31): an uploaded document is locked; the next upload of the kind needs
-    // an Operations unlock first (the off branch, no locks, is covered in order-document-locks.api.test.ts).
+    // FF_ORDER_DOCUMENT_LOCKS on (B-85 approved D-31): an uploaded document is locked; a newer version of the kind is
+    // always allowed and the old one stays in history (the off branch and delete / replace are in order-document-locks.api.test.ts).
     expect(d1.locked).toBe(true);
     expect(await db.fileObject.findUniqueOrThrow({ where: { id: f1.id } })).toMatchObject({ status: "attached", attachedType: "Document", attachedId: d1.id });
     const f2 = await supUpload(s.sales);
-    await unlockOrderDocs(o.publicId);
     const d2 = (await addDoc(s.sales, o.publicId, { uploadId: f2.id, kind: "pi" })).body;
     expect(d2.current).toBe(true);
     expect(await db.document.findUniqueOrThrow({ where: { id: d2.id } })).toMatchObject({ version: 2, supersedesId: d1.id, locked: true });
-    expect(await audits(o.id)).toEqual(["order.document_added", "order.documents_unlocked", "order.document_added"]);
+    expect(await audits(o.id)).toEqual(["order.document_added", "order.document_added"]);
     const events = await db.orderEvent.findMany({ where: { orderId: o.id, kind: "document_uploaded" } });
     expect(events).toHaveLength(2);
     expect(events.every((e) => e.visibility === "parties")).toBe(true);
@@ -494,7 +487,6 @@ describe("ORD-12 documents zip", () => {
     const pi2 = await supUpload(s.owner, "order_document", { name: "proforma v2.pdf", bytes: bytes("pi2") });
     const awb = await supUpload(s.logistics, "shipment_document", { name: "awb/../x.pdf", bytes: bytes("awb") });
     expect((await addDoc(s.owner, o.publicId, { uploadId: pi1.id, kind: "pi" })).status).toBe(201);
-    await unlockOrderDocs(o.publicId); // FF_ORDER_DOCUMENT_LOCKS on (B-85): pi1 is locked until Operations unlock
     expect((await addDoc(s.owner, o.publicId, { uploadId: pi2.id, kind: "pi" })).status).toBe(201);
     expect((await req(addShipmentDoc, `/api/v1/supplier/shipments/${sh.publicId}/documents`, { jar: s.logistics.jar, params: { shipmentId: sh.publicId }, body: { uploadId: awb.id, kind: "awb" } })).status).toBe(201);
     const r = await req(archive, bPath(o.publicId, "/documents/archive"), { jar: a.viewer.jar, params: { orderId: o.publicId } });
