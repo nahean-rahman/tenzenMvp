@@ -262,7 +262,8 @@ describe("ASHP-03 nudge", () => {
     expect(r.status).toBe(200);
     const res = reminderResultSchema.parse(await json(r));
     expect(res.recipientCount).toBe(1);
-    expect(res.nextAllowedAt).toBeNull();
+    // B-89 approved (D-31): FF_REMINDER_LIMITS is on by default, so the result names the next allowed time.
+    expect(res.nextAllowedAt).toEqual(expect.any(String));
     expect(await noticesOf(supOwner.id, "shipment.nudge_supplier")).toHaveLength(1);
     const bad = await post(nudgeRoute, S("operations").jar, path(live.shipment.publicId), p(live.shipment.publicId), { target: "buyer" });
     expect(bad.status).toBe(409);
@@ -277,14 +278,21 @@ describe("ASHP-03 nudge", () => {
     expect(await auditActions(live.shipment.id)).toEqual(["shipment.reminded"]);
     expect((await db.shipment.findUniqueOrThrow({ where: { id: live.shipment.id } })).lastStaffNudgeAt).not.toBeNull();
 
-    await withFlag("FF_REMINDER_LIMITS", true, async () => {
-      const again = await post(nudgeRoute, S("operations").jar, path(live.shipment.publicId), p(live.shipment.publicId), { target: "supplier" });
-      expect(again.status).toBe(429);
-      expect((await json(again)).error.details.reason).toBe("reminder_too_soon");
-      // The other side of another order is not limited.
-      const fresh = await withShipment("in_transit", "in_transit");
-      const ok = reminderResultSchema.parse(await json(await post(nudgeRoute, S("operations").jar, path(fresh.shipment.publicId), p(fresh.shipment.publicId), { target: "supplier" })));
-      expect(ok.nextAllowedAt).toEqual(expect.any(String));
+    const again = await post(nudgeRoute, S("operations").jar, path(live.shipment.publicId), p(live.shipment.publicId), { target: "supplier" });
+    expect(again.status).toBe(429);
+    expect((await json(again)).error.details.reason).toBe("reminder_too_soon");
+    // The other side of another order is not limited.
+    const fresh = await withShipment("in_transit", "in_transit");
+    const ok = reminderResultSchema.parse(await json(await post(nudgeRoute, S("operations").jar, path(fresh.shipment.publicId), p(fresh.shipment.publicId), { target: "supplier" })));
+    expect(ok.nextAllowedAt).toEqual(expect.any(String));
+
+    // Off branch (production keeps FF_REMINDER_LIMITS off): no per-order limit and no next allowed time.
+    const sentBefore = (await noticesOf(supOwner.id, "shipment.nudge_supplier")).length;
+    await withFlag("FF_REMINDER_LIMITS", false, async () => {
+      const repeat = await post(nudgeRoute, S("operations").jar, path(live.shipment.publicId), p(live.shipment.publicId), { target: "supplier" });
+      expect(repeat.status).toBe(200);
+      expect(reminderResultSchema.parse(await json(repeat)).nextAllowedAt).toBeNull();
+      expect(await noticesOf(supOwner.id, "shipment.nudge_supplier")).toHaveLength(sentBefore + 1);
     });
   });
 });

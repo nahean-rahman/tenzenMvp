@@ -101,9 +101,15 @@ describe("CRON-01 expiring and expired", () => {
     await runDocumentExpiry(day("2027-03-21"));
     expect(await status(soon.id)).toBe("expired");
     expect(await db.auditLog.count({ where: { entityId: soon.id, action: "verification_document.expired" } })).toBe(1);
-    // Level is kept while FF_AUTO_DOWNGRADE is off (BR-VER-12 proposed).
-    await runDocumentExpiry(day("2027-06-30"));
+    // Off branch (production keeps FF_AUTO_DOWNGRADE off): the level is kept past the grace period.
+    await withFlag("FF_AUTO_DOWNGRADE", false, async () => {
+      await runDocumentExpiry(day("2027-06-30"));
+    });
     expect((await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } })).verificationLevel).toBe("verified");
+    // B-21 approved (D-31), flag on by default: 30 days after expiry the level drops to the highest level still
+    // satisfied; with every Verified document expired that is Unverified.
+    await runDocumentExpiry(day("2027-06-30"));
+    expect((await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } })).verificationLevel).toBe("unverified");
   });
 
   it("FF_AUTO_DOWNGRADE on: after the 30-day grace period the level drops to the highest level still satisfied", async () => {

@@ -35,11 +35,24 @@ type Member = Awaited<ReturnType<typeof memberOf>>;
 type Buyer = Awaited<ReturnType<typeof buyerMemberOf>>;
 
 const DAY = 86_400_000;
-const touched = new Set<FlagKey>();
+// Flag value before this file first touched it (null: no row), restored in afterAll. D-31 approved flags are on in
+// the seeded run database, so turning them off here must not leak into later files.
+const touched = new Map<FlagKey, boolean | null>();
 async function setFlag(key: FlagKey, enabled: boolean) {
-  touched.add(key);
+  if (!touched.has(key)) touched.set(key, (await db.featureFlag.findUnique({ where: { key } }))?.enabled ?? null);
   await db.featureFlag.upsert({ where: { key }, create: { key, enabled, description: "test" }, update: { enabled } });
   resetFlagCache();
+}
+async function withFlag(key: FlagKey, enabled: boolean, fn: () => Promise<void>) {
+  const before = (await db.featureFlag.findUnique({ where: { key } }))?.enabled ?? null;
+  await setFlag(key, enabled);
+  try {
+    await fn();
+  } finally {
+    if (before === null) await db.featureFlag.delete({ where: { key } });
+    else await db.featureFlag.update({ where: { key }, data: { enabled: before } });
+    resetFlagCache();
+  }
 }
 
 let buyerA: string;
@@ -105,7 +118,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const key of touched) await db.featureFlag.update({ where: { key }, data: { enabled: false } }).catch(() => undefined);
+  for (const [key, enabled] of touched) {
+    if (enabled === null) await db.featureFlag.delete({ where: { key } }).catch(() => undefined);
+    else await db.featureFlag.update({ where: { key }, data: { enabled } }).catch(() => undefined);
+  }
   resetFlagCache();
   await db.$disconnect();
 });
@@ -420,9 +436,17 @@ describe("SSHP-05 shipment events", () => {
 
     const held = await makeOrder("on_hold");
     const hs = await makeShipment(held.id, "picked_up");
+    // B-88 approved (D-31), FF_HOLD_PAUSES_TIMERS on by default: the refusal names the hold.
     const blocked = await event(sOwner.jar, hs.publicId, "departed");
     expect(blocked.status).toBe(409);
-    expect((await json(blocked)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "order" });
+    expect((await json(blocked)).error.details).toMatchObject({ reason: "order_on_hold", entity: "order" });
+    expect((await db.shipment.findUniqueOrThrow({ where: { id: hs.id } })).status).toBe("picked_up");
+    // Off branch (production keeps the flag off): the machine refuses it as an invalid transition.
+    await withFlag("FF_HOLD_PAUSES_TIMERS", false, async () => {
+      const off = await event(sOwner.jar, hs.publicId, "departed");
+      expect(off.status).toBe(409);
+      expect((await json(off)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "order" });
+    });
     expect((await db.shipment.findUniqueOrThrow({ where: { id: hs.id } })).status).toBe("picked_up");
   });
 

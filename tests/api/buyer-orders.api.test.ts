@@ -327,29 +327,33 @@ describe("ORD-01 / ORD-02 bounds (security M4 L-5, T4-43)", () => {
   });
 });
 
-describe("self-orders (BR-ORD-38 proposed, B-95; FF_BLOCK_SELF_ORDERS; T4-43)", () => {
-  it("a user in both companies may order while the flag is off; with it on ORD-01, ORD-03 and ORD-13 are 403 self_order, nothing written", async () => {
+describe("self-orders (BR-ORD-38, B-95 approved by D-31; FF_BLOCK_SELF_ORDERS; T4-43)", () => {
+  it("ORD-01, ORD-03 and ORD-13 are 403 self_order for a user in both companies, nothing written; with the flag off (production) they may order", async () => {
     const b = await buyer();
     await db.membership.create({ data: { userId: b.owner.id, companyKind: "supplier", supplierCompanyId: S.id, role: "sales" } });
-    const off = await readyDraft(b);
-    expect(off.status).toBe("draft");
-    await withFlag("FF_BLOCK_SELF_ORDERS", true, async () => {
-      const add = await addLines(b.owner, [{ productId: P.fixed.publicId, quantity: 20 }]);
-      expect(add.status).toBe(403);
-      expect(add.body.error.details.reason).toBe("self_order");
-      const placed = await req(submit, ordPath(off.id, "/submit"), { jar: b.owner.jar, params: { orderId: off.id }, body: { version: off.version }, headers: key() });
-      expect(placed.status).toBe(403);
-      expect(placed.body.error.details.reason).toBe("self_order");
-      expect((await orderRow(off.id)).status).toBe("draft");
-      const done = await orderIn(b, "completed");
-      const again = await req(reorderRoute, ordPath(done.publicId, "/reorder"), { jar: b.owner.jar, params: { orderId: done.publicId }, headers: key() });
-      expect(again.status).toBe(403);
-      expect(again.body.error.details.reason).toBe("self_order");
-      // A colleague who belongs to the buyer company only is not refused.
-      // (The cart Draft exists, so the manager's lines are added to it: 200.)
-      const add2 = await addLines(b.manager, [{ productId: P.fixed.publicId, quantity: 20 }]);
-      expect(add2.status).toBe(200);
+    // Off branch (production keeps FF_BLOCK_SELF_ORDERS off): the Draft can still be built.
+    let off: Awaited<ReturnType<typeof readyDraft>> | undefined;
+    await withFlag("FF_BLOCK_SELF_ORDERS", false, async () => {
+      off = await readyDraft(b);
     });
+    if (!off) throw new Error("draft not created");
+    expect(off.status).toBe("draft");
+    // Approved default (flag on): every self-order path is refused.
+    const add = await addLines(b.owner, [{ productId: P.fixed.publicId, quantity: 20 }]);
+    expect(add.status).toBe(403);
+    expect(add.body.error.details.reason).toBe("self_order");
+    const placed = await req(submit, ordPath(off.id, "/submit"), { jar: b.owner.jar, params: { orderId: off.id }, body: { version: off.version }, headers: key() });
+    expect(placed.status).toBe(403);
+    expect(placed.body.error.details.reason).toBe("self_order");
+    expect((await orderRow(off.id)).status).toBe("draft");
+    const done = await orderIn(b, "completed");
+    const again = await req(reorderRoute, ordPath(done.publicId, "/reorder"), { jar: b.owner.jar, params: { orderId: done.publicId }, headers: key() });
+    expect(again.status).toBe(403);
+    expect(again.body.error.details.reason).toBe("self_order");
+    // A colleague who belongs to the buyer company only is not refused.
+    // (The cart Draft exists, so the manager's lines are added to it: 200.)
+    const add2 = await addLines(b.manager, [{ productId: P.fixed.publicId, quantity: 20 }]);
+    expect(add2.status).toBe(200);
   });
 });
 
@@ -585,13 +589,19 @@ describe("ORD-05 list and ORD-06 detail", () => {
     expect(d.supplier.id).toBe(S.publicId);
     expect((await req(getOrder, ordPath("ORD-x"), { jar: b.owner.jar, params: { orderId: "ORD-x" } })).status).toBe(404);
     const owner = buyerOrderSchema.parse((await req(getOrder, ordPath(o.publicId), { jar: b.owner.jar, params: { orderId: o.publicId } })).body);
-    expect(owner.actions).toMatchObject({ cancel: false, message: true, confirmDelivery: false, reorder: false, review: false, reportProblem: false });
+    // B-11 approved (D-31), FF_DISPUTE_WINDOW_EXTENDED on by default: a party may report a problem from Accepted.
+    expect(owner.actions).toMatchObject({ cancel: false, message: true, confirmDelivery: false, reorder: false, review: false, reportProblem: true });
+    // Off branch (production keeps the flag off): the approved minimum BR-DSP-04 window does not include Accepted.
+    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", false, async () => {
+      const min = buyerOrderSchema.parse((await req(getOrder, ordPath(o.publicId), { jar: b.owner.jar, params: { orderId: o.publicId } })).body);
+      expect(min.actions.reportProblem).toBe(false);
+    });
   });
 });
 
 // ---- ORD-07 ---------------------------------------------------------------------------------------------------------
 describe("ORD-07 cancel (BR-ORD-07, D12)", () => {
-  it("cancels a Pending order with a reason (audit order.cancelled, timeline, no notice while FF_NOTIFY_ORDER_EVENTS is off)", async () => {
+  it("cancels a Pending order with a reason (audit order.cancelled, timeline, supplier notice with FF_NOTIFY_ORDER_EVENTS on; none with it off)", async () => {
     const b = await buyer();
     const o = await orderIn(b, "pending_supplier_acceptance");
     const r = await req(cancel, ordPath(o.publicId, "/cancel"), { jar: b.owner.jar, params: { orderId: o.publicId }, body: { reason: "Ordered twice by mistake" }, headers: key() });
@@ -600,9 +610,21 @@ describe("ORD-07 cancel (BR-ORD-07, D12)", () => {
     expect(d).toMatchObject({ status: "cancelled", cancelReason: "Ordered twice by mistake", cancelledBy: { kind: "buyer" } });
     expect(await auditActions(o.id)).toEqual(["order.cancelled"]);
     expect(d.timeline.at(-1)).toMatchObject({ kind: "status_changed", toStatus: "cancelled", note: "Ordered twice by mistake" });
-    expect(await db.notification.count({ where: { data: { path: ["orderId"], equals: o.publicId } } })).toBe(0);
+    // B-92 approved (D-31), FF_NOTIFY_ORDER_EVENTS on by default: a buyer cancel notifies the supplier members only.
+    const sent = await db.notification.findMany({ where: { data: { path: ["orderId"], equals: o.publicId } }, select: { userId: true, type: true } });
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((n) => n.type === "order.status_changed_supplier")).toBe(true);
+    expect(sent.map((n) => n.userId)).toContain(sOwner.id);
+    expect(sent.map((n) => n.userId)).not.toContain(b.owner.id);
     const again = await req(cancel, ordPath(o.publicId, "/cancel"), { jar: b.owner.jar, params: { orderId: o.publicId }, body: { reason: "Ordered twice by mistake" } });
     expect(again.status).toBe(409);
+    // Off branch (production keeps FF_NOTIFY_ORDER_EVENTS off): no notice.
+    const o2 = await orderIn(b, "pending_supplier_acceptance");
+    await withFlag("FF_NOTIFY_ORDER_EVENTS", false, async () => {
+      const r2 = await req(cancel, ordPath(o2.publicId, "/cancel"), { jar: b.owner.jar, params: { orderId: o2.publicId }, body: { reason: "Ordered twice by mistake" }, headers: key() });
+      expect(r2.status).toBe(200);
+    });
+    expect(await db.notification.count({ where: { data: { path: ["orderId"], equals: o2.publicId } } })).toBe(0);
   });
 
   it("D12: past the acceptance deadline the cancel is 409 effectiveStatus cancelled and writes nothing; Accepted is 409; short reason 422; viewer 403", async () => {
@@ -631,6 +653,8 @@ async function photo(ownerId: string, companyId: string, purpose = "delivery_pho
 describe("ORD-08 confirm delivery (D1, BR-PAY-03, D12)", () => {
   it("from In Transit: order Delivered + confirmed, shipment delivered, payment Pending Clearance (+3 d), photo attached; audits and notices", async () => {
     const b = await buyer();
+    // An Operations staff user, the recipient of the BR-ORD-36 delivery-issue alert.
+    const ops = await createUser({ email: uniqueEmail("bo-ops"), name: "Ops (fictional)", staffRoles: ["operations"] });
     const o = await orderIn(b, "in_transit", { acceptedAt: new Date(), shippedAt: new Date() });
     const sh = await db.shipment.create({ data: { orderId: o.id, method: "sea_fcl", status: "in_transit", trackingNumber: "TRK-BO-1" } });
     await db.payment.create({ data: { orderId: o.id, amountMinor: 60_000n, currency: "USD", status: "awaiting" } });
@@ -653,14 +677,27 @@ describe("ORD-08 confirm delivery (D1, BR-PAY-03, D12)", () => {
     expect(await auditActions(o.id)).toEqual(expect.arrayContaining(["order.delivered", "order.delivery_confirmed"]));
     const notices = await db.notification.findMany({ where: { data: { path: ["orderId"], equals: o.publicId } }, select: { userId: true, type: true } });
     expect(notices.filter((n) => n.type === "order.delivery_confirmed_supplier").map((n) => n.userId)).toContain(sOwner.id);
-    // FF_DELIVERY_CONDITION_ALERTS off: no flag, no Ops alert.
-    expect(await db.flagHit.count({ where: { orderId: o.id } })).toBe(0);
-    expect(notices.some((n) => n.type === "order.delivery_issue_staff")).toBe(false);
+    // B-91 approved (D-31), FF_DELIVERY_CONDITION_ALERTS on by default: Damaged raises a delivery_issue flag and an Ops alert.
+    expect(await db.flagHit.count({ where: { orderId: o.id, orderFlagType: "delivery_issue", status: "open" } })).toBe(1);
+    expect(notices.filter((n) => n.type === "order.delivery_issue_staff").map((n) => n.userId)).toContain(ops.id);
     void sFinance;
     // Twice → 409 with deliveryConfirmedAt; one payment move.
     const again = await req(confirm, ordPath(o.publicId, "/confirm-delivery"), { jar: b.owner.jar, params: { orderId: o.publicId }, body: { condition: "good" } });
     expect(again.status).toBe(409);
     expect(again.body.error.details).toMatchObject({ attemptedAction: "confirm_delivery" });
+
+    // Off branch (production keeps FF_DELIVERY_CONDITION_ALERTS off): the condition is recorded, no flag, no Ops alert.
+    const o2 = await orderIn(b, "in_transit", { acceptedAt: new Date(), shippedAt: new Date() });
+    await db.shipment.create({ data: { orderId: o2.id, method: "sea_fcl", status: "in_transit", trackingNumber: "TRK-BO-2" } });
+    await db.payment.create({ data: { orderId: o2.id, amountMinor: 60_000n, currency: "USD", status: "awaiting" } });
+    await withFlag("FF_DELIVERY_CONDITION_ALERTS", false, async () => {
+      const r2 = await req(confirm, ordPath(o2.publicId, "/confirm-delivery"), { jar: b.owner.jar, params: { orderId: o2.publicId }, body: { condition: "damaged" }, headers: key() });
+      expect(r2.status).toBe(200);
+      expect(confirmDeliveryResultSchema.parse(r2.body).order.delivery).toMatchObject({ condition: "damaged" });
+    });
+    expect(await db.flagHit.count({ where: { orderId: o2.id } })).toBe(0);
+    const notices2 = await db.notification.findMany({ where: { data: { path: ["orderId"], equals: o2.publicId } }, select: { type: true } });
+    expect(notices2.some((n) => n.type === "order.delivery_issue_staff")).toBe(false);
   });
 
   it("late confirmation (past the auto-confirm date, job not run) succeeds; FF_DELIVERY_CONDITION_ALERTS on raises a delivery_issue flag", async () => {

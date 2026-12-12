@@ -8,6 +8,7 @@ import { decideAccess } from "../../apps/web/src/server/guards";
 import { route } from "../../apps/web/src/server/http/route";
 import { resolveSession } from "../../apps/web/src/server/session";
 import { Jar, authCall, call, createBuyer, createUser, db, json, makeRequest, signIn, totpFromUri, uniqueEmail } from "./_helpers";
+import { withFlag } from "./_verification";
 
 // A staff-only endpoint built with the same wrapper every /api/v1 admin route uses.
 const staffOnly = route(async ({ session }) => ({ body: { ok: true, roles: session.staffRoles } }), {
@@ -109,9 +110,15 @@ describe("staff 2FA is mandatory (BR-AUTH-01)", () => {
     const r = await authCall("/two-factor/verify-backup-code", { jar: fresh.jar, body: { code: s.backupCodes[0] } });
     expect(r.status).toBe(200);
     const me = await json(await call(getMe, "/api/v1/me", { jar: fresh.jar }));
-    // The backup code yields a full staff session: the consoles of BR-ACC-12 (FF_SUPPORT_NO_ADMIN_CONSOLE off, so a
-    // support agent holds the Admin console shell too; spec 12 console.admin.access).
-    expect(me.workspaces.map((w: { key: string }) => w.key)).toEqual(["admin", "support"]);
+    // The backup code yields a full staff session: the consoles of BR-ACC-12. B-46 approved (D-31),
+    // FF_SUPPORT_NO_ADMIN_CONSOLE on by default: a support-only user holds only the Support console (BR-ACC-13).
+    expect(me.workspaces.map((w: { key: string }) => w.key)).toEqual(["support"]);
+    // Off branch (production keeps the flag off): a support agent holds the Admin console shell too (spec 12
+    // console.admin.access).
+    await withFlag("FF_SUPPORT_NO_ADMIN_CONSOLE", false, async () => {
+      const off = await json(await call(getMe, "/api/v1/me", { jar: fresh.jar }));
+      expect(off.workspaces.map((w: { key: string }) => w.key)).toEqual(["admin", "support"]);
+    });
     const reuse = await signIn(s.email);
     expect((await authCall("/two-factor/verify-backup-code", { jar: reuse.jar, body: { code: s.backupCodes[0] } })).status).toBe(401);
   });

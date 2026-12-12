@@ -6,6 +6,7 @@ import { GET as getBank, PUT as putBank } from "../../apps/web/src/app/api/v1/su
 import { GET as getDashboard } from "../../apps/web/src/app/api/v1/supplier/dashboard/route";
 import { call, createBuyer, db, json } from "./_helpers";
 import { makeSupplierCompany, makeUpload, memberOf } from "./_supplier";
+import { withFlag } from "./_verification";
 
 afterAll(async () => db.$disconnect());
 
@@ -137,13 +138,23 @@ describe("SUP-02 update company profile", () => {
     const logo = await makeUpload(ownerA.id, "company_logo", a.company.id);
     const res = await call(patchCompany, C, { method: "PATCH", jar: ownerA.jar, body: { version: 1, logoUploadId: logo.id } });
     expect(res.status).toBe(200);
-    // Review M1 R2: a pending (not public) company's logo is shown through the authorised UPL-05 path; once the
-    // company is public the cacheable UPL-09 URL is returned.
-    expect((await json(res)).logoUrl).toBe(`/api/v1/uploads/${logo.id}/content`);
+    const logoUrl = async () => (await json(await call(getCompany, C, { jar: ownerA.jar }))).logoUrl;
+    // B-61 (b) approved (D-31), FF_UNVERIFIED_PROFILE_MEDIA on by default: the logo of a reachable but not listable
+    // (pending) profile is served on the profile, so the cacheable UPL-09 URL is returned.
+    expect((await json(res)).logoUrl).toBe(`/api/v1/files/${logo.id}`);
+    // Off branch (production keeps the flag off), review M1 R2: a pending (not public) company's logo is shown through
+    // the authorised UPL-05 path.
+    await withFlag("FF_UNVERIFIED_PROFILE_MEDIA", false, async () => {
+      expect(await logoUrl()).toBe(`/api/v1/uploads/${logo.id}/content`);
+    });
     // M2 (BR-DISC-05, CTO decision D11a): "public" now also needs a verification level above Unverified (BR-VER-15),
-    // so an active but Unverified company keeps the authorised path; a verified active one gets the UPL-09 URL.
+    // so with the flag off an active but Unverified company keeps the authorised path; a verified active one gets the
+    // UPL-09 URL either way.
     await db.supplierCompany.update({ where: { id: a.company.id }, data: { status: "active" } });
-    expect((await json(await call(getCompany, C, { jar: ownerA.jar }))).logoUrl).toBe(`/api/v1/uploads/${logo.id}/content`);
+    expect(await logoUrl()).toBe(`/api/v1/files/${logo.id}`);
+    await withFlag("FF_UNVERIFIED_PROFILE_MEDIA", false, async () => {
+      expect(await logoUrl()).toBe(`/api/v1/uploads/${logo.id}/content`);
+    });
     await db.supplierCompany.update({ where: { id: a.company.id }, data: { verificationLevel: "verified" } });
     expect((await json(await call(getCompany, C, { jar: ownerA.jar }))).logoUrl).toBe(`/api/v1/files/${logo.id}`); // T6-10: root-relative
     await db.supplierCompany.update({ where: { id: a.company.id }, data: { status: "pending", verificationLevel: "unverified" } });

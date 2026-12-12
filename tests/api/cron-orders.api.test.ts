@@ -285,9 +285,14 @@ describe("CRON-04 orders-auto-cancel (BR-ORD-05)", () => {
     });
     expect(a.actorRole).toBe("system");
     expect(a.actorId).toBeNull();
+    // FF_NOTIFY_EXTRA is on by default (B-36 approved, D-31): the run 1 minute before the deadline also wrote the
+    // BR-NOT-19 24-hour warning event.
     expect(
       (await eventsOf(o.id)).map((e) => [e.kind, e.fromStatus, e.toStatus, e.actorKind]),
-    ).toEqual([["status_changed", "pending_supplier_acceptance", "cancelled", "system"]]);
+    ).toEqual([
+      ["deadline_warning", null, null, "system"],
+      ["status_changed", "pending_supplier_acceptance", "cancelled", "system"],
+    ]);
     expect(
       (await noticesOf("order.auto_cancelled_buyer", o.publicId)).map((n) => n.userId),
     ).toEqual([buyerOwner]);
@@ -457,23 +462,25 @@ describe("CRON-04 orders-auto-cancel (BR-ORD-05)", () => {
     expect((await runCancel(deadline)).affectedIds).toEqual([o.publicId]);
   });
 
-  it("BR-NOT-19 24-hour warning only with FF_NOTIFY_EXTRA on, once per deadline value", async () => {
+  it("BR-NOT-19 24-hour warning with FF_NOTIFY_EXTRA on (B-36 approved, D-31), once per deadline value; none with it off", async () => {
     const submitted = nextWindow();
     const o = await pending(submitted);
     const deadline = new Date(submitted.getTime() + 5 * DAY);
     const inWindow = new Date(deadline.getTime() - 23 * 3_600_000);
-    await runCancel(inWindow);
-    expect(await noticesOf("order.acceptance_warning", o.publicId)).toHaveLength(0);
-    await withFlag("FF_NOTIFY_EXTRA", true, async () => {
-      await runCancel(new Date(deadline.getTime() - 25 * 3_600_000)); // outside (at, at + 24 h]
-      expect(await noticesOf("order.acceptance_warning", o.publicId)).toHaveLength(0);
+    // Off branch (production keeps FF_NOTIFY_EXTRA off): no warning inside the window.
+    await withFlag("FF_NOTIFY_EXTRA", false, async () => {
       await runCancel(inWindow);
-      await runCancel(new Date(inWindow.getTime() + 3_600_000));
-      expect(
-        (await noticesOf("order.acceptance_warning", o.publicId)).map((n) => n.userId),
-      ).toEqual([supplierOwner]);
-      expect((await eventsOf(o.id)).filter((e) => e.kind === "deadline_warning")).toHaveLength(1);
     });
+    expect(await noticesOf("order.acceptance_warning", o.publicId)).toHaveLength(0);
+    // Approved default (flag on).
+    await runCancel(new Date(deadline.getTime() - 25 * 3_600_000)); // outside (at, at + 24 h]
+    expect(await noticesOf("order.acceptance_warning", o.publicId)).toHaveLength(0);
+    await runCancel(inWindow);
+    await runCancel(new Date(inWindow.getTime() + 3_600_000));
+    expect(
+      (await noticesOf("order.acceptance_warning", o.publicId)).map((n) => n.userId),
+    ).toEqual([supplierOwner]);
+    expect((await eventsOf(o.id)).filter((e) => e.kind === "deadline_warning")).toHaveLength(1);
     expect((await runCancel(deadline)).affectedIds).toEqual([o.publicId]);
   });
 });

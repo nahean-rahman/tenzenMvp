@@ -320,7 +320,7 @@ describe("AORD-04 force status", () => {
 });
 
 describe("AORD-05 extend deadline", () => {
-  it("future deadline only; passed deadline 409 (D12); not pending 409; 14-day cap only with FF_ORDER_CHANGE_REQUESTS", async () => {
+  it("future deadline only; passed deadline 409 (D12); not pending 409; 14-day cap with FF_ORDER_CHANGE_REQUESTS (approved, D-31)", async () => {
     const o = await makeOrder("pending_supplier_acceptance");
     const path = `/api/v1/admin/orders/${o.publicId}/extend-deadline`;
     const current = (await orderRow(o.id)).acceptanceDeadline!;
@@ -328,15 +328,17 @@ describe("AORD-05 extend deadline", () => {
     expect((await post(extendRoute, S("disputes").jar, path, p(o.publicId), { newDeadline: plus(1), reason })).status).toBe(403);
     expect((await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: new Date(Date.now() - DAY).toISOString(), reason })).status).toBe(422);
     expect((await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: "tomorrow", reason })).status).toBe(422);
-    await withFlag("FF_ORDER_CHANGE_REQUESTS", true, async () => {
-      const r = await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: plus(15), reason });
-      expect(r.status).toBe(422);
-      expect((await json(r)).error.details.issues[0].code).toBe("extension_too_long");
-      expect((await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: plus(14), reason })).status).toBe(200);
-    });
+    // B-10 approved (D-31): FF_ORDER_CHANGE_REQUESTS is on by default, so Extend is capped at 14 days.
+    const tooLong = await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: plus(15), reason });
+    expect(tooLong.status).toBe(422);
+    expect((await json(tooLong)).error.details.issues[0].code).toBe("extension_too_long");
+    expect((await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: plus(14), reason })).status).toBe(200);
+    // Off branch (production keeps the flag off until launch): any future date is accepted.
     const later = (await orderRow(o.id)).acceptanceDeadline!;
-    const r = await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: new Date(later.getTime() + 20 * DAY).toISOString(), reason });
-    expect(r.status).toBe(200);
+    await withFlag("FF_ORDER_CHANGE_REQUESTS", false, async () => {
+      const r = await post(extendRoute, S("operations").jar, path, p(o.publicId), { newDeadline: new Date(later.getTime() + 20 * DAY).toISOString(), reason });
+      expect(r.status).toBe(200);
+    });
     const row = await orderRow(o.id);
     expect(row.acceptanceDeadline!.getTime()).toBe(later.getTime() + 20 * DAY);
     expect(row.deadlineExtendedReason).toBe(reason);
