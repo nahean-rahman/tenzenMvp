@@ -74,7 +74,10 @@ beforeAll(async () => {
 describe("CATL-03 product detail", () => {
   it("available: full live product, supplier rail, server actions (M3 and M4 switches on), trust and faq off", async () => {
     await db.productRevision.create({ data: { productId: P.live!.id, revisionNo: 1, status: "pending_review", snapshot: { name: `Revised ${T}` } } });
-    const { res, body } = await pdp(P.live!.publicId);
+    // FF_PRODUCT_FAQ is approved and on by default (D-31, B-60); this test pins the off branch production keeps
+    // (empty faq), and the FF_PRODUCT_FAQ test below covers the on branch. Without the pin the result depended on
+    // which product-faq articles other files had published.
+    const { res, body } = await withFlag("FF_PRODUCT_FAQ", false, () => pdp(P.live!.publicId));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(body).toMatchObject({
