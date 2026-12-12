@@ -33,7 +33,7 @@ import { loadDiscoveryViewers, loadSupplierFlags } from "@/components/discovery/
 import { SupplierCardGrid } from "@/components/discovery/supplier-results";
 import { InquiryProvider } from "@/components/inquiry";
 import { HomeHero } from "@/components/home/home-hero";
-import { loadHome, type CatalogHome } from "@/components/home/home-data";
+import { loadHome, loadPopularSearches, type CatalogHome } from "@/components/home/home-data";
 import { JsonLd } from "@/components/seo/json-ld";
 import { getCurrentUser } from "@/server/guards";
 import { absoluteUrl, publicMetadata } from "@/server/seo/metadata";
@@ -69,17 +69,17 @@ const HOW_STEPS = [
 
 /**
  * WF-001 homepage `/` (F-DISC-01). CTO decision D7: the spec 04 §1 headline, sections and order, in the wireframe's
- * visual style. Data is CATL-01 read in-process (ADR-007 §1) so every list passes the BR-DISC-05 predicate. Sections
- * that need proposed data stay off: popular-search chips and personalised categories (BR-DISC-09,
- * FF_DISCOVERY_PERSONALIZATION, B-60; the launch order shows instead) and testimonials (BR-DISC-10,
- * FF_HOME_TESTIMONIALS). The RFQ band shows for callers who may post an RFQ (no release switch since T5-00, M5 D1). Supplier metrics show "—" while
+ * visual style. Data is CATL-01 read in-process (ADR-007 §1) so every list passes the BR-DISC-05 predicate. Popular-
+ * search chips (the most frequent searches of the last 30 days) and personalised categories follow BR-DISC-09
+ * (approved D-31, FF_DISCOVERY_PERSONALIZATION, B-60; while off: no chips and the launch order); testimonials
+ * (BR-DISC-10, FF_HOME_TESTIMONIALS) stay off. The RFQ band shows for callers who may post an RFQ (no release switch since T5-00, M5 D1). Supplier metrics show "—" while
  * FF_SUPPLIER_METRICS is off (B-23). The sections stream in behind a skeleton; the hero renders at once.
  */
 export default async function HomePage() {
   const ctx = await getCurrentUser();
   const buyer = ctx?.memberships.find((m) => m.companyKind === "buyer") ?? null;
   // Save hearts (SAVE-01..03) and Send Inquiry (INQ-01, D1) on the featured product and supplier cards.
-  const [viewers, flags] = await Promise.all([loadDiscoveryViewers(), loadSupplierFlags()]);
+  const [viewers, flags, popular] = await Promise.all([loadDiscoveryViewers(), loadSupplierFlags(), loadPopularSearches()]);
   return (
     <SavedItemsProvider viewer={viewers.save}>
       <InquiryProvider viewer={viewers.inquiry} quoteRequestEnabled={flags.quoteRequest}>
@@ -134,7 +134,7 @@ export default async function HomePage() {
           ) : null}
 
           <HomeHero
-            popular={[]}
+            popular={popular}
             trustLine={
               <Suspense fallback={<span className="inline-block h-4 w-64 max-w-full" />}>
                 <TrustLine />

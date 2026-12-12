@@ -7,8 +7,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { GET as listSaved, POST as save } from "../../apps/web/src/app/api/v1/me/saved-items/route";
 import { DELETE as unsave } from "../../apps/web/src/app/api/v1/me/saved-items/[savedItemId]/route";
 import { GET as listRecent, POST as record } from "../../apps/web/src/app/api/v1/me/recently-viewed/route";
+import { GET as productCards } from "../../apps/web/src/app/api/v1/catalog/product-cards/route";
 import { resetFxCache } from "../../apps/web/src/server/catalog/fx";
-import { type Jar, call, createBuyer, createSupplier, db, json } from "./_helpers";
+import { Jar, call, createBuyer, createSupplier, db, json } from "./_helpers";
 import { buyerTeam } from "./_buyer";
 import { staffWith2fa } from "./_staff";
 import { withFlag } from "./_products";
@@ -337,5 +338,42 @@ describe("SAVE-01..03 and RECV-01/02 authorization", () => {
       for (const res of await Promise.all(ops(jar))) expect(res.status).toBe(403);
     }
     expect(await db.savedItem.count({ where: { id: saved.id } })).toBe(1);
+  });
+});
+
+describe("CATL-12 guest strip cards (BR-DISC-19, FF_GUEST_RECENTLY_VIEWED)", () => {
+  const P = "/api/v1/catalog/product-cards";
+  const cardsFor = (qs: string, jar: Jar = new Jar()) => call(productCards, `${P}?${qs}`, { jar });
+
+  it("flag off: 404 for everyone (the endpoint does not exist)", async () => {
+    const p = await product();
+    const res = await cardsFor(`ids=${p.publicId}`);
+    expect(res.status).toBe(404);
+  });
+
+  it("flag on: public cards for a guest in the order given; unknown and non-public ids are left out; no write", async () => {
+    const [a, c] = [await product(), await product()];
+    const gone = await product({ state: "archived" });
+    const hidden = await product({ supplierId: (await supplierCo("suspended")).id });
+    const views = await db.recentView.count();
+    await withFlag("FF_GUEST_RECENTLY_VIEWED", true, async () => {
+      const res = await cardsFor([c, gone, a, hidden].map((p) => `ids=${p.publicId}`).join("&") + "&ids=PRD-99999999&currency=BDT");
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      expect(body.items.map((i: { id: string }) => i.id)).toEqual([c.publicId, a.publicId]);
+      expect(body.items[0]).toMatchObject({ id: c.publicId, name: c.name });
+    });
+    expect(await db.recentView.count()).toBe(views);
+  });
+
+  it("flag on: 422 for more than 10 ids, a repeated id, a non-PRD id or no ids", async () => {
+    await withFlag("FF_GUEST_RECENTLY_VIEWED", true, async () => {
+      const eleven = Array.from({ length: 11 }, (_, i) => `ids=PRD-${7000 + i}`).join("&");
+      expect((await cardsFor(eleven)).status).toBe(422);
+      expect((await cardsFor("ids=PRD-7000&ids=PRD-7000")).status).toBe(422);
+      expect((await cardsFor("ids=SUP-7000")).status).toBe(422);
+      expect((await cardsFor("")).status).toBe(422);
+      expect((await cardsFor(Array.from({ length: 10 }, (_, i) => `ids=PRD-${7000 + i}`).join("&"))).status).toBe(200);
+    });
   });
 });

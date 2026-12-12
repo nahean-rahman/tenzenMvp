@@ -3,7 +3,7 @@
 //   viewed_at = now; lists are newest first. The contract sets no cap on the server-side list (it is paginated).
 // - BR-DISC-02: own rows only; products that no longer pass BR-DISC-05 are skipped (the row stays and reappears when
 //   the product is public again). Only products in CATL-03 state `available` (= BR-DISC-05 public) are recorded.
-// - BR-DISC-19 (proposed, FF_GUEST_RECENTLY_VIEWED, B-63): the guest-history merge (`items`) is accepted only while
+// - BR-DISC-19 (approved D-31, FF_GUEST_RECENTLY_VIEWED, B-63): the guest-history merge (`items`) is accepted only while
 //   the flag is on; off, `items` is 422 and the strip is for signed-in buyers only.
 // - Every recorded view writes `recent_view.recorded` (BR-GEN-07; the exemption BR-GEN-23 / B-65 is open).
 import { Prisma } from "@tenzen/db";
@@ -64,6 +64,22 @@ export async function listRecentlyViewed(
     }),
     nextCursor: rows.length > q.limit && last ? encodeCursor(last.viewedAt, last.id) : null,
   };
+}
+
+// ---- CATL-12 (guest strip, FF_GUEST_RECENTLY_VIEWED) -----------------------------------------------------------------
+
+/**
+ * BR-DISC-19 (approved D-31, B-63): the public product cards for the ≤ 10 PRD- ids a guest's browser keeps, in the
+ * order given (newest first). Ids that are unknown or not public now (BR-DISC-05) are left out, never an error, since
+ * the browser list can be stale. Nothing is stored: the ids stay in the browser until sign-in (RECV-02 `items`).
+ */
+export async function guestRecentCards(q: { ids: readonly string[]; currency?: string }) {
+  const vis = await loadVisibility();
+  const rows = await db().product.findMany({ where: { publicId: { in: [...q.ids] } }, select: { id: true, publicId: true } });
+  const uuidOf = new Map(rows.map((r) => [r.publicId, r.id]));
+  const ordered = q.ids.flatMap((id) => (uuidOf.has(id) ? [uuidOf.get(id)!] : []));
+  const cards = await productCards(db(), ordered, await loadFxTable(), displayCurrency(q.currency), await getFlags(), vis);
+  return { items: cards };
 }
 
 // ---- RECV-02 ----------------------------------------------------------------------------------------------------------

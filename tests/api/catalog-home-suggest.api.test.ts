@@ -21,6 +21,7 @@ import { resetFxCache } from "../../apps/web/src/server/catalog/fx";
 import { loadPublicCategoryTree, loadPublicCategoryTreeWithoutCounts, resolveCategoryPath } from "../../apps/web/src/server/services/catalog/categories";
 import { catalogDeps } from "../../apps/web/src/server/services/catalog/deps";
 import { featuredProducts, sitemapEntries } from "../../apps/web/src/server/services/catalog/home";
+import { popularSearches } from "../../apps/web/src/server/services/search-log";
 import { call, createBuyer, db, json } from "./_helpers";
 import { withFlag } from "./_products";
 import { attachedFile, category, guest, product, supplier, token } from "./_catalog";
@@ -101,7 +102,8 @@ describe("CATL-01 home", () => {
     await withFlag("FF_DISCOVERY_PERSONALIZATION", true, async () => {
       const { body } = await get(home, "/api/v1/catalog/home", {}, buyer.jar);
       expect(body.recommendedCategories[0].id).toBe(root.id);
-      expect(body.popularSearches).toEqual([]);
+      // D-31 (B-60): chips now come from the search log; their content is covered in popular-searches.api.test.ts.
+      expect(body.popularSearches).toEqual(await popularSearches({ FF_DISCOVERY_PERSONALIZATION: true }));
     });
   });
 });

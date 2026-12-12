@@ -341,6 +341,15 @@ export const recentViewCreateSchema = z.union([
 ]);
 export type RecentViewCreateInput = z.infer<typeof recentViewCreateSchema>;
 
+/** Most product ids a guest's browser keeps (BR-DISC-19, B-63: "up to 10 recently viewed product IDs"). */
+export const GUEST_RECENT_MAX = 10;
+/** CATL-12 GET /api/v1/catalog/product-cards (FF_GUEST_RECENTLY_VIEWED): public cards for up to 10 PRD- ids. */
+export const catalogProductCardsQuerySchema = z.object({
+  ids: queryArray(productIdSchema, GUEST_RECENT_MAX),
+  currency: currencyCodeSchema.optional(),
+});
+export type CatalogProductCardsQuery = z.infer<typeof catalogProductCardsQuerySchema>;
+
 /** Uuid path parameters (SAVE-03, SAVE-06/07, BUY-05/06, BTEAM-03..06). */
 export const uuidParamsSchema = <K extends string>(key: K) =>
   z.object({ [key]: uuidSchema } as Record<K, typeof uuidSchema>);

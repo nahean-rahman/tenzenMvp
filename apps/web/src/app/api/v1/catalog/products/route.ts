@@ -5,6 +5,7 @@ import { route } from "@/server/http/route";
 import { catalogDeps } from "@/server/services/catalog/deps";
 import { searchProducts } from "@/server/services/catalog/product-search";
 import { serverTiming } from "@/server/services/catalog/timing";
+import { recordSearch } from "@/server/services/search-log";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,8 @@ export const GET = route(
     const t0 = performance.now();
     const deps = await catalogDeps(query.currency);
     const body = await searchProducts(query, deps);
+    // B-60 popular-search log (FF_DISCOVERY_PERSONALIZATION); CATL-07 supplier catalogue tabs are not searches.
+    await recordSearch({ q: query.q, page: query.page, scope: "products", total: Number(body.total) });
     return { body, headers: serverTiming(t0) };
   },
   { auth: "public", query: catalogProductsQuerySchema, rateLimit: "public-read" },

@@ -131,3 +131,15 @@ export const unsaveItem = (savedItemId: string) =>
 /** RECV-02: 204 (422 `unavailable` and other failures are ignored by the caller). */
 export const recordView = (productId: string) =>
   request<null>("/api/v1/me/recently-viewed", { body: { productId } });
+
+/** RECV-02 `{ items }` (BR-DISC-19, FF_GUEST_RECENTLY_VIEWED): merge this browser's guest history after sign-in. */
+export const mergeGuestViews = (items: readonly { productId: string; viewedAt: string }[]) =>
+  request<null>("/api/v1/me/recently-viewed", { body: { items } });
+
+/** CATL-12 (FF_GUEST_RECENTLY_VIEWED): public cards for the guest strip, in the order given. */
+export const guestRecentCards = <T>(ids: readonly string[], currency?: string) => {
+  const qs = new URLSearchParams();
+  for (const id of ids) qs.append("ids", id);
+  if (currency) qs.set("currency", currency);
+  return request<{ items: T[] }>(`/api/v1/catalog/product-cards?${qs.toString()}`);
+};

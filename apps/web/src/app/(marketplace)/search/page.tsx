@@ -33,6 +33,7 @@ import {
 import { FilteredEmpty, ProductFilters } from "@/components/discovery/product-filters";
 import { SavedItemsProvider } from "@/components/discovery/save-actions";
 import { SaveSearchButton } from "@/components/discovery/save-search";
+import { GuestRecentlyViewed } from "@/components/discovery/guest-recently-viewed";
 import {
   PRODUCT_SEARCH_FILTERS,
   Q_MAX,
@@ -116,7 +117,8 @@ async function selectedCategory(raw: Record<string, string | string[]>) {
  * overlay's "See all N results". Server-rendered from CATL-02 (products) or CATL-05 (suppliers) in-process (ADR-007),
  * so only public records appear (BR-DISC-05: no suspended, unverified or hidden-category items). Filters, sort, view
  * and page live in the URL; facets carry disjunctive counts. Save hearts (SAVE-01..03), Save This Search (SAVE-05,
- * FF_SAVED_SEARCHES) and the recently viewed strip (RECV-01) for buyers; "Post an RFQ" and "Request order" are
+ * FF_SAVED_SEARCHES) and the recently viewed strip (RECV-01) for buyers, or from browser storage for guests (CATL-12,
+ * FF_GUEST_RECENTLY_VIEWED, BR-DISC-19); "Post an RFQ" and "Request order" are
  * unconditional since the M3 / M4 release switches were removed (T5-00, M5 D1).
  */
 export default async function SearchPage({ searchParams }: Props) {
@@ -272,6 +274,9 @@ export default async function SearchPage({ searchParams }: Props) {
             <Suspense fallback={null}>
               <Recent currency={typeof raw.currency === "string" ? raw.currency : undefined} />
             </Suspense>
+          ) : !viewer.signedIn && flags.guestRecent ? (
+            // BR-DISC-19 (approved D-31, B-63): guests see the strip from this browser's history (CATL-12 cards).
+            <GuestRecentlyViewed currency={typeof raw.currency === "string" ? raw.currency : undefined} />
           ) : null}
         </div>
       </InquiryProvider>
