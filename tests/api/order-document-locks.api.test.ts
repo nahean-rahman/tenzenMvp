@@ -84,11 +84,11 @@ const unlockPath = (publicId: string) => `/api/v1/admin/orders/${publicId}/unloc
 const unlockAction = async (m: Member, publicId: string) =>
   adminOrderSchema.parse((await req(adminOrder, `/api/v1/admin/orders/${publicId}`, { jar: m.jar, params: { orderId: publicId } })).body).actions.unlockDocuments;
 
-describe("AORD-09 unlock documents and document locks (proposed, FF_ORDER_DOCUMENT_LOCKS)", () => {
-  it("404 while off; flag off: nothing locks", async () => {
+describe("AORD-09 unlock documents and document locks (FF_ORDER_DOCUMENT_LOCKS, B-85 approved D-31)", () => {
+  it("off branch (production keeps the flag off): 404, nothing locks", async () => {
     const o = await order();
-    expect((await addDoc(o.publicId, (await upload()).id)).body.locked).toBeUndefined();
     await withFlag("FF_ORDER_DOCUMENT_LOCKS" as FlagKey, false, async () => {
+      expect((await addDoc(o.publicId, (await upload()).id)).body.locked).toBeUndefined();
       expect((await req(unlock, unlockPath(o.publicId), { jar: ops.jar, params: { orderId: o.publicId }, body: { reason: "Supplier uploaded the wrong PI" } })).status).toBe(404);
     });
     expect(await db.document.count({ where: { ownerId: o.id, locked: true } })).toBe(0);

@@ -367,8 +367,10 @@ describe("ORD-02 edit Draft (versioned) and ORD-04 delete Draft", () => {
       method: "PATCH",
       jar: b.manager.jar,
       params: { orderId: created.id },
-      body: { version: created.version, lines: [{ lineId: tier!.id, quantity: 1200 }, { productId: P.range.publicId, quantity: 300 }], shipToAddressId: b.address.id, incoterm: "CIF", paymentTerms: "lc_at_sight" },
+      body: { version: created.version, lines: [{ lineId: tier!.id, quantity: 1200 }, { productId: P.range.publicId, quantity: 300 }], shipToAddressId: b.address.id, incoterm: "FOB", paymentTerms: "lc_at_sight" },
     });
+    // B-40 (approved D-31, FF_DIRECT_ORDER_MOQ_CHECK on): a direct Draft's incoterm must be one its products offer (all
+    // three offer FOB only); another incoterm is 422 incoterm_not_offered (covered by the B-40 test below).
     expect(r.status).toBe(200);
     const o = buyerOrderSchema.parse(r.body);
     expect(o.version).toBe(created.version + 1);
@@ -377,11 +379,11 @@ describe("ORD-02 edit Draft (versioned) and ORD-04 delete Draft", () => {
       [P.range.publicId, 300, 250],
     ]);
     expect(o.total.amountMinor).toBe(1200 * 300 + 300 * 250);
-    expect(o).toMatchObject({ incoterm: "CIF", paymentTerms: "L/C at sight", paymentTermsCode: "lc_at_sight", shipTo: { addressId: b.address.id, city: "Hamburg", country: "DE" } });
+    expect(o).toMatchObject({ incoterm: "FOB", paymentTerms: "L/C at sight", paymentTermsCode: "lc_at_sight", shipTo: { addressId: b.address.id, city: "Hamburg", country: "DE" } });
     const row = await orderRow(created.id);
     const audits = await db.auditLog.findMany({ where: { entityId: row.id, action: "order.updated" } });
     expect(audits).toHaveLength(1);
-    expect(audits[0]!.after).toMatchObject({ incoterm: "CIF", paymentTerms: "lc_at_sight", lines: 2 });
+    expect(audits[0]!.after).toMatchObject({ incoterm: "FOB", paymentTerms: "lc_at_sight", lines: 2 });
     // Clear ship-to with null.
     const cleared = await req(patchOrder, ordPath(created.id), { method: "PATCH", jar: b.owner.jar, params: { orderId: created.id }, body: { version: o.version, shipToAddressId: null } });
     expect(cleared.body.shipTo).toBeNull();
@@ -708,7 +710,9 @@ describe("ORD-08 confirm delivery (D1, BR-PAY-03, D12)", () => {
     const ops = await createUser({ email: uniqueEmail("bo-ops"), name: "Ops (fictional)", staffRoles: ["operations"] });
     const o = await orderIn(b, "in_transit", { acceptedAt: new Date(), shippedAt: new Date() });
     const sh = await db.shipment.create({ data: { orderId: o.id, method: "sea_fcl", status: "in_transit", trackingNumber: "TRK-BO-1" } });
-    await db.payment.create({ data: { orderId: o.id, amountMinor: 60_000n, currency: "USD", status: "awaiting" } });
+    // B-13 (approved D-31, FF_PAYMENT_INSTALMENTS on): Pending Clearance requires the full amount Payment Received and
+    // the delivery confirmed, so the payment was received in full before delivery.
+    await db.payment.create({ data: { orderId: o.id, amountMinor: 60_000n, currency: "USD", status: "received", receivedAmountMinor: 60_000n, receivedAt: new Date() } });
     const pic = await photo(b.owner.id, b.company.id);
     const r = await req(confirm, ordPath(o.publicId, "/confirm-delivery"), {
       jar: b.owner.jar,
@@ -744,7 +748,10 @@ describe("ORD-08 confirm delivery (D1, BR-PAY-03, D12)", () => {
     await withFlag("FF_DELIVERY_CONDITION_ALERTS", false, async () => {
       const r2 = await req(confirm, ordPath(o2.publicId, "/confirm-delivery"), { jar: b.owner.jar, params: { orderId: o2.publicId }, body: { condition: "damaged" }, headers: key() });
       expect(r2.status).toBe(200);
-      expect(confirmDeliveryResultSchema.parse(r2.body).order.delivery).toMatchObject({ condition: "damaged" });
+      const d2 = confirmDeliveryResultSchema.parse(r2.body).order;
+      expect(d2.delivery).toMatchObject({ condition: "damaged" });
+      // B-13 (FF_PAYMENT_INSTALMENTS on): nothing received yet, so the payment stays Awaiting after the confirmation.
+      expect(d2.payment!.status).toBe("awaiting");
     });
     expect(await db.flagHit.count({ where: { orderId: o2.id } })).toBe(0);
     const notices2 = await db.notification.findMany({ where: { data: { path: ["orderId"], equals: o2.publicId } }, select: { type: true } });
@@ -755,7 +762,7 @@ describe("ORD-08 confirm delivery (D1, BR-PAY-03, D12)", () => {
     const b = await buyer();
     const deliveredAt = new Date(Date.now() - 9 * DAY);
     const o = await orderIn(b, "delivered", { deliveredAt, autoConfirmDueAt: new Date(deliveredAt.getTime() + 7 * DAY) });
-    await db.payment.create({ data: { orderId: o.id, amountMinor: 60_000n, currency: "USD", status: "received" } });
+    await db.payment.create({ data: { orderId: o.id, amountMinor: 60_000n, currency: "USD", status: "received", receivedAmountMinor: 60_000n, receivedAt: deliveredAt } });
     await withFlag("FF_DELIVERY_CONDITION_ALERTS" as FlagKey, true, async () => {
       const r = await req(confirm, ordPath(o.publicId, "/confirm-delivery"), { jar: b.manager.jar, params: { orderId: o.publicId }, body: { condition: "short" } });
       expect(r.status).toBe(200);

@@ -335,10 +335,13 @@ describe("PAY-08 record refund (BR-PAY-07, D-06)", () => {
     await db.settlement.update({ where: { id: s.id }, data: { status: "paid", paidAt: new Date(), payoutReference: "BANK-0901" } });
     const ok = await send(refundRoute, w.staff.finance.jar, P(p.id, "record-refund"), pp(p.id), body);
     expect(ok.status).toBe(200);
-    expect(adminPaymentSchema.parse(await json(ok))).toMatchObject({ status: "partially_refunded" });
+    // FF_REFUND_OUTCOMES on (BR-PAY-12, B-97 approved D-31): the partial refund is recorded and the remainder returns to
+    // its normal path (here: settled). The off branch (partially_refunded stays) is covered by the next test.
+    expect(adminPaymentSchema.parse(await json(ok))).toMatchObject({ status: "settled", refundDisputeId: d.publicId, refundedAmount: { amountMinor: 150_000 } });
+    expect(await auditOf(p.id)).toEqual(["payment.partially_refunded", "payment.refund_remainder_resumed"]);
   });
 
-  it("needs Idempotency-Key; dispute of the same order with a refund decision; amount ≤ decision; partial → partially_refunded; second 409", async () => {
+  it("needs Idempotency-Key; dispute of the same order with a refund decision; amount ≤ decision; partial → remainder resumes (B-97 on) / partially_refunded (off); second 409", async () => {
     const order = await makeOrder(w, "delivered");
     const p = await makePayment(order.id, "pending_clearance", { receivedAt: new Date(Date.now() - 6 * DAY) });
     const d = await resolvedDispute(w, order.id, { decision: "partial_refund", refund: 200_000n });
@@ -358,12 +361,27 @@ describe("PAY-08 record refund (BR-PAY-07, D-06)", () => {
     expect((await send(refundRoute, w.staff.operations.jar, path, pp(p.id), body)).status).toBe(403);
     const r = await send(refundRoute, w.staff.finance.jar, path, pp(p.id), body);
     expect(r.status).toBe(200);
-    expect(adminPaymentSchema.parse(await json(r))).toMatchObject({ status: "partially_refunded", refundDisputeId: d.publicId, refundedAmount: { amountMinor: 150_000 } });
-    expect(await auditOf(p.id)).toEqual(["payment.partially_refunded"]);
+    // FF_REFUND_OUTCOMES on (BR-PAY-12, B-97 approved D-31): partially_refunded, then the remainder (amount − refunded)
+    // returns to the normal path: back to Pending Clearance.
+    expect(adminPaymentSchema.parse(await json(r))).toMatchObject({ status: "pending_clearance", refundDisputeId: d.publicId, refundedAmount: { amountMinor: 150_000 } });
+    expect(await auditOf(p.id)).toEqual(["payment.partially_refunded", "payment.refund_remainder_resumed"]);
     expect(await db.disputeEvent.count({ where: { disputeId: d.id, kind: "refund_recorded" } })).toBe(1);
     expect((await send(refundRoute, w.staff.finance.jar, path, pp(p.id), body)).status).toBe(409);
-    // FF_REFUND_OUTCOMES off (B-97): the order keeps its status.
+    // A partial refund does not complete the order.
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("delivered");
+
+    // Off branch (production keeps FF_REFUND_OUTCOMES off): the payment stays partially_refunded and the order keeps its
+    // status.
+    const order2 = await makeOrder(w, "delivered");
+    const p2 = await makePayment(order2.id, "pending_clearance", { receivedAt: new Date(Date.now() - 6 * DAY) });
+    const d2 = await resolvedDispute(w, order2.id, { decision: "partial_refund", refund: 200_000n });
+    await withFlag("FF_REFUND_OUTCOMES", false, async () => {
+      const off = await send(refundRoute, w.staff.finance.jar, P(p2.id, "record-refund"), pp(p2.id), { ...body, disputeId: d2.publicId });
+      expect(off.status).toBe(200);
+      expect(adminPaymentSchema.parse(await json(off))).toMatchObject({ status: "partially_refunded", refundDisputeId: d2.publicId, refundedAmount: { amountMinor: 150_000 } });
+    });
+    expect(await auditOf(p2.id)).toEqual(["payment.partially_refunded"]);
+    expect((await db.order.findUniqueOrThrow({ where: { id: order2.id } })).status).toBe("delivered");
   });
 
   it("full refund amount → refunded; a payment without a recorded receipt can't be refunded beyond the received amount (422)", async () => {

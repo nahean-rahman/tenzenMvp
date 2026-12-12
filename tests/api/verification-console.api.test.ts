@@ -363,22 +363,24 @@ describe("VCASE-13 cross-supplier audit trail", () => {
   });
 });
 
-describe("VCASE-14 audit export (proposed, FF_EXTRA_EXPORTS)", () => {
-  it("404 while the flag is off (even for Super Admin); on: Super Admin gets CSV (audited), Verification 403", async () => {
-    expect((await call(auditExport, `${BASE}/audit/export`, { jar: sa.jar })).status).toBe(404);
-    expect((await call(auditExport, `${BASE}/audit/export`)).status).toBe(404);
+describe("VCASE-14 audit export (FF_EXTRA_EXPORTS, approved D-31)", () => {
+  it("404 with the flag off (production, even for Super Admin); on: Super Admin gets CSV (audited), Verification 403", async () => {
+    // Off branch (production keeps FF_EXTRA_EXPORTS off).
+    await withFlag("FF_EXTRA_EXPORTS", false, async () => {
+      expect((await call(auditExport, `${BASE}/audit/export`, { jar: sa.jar })).status).toBe(404);
+      expect((await call(auditExport, `${BASE}/audit/export`)).status).toBe(404);
+    });
     const a = await caseIn("submitted");
     await post(assign, a.vcase.id, "/assign", reviewer.jar, { assigneeUserId: reviewer.id });
-    await withFlag("FF_EXTRA_EXPORTS", true, async () => {
-      expect((await call(auditExport, `${BASE}/audit/export`, { jar: reviewer.jar })).status).toBe(403);
-      const res = await call(auditExport, `${BASE}/audit/export?supplierId=${a.company.publicId}`, { jar: sa.jar });
-      expect(res.status).toBe(200);
-      expect(res.headers.get("content-type")).toContain("text/csv");
-      const csv = await res.text();
-      expect(csv.split("\r\n")[0]).toBe("at,supplier_id,supplier_name,case_id,action,entity_type,entity_id,actor,actor_role,changed_fields");
-      expect(csv).toContain("verification_case.assigned");
-      expect(await db.auditLog.count({ where: { actorId: sa.id, action: "audit_log.exported" } })).toBe(1);
-    });
+    // Approved default (D-31): FF_EXTRA_EXPORTS is on outside production.
+    expect((await call(auditExport, `${BASE}/audit/export`, { jar: reviewer.jar })).status).toBe(403);
+    const res = await call(auditExport, `${BASE}/audit/export?supplierId=${a.company.publicId}`, { jar: sa.jar });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    const csv = await res.text();
+    expect(csv.split("\r\n")[0]).toBe("at,supplier_id,supplier_name,case_id,action,entity_type,entity_id,actor,actor_role,changed_fields");
+    expect(csv).toContain("verification_case.assigned");
+    expect(await db.auditLog.count({ where: { actorId: sa.id, action: "audit_log.exported" } })).toBe(1);
   });
 });
 

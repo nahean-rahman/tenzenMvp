@@ -55,7 +55,6 @@ import {
   makePayment,
   makeWorld,
   send,
-  setFlag,
   supplierMember,
   type World,
 } from "./_finance";
@@ -140,7 +139,16 @@ describe("INV-04 issue invoice record (CTO D6)", () => {
     const up = await invoiceUpload(w.staff.finance.id);
     expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79" })).status).toBe(422);
     expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79", uploadId: up.id, documentId: doc.id })).status).toBe(422);
-    expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79", type: "platform_fee", uploadId: up.id })).status).toBe(422);
+    // platform_fee: issued with FF_PLATFORM_FEE on (B-17 approved, D-31); 422 not_available with it off (production).
+    await withFlag("FF_PLATFORM_FEE", false, async () => {
+      const off = await issue(w.staff.finance.jar, { ...base, number: "CI-79", type: "platform_fee", uploadId: up.id });
+      expect(off.status).toBe(422);
+      expect((await json(off)).error.details.issues[0]).toMatchObject({ path: "type", code: "not_available" });
+    });
+    const feeUp = await invoiceUpload(w.staff.finance.id);
+    const fee = await issue(w.staff.finance.jar, { ...base, number: "PF-77", type: "platform_fee", uploadId: feeUp.id });
+    expect(fee.status).toBe(201);
+    expect(adminInvoiceSchema.parse(await json(fee))).toMatchObject({ type: "platform_fee", number: "PF-77" });
     // dueAt: accepted with FF_INVOICE_STATUS on (BR-FIN-23, B-98 / D-31; Overdue when unpaid after it); before the issue
     // date 422; refused (422 not_available) with the flag off, as production keeps it until launch.
     const dueAt = new Date(Date.now() + 30 * DAY).toISOString();
@@ -239,9 +247,15 @@ describe("INV-01…03 staff, INV-05/06 buyer, INV-07/08 supplier reads (cross-te
     expect((await get(supplierPdf, w.s2Owner.jar, `/api/v1/supplier/invoices/${invoice.id}/pdf`, ip(invoice.id))).status).toBe(404);
   });
 
-  it("INV-09 / INV-10 receipts are 404 while FF_PAYMENT_RECEIPTS is off", async () => {
-    expect((await get(receiptsList, w.aOwner.jar, "/api/v1/buyer/payment-receipts")).status).toBe(404);
-    expect((await send(receiptsCreate, w.aOwner.jar, "/api/v1/buyer/payment-receipts", {}, { orderId: "ORD-1001", number: "R-1", amountMinor: 1, issuedAt: new Date().toISOString(), uploadId: randomUUID() })).status).toBe(404);
+  it("INV-09 / INV-10 receipts are 404 with FF_PAYMENT_RECEIPTS off (production; B-19 approved D-31 turns them on)", async () => {
+    // Off branch (production keeps FF_PAYMENT_RECEIPTS off). The ON branch (receipt upload, list) is covered by the
+    // payment-receipts tests.
+    await withFlag("FF_PAYMENT_RECEIPTS", false, async () => {
+      expect((await get(receiptsList, w.aOwner.jar, "/api/v1/buyer/payment-receipts")).status).toBe(404);
+      expect((await send(receiptsCreate, w.aOwner.jar, "/api/v1/buyer/payment-receipts", {}, { orderId: "ORD-1001", number: "R-1", amountMinor: 1, issuedAt: new Date().toISOString(), uploadId: randomUUID() })).status).toBe(404);
+    });
+    // On (default outside production): the list answers.
+    expect((await get(receiptsList, w.aOwner.jar, "/api/v1/buyer/payment-receipts")).status).toBe(200);
   });
 });
 
@@ -281,7 +295,8 @@ describe("SFIN-01…05 supplier finance (WF-053 / WF-054)", () => {
 
     const hist = supplierSettlementPageSchema.parse(await json(await get(sSettlementsRoute, w.sup.owner.jar, "/api/v1/supplier/finance/settlements?status=paid")));
     expect(hist.items.map((i) => i.id)).toContain(stlId);
-    expect(hist.items.find((i) => i.id === stlId)).toMatchObject({ fees: null, gross: { amountMinor: 800_000 }, net: { amountMinor: 800_000 }, masked: false });
+    // FF_PLATFORM_FEE on (B-17 approved, D-31): the fee line is shown, 0 % in V1, so net = gross.
+    expect(hist.items.find((i) => i.id === stlId)).toMatchObject({ fees: { amountMinor: 0, currency: "USD" }, gross: { amountMinor: 800_000 }, net: { amountMinor: 800_000 }, masked: false });
     const det = await get(sSettlementRoute, w.sup.finance.jar, `/api/v1/supplier/finance/settlements/${stlId}`, { settlementId: stlId });
     expect(det.status).toBe(200);
     expect(supplierSettlementSchema.parse(await json(det))).toMatchObject({ id: stlId, bankLast4: "9921", payoutReference: "BEFTN-SUP-1", items: [{ net: { amountMinor: 800_000 } }] });
@@ -289,22 +304,20 @@ describe("SFIN-01…05 supplier finance (WF-053 / WF-054)", () => {
     expect((await get(sSettlementRoute, w.sup.finance.jar, "/api/v1/supplier/finance/settlements/STL-99999999", { settlementId: "STL-99999999" })).status).toBe(404);
   });
 
-  it("SFIN-05 export is 404 while FF_EXTRA_EXPORTS is off; on: CSV for owner / finance (supplier.finance.manage), manager 403, audited", async () => {
+  it("SFIN-05 export is 404 with FF_EXTRA_EXPORTS off (production); on (approved D-31): CSV for owner / finance (supplier.finance.manage), manager 403, audited", async () => {
     const today = new Date().toISOString().slice(0, 10);
     const path = `/api/v1/supplier/finance/export?report=payments&from=${today}&to=${today}`;
-    expect((await get(sExportRoute, w.sup.finance.jar, path)).status).toBe(404);
-    await setFlag("FF_EXTRA_EXPORTS", true);
-    resetFlagCache();
-    try {
-      const r = await get(sExportRoute, w.sup.finance.jar, path);
-      expect(r.status).toBe(200);
-      expect((await r.text()).split("\r\n")[0]).toContain("payment_id,order_id");
-      expect((await get(sExportRoute, w.sup.owner.jar, `/api/v1/supplier/finance/export?report=settlements&from=${today}&to=${today}`)).status).toBe(200);
-      expect((await get(sExportRoute, w.sup.manager.jar, path)).status).toBe(403);
-      expect(await db.auditLog.count({ where: { action: "supplier_finance.exported", entityId: w.s1.id } })).toBe(2);
-    } finally {
-      await setFlag("FF_EXTRA_EXPORTS", false);
-    }
+    // Off branch (production keeps FF_EXTRA_EXPORTS off).
+    await withFlag("FF_EXTRA_EXPORTS", false, async () => {
+      expect((await get(sExportRoute, w.sup.finance.jar, path)).status).toBe(404);
+    });
+    // Approved default (on outside production).
+    const r = await get(sExportRoute, w.sup.finance.jar, path);
+    expect(r.status).toBe(200);
+    expect((await r.text()).split("\r\n")[0]).toContain("payment_id,order_id");
+    expect((await get(sExportRoute, w.sup.owner.jar, `/api/v1/supplier/finance/export?report=settlements&from=${today}&to=${today}`)).status).toBe(200);
+    expect((await get(sExportRoute, w.sup.manager.jar, path)).status).toBe(403);
+    expect(await db.auditLog.count({ where: { action: "supplier_finance.exported", entityId: w.s1.id } })).toBe(2);
   });
 
   it("D13: Support viewing as a supplier Finance user reads SFIN-01…04 with amounts null + masked: true; Super Admin sees them", async () => {

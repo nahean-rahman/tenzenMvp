@@ -378,19 +378,22 @@ describe("SORD-03 accept", () => {
     expect(await eventsOf(o.id)).toEqual([]);
   });
 
-  it("BR-SUP-04: a suspended supplier may accept with FF_SUSPENDED_SUPPLIER_ORDERS off; on → 409 supplier_suspended (BR-SUP-07)", async () => {
+  it("BR-SUP-04: a suspended supplier accepting → 409 supplier_suspended (BR-SUP-07, B-90 approved D-31); with FF_SUSPENDED_SUPPLIER_ORDERS and FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off (production) it may accept", async () => {
     const tag = token();
     const SS = await supplierCo(tag, "suspended");
     const owner = await supplierMember(SS.id, "owner", tag);
     const on = await makeOrder(w, "pending_supplier_acceptance", { supplierId: SS.id });
-    await withFlag("FF_SUSPENDED_SUPPLIER_ORDERS", true, async () => {
-      const res = await accept(owner.jar, on.publicId);
-      expect(res.status).toBe(409);
-      expect((await json(res)).error.details.reason).toBe("supplier_suspended");
-    });
+    // Approved defaults (D-31): both flags on outside production.
+    const res = await accept(owner.jar, on.publicId);
+    expect(res.status).toBe(409);
+    expect((await json(res)).error.details.reason).toBe("supplier_suspended");
     expect(await db.payment.count({ where: { orderId: on.id } })).toBe(0);
+    // Off branch (production keeps both off): approved rules only, BR-SUP-04 "active orders continue", accept included.
+    // B-25 (FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS) alone also refuses writes before Accepted, so both are switched off.
     await withFlag("FF_SUSPENDED_SUPPLIER_ORDERS", false, async () => {
-      expect((await accept(owner.jar, on.publicId)).status).toBe(200);
+      await withFlag("FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS", false, async () => {
+        expect((await accept(owner.jar, on.publicId)).status).toBe(200);
+      });
     });
   });
 

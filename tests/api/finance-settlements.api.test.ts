@@ -332,21 +332,22 @@ describe("STL-01 / STL-03 / STL-08 / STL-09 / STL-10", () => {
     expect((await get(detailRoute, w.staff.support.jar, S(a.id), sp(a.id))).status).toBe(403);
   });
 
-  it("STL-08 reconcile is 404 while FF_BANK_RECONCILIATION is off; with it on a Paid batch records settlement.reconciled, others 409", async () => {
+  it("STL-08 reconcile is 404 with FF_BANK_RECONCILIATION off (production); on (B-18 approved D-31) a Paid batch records settlement.reconciled, others 409", async () => {
     const sup = await freshSupplier();
     const ps = await batch(sup, [150_000n]);
     const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: ps.map((p) => p.id) }));
     const body = { statementReference: "STMT-2026-11", matchedAmountMinor: 150_000 };
-    // FF_BANK_RECONCILIATION (B-18) is not in the D-31 approved list: still off by default.
-    expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(404);
-    await withFlag("FF_BANK_RECONCILIATION", true, async () => {
-      expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(409);
-      await act(approveRoute, "approve", w.staff.finance.jar, s.id);
-      await act(paidRoute, "mark-paid", w.staff.finance.jar, s.id, { reference: "BEFTN-REC" });
-      expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(200);
-      const row = await db.settlement.findUniqueOrThrow({ where: { publicId: s.id } });
-      expect((await auditOf(row.id)).at(-1)).toBe("settlement.reconciled");
+    // Off branch (production keeps FF_BANK_RECONCILIATION off): reconciliation = settlement records only (06 §11).
+    await withFlag("FF_BANK_RECONCILIATION", false, async () => {
+      expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(404);
     });
+    // Approved default (B-18, D-31): on outside production.
+    expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(409);
+    await act(approveRoute, "approve", w.staff.finance.jar, s.id);
+    await act(paidRoute, "mark-paid", w.staff.finance.jar, s.id, { reference: "BEFTN-REC" });
+    expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(200);
+    const row = await db.settlement.findUniqueOrThrow({ where: { publicId: s.id } });
+    expect((await auditOf(row.id)).at(-1)).toBe("settlement.reconciled");
   });
 
   it("STL-09 exceptions: holds, refunds, C5-1 cancelled-order payments, failed and awaiting-second-approval batches, oldest first", async () => {

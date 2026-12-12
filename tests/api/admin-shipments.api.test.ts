@@ -149,7 +149,7 @@ describe("access", () => {
 
 // ---- ASHP-01 / 02 -------------------------------------------------------------------------------------------------
 describe("ASHP-01 tabs and ASHP-02 detail", () => {
-  it("06 §10 tabs with counts; filters; detail with events, notes, buyer identity; incidents null with the flag off", async () => {
+  it("06 §10 tabs with counts; filters; detail with events, notes, buyer identity; incidents listed with FF_SHIPMENT_INCIDENTS on, null with it off", async () => {
     const transit = await withShipment("in_transit", "in_transit");
     const missing = await withShipment("in_transit", "departed", { tracking: null });
     const delayed = await withShipment("shipped", "departed", { delayed: true });
@@ -176,7 +176,13 @@ describe("ASHP-01 tabs and ASHP-02 detail", () => {
     const d = shipmentSchema.parse(await json(await detail(S("support").jar, transit.shipment.publicId)));
     expect(d.events.map((e) => e.status)).toEqual(["in_transit"]);
     expect(d.notes!.map((n) => n.body)).toEqual(["Vessel re-routed via Colombo"]);
-    expect(d.incidents).toBeNull();
+    // FF_SHIPMENT_INCIDENTS (approved D-31) on by default: the incident list is present (none recorded yet).
+    expect(d.incidents).toEqual([]);
+    // Off branch (production keeps the flag off): no incident list at all.
+    await withFlag("FF_SHIPMENT_INCIDENTS", false, async () => {
+      const off = shipmentSchema.parse(await json(await detail(S("support").jar, transit.shipment.publicId)));
+      expect(off.incidents).toBeNull();
+    });
     expect(d.buyerInfo?.company.id).toBe(buyerCo.publicId);
     expect(d.actions).toMatchObject({ nudge: false, addNote: false, markDelivered: false });
     const opsView = shipmentSchema.parse(await json(await detail(S("operations").jar, transit.shipment.publicId)));

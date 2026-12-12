@@ -170,7 +170,7 @@ describe("access: staff roles, 2FA, idle timeout", () => {
 
 // ---- AORD-01 / AORD-03 --------------------------------------------------------------------------------------------
 describe("AORD-01 monitor (CTO D3 signals)", () => {
-  it("approved signals only with FF_ORDER_EXCEPTION_RULES off; derived ones with it on; attention sort puts signals first", async () => {
+  it("derived signals with FF_ORDER_EXCEPTION_RULES on (B-84 approved, D-31); approved signals only with it off; attention sort puts signals first", async () => {
     const jar = S("support").jar;
     const plain = await makeOrder("processing");
     const soon = await makeOrder("pending_supplier_acceptance", { acceptanceDeadline: new Date(Date.now() + 24 * 3_600_000) });
@@ -189,12 +189,13 @@ describe("AORD-01 monitor (CTO D3 signals)", () => {
     const page = adminOrderPageSchema.parse(await json(await list(jar)));
     const sig = (id: string) => page.items.find((i) => i.id === id)?.signals;
     expect(sig(plain.publicId)).toEqual([]);
-    expect(sig(soon.publicId)).toEqual([]); // late_acceptance is derived (B-84): off
+    expect(sig(soon.publicId)).toEqual(["late_acceptance"]); // derived (B-84, FF_ORDER_EXCEPTION_RULES on by default)
     expect(sig(held.publicId)).toEqual(["on_hold"]);
-    expect(sig(disputed.publicId)).toEqual(["disputed"]);
-    expect(sig(awaiting.publicId)).toEqual(["awaiting_confirmation"]);
-    expect(sig(transit.publicId)).toEqual(["missing_tracking"]);
-    expect(sig(delayed.publicId)).toEqual(["shipment_delayed"]);
+    // document_missing is derived (B-84): an order Shipped or later with no B/L or AWB document.
+    expect(sig(disputed.publicId)).toEqual(["disputed", "document_missing"]);
+    expect(sig(awaiting.publicId)).toEqual(["awaiting_confirmation", "document_missing"]);
+    expect(sig(transit.publicId)).toEqual(["missing_tracking", "document_missing"]);
+    expect(sig(delayed.publicId)).toEqual(["shipment_delayed", "document_missing"]);
     expect(sig(flagged.publicId)).toEqual(["flagged"]);
     expect(page.items.find((i) => i.id === flagged.publicId)!.openFlagCount).toBe(1);
     expect(sig(ofSuspended.publicId)).toEqual(["supplier_suspended"]);
@@ -222,9 +223,15 @@ describe("AORD-01 monitor (CTO D3 signals)", () => {
     expect(paged.nextCursor).toEqual(expect.any(String));
     expect((await list(jar, "&signal=bogus")).status).toBe(422);
 
-    await withFlag("FF_ORDER_EXCEPTION_RULES", true, async () => {
-      const on = adminOrderPageSchema.parse(await json(await list(jar)));
-      expect(on.items.find((i) => i.id === soon.publicId)!.signals).toEqual(["late_acceptance"]);
+    // Off branch (production keeps FF_ORDER_EXCEPTION_RULES off): only the approved CTO D3 signals, no late_acceptance.
+    await withFlag("FF_ORDER_EXCEPTION_RULES", false, async () => {
+      const off = adminOrderPageSchema.parse(await json(await list(jar)));
+      expect(off.items.find((i) => i.id === soon.publicId)!.signals).toEqual([]);
+      expect(off.items.find((i) => i.id === held.publicId)!.signals).toEqual(["on_hold"]);
+      expect(off.items.find((i) => i.id === disputed.publicId)!.signals).toEqual(["disputed"]);
+      expect(off.items.find((i) => i.id === awaiting.publicId)!.signals).toEqual(["awaiting_confirmation"]);
+      expect(off.items.find((i) => i.id === transit.publicId)!.signals).toEqual(["missing_tracking"]);
+      expect(off.items.find((i) => i.id === delayed.publicId)!.signals).toEqual(["shipment_delayed"]);
     });
   });
 
