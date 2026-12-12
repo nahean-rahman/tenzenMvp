@@ -351,13 +351,24 @@ test.describe("@WF-017 RFQ detail", () => {
     await expect(rev).toBeHidden();
     await expect(statusOf(page, b.id)).toContainText("Revision Requested");
 
-    // BQT-05 reject C with a reason (FF_QUOTATION_REASON_CODES off: free text required).
+    // BQT-05 reject C with a reason code (FF_QUOTATION_REASON_CODES, B-74 approved): the code is required, the
+    // details are optional and travel as the note.
     await rowAction(page, c.id, "Reject");
     const rej = page.getByRole("alertdialog", { name: new RegExp(`Reject quotation ${c.id}`) });
-    await rej.getByRole("textbox", { name: /Reason/ }).fill("Price above our target.");
+    await rej.getByTestId("reason-dialog-confirm").click();
+    await expect(rej.getByText("Choose a reason.")).toBeVisible();
+    await rej.getByRole("combobox", { name: "Reason" }).click();
+    await page.getByRole("option", { name: "Price too high" }).click();
+    await rej.getByRole("textbox", { name: /Details/ }).fill("Price above our target.");
     await rej.getByTestId("reason-dialog-confirm").click();
     await expect(rej).toBeHidden();
     await expect(statusOf(page, c.id)).toContainText("Rejected");
+    expect(
+      await db.quotation.findFirstOrThrow({
+        where: { publicId: c.id },
+        select: { rejectReason: true, rejectNote: true },
+      }),
+    ).toEqual({ rejectReason: "price_too_high", rejectNote: "Price above our target." });
     await expectNoAxeViolations(page);
 
     // BQT-06 accept A from the View drawer (ReasonDialog with the summary).
@@ -416,7 +427,7 @@ test.describe("@WF-017 RFQ detail", () => {
     // Another teammate rejects it meanwhile (same company, through the API).
     const r = await page.request.post(`/api/v1/buyer/quotations/${a.id}/reject`, {
       headers: originHeader(page),
-      data: { reason: "Decided elsewhere (fictional)." },
+      data: { reasonCode: "chose_another_supplier", reason: "Decided elsewhere (fictional)." },
     });
     expect(r.status()).toBe(200);
     await rowAction(page, a.id, "Shortlist");
@@ -433,11 +444,12 @@ test.describe("@WF-017 RFQ detail", () => {
     const rfqId = await apiRfq(page, `Jute tote edit ${token()} (fictional)`, true);
     await openDetail(page, rfqId);
     await expect(page.getByTestId("rfq-responses-empty")).toContainText("No quotations yet");
-    // Published: edit, extend, cancel; close only after award (FF_RFQ_CLOSE_RULES off); no delete.
+    // Published: edit, extend, cancel and close (FF_RFQ_CLOSE_RULES, B-07 approved: close before award = Cancelled);
+    // no delete.
     await expect(page.getByTestId("rfq-edit")).toBeVisible();
     await expect(page.getByTestId("rfq-extend")).toBeVisible();
     await expect(page.getByTestId("rfq-cancel")).toBeVisible();
-    await expect(page.getByTestId("rfq-close")).toHaveCount(0);
+    await expect(page.getByTestId("rfq-close")).toBeVisible();
     await expect(page.getByTestId("rfq-delete-draft")).toHaveCount(0);
 
     await page.getByTestId("rfq-edit").click();

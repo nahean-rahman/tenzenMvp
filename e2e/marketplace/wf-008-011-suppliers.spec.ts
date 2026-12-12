@@ -301,15 +301,15 @@ test.describe("@WF-008 supplier directory", () => {
     await expect(page).toHaveURL(/\/suppliers$/);
   });
 
-  test("@WF-008 supplier type shows the stored types while FF_SUPPLIER_TYPE_BUCKETS is off; bucket links warn", async ({
+  test("@WF-008 supplier type shows the Manufacturer / Trader / Exporter buckets (FF_SUPPLIER_TYPE_BUCKETS); stored-type links warn", async ({
     page,
   }) => {
     test.skip(test.info().project.name !== WIDE, "facet content, one width is enough");
     const api = await getJson<SupplierPage>(page, "/api/v1/catalog/suppliers?pageSize=1");
     const labels = api.facets.supplierType.map((f) => f.label ?? f.value);
-    expect(labels.length).toBeGreaterThan(0);
-    // BR-DISC-18 off: no "Exporter" bucket, only the stored company types.
-    expect(api.facets.supplierType.map((f) => f.value)).not.toContain("exporter");
+    // BR-DISC-18 (B-63 (a) approved): the three buckets replace the four stored company types.
+    expect(api.facets.supplierType.map((f) => f.value)).toEqual(["manufacturer", "trader", "exporter"]);
+    expect(labels).toEqual(["Manufacturer", "Trader", "Exporter"]);
     await page.goto("/suppliers");
     await hydrated(page);
     const group = page
@@ -322,10 +322,14 @@ test.describe("@WF-008 supplier directory", () => {
       .getByRole("button", { name: /^Supplier type/ });
     if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
     for (const l of labels) await expect(group).toContainText(l);
-    await expect(group.getByRole("checkbox", { name: /^Exporter\b/ })).toHaveCount(0);
+    await expect(group.getByRole("checkbox", { name: /^Exporter\b/ })).toHaveCount(1);
+    await expect(group.getByRole("checkbox", { name: /^Buying house\b/i })).toHaveCount(0);
 
-    // A bucket value (only valid with the flag on) is a 422 for CATL-05: the page drops it with a warning.
-    const res = await page.goto("/suppliers?supplierType=exporter");
+    // A stored company type (only valid with the flag off) is a 422 for CATL-05: the page drops it with a warning.
+    expect(
+      (await page.request.get("/api/v1/catalog/suppliers?supplierType=buying_house")).status(),
+    ).toBe(422);
+    const res = await page.goto("/suppliers?supplierType=buying_house");
     expect(res?.status()).toBe(200);
     await expect(page.getByTestId("suppliers-invalid-filters")).toBeVisible();
     await expect(page.getByTestId("supplier-results").getByRole("article").first()).toBeVisible();

@@ -1,7 +1,8 @@
 // WF-028 Invoices & Payment Receipts `/buyer/invoices` (T5-20; F-FIN-01; INV-05, INV-06; BR-FIN-08/09/11; scope §1:
-// invoice status B-98 off → the order's payment status; payment receipts B-19 off → no receipts panel, title
+// invoice status B-98 approved (FF_INVOICE_STATUS on: Unpaid / Partially Paid / Paid / Overdue from the order payment);
+// payment receipts B-19 off → no receipts panel, title
 // "Invoices"). Covers: the supplier invoices of the buyer company's orders (number, INV id, type, order link, supplier,
-// issue date, amount, "Order payment" status), the type filter and search with the no-match state and Clear Filters,
+// issue date, amount, invoice status), the type filter and search with the no-match state and Clear Filters,
 // the authorised PDF download (INV-06 302 → the uploaded file); Owner, Manager and Viewer (`buyer.finance.view`) see
 // it; another company's invoices are never listed and their PDF is 404; supplier and staff accounts are not buyers
 // (403); a buyer with no invoices sees the empty state; spec 10 loading and error with Try Again. Every fixture is new
@@ -38,7 +39,7 @@ async function books(w: FinWorld, browser: Browser) {
   const o1 = await finOrder(w, "in_transit", { totalMinor: 640_000n });
   await finPayment(o1.id, "received", { amount: 640_000n, receivedAt: new Date() });
   const o2 = await finOrder(w, "completed", { totalMinor: 1_250_000n });
-  await finPayment(o2.id, "cleared", { amount: 1_250_000n });
+  await finPayment(o2.id, "cleared", { amount: 1_250_000n, receivedAt: new Date() });
   const staff = await newPage(browser);
   await staffPage(staff, ["finance"]);
   const pi = `PI-${w.tok.slice(0, 8).toUpperCase()}`;
@@ -84,8 +85,17 @@ test.describe("@WF-028 buyer invoices", () => {
     ])
       await expect(list).toContainText(t);
     await expect(list).toContainText(w.supplier.name);
-    await expect(list).toContainText("Order payment");
+    // FF_INVOICE_STATUS (B-98 approved): each invoice carries its BR-FIN-23 status, derived from the order payment
+    // (both orders' payments were received in full → Paid), instead of the "Order payment" status.
+    await expect(list).toContainText("Paid");
+    await expect(list).not.toContainText("Order payment");
     await expect(list).not.toContainText(/Unpaid|Partially Paid|Overdue/);
+    const listed = await api(page, "GET", "/api/v1/buyer/invoices?limit=100");
+    expect(listed.status).toBe(200);
+    const statuses = Object.fromEntries(
+      (listed.body as { items: { id: string; status: string | null }[] }).items.map((i) => [i.id, i.status]),
+    );
+    expect(statuses).toEqual({ [b.piId]: "paid", [b.ciId]: "paid" });
     await expect(list.getByRole("link", { name: b.o2.publicId }).first()).toHaveAttribute(
       "href",
       `/buyer/orders/${b.o2.publicId}`,

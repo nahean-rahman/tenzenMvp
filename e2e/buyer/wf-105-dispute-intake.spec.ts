@@ -4,8 +4,9 @@
 // submit → the case view (`?case=DSP-…`) with status, claim and evidence; the dispute hold on the payment (received →
 // on_hold, hold_source dispute) and the order's open-dispute flag; the audit rows; BR-NOT-12 notices (in-app to buyer and
 // supplier members holding a dispute key and to Disputes staff; never to a buyer viewer) and the e-mail; a Manager at
-// Delivered; the denied paths (viewer → permission-denied + 403, another company → not found + 404, outside the
-// BR-DSP-04 window → blocked + 409); spec 10 loading and error with Try Again. Runs at every project width.
+// Delivered; one open dispute per order and the BR-DSP-05 window (FF_DISPUTE_WINDOW_EXTENDED, B-11: Accepted offers the
+// form, Completed is blocked + 409); the denied paths (viewer → permission-denied + 403, another company → not
+// found + 404); spec 10 loading and error with Try Again. Runs at every project width.
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
@@ -183,6 +184,7 @@ test.describe("@WF-105 buyer dispute intake", () => {
     const w = await disputeWorld();
     const delivered = await disputeOrder(w, "delivered", { payment: "pending_clearance" });
     const accepted = await disputeOrder(w, "accepted", { payment: "awaiting" });
+    const completed = await disputeOrder(w, "completed", { payment: "cleared" });
 
     // Manager (buyer.disputes.manage) at Delivered: the minimal intake (no amount, no evidence).
     await signInOn(page, w.buyer.manager.email);
@@ -204,21 +206,41 @@ test.describe("@WF-105 buyer dispute intake", () => {
       "pending_clearance",
     ]);
 
-    // Outside BR-DSP-04 (Accepted): the form is not offered and the API refuses (409).
+    // FF_DISPUTE_WINDOW_EXTENDED (B-11 approved, BR-DSP-05): at most one open dispute per order (409).
+    const second = await partyPost(
+      w.buyer.manager,
+      `/api/v1/buyer/orders/${delivered.orderId}/disputes`,
+      {
+        category: "damaged",
+        description: "A second claim on the same order (fictional).",
+      },
+    );
+    expect([second.status, second.code, second.reason]).toEqual([409, "CONFLICT", "already_exists"]);
+    expect(await db.dispute.count({ where: { orderId: (await orderRow(delivered.orderId)).id } })).toBe(1);
+
+    // BR-DSP-05 window, Accepted through Payment Cleared: Accepted now offers the form.
     await page.goto(intakeUrl(accepted.orderId));
     await hydrated(page);
-    await expect(page.getByTestId("intake-blocked")).toContainText("In Transit or Delivered");
+    await expect(page.getByTestId("dispute-intake-form")).toBeVisible();
+    await expect(page.getByTestId("intake-blocked")).toHaveCount(0);
+
+    // Outside the window (Completed): the form is not offered and the API refuses (409).
+    await page.goto(intakeUrl(completed.orderId));
+    await hydrated(page);
+    await expect(page.getByTestId("intake-blocked")).toContainText(
+      "Buyers can raise a dispute from Accepted until Payment Cleared.",
+    );
     await expect(page.getByTestId("dispute-intake-form")).toHaveCount(0);
     const outside = await partyPost(
       w.buyer.manager,
-      `/api/v1/buyer/orders/${accepted.orderId}/disputes`,
+      `/api/v1/buyer/orders/${completed.orderId}/disputes`,
       {
         category: "late_delivery",
         description: "The order is late and nobody answers (fictional).",
       },
     );
     expect(outside.status).toBe(409);
-    expect(await auditOf((await orderRow(accepted.orderId)).id)).not.toContain("dispute.opened");
+    expect(await auditOf((await orderRow(completed.orderId)).id)).not.toContain("dispute.opened");
 
     // Viewer (no buyer.disputes.manage): permission-denied page, API 403 on open and on read.
     await page.context().clearCookies();

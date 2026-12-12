@@ -23,9 +23,17 @@ import { SubmitPanel } from "./submit-panel";
 
 const NEXT = "/supplier/verification";
 
-/** Every checklist kind of the case plus the audit report (Audited Factory), in BR-VER-03 order. */
+/**
+ * Every checklist kind of the case plus the higher levels' own documents (ERC for Verified Exporter, the audit report
+ * for Audited Factory), in BR-VER-03 order: the submit panel may request a higher level, and with
+ * FF_VERIFICATION_SUBMIT_CHECK (BR-VER-19) its documents must be uploadable here before Submit.
+ */
 function checklistRows(v: SupplierVerification) {
   const rows = v.checklist.map((c) => ({ kind: c.kind, required: c.requiredFor !== "optional" }));
+  if (!rows.some((r) => r.kind === "erc")) {
+    const at = rows.findIndex((r) => r.kind === "factory_evidence");
+    rows.splice(at < 0 ? rows.length : at + 1, 0, { kind: "erc", required: false });
+  }
   if (!rows.some((r) => r.kind === "audit_report"))
     rows.push({ kind: "audit_report", required: false });
   return rows.map((r) => ({

@@ -657,15 +657,19 @@ async function ProductView({
               </div>
             ) : null}
 
-            <ProductActions
-              target={target}
-              saveViewer={saveViewer}
-              initialSavedId={savedId}
-              requestQuote={detail.actions.requestQuote}
-              orderViewer={detail.actions.requestOrder ? orderViewerOf(session) : null}
-              summary={`${shownRange ? `${shownRange.approx ? "≈ " : ""}${formatPriceRange(shownRange)} / ${unitOne(shownUnit)}` : priceLine}${p.moq ? ` · MOQ ${qty(p.moq)}` : ""}`}
-              recordRecentView={saveViewer.kind === "allowed" && detail.state === "available"}
-            />
+            {/* B-61 (a), FF_UNVERIFIED_PRODUCT_PAGE: an unverified supplier's product page hides every action
+                (CATL-03 `actions` all false). */}
+            {detail.actions.sendInquiry ? (
+              <ProductActions
+                target={target}
+                saveViewer={saveViewer}
+                initialSavedId={savedId}
+                requestQuote={detail.actions.requestQuote}
+                orderViewer={detail.actions.requestOrder ? orderViewerOf(session) : null}
+                summary={`${shownRange ? `${shownRange.approx ? "≈ " : ""}${formatPriceRange(shownRange)} / ${unitOne(shownUnit)}` : priceLine}${p.moq ? ` · MOQ ${qty(p.moq)}` : ""}`}
+                recordRecentView={saveViewer.kind === "allowed" && detail.state === "available"}
+              />
+            ) : null}
             <CurrencySwitch path={productPath(p)} current={range?.currency ?? deps.display} />
             {!session && deps.flags.FF_GUEST_RECENTLY_VIEWED && detail.state === "available" ? (
               <GuestViewRecorder productId={p.id} />
@@ -832,12 +836,14 @@ function SupplierRail({
         </p>
       ) : null}
       <div className="flex flex-col gap-2">
-        <SendInquiryButton
-          target={{ supplier: { id: s.id, name: s.name, href: supplierPath }, product: null }}
-          variant="outline"
-          fullWidth
-          data-testid="pdp-supplier-inquiry"
-        />
+        {detail.actions.sendInquiry ? (
+          <SendInquiryButton
+            target={{ supplier: { id: s.id, name: s.name, href: supplierPath }, product: null }}
+            variant="outline"
+            fullWidth
+            data-testid="pdp-supplier-inquiry"
+          />
+        ) : null}
         <Button asChild variant="ghost" fullWidth>
           <Link href={supplierPath} data-testid="pdp-supplier-profile">
             <ShieldCheck aria-hidden="true" size={16} />

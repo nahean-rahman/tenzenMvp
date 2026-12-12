@@ -155,16 +155,19 @@ test.describe("@WF-040 add product", () => {
     await expect(page).toHaveURL(/\/supplier\/products\/PRD-\d+\/edit$/);
   });
 
-  test("@WF-040 an unverified supplier can save but not submit (BR-PRD-17 flag off)", async ({ page }) => {
+  test("@WF-040 an unverified supplier can save and submit for review (BR-PRD-17)", async ({ page }) => {
     test.skip(REMOTE, NEEDS_DB);
     const s = await createSupplier({ tag: "punverified" });
     const { sub } = await jutebagsCategory();
     await signInFresh(page, s.owner.email);
     const id = await apiCreateCompleteProduct(page, sub.id, "Unverified Jute Bag (fictional)");
     await page.goto(`/supplier/products/${id}/edit`);
-    await form(page).getByTestId("pf-submit").click();
-    await expect(form(page).getByTestId("product-form-alert")).toContainText(/verified/i);
     await expectNoAxeViolations(page);
+    // FF_UNVERIFIED_SUPPLIER_LISTING (B-09 approved, BR-PRD-17): an unverified supplier may submit products.
+    await form(page).getByTestId("pf-submit").click();
+    await expect(page).toHaveURL(new RegExp(`/supplier/products/${id}$`));
+    await expect(page.getByTestId("product-detail")).toHaveAttribute("data-status", "pending_review");
+    expect((await db.product.findUniqueOrThrow({ where: { publicId: id } })).status).toBe("pending_review");
   });
 
   test("@WF-040 a Viewer can't add products", async ({ page }) => {
@@ -210,9 +213,27 @@ test.describe("@WF-041 edit product", () => {
     const p = await (await page.request.get(`/api/v1/supplier/products/${id}`)).json();
     expect(p.pendingRevision).toMatchObject({ status: "pending_review" });
     expect(p.pendingRevision.snapshot.name).toBe("Live Jute Tote, revised (fictional)");
-    // Further edits wait for the decision (FF_PRODUCT_REVISION_REPLACE off).
+    const queued = await db.productRevision.findFirstOrThrow({
+      where: { product: { publicId: id }, status: "pending_review" },
+      select: { id: true, submittedAt: true },
+    });
+    // FF_PRODUCT_REVISION_REPLACE (B-50 approved, BR-PRD-20): one open revision per product; a further edit updates
+    // it and restarts its queue age.
     await page.goto(`/supplier/products/${id}/edit`);
-    await expect(page.getByTestId("product-form-locked")).toContainText("waiting for review");
+    await expect(page.getByTestId("product-form-locked")).toHaveCount(0);
+    await expect(f.getByTestId("pf-name")).toHaveValue("Live Jute Tote, revised (fictional)");
+    await f.getByTestId("pf-name").fill("Live Jute Tote, revised twice (fictional)");
+    await f.getByTestId("pf-submit").click();
+    await expect(page).toHaveURL(new RegExp(`/supplier/products/${id}$`));
+    await expect(d.getByTestId("product-revision")).toContainText("Your changes are waiting for review");
+    await expect(d.getByRole("heading", { level: 1 })).toHaveText("Live Jute Tote (fictional)");
+    const revs = await db.productRevision.findMany({
+      where: { product: { publicId: id }, status: { in: ["draft", "pending_review"] } },
+      select: { id: true, status: true, submittedAt: true, snapshot: true },
+    });
+    expect(revs.map((r) => [r.id, r.status])).toEqual([[queued.id, "pending_review"]]);
+    expect((revs[0]!.snapshot as { name: string }).name).toBe("Live Jute Tote, revised twice (fictional)");
+    expect(revs[0]!.submittedAt!.getTime()).toBeGreaterThan(queued.submittedAt!.getTime());
     await expectNoAxeViolations(page);
   });
 

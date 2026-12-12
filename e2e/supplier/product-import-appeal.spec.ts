@@ -197,18 +197,35 @@ test.describe("@WF-042 CSV product import (FF_PRODUCT_CSV_IMPORT)", () => {
     ]);
   });
 
-  test("@WF-042 an unverified supplier can't import (rows would go straight to review, BR-PRD-17)", async ({ page }) => {
+  test("@WF-042 an unverified supplier imports products straight into review (BR-PRD-17)", async ({ page }) => {
     test.skip(REMOTE, NEEDS_DB);
     const s = await createSupplier({ tag: "pimport-unverified" });
     const { sub } = await jutebagsCategory();
     await signInFresh(page, s.owner.email);
     await page.goto("/supplier/products/import");
-    const uploadId = await apiUpload(page, "product_import_csv", csvFile("name,moq,unit\r\nJute Bag (fictional),10,pc\r\n"));
+    // FF_UNVERIFIED_SUPPLIER_LISTING (B-09 approved, BR-PRD-17): unverified suppliers may submit products, so the
+    // import (whose valid rows go straight to Pending Review, BR-PRD-18) is open to them too.
+    const ids: string[] = [];
+    for (let n = 1; n <= 3; n++) ids.push(await apiUpload(page, "product_image", pngFile(`unv-${n}.png`)));
+    const csv = [
+      "name,description,images,price_type,price_min,price_max,moq,unit,lead_time_days,currency",
+      `Unverified Jute Bag (fictional),Plain jute bag,"${ids.join(";")}",range,1.10,1.40,500,pc,20,USD`,
+    ].join("\r\n");
+    const uploadId = await apiUpload(page, "product_import_csv", csvFile(csv));
     const res = await page.request.post("/api/v1/supplier/product-imports", {
       headers: originHeader(page),
       data: { uploadId, categoryId: sub.id },
     });
-    expect(res.status(), await res.text()).toBe(403);
+    expect(res.status(), await res.text()).toBe(202);
+    const imp = (await res.json()) as { id: string; status: string; rowsValid: number; rowsInvalid: number };
+    expect(imp).toMatchObject({ status: "ready", rowsValid: 1, rowsInvalid: 0 });
+    const commit = await page.request.post(`/api/v1/supplier/product-imports/${imp.id}/commit`, {
+      headers: originHeader(page),
+      data: {},
+    });
+    expect(commit.status(), await commit.text()).toBe(200);
+    const list = await (await page.request.get(`/api/v1/supplier/products?status=pending_review&categoryId=${sub.id}`)).json();
+    expect(list.items.map((i: { name: string }) => i.name)).toEqual(["Unverified Jute Bag (fictional)"]);
   });
 
   test("@WF-042 a file without a name column fails as a whole; a non-CSV file is refused", async ({ page }) => {

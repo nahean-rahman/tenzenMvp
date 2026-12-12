@@ -4,7 +4,7 @@
 // only received / pending clearance payments are held) while the order carries the open-dispute flag; the buyer and
 // Disputes staff are notified; Sales and Logistics may not open (blocked form + 403) but reply and add evidence on an
 // open case; Finance reads the case only (no composer, 403 on reply); another supplier gets not found / 404; a Completed
-// order is outside the window (blocked + 409). Runs at every project width.
+// order is outside the BR-DSP-05 window (FF_DISPUTE_WINDOW_EXTENDED, B-11; blocked + 409). Runs at every project width.
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeViolations, expectNoHorizontalOverflow } from "../design-system/helpers";
 import { NEEDS_STAFF_FIXTURE, REMOTE } from "../remote";
@@ -106,7 +106,8 @@ test.describe("@WF-105 supplier dispute intake", () => {
     const w = await disputeWorld();
     const live = await disputeOrder(w, "shipped", { payment: "received" });
     const completed = await disputeOrder(w, "completed", { payment: "cleared" });
-    // Shipped is outside the buyer window (BR-DSP-04), inside the supplier's: the Manager opens it (supplier.disputes.open).
+    // Shipped is inside the BR-DSP-05 window (FF_DISPUTE_WINDOW_EXTENDED, B-11 approved: both parties, Accepted through
+    // Payment Cleared): the Manager opens it (supplier.disputes.open).
     const id = await openDisputeApi(w.supplier.manager, "supplier", live.orderId, {
       category: "payment_issue",
       description: "The 30% deposit was short by $250 (fictional).",
@@ -196,7 +197,7 @@ test.describe("@WF-105 supplier dispute intake", () => {
     );
     expect(foreign.status).toBe(404);
 
-    // Completed is outside the supplier window (BR-DSP-04): blocked + 409.
+    // Completed is outside the BR-DSP-05 window: blocked + 409.
     await page.context().clearCookies();
     await signInOn(page, w.supplier.owner.email);
     await page.goto(intakeUrl(completed.orderId));
@@ -205,6 +206,7 @@ test.describe("@WF-105 supplier dispute intake", () => {
     await expect(page.getByTestId("intake-blocked")).toContainText(
       "Suppliers can raise a dispute from Accepted until Payment Cleared.",
     );
+    await expect(page.getByTestId("dispute-intake-form")).toHaveCount(0);
     const late = await partyPost(
       w.supplier.owner,
       `/api/v1/supplier/orders/${completed.orderId}/disputes`,

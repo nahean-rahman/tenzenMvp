@@ -1,6 +1,6 @@
 // WF-030 Help Center, articles and requester tickets (T2-25): /help (HELP-01), /help/:article (HELP-02, DRAFT),
 // /buyer/support list / new / detail (RTKT-01..04) with attachments (UPL-01/02). Guest and buyer journeys, the
-// closed-ticket read-only state (FF_TICKET_CUSTOMER_REOPEN off), cross-user 404, supplier-only and staff denied,
+// closed-ticket reply that reopens or starts a linked ticket (FF_TICKET_CUSTOMER_REOPEN, B-64), cross-user 404, supplier-only and staff denied,
 // axe and overflow. Ticket journeys create their own fictional buyer and skip remotely (NEEDS_DB).
 import { expect, test, type Page } from "@playwright/test";
 import { createUser, db, isolateClient } from "../auth/helpers";
@@ -198,39 +198,73 @@ test.describe("@WF-030 my support tickets", () => {
     );
   });
 
-  test("@WF-030 a closed ticket is read-only and offers Create a New Ticket (RTKT-04 409 while reopen is off)", async ({
+  test("@WF-030 a closed ticket takes a reply: within 30 days it reopens, later the reply starts a linked ticket (RTKT-04, BR-TKT-18)", async ({
     page,
   }) => {
     test.skip(REMOTE, NEEDS_DB);
     await freshBuyer(page, "wf030-closed");
     const origin = new URL(test.info().project.use.baseURL!).origin;
-    const created = await page.request.post("/api/v1/me/tickets", {
-      headers: { origin },
-      data: {
-        category: "other",
-        subject: "Old question",
-        description: "An old question that was answered (fictional).",
-      },
-    });
-    expect(created.status(), await created.text()).toBe(201);
-    const { id } = (await created.json()) as { id: string };
+    const open = async (subject: string) => {
+      const created = await page.request.post("/api/v1/me/tickets", {
+        headers: { origin },
+        data: { category: "other", subject, description: "An old question that was answered (fictional)." },
+      });
+      expect(created.status(), await created.text()).toBe(201);
+      return ((await created.json()) as { id: string }).id;
+    };
+    const DAY = 86_400_000;
+    const recent = await open("Recent question");
+    const old = await open("Old question");
     await db.ticket.update({
-      where: { publicId: id },
-      data: { status: "closed", closedAt: new Date() },
+      where: { publicId: recent },
+      data: { status: "closed", closedAt: new Date(Date.now() - 5 * DAY) },
+    });
+    await db.ticket.update({
+      where: { publicId: old },
+      data: { status: "closed", closedAt: new Date(Date.now() - 31 * DAY) },
     });
 
-    await page.goto(`/buyer/support/${id}`);
-    await expect(page.getByTestId("ticket-closed")).toBeVisible();
-    await expect(page.getByTestId("ticket-reply-form")).toHaveCount(0);
-    const reply = await page.request.post(`/api/v1/me/tickets/${id}/messages`, {
-      headers: { origin },
-      data: { body: "Still there?" },
-    });
-    expect(reply.status()).toBe(409);
+    // FF_TICKET_CUSTOMER_REOPEN (B-64 (c) approved): a Closed ticket is no longer read-only to the customer.
+    await page.goto(`/buyer/support/${recent}`);
+    const detail = page.getByTestId("ticket-detail");
+    await expect(detail).toHaveAttribute("data-status", "closed");
+    await expect(page.getByTestId("ticket-closed")).toHaveCount(0);
+    await expect(page.getByTestId("ticket-reply-form")).toBeVisible();
     await expectNoAxeViolations(page);
-    await page.getByTestId("ticket-create-new").click();
-    await expect(page).toHaveURL(new RegExp(`/buyer/support/new\\?from=${id}$`));
-    await expect(page.getByTestId("ticket-subject")).toHaveValue(`Follow-up to ${id}`);
+    // Within 30 days of closing, the reply reopens the ticket to Assigned (BR-TKT-18).
+    await page.getByTestId("ticket-reply-body").fill("Still there? (fictional)");
+    await page.getByTestId("ticket-reply-send").click();
+    await expect(detail).toHaveAttribute("data-status", "assigned");
+    await expect(page.getByTestId("ticket-messages")).toContainText("Still there? (fictional)");
+    expect(
+      await db.ticket.findUniqueOrThrow({
+        where: { publicId: recent },
+        select: { status: true, closedAt: true },
+      }),
+    ).toEqual({ status: "assigned", closedAt: null });
+
+    // After 30 days the reply starts a new ticket linked to the old one, which stays Closed (BR-TKT-06); the page
+    // moves to the new ticket.
+    await page.goto(`/buyer/support/${old}`);
+    await expect(detail).toHaveAttribute("data-status", "closed");
+    await page.getByTestId("ticket-reply-body").fill("Following up on the old question (fictional).");
+    await page.getByTestId("ticket-reply-send").click();
+    await expect(page).not.toHaveURL(new RegExp(`/buyer/support/${old}$`));
+    const linked = await db.ticket.findFirstOrThrow({
+      where: { linkedTicket: { publicId: old } },
+      select: { publicId: true, status: true, subject: true },
+    });
+    expect(linked).toMatchObject({ status: "open", subject: "Old question" });
+    await expect(page).toHaveURL(new RegExp(`/buyer/support/${linked.publicId}$`));
+    await expect(detail).toHaveAttribute("data-status", "open");
+    await expect(page.getByTestId("ticket-messages")).toContainText(
+      "Following up on the old question (fictional).",
+    );
+    expect((await db.ticket.findUniqueOrThrow({ where: { publicId: old } })).status).toBe("closed");
+    await page.reload();
+    await expect(page.getByTestId("ticket-messages")).toContainText(
+      "Following up on the old question (fictional).",
+    );
   });
 
   test("@WF-030 another buyer's ticket is not found (RTKT-03 404, nothing leaks)", async ({

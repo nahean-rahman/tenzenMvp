@@ -1,7 +1,7 @@
 // `/supplier/support` supplier requester tickets (F-SUP-08; RTKT-01…04, UPL `ticket_attachment`; spec 03 §D) — T5-22.
 // The supplier side of the support loop: empty list, create with validation, the agent's reply (never the internal
-// note), a reply to a Resolved ticket that reopens it to Assigned, the closed read-only state (FF_TICKET_CUSTOMER_REOPEN
-// off), another company's ticket answering 404, and the wrong-portal / staff denials. Tagged with the console screen it
+// note), a reply to a Resolved ticket that reopens it to Assigned, a reply to a Closed ticket that reopens it or
+// starts a linked ticket (FF_TICKET_CUSTOMER_REOPEN, B-64), another company's ticket answering 404, and the wrong-portal / staff denials. Tagged with the console screen it
 // pairs with (WF-079). Runs at 375, 768 and 1280.
 import { expect, test } from "@playwright/test";
 import { createUser, isolateClient } from "../auth/helpers";
@@ -104,22 +104,50 @@ test.describe("@WF-079 /supplier/support requester tickets", () => {
     await staffCtx.close();
   });
 
-  test("@WF-079 a closed ticket is read-only with Create a New Ticket (RTKT-04 409)", async ({ page }) => {
+  test("@WF-079 a closed ticket takes a reply: within 30 days it reopens, later it starts a linked ticket (RTKT-04)", async ({
+    page,
+  }) => {
     qaWidthsOnly();
     const s = await makeSupplierOwner("sup-closed");
     const api = await userApi(s.email);
+    const DAY = 86_400_000;
     const { id } = await createMyTicket(api);
-    await db.ticket.update({ where: { publicId: id }, data: { status: "closed", closedAt: new Date() } });
-    const r = await api.post(`/api/v1/me/tickets/${id}/messages`, { data: { body: "Hello again" } });
-    expect(r.status()).toBe(409);
+    const { id: oldId } = await createMyTicket(api);
     await api.dispose();
+    await db.ticket.update({
+      where: { publicId: id },
+      data: { status: "closed", closedAt: new Date(Date.now() - 5 * DAY) },
+    });
+    await db.ticket.update({
+      where: { publicId: oldId },
+      data: { status: "closed", closedAt: new Date(Date.now() - 31 * DAY) },
+    });
     await userPage(page, s.email);
+    // FF_TICKET_CUSTOMER_REOPEN (B-64 (c) approved): Closed is no longer read-only to the customer.
     await page.goto(`/supplier/support/${id}`);
-    await expect(page.getByTestId("ticket-closed")).toBeVisible();
-    await expect(page.getByTestId("ticket-reply-form")).toHaveCount(0);
-    await page.getByTestId("ticket-create-new").click();
-    await expect(page).toHaveURL(new RegExp(`/supplier/support/new\\?from=${id}$`));
-    await expect(page.getByTestId("ticket-subject")).toHaveValue(`Follow-up to ${id}`);
+    const detail = page.getByTestId("ticket-detail");
+    await expect(detail).toHaveAttribute("data-status", "closed");
+    await expect(page.getByTestId("ticket-closed")).toHaveCount(0);
+    await page.getByTestId("ticket-reply-body").fill("Hello again (fictional).");
+    await page.getByTestId("ticket-reply-send").click();
+    // Within 30 days the reply reopens it to Assigned (BR-TKT-18).
+    await expect(detail).toHaveAttribute("data-status", "assigned");
+    expect((await db.ticket.findUniqueOrThrow({ where: { publicId: id } })).status).toBe("assigned");
+
+    // Later, the reply starts a new ticket linked to the old one (BR-TKT-06) and the page moves to it.
+    await page.goto(`/supplier/support/${oldId}`);
+    await expect(detail).toHaveAttribute("data-status", "closed");
+    await page.getByTestId("ticket-reply-body").fill("Following up (fictional).");
+    await page.getByTestId("ticket-reply-send").click();
+    await expect(page).not.toHaveURL(new RegExp(`/supplier/support/${oldId}$`));
+    const linked = await db.ticket.findFirstOrThrow({
+      where: { linkedTicket: { publicId: oldId } },
+      select: { publicId: true, status: true },
+    });
+    expect(linked.status).toBe("open");
+    await expect(page).toHaveURL(new RegExp(`/supplier/support/${linked.publicId}$`));
+    await expect(detail).toHaveAttribute("data-status", "open");
+    expect((await db.ticket.findUniqueOrThrow({ where: { publicId: oldId } })).status).toBe("closed");
   });
 
   test("@WF-079 another company's ticket is not found; staff and buyers are denied the supplier pages", async ({

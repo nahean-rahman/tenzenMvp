@@ -454,8 +454,14 @@ test.describe("@WF-002 category landing", () => {
     await gotoPageRead(page, `/c/${cat.slug}?pageSize=1&page=100`);
     await expect(page.getByTestId("category-past-end")).toBeVisible();
 
-    // A filter value the API rejects is dropped with a warning (validation state), not an error page.
-    const bad = await gotoPageRead(page, `/c/${cat.slug}?supplierType=exporter`);
+    // A filter value the API rejects is dropped with a warning (validation state), not an error page. With
+    // FF_SUPPLIER_TYPE_BUCKETS (B-63 (a) approved, BR-DISC-18) the supplier types are the Manufacturer / Trader /
+    // Exporter buckets, so `exporter` is valid and a stored type such as `buying_house` is the rejected value.
+    const bucket = await gotoPageRead(page, `/c/${cat.slug}?supplierType=exporter`);
+    expect(bucket?.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByTestId("category-invalid-filters")).toHaveCount(0);
+    const bad = await gotoPageRead(page, `/c/${cat.slug}?supplierType=buying_house`);
     expect(bad?.status()).toBe(200);
     await expect(page.getByTestId("category-invalid-filters")).toBeVisible();
     await expect(page.getByTestId("results-region").getByRole("article").first()).toBeVisible();

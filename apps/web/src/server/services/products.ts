@@ -1101,6 +1101,9 @@ export async function submitInTx(tx: DbOrTx, ctx: SessionContext, p: ProductRow,
   const live = stateFromRow(p, await productDocs(tx, p.id));
   if (p.status === "approved") {
     const rev = await openRevision(tx, p.id);
+    // BR-PRD-20 (FF_PRODUCT_REVISION_REPLACE, B-50): an edit of the queued revision already updated it in place and
+    // restarted its queue age (PRD-04), so submitting it again is a no-op, not a transition (WF-041 "Submit Changes").
+    if (rev?.status === "pending_review" && (await getFlags()).FF_PRODUCT_REVISION_REPLACE) return;
     if (!rev || rev.status === "pending_review") {
       // No working revision to send, or it is already in the queue: approved → pending_review is not a move.
       await transition(tx, { entity: "product", entityId: p.id, entityPublicId: p.publicId, from: "approved", to: "pending_review", action: "submit", actor: productActor(ctx), meta });

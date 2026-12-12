@@ -361,6 +361,11 @@ test.describe("@WF-019 inquiry thread", () => {
       )
       .toBe(0);
 
+    // The supplier's reply moved the inquiry to Replied.
+    expect(
+      (await db.inquiry.findUniqueOrThrow({ where: { publicId: a }, select: { status: true } })).status,
+    ).toBe("replied");
+
     // INQ-05 with an inquiry_attachment (UPL-01/02).
     const composer = page.getByTestId("inquiry-composer");
     await composer.getByRole("button", { name: /Attach Files/ }).click();
@@ -400,7 +405,8 @@ test.describe("@WF-019 inquiry thread", () => {
         .locator("[data-read-state]"),
     ).toHaveAttribute("data-read-state", "read");
 
-    // INQ-07 request quotation: status unchanged, marker set, supplier notified.
+    // INQ-07 request quotation: status unchanged, marker set, supplier notified. The buyer's follow-up after Replied
+    // moved the inquiry back to Awaiting Supplier (FF_INQUIRY_STATUS_AUTOMATION, B-05 approved).
     await page.getByTestId("inquiry-request-quotation").click();
     await expect(page.getByTestId("inquiry-notice")).toContainText(
       `Quotation requested from ${s.companyName}`,
@@ -410,7 +416,7 @@ test.describe("@WF-019 inquiry thread", () => {
       where: { publicId: a },
       select: { quoteRequested: true, status: true },
     });
-    expect(after).toEqual({ quoteRequested: true, status: "replied" });
+    expect(after).toEqual({ quoteRequested: true, status: "awaiting_supplier" });
     await checkPage(page);
   });
 

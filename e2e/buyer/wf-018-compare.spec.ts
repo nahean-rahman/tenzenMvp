@@ -342,15 +342,26 @@ test.describe("@WF-018 quotation comparison", () => {
     );
     await expect(statusOf(page, b.id)).toHaveAttribute("data-status", "revision_requested");
 
-    // BQT-05 Reject C with a reason (FF_QUOTATION_REASON_CODES off: free text required).
+    // BQT-05 Reject C with a reason code (FF_QUOTATION_REASON_CODES, B-74 approved): the code is required, the
+    // details are optional and travel as the note.
     await actionsOf(page, c.id)
       .getByRole("button", { name: /Reject/ })
       .click();
     const rej = page.getByRole("alertdialog", { name: new RegExp(`Reject quotation ${c.id}`) });
-    await rej.getByRole("textbox", { name: /Reason/ }).fill("Price above our target.");
+    await rej.getByTestId("reason-dialog-confirm").click();
+    await expect(rej.getByText("Choose a reason.")).toBeVisible();
+    await rej.getByRole("combobox", { name: "Reason" }).click();
+    await page.getByRole("option", { name: "Price too high" }).click();
+    await rej.getByRole("textbox", { name: /Details/ }).fill("Price above our target.");
     await rej.getByTestId("reason-dialog-confirm").click();
     await expect(rej).toBeHidden();
     await expect(statusOf(page, c.id)).toHaveAttribute("data-status", "rejected");
+    expect(
+      await db.quotation.findFirstOrThrow({
+        where: { publicId: c.id },
+        select: { rejectReason: true, rejectNote: true },
+      }),
+    ).toEqual({ rejectReason: "price_too_high", rejectNote: "Price above our target." });
     await expect(actionsOf(page, c.id)).toContainText("No actions available");
 
     // BQT-06 Accept Quotation on A: confirm dialog with the summary, one Idempotency-Key.
@@ -417,14 +428,16 @@ test.describe("@WF-018 quotation comparison", () => {
     // Another teammate rejects A meanwhile (same company, through the API).
     const r = await page.request.post(`/api/v1/buyer/quotations/${a.id}/reject`, {
       headers: originHeader(page),
-      data: { reason: "Decided elsewhere (fictional)." },
+      data: { reasonCode: "chose_another_supplier", reason: "Decided elsewhere (fictional)." },
     });
     expect(r.status()).toBe(200);
     await actionsOf(page, a.id)
       .getByRole("button", { name: /Reject/ })
       .click();
     const rej = page.getByRole("alertdialog", { name: new RegExp(`Reject quotation ${a.id}`) });
-    await rej.getByRole("textbox", { name: /Reason/ }).fill("Price above our target.");
+    await rej.getByRole("combobox", { name: "Reason" }).click();
+    await page.getByRole("option", { name: "Price too high" }).click();
+    await rej.getByRole("textbox", { name: /Details/ }).fill("Price above our target.");
     await rej.getByTestId("reason-dialog-confirm").click();
     await expect(rej.getByRole("alert")).toContainText("it is now Rejected");
     await expectNoAxeViolations(page);

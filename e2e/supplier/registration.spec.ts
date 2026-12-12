@@ -141,6 +141,11 @@ test.describe("@WF-031 @WF-032 @WF-033 supplier registration journey", () => {
       buffer: Buffer.from("not a document"),
     });
     await expect(own).toContainText("Unsupported type");
+    // …and the real ownership proof is uploaded: Submit for review needs every document of the requested level
+    // (FF_VERIFICATION_SUBMIT_CHECK, B-49 (a) approved).
+    // (The upload panel is still open after the refused file.)
+    await own.locator('input[type="file"]').setInputFiles(pdfFile("ownership.pdf"));
+    await expect(own).toHaveAttribute("data-status", "pending_review");
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
     await card.getByTestId("registration-continue").click();

@@ -213,6 +213,10 @@ describe("Revision flow on an Approved product (PRD-04/05, MOD-02/03)", () => {
       });
       expect(replaced.status).toBe(200);
       expect((await json(replaced)).pendingRevision.status).toBe("pending_review");
+      // WF-041 "Submit Changes for Review" saves, then submits: the queued revision is already in review (no-op, 200).
+      const resub = await call(submitProduct, `/api/v1/supplier/products/${live.id}/submit`, { jar: A.owner.jar, params: { productId: live.id } });
+      expect(resub.status).toBe(200);
+      expect((await json(resub)).pendingRevision).toMatchObject({ status: "pending_review", snapshot: { name: "Organic Cotton Crew T-Shirt v3" } });
     });
     const q = await json(await call(queue, "/api/v1/admin/moderation/queue?kind=edit&limit=100", { jar: moderator.jar }));
     expect(q.items.find((i: Json) => i.productId === live.id)).toMatchObject({ kind: "edit" });
