@@ -1783,7 +1783,7 @@ paths:
       operationId: completeSupplierOnboarding
       summary: Accept terms and finish registration
       tags: [Supplier onboarding]
-      description: "Requires steps company and legal_bank completed (422 otherwise). Afterwards the supplier lands on the verification center (WF-034).\n\nPermission: `supplier.company.legal.manage`. Audit: `supplier_company.onboarding_completed`.\n\nOwnership: caller's supplier company in onboarding."
+      description: "Requires steps company and legal_bank completed (422 otherwise). While FF_PRODUCT_LIFECYCLE_EXT is on (B-39, BR-PRD-14, WF-033) it also needs at least 4 factory photos: `factory_evidence` verification documents (VER-02) whose file is an image and that are not rejected; fewer answer 422 with issue `documents.factory_evidence` / `factory_photos_minimum` and nothing is written. Afterwards the supplier lands on the verification center (WF-034).\n\nPermission: `supplier.company.legal.manage`. Audit: `supplier_company.onboarding_completed`.\n\nOwnership: caller's supplier company in onboarding."
       requestBody:
         required: true
         content:
@@ -24795,6 +24795,16 @@ components:
           anyOf:
             - $ref: "#/components/schemas/BankAccountMasked"
             - type: "null"
+        factoryPhotos:
+          type: object
+          description: "B-39 (FF_PRODUCT_LIFECYCLE_EXT): factory photos SONB-04 needs (`minimum` 0 while the flag is off) and the image `factory_evidence` documents uploaded so far (rejected ones excluded)"
+          required: [minimum, uploaded]
+          properties:
+            minimum:
+              type: integer
+              examples: [0, 4]
+            uploaded:
+              type: integer
         warnings:
           type: array
           description: "SONB-01 only: non-blocking warnings, e.g. code duplicate_legal_name (BR-ACC-08)"

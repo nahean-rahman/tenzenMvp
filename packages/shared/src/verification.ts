@@ -48,6 +48,12 @@ export function requiredDocumentKinds(level: VerificationLevelValue): RequiredDo
   return out;
 }
 
+/**
+ * BR-PRD-14 / B-39 (FF_PRODUCT_LIFECYCLE_EXT, approved D-31): factory photos (image `factory_evidence` documents)
+ * a supplier needs to finish registration (SONB-04, WF-033 "Factory photos (min. 4)").
+ */
+export const MIN_REGISTRATION_FACTORY_PHOTOS = 4;
+
 /** Days before expiry at which a document is "Expiring" (BR-VER-10). */
 export const VERIFICATION_EXPIRY_WARNING_DAYS = 30;
 

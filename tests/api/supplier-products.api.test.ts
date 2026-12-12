@@ -251,6 +251,37 @@ describe("PRD-06 archive / PRD-07 unarchive", () => {
     expect(await db.auditLog.count({ where: { entityPublicId: p.id, action: { in: ["product.archived", "product.unarchived"] } } })).toBe(2);
   });
 
+  it("FF_PRODUCT_LIFECYCLE_EXT on (B-39): archived from Approved with an active category → Approved; otherwise Draft", async () => {
+    await withFlag("FF_PRODUCT_LIFECYCLE_EXT", true, async () => {
+      const approvedThenArchived = async (cat = category) => {
+        const p = await draft(A.owner.jar, await completeProductBody(A.owner.id, A.company.id, cat.id));
+        await db.product.update({ where: { publicId: p.id }, data: { status: "approved", publishedAt: new Date() } });
+        const r = await call(archiveProduct, at(p.id, "/archive"), { jar: A.owner.jar, params: { productId: p.id }, body: { reason: "Seasonal item" } });
+        expect(r.status).toBe(200);
+        return p;
+      };
+      const live = await approvedThenArchived();
+      const back = await call(unarchiveProduct, at(live.id, "/unarchive"), { jar: manager.jar, params: { productId: live.id } });
+      expect(back.status).toBe(200);
+      expect((await json(back)).status).toBe("approved");
+      const row = await db.product.findFirstOrThrow({ where: { publicId: live.id } });
+      expect(row.publishedAt).not.toBeNull();
+      expect(row.archivedFromStatus).toBeNull();
+
+      // Category archived meanwhile: back to Draft for re-moderation.
+      const otherCat = await categoryWithAttributes();
+      const stale = await approvedThenArchived(otherCat);
+      await db.category.update({ where: { id: otherCat.id }, data: { status: "archived", archivedAt: new Date() } });
+      const toDraft = await call(unarchiveProduct, at(stale.id, "/unarchive"), { jar: manager.jar, params: { productId: stale.id } });
+      expect((await json(toDraft)).status).toBe("draft");
+
+      // Archived from Draft: back to Draft.
+      const d = await draft();
+      await call(archiveProduct, at(d.id, "/archive"), { jar: A.owner.jar, params: { productId: d.id }, body: { reason: "Seasonal item" } });
+      expect((await json(await call(unarchiveProduct, at(d.id, "/unarchive"), { jar: manager.jar, params: { productId: d.id } }))).status).toBe("draft");
+    });
+  });
+
   it("a product waiting for review cannot be archived (409)", async () => {
     const p = await completeDraft();
     await call(submitProduct, at(p.id, "/submit"), { jar: A.owner.jar, params: { productId: p.id } });

@@ -10,6 +10,7 @@ import { POST as completeOnboarding } from "../../apps/web/src/app/api/v1/onboar
 import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
 import { call, createBuyer, createUser, db, json, signIn, uniqueEmail } from "./_helpers";
 import { makeCategory, makeSupplierCompany, memberOf } from "./_supplier";
+import { makeDoc, withFlag } from "./_verification";
 
 afterAll(async () => db.$disconnect());
 
@@ -269,5 +270,56 @@ describe("SONB-04 complete registration", () => {
     const { company } = await makeSupplierCompany({ onboardingCompletedAt: null });
     const viewer = await memberOf(company.id, "viewer");
     expect((await call(completeOnboarding, `${PATH}/complete`, { jar: viewer.jar, body: terms })).status).toBe(403);
+  });
+});
+
+describe("SONB-04 factory photo minimum (FF_PRODUCT_LIFECYCLE_EXT, B-39, WF-033)", () => {
+  const terms = { acceptSupplierAgreement: true, acceptProhibitedItemsPolicy: true, acceptDataProcessing: true };
+
+  /** One factory_evidence document whose file is an image (`photo`) or a PDF (lease). */
+  async function factoryDoc(companyId: string, ownerUserId: string, photo: boolean, status = "pending_review") {
+    const d = await makeDoc(companyId, "factory_evidence", { status, ownerUserId });
+    if (photo) await db.fileObject.update({ where: { id: d.fileObjectId! }, data: { mime: "image/jpeg" } });
+    return d;
+  }
+
+  it("needs 4 photos (a lease PDF or a rejected photo does not count); SONB-01 reports minimum and count", async () => {
+    await withFlag("FF_PRODUCT_LIFECYCLE_EXT", true, async () => {
+      const o = await freshOwner("photos");
+      const started = await call(startOnboarding, PATH, { jar: o.jar, body: basics() });
+      expect(started.status).toBe(201);
+      expect((await json(started)).factoryPhotos).toEqual({ minimum: 4, uploaded: 0 });
+      expect((await call(saveStep, PATH, { method: "PATCH", jar: o.jar, body: legalBank(1) })).status).toBe(200);
+      const company = await db.supplierCompany.findFirstOrThrow({ where: { memberships: { some: { userId: o.id } } } });
+      for (let i = 0; i < 3; i++) await factoryDoc(company.id, o.id, true);
+      await factoryDoc(company.id, o.id, false); // lease PDF
+      await factoryDoc(company.id, o.id, true, "rejected");
+
+      const short = await call(completeOnboarding, `${PATH}/complete`, { jar: o.jar, body: terms });
+      expect(short.status).toBe(422);
+      const err = (await json(short)).error;
+      expect(err.details.issues ?? err.details.fields).toEqual(
+        expect.arrayContaining([expect.objectContaining({ path: "documents.factory_evidence", code: "factory_photos_minimum" })]),
+      );
+      expect((await db.supplierCompany.findUniqueOrThrow({ where: { id: company.id } })).onboardingCompletedAt).toBeNull();
+      expect(await db.supplierConsent.count({ where: { supplierId: company.id } })).toBe(0);
+      expect((await json(await call(getOnboarding, PATH, { jar: o.jar }))).factoryPhotos).toEqual({ minimum: 4, uploaded: 3 });
+
+      await factoryDoc(company.id, o.id, true);
+      const ok = await call(completeOnboarding, `${PATH}/complete`, { jar: o.jar, body: terms });
+      expect(ok.status).toBe(200);
+      expect((await json(ok)).factoryPhotos).toEqual({ minimum: 4, uploaded: 4 });
+    });
+  });
+
+  it("off: no minimum (factoryPhotos.minimum 0) and registration completes without photos", async () => {
+    await withFlag("FF_PRODUCT_LIFECYCLE_EXT", false, async () => {
+      const o = await freshOwner("nophotos");
+      expect((await call(startOnboarding, PATH, { jar: o.jar, body: basics() })).status).toBe(201);
+      expect((await call(saveStep, PATH, { method: "PATCH", jar: o.jar, body: legalBank(1) })).status).toBe(200);
+      const res = await call(completeOnboarding, `${PATH}/complete`, { jar: o.jar, body: terms });
+      expect(res.status).toBe(200);
+      expect((await json(res)).factoryPhotos).toEqual({ minimum: 0, uploaded: 0 });
+    });
   });
 });

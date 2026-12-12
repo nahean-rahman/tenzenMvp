@@ -5,20 +5,26 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { requiredDocumentKinds } from "@tenzen/shared";
 import {
+  AssetList,
   Button,
   Checkbox,
+  FileUpload,
   FormField,
+  IMAGE_RULE,
   Input,
   RadioGroup,
   Select,
   Textarea,
   UnsavedChangesDialog,
+  useToast,
   useUnsavedChangesGuard,
 } from "@tenzen/ui";
 import { ErrorSummary } from "@/components/auth/error-summary";
 import { SubmitButton } from "@/components/auth/submit-button";
 import { useForm } from "@/components/auth/use-form";
 import {
+  UploadError,
+  addDocument,
   completeOnboarding,
   describeFailure,
   getVerification,
@@ -29,6 +35,7 @@ import {
   type RequestableLevel,
   type SupplierOnboarding,
   type SupplierVerification,
+  uploadFile,
 } from "../api";
 import { CAPACITY_UNITS, docLabel, levelLabel } from "../copy";
 import { VerificationDocuments } from "../documents";
@@ -192,11 +199,48 @@ export function StepFactoryTeam({
   const { dialogProps, requestLeave } = useUnsavedChangesGuard(form.dirty && busy === null);
 
   const allConsented = CONSENTS.every((x) => consents[x.key]);
+  // B-39 (FF_PRODUCT_LIFECYCLE_EXT): registration needs at least `minimum` factory photos; SONB-04 enforces it.
+  const minPhotos = data.factoryPhotos?.minimum ?? 0;
+  const photoCount =
+    docs.res.state === "ready"
+      ? docs.res.data.documents.filter(
+          (d) =>
+            d.kind === "factory_evidence" &&
+            d.contentType.startsWith("image/") &&
+            d.status !== "rejected" &&
+            d.status !== "not_uploaded",
+        ).length
+      : (data.factoryPhotos?.uploaded ?? 0);
+  const photosShort = minPhotos > 0 && photoCount < minPhotos;
+  const [photosTried, setPhotosTried] = useState(false);
+  const photosRef = useRef<HTMLElement>(null);
+  const photosError = photosTried && photosShort ? `Upload at least ${minPhotos} factory photos (${photoCount} uploaded).` : null;
+  const toast = useToast();
+  const photos =
+    docs.res.state === "ready"
+      ? docs.res.data.documents.filter(
+          (d) => d.kind === "factory_evidence" && d.contentType.startsWith("image/") && d.status !== "rejected",
+        )
+      : [];
+  /** Each photo is its own `factory_evidence` document (UPL-01/02, then VER-02), so several can be added. */
+  const uploadPhoto = async (file: File, ctx: Parameters<typeof uploadFile>[2]) => {
+    const uploadId = await uploadFile(file, "verification_document", ctx, workspaceKey);
+    const r = await addDocument({ kind: "factory_evidence", uploadId });
+    if (!r.ok) throw new UploadError(describeFailure(r), r);
+    toast.toast({ tone: "success", title: "Factory photo uploaded" });
+    void docs.reload({ quiet: true });
+    return { id: r.data.id };
+  };
 
   const run = async (submit: boolean) => {
     setConsentTried(true);
+    setPhotosTried(true);
     const fieldsOk = form.validate(Object.keys(LABELS) as Key[]);
     if (!fieldsOk) return;
+    if (photosShort) {
+      deferFocus(() => photosRef.current);
+      return;
+    }
     if (!allConsented) {
       deferFocus(() => consentRef.current);
       return;
@@ -277,6 +321,9 @@ export function StepFactoryTeam({
       <ErrorSummary
         items={[
           ...form.summary(LABELS),
+          ...(photosError
+            ? [{ key: "factory-photos", label: "Factory photos", focus: () => photosRef.current?.focus() }]
+            : []),
           ...(consentTried && !allConsented
             ? [
                 {
@@ -356,33 +403,76 @@ export function StepFactoryTeam({
         </FormField>
       </fieldset>
 
-      <section aria-labelledby="factory-docs-heading" className="flex flex-col gap-3">
+      <section
+        ref={photosRef}
+        tabIndex={-1}
+        aria-labelledby="factory-docs-heading"
+        className="flex flex-col gap-3 outline-none"
+        data-testid="registration-factory-photos"
+      >
         <div>
           <h3 id="factory-docs-heading" className="t-h3 text-ink">
-            Factory photos
+            {minPhotos > 0 ? `Factory photos (min. ${minPhotos})` : "Factory photos"}
           </h3>
           <p className="t-body text-ink-muted">
-            Photos of the production floor, or a factory lease or ownership document. JPG, PNG or
-            WebP up to 10 MB, or a PDF up to 20 MB.
+            {minPhotos > 0
+              ? `Upload at least ${minPhotos} photos of the production floor (JPG, PNG or WebP up to 10 MB each).`
+              : "Photos of the production floor, or a factory lease or ownership document. JPG, PNG or WebP up to 10 MB, or a PDF up to 20 MB."}
           </p>
+          {minPhotos > 0 ? (
+            <p
+              className={photosError ? "t-small mt-1 text-error-strong" : "t-small mt-1 text-ink-muted"}
+              data-testid="registration-factory-photo-count"
+              aria-live="polite"
+            >
+              {photosError ?? `${photoCount} of ${minPhotos} photos uploaded`}
+            </p>
+          ) : null}
         </div>
-        <VerificationDocuments
-          testId="registration-factory-documents"
-          label="Factory evidence"
-          verification={docs.res.state === "ready" ? docs.res.data : null}
-          rows={[{ kind: "factory_evidence", required: true }]}
-          canWrite
-          workspaceKey={workspaceKey}
-          onChanged={() => void docs.reload({ quiet: true })}
-          loading={docs.res.state === "loading"}
-          {...(docs.res.state === "error"
-            ? {
-                error: describeFailure(docs.res.failure, "load"),
-                onRetry: () => void docs.reload(),
-              }
-            : {})}
-          showSummary={false}
-        />
+        {minPhotos > 0 ? (
+          <div className="flex flex-col gap-3" data-testid="registration-factory-photo-list">
+            {photos.length ? (
+              <AssetList
+                assets={photos.map((d) => ({
+                  id: d.id,
+                  name: d.fileName,
+                  mime: d.contentType,
+                  sizeBytes: d.sizeBytes,
+                  url: d.contentUrl,
+                }))}
+              />
+            ) : null}
+            <FileUpload
+              label="Add factory photos"
+              multiple
+              maxFiles={12}
+              rules={[IMAGE_RULE]}
+              onUpload={uploadPhoto}
+              listTestId="registration-factory-photo-uploads"
+            />
+            {docs.res.state === "error" ? (
+              <p className="t-small text-error-strong">{describeFailure(docs.res.failure, "load")}</p>
+            ) : null}
+          </div>
+        ) : (
+          <VerificationDocuments
+            testId="registration-factory-documents"
+            label="Factory evidence"
+            verification={docs.res.state === "ready" ? docs.res.data : null}
+            rows={[{ kind: "factory_evidence", required: true }]}
+            canWrite
+            workspaceKey={workspaceKey}
+            onChanged={() => void docs.reload({ quiet: true })}
+            loading={docs.res.state === "loading"}
+            {...(docs.res.state === "error"
+              ? {
+                  error: describeFailure(docs.res.failure, "load"),
+                  onRetry: () => void docs.reload(),
+                }
+              : {})}
+            showSummary={false}
+          />
+        )}
       </section>
 
       <section aria-labelledby="team-heading" className="flex flex-col gap-3">
