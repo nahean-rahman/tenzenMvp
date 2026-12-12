@@ -513,9 +513,22 @@ export const SIDEBARS: Record<WorkspaceKind, NavGroup[]> = {
  * The sidebar for one caller: items whose `requires` key the principal does not hold are dropped, and so are groups
  * left empty (spec 12; e.g. Finance staff see no Verification). Items without `requires` always show.
  * Uses the shared `can()` helper, the same one the server enforces with.
+ *
+ * `crossConsole` (optional): the console this sidebar belongs to and the workspace kinds the caller holds (ME-01). An
+ * item that links into the OTHER staff console is dropped when the caller does not hold that console, so no link leads
+ * to the shell's denial (M3 D4). Example: the Support sidebar's Disputes item (/admin/disputes) for a support-only
+ * agent, who holds no Admin console under BR-ACC-13 (FF_SUPPORT_NO_ADMIN_CONSOLE, B-46, approved D-31).
  */
-export function navFor(groups: readonly NavGroup[], principal: Principal): NavGroup[] {
+export function navFor(
+  groups: readonly NavGroup[],
+  principal: Principal,
+  crossConsole?: { kind: WorkspaceKind; held: readonly WorkspaceKind[] },
+): NavGroup[] {
   const allowed = (it: NavItem) => {
+    if (crossConsole) {
+      const target = (["admin", "support"] as const).find((k) => it.href === `/${k}` || it.href.startsWith(`/${k}/`));
+      if (target && target !== crossConsole.kind && !crossConsole.held.includes(target)) return false;
+    }
     if (!it.requires) return true;
     const keys: readonly PermissionKey[] =
       typeof it.requires === "string" ? [it.requires] : it.requires;

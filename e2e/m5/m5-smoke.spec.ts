@@ -182,7 +182,12 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-055 @WF-058 @WF-071 @WF-072 @WF-073 @
     test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
     test.setTimeout(180_000);
     await staffSession(page, "support", "sup");
-    await expectAllRender(page, ["/support", "/support/tickets", "/support/search", "/support/kb", "/admin/disputes"]);
+    await expectAllRender(page, ["/support", "/support/tickets", "/support/search", "/support/kb"]);
+    // BR-ACC-13 (B-46, FF_SUPPORT_NO_ADMIN_CONSOLE approved D-31): a support-only agent holds no Admin console, so the
+    // disputes list is refused by the Admin shell (read-only lookups go through /support/search).
+    expect(await broken(page, "/admin/disputes")).toBe("permission denied");
+    await expect(page.getByTestId("permission-denied")).toBeVisible();
+    await expect(page.getByTestId("portal-sidebar")).toHaveCount(0);
     await page.context().clearCookies();
     await staffSession(page, "finance", "fin");
     await expectAllRender(page, [

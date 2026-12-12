@@ -15,14 +15,16 @@ import { hydrated } from "./helpers";
  * shipped release switches (M5 on since T5-19); "/help" only when every console page the role holds is behind an off
  * switch, which no role hits with the shipped defaults.
  */
-const HOMES: Record<StaffRole, { admin: string; support: string }> = {
+const HOMES: Record<StaffRole, { admin: string | null; support: string }> = {
   super_admin: { admin: "/admin", support: "/support" },
   verification: { admin: "/admin", support: "/support/tickets" },
   moderator: { admin: "/admin", support: "/support/tickets" },
   operations: { admin: "/admin", support: "/support/tickets" },
   finance: { admin: "/admin", support: "/support/tickets" },
   disputes: { admin: "/admin", support: "/support/tickets" },
-  support: { admin: "/admin/verification", support: "/support" },
+  // BR-ACC-13 (B-46, FF_SUPPORT_NO_ADMIN_CONSOLE, approved D-31): a support-only agent holds no Admin console, so the
+  // switcher offers no Admin home (before D-31 it opened /admin/verification).
+  support: { admin: null, support: "/support" },
 };
 
 test.describe("@WF-115 role-specific console home (T1-00)", () => {
@@ -36,29 +38,37 @@ test.describe("@WF-115 role-specific console home (T1-00)", () => {
   for (const role of Object.keys(HOMES) as StaffRole[]) {
     test(`@WF-115 ${role}: the switcher opens a console page the role can see`, async ({ page }) => {
       await enrolledStaffSession(page, [role], `home-${role}`);
-      // Start inside the Admin console on a page every staff role holds.
-      await page.goto("/admin/users");
+      const adminHome = HOMES[role].admin;
+      // Start inside a console on a page the role holds: the Admin user list, or the ticket queue without the Admin console.
+      const start = adminHome ? "/admin/users" : "/support/tickets";
+      await page.goto(start);
       await hydrated(page);
-      for (const kind of ["support", "admin"] as const) {
+      const kinds = adminHome ? (["support", "admin"] as const) : (["support"] as const);
+      for (const kind of kinds) {
+        const home = HOMES[role][kind]!;
         await page.getByTestId("account-menu-trigger").click();
+        if (!adminHome)
+          await expect(page.locator('[data-testid="workspace-option"][data-workspace="admin"]')).toHaveCount(0);
         await page.locator(`[data-testid="workspace-option"][data-workspace="${kind}"]`).click();
-        await expect(page, `${role} → ${kind}`).toHaveURL(new RegExp(`${HOMES[role][kind].replace(/\//g, "\\/")}$`));
+        await expect(page, `${role} → ${kind}`).toHaveURL(new RegExp(`${home.replace(/\//g, "\\/")}$`));
         await hydrated(page);
         await expect(page.getByTestId("page-permission-denied"), `${role} ${kind} home`).toHaveCount(0);
         await expect(page.getByTestId("permission-denied"), `${role} ${kind} home`).toHaveCount(0);
-        if (HOMES[role][kind] === "/help") {
+        if (home === "/help") {
           // The Help Center is a marketplace page: built, no denial, never the unbuilt ticket queue.
           await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
           await expect(page.getByTestId("not-found")).toHaveCount(0);
-          // Back into the Admin console for the next switch.
-          await page.goto("/admin/users");
+          // Back into the starting console for the next switch.
+          await page.goto(start);
           await hydrated(page);
         } else {
           await expect(page.getByTestId("portal-topbar")).toBeVisible();
         }
       }
       // The logo link of the console points at the same role home.
-      await expect(page.getByRole("link", { name: "Tenzen Admin home" })).toHaveAttribute("href", HOMES[role].admin);
+      if (adminHome) await expect(page.getByRole("link", { name: "Tenzen Admin home" })).toHaveAttribute("href", adminHome);
+      else
+        await expect(page.getByRole("link", { name: "Tenzen Support home" })).toHaveAttribute("href", HOMES[role].support);
     });
   }
 

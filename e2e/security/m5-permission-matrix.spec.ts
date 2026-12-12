@@ -562,7 +562,7 @@ test.describe("@WF-028 @WF-053 @WF-054 @WF-071 @WF-099 @WF-100 @WF-101 @WF-102 @
 // ---- 1b. disputes --------------------------------------------------------------------------------------------------
 
 test.describe("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 M5 dispute APIs × every role", () => {
-  test("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 DSP-01..10, ADSP-01..13 and CRON-08 answer each actor per buyer.disputes.manage / supplier.disputes.* / admin.disputes.*; appeals and proposals 404", async () => {
+  test("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 DSP-01..10, ADSP-01..13 and CRON-08 answer each actor per buyer.disputes.manage / supplier.disputes.* / admin.disputes.*; proposals 404", async () => {
     test.setTimeout(420_000);
     const w = await world();
     const s = await sessions(w);
@@ -667,19 +667,21 @@ test.describe("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 M5 disput
             ],
           }),
       },
+      // B-31 (FF_DISPUTE_APPEAL, approved D-31): a party appeals a Resolved case within 7 days (→ Investigating); each
+      // holder appeals a fresh case of its own (an appeal moves the case, so a shared one would answer 409).
       {
         id: "DSP-09",
-        holders: "flag",
-        run: (ctx) =>
-          call(ctx, "POST", `${B}/disputes/${resolved.publicId}/appeal`, {
+        holders: B_DISPUTE,
+        run: async (ctx, h) =>
+          call(ctx, "POST", `${B}/disputes/${(h ? await freshDispute("resolved") : resolved).publicId}/appeal`, {
             reason: "We disagree (fictional).",
           }),
       },
       {
         id: "DSP-10",
-        holders: "flag",
-        run: (ctx) =>
-          call(ctx, "POST", `${S}/disputes/${resolved.publicId}/appeal`, {
+        holders: S_RESPOND,
+        run: async (ctx, h) =>
+          call(ctx, "POST", `${S}/disputes/${(h ? await freshDispute("resolved") : resolved).publicId}/appeal`, {
             reason: "We disagree (fictional).",
           }),
       },
@@ -761,7 +763,8 @@ test.describe("@WF-105 @WF-072 @WF-073 @WF-106 @WF-107 @WF-108 @WF-109 M5 disput
             ctx,
             "POST",
             `${A}/disputes/${(h ? await freshDispute("investigating") : investigating).publicId}/escalate`,
-            { reason: "Claim above the desk limit (fictional)." },
+            // B-96 (FF_ESCALATION_ROUTING, approved D-31): the escalator picks the Super Admin who becomes owner.
+            { reason: "Claim above the desk limit (fictional).", escalateToId: s.user.get("staff:super_admin")! },
           ),
       },
       {
@@ -1940,7 +1943,7 @@ test.describe("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 M5 impers
   test("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 Super Admin and Support in a view-as session get 403 impersonation_read_only on every served M5 write (party, finance, dispute, support, KB, SLA, settings, roles); each refusal is audited; nothing changes", async () => {
     test.setTimeout(240_000);
     const w = await world();
-    // Proposed operations with their flag off (INV-10, STL-08, DSP-09/10, ADSP-13) 404 for everyone and SLA-03 is B-101
+    // Proposed operations with their flag off (INV-10, STL-08, ADSP-13) 404 for everyone and SLA-03 is B-101
     // (404 always): both are covered by the matrix above, not here. CRON-* are not session calls.
     const cases: { staffRole: StaffRole; target: { id: string }; kind: "buyer" | "supplier" }[] = [
       { staffRole: "super_admin", target: w.s.members.owner, kind: "supplier" },
@@ -1984,6 +1987,9 @@ test.describe("@WF-074 @WF-028 @WF-053 @WF-071 @WF-073 @WF-075 @WF-078 M5 impers
         ["DSP-06", "POST", `${S}/disputes/${d.publicId}/messages`],
         ["DSP-07", "POST", `${B}/disputes/${d.publicId}/evidence`],
         ["DSP-08", "POST", `${S}/disputes/${d.publicId}/evidence`],
+        // Served since D-31 approved FF_DISPUTE_APPEAL (B-31).
+        ["DSP-09", "POST", `${B}/disputes/${d.publicId}/appeal`],
+        ["DSP-10", "POST", `${S}/disputes/${d.publicId}/appeal`],
         ["ADSP-03", "POST", `${A}/disputes/${d.publicId}/assign`],
         ["ADSP-04", "POST", `${A}/disputes/${d.publicId}/start-investigation`],
         ["ADSP-05", "POST", `${A}/disputes/${d.publicId}/request-info`],

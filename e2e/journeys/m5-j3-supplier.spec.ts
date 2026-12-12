@@ -136,8 +136,9 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
     await expect(fin1.page.getByRole("dialog")).toContainText(usd(amount));
     await fin1.page.getByTestId("clear-dialog-confirm").click();
     await expect(fin1.page.getByText("Payment cleared", { exact: true }).first()).toBeVisible();
+    // B-12 (FF_COMPLETE_ON_SETTLEMENT, approved D-31): the order stays Payment Cleared until its settlement is Paid.
     st = await orderState(reader, orderId);
-    expect([st.status, st.payment.status]).toEqual(["completed", "cleared"]);
+    expect([st.status, st.payment.status]).toEqual(["payment_cleared", "cleared"]);
 
     // The supplier's notice opens its order: Cleared.
     const cleared = `Payment for order ${orderId} cleared`;
@@ -146,7 +147,7 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
       .toHaveLength(1);
     await openNotice(sup, "/supplier/notifications", cleared, `/supplier/orders/${orderId}`);
     await expect(sup.getByTestId("order-payment")).toContainText("Cleared");
-    await expect(sup.getByTestId("order-status")).toContainText("Completed");
+    await expect(sup.getByTestId("order-status")).toContainText("Payment Cleared");
 
     // ---- 12. Create the settlement (WF-071): over $50,000 → two approvals ---------------------------------------------
     await visit(fin1.page, OPS);
@@ -258,9 +259,13 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
     await checkPage(fin2.page);
     row = await settlement(reader, s.publicId);
     expect([row.status, row.payoutReference]).toEqual(["paid", reference]);
+    // B-12: marking the settlement Paid completes the order.
     st = await orderState(reader, orderId);
     expect(st.payment.status).toBe("settled");
     expect(st.status).toBe("completed");
+    expect(st.events.indexOf("status_changed:payment_cleared")).toBeLessThan(
+      st.events.indexOf("status_changed:completed"),
+    );
 
     // BR-NOT-09 / BR-FIN-06: supplier, buyer and Finance notified.
     const paidTitle = `Settlement ${s.publicId} paid`;
@@ -303,6 +308,7 @@ test.describe("@J3 supplier journey: clearance → settlement → paid", () => {
     await expect(sup.getByTestId("supplier-recent-settlements")).toContainText(s.publicId);
     await visit(sup, `/supplier/orders/${orderId}`);
     await expect(sup.getByTestId("order-payment")).toContainText("Settled");
+    await expect(sup.getByTestId("order-status")).toContainText("Completed");
     await sup.context().close();
 
     // The buyer is told the payment was settled to the supplier.

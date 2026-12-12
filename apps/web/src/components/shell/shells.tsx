@@ -228,7 +228,10 @@ export async function PortalShell({
   const allowed = access.status === "ok";
   const signInHref = signInPath(kind, path);
   // Spec 12: staff see only the console areas their role holds (shared can(), the same rule the server enforces).
-  const nav = allowed ? navFor(SIDEBARS[kind], access.principal) : null;
+  // Links into the other staff console show only when the caller holds it (BR-ACC-12/13: guard = switcher, M3 D4).
+  const nav = allowed
+    ? navFor(SIDEBARS[kind], access.principal, { kind, held: me.workspaces.map((w) => w.kind) })
+    : null;
   return (
     <ToastProvider>
       <DisplayUnitsProvider units={units}>

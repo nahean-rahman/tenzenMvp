@@ -94,6 +94,13 @@ const PAGES: { wf: string; path: string; api: string; allowed: Who[] }[] = [
   },
 ];
 
+/**
+ * BR-ACC-13 (B-46, FF_SUPPORT_NO_ADMIN_CONSOLE, approved D-31, on outside production): a support-only user does not
+ * hold the Admin console shell, so every /admin page is denied to it even where the role holds the page's key. The
+ * list and detail APIs check only the key (the flag does not change the admin APIs), so Support still reads them.
+ */
+const HOLDS_ADMIN_SHELL = (role: Who) => role !== "support";
+
 const denied = (page: Page) =>
   page.locator('[data-testid="page-permission-denied"], [data-testid="permission-denied"]');
 
@@ -147,11 +154,15 @@ test.describe("@WF-059 @WF-060 @WF-061 @WF-062 @WF-063 @WF-064 @WF-065 @WF-066 @
       const failures: string[] = [];
       for (const p of [...PAGES, ...detailPages]) {
         const may = p.allowed.includes(role);
+        const pageOpens = may && HOLDS_ADMIN_SHELL(role);
         await page.goto(p.path);
         await expect(page.locator("#main")).toBeVisible();
         await expect(page.getByTestId("page-loading")).toHaveCount(0, { timeout: 15_000 });
         const isDenied = (await denied(page).count()) > 0;
-        if (isDenied === may) failures.push(`page ${p.path}: expected ${may ? "open" : "denied"}`);
+        if (isDenied === pageOpens) failures.push(`page ${p.path}: expected ${pageOpens ? "open" : "denied"}`);
+        // Support is stopped by the Admin shell itself: no sidebar renders (BR-ACC-12, guard = switcher).
+        if (!HOLDS_ADMIN_SHELL(role) && (await page.getByTestId("permission-denied").count()) !== 1)
+          failures.push(`page ${p.path}: expected the Admin shell to deny ${role}`);
         if (p.api) {
           const status = (await page.request.get(p.api)).status();
           if (may ? status !== 200 : status !== 403)

@@ -409,11 +409,16 @@ test.describe("@J3 @J4 M1 supply-side journey", () => {
         await expect(
           tree.getByRole("treeitem", { name: new RegExp(`${child} Renamed`) }),
         ).toBeVisible();
-        await admin.getByTestId("category-archive").click();
-        await admin.getByTestId("archive-dialog-reason").fill("Fictional e2e journey: not needed");
-        await admin.getByTestId("archive-dialog-typed").fill(`${child} Renamed`);
-        await admin.getByTestId("archive-dialog-confirm").click();
-        await expect(admin.getByText(`${child} Renamed archived`)).toBeVisible();
+        // B-52 (FF_CATEGORY_DELETE, approved D-31): a category with no products and no sub-categories is deleted
+        // (typed name), not archived; the editor offers Delete instead of Archive for it.
+        await expect(admin.getByTestId("category-archive")).toHaveCount(0);
+        await admin.getByTestId("category-delete").click();
+        const del = admin.getByRole("alertdialog", { name: `Delete ${child} Renamed?` });
+        await del.getByLabel(`Type ${child} Renamed to confirm`).fill(`${child} Renamed`);
+        await del.getByRole("button", { name: "Delete Category" }).click();
+        await expect(admin.getByText(`${child} Renamed deleted`)).toBeVisible();
+        await expect(tree.getByRole("treeitem", { name: new RegExp(`${child} Renamed`) })).toHaveCount(0);
+        expect(await db.category.count({ where: { name: `${child} Renamed` } })).toBe(0);
         await expectNoAxeViolations(admin);
 
         // Every state change of the journey wrote an audit row (CLAUDE.md fixed rule).

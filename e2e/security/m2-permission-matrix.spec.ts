@@ -2,8 +2,8 @@
 // "M2 endpoint keys" (the spec 12 keys win over API_INVENTORY scopes and wireframes):
 //   1. every M2 buyer / account API (SAVE-01..07, RECV-01/02, BUY-01..06, BTEAM-01..06, ME-01/03, NPREF-01/02,
 //      AUTH-12..15, RTKT-01..04, INQ-01, CONT-01) for guest, buyer owner / manager / viewer, supplier-only and staff
-//      users: the exact status each must get (401 guest, 403 missing key, 2xx when held, CONT-01 404 while
-//      FF_CONTACT_FORM_TICKETS is off);
+//      users: the exact status each must get (401 guest, 403 missing key, 2xx when held, CONT-01 202 for
+//      everyone since D-31 approved FF_CONTACT_FORM_TICKETS, B-35);
 //   2. every M2 buyer page (/buyer/saved, /buyer/recent, /buyer/settings/*, /buyer/support/*) per actor: guests are sent
 //      to sign in with `next`, supplier-only and staff users see the permission-denied state, buyers see the screen;
 //   3. cross-tenant and cross-user ownership: another company's address, member, invitation (OWN_BUYER) and another
@@ -189,7 +189,8 @@ const EXPECT: Record<string, Record<Actor, number | null>> = {
   "RTKT-03 GET": { guest: 401, owner: 200, manager: 200, viewer: 200, supplier: 200, staff: 403 },
   "RTKT-04 POST": { guest: 401, owner: 201, manager: 201, viewer: 201, supplier: 201, staff: 403 },
   "INQ-01 POST": { guest: 401, owner: 201, manager: 201, viewer: 403, supplier: 403, staff: 403 },
-  "CONT-01 POST (flag off)": { guest: 404, owner: 404, manager: 404, viewer: 404, supplier: 404, staff: 404 },
+  // B-35 (FF_CONTACT_FORM_TICKETS, approved D-31): the contact form is public and accepted for everyone (202).
+  "CONT-01 POST": { guest: 202, owner: 202, manager: 202, viewer: 202, supplier: 202, staff: 202 },
 };
 
 /** Runs every M2 operation as the signed-in actor and returns the observed status per operation. */
@@ -312,7 +313,7 @@ async function runOps(
     call(page, "POST", `/api/v1/me/tickets/${ticketId}/messages`, { body: "A fictional follow-up from the matrix." }),
   );
 
-  // Inquiry (buyer.inquiries.write) and the flag-off contact form.
+  // Inquiry (buyer.inquiries.write) and the contact form (B-35, FF_CONTACT_FORM_TICKETS approved D-31).
   await rec(
     "INQ-01 POST",
     call(page, "POST", "/api/v1/buyer/inquiries", {
@@ -324,7 +325,7 @@ async function runOps(
     }),
   );
   await rec(
-    "CONT-01 POST (flag off)",
+    "CONT-01 POST",
     call(page, "POST", "/api/v1/contact-requests", {
       name: "Matrix Guest (fictional)",
       email: "matrix.guest@example.test",

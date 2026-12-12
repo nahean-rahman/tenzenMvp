@@ -20,7 +20,7 @@
 // render. This replaces the M4-era assertion "no visible link to an M5 page": the expected behaviour changed by D1, the
 // check was not loosened (every target is still loaded and must not 404 or deny).
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { roleGrants, type PermissionKey, type RoleCode, type StaffRole } from "@tenzen/shared";
+import { consoleAccessFor, roleGrants, type PermissionKey, type RoleCode, type StaffRole } from "@tenzen/shared";
 import { isolateClient } from "../auth/helpers";
 import { enrolledStaffSession, releaseStaffFixtures } from "../auth/staff-api";
 import { NEEDS_STAFF_FIXTURE, STAFF_FIXTURE_AVAILABLE } from "../remote";
@@ -116,6 +116,16 @@ const M5_NAV: {
 
 const roleOf = (who: Exclude<Who, { guest: true }>): RoleCode => ("staff" in who ? `staff.${who.staff}` : who.role);
 
+/**
+ * Whether this person holds the Admin console: the role key plus BR-ACC-13 (B-46, FF_SUPPORT_NO_ADMIN_CONSOLE, approved
+ * D-31, on outside production): a support-only agent holds no Admin console, so no Admin nav target may show for it.
+ */
+function holdsAdminConsole(who: Exclude<Who, { guest: true }>): boolean {
+  const role = roleOf(who);
+  if (!roleGrants(role, "console.admin.access")) return false;
+  return "staff" in who ? consoleAccessFor([who.staff], { supportNoAdminConsole: true }).admin : true;
+}
+
 /** The M4 nav targets this person's own role must see. */
 function expectedM4(who: Who): string[] {
   if ("guest" in who) return [];
@@ -125,7 +135,7 @@ function expectedM4(who: Who): string[] {
     (t) =>
       t.kind === kind &&
       roleGrants(role, t.key) &&
-      (t.kind !== "staff" || roleGrants(role, "console.admin.access")),
+      (t.kind !== "staff" || holdsAdminConsole(who)),
   ).map((t) => t.path);
 }
 
@@ -138,7 +148,7 @@ function expectedM5(who: Who): string[] {
     (t) =>
       t.kind === kind &&
       t.keys.some((k) => roleGrants(role, k)) &&
-      (t.console !== "admin" || roleGrants(role, "console.admin.access")),
+      (t.console !== "admin" || holdsAdminConsole(who)),
   ).map((t) => t.path);
 }
 

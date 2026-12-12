@@ -829,7 +829,14 @@ test.describe("@WF-020 @WF-022 @WF-023 @WF-024 @WF-025 @WF-026 @WF-027 @WF-095 M
       {
         id: "BSHP-02 POST remind supplier",
         holders: B_WRITE,
-        run: (c) => call(c, "POST", `${B}/shipments/${noTrack.publicId}/remind-supplier`),
+        // B-89 (FF_REMINDER_LIMITS, approved D-31): one reminder per order per sender side per 24 h, so each holder
+        // reminds about a Missing-tracking shipment of its own.
+        run: async (c, h) =>
+          call(
+            c,
+            "POST",
+            `${B}/shipments/${(h ? await shipment((await order(w, "shipped")).id, "picked_up", { tracking: null }) : noTrack).publicId}/remind-supplier`,
+          ),
       },
       {
         id: "CARR-01 GET carriers",
@@ -996,7 +1003,17 @@ test.describe("@WF-045 @WF-049 @WF-050 @WF-051 @WF-052 M4 supplier order and shi
       {
         id: "SORD-10 POST remind buyer",
         holders: S_UPDATE,
-        run: (c) => call(c, "POST", `${S}/orders/${delivered.publicId}/remind-buyer`),
+        // B-89 (FF_REMINDER_LIMITS, approved D-31): one reminder per order per sender side per 24 h, so each holder
+        // reminds about a Delivered order of its own.
+        run: async (c, h) => {
+          let target = delivered;
+          if (h) {
+            target = await order(w, "delivered", { deliveredDaysAgo: 4 });
+            await shipment(target.id, "delivered");
+            await payment(target.id);
+          }
+          return call(c, "POST", `${S}/orders/${target.publicId}/remind-buyer`);
+        },
       },
       {
         id: "SORD-11 GET messages",
@@ -1282,8 +1299,10 @@ test.describe("@WF-068 @WF-069 @WF-070 @WF-091 @WF-098 M4 order and shipment ope
         id: "ASHP-03 POST nudge",
         holders: T_SHIP_MANAGE,
         admin: true,
-        run: (c) =>
-          call(c, "POST", `${A}/shipments/${liveShp.publicId}/nudge`, {
+        // B-89 (FF_REMINDER_LIMITS, approved D-31): one reminder per order per sender side per 24 h, so each holder
+        // nudges about an In Transit shipment of its own (Super Admin and Operations are the same Operations side).
+        run: async (c, h) =>
+          call(c, "POST", `${A}/shipments/${(h ? await shipment((await order(w, "in_transit")).id, "in_transit") : liveShp).publicId}/nudge`, {
             target: "supplier",
             message: "Please add the vessel name",
           }),
@@ -1751,12 +1770,13 @@ test.describe("@WF-095 @WF-050 @WF-052 @WF-070 @WF-069 scope §7 named permissio
 });
 
 test.describe("@WF-049 @WF-050 @WF-051 @WF-052 @WF-045 suspended supplier company", () => {
-  test("@WF-049 @WF-050 @WF-051 @WF-052 @WF-045 BR-SUP-04 with B-25 / B-90 off: a suspended company's Owner reads its orders and shipments and every order write continues; the inquiry write SINQ-08 is 403 supplier_suspended", async () => {
+  test("@WF-049 @WF-050 @WF-051 @WF-052 @WF-045 BR-SUP-04 with B-90 approved: a suspended company's Owner reads its orders and shipments, cannot accept a pending order (409 supplier_suspended), and every order from Accepted on continues; the inquiry write SINQ-08 is 403 supplier_suspended", async () => {
     test.setTimeout(180_000);
     const w = await world();
     const ss = await supplierCompany(token(), { status: "suspended", roles: ["owner"] });
     const ctx = await userCtx(ss.members.owner.email);
     const pending = await order(w, "pending_supplier_acceptance", { supplierId: ss.id });
+    const accepted = await order(w, "accepted", { supplierId: ss.id });
     const live = await order(w, "in_transit", { supplierId: ss.id });
     const liveShp = await shipment(live.id, "in_transit");
     const failures: string[] = [];
@@ -1770,15 +1790,19 @@ test.describe("@WF-049 @WF-050 @WF-051 @WF-052 @WF-045 suspended supplier compan
       const r = await call(ctx, "GET", url!);
       if (r.status !== 200) failures.push(`${id} GET: ${r.status}, expected 200`);
     }
-    // Orders continue (BR-SUP-04; FF_SUSPENDED_SUPPLIER_ORDERS / FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off).
+    // B-90 (FF_SUSPENDED_SUPPLIER_ORDERS, approved D-31): a Pending Supplier Acceptance order of a suspended supplier
+    // cannot be accepted (409 supplier_suspended) and stays pending.
+    const acc = await call(ctx, "POST", `${S}/orders/${pending.publicId}/accept`);
+    if (acc.status !== 409 || acc.reason !== "supplier_suspended")
+      failures.push(`SORD-03 accept: ${acc.status} ${acc.reason}, expected 409 supplier_suspended`);
+    // Orders from Accepted onward continue (BR-SUP-04; FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS off).
     const steps: [string, Method, string, unknown?, number?][] = [
-      ["SORD-03 accept", "POST", `${S}/orders/${pending.publicId}/accept`],
-      ["SORD-06 start processing", "POST", `${S}/orders/${pending.publicId}/start-processing`],
-      ["SORD-09 mark ready", "POST", `${S}/orders/${pending.publicId}/mark-ready`],
+      ["SORD-06 start processing", "POST", `${S}/orders/${accepted.publicId}/start-processing`],
+      ["SORD-09 mark ready", "POST", `${S}/orders/${accepted.publicId}/mark-ready`],
       [
         "SSHP-02 create shipment",
         "POST",
-        `${S}/orders/${pending.publicId}/shipments`,
+        `${S}/orders/${accepted.publicId}/shipments`,
         { method: "sea_fcl", carrier: "Maersk", pickupDate: isoDay(0) },
         201,
       ],
@@ -1814,9 +1838,13 @@ test.describe("@WF-049 @WF-050 @WF-051 @WF-052 @WF-045 suspended supplier compan
       failures.push(`SINQ-08: ${conv.status} ${conv.reason}, expected 403 supplier_suspended`);
     expect(failures, failures.join("\n")).toEqual([]);
     expect((await db.order.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe(
+      "pending_supplier_acceptance",
+    );
+    expect(await db.shipment.count({ where: { orderId: pending.id } })).toBe(0);
+    expect((await db.order.findUniqueOrThrow({ where: { id: accepted.id } })).status).toBe(
       "ready_for_shipment",
     );
-    expect(await db.shipment.count({ where: { orderId: pending.id } })).toBe(1);
+    expect(await db.shipment.count({ where: { orderId: accepted.id } })).toBe(1);
     expect(await db.order.count({ where: { inquiryId: inq.id } })).toBe(0);
   });
 });

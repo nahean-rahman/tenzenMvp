@@ -5,8 +5,8 @@
 //      logistics / finance / viewer and every staff role (2FA verified). Holders get the success status on a record
 //      of their own (state-changing calls get a fresh fixture each), every other signed-in actor 403
 //      `missing_permission` (`staff_only` on the console APIs), guests 401; flagged operations (FF_SAVED_REPLIES,
-//      FF_RFQ_FEED_RULES, FF_QUOTATION_REASON_CODES, FF_RFQ_MESSAGES, FF_QUOTATION_TEMPLATES, FF_TRADE_ESCALATION,
-//      FF_TRADE_HOLD, all off) 404 for every caller; the cron jobs 401 for every session (Bearer CRON_SECRET only);
+//      FF_RFQ_FEED_RULES, FF_RFQ_MESSAGES, FF_QUOTATION_TEMPLATES, FF_TRADE_HOLD, all off) 404 for every caller
+//      (FF_QUOTATION_REASON_CODES and FF_TRADE_ESCALATION were approved by D-31: BQT-07 and ATRD-08 follow their keys); the cron jobs 401 for every session (Bearer CRON_SECRET only);
 //   2. UPL-05 reads of the three trade purposes per actor (ADR-009: 302 for the parties holding the purpose's view key
 //      and staff with admin.trade.view, 404 for everyone else, internal-note files never to the buyer or staff);
 //   3. ownership: buyer A on buyer B's inquiry / RFQ / quotation, another supplier on an inquiry or quotation, RFQs
@@ -42,6 +42,8 @@ test.beforeEach(async ({ page }, info) => {
 const BUYER_ROLES = ["owner", "manager", "viewer"] as const;
 const SUP_ROLES = ["owner", "manager", "sales", "logistics", "finance", "viewer"] as const;
 const STAFF_ROLES: StaffRole[] = ["super_admin", "verification", "moderator", "operations", "finance", "disputes", "support"];
+/** BQT-05 body under B-74 (FF_QUOTATION_REASON_CODES, approved D-31): a reason code plus an optional note. */
+const REJECT_BODY = { reasonCode: "price_too_high", note: "Price too high for us" };
 type BuyerRole = (typeof BUYER_ROLES)[number];
 type SupRole = (typeof SUP_ROLES)[number];
 type Actor = "guest" | `buyer:${BuyerRole}` | `supplier:${SupRole}` | `staff:${StaffRole}`;
@@ -210,16 +212,29 @@ async function supplierCompany(
 /** Buyer company B (owner, manager, viewer), supplier S (every supplier role, Verified, active), supplier S2. */
 async function world() {
   const t = token();
-  // Hidden: no public tree / mega-menu change for parallel specs (RFQs accept it while FF_CATEGORY_HIDDEN_RULES is off).
+  // A Public leaf under a Hidden root: no public tree / mega-menu change for parallel specs (a Hidden ancestor hides the
+  // leaf from every public surface, BR-DISC-05), while RFQs may still pick the leaf itself. A Hidden category is refused
+  // for new RFQs since D-31 approved FF_CATEGORY_HIDDEN_RULES (B-52, BR-CAT-06).
+  const root = await db.category.create({
+    data: {
+      id: randomUUID(),
+      name: `Matrix root ${t}`,
+      slug: `m3-matrix-root-${t}`,
+      status: "active",
+      visibility: "hidden",
+      parentId: null,
+      position: 9000,
+    },
+  });
   const cat = await db.category.create({
     data: {
       id: randomUUID(),
       name: `Matrix category ${t}`,
       slug: `m3-matrix-cat-${t}`,
       status: "active",
-      visibility: "hidden",
-      parentId: null,
-      position: 9000,
+      visibility: "public",
+      parentId: root.id,
+      position: 0,
     },
   });
   const buyer = await buyerCompany(t);
@@ -340,6 +355,13 @@ async function quotation(
       attachmentFileIds: o.files ?? [],
     },
   });
+}
+
+/** An RFQ of B in Shortlisted with one shortlisted, submitted quotation of S (the BQT-07 target). */
+async function shortlistedQuote(w: World) {
+  const r = await rfq(w, { status: "shortlisted" });
+  const q = await quotation(w, { rfqId: r.id });
+  return db.quotation.update({ where: { id: q.id }, data: { shortlisted: true, shortlistedAt: new Date() } });
 }
 
 /** An RFQ of B in Quotes Received with one submitted quotation of S (the BQT-03..06 target). */
@@ -558,7 +580,7 @@ test.describe("@WF-014 @WF-015 @WF-016 @WF-017 @WF-018 @WF-046 M3 RFQ APIs × ev
 });
 
 test.describe("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 M3 quotation APIs × every role", () => {
-  test("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 BQT-01..06 and SQT-01..08 answer each actor per buyer/supplier.quotations keys; BQT-07..09 and SQT-09..14 404 with their flags off", async () => {
+  test("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 BQT-01..07 and SQT-01..08 answer each actor per buyer/supplier.quotations keys; BQT-08/09 and SQT-09..14 404 with their flags off", async () => {
     test.setTimeout(300_000);
     const w = await world();
     const ctxs = await sessions(w);
@@ -585,13 +607,14 @@ test.describe("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 M3 quotation APIs × ever
       {
         id: "BQT-05 POST reject",
         holders: B_WRITE,
-        run: async (c, h) => call(c, "POST", `${B}/${await bq(h)}/reject`, { reason: "Price too high for us" }),
+        run: async (c, h) => call(c, "POST", `${B}/${await bq(h)}/reject`, REJECT_BODY),
       },
       { id: "BQT-06 POST accept", holders: B_WRITE, run: async (c, h) => call(c, "POST", `${B}/${await bq(h)}/accept`, undefined, idem()) },
       {
-        id: "BQT-07 DELETE shortlist (FF_QUOTATION_REASON_CODES off)",
-        holders: "flag",
-        run: (c) => call(c, "DELETE", `${B}/${sharedQ.publicId}/shortlist`),
+        // B-74 (FF_QUOTATION_REASON_CODES, approved D-31): a buyer may un-shortlist while the RFQ is open.
+        id: "BQT-07 DELETE shortlist",
+        holders: B_WRITE,
+        run: async (c, h) => call(c, "DELETE", `${B}/${h ? (await shortlistedQuote(w)).publicId : sharedQ.publicId}/shortlist`),
       },
       { id: "BQT-08 GET messages (FF_RFQ_MESSAGES off)", holders: "flag", run: (c) => call(c, "GET", `${B}/${sharedQ.publicId}/messages`) },
       {
@@ -652,7 +675,7 @@ test.describe("@WF-017 @WF-018 @WF-019 @WF-047 @WF-048 M3 quotation APIs × ever
 });
 
 test.describe("@WF-067 M3 trade monitoring APIs × every role", () => {
-  test("@WF-067 ATRD-01..07/09..12 answer each actor per admin.trade.view / .flag / .manage (Finance none); ATRD-08/13/14 404 with their flags off; CRON-02/03 refuse every session", async () => {
+  test("@WF-067 ATRD-01..12 answer each actor per admin.trade.view / .flag / .manage (Finance none); ATRD-13/14 404 with FF_TRADE_HOLD off; CRON-02/03 refuse every session", async () => {
     test.setTimeout(300_000);
     const w = await world();
     const ctxs = await sessions(w);
@@ -689,9 +712,17 @@ test.describe("@WF-067 M3 trade monitoring APIs × every role", () => {
           call(c, "POST", `/api/v1/admin/trade/inquiries/${(h ? await inquiry(w) : inq).publicId}/flags`, { reason: "spam" }),
       },
       {
-        id: "ATRD-08 POST escalate (FF_TRADE_ESCALATION off)",
-        holders: "flag",
-        run: (c) => call(c, "POST", `${TR}/escalate`, { reason: "Needs a senior look" }),
+        // B-75 (FF_TRADE_ESCALATION, approved D-31): Escalate needs admin.trade.manage; each holder escalates its own case.
+        id: "ATRD-08 POST escalate",
+        holders: T_MANAGE,
+        admin: true,
+        run: async (c, h) =>
+          call(
+            c,
+            "POST",
+            `${h ? `/api/v1/admin/trade/inquiries/${(await inquiry(w)).publicId}` : TR}/escalate`,
+            { reason: "Needs a senior look" },
+          ),
       },
       { id: "ATRD-09 POST assign", holders: T_MANAGE, admin: true, run: (c) => call(c, "POST", `${TR}/assign`, { assigneeUserId: null }) },
       {
@@ -870,7 +901,7 @@ test.describe("@WF-016 @WF-017 @WF-018 @WF-019 M3 cross-tenant (buyer)", () => {
       ["BQT-02", "GET", `${B}/quotations/${qa.publicId}`],
       ["BQT-03", "POST", `${B}/quotations/${qa.publicId}/shortlist`],
       ["BQT-04", "POST", `${B}/quotations/${qa.publicId}/request-revision`, { note: "Please lower the unit price" }],
-      ["BQT-05", "POST", `${B}/quotations/${qa.publicId}/reject`, { reason: "Price too high for us" }],
+      ["BQT-05", "POST", `${B}/quotations/${qa.publicId}/reject`, REJECT_BODY],
       ["BQT-06", "POST", `${B}/quotations/${qa.publicId}/accept`, undefined, idem()],
     ];
     const failures: string[] = [];
@@ -1093,7 +1124,12 @@ test.describe("@WF-044 @WF-045 @WF-046 @WF-047 @WF-048 suspended supplier compan
         failures.push(`${id} ${method}: ${r.status} ${r.reason}, expected 403 supplier_suspended`);
     }
     expect(failures, failures.join("\n")).toEqual([]);
-    expect(await db.inquiry.findUniqueOrThrow({ where: { id: inq.id } })).toMatchObject({ status: "sent", assignedToId: null });
+    // The allowed read receipt (SINQ-05) moved the thread Sent → Awaiting Supplier (B-05, FF_INQUIRY_STATUS_AUTOMATION,
+    // approved D-31); the refused writes changed nothing (no assignee, no close, no reply).
+    expect(await db.inquiry.findUniqueOrThrow({ where: { id: inq.id } })).toMatchObject({
+      status: "awaiting_supplier",
+      assignedToId: null,
+    });
     expect(await db.message.count({ where: { threadId: inq.id } })).toBe(1);
     expect(await db.quotation.findUniqueOrThrow({ where: { id: draft.id } })).toMatchObject({ status: "draft", quantity: 2000 });
     expect((await db.quotation.findUniqueOrThrow({ where: { id: sent.id } })).status).toBe("submitted");
@@ -1171,7 +1207,7 @@ test.describe("@WF-017 @WF-019 @WF-045 @WF-047 view-as is read-only on every M3 
         ["RFQ-10", "DELETE", `${B}/rfqs/${draft.publicId}?version=1`],
         ["BQT-03", "POST", `${B}/quotations/${q.publicId}/shortlist`],
         ["BQT-04", "POST", `${B}/quotations/${q.publicId}/request-revision`, { note: "Please lower the unit price" }],
-        ["BQT-05", "POST", `${B}/quotations/${q.publicId}/reject`, { reason: "Price too high for us" }],
+        ["BQT-05", "POST", `${B}/quotations/${q.publicId}/reject`, REJECT_BODY],
         ["BQT-06", "POST", `${B}/quotations/${q.publicId}/accept`, undefined, idem()],
       ],
     );
@@ -1222,7 +1258,7 @@ test.describe("@WF-017 @WF-019 @WF-045 @WF-047 view-as is read-only on every M3 
 });
 
 test.describe("@WF-067 @WF-017 @WF-045 staff without 2FA", () => {
-  test("@WF-067 @WF-017 @WF-045 a password-only Super Admin session is refused every M3 console and trade API with two_factor_required (flagged ATRD-08/13/14 stay 404)", async () => {
+  test("@WF-067 @WF-017 @WF-045 a password-only Super Admin session is refused every M3 console and trade API with two_factor_required (flagged ATRD-13/14 stay 404)", async () => {
     test.setTimeout(120_000);
     const w = await world();
     const { ctx } = await staffCtx(["super_admin"], `m3mx-no2fa-${w.t.slice(0, 6)}`, false);
@@ -1245,6 +1281,8 @@ test.describe("@WF-067 @WF-017 @WF-045 staff without 2FA", () => {
       ["ATRD-10", "POST", `${TR}/notes`, { body: "No 2FA note" }],
       ["ATRD-11", "POST", `/api/v1/admin/rfqs/${live.publicId}/remove`, { reason: "Policy violation" }],
       ["ATRD-12", "POST", `${TR}/flags/${randomUUID()}/clear`],
+      // B-75 (FF_TRADE_ESCALATION, approved D-31): ATRD-08 is served, so it is refused like every other console write.
+      ["ATRD-08", "POST", `${TR}/escalate`, { reason: "Needs a senior look" }],
       ["INQ-02", "GET", "/api/v1/buyer/inquiries"],
       ["SQT-01", "GET", "/api/v1/supplier/quotations"],
       ["UPL-05 rfq_attachment", "GET", `/api/v1/uploads/${f.id}/content`],
@@ -1256,7 +1294,6 @@ test.describe("@WF-067 @WF-017 @WF-045 staff without 2FA", () => {
         failures.push(`${id} ${method} ${url}: ${r.status} ${r.reason}, expected 403 two_factor_required`);
     }
     for (const [id, url, data] of [
-      ["ATRD-08", `${TR}/escalate`, { reason: "Needs a senior look" }],
       ["ATRD-13", `${TR}/release`, undefined],
       ["ATRD-14", `${TR}/close-held`, { reason: "Spam" }],
     ] as const) {

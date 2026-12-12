@@ -49,7 +49,7 @@ async function twoFinance(t: string) {
 }
 
 test.describe("@WF-071 @WF-102 @WF-073 M5 concurrency", () => {
-  test("@WF-071 two Finance users clearing the same payment at once: exactly one 200, one 409; one payment.cleared audit row; order Completed once", async () => {
+  test("@WF-071 two Finance users clearing the same payment at once: exactly one 200, one 409; one payment.cleared audit row; order Payment Cleared once (Completed waits for the settlement, B-12)", async () => {
     test.setTimeout(180_000);
     const w = await world();
     const [f1, f2] = await twoFinance(w.t.slice(0, 6));
@@ -64,8 +64,10 @@ test.describe("@WF-071 @WF-102 @WF-073 M5 concurrency", () => {
       expect((await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe(
         "cleared",
       );
+      // B-12 (FF_COMPLETE_ON_SETTLEMENT, approved D-31): the order stays Payment Cleared until the settlement that
+      // includes it is marked Paid.
       expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(
-        "completed",
+        "payment_cleared",
       );
       expect((await auditOf(payment.id)).filter((a) => a === "payment.cleared")).toHaveLength(1);
       const orderAudit = await auditOf(order.id);
@@ -76,7 +78,7 @@ test.describe("@WF-071 @WF-102 @WF-073 M5 concurrency", () => {
       expect(
         orderAudit.filter((a) => a === "order.completed"),
         `round ${i}`,
-      ).toHaveLength(1);
+      ).toHaveLength(0);
     }
   });
 
@@ -178,10 +180,11 @@ test.describe("@WF-071 @WF-102 @WF-073 M5 concurrency", () => {
       expect([200, 409], ctx).toContain(clear.status);
       expect([201, 409, 422], ctx).toContain(open.status);
       if (clear.status === 200) {
-        // Cleared first: the payment is cleared, the order completed; a later dispute (if the window allows) can't
-        // reach back and must have been created after the clearance.
+        // Cleared first: the payment is cleared, the order Payment Cleared (Completed waits for the settlement, B-12,
+        // FF_COMPLETE_ON_SETTLEMENT approved D-31); a later dispute (the B-11 window runs through Payment Cleared)
+        // can't reach back and must have been created after the clearance.
         expect(p.status, ctx).toBe("cleared");
-        expect(o.status, ctx).toBe("completed");
+        expect(o.status, ctx).toBe("payment_cleared");
         for (const d of ds)
           expect(d.createdAt.getTime(), ctx).toBeGreaterThanOrEqual(p.clearedAt!.getTime());
         outcomes.push(`cleared+dispute ${open.status}`);
