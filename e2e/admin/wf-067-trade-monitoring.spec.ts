@@ -175,7 +175,6 @@ test.describe("@WF-067 admin trade monitoring (T3-29)", () => {
     await expect(seeded).toHaveCount(1);
     await expect(seeded.locator('[data-signal="unanswered_48h"]')).toBeVisible();
     await expect(seeded.locator('[data-signal="flagged"]')).toBeVisible();
-<<<<<<< HEAD
     // The held filter and the held / escalated signals follow FF_TRADE_HOLD / FF_TRADE_ESCALATION (D-31 approved
     // both; each is offered only while its flag is on). Remote runs cannot read the flags, so they skip this part.
     const holdOn = REMOTE ? null : await flagOn("FF_TRADE_HOLD");
@@ -185,14 +184,6 @@ test.describe("@WF-067 admin trade monitoring (T3-29)", () => {
     await expect(page.getByRole("option", { name: "Unanswered > 48h" })).toBeVisible();
     if (holdOn !== null) await expect(page.getByRole("option", { name: "Held" })).toHaveCount(holdOn ? 1 : 0);
     if (escalationOn !== null) await expect(page.getByRole("option", { name: "Escalated" })).toHaveCount(escalationOn ? 1 : 0);
-=======
-    // FF_TRADE_HOLD off: no held filter or signal. FF_TRADE_ESCALATION on (B-75 approved D-31): the Escalated signal.
-    await expect(page.getByTestId("trade-filters").getByText("Held only")).toHaveCount(0);
-    await page.getByTestId("trade-filters").getByRole("combobox", { name: "Signal" }).click();
-    await expect(page.getByRole("option", { name: "Unanswered > 48h" })).toBeVisible();
-    await expect(page.getByRole("option", { name: "Held" })).toHaveCount(0);
-    await expect(page.getByRole("option", { name: "Escalated" })).toHaveCount(1);
->>>>>>> 7c081ac (test(d31): admin e2e follows approved rules)
     await page.keyboard.press("Escape");
     await checkPage(page);
 

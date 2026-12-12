@@ -8,13 +8,8 @@ import { createUser } from "../auth/helpers";
 import { namespacedEmail, releaseStaffFixtures } from "../auth/staff-api";
 
 test.afterAll(async () => releaseStaffFixtures());
-<<<<<<< HEAD
 import { BUYER_OWNER, flagEnabled, signIn } from "../shell/helpers";
-import { apiPost, auditRows, db, loaded, shown, makeBuyer, ready, staffPage } from "./fixtures";
-=======
-import { BUYER_OWNER, signIn } from "../shell/helpers";
 import { apiPost, auditRows, db, expectSupportConsoleOnly, loaded, shown, makeBuyer, ready, staffPage } from "./fixtures";
->>>>>>> 7c081ac (test(d31): admin e2e follows approved rules)
 
 test.describe("@WF-059 user management list", () => {
   test.skip(!STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE);
