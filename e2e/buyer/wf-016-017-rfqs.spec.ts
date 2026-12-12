@@ -264,7 +264,7 @@ test.describe("@WF-017 RFQ detail", () => {
       await expect(responses.getByTestId("card-view")).toBeVisible();
     }
     // The Messages panel follows FF_RFQ_MESSAGES (B-71): absent while it is off; Compare (WF-018) is covered by T3-24.
-    if (REMOTE || !(await flagOn("FF_RFQ_MESSAGES"))) {
+    if (!(await flagOn("FF_RFQ_MESSAGES"))) {
       await expect(page.getByTestId("quotation-messages")).toHaveCount(0);
     } else {
       await expect(page.getByTestId("quotation-messages")).toBeVisible();
