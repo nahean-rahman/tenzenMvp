@@ -15,12 +15,12 @@ import {
   type FxTable,
 } from "@tenzen/shared";
 import { db } from "../../db";
-import { nowMs } from "../../clock";
+import { now, nowMs } from "../../clock";
 import { validationFailed } from "../../http/errors";
 import { publicProductSql, type VisibilityContext } from "../../catalog/visibility";
 import { convertedMaxPriceSql, convertedMinPriceSql, priceFilterSql } from "../../catalog/fx";
 import { parseQuery, type ParsedQuery, type SynonymIndex } from "../search/query";
-import { rankSql, textMatchSql, tsQuerySql } from "../search/sql";
+import { rankBoost, rankSql, textMatchSql, tsQuerySql } from "../search/sql";
 import { productCards } from "./cards";
 import { categoryRef, resolveCategoryFilter, subtreeIds, type PublicCategory, type PublicCategoryTree } from "./categories";
 import { timed } from "./timed";
@@ -166,7 +166,7 @@ function build(q: ProductSearchInput, category: PublicCategory | null, deps: Pro
   };
 
   const typeFlags = typeArms.map((a, i) => Prisma.sql`(${a.sql}) AS t${Prisma.raw(String(i))}`);
-  const rank = hasText ? rankSql(parsed!, "p", "search_vector", ["name"]) : Prisma.sql`0::real`;
+  const rank = hasText ? rankSql(parsed!, "p", "search_vector", ["name"], "sq.tsq", rankBoost(deps.flags, "s", { row: "p", column: "published_at" }, now())) : Prisma.sql`0::real`;
   const cte = Prisma.sql`
     sq AS (SELECT ${tsq ?? Prisma.sql`NULL::tsquery`} AS tsq),
     base AS (

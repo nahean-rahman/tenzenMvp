@@ -126,15 +126,76 @@ export function textMatchSql(
   return Prisma.sql`(${perWord} OR ${Prisma.join(whole, " OR ")})`;
 }
 
+/** ADR-006 §6 / BR-DISC-20 verification-level boost: the score is multiplied by 1 + this factor (unverified 0). */
+export const VERIFICATION_BOOST = { unverified: 0, verified: 0.05, verified_exporter: 0.07, audited: 0.1 } as const;
+/** ADR-006 §6 / BR-DISC-20 freshness boost: the score is multiplied by 1 + 0.1·e^(−age_days/90). */
+export const FRESHNESS_WEIGHT = 0.1;
+export const FRESHNESS_DAYS = 90;
+
+/** What `rankSql` multiplies the text score by when FF_SEARCH_RANKING_BOOSTS is on (BR-DISC-20, approved D-31). */
+export interface RankBoost {
+  /** Alias of the supplier row whose `verification_level` sets the level factor. */
+  supplier: string;
+  /** Alias and column of the listing's publish time (`p.published_at`) for the freshness factor; omitted = none. */
+  publishedAt?: { row: string; column: string };
+  /** Reference time for age_days (the injectable clock, server/clock.ts). */
+  now: Date;
+}
+
 /**
- * ADR-006 §6 text-only relevance: ts_rank_cd with weights {D,C,B,A} = {0.1,0.2,0.4,1.0} and normalisation 32 (0-1)
- * plus 0.3 × the best word similarity of q against the name columns. No verification, freshness or featured boost
- * (BR-DISC-20 is proposed behind FF_SEARCH_RANKING_BOOSTS, off).
+ * The ADR-006 §6 boost factor, exactly:
+ * (1 + 0.05 Verified / 0.07 Verified Exporter / 0.10 Audited) × (1 + 0.1·e^(−age_days/90)).
+ * A listing with no publish time gets no freshness boost; a publish time after `now` counts as age 0.
  */
-export function rankSql(parsed: ParsedQuery, row: string, vector: string, names: readonly string[], tsq = "sq.tsq"): Prisma.Sql {
+export function boostSql(boost: RankBoost): Prisma.Sql {
+  const s = alias(boost.supplier);
+  const level = Prisma.sql`(1 + CASE ${s}.verification_level::text
+      WHEN 'verified' THEN ${VERIFICATION_BOOST.verified}::float8
+      WHEN 'verified_exporter' THEN ${VERIFICATION_BOOST.verified_exporter}::float8
+      WHEN 'audited' THEN ${VERIFICATION_BOOST.audited}::float8
+      ELSE 0::float8 END)`;
+  if (!boost.publishedAt) return level;
+  const pub = Prisma.sql`${alias(boost.publishedAt.row)}.${alias(boost.publishedAt.column)}`;
+  const ageDays = Prisma.sql`GREATEST(EXTRACT(EPOCH FROM (${boost.now}::timestamptz - ${pub}))::float8 / 86400.0, 0)`;
+  const fresh = Prisma.sql`(1 + ${FRESHNESS_WEIGHT}::float8 * COALESCE(exp(-(${ageDays}) / ${FRESHNESS_DAYS}::float8), 0))`;
+  return Prisma.sql`(${level} * ${fresh})`;
+}
+
+/** Pure mirror of `boostSql` for unit tests and docs (same constants, same clamping). */
+export function boostFactor(level: keyof typeof VERIFICATION_BOOST, publishedAt: Date | null, now: Date): number {
+  const lvl = 1 + VERIFICATION_BOOST[level];
+  if (!publishedAt) return lvl;
+  const ageDays = Math.max((now.getTime() - publishedAt.getTime()) / 86_400_000, 0);
+  return lvl * (1 + FRESHNESS_WEIGHT * Math.exp(-ageDays / FRESHNESS_DAYS));
+}
+
+/**
+ * ADR-006 §6 relevance: ts_rank_cd with weights {D,C,B,A} = {0.1,0.2,0.4,1.0} and normalisation 32 (0-1)
+ * plus 0.3 × the best word similarity of q against the name columns. With `boost` (FF_SEARCH_RANKING_BOOSTS on,
+ * BR-DISC-20 approved D-31) that text score is multiplied by `boostSql`; without it relevance is text-only.
+ */
+export function rankSql(
+  parsed: ParsedQuery,
+  row: string,
+  vector: string,
+  names: readonly string[],
+  tsq = "sq.tsq",
+  boost?: RankBoost,
+): Prisma.Sql {
   const r = alias(row);
   const t = Prisma.raw(tsq.replace(/[^a-z_.]/g, ""));
   const sims = names.map((n) => Prisma.sql`COALESCE(word_similarity(${parsed.q}, ${r}.${alias(n)}), 0)`);
   const best = sims.length === 1 ? sims[0]! : Prisma.sql`GREATEST(${Prisma.join(sims, ", ")})`;
-  return Prisma.sql`(ts_rank_cd('{0.1,0.2,0.4,1.0}', ${r}.${alias(vector)}, ${t}, 32) + 0.3 * ${best})`;
+  const text = Prisma.sql`(ts_rank_cd('{0.1,0.2,0.4,1.0}', ${r}.${alias(vector)}, ${t}, 32) + 0.3 * ${best})`;
+  return boost ? Prisma.sql`(${text} * ${boostSql(boost)})` : text;
+}
+
+/** The `rankSql` boost for the current flag state: undefined (text-only) while FF_SEARCH_RANKING_BOOSTS is off. */
+export function rankBoost(
+  flags: { FF_SEARCH_RANKING_BOOSTS: boolean },
+  supplier: string,
+  publishedAt: RankBoost["publishedAt"],
+  at: Date,
+): RankBoost | undefined {
+  return flags.FF_SEARCH_RANKING_BOOSTS ? { supplier, publishedAt, now: at } : undefined;
 }

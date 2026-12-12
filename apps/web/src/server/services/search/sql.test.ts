@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { buildSynonymIndex, parseQuery } from "./query";
 import {
   TRIGRAM_PHRASE_WORD_FLOOR,
+  boostFactor,
+  rankBoost,
+  rankSql,
   TRIGRAM_SHORT_THRESHOLD,
   TRIGRAM_THRESHOLD,
   textMatchSql,
@@ -89,5 +92,30 @@ describe("textMatchSql", () => {
 
   it("rejects an alias that is not a plain identifier", () => {
     expect(() => textMatchSql(parse("jute"), "p; DROP", "search_vector", ["name"])).toThrow(/Invalid SQL alias/);
+  });
+});
+
+describe("ranking boosts (ADR-006 §6, BR-DISC-20, FF_SEARCH_RANKING_BOOSTS)", () => {
+  const at = new Date("2026-12-12T00:00:00Z");
+  const daysAgo = (d: number) => new Date(at.getTime() - d * 86_400_000);
+  it("level factors are 1, 1.05, 1.07 and 1.10; freshness is 1 + 0.1·e^(−age/90)", () => {
+    expect(boostFactor("unverified", null, at)).toBe(1);
+    expect(boostFactor("verified", null, at)).toBeCloseTo(1.05, 12);
+    expect(boostFactor("verified_exporter", null, at)).toBeCloseTo(1.07, 12);
+    expect(boostFactor("audited", null, at)).toBeCloseTo(1.1, 12);
+    expect(boostFactor("unverified", at, at)).toBeCloseTo(1.1, 12);
+    expect(boostFactor("audited", daysAgo(90), at)).toBeCloseTo(1.1 * (1 + 0.1 * Math.exp(-1)), 12);
+    expect(boostFactor("verified", daysAgo(-5), at)).toBeCloseTo(1.05 * 1.1, 12); // future publish = age 0
+  });
+
+  it("rankSql is text-only without a boost and multiplies by the bound factor with one", () => {
+    const p = parse("jute bag");
+    expect(rankSql(p, "p", "search_vector", ["name"]).sql).not.toContain("verification_level");
+    const sql = rankSql(p, "p", "search_vector", ["name"], "sq.tsq", { supplier: "s", publishedAt: { row: "p", column: "published_at" }, now: at });
+    expect(sql.sql).toContain("s.verification_level");
+    expect(sql.sql).toContain("p.published_at");
+    expect(sql.values).toEqual(expect.arrayContaining([0.05, 0.07, 0.1, 90, at]));
+    expect(rankBoost({ FF_SEARCH_RANKING_BOOSTS: false }, "s", undefined, at)).toBeUndefined();
+    expect(rankBoost({ FF_SEARCH_RANKING_BOOSTS: true }, "s", undefined, at)).toEqual({ supplier: "s", publishedAt: undefined, now: at });
   });
 });
