@@ -65,8 +65,11 @@ export function InquiryThreadScreen({
   readOnly,
   workspaceKey,
   orderViewer = null,
+  acceptShipTo = false,
 }: {
   inquiryId: string;
+  /** FF_ACCEPT_SHIP_TO (B-69). */
+  acceptShipTo?: boolean;
   tab: BuyerInquiryTab;
   q: string;
   readOnly: boolean;
@@ -101,6 +104,7 @@ export function InquiryThreadScreen({
             workspaceKey={workspaceKey}
             onInboxChange={refreshInbox}
             orderViewer={orderViewer}
+            acceptShipTo={acceptShipTo}
           />
         </div>
       </div>

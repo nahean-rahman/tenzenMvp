@@ -77,6 +77,7 @@ import {
   MAX_LENGTH,
   addDaysIso,
   allErrors,
+  applyTemplate,
   changedFields,
   dateText,
   diffBody,
@@ -87,6 +88,7 @@ import {
   moneyText,
   previewTotalMinor,
   quantityText,
+  templateTermsFromValues,
   todayUtc,
   valuesFromTerms,
   type Errors,
@@ -95,6 +97,7 @@ import {
 } from "./quotation-model";
 import { DeleteDraftDialog } from "./quotation-dialogs";
 import { QuoteLockAlert, QuotationView } from "./quotation-view";
+import { TemplatesPanel } from "./templates-panel";
 import { useQuotationDraft } from "./use-quotation-draft";
 
 // ---- Lazy island (carry-over C2) ----------------------------------------------------------------------------------
@@ -115,6 +118,8 @@ interface ScreenFlags {
   readOnly: boolean;
   /** FF_QUOTATION_TEMPLATES (B-08): the freight line. */
   freight: boolean;
+  /** FF_RFQ_MESSAGES (B-71): the Messages panel on a submitted RFQ quotation (SQT-13/14). */
+  messages?: boolean;
 }
 
 type ProductOption = ComboboxOption;
@@ -544,6 +549,7 @@ export function QuotationDetailScreen({
     <QuotationView
       quotation={q}
       canWrite={writer}
+      messages={flags.messages ? { workspaceKey: flags.workspaceKey, readOnly: flags.readOnly } : null}
       flash={flash}
       onChanged={show}
       onRevise={() => {
@@ -591,6 +597,7 @@ function Composer({
   const [submitting, setSubmitting] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [templateNote, setTemplateNote] = useState<string | null>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const freight = { freight: flags.freight };
@@ -1133,15 +1140,50 @@ function Composer({
           </div>
         </form>
 
-        <SummaryRail
-          title="Quotation Summary"
-          items={railItems}
-          total={{
-            label: "Total quoted",
-            value: total === null ? null : minorText(String(total), v.currency),
-          }}
-          note="Buyers see your verification level, response rate and this quotation. After submission you can revise it if the buyer requests a revision."
-        />
+        {/* The rail stays sticky on its own; with the Templates panel under it the column scrolls with the page. */}
+        <div className={flags.freight && !flags.readOnly ? "flex min-w-0 flex-col gap-6" : "contents"}>
+          <SummaryRail
+            title="Quotation Summary"
+            sticky={!(flags.freight && !flags.readOnly)}
+            items={railItems}
+            total={{
+              label: "Total quoted",
+              value: total === null ? null : minorText(String(total), v.currency),
+            }}
+            note="Buyers see your verification level, response rate and this quotation. After submission you can revise it if the buyer requests a revision."
+          />
+          {/* FF_QUOTATION_TEMPLATES (B-08): the same flag as the freight line. Writers only (view-as is read-only). */}
+          {flags.freight && !flags.readOnly ? (
+            <>
+              {templateNote ? (
+                <div data-testid="template-applied" aria-live="polite">
+                  <InlineAlert tone="info" onDismiss={() => setTemplateNote(null)}>
+                    {templateNote}
+                  </InlineAlert>
+                </div>
+              ) : null}
+              <TemplatesPanel
+                disabled={disabled || blocked}
+                currentTerms={() => templateTermsFromValues(draft.values, { freight: flags.freight, today: todayUtc() })}
+                onUse={(t) => {
+                  const { values, skipped } = applyTemplate(draft.values, t.terms, {
+                    freight: flags.freight,
+                    today: todayUtc(),
+                  });
+                  draft.setValues(() => values);
+                  setErrors({});
+                  setTemplateNote(
+                    `Terms from “${t.name}” filled in. Check them before you submit.` +
+                      (skipped.includes("freight")
+                        ? " Its freight is in another currency, so it was left out."
+                        : ""),
+                  );
+                  if (mode !== "revise") queueMicrotask(() => void draft.save());
+                }}
+              />
+            </>
+          ) : null}
+        </div>
       </div>
 
       <UnsavedChangesDialog {...dialogProps} />

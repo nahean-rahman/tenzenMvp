@@ -561,16 +561,21 @@ export const orderActorSchema = z.strictObject({
 });
 /** components/schemas/OrderShipTo */
 export const orderShipToSchema = z.strictObject({
+  /** BR-ORD-32 (B-69): how an order created on accept got it; absent on addresses chosen at checkout / ORD-13. */
+  source: z.enum(["default_address", "rfq_destination"]).optional(),
   addressId: uuidSchema.nullable().optional(),
   label: z.string().nullable().optional(),
   contactName: z.string().nullable().optional(),
   contactPhone: z.string().nullable().optional(),
-  line1: z.string(),
+  /** Absent only on an `rfq_destination` snapshot (country and port, no street address). */
+  line1: z.string().optional(),
   line2: z.string().nullable().optional(),
-  city: z.string(),
+  city: z.string().optional(),
   region: z.string().nullable().optional(),
   postcode: z.string().nullable().optional(),
-  country: countryCodeSchema,
+  country: countryCodeSchema.nullable(),
+  /** `rfq_destination` only: the RFQ destination port. */
+  port: z.string().nullable().optional(),
 });
 /** components/schemas/OrderLine */
 export const orderLineSchema = z.strictObject({

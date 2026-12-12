@@ -12,7 +12,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Flag } from "lucide-react";
-import { forceStatusTargets, type Currency, type OrderStatus } from "@tenzen/shared";
+import { forceStatusTargets, shipToLines, type Currency, type OrderStatus } from "@tenzen/shared";
 import {
   ActivityTimeline,
   Badge,
@@ -200,16 +200,8 @@ function OrderDetail({
               </Field>
               {o.shipTo ? (
                 <Field label="Ship to">
-                  {[
-                    o.shipTo.line1,
-                    o.shipTo.line2,
-                    o.shipTo.city,
-                    o.shipTo.region,
-                    o.shipTo.postcode,
-                    countryName(o.shipTo.country),
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
+                  {/* BR-ORD-32: an address snapshot (without label or contact here), or the RFQ destination. */}
+                  {shipToLines({ ...o.shipTo, label: null, contactName: null }, countryName).join(", ")}
                 </Field>
               ) : null}
               {o.buyerPoNumber ? <Field label="Buyer PO">{o.buyerPoNumber}</Field> : null}

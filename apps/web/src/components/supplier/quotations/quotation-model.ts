@@ -460,3 +460,85 @@ export function versionDiffRows(from: QuotationTerms, to: QuotationTerms) {
     };
   });
 }
+
+// ---- Quotation templates (FF_QUOTATION_TEMPLATES, B-08 / BR-QT-11; SQT-09…12) ---------------------------------------
+
+/** components/schemas/QuotationTemplateTerms as SQT-09 returns them (null / absent = the template does not set it). */
+export interface TemplateTerms {
+  unit?: string | null;
+  moq?: number | null;
+  leadTimeDays?: number | null;
+  incoterm?: string | null;
+  port?: string | null;
+  paymentTerms?: string | null;
+  sampleTerms?: string | null;
+  notes?: string | null;
+  freight?: Money | null;
+  validityDays?: number | null;
+  currency?: Currency | null;
+}
+
+/** Whole UTC days from `from` to `to` (`YYYY-MM-DD`). */
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * "Use" a template (B-08: it prefills terms, never the product, quantity or unit price): every term the template sets
+ * replaces the form's; terms it leaves empty keep what the form has. `validityDays` sets "valid until" to today + n
+ * (UTC). The template's currency applies only while no unit price is entered (a typed price is never re-labelled);
+ * its freight only when its currency is the form's (otherwise it is skipped and named in `skipped`). Freight needs
+ * the freight line (`opts.freight`, the same flag).
+ */
+export function applyTemplate(
+  v: FormValues,
+  t: TemplateTerms,
+  opts: { freight: boolean; today: string },
+): { values: FormValues; skipped: FieldKey[] } {
+  const next: FormValues = { ...v };
+  const skipped: FieldKey[] = [];
+  const text = (x: string | null | undefined) => (x !== null && x !== undefined && x.trim() !== "" ? x : null);
+  if (text(t.unit)) next.unit = t.unit!;
+  if (t.moq != null) next.moq = String(t.moq);
+  if (t.leadTimeDays != null) next.leadTimeDays = String(t.leadTimeDays);
+  if (text(t.incoterm)) next.incoterm = t.incoterm!;
+  if (text(t.port)) next.port = t.port!;
+  if (text(t.paymentTerms)) next.paymentTerms = t.paymentTerms!;
+  if (text(t.sampleTerms)) next.sampleTerms = t.sampleTerms!;
+  if (text(t.notes)) next.notes = t.notes!;
+  if (t.validityDays != null) next.validUntil = addDaysIso(opts.today, t.validityDays);
+  if (t.currency && v.unitPriceMinor === null) next.currency = t.currency;
+  if (t.freight) {
+    if (opts.freight && t.freight.currency === next.currency) next.freightMinor = String(t.freight.amountMinor);
+    else skipped.push("freight");
+  }
+  return { values: next, skipped };
+}
+
+/**
+ * "Save Current as Template" (SQT-10 `terms`): the form's terms, without product, quantity or unit price (B-08).
+ * Empty fields are sent as null; "valid until" becomes `validityDays` counted from today (UTC), kept only within the
+ * contract's 1…365; freight only with the freight line on.
+ */
+export function templateTermsFromValues(v: FormValues, opts: { freight: boolean; today: string }): TemplateTerms {
+  const int = (s: string) => {
+    const t = s.replace(/,/g, "").trim();
+    return /^\d+$/.test(t) ? Number(t) : null;
+  };
+  const text = (s: string) => (s.trim() === "" ? null : s.trim());
+  const days = v.validUntil ? daysBetween(opts.today, v.validUntil) : null;
+  return {
+    unit: text(v.unit),
+    moq: int(v.moq),
+    leadTimeDays: int(v.leadTimeDays),
+    incoterm: text(v.incoterm),
+    port: text(v.port),
+    paymentTerms: text(v.paymentTerms),
+    sampleTerms: text(v.sampleTerms),
+    notes: text(v.notes),
+    validityDays: days !== null && days >= 1 && days <= 365 ? days : null,
+    currency: v.currency,
+    ...(opts.freight
+      ? { freight: v.freightMinor !== null ? { amountMinor: Number(v.freightMinor), currency: v.currency } : null }
+      : {}),
+  };
+}

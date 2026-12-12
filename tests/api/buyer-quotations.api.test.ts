@@ -7,7 +7,7 @@
 // notices link to the order pages, ADR-008 item 4.7; unconditional since the M4 orders release switch was removed in T5-00). Fixtures are unique per run (16-letter random tokens): order- and shuffle-safe.
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { FlagKey, MembershipRole } from "@tenzen/shared";
+import { orderShipToSchema, shipToSnapshotFrom, type FlagKey, type MembershipRole } from "@tenzen/shared";
 import * as listRoute from "../../apps/web/src/app/api/v1/buyer/quotations/route";
 import * as itemRoute from "../../apps/web/src/app/api/v1/buyer/quotations/[quotationId]/route";
 import * as shortlistRoute from "../../apps/web/src/app/api/v1/buyer/quotations/[quotationId]/shortlist/route";
@@ -714,12 +714,17 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       const q1 = await mk("NL");
       const r1 = await json(await accept(owner.jar, q1.publicId));
       expect(r1.order.shipTo).toEqual({ source: "rfq_destination", country: "NL", port: "Hamburg" });
+      // Both snapshot shapes are valid OrderShipTo (the order screens read them), and equal the shared rule the accept
+      // modal shows before the buyer confirms (WF-017, shipToSnapshotFrom).
+      expect(orderShipToSchema.safeParse(r1.order.shipTo).success).toBe(true);
+      expect(r1.order.shipTo).toEqual(shipToSnapshotFrom(null, { destinationCountry: "NL", destinationPort: "Hamburg" }));
       await db.address.create({
         data: { buyerCompanyId: company.id, type: "ship_to", label: "Warehouse", line1: "Kai 1", city: "Hamburg", country: "DE", isDefault: true },
       });
       const q2 = await mk("NL");
       const r2 = await json(await accept(owner.jar, q2.publicId));
       expect(r2.order.shipTo).toMatchObject({ source: "default_address", label: "Warehouse", line1: "Kai 1", city: "Hamburg", country: "DE" });
+      expect(orderShipToSchema.safeParse(r2.order.shipTo).success).toBe(true);
       const [o2] = await ordersFor([q2.id]);
       expect(o2!.shipTo).toMatchObject({ source: "default_address", country: "DE" });
     });

@@ -32738,8 +32738,12 @@ components:
       description: "Exactly one of lineId / productId"
     OrderShipTo:
       type: object
-      required: [line1, city, country]
+      required: [country]
       properties:
+        source:
+          type: string
+          enum: [default_address, rfq_destination]
+          description: "BR-ORD-32 (B-69, FF_ACCEPT_SHIP_TO): how an order created on accept (BQT-06) got its snapshot: the buyer company's default ship-to address, else the RFQ destination. Absent on addresses chosen at checkout or by ORD-13."
         addressId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
@@ -32762,8 +32766,14 @@ components:
         postcode:
           type: [string, "null"]
         country:
-          $ref: "#/components/schemas/CountryCode"
-      description: "`orders.ship_to_address` snapshot (BR-ACC-15). Later edits of the address book do not change it"
+          anyOf:
+            - $ref: "#/components/schemas/CountryCode"
+            - type: "null"
+          description: "Null only on an `rfq_destination` snapshot whose RFQ named a port but no country"
+        port:
+          type: [string, "null"]
+          description: "`rfq_destination` only: the RFQ destination port"
+      description: "`orders.ship_to_address` snapshot (BR-ACC-15). Later edits of the address book do not change it. An `rfq_destination` snapshot (BR-ORD-32) has no street address: `line1` and `city` are absent, `country` and `port` come from the RFQ"
     OrderPayment:
       type: object
       required: [id, status, amount, masked, createdAt]

@@ -340,3 +340,31 @@ export const convertToOrder = (id: string, body: ConvertToOrderBody, idempotency
     body,
     idempotencyKey,
   });
+
+// ---- SINQ-09…12 saved replies (FF_SAVED_REPLIES, B-73) -------------------------------------------------------------
+
+/** components/schemas/SavedReply */
+export interface SavedReply {
+  id: string;
+  body: string;
+  createdBy: { id: string; name: string } | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+/** components/schemas/SavedReplyList (at most `max` = 20 per company, not paged). */
+export interface SavedReplyList {
+  items: SavedReply[];
+  max: number;
+}
+/** SINQ-09 */
+export const listSavedReplies = () => request<SavedReplyList>("/api/v1/supplier/saved-replies");
+/** SINQ-10 (a fresh Idempotency-Key per click: a retried click after a lost response replays it). */
+export const createSavedReply = (body: string) =>
+  request<SavedReply>("/api/v1/supplier/saved-replies", { body: { body }, idempotencyKey: crypto.randomUUID() });
+/** SINQ-11 (ADR-005 `version`: 409 `stale_version` when a teammate changed it first). */
+export const updateSavedReply = (id: string, body: string, version: number) =>
+  request<SavedReply>(`/api/v1/supplier/saved-replies/${enc(id)}`, { method: "PATCH", body: { body, version } });
+/** SINQ-12 */
+export const deleteSavedReply = (id: string) =>
+  request<null>(`/api/v1/supplier/saved-replies/${enc(id)}`, { method: "DELETE" });

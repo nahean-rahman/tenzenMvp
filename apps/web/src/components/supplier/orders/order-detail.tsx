@@ -45,7 +45,7 @@ import {
   reachedAtFromOrder,
   type MessageSendPayload,
 } from "@tenzen/ui";
-import { formatDate } from "@tenzen/shared";
+import { formatDate, shipToLines } from "@tenzen/shared";
 import Link from "@/components/link";
 import { useRecordArrival } from "@/lib/record-arrival";
 import { INQUIRY_FILE_RULES } from "@/components/inquiry/inquiry-modal";
@@ -686,15 +686,8 @@ export function SupplierOrderDetail({
               {o.forwarderNote ? <Fact term="Forwarder">{o.forwarderNote}</Fact> : null}
               {o.shipTo ? (
                 <Fact term="Ship to">
-                  {[
-                    o.shipTo.line1,
-                    o.shipTo.line2,
-                    [o.shipTo.postcode, o.shipTo.city].filter(Boolean).join(" "),
-                    o.shipTo.region,
-                    countryName(o.shipTo.country),
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
+                  {/* BR-ORD-32: an address snapshot (without label or contact here), or the RFQ destination. */}
+                  {shipToLines({ ...o.shipTo, label: null, contactName: null }, countryName).join(", ")}
                 </Fact>
               ) : null}
               <Fact term="Source">

@@ -4,6 +4,8 @@ import type { QuotationTerms } from "./api";
 import {
   acknowledge,
   addDaysIso,
+  applyTemplate,
+  templateTermsFromValues,
   allErrors,
   changedFields,
   createBody,
@@ -133,5 +135,70 @@ describe("quotation form model", () => {
     const lead = rows.find((r) => r.key === "leadTimeDays")!;
     expect(lead).toMatchObject({ from: "30 days", to: "20 days", changed: true });
     expect(rows.filter((r) => r.changed).map((r) => r.key)).toEqual(["leadTimeDays"]);
+  });
+});
+
+describe("quotation templates (FF_QUOTATION_TEMPLATES, B-08)", () => {
+  const today = "2026-12-12";
+  const filled = (): FormValues => ({
+    ...emptyValues("USD"),
+    product: { id: "PRD-1", name: "Jute bag" },
+    quantity: 1000,
+    unit: "pcs",
+    unitPriceMinor: "250",
+    moq: "500",
+    notes: "Keep me",
+  });
+
+  it("Use: sets only the terms the template has; never product, quantity or unit price; validity from today", () => {
+    const { values, skipped } = applyTemplate(
+      filled(),
+      { incoterm: "FOB", port: "Chattogram", paymentTerms: "30% advance", moq: null, notes: "", validityDays: 30, freight: { amountMinor: 115000, currency: "USD" } },
+      { freight: true, today },
+    );
+    expect(values).toMatchObject({
+      product: { id: "PRD-1" },
+      quantity: 1000,
+      unitPriceMinor: "250",
+      moq: "500",
+      notes: "Keep me",
+      incoterm: "FOB",
+      port: "Chattogram",
+      paymentTerms: "30% advance",
+      validUntil: "2027-01-11",
+      freightMinor: "115000",
+    });
+    expect(skipped).toEqual([]);
+  });
+
+  it("Use: the template currency applies only before a price is typed; freight in another currency is skipped", () => {
+    const priced = applyTemplate(filled(), { currency: "BDT", freight: { amountMinor: 5000, currency: "BDT" } }, { freight: true, today });
+    expect(priced.values.currency).toBe("USD");
+    expect(priced.values.freightMinor).toBeNull();
+    expect(priced.skipped).toEqual(["freight"]);
+    const fresh = applyTemplate(emptyValues("USD"), { currency: "BDT", freight: { amountMinor: 5000, currency: "BDT" } }, { freight: true, today });
+    expect(fresh.values).toMatchObject({ currency: "BDT", freightMinor: "5000" });
+    // Freight line off: never applied.
+    expect(applyTemplate(emptyValues("USD"), { freight: { amountMinor: 1, currency: "USD" } }, { freight: false, today }).skipped).toEqual(["freight"]);
+  });
+
+  it("Save Current as Template: terms only, empty → null, validity as days from today (1…365), freight with the line on", () => {
+    const v = { ...filled(), incoterm: "CIF", port: " Hamburg ", validUntil: "2026-12-26", freightMinor: "9900" };
+    expect(templateTermsFromValues(v, { freight: true, today })).toEqual({
+      unit: "pcs",
+      moq: 500,
+      leadTimeDays: null,
+      incoterm: "CIF",
+      port: "Hamburg",
+      paymentTerms: null,
+      sampleTerms: null,
+      notes: "Keep me",
+      validityDays: 14,
+      currency: "USD",
+      freight: { amountMinor: 9900, currency: "USD" },
+    });
+    const t = templateTermsFromValues({ ...v, validUntil: "2026-12-12" }, { freight: false, today });
+    expect(t.validityDays).toBeNull();
+    expect("freight" in t).toBe(false);
   });
 });

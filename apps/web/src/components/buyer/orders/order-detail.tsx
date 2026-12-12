@@ -41,6 +41,7 @@ import { INQUIRY_FILE_RULES } from "@/components/inquiry/inquiry-modal";
 import { productPath, supplierPath } from "@/components/buyer/inquiries/labels";
 import { focusAfter } from "@/lib/focus-after";
 import Link from "@/components/link";
+import { shipToLines } from "@tenzen/shared";
 import { LoadFailure } from "@/components/supplier/states";
 import {
   cancelOrder,
@@ -855,16 +856,13 @@ export function OrderDetail({
               <Fact label="Incoterm">{o.incoterm ?? "Not set"}</Fact>
               <Fact label="Ship to">
                 {o.shipTo ? (
-                  <address className="not-italic">
-                    {o.shipTo.label ? <span className="block t-body-strong">{o.shipTo.label}</span> : null}
-                    {o.shipTo.contactName ? <span className="block">{o.shipTo.contactName}</span> : null}
-                    <span className="block">{o.shipTo.line1}</span>
-                    {o.shipTo.line2 ? <span className="block">{o.shipTo.line2}</span> : null}
-                    <span className="block">
-                      {[o.shipTo.postcode, o.shipTo.city].filter(Boolean).join(" ")}
-                      {o.shipTo.region ? `, ${o.shipTo.region}` : ""}
-                    </span>
-                    <span className="block">{countryName(o.shipTo.country)}</span>
+                  <address className="not-italic" data-testid="order-ship-to">
+                    {/* BR-ORD-32: an address snapshot, or the RFQ destination (port and country). */}
+                    {shipToLines(o.shipTo, countryName).map((line, i) => (
+                      <span key={i} className={i === 0 && o.shipTo?.label ? "block t-body-strong" : "block"}>
+                        {line}
+                      </span>
+                    ))}
                   </address>
                 ) : (
                   "Not set"

@@ -5,6 +5,7 @@ import { BuyerPageDenied, buyerWorkspaceKey, guardBuyerPage } from "@/components
 import { InquiryThreadScreen } from "@/components/buyer/inquiries/inquiry-screens";
 import { inquiryTab, searchText } from "@/components/buyer/inquiries/labels";
 import { orderViewerOf } from "@/components/inquiry/viewer";
+import { isEnabled } from "@/server/flags";
 
 /** A11Y-03 / A11Y-10: the record id in the tab title ("INQ-3303 · Inquiry"); the screen adds the subject once loaded. */
 export async function generateMetadata({
@@ -48,6 +49,7 @@ export default async function Page({
       readOnly={!!r.ctx.impersonation}
       workspaceKey={buyerWorkspaceKey(r.ctx)}
       orderViewer={orderViewerOf(r.ctx)}
+      acceptShipTo={await isEnabled("FF_ACCEPT_SHIP_TO").catch(() => false)}
     />
   );
 }

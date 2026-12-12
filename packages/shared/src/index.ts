@@ -26,3 +26,4 @@ export * from "./schemas/m5-admin";
 export * from "./schemas/m6";
 export * from "./rich-text";
 export * from "./verification";
+export * from "./ship-to";

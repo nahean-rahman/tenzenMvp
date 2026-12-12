@@ -14,6 +14,7 @@ import type {
   RFQ_VISIBILITIES,
 } from "@tenzen/shared";
 import { SESSION_EXPIRED_EVENT } from "@/components/shell/client-api";
+import type { QuotationThreadPage, QuotationThreadPostResult } from "@/components/quotation-thread/messages-panel";
 import type { ApiFailure, ApiResult, FieldIssue } from "@/components/supplier/api";
 
 export type { ApiFailure, ApiResult, FieldIssue };
@@ -366,6 +367,21 @@ export const acceptQuotation = (id: string, idempotencyKey: string) =>
     body: {},
     idempotencyKey,
   });
+
+// ---- BQT-08 / BQT-09 quotation thread (FF_RFQ_MESSAGES, B-71) ------------------------------------------------------
+
+/** BQT-08: the thread of one RFQ quotation, newest page first (items oldest first; `nextCursor` = older). */
+export const listQuotationMessages = (id: string, cursor: string | null) =>
+  request<QuotationThreadPage>(
+    `/api/v1/buyer/quotations/${enc(id)}/messages${cursor ? `?cursor=${enc(cursor)}` : ""}`,
+  );
+/** BQT-09 (optional Idempotency-Key: the caller keeps one per payload so a retry never posts twice). */
+export const sendQuotationMessage = (
+  id: string,
+  body: { body: string; attachmentUploadIds?: string[] },
+  idempotencyKey: string,
+) =>
+  request<QuotationThreadPostResult>(`/api/v1/buyer/quotations/${enc(id)}/messages`, { body, idempotencyKey });
 
 // ---- RFQ-07 comparison (WF-018, T3-24) ------------------------------------------------------------------------------
 

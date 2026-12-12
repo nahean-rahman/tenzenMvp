@@ -4,7 +4,7 @@ import { rfqIdSchema } from "@tenzen/shared";
 import { BuyerPageDenied, guardBuyerPage } from "@/components/buyer/page-guard";
 import { RfqCompare } from "@/components/buyer/rfqs/compare";
 import { parseCompareIds } from "@/components/buyer/rfqs/compare-url";
-import { getFlags } from "@/server/flags";
+import { getFlags, isEnabled } from "@/server/flags";
 
 export const metadata: Metadata = { title: "Compare Quotations | Tenzen.shop" };
 export const dynamic = "force-dynamic";
@@ -42,6 +42,7 @@ export default async function Page({
       quotationIds={ids}
       readOnly={!!r.ctx.impersonation}
       reasonCodes={await reasonCodesOn()}
+      acceptShipTo={await isEnabled("FF_ACCEPT_SHIP_TO").catch(() => false)}
     />
   );
 }

@@ -92,15 +92,17 @@ export const INCOTERM_OPTIONS = INCOTERMS.map((v) => ({ value: v, label: v }));
 
 /** One-line address for summaries ("Am Sandtorkai 41, 20457 Hamburg, DE"). */
 export function addressLine(a: {
-  line1: string;
+  line1?: string;
   line2?: string | null;
-  city: string;
+  city?: string;
   region?: string | null;
   postcode?: string | null;
-  country: string;
+  country: string | null;
+  /** BR-ORD-32 `rfq_destination` snapshots carry a port instead of a street address. */
+  port?: string | null;
 }): string {
   const city = [a.postcode, a.city].filter(Boolean).join(" ");
-  return [a.line1, a.line2, city, a.region, a.country].filter(Boolean).join(", ");
+  return [a.line1, a.line2, city, a.region, a.port, a.country].filter(Boolean).join(", ");
 }
 
 /** Parses a quantity field: a whole number 1…100,000,000 (the ORD-02 `quantity` range), else null. */
