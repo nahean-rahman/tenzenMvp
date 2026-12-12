@@ -56,6 +56,7 @@ import {
 import { attachmentState, TicketAttachments } from "@/components/buyer/ticket-attachments";
 import {
   assignTicket,
+  unassignTicket,
   changeTicketStatus,
   closeEscalation,
   escalateTicket,
@@ -130,6 +131,7 @@ export interface TicketDetailProps {
 
 type ActionDialog =
   | { kind: "assign" }
+  | { kind: "unassign" }
   | { kind: "pending" }
   | { kind: "resume" }
   | { kind: "resolve" }
@@ -383,11 +385,18 @@ function Loaded({
             <p className="t-body text-ink" data-testid="ticket-assignee">
               {t.assignee?.name ?? <span className="text-ink-muted">Unassigned</span>}
             </p>
-            {a.assign && props.canManage ? (
-              <div>
-                <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "assign" })}>
-                  {t.assignee ? "Reassign Ticket" : "Assign Ticket"}
-                </Button>
+            {(a.assign || a.unassign) && props.canManage ? (
+              <div className="flex flex-wrap gap-2">
+                {a.assign ? (
+                  <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "assign" })}>
+                    {t.assignee ? "Reassign Ticket" : "Assign Ticket"}
+                  </Button>
+                ) : null}
+                {a.unassign ? (
+                  <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "unassign" })} data-testid="ticket-unassign">
+                    Unassign
+                  </Button>
+                ) : null}
               </div>
             ) : null}
           </SidePanel>
@@ -506,6 +515,9 @@ function Loaded({
 
       {dialog?.kind === "assign" ? (
         <AssignDialog t={t} next={next} onClose={() => setDialog(null)} onDone={(u) => done(`${t.id} assigned to ${u.assignee?.name ?? "the agent"}`, u)} />
+      ) : null}
+      {dialog?.kind === "unassign" ? (
+        <UnassignDialog t={t} next={next} onClose={() => setDialog(null)} onDone={(u) => done(`${t.id} is back in the queue`, u)} onConflict={refreshAll} />
       ) : null}
       {dialog?.kind === "pending" || dialog?.kind === "resume" || dialog?.kind === "close" ? (
         <NoteStatusDialog
@@ -1248,6 +1260,50 @@ function AssignDialog({
         </FormField>
       )}
       <FormError failure={failure} testId="assign-error" next={next} />
+    </ActionDialog>
+  );
+}
+
+/** TKT-17 (B-30 update, approved D-31): Assigned → Open, the assignee is cleared and the ticket waits in the queue. */
+function UnassignDialog({
+  t,
+  next,
+  onClose,
+  onDone,
+  onConflict,
+}: {
+  t: SupportTicket;
+  next: string;
+  onClose: () => void;
+  onDone: (t: SupportTicket) => void;
+  onConflict: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const r = await unassignTicket(t.id, note.trim() || undefined);
+    setBusy(false);
+    if (r.ok) return onDone(r.data);
+    if (r.status === 409) onConflict();
+    setFailure(r);
+  };
+  return (
+    <ActionDialog
+      title={`Unassign ${t.id}`}
+      description={`${t.assignee?.name ?? "The agent"} is removed and the ticket goes back to Open in the queue.`}
+      confirm="Unassign"
+      busy={busy}
+      onClose={onClose}
+      formId="unassign-form"
+      onSubmit={submit}
+    >
+      <FormField label="Note" optional hint="Staff only. Shown on the ticket timeline.">
+        <Textarea rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} data-testid="unassign-note" />
+      </FormField>
+      <FormError failure={failure} testId="unassign-error" next={next} />
     </ActionDialog>
   );
 }

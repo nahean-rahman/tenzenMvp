@@ -100,6 +100,35 @@ test.describe("@WF-079 ticket detail journeys", () => {
     expect((await ticketAudit(t.id)).length).toBeGreaterThanOrEqual(2); // created + assigned
   });
 
+  test("@WF-079 unassign an Assigned ticket: back to Open in the queue, assignee cleared, audited (TKT-17, B-30)", async ({
+    page,
+  }) => {
+    test.skip(REMOTE, NEEDS_DB);
+    const me = await staffSession(page, ["support"], "unassign");
+    const buyer = await makeBuyer("unassign");
+    const t = await createTicket(page, buyer, { subject: "Return label for a damaged carton" });
+    await assign(page, t.id, me.id);
+
+    await openTicket(page, t.id);
+    await expect(detail(page)).toHaveAttribute("data-status", "assigned");
+    await page.getByTestId("ticket-unassign").click();
+    const dialog = page.getByRole("dialog", { name: `Unassign ${t.id}` });
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("unassign-note").fill("Needs the logistics desk instead.");
+    await expectNoAxeViolations(page);
+    await page.getByTestId("unassign-form-confirm").click();
+    await expect(toast(page, `${t.id} is back in the queue`)).toBeVisible();
+    await expect(detail(page)).toHaveAttribute("data-status", "open");
+    await expect(page.getByTestId("ticket-assignee")).toHaveText("Unassigned");
+    await expect(page.getByTestId("ticket-unassign")).toHaveCount(0);
+    await expectFocusKept(page);
+
+    const row = await db.ticket.findUniqueOrThrow({ where: { publicId: t.id } });
+    expect(row).toMatchObject({ status: "open", assigneeId: null });
+    expect(await ticketAudit(t.id)).toContain("ticket.unassigned");
+    await expectNoHorizontalOverflow(page);
+  });
+
   test("@WF-079 reply and internal note: the requester sees the reply, never the note (TKT-09, BR-TKT-08)", async ({
     page,
     browser,

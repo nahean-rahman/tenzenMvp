@@ -287,6 +287,7 @@ export const TRANSITION_AUDIT_EVENTS = {
     entityType: "Ticket",
     events: {
       assign: "ticket.assigned",
+      unassign: "ticket.unassigned",
       set_pending: "ticket.pending",
       resume: "ticket.resumed",
       resolve: "ticket.resolved",

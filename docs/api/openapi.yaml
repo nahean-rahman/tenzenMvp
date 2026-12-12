@@ -7260,7 +7260,7 @@ paths:
       operationId: cronTicketSla
       summary: "Ticket SLA at-risk / breached events; auto-close Resolved after 5 days"
       tags: [Cron]
-      description: "07 \"SLA events\" and BR-TKT-03 / BR-TKT-05 (ADR-011 item 8). Per run: (1) open tickets (not Pending, not Resolved / Closed) whose indicator is at risk (≤ 25 % of the target time left) or breached get `sla_at_risk_at` / `sla_breached_at` stamped **once**, and a first response past `first_response_due` sets `first_response_breached` once; each stamp writes a `ticket_events` row (`sla_at_risk`, `sla_breached`, `first_response_breached`) and its audit row. Reads never depend on these stamps (the indicator is computed at read time). (2) `resolved` tickets with `resolved_at ≤ now − 5 days` and no requester reply since → `closed` (`auto_close`, actor `system`; audit `ticket.auto_closed`; notice to the requester, BR-NOT-13). (3) Only with FF_SLA_ESCALATION_RULES on (D-10): enabled escalation rules (SLA-04) are applied in `position` order, at most once per ticket and rule (notify / reassign / escalate, `escalation_rule.applied`). Invoked by Vercel Cron (GET with `Authorization: Bearer $CRON_SECRET`; wrong or missing → 401); a pure function of its clock (`now`, CronNow; development and test only). Batches of 50 (`FOR UPDATE SKIP LOCKED`, each row re-checked under its lock); idempotent: stamped or closed tickets are never selected again. A failing batch is rolled back and sends one `system.alert` to Super Admins (BR-NOT-14); the route answers 500. On staging it joins `staging-cron.yml` and runs by hand until B-83 is resolved (T5-31).\n\nPermission: none (cron secret). Audit: `ticket.sla_at_risk`, `ticket.sla_breached`, `ticket.first_response_breached`, `ticket.auto_closed`, `escalation_rule.applied`.\n\nOwnership: Authorization: Bearer CRON_SECRET; no user context."
+      description: "07 \"SLA events\" and BR-TKT-03 / BR-TKT-05 (ADR-011 item 8). Per run: (1) open tickets (not Pending, not Resolved / Closed) whose indicator is at risk (≤ 25 % of the target time left) or breached get `sla_at_risk_at` / `sla_breached_at` stamped **once**, and a first response past `first_response_due` sets `first_response_breached` once; each stamp writes a `ticket_events` row (`sla_at_risk`, `sla_breached`, `first_response_breached`) and its audit row. Reads never depend on these stamps (the indicator is computed at read time). (2) `resolved` tickets with `resolved_at ≤ now − 5 days` and no requester reply since → `closed` (`auto_close`, actor `system`; audit `ticket.auto_closed`; notice to the requester, BR-NOT-13). (3) Only with FF_SLA_ESCALATION_RULES on (D-10): enabled escalation rules (SLA-04) are applied in `position` order, at most once per ticket and rule (notify / reassign / escalate, `escalation_rule.applied`); `reassign` returns an Assigned ticket to the queue (Assigned → Open, `ticket.unassigned`, B-30 approved D-31). Invoked by Vercel Cron (GET with `Authorization: Bearer $CRON_SECRET`; wrong or missing → 401); a pure function of its clock (`now`, CronNow; development and test only). Batches of 50 (`FOR UPDATE SKIP LOCKED`, each row re-checked under its lock); idempotent: stamped or closed tickets are never selected again. A failing batch is rolled back and sends one `system.alert` to Super Admins (BR-NOT-14); the route answers 500. On staging it joins `staging-cron.yml` and runs by hand until B-83 is resolved (T5-31).\n\nPermission: none (cron secret). Audit: `ticket.sla_at_risk`, `ticket.sla_breached`, `ticket.first_response_breached`, `ticket.auto_closed`, `escalation_rule.applied`.\n\nOwnership: Authorization: Bearer CRON_SECRET; no user context."
       security:
         - cronSecret: []
       parameters:
@@ -7290,7 +7290,7 @@ paths:
       x-idempotency: "yes"
       x-rate-limit: none
       x-permission: "none (cron secret)"
-      x-audit-event: [ticket.sla_at_risk, ticket.sla_breached, ticket.first_response_breached, ticket.auto_closed, escalation_rule.applied]
+      x-audit-event: [ticket.sla_at_risk, ticket.sla_breached, ticket.first_response_breached, ticket.auto_closed, escalation_rule.applied, ticket.unassigned]
       x-behaviour-flags: [FF_SLA_ESCALATION_RULES]
   /api/cron/disputes-auto-close:
     get:
@@ -20249,6 +20249,56 @@ paths:
       x-permission: support.tickets.manage
       x-audit-event: [ticket.assigned]
       x-behaviour-flags: [FF_TICKET_AUTO_ROUTING]
+  /api/v1/support/tickets/{ticketId}/unassign:
+    post:
+      operationId: supportUnassignTicket
+      summary: "Unassign (Assigned -> Open, back to the queue)"
+      tags: [Support]
+      description: "WF-079 \"Unassign\" (B-30 update, approved D-31). `assigned → open` (`ticketMachine` `unassign`, actors `support.tickets.manage` and the system for the escalation rule action `reassign`, CRON-07): the assignee is cleared and the ticket is back in the WF-080 queue for manual assignment. The five ticket statuses are unchanged; this adds a transition only. Any other status answers 409 `invalid_state_transition` (`details.entity = ticket`). An optional `note` goes on the staff timeline entry. Impersonation is read-only (403 `impersonation_read_only`).\n\nPermission: `support.tickets.manage`. Audit: `ticket.unassigned` (before / after `assigneeId`).\n\nOwnership: staff role check only (cross-tenant console)."
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketUnassignRequest"
+      responses:
+        "200":
+          description: Back in the queue (status open, no assignee)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicket"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-api-id: TKT-17
+      x-milestone: M5
+      x-scope: in
+      x-detail: full
+      x-wf-ids: [WF-079, WF-080]
+      x-roles: ["staff:super_admin", "staff:support"]
+      x-ownership: "staff role check only (cross-tenant console)"
+      x-entities: [Ticket, TicketEvent]
+      x-audit: "yes"
+      x-idempotency: guarded
+      x-rate-limit: write
+      x-permission: support.tickets.manage
+      x-audit-event: [ticket.unassigned]
   /api/v1/support/tickets/{ticketId}/status:
     post:
       operationId: supportChangeTicketStatus
@@ -21069,7 +21119,7 @@ paths:
       operationId: supportListEscalationRules
       summary: "Escalation rules (D-10)"
       tags: [Support]
-      description: "Proposed (D-10 screen WF-081, F-SUPP-06; on in development, test and staging): served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nEscalation rules (WF-081, D-10): trigger `sla_at_risk` (with `thresholdPercent` of the SLA used, 1–99), `sla_breached` or `open_for_hours` (1–720); optional priorities and category filters; action `notify` (in-app `system.alert` to `notifyRoles`: Super Admin and / or Support only, no \"team lead\" role exists, scope §9 D8), `reassign` (T5-28 review R4: notify-only until the founder decides reassign-to-queue, B-30; the ticket machine has no Assigned → Open move, so the assignee is kept and the rule's `notifyRoles`, else Support, get the `ticket.sla_alert` notice) or `escalate` (TKT-10 linked case to `targetTeam`); `raisePriority` one step. Evaluated by CRON-07 in `position` order, at most once per ticket and rule. Ordered by `position`. Super Admin only (scope §7 `support.settings.manage`). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `support.settings.manage`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "Proposed (D-10 screen WF-081, F-SUPP-06; on in development, test and staging): served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nEscalation rules (WF-081, D-10): trigger `sla_at_risk` (with `thresholdPercent` of the SLA used, 1–99), `sla_breached` or `open_for_hours` (1–720); optional priorities and category filters; action `notify` (in-app `system.alert` to `notifyRoles`: Super Admin and / or Support only, no \"team lead\" role exists, scope §9 D8), `reassign` (B-30 update, approved D-31: an Assigned ticket goes back to the queue, Assigned → Open `unassign` by the system with the assignee cleared, audit `ticket.unassigned`; an Open or Pending ticket keeps its status; in every case the rule's `notifyRoles`, else Support, get the `ticket.sla_alert` notice) or `escalate` (TKT-10 linked case to `targetTeam`); `raisePriority` one step. Evaluated by CRON-07 in `position` order, at most once per ticket and rule. Ordered by `position`. Super Admin only (scope §7 `support.settings.manage`). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`).\n\nPermission: `support.settings.manage`. Audit: none (read).\n\nOwnership: staff role check only (cross-tenant console)."
       responses:
         "200":
           description: Rules
@@ -21105,7 +21155,7 @@ paths:
       operationId: supportCreateEscalationRule
       summary: "Create escalation rule (D-10)"
       tags: [Support]
-      description: "Proposed (D-10 screen WF-081, F-SUPP-06; on in development, test and staging): served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nEscalation rules (WF-081, D-10): trigger `sla_at_risk` (with `thresholdPercent` of the SLA used, 1–99), `sla_breached` or `open_for_hours` (1–720); optional priorities and category filters; action `notify` (in-app `system.alert` to `notifyRoles`: Super Admin and / or Support only, no \"team lead\" role exists, scope §9 D8), `reassign` (T5-28 review R4: notify-only until the founder decides reassign-to-queue, B-30; the ticket machine has no Assigned → Open move, so the assignee is kept and the rule's `notifyRoles`, else Support, get the `ticket.sla_alert` notice) or `escalate` (TKT-10 linked case to `targetTeam`); `raisePriority` one step. Evaluated by CRON-07 in `position` order, at most once per ticket and rule. Field combinations are checked (threshold only with `sla_at_risk`, hours only with `open_for_hours`, `notifyRoles` non-empty for `notify`, `targetTeam` required for `escalate`; 422 otherwise). Audit `escalation_rule.created`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: optional key replay.\n\nPermission: `support.settings.manage`. Audit: `escalation_rule.created`.\n\nOwnership: staff role check only (cross-tenant console)."
+      description: "Proposed (D-10 screen WF-081, F-SUPP-06; on in development, test and staging): served only while feature flag `FF_SLA_ESCALATION_RULES` is on; otherwise 404 NOT_FOUND.\n\nEscalation rules (WF-081, D-10): trigger `sla_at_risk` (with `thresholdPercent` of the SLA used, 1–99), `sla_breached` or `open_for_hours` (1–720); optional priorities and category filters; action `notify` (in-app `system.alert` to `notifyRoles`: Super Admin and / or Support only, no \"team lead\" role exists, scope §9 D8), `reassign` (B-30 update, approved D-31: an Assigned ticket goes back to the queue, Assigned → Open `unassign` by the system with the assignee cleared, audit `ticket.unassigned`; an Open or Pending ticket keeps its status; in every case the rule's `notifyRoles`, else Support, get the `ticket.sla_alert` notice) or `escalate` (TKT-10 linked case to `targetTeam`); `raisePriority` one step. Evaluated by CRON-07 in `position` order, at most once per ticket and rule. Field combinations are checked (threshold only with `sla_at_risk`, hours only with `open_for_hours`, `notifyRoles` non-empty for `notify`, `targetTeam` required for `escalate`; 422 otherwise). Audit `escalation_rule.created`. During a view-as session the write answers 403 `impersonation_read_only` before any lock and writes an `impersonation.write_refused` audit row (ADR-011 item 10, CTO D13). Staff calls need a 2FA-verified session within the 30-minute idle window (401 `session_idle_timeout`, 403 `two_factor_required`). Idempotency: optional key replay.\n\nPermission: `support.settings.manage`. Audit: `escalation_rule.created`.\n\nOwnership: staff role check only (cross-tenant console)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
       requestBody:
@@ -37944,10 +37994,13 @@ components:
           format: date-time
     SupportTicketActions:
       type: object
-      required: [assign, setPending, resume, resolve, close, reopen, merge, escalate, reply, changePriority, changeCategory]
+      required: [assign, unassign, setPending, resume, resolve, close, reopen, merge, escalate, reply, changePriority, changeCategory]
       properties:
         assign:
           type: boolean
+        unassign:
+          type: boolean
+          description: "TKT-17 (B-30): an Assigned ticket can go back to the queue (support.tickets.manage)"
         setPending:
           type: boolean
         resume:
@@ -38067,6 +38120,15 @@ components:
         assigneeId:
           $ref: "#/components/schemas/Uuid"
           description: "An active staff user holding `support.tickets.work` whose scope covers the ticket category"
+      additionalProperties: false
+    TicketUnassignRequest:
+      type: object
+      description: "TKT-17 body (B-30): an optional note for the staff timeline"
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
       additionalProperties: false
     TicketStatusChange:
       type: object

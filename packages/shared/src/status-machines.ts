@@ -763,6 +763,9 @@ export const ticketMachine = machine<TicketStatus>(
   [],
   [
     ["open", "assigned", "assign", ["support.tickets.manage"]],
+    // B-30 update (approved D-31): back to the queue. Support managers (TKT-17) and the escalation rule action
+    // "reassign" (CRON-07, system) clear the assignee; the statuses stay the five fixed ones.
+    ["assigned", "open", "unassign", ["support.tickets.manage", "system"]],
     ["assigned", "pending", "set_pending", ["support.tickets.work"]],
     ["pending", "assigned", "resume", ["support.tickets.work", "system"]],
     [["assigned", "pending"], "resolved", "resolve", ["support.tickets.work"]],

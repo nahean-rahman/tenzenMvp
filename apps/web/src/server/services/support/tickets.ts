@@ -381,6 +381,34 @@ export async function assignSupportTicket(ctx: SessionContext, publicId: string,
   });
 }
 
+// ---- TKT-17 ---------------------------------------------------------------------------------------------------------
+
+/**
+ * TKT-17 (B-30 update, approved D-31): Assigned → Open (`unassign`), the assignee is cleared and the ticket is back in
+ * the queue (WF-080) for manual assignment. Support managers (`support.tickets.manage`) only; any other status is 409
+ * `invalid_state_transition` (the fixed ticket statuses have no other way back to Open). Audit `ticket.unassigned`.
+ */
+export async function unassignSupportTicket(ctx: SessionContext, publicId: string, input: { note?: string }, meta: RequestMeta) {
+  assertWriteAllowed(ctx);
+  return supportTx(async (t) => {
+    const { row, locked } = await lockReadable(t, ctx, publicId);
+    assertManage(ctx, row);
+    const caller = staffCaller(ctx, "support.tickets.manage", meta);
+    const previous = locked.assigneeId;
+    await moveTicket(t, locked, {
+      to: "open",
+      action: "unassign",
+      caller,
+      data: { assigneeId: null },
+      before: { assigneeId: previous },
+      after: { assigneeId: null },
+      ...(input.note ? { note: input.note } : {}),
+    });
+    locked.assigneeId = null;
+    return detailIn(t, ctx, row.id);
+  });
+}
+
 // ---- TKT-07 ---------------------------------------------------------------------------------------------------------
 
 const STATUS_ACTION: Record<TicketStatusChangeInput["to"], string> = {

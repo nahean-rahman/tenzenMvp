@@ -13,6 +13,7 @@ import { POST as closeEsc } from "../../apps/web/src/app/api/v1/support/escalati
 import { GET as listEsc } from "../../apps/web/src/app/api/v1/support/escalations/route";
 import { GET as lookup } from "../../apps/web/src/app/api/v1/support/lookup/route";
 import { POST as assign } from "../../apps/web/src/app/api/v1/support/tickets/[ticketId]/assign/route";
+import { POST as unassign } from "../../apps/web/src/app/api/v1/support/tickets/[ticketId]/unassign/route";
 import { POST as escalate } from "../../apps/web/src/app/api/v1/support/tickets/[ticketId]/escalate/route";
 import { POST as merge } from "../../apps/web/src/app/api/v1/support/tickets/[ticketId]/merge/route";
 import { GET as listMsgs, POST as postMsg } from "../../apps/web/src/app/api/v1/support/tickets/[ticketId]/messages/route";
@@ -272,6 +273,35 @@ describe("TKT-05 update, TKT-06 assign, TKT-07 status", () => {
     expect((await json(r4)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "ticket", currentStatus: "resolved" });
     // A moderator cannot work an Order ticket: not assignable.
     expect((await p(assign, `${T}/${tk.publicId}/assign`, staff.support.jar, { assigneeId: staff.moderator.id }, tp(tk.publicId))).status).toBe(422);
+  });
+
+  it("TKT-17 (B-30, approved D-31): Assigned → Open back to the queue, assignee cleared, audited; manage only; 409 from any other status", async () => {
+    const tk = await buyerTicket({ status: "assigned", assigneeId: staff.operations.id });
+    const before = supportTicketSchema.parse(await json(await g(getTicket, `${T}/${tk.publicId}`, staff.support.jar, tp(tk.publicId))));
+    expect(before.actions.unassign).toBe(true);
+    for (const role of ["verification", "moderator", "operations", "finance", "disputes"] as const) {
+      expect((await p(unassign, `${T}/${tk.publicId}/unassign`, staff[role].jar, {}, tp(tk.publicId))).status, role).toBe(403);
+    }
+    const r = await p(unassign, `${T}/${tk.publicId}/unassign`, staff.support.jar, { note: "Back to the queue for the shipping team." }, tp(tk.publicId));
+    expect(r.status).toBe(200);
+    const body = supportTicketSchema.parse(await json(r));
+    expect(body).toMatchObject({ status: "open", assignee: null });
+    expect(body.actions).toMatchObject({ unassign: false, assign: true });
+    expect(await db.ticket.findUniqueOrThrow({ where: { id: tk.id } })).toMatchObject({ status: "open", assigneeId: null });
+    expect(await auditOf(tk.id)).toEqual(["ticket.unassigned"]);
+    const row = await db.auditLog.findFirstOrThrow({ where: { entityId: tk.id, action: "ticket.unassigned" } });
+    expect(row).toMatchObject({ actorId: staff.support.id, before: expect.objectContaining({ status: "assigned", assigneeId: staff.operations.id }) });
+    expect(await db.ticketEvent.count({ where: { ticketId: tk.id, kind: "status_changed", fromStatus: "assigned", toStatus: "open" } })).toBe(1);
+    // Back in the queue: a manager assigns it again.
+    expect(await json(await p(assign, `${T}/${tk.publicId}/assign`, staff.super_admin.jar, { assigneeId: staff.support.id }, tp(tk.publicId)))).toMatchObject({ status: "assigned", assignee: { id: staff.support.id } });
+    // Only from Assigned (the five statuses are fixed; Open, Pending, Resolved and Closed have no unassign).
+    for (const status of ["open", "pending", "resolved", "closed"] as const) {
+      const other = await buyerTicket({ status, ...(status === "open" ? {} : { assigneeId: staff.support.id }) });
+      const res = await p(unassign, `${T}/${other.publicId}/unassign`, staff.support.jar, {}, tp(other.publicId));
+      expect(res.status, status).toBe(409);
+      expect((await json(res)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "ticket", currentStatus: status });
+    }
+    expect((await p(unassign, `${T}/${tk.publicId}/unassign`, staff.support.jar, { note: "" }, tp(tk.publicId))).status).toBe(422);
   });
 
   it("TKT-07: pending pauses, resume pushes, resolve needs type + summary (BR-TKT-04), close needs manage; 409 outside WORKFLOWS", async () => {

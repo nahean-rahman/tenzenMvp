@@ -395,7 +395,7 @@ describe("CRON-07 ticket SLA job (controllable clock)", () => {
     }
   });
 
-  it("T5-28 R4: a reassign rule keeps the assignee and status (no Assigned → Open move) and notifies the queue owners (B-30)", async () => {
+  it("B-30 (approved D-31): a reassign rule returns an Assigned ticket to the queue (Assigned → Open, assignee cleared) and notifies the queue owners; Pending keeps its status", async () => {
     const W = nextWindow();
     const othersEnabled = await db.escalationRule.findMany({ where: { enabled: true }, select: { id: true } });
     await db.escalationRule.updateMany({ where: { id: { in: othersEnabled.map((r) => r.id) } }, data: { enabled: false } });
@@ -415,15 +415,25 @@ describe("CRON-07 ticket SLA job (controllable clock)", () => {
         );
         rules.push(rule.id);
         const tk = await makeTicket({ requesterId: req.buyer.id, priority: "low", status: "assigned", assigneeId: staff.support.id, createdAt: new Date(W.getTime() - 3 * HOUR) });
+        const waiting = await makeTicket({ requesterId: req.buyer.id, priority: "low", status: "pending", assigneeId: staff.support.id, createdAt: new Date(W.getTime() - 3 * HOUR) });
         const before = await db.notification.count({ where: { userId: staff.support.id, type: "ticket.sla_alert" } });
         await run(W);
-        expect(await db.ticket.findUniqueOrThrow({ where: { id: tk.id } })).toMatchObject({ status: "assigned", assigneeId: staff.support.id });
-        expect(await auditOf(tk.id)).toEqual(["escalation_rule.applied"]);
+        expect(await db.ticket.findUniqueOrThrow({ where: { id: tk.id } })).toMatchObject({ status: "open", assigneeId: null });
+        expect((await auditOf(tk.id)).sort()).toEqual(["escalation_rule.applied", "ticket.unassigned"]);
+        const moved = await db.auditLog.findFirstOrThrow({ where: { entityId: tk.id, action: "ticket.unassigned" } });
+        expect(moved).toMatchObject({ actorRole: "system", before: expect.objectContaining({ status: "assigned", assigneeId: staff.support.id }) });
+        expect(moved.after).toMatchObject({ status: "open", assigneeId: null });
         const applied = await db.auditLog.findFirstOrThrow({ where: { entityId: tk.id, action: "escalation_rule.applied" } });
-        expect(applied.after).toMatchObject({ action: "reassign", notified: ["support"], reassignDeferred: "B-30" });
-        expect(await db.notification.count({ where: { userId: staff.support.id, type: "ticket.sla_alert" } })).toBe(before + 1);
+        expect(applied.after).toMatchObject({ action: "reassign", notified: ["support"], unassigned: { from: staff.support.id } });
+        expect(await db.ticketEvent.count({ where: { ticketId: tk.id, kind: "status_changed", fromStatus: "assigned", toStatus: "open" } })).toBe(1);
+        // Pending waits on the customer: status and assignee stay, the queue owners are still told.
+        expect(await db.ticket.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ status: "pending", assigneeId: staff.support.id });
+        expect(await auditOf(waiting.id)).toEqual(["escalation_rule.applied"]);
+        expect(await db.notification.count({ where: { userId: staff.support.id, type: "ticket.sla_alert" } })).toBe(before + 2);
+        // Once per ticket and rule.
         await run(new Date(W.getTime() + HOUR));
-        expect(await auditOf(tk.id)).toEqual(["escalation_rule.applied"]);
+        expect((await auditOf(tk.id)).filter((a) => a === "escalation_rule.applied")).toHaveLength(1);
+        expect((await auditOf(tk.id)).filter((a) => a === "ticket.unassigned")).toHaveLength(1);
       });
     } finally {
       await db.escalationRule.deleteMany({ where: { id: { in: rules } } });

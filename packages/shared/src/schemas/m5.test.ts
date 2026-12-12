@@ -129,6 +129,7 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
   "TKT-14": { query: M5.supportLookupQuerySchema },
   "TKT-15": { query: M5.supportListEscalationsQuerySchema },
   "TKT-16": { path: M5.escalationParamsSchema },
+  "TKT-17": { path: M5.ticketParamsSchema },
   "SLA-01": { query: M5.supportGetSlaDashboardQuerySchema },
   "SLA-02": {  },
   "SLA-03": { path: M5.priorityParamsSchema },
@@ -164,8 +165,9 @@ const PARAMS: Record<string, { path?: unknown; query?: unknown }> = {
 };
 
 describe("M5 operations are all covered", () => {
-  it("the contract has 122 M5 operations, split over the four packages (D-31: PAY-10/11, STL-11…16, SFIN-06)", () => {
-    expect(M5_OPS).toHaveLength(122);
+  // D-31: finance PAY-10/11, STL-11…16, SFIN-06 (+9) and TKT-17 unassign (B-30) (+1).
+  it("the contract has 123 M5 operations, split over the four packages (D-31)", () => {
+    expect(M5_OPS).toHaveLength(123);
     expect(Object.keys(PARAMS).sort()).toEqual(M5_OPS.map((o) => o.id).sort());
   });
 
