@@ -406,7 +406,7 @@ export async function approveAdminSettlement(ctx: Ctx, publicId: string, input: 
         const bank = await t.tx.supplierBankAccount.count({ where: { supplierId: s.supplierId, isPrimary: true, deletedAt: null } });
         if (!bank) throw bankMissing();
       }
-      await approveSettlement(t, locked, settleCaller(ctx, meta), { note: input.note ?? null, holdsFinanceRole: holdsFinanceRole(ctx) });
+      await approveSettlement(t, locked, settleCaller(ctx, meta), { note: input.note ?? null });
     },
     { flags },
   );

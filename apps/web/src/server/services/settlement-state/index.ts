@@ -77,7 +77,7 @@ export async function approveSettlement(
   t: TradeContext,
   row: LockedSettlement,
   caller: OrderCaller,
-  input: { note?: string | null; holdsFinanceRole?: boolean } = {},
+  input: { note?: string | null } = {},
 ): Promise<ApproveResult> {
   assertWriteAllowed(caller);
   const s = heldSettlement(t, row.id);
@@ -128,7 +128,9 @@ export async function approveSettlement(
       "second_approver_required",
       "This settlement is above $50,000 and needs a second approval from a different Finance user.",
     );
-  if (input.holdsFinanceRole !== true)
+  // B-106: read in the transaction from the approver's system role assignments (custom roles never count).
+  const financeRole = await t.tx.staffRoleAssignment.count({ where: { userId, role: "finance" } });
+  if (financeRole === 0)
     throw settlementConflict(
       s,
       "approve",
