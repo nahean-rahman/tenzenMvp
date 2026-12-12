@@ -1,11 +1,12 @@
 // Feature flag registry (docs/FEATURE_INVENTORY.md "Flag" column, docs/BLOCKERS.md, seed `feature_flags`).
 // Rules (BR-GEN-19, D-10, CLAUDE.md):
 // - D-10 proposed-screen flags default ON in development, test and staging, OFF in production unless set.
+// - Approved flags (D-31, APPROVED_FLAGS) default ON outside production, like D-10 flags.
 // - Every other proposed flag defaults OFF everywhere until the founder approves the rule.
 // - The M2 decision D2 release switches were all removed once their milestones shipped (T5-00, T6-00).
 // A row in `feature_flags` is an explicit override of the default.
 
-export type FlagKind = "d10" | "proposed";
+export type FlagKind = "d10" | "proposed" | "approved";
 
 export interface FlagDef {
   key: string;
@@ -164,9 +165,73 @@ export type D10FlagKey = (typeof D10_FLAGS)[number]["key"];
 export type ProposedFlagKey = (typeof PROPOSED_FLAGS)[number];
 export type FlagKey = D10FlagKey | ProposedFlagKey;
 
+/**
+ * Proposed flags whose rule the founder approved (D-31, 12 Dec 2026): the approved default in docs/BLOCKERS.md is the
+ * behaviour the flag enables and that behaviour is fully built, so the flag defaults ON in development, test and
+ * staging (OFF in production until the production release decision). Approved rules that reject a behaviour keep their
+ * flag `proposed` (off). A flag moves here only when its ON branch is built and tested.
+ */
+export const APPROVED_FLAGS = [
+  "FF_AUTO_DOWNGRADE",
+  "FF_BANK_CHANGE_ALERTS",
+  "FF_BLOCK_SELF_ORDERS",
+  "FF_CATEGORY_DELETE",
+  "FF_CATEGORY_HIDDEN_RULES",
+  "FF_COMPLETE_ON_SETTLEMENT",
+  "FF_CONTACT_FORM_TICKETS",
+  "FF_DELIVERY_CONDITION_ALERTS",
+  "FF_DISPUTE_APPEAL",
+  "FF_DISPUTE_PARTY_RESUME",
+  "FF_DISPUTE_WINDOW_EXTENDED",
+  "FF_ESCALATION_ROUTING",
+  "FF_FLAG_RULE_EXTRAS",
+  "FF_FX_RATE_SANITY_BAND",
+  "FF_HOLD_PAUSES_TIMERS",
+  "FF_INQUIRY_REOPEN_ON_DRAFT_END",
+  "FF_INQUIRY_STATUS_AUTOMATION",
+  "FF_INVOICE_STATUS",
+  "FF_MODERATION_PRIORITY",
+  "FF_NOTIFY_EXTRA",
+  "FF_NOTIFY_INQUIRY_MESSAGES",
+  "FF_NOTIFY_ORDER_EVENTS",
+  "FF_NOTIFY_TRADE_EVENTS",
+  "FF_ORDER_CHANGE_REQUESTS",
+  "FF_PDP_REQUEST_QUOTE",
+  "FF_PRODUCT_FAQ",
+  "FF_PRODUCT_ORDER_COUNT",
+  "FF_PRODUCT_REVISION_REPLACE",
+  "FF_PUBLIC_CERTIFICATE_DOWNLOAD",
+  "FF_QUOTATION_REASON_CODES",
+  "FF_REMINDER_LIMITS",
+  "FF_RFQ_CLOSE_RULES",
+  "FF_RFQ_LIMITS",
+  "FF_SETTLEMENT_AGGREGATE_THRESHOLD",
+  "FF_SETTLEMENT_GUARDS",
+  "FF_STAFF_NO_COMPANY",
+  "FF_SUPPLIER_TYPE_BUCKETS",
+  "FF_SUPPORT_NO_ADMIN_CONSOLE",
+  "FF_SUSPENDED_SUPPLIER_ORDERS",
+  "FF_SUSPENDED_SUPPLIER_QUOTES",
+  "FF_TICKET_CUSTOMER_REOPEN",
+  "FF_TRADE_ESCALATION",
+  "FF_UNVERIFIED_PRODUCT_PAGE",
+  "FF_UNVERIFIED_PROFILE_MEDIA",
+  "FF_UNVERIFIED_SUPPLIER_LISTING",
+  "FF_VERIFICATION_DOCUMENT_RENEWAL",
+  "FF_VERIFICATION_NEW_CASE",
+  "FF_VERIFICATION_PARTIAL_APPROVE",
+  "FF_VERIFICATION_REREVIEW_RESTORE",
+  "FF_VERIFICATION_SUBMIT_CHECK",
+] as const satisfies readonly ProposedFlagKey[];
+const APPROVED_SET: ReadonlySet<string> = new Set(APPROVED_FLAGS);
+
 export const FLAG_DEFS: readonly FlagDef[] = [
   ...D10_FLAGS,
-  ...PROPOSED_FLAGS.map((key) => ({ key, kind: "proposed" as const, source: "docs/BLOCKERS.md" })),
+  ...PROPOSED_FLAGS.map((key) => ({
+    key,
+    kind: APPROVED_SET.has(key) ? ("approved" as const) : ("proposed" as const),
+    source: "docs/BLOCKERS.md",
+  })),
 ];
 export const FLAG_KEYS: readonly FlagKey[] = FLAG_DEFS.map((f) => f.key as FlagKey);
 
@@ -182,7 +247,8 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
 
 /** The value a flag has when no `feature_flags` row overrides it. */
 export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
-  return flagKind(key) === "d10" && appEnv !== "production";
+  const kind = flagKind(key);
+  return (kind === "d10" || kind === "approved") && appEnv !== "production";
 }
 
 /** Resolves every registered flag: override rows win; unknown rows (e.g. removed release switches) are ignored. */

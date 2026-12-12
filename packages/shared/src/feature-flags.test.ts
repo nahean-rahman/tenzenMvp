@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  APPROVED_FLAGS,
   D10_FLAGS,
   FLAG_KEYS,
   PROPOSED_FLAGS,
@@ -14,6 +15,9 @@ import {
 // orders (T5-00, M5 scope §9 D1) and M5 money and support (T6-00, ADR-007 §8).
 const REMOVED_RELEASES = ["M3_QUOTING", "M4_ORDERS", "M5_MONEY_SUPPORT"].map((k) => `FF_RELEASE_${k}`);
 const ENVS = ["development", "test", "staging", "production"] as const;
+/** Default of a proposed flag: on outside production once approved (D-31), otherwise off everywhere. */
+const APPROVED_SET: ReadonlySet<string> = new Set(APPROVED_FLAGS);
+const approvedDefault = (key: string, env: (typeof ENVS)[number]) => APPROVED_SET.has(key) && env !== "production";
 
 describe("feature flag defaults (BR-GEN-19, D-10)", () => {
   it("D-10 flags are on outside production and off in production", () => {
@@ -25,13 +29,23 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     }
   });
 
+  it("D-31 approved flags are on outside production and off in production", () => {
+    for (const key of APPROVED_FLAGS) {
+      expect(flagKind(key), key).toBe("approved");
+      for (const env of ["development", "test", "staging"] as const) expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(true);
+      expect(defaultFlagValue(key, "production"), key).toBe(false);
+    }
+    expect(new Set(APPROVED_FLAGS).size).toBe(APPROVED_FLAGS.length);
+    for (const key of APPROVED_FLAGS) expect(PROPOSED_FLAGS as readonly string[], key).toContain(key);
+  });
+
   it("every other flag is a proposed flag, off by default everywhere", () => {
     // No exception is left: the shipped release switches were removed (T5-00, T6-00), not left on.
-    const d10 = new Set<string>(D10_FLAGS.map((f) => f.key));
-    for (const key of FLAG_KEYS.filter((k) => !d10.has(k)))
+    const on = new Set<string>([...D10_FLAGS.map((f) => f.key), ...APPROVED_FLAGS]);
+    for (const key of FLAG_KEYS.filter((k) => !on.has(k)))
       for (const env of ["development", "test", "staging", "production"] as const)
         expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
-    for (const key of FLAG_KEYS.filter((k) => !d10.has(k))) expect(flagKind(key), key).toBe("proposed");
+    for (const key of FLAG_KEYS.filter((k) => !on.has(k))) expect(flagKind(key), key).toBe("proposed");
   });
 
   it("override rows win and unknown rows are ignored", () => {
@@ -77,17 +91,17 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       "FF_FX_RATE_SANITY_BAND",
       "FF_SETTLEMENT_AGGREGATE_THRESHOLD",
     ] as const) {
-      expect(flagKind(key), key).toBe("proposed");
+      expect(flagKind(key), key).toBe(APPROVED_SET.has(key) ? "approved" : "proposed");
       for (const env of ["development", "test", "staging", "production"] as const)
-        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(approvedDefault(key, env));
     }
   });
 
   it("the account-model flags are proposed and off everywhere (BR-ACC-05, BR-ACC-13)", () => {
     for (const key of ["FF_STAFF_NO_COMPANY", "FF_SUPPORT_NO_ADMIN_CONSOLE"] as const)
       for (const env of ["development", "test", "staging", "production"] as const) {
-        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
-        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(approvedDefault(key, env));
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(approvedDefault(key, env));
       }
   });
 
@@ -107,7 +121,7 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m1]));
     for (const key of m1)
       for (const env of ["development", "test", "staging", "production"] as const)
-        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(approvedDefault(key, env));
   });
 
   it("the M2 proposed flags are registered and off everywhere (scope §2, B-60..B-64)", () => {
@@ -127,7 +141,7 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m2]));
     for (const key of m2)
       for (const env of ["development", "test", "staging", "production"] as const)
-        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(approvedDefault(key, env));
   });
 
   it("the M3 proposed flags are registered and off everywhere (scope §2/§9, B-68..B-75, B-78, B-79)", () => {
@@ -145,9 +159,9 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     ] as const;
     expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m3]));
     for (const key of m3) {
-      expect(flagKind(key), key).toBe("proposed");
+      expect(flagKind(key), key).toBe(APPROVED_SET.has(key) ? "approved" : "proposed");
       for (const env of ["development", "test", "staging", "production"] as const)
-        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(approvedDefault(key, env));
       expect(resolveFlags("staging", [{ key, enabled: true }])[key], key).toBe(true);
     }
   });
@@ -168,11 +182,11 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     ] as const;
     expect(FLAG_KEYS).toEqual(expect.arrayContaining([...m4]));
     for (const key of m4) {
-      expect(flagKind(key), key).toBe("proposed");
+      expect(flagKind(key), key).toBe(APPROVED_SET.has(key) ? "approved" : "proposed");
       expect(resolveFlags("staging", [{ key, enabled: true }])[key], key).toBe(true);
       for (const env of ["development", "test", "staging", "production"] as const) {
-        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(false);
-        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(false);
+        expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(approvedDefault(key, env));
+        expect(resolveFlags(env, [])[key], `${key} ${env}`).toBe(approvedDefault(key, env));
       }
     }
   });
@@ -185,7 +199,7 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       expect(isFlagKey(key), key).toBe(false);
     }
     expect(FLAG_KEYS.filter((k) => k.startsWith("FF_RELEASE_"))).toEqual([]);
-    expect(new Set(FLAG_KEYS.map((k) => flagKind(k)))).toEqual(new Set(["d10", "proposed"]));
+    expect(new Set(FLAG_KEYS.map((k) => flagKind(k)))).toEqual(new Set(["d10", "proposed", "approved"]));
   });
 
   it("leftover rows of the removed release switches resolve to nothing in every environment (CFG-01)", () => {
@@ -211,12 +225,12 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(false);
   });
 
-  it("staging: only the D-10 flags are on by default (M2 scope §2; release switches removed in T5-00 and T6-00)", () => {
+  it("staging: only the D-10 and D-31 approved flags are on by default (M2 scope §2; release switches removed in T5-00 and T6-00)", () => {
     const on = Object.entries(resolveFlags("staging", []))
       .filter(([, v]) => v)
       .map(([k]) => k)
       .sort();
-    expect(on).toEqual(D10_FLAGS.map((f) => f.key).sort());
+    expect(on).toEqual([...D10_FLAGS.map((f) => f.key), ...APPROVED_FLAGS].sort());
     expect(on).toEqual(expect.arrayContaining(["FF_COLLECTIONS", "FF_FEATURED_SUPPLIERS_HUB", "FF_SAVED_SEARCHES"]));
   });
 
@@ -234,7 +248,13 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
       /^FF_(ORDER_EXCEPTION_RULES|ORDER_DOCUMENT_LOCKS|HOLD_PAUSES_TIMERS|DELIVERY_CONDITION_ALERTS|SHIPMENT_REASSIGN|MULTI_SHIPMENT|REMINDER_LIMITS|NOTIFY_ORDER_EVENTS|SUSPENDED_SUPPLIER_ORDERS|INQUIRY_REOPEN_ON_DRAFT_END|BLOCK_SELF_ORDERS)$/.test(k),
     );
     expect(m4).toHaveLength(11);
-    expect(keys).toEqual(expect.arrayContaining(m4));
+    // D-31: the approved M4 flags moved to MUST_BE_ON; every still-proposed one stays listed here.
+    expect(keys).toEqual(expect.arrayContaining(m4.filter((k) => !APPROVED_SET.has(k))));
+    const on = /MUST_BE_ON: >-\n((?: {12}\S.*\n)+)/.exec(wf);
+    expect(on).not.toBeNull();
+    expect(on![1]!.trim().split(/\s+/).sort()).toEqual(
+      ["FF_SLA_ESCALATION_RULES", "FF_KB_EDITOR", "FF_SUPPORT_SETTINGS", ...APPROVED_FLAGS].sort(),
+    );
     // The M5 release switch shipped on (T5-19) and was removed (T6-00): no removed switch may be listed.
     for (const key of REMOVED_RELEASES) expect(keys).not.toContain(key);
     // M5 (PR #41) and M6 (PR #46, `6dbf8c5`) are on `develop`, so no cron route is pending any more: a 404 from any
