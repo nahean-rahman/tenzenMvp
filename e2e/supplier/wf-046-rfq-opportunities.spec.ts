@@ -412,7 +412,7 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     await buyer.api.dispose();
   });
 
-  test("@WF-046 a pending (not yet verified) company is told why it sees no open RFQs and gets a verification link (UX-3, B-81)", async ({
+  test("@WF-046 B-81: a pending company that finished registration reads open RFQs locked; one still registering is sent to registration", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -423,7 +423,8 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
       title: `Jute rug ${tok} (fictional)`,
       categoryId: a.id,
     });
-    // createSupplier: Unverified companies are `pending` until verification is approved (verification-review.ts).
+    // createSupplier: Unverified companies are `pending` until verification is approved (verification-review.ts), and
+    // registration is finished (onboarding_completed_at set).
     const s = await createSupplier({ tag: `rfq-p-${tok.slice(0, 6)}`, level: "unverified" });
     await db.supplierCompany.update({
       where: { id: s.companyId },
@@ -431,31 +432,55 @@ test.describe("@WF-046 supplier RFQ opportunities (T3-27)", () => {
     });
     await signInFresh(page, s.owner.email);
 
-    // RFQ_VISIBLE unchanged (all_verified needs an active company; B-81 asks whether pending Unverified sees it).
-    expect((await page.request.get(`/api/v1/supplier/rfqs/${rfq.id}`)).status()).toBe(404);
+    // B-81 (approved D-31): RFQ_VISIBLE shows all_verified RFQs read-only, quote lock supplier_not_verified.
+    const api = await page.request.get(`/api/v1/supplier/rfqs/${rfq.id}`);
+    expect(api.status()).toBe(200);
+    const body = (await api.json()) as { quotable: boolean; quoteLock: { reason: string; message: string } };
+    expect(body).toMatchObject({ quotable: false, quoteLock: { reason: "supplier_not_verified" } });
 
-    // No search term: a filtered list shows the no-results state instead (nothing is invited to this new company).
-    await page.goto("/supplier/rfqs?view=all");
+    await page.goto(feed(tok, "view=all"));
     const pending = page.getByTestId("rfq-feed-pending");
+    await expect(pending).toHaveAttribute("data-standing", "verification");
     await expect(pending).toContainText("Your company isn't verified yet");
+    await expect(pending).toContainText("you can quote only after Tenzen approves your verification");
     await expect(pending.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
       "href",
       "/supplier/verification",
     );
-    const empty = page.getByTestId("rfq-feed-empty");
-    await expect(empty).toContainText("No RFQs to show until your company is verified");
-    await expect(empty.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
+    const card = item(page, rfq.id);
+    await expect(card).toContainText(body.quoteLock.message);
+    await expect(card.getByRole("button", { name: "Quote Now" })).toHaveAttribute("aria-disabled", "true");
+    await checkPage(page);
+
+    await page.goto(`/supplier/rfqs/${rfq.id}`);
+    await expect(page.getByTestId("rfq-quote-lock")).toContainText(body.quoteLock.message);
+    await expect(page.getByTestId("rfq-detail-quote")).toHaveAttribute("aria-disabled", "true");
+    await checkPage(page);
+
+    // Still registering: only invited RFQs; the feed and the detail say why and link to registration.
+    await db.supplierCompany.update({ where: { id: s.companyId }, data: { onboardingCompletedAt: null } });
+    expect((await page.request.get(`/api/v1/supplier/rfqs/${rfq.id}`)).status()).toBe(404);
+    // No search term: a filtered list shows the no-results state instead (nothing is invited to this new company).
+    await page.goto("/supplier/rfqs?view=all");
+    await expect(pending).toHaveAttribute("data-standing", "registration");
+    await expect(pending.getByRole("link", { name: "Finish registration" })).toHaveAttribute(
       "href",
-      "/supplier/verification",
+      "/onboarding/supplier",
+    );
+    const empty = page.getByTestId("rfq-feed-empty");
+    await expect(empty).toContainText("No RFQs to show until you finish registration");
+    await expect(empty.getByRole("link", { name: "Finish registration" })).toHaveAttribute(
+      "href",
+      "/onboarding/supplier",
     );
     await checkPage(page);
 
     await page.goto(`/supplier/rfqs/${rfq.id}`);
     const nf = page.getByTestId("rfq-not-found");
-    await expect(nf).toContainText("yours isn't verified yet");
-    await expect(nf.getByRole("link", { name: "Go to Verification" })).toHaveAttribute(
+    await expect(nf).toContainText("finished registration");
+    await expect(nf.getByRole("link", { name: "Finish registration" })).toHaveAttribute(
       "href",
-      "/supplier/verification",
+      "/onboarding/supplier",
     );
     await checkPage(page);
     await buyer.api.dispose();

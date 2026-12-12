@@ -41,6 +41,18 @@ describe("RFQ_VISIBLE (trade-access/rfq)", () => {
     expect(rfqVisibleTo(rfq(), sup("verified", "suspended"), none)).toBe(false);
   });
 
+  it("B-81: a pending company that finished registration sees all_verified read-only; one still registering does not", () => {
+    const done: RfqSupplier = { ...sup("unverified", "pending"), onboarded: true };
+    const registering: RfqSupplier = { ...sup("unverified", "pending"), onboarded: false };
+    expect(rfqVisibleTo(rfq(), done, none)).toBe(true);
+    expect(rfqQuotableBy(rfq(), done, none, now)).toBe(false);
+    expect(rfqVisibleTo(rfq(), registering, none)).toBe(false);
+    expect(rfqVisibleTo(rfq({ visibility: "invited" }), registering, { invited: true, quoted: false })).toBe(true);
+    expect(rfqVisibleTo(rfq({ visibility: "exporters_only" }), done, none)).toBe(false);
+    // A suspended company never sees all_verified, onboarded or not.
+    expect(rfqVisibleTo(rfq(), { ...sup("verified", "suspended"), onboarded: true }, none)).toBe(false);
+  });
+
   it("exporters_only: Verified neither sees nor quotes; Verified Exporter / Audited do", () => {
     const r = rfq({ visibility: "exporters_only" });
     expect(rfqVisibleTo(r, sup("verified"), none)).toBe(false);
@@ -90,12 +102,16 @@ describe("RFQ_VISIBLE SQL builders", () => {
     expect(w.status).toEqual({ not: "draft" });
     expect(vis(w)).toEqual(["all_verified", "invited"]);
     expect(vis(rfqVisibleWhere(sup("verified_exporter", "suspended")))).toEqual(["exporters_only", "invited"]);
+    // B-81: pending + registration finished gets the all_verified branch; still registering only invites.
+    expect(vis(rfqVisibleWhere({ ...sup("unverified", "pending"), onboarded: true }))).toEqual(["all_verified", "invited"]);
+    expect(vis(rfqVisibleWhere({ ...sup("unverified", "pending"), onboarded: false }))).toEqual(["invited"]);
   });
 
   it("suppliersSeeingRfqWhere matches nobody for a draft, held or deleted RFQ", () => {
     for (const r of [rfq({ status: "draft" }), rfq({ heldAt: now }), rfq({ deletedAt: now })]) {
       expect(suppliersSeeingRfqWhere(r)).toEqual({ id: { in: [] } });
     }
+    // all_verified notices (rfq.matching) go to active companies only: B-81 pending readers are not in the audience.
     expect(suppliersSeeingRfqWhere(rfq())).toEqual({ deletedAt: null, AND: [{ status: "active" }] });
   });
 });
@@ -115,10 +131,14 @@ describe("rfqQuoteLock explains RFQ_QUOTABLE", () => {
     for (const r of rfqs)
       for (const l of levels)
         for (const s of statuses)
-          for (const facts of [none, { invited: true, quoted: true }]) {
-            const lock = rfqQuoteLock(r, sup(l, s), facts, now);
-            expect(lock === null, `${r.status}/${r.visibility}/${l}/${s}`).toBe(rfqQuotableBy(r, sup(l, s), facts, now));
-          }
+          for (const facts of [none, { invited: true, quoted: true }])
+            for (const onboarded of [undefined, true, false]) {
+              const sp: RfqSupplier = { ...sup(l, s), ...(onboarded === undefined ? {} : { onboarded }) };
+              const lock = rfqQuoteLock(r, sp, facts, now);
+              expect(lock === null, `${r.status}/${r.visibility}/${l}/${s}/${onboarded}`).toBe(rfqQuotableBy(r, sp, facts, now));
+            }
+    // B-81: a pending company is locked as not verified, whatever its stored level.
+    expect(rfqQuoteLock(rfq(), { ...sup("verified", "pending"), onboarded: true }, none, now)).toBe("supplier_not_verified");
     expect(rfqQuoteLock(rfq(), sup("unverified"), none, now)).toBe("supplier_not_verified");
     expect(rfqQuoteLock(rfq({ visibility: "exporters_only" }), sup("verified"), none, now)).toBe("rfq_not_open");
     expect(rfqQuoteLock(rfq({ visibility: "invited" }), sup("verified", "suspended"), { invited: true, quoted: false }, now)).toBe(

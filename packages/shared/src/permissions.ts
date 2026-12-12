@@ -331,6 +331,16 @@ export interface RfqSupplierInput {
   id: string;
   status: "pending" | "active" | "suspended";
   verificationLevel: VerificationLevel;
+  /**
+   * B-81 (approved D-31): the company finished registration (`onboarding_completed_at` set). A `pending` company that
+   * has sees `all_verified` RFQs read-only (never quotable: RFQ_QUOTABLE needs `active`).
+   */
+  onboarded?: boolean;
+}
+
+/** `all_verified` audience (RFQ_VISIBLE): an active company, or a pending one that finished registration (B-81). */
+export function seesAllVerifiedRfqs(supplier: Pick<RfqSupplierInput, "status" | "onboarded">): boolean {
+  return supplier.status === "active" || (supplier.status === "pending" && supplier.onboarded === true);
 }
 
 const RFQ_OPEN = ["published", "quotes_received", "shortlisted"];
@@ -341,7 +351,7 @@ export function isRfqVisible(rfq: RfqVisibilityInput, supplier: RfqSupplierInput
   if (!RFQ_OPEN.includes(rfq.status) && !alreadyQuoted) return false;
   switch (rfq.visibility) {
     case "all_verified":
-      return supplier.status === "active";
+      return seesAllVerifiedRfqs(supplier);
     case "exporters_only":
       return LEVEL_RANK[supplier.verificationLevel] >= LEVEL_RANK.verified_exporter;
     case "invited":

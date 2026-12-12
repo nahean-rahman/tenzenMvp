@@ -7,6 +7,7 @@ import { SupplierPageDenied, guardSupplierPage } from "@/components/supplier/pag
 import { countryOptions } from "@/lib/countries";
 import { isEnabled } from "@/server/flags";
 import { categoryTree } from "@/server/services/catalog-config";
+import { supplierRfqStanding } from "@/server/services/supplier-rfqs";
 import type { CategoryOption } from "./feed-filters";
 import type { FeedMode } from "./feed-query";
 import { RfqFeed } from "./rfq-feed";
@@ -30,7 +31,11 @@ export async function RfqFeedPage({ mode }: { mode: FeedMode }) {
   const r = await guardSupplierPage("supplier.rfqs.view");
   if (r.status === "layout") return null;
   if (r.status === "denied") return <SupplierPageDenied resource="the RFQ marketplace" />;
-  const [tree, feedRules] = await Promise.all([categoryTree(3), isEnabled("FF_RFQ_FEED_RULES")]);
+  const [tree, feedRules, standing] = await Promise.all([
+    categoryTree(3),
+    isEnabled("FF_RFQ_FEED_RULES"),
+    supplierRfqStanding(r.ctx),
+  ]);
   const label = mode === "saved" ? "Saved RFQs" : "RFQ Marketplace";
   return (
     <div className="mx-auto flex w-full max-w-(--layout-content-max) flex-col gap-6">
@@ -58,9 +63,7 @@ export async function RfqFeedPage({ mode }: { mode: FeedMode }) {
           canQuote={can(r.ctx.principal, "supplier.quotations.write") && !r.ctx.impersonation}
           canViewQuotations={can(r.ctx.principal, "supplier.quotations.view")}
           feedRules={feedRules}
-          accountPending={
-            r.ctx.memberships.find((m) => m.companyKind === "supplier")?.companyStatus === "pending"
-          }
+          accountPending={standing}
         />
       </Suspense>
     </div>

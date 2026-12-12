@@ -53,7 +53,7 @@ import {
   type FeedFilters,
   type FeedMode,
 } from "./feed-query";
-import { composerHref, quotationHref, rfqHref, VERIFICATION_PATH } from "./links";
+import { composerHref, ONBOARDING_PATH, quotationHref, rfqHref, VERIFICATION_PATH, type AccountPending } from "./links";
 
 const SORT_OPTIONS = [
   { value: "posted_desc", label: "Newest first" },
@@ -81,11 +81,11 @@ export interface RfqFeedProps {
   /** FF_RFQ_FEED_RULES (B-72): Not interested per company with Undo and a Hidden list. */
   feedRules: boolean;
   /**
-   * The company is not active yet (`pending`: registration or verification not approved). RFQ_VISIBLE shows it only
-   * the RFQs it is invited to (all_verified needs an active company; whether Unverified pending companies should see
-   * them read-only is B-81), so the feed says why and links to verification (UX-3, M3 UX review).
+   * The company is not active yet (`pending`), see `SupplierRfqStanding` (B-81, approved D-31): `verification` =
+   * registration finished, so open `all_verified` RFQs show read-only with the quote lock; `registration` = still
+   * registering, so only invited RFQs show. The feed says why and links to the next step (UX-3, M3 UX review).
    */
-  accountPending?: boolean;
+  accountPending?: AccountPending;
 }
 
 const tabClass = (active: boolean) =>
@@ -203,18 +203,23 @@ export function RfqFeed({
       </header>
 
       {accountPending ? (
-        <div data-testid="rfq-feed-pending">
+        <div data-testid="rfq-feed-pending" data-standing={accountPending}>
           <InlineAlert
             tone="info"
             title="Your company isn't verified yet"
             action={
               <Button asChild variant="outline" size="sm">
-                <Link href={VERIFICATION_PATH}>Go to Verification</Link>
+                {accountPending === "registration" ? (
+                  <Link href={ONBOARDING_PATH}>Finish registration</Link>
+                ) : (
+                  <Link href={VERIFICATION_PATH}>Go to Verification</Link>
+                )}
               </Button>
             }
           >
-            Open RFQs for verified suppliers show here once Tenzen approves your verification. Until
-            then you see only RFQs a buyer invited your company to.
+            {accountPending === "registration"
+              ? "Finish your registration to browse open RFQs. Until then you see only RFQs a buyer invited your company to."
+              : "You can read open RFQs for verified suppliers, but you can quote only after Tenzen approves your verification."}
           </InlineAlert>
         </div>
       ) : null}
@@ -372,7 +377,7 @@ function FeedResults({
   onShowAll,
 }: {
   mode: FeedMode;
-  accountPending: boolean;
+  accountPending: AccountPending;
   filters: FeedFilters;
   filtered: boolean;
   canWrite: boolean;
@@ -526,14 +531,14 @@ function FeedResults({
               title="No hidden RFQs"
               description="RFQs your company marks as not interested appear here, where you can undo it."
             />
-          ) : accountPending && mode === "feed" ? (
+          ) : accountPending === "registration" && mode === "feed" ? (
             <EmptyState
               headingLevel={2}
-              title="No RFQs to show until your company is verified"
-              description="Open RFQs are shown to verified supplier companies. Complete your verification to see them; RFQs a buyer invites you to appear here meanwhile."
+              title="No RFQs to show until you finish registration"
+              description="Open RFQs are shown once your company has finished registration. RFQs a buyer invites you to appear here meanwhile."
               action={
                 <Button asChild variant="secondary">
-                  <Link href={VERIFICATION_PATH}>Go to Verification</Link>
+                  <Link href={ONBOARDING_PATH}>Finish registration</Link>
                 </Button>
               }
             />

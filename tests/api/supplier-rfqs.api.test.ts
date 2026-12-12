@@ -26,7 +26,10 @@ const RUN = token();
 const DAY = 86_400_000;
 
 type Level = "unverified" | "verified" | "verified_exporter" | "audited";
-async function supplierCo(level: Level, o: { status?: "active" | "pending" | "suspended"; mainCategories?: string[] } = {}) {
+async function supplierCo(
+  level: Level,
+  o: { status?: "active" | "pending" | "suspended"; mainCategories?: string[]; onboarded?: boolean } = {},
+) {
   const tag = token();
   return db.supplierCompany.create({
     data: {
@@ -37,6 +40,7 @@ async function supplierCo(level: Level, o: { status?: "active" | "pending" | "su
       status: o.status ?? "active",
       verificationLevel: level,
       mainCategories: o.mainCategories ?? [],
+      onboardingCompletedAt: o.onboarded ? new Date() : null,
     },
   });
 }
@@ -165,6 +169,28 @@ describe("SRFQ-01/02 RFQ_VISIBLE matrix (trade-access, BR-RFQ-03, BR-VER-13)", (
     expect(await json(res)).toMatchObject({ quotable: false, quoteLock: { reason: "supplier_not_verified" }, responseStatus: "not_responded" });
     const v = await json(await detail(m.viewer!.jar, r.publicId));
     expect(v).toMatchObject({ quotable: true, quoteLock: null });
+  });
+
+  it("B-81: a pending company that finished registration sees all_verified RFQs read-only (supplier_not_verified); one still registering sees only invites", async () => {
+    const done = await supplierCo("unverified", { status: "pending", onboarded: true });
+    const d = await member(done.id, "owner");
+    const registering = await supplierCo("unverified", { status: "pending", onboarded: false });
+    const g = await member(registering.id, "owner");
+    const open = await makeRfq();
+    const invited = await makeRfq({ visibility: "invited", invite: [registering.id] });
+    const exporters = await makeRfq({ visibility: "exporters_only" });
+
+    expect(await feedIds(d.jar, "&view=all")).toContain(open.publicId);
+    expect(await feedIds(d.jar, "&view=all")).not.toContain(exporters.publicId);
+    const res = await detail(d.jar, open.publicId);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({ quotable: false, quoteLock: { reason: "supplier_not_verified" } });
+
+    const gIds = await feedIds(g.jar, "&view=all");
+    expect(gIds).not.toContain(open.publicId);
+    expect(gIds).toContain(invited.publicId);
+    expect((await detail(g.jar, open.publicId)).status).toBe(404);
+    expect(await json(await detail(g.jar, invited.publicId))).toMatchObject({ invited: true, quotable: false });
   });
 
   it("exporters_only: hidden from Verified (feed + 404), visible and quotable for Verified Exporter", async () => {

@@ -214,6 +214,17 @@ describe("SQT-02 create draft", () => {
     expect(await db.quotation.count({ where: { supplierId: unv.id } })).toBe(0);
   });
 
+  it("B-81: a pending company that finished registration reads an all_verified RFQ but cannot quote (403 supplier_not_verified)", async () => {
+    const pend = await supplierCo("unverified", "pending");
+    await db.supplierCompany.update({ where: { id: pend.id }, data: { onboardingCompletedAt: new Date() } });
+    const u = await member(pend.id, "owner");
+    const rfq = await makeRfq();
+    const res = await post(u.jar, { rfqId: rfq.publicId });
+    expect(res.status).toBe(403);
+    expect((await json(res)).error.details.reason).toBe("supplier_not_verified");
+    expect(await db.quotation.count({ where: { supplierId: pend.id } })).toBe(0);
+  });
+
   it("inquiry quotes need ≥ Verified while FF_UNVERIFIED_SUPPLIER_LISTING is off; on, Unverified may quote", async () => {
     const unv = await supplierCo("unverified");
     const u = await member(unv.id, "owner");

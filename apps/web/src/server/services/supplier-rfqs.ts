@@ -49,6 +49,7 @@ import {
   isRfqVisibleToSupplier,
   rfqAccessSelect,
   rfqQuoteLock,
+  rfqSupplierOf,
   rfqVisibleWhere,
   type RfqAccessRow,
   type RfqSupplier,
@@ -76,13 +77,13 @@ async function supplierCaller(ctx: SessionContext, key: PermissionKey, companyId
   if (!m) throw forbidden("missing_permission");
   const s = await db().supplierCompany.findFirst({
     where: { id: m.companyId, deletedAt: null },
-    select: { id: true, status: true, verificationLevel: true, mainCategories: true },
+    select: { id: true, status: true, verificationLevel: true, mainCategories: true, onboardingCompletedAt: true },
   });
   if (!s) throw forbidden("missing_permission");
   return {
     userId: ctx.user.id,
     companyId: s.id,
-    supplier: { id: s.id, status: s.status, verificationLevel: s.verificationLevel as RfqSupplier["verificationLevel"] },
+    supplier: rfqSupplierOf(s),
     mainCategories: s.mainCategories,
   };
 }
@@ -348,6 +349,22 @@ async function feedWhere(
  * WF-035 KPI "Open RFQs matching you" (05 §3): the number of RFQs the caller's feed lists under `view=matching` with no
  * other filter. 0 when the member's role has no `supplier.rfqs.view` for this company (it has no feed).
  */
+/**
+ * B-81 (approved D-31) for the WF-046 pages: why the caller's `pending` supplier company sees a limited marketplace.
+ * `verification` = registration finished (open `all_verified` RFQs show read-only, quote lock `supplier_not_verified`);
+ * `registration` = still registering (invited RFQs only); false = active, suspended or no supplier company.
+ */
+export async function supplierRfqStanding(ctx: SessionContext): Promise<"registration" | "verification" | false> {
+  const m = ctx.memberships.find((x) => x.companyKind === "supplier");
+  if (!m || m.companyStatus !== "pending") return false;
+  const s = await db().supplierCompany.findFirst({
+    where: { id: m.companyId, deletedAt: null },
+    select: { status: true, onboardingCompletedAt: true },
+  });
+  if (!s || s.status !== "pending") return false;
+  return s.onboardingCompletedAt ? "verification" : "registration";
+}
+
 export async function countMatchingFeedRfqs(ctx: SessionContext, companyId: string): Promise<number> {
   const key: PermissionKey = "supplier.rfqs.view";
   const member = ctx.memberships.some(
