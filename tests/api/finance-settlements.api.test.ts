@@ -33,10 +33,11 @@ import {
   makePayment,
   makeWorld,
   send,
-  setFlag,
   supplierCo,
+  supplierMember,
   type World,
 } from "./_finance";
+import { withFlag } from "./_verification";
 
 let w: World;
 beforeAll(async () => {
@@ -57,6 +58,17 @@ const create = (jar: Jar, body: unknown, key?: string | null) => send(createRout
 const act = (route: Parameters<typeof send>[0], action: string, jar: Jar, id: string, body: unknown = {}) => send(route, jar, S(id, action), sp(id), body);
 const settlementOf = async (r: Response) => adminSettlementSchema.parse(await json(r));
 const setRate = (jar: Jar, rate: string) => send(fxSetRoute, jar, "/api/v1/admin/settings/fx-rates/USD-BDT", { pair: "USD-BDT" }, { rate }, { method: "PUT", key: null });
+
+/**
+ * A supplier with a payout account (BR-FIN-24, FF_SETTLEMENT_GUARDS on: no account → 422) and no other open batches
+ * (BR-FIN-26, FF_SETTLEMENT_AGGREGATE_THRESHOLD on: the supplier's open batches count towards the $50,000 bar), so a test
+ * of the per-batch rules is not lifted over the bar by batches other tests left open for `w.s1` (D-31).
+ */
+async function freshSupplier() {
+  const s = await supplierCo();
+  await bankAccount(s.id, "5521");
+  return s;
+}
 
 /** `fxRateToUsd`: the orders' rate frozen at submission (a BDT order stores BDT → USD, e.g. 0.01 at 100 BDT per USD). */
 async function batch(supplier: { id: string; publicId: string }, amounts: bigint[], currency = "USD", fxRateToUsd?: string) {
@@ -118,34 +130,33 @@ describe("STL-02 create (CTO D5)", () => {
     expect((await create(w.sup.finance.jar, { supplierId: w.s1.publicId, paymentIds: [ok!.id] })).status).toBe(403);
   });
 
-  it("FF_SETTLEMENT_GUARDS on (B-99): no payout account → 422 bank_account_missing; open-dispute orders → 422; off: allowed with bankLast4 null", async () => {
+  it("FF_SETTLEMENT_GUARDS on (B-99, D-31): no payout account → 422 bank_account_missing; open-dispute orders → 422; off: allowed with bankLast4 null", async () => {
+    // Approved default (on outside production).
     const lone = await supplierCo();
     const [p] = await batch(lone, [100_000n]);
-    const off = await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: [p!.id] });
-    expect(off.status).toBe(201);
-    expect((await settlementOf(off)).bankLast4).toBeNull();
-    await setFlag("FF_SETTLEMENT_GUARDS", true);
-    resetFlagCache();
-    try {
+    const r = await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: [p!.id] });
+    expect(r.status).toBe(422);
+    expect((await json(r)).error.details.reason).toBe("bank_account_missing");
+    const disputed = await makeOrder(w, "completed", { hasOpenDispute: true });
+    const dp = await makePayment(disputed.id, "cleared");
+    const r2 = await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: [dp.id] });
+    expect(r2.status).toBe(422);
+    expect((await json(r2)).error.details.issues[0].code).toBe("open_dispute");
+    // Production keeps the flag off until launch: any Cleared payments of one supplier, bank_last4 snapshot empty.
+    await withFlag("FF_SETTLEMENT_GUARDS", false, async () => {
       const [p2] = await batch(lone, [100_000n]);
-      const r = await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: [p2!.id] });
-      expect(r.status).toBe(422);
-      expect((await json(r)).error.details.reason).toBe("bank_account_missing");
-      const disputed = await makeOrder(w, "completed", { hasOpenDispute: true });
-      const dp = await makePayment(disputed.id, "cleared");
-      const r2 = await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: [dp.id] });
-      expect(r2.status).toBe(422);
-      expect((await json(r2)).error.details.issues[0].code).toBe("open_dispute");
-    } finally {
-      await setFlag("FF_SETTLEMENT_GUARDS", false);
-    }
+      const off = await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: [p2!.id] });
+      expect(off.status).toBe(201);
+      expect((await settlementOf(off)).bankLast4).toBeNull();
+    });
   });
 });
 
 describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
   it("≤ USD 50,000.00 (exactly 5,000,000): one approval → Processing; approve again 409", async () => {
-    const ps = await batch(w.s1, [5_000_000n]);
-    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id) }));
+    const sup = await freshSupplier();
+    const ps = await batch(sup, [5_000_000n]);
+    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: ps.map((p) => p.id) }));
     expect(s.requiresSecondApproval).toBe(false);
     const a = await act(approveRoute, "approve", w.staff.finance.jar, s.id);
     expect(a.status).toBe(200);
@@ -174,8 +185,9 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
   });
 
   it("concurrency: two Finance users approving a one-approval batch at once → one 200, one 409", async () => {
-    const ps = await batch(w.s1, [700_000n]);
-    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id) }));
+    const sup = await freshSupplier();
+    const ps = await batch(sup, [700_000n]);
+    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: ps.map((p) => p.id) }));
     const [a, b] = await Promise.all([act(approveRoute, "approve", w.staff.finance.jar, s.id), act(approveRoute, "approve", w.finance2.jar, s.id)]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     const row = await db.settlement.findUniqueOrThrow({ where: { publicId: s.id } });
@@ -185,10 +197,13 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
   it("BDT batch: net_usd_minor at the FX-03 rate, threshold on USD (500,000,000 BDT → 5,000,000 USD one approval; +100 → two); rate frozen after a later FX change", async () => {
     expect((await setRate(w.staff.finance.jar, "100")).status).toBe(200);
     // The orders were submitted at the same rate (100 BDT per USD → 0.01 stored on each order, T5-28 S1).
-    const atBar = await batch(w.s1, [500_000_000n], "BDT", "0.01");
-    const above = await batch(w.s1, [500_000_100n], "BDT", "0.01");
-    const s1 = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: atBar.map((p) => p.id) }));
-    const s2 = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: above.map((p) => p.id) }));
+    // Two suppliers: with FF_SETTLEMENT_AGGREGATE_THRESHOLD on, one supplier's open batch would count towards the other's bar.
+    const supA = await freshSupplier();
+    const supB = await freshSupplier();
+    const atBar = await batch(supA, [500_000_000n], "BDT", "0.01");
+    const above = await batch(supB, [500_000_100n], "BDT", "0.01");
+    const s1 = await settlementOf(await create(w.staff.finance.jar, { supplierId: supA.publicId, paymentIds: atBar.map((p) => p.id) }));
+    const s2 = await settlementOf(await create(w.staff.finance.jar, { supplierId: supB.publicId, paymentIds: above.map((p) => p.id) }));
     expect(s1).toMatchObject({ currency: "BDT", netUsd: { amountMinor: 5_000_000, currency: "USD" }, fxRateToUsd: "0.01000000", requiresSecondApproval: false });
     expect(s1.fxRateEffectiveAt).not.toBeNull();
     expect(s2).toMatchObject({ netUsd: { amountMinor: 5_000_001 }, requiresSecondApproval: true });
@@ -200,9 +215,14 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
 
   it("T5-28 S1: the bar uses each order's frozen USD rate: an absurd FX-03 rate cannot lift a > $50,000 BDT batch below it", async () => {
     // Orders submitted at 122.5 BDT per USD (0.00816327). 7,000,000.00 BDT ≈ USD 57,142.89 → two approvals.
-    const ps = await batch(w.s1, [700_000_000n], "BDT", "0.00816327");
-    expect((await setRate(w.staff.finance.jar, "100000")).status).toBe(200);
-    const r = await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id) });
+    const sup = await freshSupplier();
+    const ps = await batch(sup, [700_000_000n], "BDT", "0.00816327");
+    // The absurd rate needs FF_FX_RATE_SANITY_BAND off (BR-FIN-25 refuses it when on, D-31). Production keeps the band off
+    // until launch, so the frozen-rate defence must hold on its own.
+    await withFlag("FF_FX_RATE_SANITY_BAND", false, async () => {
+      expect((await setRate(w.staff.finance.jar, "100000")).status).toBe(200);
+    });
+    const r = await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: ps.map((p) => p.id) });
     expect(r.status).toBe(201);
     const s = await settlementOf(r);
     // The live-rate figure is tiny (USD 70.00) but the frozen order rate decides.
@@ -215,31 +235,40 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
     expect((await settlementOf(first)).status).toBe("scheduled");
     expect((await act(approveRoute, "approve", w.staff.finance.jar, s.id)).status).toBe(409);
     expect((await settlementOf(await act(approveRoute, "approve", w.finance2.jar, s.id))).status).toBe("processing");
-    expect((await setRate(w.staff.finance.jar, "100")).status).toBe(200);
+    await withFlag("FF_FX_RATE_SANITY_BAND", false, async () => {
+      expect((await setRate(w.staff.finance.jar, "100")).status).toBe(200);
+    });
   });
 
-  it("FF_SETTLEMENT_AGGREGATE_THRESHOLD (B-103, proposed BR-FIN-26): off → batches under the bar each need one approval; on → open batches of the supplier count", async () => {
-    const lone = await supplierCo();
-    const a = await batch(lone, [3_000_000n]);
-    const b = await batch(lone, [3_000_000n]);
-    const c = await batch(lone, [3_000_000n]);
-    const sa = await settlementOf(await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: a.map((p) => p.id) }));
-    const sb = await settlementOf(await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: b.map((p) => p.id) }));
-    expect([sa.requiresSecondApproval, sb.requiresSecondApproval]).toEqual([false, false]);
-    await setFlag("FF_SETTLEMENT_AGGREGATE_THRESHOLD", true);
-    resetFlagCache();
-    try {
-      // USD 30,000 + the open USD 60,000 → above the bar.
-      const sc = await settlementOf(await create(w.staff.finance.jar, { supplierId: lone.publicId, paymentIds: c.map((p) => p.id) }));
-      expect(sc.requiresSecondApproval).toBe(true);
-    } finally {
-      await setFlag("FF_SETTLEMENT_AGGREGATE_THRESHOLD", false);
-    }
+  it("FF_SETTLEMENT_AGGREGATE_THRESHOLD (B-103, BR-FIN-26, D-31): on → open batches of the supplier count; off → batches under the bar each need one approval", async () => {
+    // Approved default (on outside production): USD 30,000 + the open USD 30,000 → USD 60,000, above the bar.
+    const sup = await freshSupplier();
+    const a = await batch(sup, [3_000_000n]);
+    const b = await batch(sup, [3_000_000n]);
+    const sa = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: a.map((p) => p.id) }));
+    const sb = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: b.map((p) => p.id) }));
+    expect([sa.requiresSecondApproval, sb.requiresSecondApproval]).toEqual([false, true]);
+    const row = await db.settlement.findUniqueOrThrow({ where: { publicId: sb.id } });
+    const created = await db.auditLog.findFirstOrThrow({ where: { entityId: row.id, action: "settlement.created" } });
+    expect(created.metadata).toMatchObject({ openSupplierUsdMinor: 3_000_000 });
+    // Production keeps the flag off until launch: the per-batch bar, frozen at creation. Created by finance2 (this file's
+    // Finance user is near its write rate limit).
+    await withFlag("FF_SETTLEMENT_AGGREGATE_THRESHOLD", false, async () => {
+      const lone = await freshSupplier();
+      const c = await batch(lone, [3_000_000n]);
+      const d = await batch(lone, [3_000_000n]);
+      const sc = await settlementOf(await create(w.finance2.jar, { supplierId: lone.publicId, paymentIds: c.map((p) => p.id) }));
+      const sd = await settlementOf(await create(w.finance2.jar, { supplierId: lone.publicId, paymentIds: d.map((p) => p.id) }));
+      expect([sc.requiresSecondApproval, sd.requiresSecondApproval]).toEqual([false, false]);
+    });
   });
 
   it("STL-05 mark paid: reference required; payments → Settled; audit rows; BR-NOT-09 notices to supplier, buyer, Finance", async () => {
-    const ps = await batch(w.s1, [300_000n, 400_000n]);
-    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id) }));
+    const sup = await freshSupplier();
+    const members = { owner: await supplierMember(sup.id, "owner"), manager: await supplierMember(sup.id, "manager"), finance: await supplierMember(sup.id, "finance") };
+    await supplierMember(sup.id, "sales"); // not a BR-NOT-09 recipient
+    const ps = await batch(sup, [300_000n, 400_000n]);
+    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: ps.map((p) => p.id) }));
     expect((await act(paidRoute, "mark-paid", w.staff.finance.jar, s.id, { reference: "BEFTN-001" })).status).toBe(409); // still Scheduled
     await act(approveRoute, "approve", w.staff.finance.jar, s.id);
     expect((await act(paidRoute, "mark-paid", w.staff.finance.jar, s.id, {})).status).toBe(422);
@@ -255,15 +284,16 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
     const row = await db.settlement.findUniqueOrThrow({ where: { publicId: s.id } });
     expect(await auditOf(row.id)).toEqual(["settlement.created", "settlement.approved", "settlement.paid"]);
     const supplierNotes = await db.notification.findMany({ where: { type: "settlement.paid_supplier", data: { path: ["settlementId"], equals: s.id } } });
-    expect(supplierNotes.map((n) => n.userId).sort()).toEqual([w.sup.owner.id, w.sup.manager.id, w.sup.finance.id].sort());
+    expect(supplierNotes.map((n) => n.userId).sort()).toEqual([members.owner.id, members.manager.id, members.finance.id].sort());
     expect(await db.notification.count({ where: { type: "settlement.paid_buyer", userId: w.aOwner.id } })).toBeGreaterThanOrEqual(2);
     expect(await db.notification.count({ where: { type: "settlement.paid_finance", data: { path: ["settlementId"], equals: s.id } } })).toBeGreaterThanOrEqual(2);
     expect((await act(paidRoute, "mark-paid", w.staff.finance.jar, s.id, { reference: "BEFTN-002" })).status).toBe(409);
   });
 
   it("STL-06 failed (reason, Super Admin alert BR-NOT-14) → STL-07 retry (retry_count + 1, approvals stand) → paid; illegal moves 409", async () => {
-    const ps = await batch(w.s1, [200_000n]);
-    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id) }));
+    const sup = await freshSupplier();
+    const ps = await batch(sup, [200_000n]);
+    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: ps.map((p) => p.id) }));
     expect((await act(retryRoute, "retry", w.staff.finance.jar, s.id)).status).toBe(409);
     await act(approveRoute, "approve", w.staff.finance.jar, s.id);
     expect((await act(failedRoute, "mark-failed", w.staff.finance.jar, s.id, {})).status).toBe(422);
@@ -283,7 +313,7 @@ describe("STL-04 two-person rule (BR-FIN-04, B-15) and STL-05…07", () => {
 
 describe("STL-01 / STL-03 / STL-08 / STL-09 / STL-10", () => {
   it("STL-01 list with filters and statusCounts; STL-03 unknown / malformed 404; Disputes and parties 403", async () => {
-    const sup = await supplierCo();
+    const sup = await freshSupplier();
     const [p1] = await batch(sup, [100_000n]);
     const [p2] = await batch(sup, [5_100_000n]);
     const a = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: [p1!.id] }));
@@ -303,26 +333,24 @@ describe("STL-01 / STL-03 / STL-08 / STL-09 / STL-10", () => {
   });
 
   it("STL-08 reconcile is 404 while FF_BANK_RECONCILIATION is off; with it on a Paid batch records settlement.reconciled, others 409", async () => {
-    const ps = await batch(w.s1, [150_000n]);
-    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id) }));
+    const sup = await freshSupplier();
+    const ps = await batch(sup, [150_000n]);
+    const s = await settlementOf(await create(w.staff.finance.jar, { supplierId: sup.publicId, paymentIds: ps.map((p) => p.id) }));
     const body = { statementReference: "STMT-2026-11", matchedAmountMinor: 150_000 };
+    // FF_BANK_RECONCILIATION (B-18) is not in the D-31 approved list: still off by default.
     expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(404);
-    await setFlag("FF_BANK_RECONCILIATION", true);
-    resetFlagCache();
-    try {
+    await withFlag("FF_BANK_RECONCILIATION", true, async () => {
       expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(409);
       await act(approveRoute, "approve", w.staff.finance.jar, s.id);
       await act(paidRoute, "mark-paid", w.staff.finance.jar, s.id, { reference: "BEFTN-REC" });
       expect((await act(reconcileRoute, "reconcile", w.staff.finance.jar, s.id, body)).status).toBe(200);
       const row = await db.settlement.findUniqueOrThrow({ where: { publicId: s.id } });
       expect((await auditOf(row.id)).at(-1)).toBe("settlement.reconciled");
-    } finally {
-      await setFlag("FF_BANK_RECONCILIATION", false);
-    }
+    });
   });
 
   it("STL-09 exceptions: holds, refunds, C5-1 cancelled-order payments, failed and awaiting-second-approval batches, oldest first", async () => {
-    const sup = await supplierCo();
+    const sup = await freshSupplier();
     const held = await makePayment((await makeOrder(w, "delivered", { supplier: sup.id })).id, "on_hold", { hold: { source: "finance", from: "pending_clearance" } });
     const cancelled = await makePayment((await makeOrder(w, "cancelled", { supplier: sup.id })).id, "awaiting", { eligibleAt: null });
     const refunded = await makePayment((await makeOrder(w, "completed", { supplier: sup.id })).id, "partially_refunded", { receivedAt: new Date(), received: 1_050_000n });
@@ -404,15 +432,17 @@ describe("FX-02 / FX-03 (WF-103, BR-FIN-15, D-07)", () => {
     }
   });
 
-  it("FF_FX_RATE_SANITY_BAND (B-102, proposed BR-FIN-25): off → any positive rate; on → outside ±50% of the rate in force 422 rate_out_of_band", async () => {
+  it("FF_FX_RATE_SANITY_BAND (B-102, BR-FIN-25, D-31): on → outside ±50% of the rate in force 422 rate_out_of_band; off → any positive rate", async () => {
     // A fresh Finance user (this file's Finance user is near its write rate limit); its FX rows are removed afterwards.
     const fin = await staffWith2fa(["finance"], `fx-band-${randomUUID().slice(0, 6)}`);
     try {
-      expect((await setRate(fin.jar, "100")).status).toBe(200);
-      expect((await setRate(fin.jar, "100000")).status).toBe(200);
-      expect((await setRate(fin.jar, "100")).status).toBe(200);
-      await setFlag("FF_FX_RATE_SANITY_BAND", true);
-      resetFlagCache();
+      // Production keeps the band off until launch: any positive rate.
+      await withFlag("FF_FX_RATE_SANITY_BAND", false, async () => {
+        expect((await setRate(fin.jar, "100")).status).toBe(200);
+        expect((await setRate(fin.jar, "100000")).status).toBe(200);
+        expect((await setRate(fin.jar, "100")).status).toBe(200);
+      });
+      // Approved default (on outside production).
       for (const rate of ["151", "49.99", "100000"]) {
         const r = await setRate(fin.jar, rate);
         expect(r.status, rate).toBe(422);
@@ -421,7 +451,6 @@ describe("FX-02 / FX-03 (WF-103, BR-FIN-15, D-07)", () => {
       expect((await setRate(fin.jar, "150")).status).toBe(200);
       expect((await setRate(fin.jar, "75")).status).toBe(200);
     } finally {
-      await setFlag("FF_FX_RATE_SANITY_BAND", false);
       await db.fxRate.deleteMany({ where: { createdById: fin.id } });
     }
   });

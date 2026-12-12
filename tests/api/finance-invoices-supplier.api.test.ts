@@ -43,6 +43,7 @@ import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { call, db, json, type Jar } from "./_helpers";
 import { staffWith2fa } from "./_staff";
+import { withFlag } from "./_verification";
 import {
   DAY,
   bankAccount,
@@ -101,13 +102,19 @@ describe("INV-04 issue invoice record (CTO D6)", () => {
       amount: { amountMinor: 1_050_000, currency: "USD" },
       masked: false,
       paymentStatus: "pending_clearance",
-      status: null,
+      // BR-FIN-23 (FF_INVOICE_STATUS on outside production, B-98 / D-31): nothing received yet, no due date → Unpaid.
+      status: "unpaid",
       dueAt: null,
       issuedBy: { id: w.staff.finance.id },
       file: { uploadId: up.id, contentUrl: `/api/v1/uploads/${up.id}/content` },
       payment: { status: "pending_clearance" },
     });
     expect(inv.history.map((h) => h.action)).toEqual(["invoice.created"]);
+    // Production keeps FF_INVOICE_STATUS off until launch: no invoice status, the order payment status is shown beside it.
+    await withFlag("FF_INVOICE_STATUS", false, async () => {
+      const off = adminInvoiceSchema.parse(await json(await get(adminInvoice, w.staff.finance.jar, `/api/v1/admin/finance/invoices/${inv.id}`, ip(inv.id))));
+      expect(off).toMatchObject({ status: null, dueAt: null, paymentStatus: "pending_clearance" });
+    });
     expect(await db.fileObject.findUniqueOrThrow({ where: { id: up.id } })).toMatchObject({ status: "attached", attachedType: "Invoice" });
     const up2 = await invoiceUpload(w.staff.finance.id);
     const dup = await issue(w.staff.finance.jar, { ...body, uploadId: up2.id });
@@ -134,7 +141,21 @@ describe("INV-04 issue invoice record (CTO D6)", () => {
     expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79" })).status).toBe(422);
     expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79", uploadId: up.id, documentId: doc.id })).status).toBe(422);
     expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79", type: "platform_fee", uploadId: up.id })).status).toBe(422);
-    expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79", uploadId: up.id, dueAt: new Date(Date.now() + 30 * DAY).toISOString() })).status).toBe(422);
+    // dueAt: accepted with FF_INVOICE_STATUS on (BR-FIN-23, B-98 / D-31; Overdue when unpaid after it); before the issue
+    // date 422; refused (422 not_available) with the flag off, as production keeps it until launch.
+    const dueAt = new Date(Date.now() + 30 * DAY).toISOString();
+    const early = await issue(w.staff.finance.jar, { ...base, number: "CI-79", uploadId: up.id, dueAt: new Date(Date.now() - 30 * DAY).toISOString() });
+    expect(early.status).toBe(422);
+    expect((await json(early)).error.details.issues[0]).toMatchObject({ path: "dueAt", code: "before_issue" });
+    await withFlag("FF_INVOICE_STATUS", false, async () => {
+      const off = await issue(w.staff.finance.jar, { ...base, number: "CI-79", uploadId: up.id, dueAt });
+      expect(off.status).toBe(422);
+      expect((await json(off)).error.details.issues[0]).toMatchObject({ path: "dueAt", code: "not_available" });
+    });
+    const dueUp = await invoiceUpload(w.staff.finance.id);
+    const due = await issue(w.staff.finance.jar, { ...base, number: "CI-82", uploadId: dueUp.id, dueAt });
+    expect(due.status).toBe(201);
+    expect(adminInvoiceSchema.parse(await json(due))).toMatchObject({ dueAt, status: "unpaid" });
     const foreign = await invoiceUpload(w.finance2.id);
     expect((await issue(w.staff.finance.jar, { ...base, number: "CI-79", uploadId: foreign.id })).status).toBe(422);
     const png = await invoiceUpload(w.staff.finance.id, { mime: "image/png" });
@@ -365,9 +386,8 @@ describe("impersonation, CRON-06, BR-FIN-22", () => {
     const e = await eligiblePayment(w);
     expect((await call(cronRoute, "/api/cron/clearance-eligibility", { headers: auth, origin: null })).status).toBe(404);
     expect((await db.payment.findUniqueOrThrow({ where: { id: e.payment.id } })).status).toBe("pending_clearance");
-    await setFlag("FF_AUTO_CLEAR", true);
-    resetFlagCache();
-    try {
+    // FF_AUTO_CLEAR (B-14) is not in the D-31 approved list: still off by default.
+    await withFlag("FF_AUTO_CLEAR", true, async () => {
       expect((await call(cronRoute, "/api/cron/clearance-eligibility", { origin: null })).status).toBe(401);
       expect((await call(cronRoute, "/api/cron/clearance-eligibility", { headers: { authorization: "Bearer wrong" }, origin: null })).status).toBe(401);
       // T5-13: the payment `clear` and order `clear_payment` rows accept `system` with the flag on.
@@ -376,39 +396,36 @@ describe("impersonation, CRON-06, BR-FIN-22", () => {
       const body = await json(r);
       expect(body.affectedIds).toContain(e.order.publicId);
       expect(await db.payment.findUniqueOrThrow({ where: { id: e.payment.id } })).toMatchObject({ status: "cleared", clearedById: null });
-      expect((await db.order.findUniqueOrThrow({ where: { id: e.order.id } })).status).toBe("completed");
+      // FF_COMPLETE_ON_SETTLEMENT on (B-12, D-31): the order stops at Payment Cleared until its settlement is Paid.
+      expect((await db.order.findUniqueOrThrow({ where: { id: e.order.id } })).status).toBe("payment_cleared");
       const audit = await db.auditLog.findFirstOrThrow({ where: { entityId: e.payment.id, action: "payment.cleared" } });
       expect(audit.actorId).toBeNull();
       // Idempotent: a second run clears nothing twice.
       const again = await json(await call(cronRoute, "/api/cron/clearance-eligibility", { headers: auth, origin: null }));
       expect(again.affectedIds).not.toContain(e.order.publicId);
-    } finally {
-      await setFlag("FF_AUTO_CLEAR", false);
-    }
+    });
   });
 
-  it("BR-FIN-22 (FF_BANK_CHANGE_ALERTS): off → no alert; on → replacing the payout account alerts Owner and Finance only (last 4)", async () => {
+  it("BR-FIN-22 (FF_BANK_CHANGE_ALERTS, B-58 / D-31): on → replacing the payout account alerts Owner and Finance only (last 4); off → no alert", async () => {
     const s = await (await import("./_finance")).supplierCo();
     const owner = await supplierMember(s.id, "owner");
     const finance = await supplierMember(s.id, "finance");
     const sales = await supplierMember(s.id, "sales");
     const put = (acct: string) =>
       send(putBank, owner.jar, "/api/v1/supplier/company/bank-account", {}, { accountName: "Fictional Ltd", accountNumber: acct, bankName: "Fictional Bank", branchName: "Motijheel" }, { method: "PUT", key: null });
-    expect((await put("1111222233")).status).toBe(200);
-    expect((await put("1111224444")).status).toBe(200);
-    expect(await db.notification.count({ where: { type: "supplier.bank_changed", userId: { in: [owner.id, finance.id, sales.id] } } })).toBe(0);
-    await setFlag("FF_BANK_CHANGE_ALERTS", true);
-    resetFlagCache();
-    try {
-      expect((await put("1111225555")).status).toBe(200);
-      const notes = await db.notification.findMany({ where: { type: "supplier.bank_changed", userId: { in: [owner.id, finance.id, sales.id] } } });
-      expect(notes.map((n) => n.userId).sort()).toEqual([owner.id, finance.id].sort());
-      // BR-FIN-22: the old and the new account, last 4 digits only (BR-FIN-14).
-      expect(notes[0]!.body).toContain("Account ending 4444 was replaced by account ending 5555.");
-      expect(notes[0]!.body).not.toContain("1111225555");
-      expect(notes[0]!.body).not.toContain("1111224444");
-    } finally {
-      await setFlag("FF_BANK_CHANGE_ALERTS", false);
-    }
+    // Production keeps the flag off until launch: changes are audit-logged only, nobody is alerted.
+    await withFlag("FF_BANK_CHANGE_ALERTS", false, async () => {
+      expect((await put("1111222233")).status).toBe(200);
+      expect((await put("1111224444")).status).toBe(200);
+      expect(await db.notification.count({ where: { type: "supplier.bank_changed", userId: { in: [owner.id, finance.id, sales.id] } } })).toBe(0);
+    });
+    // Approved default (on outside production).
+    expect((await put("1111225555")).status).toBe(200);
+    const notes = await db.notification.findMany({ where: { type: "supplier.bank_changed", userId: { in: [owner.id, finance.id, sales.id] } } });
+    expect(notes.map((n) => n.userId).sort()).toEqual([owner.id, finance.id].sort());
+    // BR-FIN-22: the old and the new account, last 4 digits only (BR-FIN-14).
+    expect(notes[0]!.body).toContain("Account ending 4444 was replaced by account ending 5555.");
+    expect(notes[0]!.body).not.toContain("1111225555");
+    expect(notes[0]!.body).not.toContain("1111224444");
   });
 });

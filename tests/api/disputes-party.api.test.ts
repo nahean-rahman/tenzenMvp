@@ -89,29 +89,44 @@ describe("DSP-01 buyer intake", () => {
     expect(await noticesOf(d.id, w.sup.viewer.id)).toHaveLength(0);
   });
 
-  it("BR-DSP-04: outside In Transit / Delivered is 409 invalid_state_transition (entity order, open_dispute); nothing written", async () => {
-    for (const status of ["processing", "completed", "accepted"] as const) {
+  it("BR-DSP-05 (FF_DISPUTE_WINDOW_EXTENDED, B-11, D-31): the buyer opens from Accepted through Payment Cleared; outside 409 invalid_state_transition; off: BR-DSP-04 In Transit / Delivered only", async () => {
+    // Approved default (on outside production).
+    for (const status of ["pending_supplier_acceptance", "completed", "cancelled"] as const) {
       const order = await makeOrder(w, status);
       const res = await open("buyer", w.buyer.owner.jar, order.publicId);
       expect(res.status, status).toBe(409);
       expect((await json(res)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "order", attemptedAction: "open_dispute" });
       expect(await db.dispute.count({ where: { orderId: order.id } })).toBe(0);
     }
-    const inTransit = await makeOrder(w, "in_transit");
-    expect((await open("buyer", w.buyer.owner.jar, inTransit.publicId)).status).toBe(201);
+    for (const status of ["accepted", "processing", "payment_cleared"] as const) {
+      const order = await makeOrder(w, status);
+      expect((await open("buyer", w.buyer.owner.jar, order.publicId)).status, status).toBe(201);
+    }
+    // Production keeps the flag off until launch: the approved minimum BR-DSP-04 (In Transit / Delivered).
+    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", false, async () => {
+      for (const status of ["processing", "completed", "accepted"] as const) {
+        const order = await makeOrder(w, status);
+        const res = await open("buyer", w.buyer.owner.jar, order.publicId);
+        expect(res.status, status).toBe(409);
+        expect((await json(res)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "order", attemptedAction: "open_dispute" });
+        expect(await db.dispute.count({ where: { orderId: order.id } })).toBe(0);
+      }
+      const inTransit = await makeOrder(w, "in_transit");
+      expect((await open("buyer", w.buyer.owner.jar, inTransit.publicId)).status).toBe(201);
+    });
   });
 
-  it("CTO D7 (B-11 off): a second open dispute on the same order is allowed; with FF_DISPUTE_WINDOW_EXTENDED it is 409 already_exists", async () => {
+  it("BR-DSP-05 (B-11, D-31): a second open dispute on the same order is 409 already_exists; off (CTO D7): allowed", async () => {
     const { order } = await openedByBuyer();
-    expect((await open("buyer", w.buyer.owner.jar, order.publicId)).status).toBe(201);
-    expect(await db.dispute.count({ where: { orderId: order.id } })).toBe(2);
-    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", true, async () => {
-      const again = await open("buyer", w.buyer.owner.jar, order.publicId);
-      expect(again.status).toBe(409);
-      expect((await json(again)).error.details.reason).toBe("already_exists");
-      // Extended window: Accepted is now open for the buyer.
-      const accepted = await makeOrder(w, "accepted");
-      expect((await open("buyer", w.buyer.owner.jar, accepted.publicId)).status).toBe(201);
+    // Approved default (on outside production).
+    const again = await open("buyer", w.buyer.owner.jar, order.publicId);
+    expect(again.status).toBe(409);
+    expect((await json(again)).error.details.reason).toBe("already_exists");
+    expect(await db.dispute.count({ where: { orderId: order.id } })).toBe(1);
+    // Production keeps the flag off until launch: several open disputes per order (CTO D7).
+    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", false, async () => {
+      expect((await open("buyer", w.buyer.owner.jar, order.publicId)).status).toBe(201);
+      expect(await db.dispute.count({ where: { orderId: order.id } })).toBe(2);
     });
   });
 
@@ -153,7 +168,7 @@ describe("DSP-01 buyer intake", () => {
 });
 
 describe("DSP-02 supplier intake", () => {
-  it("owner and manager open at any non-terminal status; sales / logistics / finance 403; terminal 409; other supplier 404", async () => {
+  it("owner and manager open from Accepted through Payment Cleared (BR-DSP-05, D-31; off: any non-terminal status); sales / logistics / finance 403; terminal 409; other supplier 404", async () => {
     const processing = await makeOrder(w, "processing");
     const r = await open("supplier", w.sup.manager.jar, processing.publicId, { category: "payment_issue", description: "Deposit not received after 10 days (fictional)." });
     expect(r.status).toBe(201);
@@ -163,8 +178,17 @@ describe("DSP-02 supplier intake", () => {
     // The buyer side is notified (owner and manager hold buyer.disputes.manage).
     expect((await noticesOf(d.id, w.buyer.owner.id)).length).toBeGreaterThan(0);
 
+    // FF_DISPUTE_WINDOW_EXTENDED on (approved default): Pending Supplier Acceptance is before the window.
     const pending = await makeOrder(w, "pending_supplier_acceptance");
-    expect((await open("supplier", w.sup.owner.jar, pending.publicId)).status).toBe(201);
+    const early = await open("supplier", w.sup.owner.jar, pending.publicId);
+    expect(early.status).toBe(409);
+    expect((await json(early)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "order", attemptedAction: "open_dispute", currentStatus: "pending_supplier_acceptance" });
+    const cleared = await makeOrder(w, "payment_cleared");
+    expect((await open("supplier", w.sup.owner.jar, cleared.publicId)).status).toBe(201);
+    // Production keeps the flag off until launch: BR-DSP-04, any non-terminal status.
+    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", false, async () => {
+      expect((await open("supplier", w.sup.owner.jar, pending.publicId)).status).toBe(201);
+    });
     for (const role of ["sales", "logistics", "finance", "viewer"] as const) {
       expect((await open("supplier", w.sup[role].jar, processing.publicId)).status, role).toBe(403);
     }
@@ -263,19 +287,20 @@ describe("DSP-05 / DSP-06 replies", () => {
     expect((await json(res)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "dispute", currentStatus: "closed" });
   });
 
-  it("FF_DISPUTE_PARTY_RESUME: a reply from the named party moves Waiting for Information → Investigating (dispute.resumed); off: unchanged", async () => {
+  it("FF_DISPUTE_PARTY_RESUME (B-31, D-31): a reply from the named party moves Waiting for Information → Investigating (dispute.resumed); off: unchanged", async () => {
     const { d, row } = await openedByBuyer();
     await admin(startRoute, "start-investigation", w.staff.disputes.jar, d.id);
     expect((await admin(requestInfoRoute, "request-info", w.staff.disputes.jar, d.id, { from: "supplier", message: "Send the packing list please." })).status).toBe(200);
-    await msg("supplier", w.sup.sales.jar, d.id, { body: "Attached shortly." });
-    expect((await disputeRow(d.id)).status).toBe("waiting_info");
-    await withFlag("FF_DISPUTE_PARTY_RESUME", true, async () => {
-      // The other party's reply does not resume.
-      const b = await msg("buyer", w.buyer.owner.jar, d.id, { body: "Waiting on them too." });
-      expect(disputeMessageResultSchema.parse(await json(b)).status).toBe("waiting_info");
-      const s = await msg("supplier", w.sup.logistics.jar, d.id, { body: "Here is the packing list." });
-      expect(disputeMessageResultSchema.parse(await json(s)).status).toBe("investigating");
+    // Production keeps the flag off until launch: Disputes staff move the status manually.
+    await withFlag("FF_DISPUTE_PARTY_RESUME", false, async () => {
+      await msg("supplier", w.sup.sales.jar, d.id, { body: "Attached shortly." });
+      expect((await disputeRow(d.id)).status).toBe("waiting_info");
     });
+    // Approved default (on outside production). The other party's reply does not resume.
+    const b = await msg("buyer", w.buyer.owner.jar, d.id, { body: "Waiting on them too." });
+    expect(disputeMessageResultSchema.parse(await json(b)).status).toBe("waiting_info");
+    const s = await msg("supplier", w.sup.logistics.jar, d.id, { body: "Here is the packing list." });
+    expect(disputeMessageResultSchema.parse(await json(s)).status).toBe("investigating");
     expect(await disputeRow(d.id)).toMatchObject({ status: "investigating", infoRequestedFrom: null, infoRequestedAt: null });
     expect(await auditOf(row.id)).toContain("dispute.resumed");
   });
@@ -316,10 +341,12 @@ describe("DSP-07 / DSP-08 evidence", () => {
 });
 
 describe("DSP-09 / DSP-10 appeal (FF_DISPUTE_APPEAL, B-31)", () => {
-  it("404 while the flag is off", async () => {
+  it("404 while the flag is off (production keeps it off until launch, D-31)", async () => {
     const { d } = await openedByBuyer();
-    expect((await appeal("buyer", w.buyer.owner.jar, d.id)).status).toBe(404);
-    expect((await appeal("supplier", w.sup.sales.jar, d.id)).status).toBe(404);
+    await withFlag("FF_DISPUTE_APPEAL", false, async () => {
+      expect((await appeal("buyer", w.buyer.owner.jar, d.id)).status).toBe(404);
+      expect((await appeal("supplier", w.sup.sales.jar, d.id)).status).toBe(404);
+    });
   });
 
   it("flag on: within 7 days of resolved_at → Investigating and the dispute hold returns; later → 409", async () => {

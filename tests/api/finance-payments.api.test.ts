@@ -43,9 +43,9 @@ import {
   makeWorld,
   resolvedDispute,
   send,
-  setFlag,
   type World,
 } from "./_finance";
+import { withFlag } from "./_verification";
 
 let w: World;
 beforeAll(async () => {
@@ -154,7 +154,7 @@ describe("PAY-02 / PAY-04 / PAY-09 / PAY-01 reads: roles, filters, contract shap
 });
 
 describe("PAY-05 clear (CTO D2, D4)", () => {
-  it("eligible at exactly clearance_eligible_at: payment Cleared, order Payment Cleared → Completed, audit rows, notices; not before (409 not_yet)", async () => {
+  it("eligible at exactly clearance_eligible_at: payment Cleared, order Payment Cleared (Completed waits for the settlement, B-12 / D-31), audit rows, notices; not before (409 not_yet)", async () => {
     const at = new Date(Date.now() + 60_000); // inside the 30-minute staff idle window
     const early = await eligiblePayment(w, { eligibleAt: new Date(at.getTime() + 1) });
     const { order, payment } = await eligiblePayment(w, { eligibleAt: at });
@@ -165,13 +165,14 @@ describe("PAY-05 clear (CTO D2, D4)", () => {
     const r = await clear(w.staff.finance.jar, payment.id, { note: "Bank confirmed (fictional)" });
     expect(r.status).toBe(200);
     const body = clearPaymentResultSchema.parse(await json(r));
-    expect(body).toMatchObject({ order: { id: order.publicId, status: "completed" }, receiptRecorded: false, payment: { status: "cleared" } });
+    // FF_COMPLETE_ON_SETTLEMENT on (approved default outside production): the order stops at Payment Cleared.
+    expect(body).toMatchObject({ order: { id: order.publicId, status: "payment_cleared" }, receiptRecorded: false, payment: { status: "cleared" } });
     expect(await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({ status: "cleared", clearedById: w.staff.finance.id });
-    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("completed");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("payment_cleared");
     expect(await auditOf(payment.id)).toEqual(["payment.cleared"]);
-    expect(await auditOf(order.id)).toEqual(["order.payment_cleared", "order.completed"]);
+    expect(await auditOf(order.id)).toEqual(["order.payment_cleared"]);
     const events = await db.orderEvent.findMany({ where: { orderId: order.id, kind: "status_changed" }, orderBy: { occurredAt: "asc" } });
-    expect(events.map((e) => e.toStatus)).toEqual(["payment_cleared", "completed"]);
+    expect(events.map((e) => e.toStatus)).toEqual(["payment_cleared"]);
     // BR-NOT-09: buyer + supplier members and Finance staff.
     const types = (await db.notification.findMany({ where: { data: { path: ["orderId"], equals: order.publicId } } })).map((n) => n.type);
     expect(types).toEqual(expect.arrayContaining(["payment.cleared_buyer", "payment.cleared_supplier", "payment.cleared_finance"]));
@@ -202,19 +203,18 @@ describe("PAY-05 clear (CTO D2, D4)", () => {
     const [a, b] = await Promise.all([clear(w.staff.finance.jar, payment.id), clear(w.finance2.jar, payment.id)]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect(await auditOf(payment.id)).toEqual(["payment.cleared"]);
-    expect(await auditOf(order.id)).toEqual(["order.payment_cleared", "order.completed"]);
+    expect(await auditOf(order.id)).toEqual(["order.payment_cleared"]);
   });
 
-  it("FF_COMPLETE_ON_SETTLEMENT on (B-12): the order stops at Payment Cleared", async () => {
-    await setFlag("FF_COMPLETE_ON_SETTLEMENT", true);
-    resetFlagCache();
-    try {
+  it("FF_COMPLETE_ON_SETTLEMENT off (B-12; production until launch, D-31): the system completes the order right after Payment Cleared", async () => {
+    await withFlag("FF_COMPLETE_ON_SETTLEMENT", false, async () => {
       const { order, payment } = await eligiblePayment(w);
       const body = clearPaymentResultSchema.parse(await json(await clear(w.staff.finance.jar, payment.id)));
-      expect(body.order).toEqual({ id: order.publicId, status: "payment_cleared" });
-    } finally {
-      await setFlag("FF_COMPLETE_ON_SETTLEMENT", false);
-    }
+      expect(body.order).toEqual({ id: order.publicId, status: "completed" });
+      expect(await auditOf(order.id)).toEqual(["order.payment_cleared", "order.completed"]);
+      const events = await db.orderEvent.findMany({ where: { orderId: order.id, kind: "status_changed" }, orderBy: { occurredAt: "asc" } });
+      expect(events.map((e) => e.toStatus)).toEqual(["payment_cleared", "completed"]);
+    });
   });
 });
 
@@ -254,7 +254,7 @@ describe("PAY-06 / PAY-07 holds (CTO D3)", () => {
     expect(await auditOf(fHold.id)).toEqual(["payment.hold_source_changed"]);
   });
 
-  it("T5-28 R1: a Finance hold from Received survives delivery confirmation, then releases into Pending Clearance (+3 d) → clear → Completed", async () => {
+  it("T5-28 R1: a Finance hold from Received survives delivery confirmation, then releases into Pending Clearance (+3 d) → clear → Payment Cleared", async () => {
     const order = await makeOrder(w, "delivered");
     await db.order.update({ where: { id: order.id }, data: { deliveryConfirmedAt: null } });
     const p = await makePayment(order.id, "on_hold", { hold: { source: "finance", from: "received" }, receivedAt: new Date(Date.now() - 6 * DAY), eligibleAt: null });
@@ -275,7 +275,8 @@ describe("PAY-06 / PAY-07 holds (CTO D3)", () => {
     expect(adminPaymentSchema.parse(await json(rel))).toMatchObject({ status: "pending_clearance", hold: null, clearance: { eligible: true } });
     const r = await clear(w.staff.finance.jar, p.id);
     expect(r.status).toBe(200);
-    expect(clearPaymentResultSchema.parse(await json(r))).toMatchObject({ payment: { status: "cleared" }, order: { status: "completed" } });
+    // FF_COMPLETE_ON_SETTLEMENT on (B-12, D-31): Completed waits for the settlement.
+    expect(clearPaymentResultSchema.parse(await json(r))).toMatchObject({ payment: { status: "cleared" }, order: { status: "payment_cleared" } });
     expect(await auditOf(p.id)).toEqual(["payment.hold_from_status_changed", "payment.released", "payment.cleared"]);
   });
 });
