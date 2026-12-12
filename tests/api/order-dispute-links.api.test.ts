@@ -101,7 +101,7 @@ describe("ORD-06 / SORD-02 `disputes` and the intake actions (T5-19, BR-DSP-03/0
     });
   });
 
-  it("reportIssue: supplier owner / manager at any non-terminal status; other roles never", async () => {
+  it("reportIssue: supplier owner / manager at any non-terminal status from Accepted (B-104); other roles never", async () => {
     for (const status of ["accepted", "processing", "delivered"] as const) {
       const o = await makeOrder(w, status);
       expect((await supplierOrder(w.sup.owner.jar, o.publicId)).actions.reportIssue, status).toBe(true);
@@ -109,7 +109,7 @@ describe("ORD-06 / SORD-02 `disputes` and the intake actions (T5-19, BR-DSP-03/0
       for (const role of ["sales", "logistics", "finance", "viewer"] as const)
         expect((await supplierOrder(w.sup[role].jar, o.publicId)).actions.reportIssue, `${role} ${status}`).toBe(false);
     }
-    for (const status of ["completed", "cancelled", "rejected"] as const) {
+    for (const status of ["pending_supplier_acceptance", "completed", "cancelled", "rejected"] as const) {
       const o = await makeOrder(w, status);
       expect((await supplierOrder(w.sup.owner.jar, o.publicId)).actions.reportIssue, status).toBe(false);
     }

@@ -130,6 +130,23 @@ describe("DSP-01 buyer intake", () => {
     });
   });
 
+  it("B-105: a claimed amount above the order total is 422 exceeds_order_total on DSP-01 and DSP-02; nothing written; equal to the total opens", async () => {
+    // makeOrder totals 1,050,000 minor units (see the 201 test above).
+    for (const side of ["buyer", "supplier"] as const) {
+      const order = await makeOrder(w, "delivered");
+      const jar = side === "buyer" ? w.buyer.owner.jar : w.sup.owner.jar;
+      const over = await open(side, jar, order.publicId, { ...body, amountClaimedMinor: 1_050_001 });
+      expect(over.status, side).toBe(422);
+      const err = (await json(over)).error;
+      expect(err.details.reason, side).toBe("exceeds_order_total");
+      expect(err.details.issues[0]).toMatchObject({ path: "amountClaimedMinor", code: "exceeds_order_total" });
+      expect(await db.dispute.count({ where: { orderId: order.id } })).toBe(0);
+      expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).hasOpenDispute).toBe(false);
+      const equal = await open(side, jar, order.publicId, { ...body, amountClaimedMinor: 1_050_000 });
+      expect(equal.status, side).toBe(201);
+    }
+  });
+
   it("roles and tenancy: buyer viewer 403, supplier member 403 (no buyer key), another buyer company 404, unknown order 404", async () => {
     const order = await makeOrder(w, "delivered");
     expect((await open("buyer", w.buyer.viewer.jar, order.publicId)).status).toBe(403);
@@ -168,7 +185,7 @@ describe("DSP-01 buyer intake", () => {
 });
 
 describe("DSP-02 supplier intake", () => {
-  it("owner and manager open from Accepted through Payment Cleared (BR-DSP-05, D-31; off: any non-terminal status); sales / logistics / finance 403; terminal 409; other supplier 404", async () => {
+  it("owner and manager open from Accepted at any non-terminal status (B-104); sales / logistics / finance 403; Pending / terminal 409; Draft and other supplier 404", async () => {
     const processing = await makeOrder(w, "processing");
     const r = await open("supplier", w.sup.manager.jar, processing.publicId, { category: "payment_issue", description: "Deposit not received after 10 days (fictional)." });
     expect(r.status).toBe(201);
@@ -178,20 +195,24 @@ describe("DSP-02 supplier intake", () => {
     // The buyer side is notified (owner and manager hold buyer.disputes.manage).
     expect((await noticesOf(d.id, w.buyer.owner.id)).length).toBeGreaterThan(0);
 
-    // FF_DISPUTE_WINDOW_EXTENDED on (approved default): Pending Supplier Acceptance is before the window.
-    const pending = await makeOrder(w, "pending_supplier_acceptance");
-    const early = await open("supplier", w.sup.owner.jar, pending.publicId);
-    expect(early.status).toBe(409);
-    expect((await json(early)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "order", attemptedAction: "open_dispute", currentStatus: "pending_supplier_acceptance" });
-    const cleared = await makeOrder(w, "payment_cleared");
-    expect((await open("supplier", w.sup.owner.jar, cleared.publicId)).status).toBe(201);
-    // Production keeps the flag off until launch: BR-DSP-04, any non-terminal status.
-    await withFlag("FF_DISPUTE_WINDOW_EXTENDED", false, async () => {
-      expect((await open("supplier", w.sup.owner.jar, pending.publicId)).status).toBe(201);
-    });
+    // B-104 (approved D-31, no flag): the supplier window starts at Accepted, with FF_DISPUTE_WINDOW_EXTENDED on or off.
+    for (const extended of [false, true]) {
+      await withFlag("FF_DISPUTE_WINDOW_EXTENDED", extended, async () => {
+        const pending = await makeOrder(w, "pending_supplier_acceptance");
+        const refused = await open("supplier", w.sup.owner.jar, pending.publicId);
+        expect(refused.status, `pending, extended ${extended}`).toBe(409);
+        expect((await json(refused)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "order", attemptedAction: "open_dispute", currentStatus: "pending_supplier_acceptance" });
+        expect(await db.dispute.count({ where: { orderId: pending.id } })).toBe(0);
+        const accepted = await makeOrder(w, "accepted");
+        expect((await open("supplier", w.sup.owner.jar, accepted.publicId)).status, `accepted, extended ${extended}`).toBe(201);
+      });
+    }
     for (const role of ["sales", "logistics", "finance", "viewer"] as const) {
       expect((await open("supplier", w.sup[role].jar, processing.publicId)).status, role).toBe(403);
     }
+    // A Draft is the buyer's alone: the supplier can't read it (404), so it never reaches the window check.
+    const draft = await makeOrder(w, "draft");
+    expect((await open("supplier", w.sup.owner.jar, draft.publicId)).status).toBe(404);
     for (const status of ["completed", "cancelled", "rejected"] as const) {
       const o = await makeOrder(w, status);
       const res = await open("supplier", w.sup.owner.jar, o.publicId);

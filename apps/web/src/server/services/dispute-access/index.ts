@@ -60,8 +60,18 @@ export function disputeWriteSide(
 
 /** BR-DSP-04: the order statuses a party may open a dispute from (flag off). */
 export const BUYER_DISPUTE_WINDOW: readonly OrderStatus[] = ["in_transit", "delivered"];
-export const SUPPLIER_DISPUTE_CLOSED: readonly OrderStatus[] = ["completed", "cancelled", "rejected"];
-/** BR-DSP-05 (proposed, FF_DISPUTE_WINDOW_EXTENDED): both parties, Accepted through Payment Cleared. */
+/**
+ * BR-DSP-04 with B-104 (approved D-31, no flag): the supplier's window starts at Accepted, so the statuses before it
+ * (Draft, Pending Supplier Acceptance) are refused like the terminal ones (409 `invalid_state_transition`).
+ */
+export const SUPPLIER_DISPUTE_CLOSED: readonly OrderStatus[] = [
+  "draft",
+  "pending_supplier_acceptance",
+  "completed",
+  "cancelled",
+  "rejected",
+];
+/** BR-DSP-05 (approved D-31, FF_DISPUTE_WINDOW_EXTENDED): both parties, Accepted through Payment Cleared. */
 export const EXTENDED_DISPUTE_WINDOW: readonly OrderStatus[] = [
   "accepted",
   "processing",

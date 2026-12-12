@@ -408,6 +408,9 @@ function IntakeForm({
     if (amountText) e.amountClaimedMinor = amountText;
     else if (amount !== null && minorForBody(amount) === null)
       e.amountClaimedMinor = "Enter an amount above zero.";
+    // B-105: the server refuses a claim above the order total (422 exceeds_order_total); say so before sending.
+    else if (amount !== null && amount > BigInt(order.total.amountMinor))
+      e.amountClaimedMinor = "The claimed amount can't be more than the order total.";
     if (note.trim().length > NOTE_MAX)
       e.evidenceNote = `Use ${NOTE_MAX.toLocaleString("en-US")} characters or fewer.`;
     return e;
