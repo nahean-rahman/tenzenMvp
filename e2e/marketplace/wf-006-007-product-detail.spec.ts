@@ -12,6 +12,7 @@ import { baseUrl, createUser, isolateClient, siteUrl, TEST_PASSWORD } from "../a
 import { staffPage } from "../admin/fixtures";
 import { NEEDS_DB, REMOTE, getPacingRateLimit, gotoPacingRateLimit, authPost, submitAuthForm } from "../remote";
 import { flagOn } from "../flags";
+import { expectDetailMetrics, type DetailMetrics } from "./supplier-metrics";
 import {
   BUYER_OWNER,
   PDF_BYTES,
@@ -46,7 +47,7 @@ interface Detail {
     priceTiers: { minQty: number; unitPrice: Money }[];
     images: { url: string }[];
     documents: { title: string; downloadUrl: string | null }[];
-    supplier: { id: string; slug: string; name: string };
+    supplier: { id: string; slug: string; name: string; metrics?: DetailMetrics | null };
   };
 }
 
@@ -263,10 +264,10 @@ test.describe("@WF-006 product detail", () => {
       await expect(page.getByTestId("pdp-packaging")).toBeVisible();
     }
 
-    // Supplier rail: name, verified badge, metrics "—" (FF_SUPPLIER_METRICS off), profile link.
+    // Supplier rail: name, verified badge, the API's metrics (B-23, "—" until CRON-11 computes one), profile link.
     const rail = page.getByTestId("pdp-supplier");
     await expect(rail.getByRole("heading", { name: p.supplier.name })).toBeVisible();
-    await expect(page.getByTestId("pdp-supplier-metrics")).toContainText("—");
+    await expectDetailMetrics(page.getByTestId("pdp-supplier-metrics"), p.supplier.metrics);
     await expect(rail.getByTestId("pdp-supplier-profile")).toHaveAttribute(
       "href",
       `/s/${p.supplier.slug}-${p.supplier.id}`,

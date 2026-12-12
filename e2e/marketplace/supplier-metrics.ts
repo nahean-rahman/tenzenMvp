@@ -20,3 +20,23 @@ export async function expectCardMetrics(card: Locator, s: CardMetrics) {
   if (s.rating && s.rating.count > 0) await expect(rating).toContainText(`(${s.rating.count})`);
   else await expect(rating).toHaveCount(0);
 }
+
+export interface DetailMetrics {
+  responseRate: number | null;
+  avgResponseHours: number | null;
+  onTimeRate: number | null;
+}
+
+/**
+ * The PDP supplier rail (WF-006) and the profile trust panel (WF-009) show the three CATL-03 / CATL-06 metrics as the
+ * API returns them: "—" while CRON-11 has not computed one yet, the value once it has (staging computes them daily).
+ */
+export async function expectDetailMetrics(panel: Locator, m: DetailMetrics | null | undefined) {
+  expect(m, "FF_SUPPLIER_METRICS on: the API returns the supplier's metrics").toBeTruthy();
+  const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v)}%`);
+  await expect(panel).toContainText(`Response rate${pct(m!.responseRate)}`);
+  await expect(panel).toContainText(
+    `Response time${m!.avgResponseHours == null ? "—" : `≤ ${Math.round(m!.avgResponseHours)}h`}`,
+  );
+  await expect(panel).toContainText(`On-time delivery${pct(m!.onTimeRate)}`);
+}
