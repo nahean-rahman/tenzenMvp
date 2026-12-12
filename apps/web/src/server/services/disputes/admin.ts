@@ -14,6 +14,7 @@ import {
   DISPUTE_OPEN_STATUSES,
   DISPUTE_STATUSES,
   type DisputeAssignRequestInput,
+  type DisputePriorityRequestInput,
   type DisputeEscalateRequestInput,
   type DisputeEvidenceCreateInput,
   type DisputeNoteRequestInput,
@@ -224,6 +225,42 @@ export async function assignDispute(ctx: SessionContext, publicId: string, input
     },
     () => assertAssignable(input.ownerId, "ownerId", MANAGE),
   );
+}
+
+// ---- ADSP-14 priority (BR-DSP-14, B-31 approved D-31, ungated) -----------------------------------------------------
+/**
+ * Disputes staff set Low / Medium / High (every dispute opens Medium). An open dispute only; the same priority again is a
+ * no-op without an audit row. A guarded non-status update with its own audit row and a staff timeline entry.
+ */
+export async function setDisputePriority(ctx: SessionContext, publicId: string, input: DisputePriorityRequestInput, meta: RequestMeta) {
+  return adminWrite(ctx, publicId, meta, async (t, g, caller) => {
+    if (!OPEN.includes(g.dispute.status)) throw disputeActionRefused(g.dispute.status, "set_priority");
+    const row = await t.tx.dispute.findUniqueOrThrow({ where: { id: g.dispute.id }, select: { priority: true } });
+    if (row.priority === input.priority) return;
+    const { count } = await t.tx.dispute.updateMany({
+      where: { id: g.dispute.id, status: g.dispute.status, version: g.dispute.version },
+      data: { priority: input.priority, version: { increment: 1 } },
+    });
+    if (count !== 1) throw concurrentUpdate();
+    g.dispute.version += 1;
+    await audit(t.tx, {
+      actor: caller.audit,
+      action: "dispute.priority_changed",
+      entityType: "Dispute",
+      entityId: g.dispute.id,
+      entityPublicId: g.dispute.publicId,
+      before: { priority: row.priority },
+      after: { priority: input.priority },
+      meta,
+    });
+    await writeDisputeEvent(t, {
+      disputeId: g.dispute.id,
+      kind: "priority_changed",
+      party: caller.party,
+      visibility: "staff",
+      metadata: { priority: input.priority, from: row.priority },
+    });
+  });
 }
 
 // ---- ADSP-04 start investigation ---------------------------------------------------------------------------------------

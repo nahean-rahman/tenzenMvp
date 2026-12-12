@@ -50,7 +50,7 @@ const WRITE_KEY = { buyer: "buyer.disputes.manage", supplier: "supplier.disputes
 
 /** BR-DSP-04 / BR-DSP-05 window (dispute-access, shared with the order pages' `actions`, T5-19). */
 export { BUYER_DISPUTE_WINDOW, EXTENDED_DISPUTE_WINDOW, disputeWindowOpen };
-/** BR-DSP-14 (proposed, FF_DISPUTE_MEDIATION): the first-response target. */
+/** BR-DSP-14 (B-31, approved D-31; no flag): the 48 h first-response target, set on every opened dispute. */
 const FIRST_RESPONSE_MS = 48 * 3_600_000;
 
 const target = (order: Pick<LockedOrder, "publicId" | "buyerCompanyId" | "supplierId">, d: Pick<LockedDispute, "publicId" | "status">) => ({
@@ -101,7 +101,7 @@ export async function openDispute(ctx: SessionContext, side: DisputeParty, order
         description: input.description,
         amountClaimedMinor: input.amountClaimedMinor === undefined ? null : BigInt(input.amountClaimedMinor),
         currency: g.order.currency,
-        firstResponseDue: t.flags.FF_DISPUTE_MEDIATION === true ? new Date(t.at.getTime() + FIRST_RESPONSE_MS) : null,
+        firstResponseDue: new Date(t.at.getTime() + FIRST_RESPONSE_MS),
         evidence: { fileObjectIds: uploads, note: input.evidenceNote?.trim() || null },
       });
       await attachDisputeUploads(t.tx, ctx.user.id, uploads, "Dispute", dispute.id);

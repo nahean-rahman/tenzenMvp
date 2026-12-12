@@ -23,6 +23,8 @@ import { POST as closeRoute } from "../../apps/web/src/app/api/v1/admin/disputes
 import { GET as listMsgRoute, POST as postMsgRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/messages/route";
 import { POST as evidenceRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/evidence/route";
 import { POST as proposalsRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/proposals/route";
+import { POST as priorityRoute } from "../../apps/web/src/app/api/v1/admin/disputes/[disputeId]/priority/route";
+import { getFlags } from "../../apps/web/src/server/flags";
 import { POST as confirmRoute } from "../../apps/web/src/app/api/v1/buyer/orders/[orderId]/confirm-delivery/route";
 import { POST as clearRoute } from "../../apps/web/src/app/api/v1/admin/finance/payments/[paymentId]/clear/route";
 import { resetClock, setClock } from "../../apps/web/src/server/clock";
@@ -72,7 +74,10 @@ describe("ADSP-01 list / board", () => {
       const masked = role === "operations" || role === "support";
       expect(page.items[0]!.masked, role).toBe(masked);
       expect(page.items[0]!.amountAtStake, role).toEqual(masked ? null : { amountMinor: 300_000, currency: "USD" });
-      expect(page.items[0]).not.toHaveProperty("priority"); // FF_DISPUTE_MEDIATION off (B-31)
+      // BR-DSP-14 (B-31, approved D-31): priority and the 48 h first-response target are ungated (FF_DISPUTE_MEDIATION
+      // stays off and gates only the mediation channels and proposals).
+      expect(page.items[0]).toMatchObject({ priority: "medium" });
+      expect(page.items[0]!.firstResponseDue).toBeTruthy();
     }
     for (const m of [w.staff.moderator, w.staff.verification, w.buyer.owner, w.sup.owner]) expect((await list(m.jar)).status).toBe(403);
 
@@ -368,6 +373,44 @@ describe("ADSP-10 / ADSP-11 thread and ADSP-12 staff evidence", () => {
     expect((await post(evidenceRoute, "evidence", w.staff.disputes.jar, c.id, { uploadIds: [lateEv.id] })).status).toBe(409);
     await post(closeRoute, "close", w.staff.disputes.jar, c.id);
     expect((await post(postMsgRoute, "messages", w.staff.disputes.jar, c.id, { body: "after close", internal: true })).status).toBe(409);
+  });
+});
+
+describe("ADSP-14 priority and the 48 h first-response target (BR-DSP-14, B-31 approved D-31, ungated)", () => {
+  it("every dispute opens Medium with a first response due 48 h after opening, while FF_DISPUTE_MEDIATION stays off", async () => {
+    expect((await getFlags()).FF_DISPUTE_MEDIATION).toBe(false);
+    const c = await openCase({ payment: "none" });
+    const row = await db.dispute.findUniqueOrThrow({ where: { id: c.row.id } });
+    expect(row.priority).toBe("medium");
+    expect(row.firstResponseDue!.getTime() - row.createdAt.getTime()).toBeGreaterThanOrEqual(48 * 3_600_000 - 5_000);
+    expect(row.firstResponseDue!.getTime() - row.createdAt.getTime()).toBeLessThanOrEqual(48 * 3_600_000 + 5_000);
+    const d = adminDisputeSchema.parse(await json(await detail(w.staff.disputes.jar, c.id)));
+    expect(d).toMatchObject({ priority: "medium", firstResponseDue: row.firstResponseDue!.toISOString() });
+  });
+
+  it("Disputes staff set Low / Medium / High (audited, staff timeline); same value is a no-op; readers 403; closed 409; 422 bad value", async () => {
+    const c = await openCase({ payment: "none" });
+    const r = await post(priorityRoute, "priority", w.staff.disputes.jar, c.id, { priority: "high" });
+    expect(r.status).toBe(200);
+    expect(adminDisputeSchema.parse(await json(r))).toMatchObject({ priority: "high" });
+    expect((await post(priorityRoute, "priority", w.staff.super_admin.jar, c.id, { priority: "high" })).status).toBe(200);
+    expect((await auditOf(c.row.id)).filter((a) => a === "dispute.priority_changed")).toHaveLength(1);
+    const audit = await db.auditLog.findFirstOrThrow({ where: { entityId: c.row.id, action: "dispute.priority_changed" } });
+    expect(audit).toMatchObject({ actorId: w.staff.disputes.id, before: { priority: "medium" }, after: { priority: "high" } });
+    expect(await db.disputeEvent.count({ where: { disputeId: c.row.id, kind: "priority_changed", visibility: "staff" } })).toBe(1);
+    expect((await post(priorityRoute, "priority", w.staff.disputes.jar, c.id, { priority: "low" })).status).toBe(200);
+    expect((await db.dispute.findUniqueOrThrow({ where: { id: c.row.id } })).priority).toBe("low");
+    for (const role of ["operations", "finance", "support", "moderator"] as const) {
+      expect((await post(priorityRoute, "priority", w.staff[role].jar, c.id, { priority: "high" })).status, role).toBe(403);
+    }
+    expect((await post(priorityRoute, "priority", w.buyer.owner.jar, c.id, { priority: "high" })).status).toBe(403);
+    expect((await post(priorityRoute, "priority", w.staff.disputes.jar, c.id, { priority: "urgent" })).status).toBe(422);
+    await start(w.staff.disputes.jar, c.id);
+    await resolve(w.staff.disputes.jar, c.id, rejected);
+    await post(closeRoute, "close", w.staff.disputes.jar, c.id);
+    const closed = await post(priorityRoute, "priority", w.staff.disputes.jar, c.id, { priority: "high" });
+    expect(closed.status).toBe(409);
+    expect((await json(closed)).error.details).toMatchObject({ reason: "invalid_state_transition", entity: "dispute" });
   });
 });
 

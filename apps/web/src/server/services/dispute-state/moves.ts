@@ -101,7 +101,7 @@ export interface DisputeCreateInput {
   amountClaimedMinor?: bigint | null;
   /** Order currency (BR-GEN-03). */
   currency: string;
-  /** BR-DSP-14 (B-31, FF_DISPUTE_MEDIATION): the 48 h first-response target; null while off. */
+  /** BR-DSP-14 (B-31, approved D-31, ungated): the 48 h first-response target. */
   firstResponseDue?: Date | null;
   /**
    * Evidence filed with the opening (DSP-01/02 `evidenceUploadIds`): one `evidence` row per file, inserted before the
