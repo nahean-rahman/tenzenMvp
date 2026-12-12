@@ -16,6 +16,7 @@ import { releaseStaffFixtures } from "../auth/staff-api";
 import { pdfFile } from "../supplier/helpers";
 import { apiPost, auditRows, db, loaded, ready, shown, staffPage } from "./fixtures";
 import { isoDay, makeOrder, makeShipment, parties, token } from "./order-fixtures";
+import { flagsOn } from "./d31-flags";
 
 // T6-17: TSUP-04 removes this worker's staff fixture namespaces (no-op without the test-support API).
 test.afterAll(async () => releaseStaffFixtures());
@@ -300,8 +301,8 @@ test.describe("@WF-098 shipment detail", () => {
     await expect(page.getByTestId("shipment-buyer")).toContainText(p.buyerName);
     await expect(page.getByTestId("shipment-supplier")).toContainText(p.supplierName);
     await expect(page.getByTestId("shipment-detail")).toContainText("Maersk (fictional)");
-    // FF_SHIPMENT_INCIDENTS off: no EXC- incident record, severity or incident timeline.
-    await expect(page.getByTestId("shipment-detail")).not.toContainText("EXC-");
+    // FF_SHIPMENT_INCIDENTS off: no EXC- incident record, severity or incident timeline (on: wf-069-098-d31-orders).
+    if (!(await flagsOn(["FF_SHIPMENT_INCIDENTS"]))) await expect(page.getByTestId("shipment-detail")).not.toContainText("EXC-");
     await expect(page.getByTestId("shipment-delivery")).not.toContainText("$");
     await expect(page.getByTestId("action-nudge_buyer")).toHaveCount(0);
     await checkPage(page);

@@ -195,6 +195,18 @@ function ConfirmForm({ order, onReload }: { order: BuyerOrder; onReload: () => v
               <dt className="t-small text-ink-muted">Incoterm</dt>
               <dd className="t-body text-ink">{order.incoterm ?? "Not set"}</dd>
             </div>
+            {order.buyerPoNumber ? (
+              <div className="flex min-w-0 flex-col" data-testid="order-review-po">
+                <dt className="t-small text-ink-muted">Your PO number</dt>
+                <dd className="t-body text-ink [overflow-wrap:anywhere]">{order.buyerPoNumber}</dd>
+              </div>
+            ) : null}
+            {order.forwarderNote ? (
+              <div className="flex min-w-0 flex-col" data-testid="order-review-forwarder">
+                <dt className="t-small text-ink-muted">Forwarder</dt>
+                <dd className="t-body text-ink [overflow-wrap:anywhere]">{order.forwarderNote}</dd>
+              </div>
+            ) : null}
             <div className="flex min-w-0 flex-col md:col-span-2">
               <dt className="t-small text-ink-muted">Consignee</dt>
               <dd className="t-body text-ink [overflow-wrap:anywhere]">

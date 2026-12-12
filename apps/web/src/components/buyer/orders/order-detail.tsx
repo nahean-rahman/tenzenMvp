@@ -879,6 +879,8 @@ export function OrderDetail({
             <h2 className="t-h3 text-ink">Shipping terms</h2>
             <dl className="m-0 flex flex-col gap-3">
               <Fact label="Incoterm">{o.incoterm ?? "Not set"}</Fact>
+              {o.buyerPoNumber ? <Fact label="Your PO number">{o.buyerPoNumber}</Fact> : null}
+              {o.forwarderNote ? <Fact label="Forwarder">{o.forwarderNote}</Fact> : null}
               <Fact label="Ship to">
                 {o.shipTo ? (
                   <address className="not-italic" data-testid="order-ship-to">

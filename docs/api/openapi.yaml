@@ -33280,7 +33280,7 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/OrderShipmentRef"
-              description: "At most one while FF_MULTI_SHIPMENT is off"
+              description: "At most one while FF_MULTI_SHIPMENT is off; with it on (BR-SHP-12) every shipment, oldest first"
             timeline:
               type: array
               items:
@@ -33306,6 +33306,11 @@ components:
               items:
                 $ref: "#/components/schemas/OrderPayment"
               description: "B-13 (FF_PAYMENT_INSTALMENTS): every payment row of the order, oldest first, when Finance split it into instalments (e.g. Advance (30%) / Balance (70%)); empty otherwise"
+            shippingOptions:
+              type: [array, "null"]
+              items:
+                $ref: "#/components/schemas/Incoterm"
+              description: "WF-021 shipping options (BR-ORD-27, B-40, FF_DIRECT_ORDER_MOQ_CHECK on): the incoterms the Draft's products offer (those every product lists; their union when they share none; every incoterm when no product lists any). ORD-02 / ORD-03 refuse another incoterm (422 `incoterm_not_offered`). Null while the flag is off, for a converted Draft (inquiry or quotation) and after the Draft is placed. Non-null also means the optional buyer PO number and forwarder fields are available"
             actions:
               $ref: "#/components/schemas/BuyerOrderActions"
     OrderBuyerInfo:
@@ -34125,6 +34130,12 @@ components:
         hold:
           type: boolean
           description: "AORD-06 on the shipment's order is allowed now: the caller holds admin.orders.hold and the order may go On Hold (the AdminOrderActions `hold` rule; T4-35b). Always false for buyers and suppliers"
+        openException:
+          type: boolean
+          description: "ASHP-02 only (D-31): ASHP-06 is served (FF_ORDER_EXCEPTION_RULES or FF_SHIPMENT_INCIDENTS), the caller holds admin.shipments.manage and no exception is open"
+        resolveException:
+          type: boolean
+          description: "ASHP-02 only (D-31): ASHP-07 is served, the caller holds admin.shipments.manage and an exception (flag or EXC- incident) is open"
       description: "Buttons for the caller's side; the other sides' entries are false"
     Shipment:
       allOf:
@@ -34158,6 +34169,11 @@ components:
               items:
                 $ref: "#/components/schemas/ShipmentException"
               description: "Staff views with FF_SHIPMENT_INCIDENTS on; null otherwise"
+            exceptionFlag:
+              anyOf:
+                - $ref: "#/components/schemas/ShipmentException"
+                - type: "null"
+              description: "ASHP-02 (D-31, BR-ORD-33 / BR-SHP-09): the open shipment Exception flag in the flag-only form (`id` null: type, reason, set by, set at) while ASHP-06/07 are served; null when none or not served"
             actions:
               $ref: "#/components/schemas/ShipmentActions"
     ShipmentCreate:
@@ -34346,6 +34362,28 @@ components:
       type: string
       enum: [customs_hold, lost, damaged]
       description: "BR-SHP-02 Exception (customs hold, lost, damaged)"
+    ShipmentExceptionSeverity:
+      type: string
+      enum: [low, medium, high]
+      description: "WF-098 incident severity (B-32, FF_SHIPMENT_INCIDENTS); default medium"
+    ShipmentExceptionEvent:
+      type: object
+      required: [id, kind, actor, occurredAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        kind:
+          type: string
+          enum: [opened, updated, comment, resolved]
+          description: "`opened` (ASHP-06), `updated` (note / impact / severity changed), `comment` (ASHP-07 `comment`), `resolved`"
+        note:
+          type: [string, "null"]
+        actor:
+          $ref: "#/components/schemas/ActorRef"
+        occurredAt:
+          type: string
+          format: date-time
+      description: "One WF-098 Incident Timeline row (D-31, B-32; staff only)"
     ShipmentException:
       type: object
       required: [type, status, note, createdBy, createdAt]
@@ -34362,6 +34400,16 @@ components:
           enum: [open, resolved]
         note:
           type: string
+        impact:
+          type: [string, "null"]
+          description: "WF-098 Impact (EXC- incidents)"
+        severity:
+          $ref: "#/components/schemas/ShipmentExceptionSeverity"
+        timeline:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShipmentExceptionEvent"
+          description: "EXC- incidents: the Incident Timeline, oldest first"
         evidence:
           type: array
           items:
@@ -34390,6 +34438,13 @@ components:
           type: string
           minLength: 3
           maxLength: 2000
+        impact:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: "FF_SHIPMENT_INCIDENTS only (else 422 `incidents_off`)"
+        severity:
+          $ref: "#/components/schemas/ShipmentExceptionSeverity"
         evidenceUploadIds:
           type: array
           items:
@@ -34398,6 +34453,7 @@ components:
           uniqueItems: true
           description: "`delivery_evidence` uploads (FF_SHIPMENT_INCIDENTS only)"
       additionalProperties: false
+      description: "`impact`, `severity` and `evidenceUploadIds` need FF_SHIPMENT_INCIDENTS (422 `incidents_off` otherwise)"
     ShipmentExceptionUpdate:
       type: object
       properties:
@@ -34405,6 +34461,18 @@ components:
           type: string
           minLength: 3
           maxLength: 2000
+        impact:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: "EXC- incidents only"
+        severity:
+          $ref: "#/components/schemas/ShipmentExceptionSeverity"
+        comment:
+          type: string
+          minLength: 3
+          maxLength: 1000
+          description: "EXC- incidents only: adds a `comment` timeline row"
         status:
           type: string
           enum: [resolved]

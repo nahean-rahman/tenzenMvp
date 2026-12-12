@@ -14,6 +14,7 @@
 import { Prisma } from "@tenzen/db";
 import {
   can,
+  directOrderShippingOptions,
   effectiveOrderStatus,
   InvalidTransitionError,
   ORDER_LINE_QUANTITY_MAX,
@@ -290,6 +291,11 @@ export async function buyerOrderView(ctx: SessionContext, orderId: string, flags
   const review =
     o.status === "completed" ? await db().supplierReview.findUnique({ where: { orderId: o.id }, select: reviewSelect }) : null;
   const disputes = await orderDisputeRefs(db(), ctx, o);
+  // BR-ORD-27 (B-40): the WF-021 shipping options of a direct Draft (incoterms its products offer).
+  const shippingOptions =
+    f.FF_DIRECT_ORDER_MOQ_CHECK && o.status === "draft" && o.inquiryId === null && o.quotationId === null
+      ? directOrderShippingOptions(o.items.map((i) => i.product?.incoterms ?? []))
+      : null;
   const instalments = await orderInstalments(ctx, o);
   return {
     ...core,
@@ -297,6 +303,7 @@ export async function buyerOrderView(ctx: SessionContext, orderId: string, flags
     ...parts,
     disputes,
     instalments,
+    shippingOptions,
     review: f.FF_SUPPLIER_REVIEWS === true && review ? reviewDto(review, o.publicId) : null,
     actions: buyerOrderActions(ctx, o, at, f, review !== null),
   };
@@ -315,6 +322,27 @@ async function orderInstalments(ctx: SessionContext, o: OrderViewRow) {
   });
   if (!rows.some((r) => r.createdReason === "instalment")) return [];
   return rows.map((r) => ({ ...orderPaymentDto(ctx, o, r), label: r.label ?? null }));
+}
+
+
+/**
+ * BR-ORD-27 (B-40, FF_DIRECT_ORDER_MOQ_CHECK on): a direct Draft's incoterm must be one of its shipping options
+ * (`directOrderShippingOptions` over the product lines' incoterms) → else 422 `incoterm_not_offered`. Converted
+ * Drafts (inquiry / quotation) keep their agreed terms and are not checked.
+ */
+async function assertIncotermOffered(tx: Prisma.TransactionClient, orderId: string, incoterm: string | null, path: string): Promise<void> {
+  if (incoterm === null) return;
+  const o = await tx.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { inquiryId: true, quotationId: true, items: { select: { product: { select: { incoterms: true } } } } },
+  });
+  if (o.inquiryId !== null || o.quotationId !== null) return;
+  const options = directOrderShippingOptions(o.items.map((i) => i.product?.incoterms ?? []));
+  if (!(options as string[]).includes(incoterm)) {
+    throw unprocessable("incoterm_not_offered", "Choose a shipping option the products offer.", [
+      { path, code: "incoterm_not_offered", message: `Choose one of: ${options.join(", ")}.` },
+    ], { shippingOptions: options });
+  }
 }
 
 // ---- ORD-05 list ----------------------------------------------------------------------------------------------------
@@ -699,6 +727,10 @@ export async function updateDraft(ctx: SessionContext, publicId: string, input: 
         after[k] = input[k];
       }
       await t.tx.order.update({ where: { id: locked.id }, data });
+      // BR-ORD-27 (B-40): a chosen incoterm must be a shipping option of the lines as saved (ORD-03 checks it again).
+      if (t.flags.FF_DIRECT_ORDER_MOQ_CHECK && input.incoterm !== undefined) {
+        await assertIncotermOffered(t.tx, locked.id, input.incoterm, "incoterm");
+      }
       await audit(t.tx, {
         actor: caller.audit,
         action: "order.updated",
@@ -780,6 +812,7 @@ async function assertSubmittable(t: TradeContext, orderId: string): Promise<void
   if (issues.length) {
     throw unprocessable(issues.some((x) => x.code === "product_unavailable") ? "product_unavailable" : "below_moq", "Some lines can't be ordered as they are.", issues);
   }
+  if (t.flags.FF_DIRECT_ORDER_MOQ_CHECK) await assertIncotermOffered(t.tx, orderId, o.incoterm, "incoterm");
 }
 
 export async function submitDraft(ctx: SessionContext, publicId: string, input: { version: number }, meta: RequestMeta) {

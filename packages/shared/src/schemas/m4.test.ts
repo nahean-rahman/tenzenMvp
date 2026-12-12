@@ -805,3 +805,13 @@ describe("M4 permission data (scope §7, contract role fixes T4-02/T4-03)", () =
     expect(roleGrants("staff.disputes", "admin.orders.intervene")).toBe(false);
   });
 });
+
+describe("BR-ORD-27 directOrderShippingOptions (B-40, D-31)", () => {
+  it("common incoterms of the listing products; their union when none is shared; every incoterm when none lists any", () => {
+    expect(m4.directOrderShippingOptions([["CIF", "FOB"], ["FOB", "EXW", "CIF"]])).toEqual(["FOB", "CIF"]);
+    expect(m4.directOrderShippingOptions([["FOB"], [], ["FOB", "DDP"]])).toEqual(["FOB"]);
+    expect(m4.directOrderShippingOptions([["EXW"], ["DDP"]])).toEqual(["EXW", "DDP"]);
+    expect(m4.directOrderShippingOptions([[], []])).toEqual(["EXW", "FCA", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"]);
+    expect(m4.directOrderShippingOptions([])).toHaveLength(10);
+  });
+});

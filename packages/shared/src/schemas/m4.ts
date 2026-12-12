@@ -348,6 +348,19 @@ export const orderDraftUpdateSchema = z.strictObject({
   forwarderNote: z.string().trim().max(500).nullable().optional(),
 });
 export type OrderDraftUpdateInput = z.infer<typeof orderDraftUpdateSchema>;
+
+/**
+ * BR-ORD-27 (B-40, FF_DIRECT_ORDER_MOQ_CHECK): the WF-021 shipping options of a direct Draft = an incoterm from the
+ * products' incoterms. Given each product line's incoterm list: those every listing product offers; their union when
+ * they share none (so the buyer can still choose one a product offers); every incoterm when no product lists any.
+ * Always in INCOTERMS order.
+ */
+export function directOrderShippingOptions(lists: readonly (readonly string[])[]): (typeof INCOTERMS)[number][] {
+  const listed = lists.filter((l) => l.length > 0);
+  if (!listed.length) return [...INCOTERMS];
+  const common = INCOTERMS.filter((i) => listed.every((l) => l.includes(i)));
+  return common.length ? common : INCOTERMS.filter((i) => listed.some((l) => l.includes(i)));
+}
 /** components/schemas/OrderSubmitRequest (ORD-03). */
 export const orderSubmitRequestSchema = z.strictObject({ version: versionSchema });
 // components/schemas/ReasonRequest (ORD-07, SORD-04, AORD-06, AORD-08, AORD-09) and NoteCreate (AORD-11, ASHP-04,
@@ -906,6 +919,8 @@ export const buyerOrderSchema = orderCoreSchema.extend({
   review: supplierReviewSchema.nullable().optional(),
   /** B-13 (FF_PAYMENT_INSTALMENTS): every payment row of the order when it was split into instalments; empty otherwise. */
   instalments: z.array(orderPaymentSchema).max(20).optional(),
+  /** BR-ORD-27 (B-40): the direct Draft's incoterm choices with FF_DIRECT_ORDER_MOQ_CHECK on; null otherwise. */
+  shippingOptions: z.array(z.enum(INCOTERMS)).nullable().optional(),
   actions: buyerOrderActionsSchema,
 });
 export type BuyerOrder = z.infer<typeof buyerOrderSchema>;

@@ -396,8 +396,10 @@ describe("ORD-02 edit Draft (versioned) and ORD-04 delete Draft", () => {
     expect(stale.body.error.details).toMatchObject({ reason: "stale_version", currentVersion: created.version });
     const foreign = await req(patchOrder, ordPath(created.id), { method: "PATCH", jar: b.owner.jar, params: { orderId: created.id }, body: { version: created.version, shipToAddressId: other.address.id } });
     expect(foreign.status).toBe(422);
-    const po = await req(patchOrder, ordPath(created.id), { method: "PATCH", jar: b.owner.jar, params: { orderId: created.id }, body: { version: created.version, buyerPoNumber: "PO-1" } });
-    expect(po.status).toBe(422);
+    await withFlag("FF_DIRECT_ORDER_MOQ_CHECK" as FlagKey, false, async () => {
+      const po = await req(patchOrder, ordPath(created.id), { method: "PATCH", jar: b.owner.jar, params: { orderId: created.id }, body: { version: created.version, buyerPoNumber: "PO-1" } });
+      expect(po.status).toBe(422);
+    });
     await withFlag("FF_DIRECT_ORDER_MOQ_CHECK" as FlagKey, true, async () => {
       const ok = await req(patchOrder, ordPath(created.id), { method: "PATCH", jar: b.owner.jar, params: { orderId: created.id }, body: { version: created.version, buyerPoNumber: "PO-1" } });
       expect(ok.status).toBe(200);
@@ -407,6 +409,55 @@ describe("ORD-02 edit Draft (versioned) and ORD-04 delete Draft", () => {
     const r = await req(patchOrder, ordPath(placed.publicId), { method: "PATCH", jar: b.owner.jar, params: { orderId: placed.publicId }, body: { version: placed.version, incoterm: "FOB" } });
     expect(r.status).toBe(409);
     expect(r.body.error.details).toMatchObject({ reason: "invalid_state_transition", attemptedAction: "edit", currentStatus: "pending_supplier_acceptance" });
+  });
+
+  it("B-40 (FF_DIRECT_ORDER_MOQ_CHECK on): shippingOptions from the product incoterms; another incoterm 422 incoterm_not_offered on ORD-02 and ORD-03; PO number and forwarder saved; below MOQ blocks ORD-03", async () => {
+    const b = await buyer();
+    const cifFob = await product(S.id, categoryId, { priceType: "fixed", priceMin: 700n, priceMax: null, moq: 5, incoterms: ["CIF", "FOB"] } as never);
+    const created = (await addLines(b.owner, [{ productId: P.fixed.publicId, quantity: 20 }, { productId: cifFob.publicId, quantity: 5 }])).body.order;
+    await withFlag("FF_DIRECT_ORDER_MOQ_CHECK" as FlagKey, false, async () => {
+      expect((await req(getOrder, ordPath(created.id), { jar: b.owner.jar, params: { orderId: created.id } })).body.shippingOptions).toBeNull();
+    });
+    await withFlag("FF_DIRECT_ORDER_MOQ_CHECK" as FlagKey, true, async () => {
+      const view = await req(getOrder, ordPath(created.id), { jar: b.owner.jar, params: { orderId: created.id } });
+      expect(buyerOrderSchema.parse(view.body).shippingOptions).toEqual(["FOB"]);
+      const bad = await req(patchOrder, ordPath(created.id), { method: "PATCH", jar: b.owner.jar, params: { orderId: created.id }, body: { version: created.version, incoterm: "CIF" } });
+      expect(bad.status).toBe(422);
+      expect(bad.body.error.details).toMatchObject({ reason: "incoterm_not_offered", shippingOptions: ["FOB"] });
+      expect(bad.body.error.details.issues[0]).toMatchObject({ path: "incoterm", code: "incoterm_not_offered" });
+      expect((await orderRow(created.id)).incoterm).toBeNull();
+      const ok = await req(patchOrder, ordPath(created.id), {
+        method: "PATCH",
+        jar: b.owner.jar,
+        params: { orderId: created.id },
+        body: { version: created.version, incoterm: "FOB", buyerPoNumber: "PO-HH-118", forwarderNote: "Kuehne Spedition, Jan Peters (fictional)", shipToAddressId: b.address.id, paymentTerms: "tt" },
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ incoterm: "FOB", buyerPoNumber: "PO-HH-118", forwarderNote: "Kuehne Spedition, Jan Peters (fictional)" });
+      // ORD-03 re-checks: an incoterm the products no longer offer (changed behind the Draft) is refused.
+      await db.order.update({ where: { publicId: created.id }, data: { incoterm: "DDP" } });
+      const refused = await req(submit, ordPath(created.id, "/submit"), { jar: b.owner.jar, params: { orderId: created.id }, body: { version: ok.body.version }, headers: key() });
+      expect(refused.status).toBe(422);
+      expect(refused.body.error.details.reason).toBe("incoterm_not_offered");
+      expect((await orderRow(created.id)).status).toBe("draft");
+      await db.order.update({ where: { publicId: created.id }, data: { incoterm: "FOB" } });
+      // Below the MOQ blocks the request for that supplier (BR-ORD-27).
+      const low = (await orderRow(created.id)).items.find((i) => i.productId === cifFob.id)!;
+      const dropped = await req(patchOrder, ordPath(created.id), { method: "PATCH", jar: b.owner.jar, params: { orderId: created.id }, body: { version: ok.body.version, lines: [{ lineId: (await orderRow(created.id)).items.find((i) => i.productId === P.fixed.id)!.id, quantity: 2 }, { lineId: low.id, quantity: 5 }] } });
+      expect(dropped.status).toBe(200);
+      const blocked = await req(submit, ordPath(created.id, "/submit"), { jar: b.owner.jar, params: { orderId: created.id }, body: { version: dropped.body.version }, headers: key() });
+      expect(blocked.status).toBe(422);
+      expect(blocked.body.error.details.reason).toBe("below_moq");
+      const fixed = await req(patchOrder, ordPath(created.id), { method: "PATCH", jar: b.owner.jar, params: { orderId: created.id }, body: { version: dropped.body.version, lines: [{ lineId: (await orderRow(created.id)).items.find((i) => i.productId === P.fixed.id)!.id, quantity: 10 }, { lineId: low.id, quantity: 5 }] } });
+      const placed = await req(submit, ordPath(created.id, "/submit"), { jar: b.owner.jar, params: { orderId: created.id }, body: { version: fixed.body.version }, headers: key() });
+      expect(placed.status).toBe(200);
+      expect(placed.body).toMatchObject({ status: "pending_supplier_acceptance", incoterm: "FOB", buyerPoNumber: "PO-HH-118" });
+      // Placed: no shipping options any more; a converted Draft has none either.
+      expect(placed.body.shippingOptions).toBeNull();
+      const inquiry = await db.inquiry.create({ data: { buyerCompanyId: b.company.id, supplierId: S.id, createdById: b.owner.id, status: "converted_order" } });
+      const conv = await orderIn(b, "draft", { inquiryId: inquiry.id });
+      expect((await req(getOrder, ordPath(conv.publicId), { jar: b.owner.jar, params: { orderId: conv.publicId } })).body.shippingOptions).toBeNull();
+    });
   });
 
   it("viewer 403; another company 404; a Convert-to-order Draft keeps its prices and refuses new lines (422)", async () => {

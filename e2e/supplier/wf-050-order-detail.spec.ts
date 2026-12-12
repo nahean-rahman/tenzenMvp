@@ -11,6 +11,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";
 import { NEEDS_DB, REMOTE } from "../remote";
+import { flagsOn } from "../admin/d31-flags";
 import {
   BUYER_OWNER,
   chooseFileAndAwaitUpload,
@@ -193,13 +194,16 @@ test.describe("@WF-050 supplier order detail (T4-29)", () => {
     expect(row.shipments[0]!.method).toBe("sea_fcl");
     expect(page.url()).toContain(`/supplier/shipments/${row.shipments[0]!.publicId}`);
 
-    // Back on the order: the shipment is linked; no second Create shipment (FF_MULTI_SHIPMENT off).
+    // Back on the order: the shipment is linked; no second Create shipment while FF_MULTI_SHIPMENT is off, Add Another
+    // Shipment with it on (BR-SHP-12, D-31).
     await page.goto(path(o.publicId));
     await expect(page.getByTestId("order-shipment-link")).toContainText(row.shipments[0]!.publicId);
     // A11Y-05 (T4-43): the standalone shipment link is a 44 px target below md.
     if (page.viewportSize()!.width < 768)
       expect((await page.getByTestId("order-shipment-link").boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await expect(page.getByTestId("order-create-shipment")).toHaveCount(0);
+    if (await flagsOn(["FF_MULTI_SHIPMENT"]))
+      await expect(page.getByTestId("order-create-shipment")).toHaveText("Add Another Shipment");
+    else await expect(page.getByTestId("order-create-shipment")).toHaveCount(0);
   });
 
   test("@WF-050 reject with a reason, late accept 409 shows the effective cancellation (D12), remind buyer", async ({
