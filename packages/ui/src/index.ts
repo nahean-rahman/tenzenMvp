@@ -432,3 +432,4 @@ export * from "./lib/orders";
 export * from "./lib/cases";
 export * from "./lib/json-diff";
 export * from "./lib/charts";
+export { PasswordStrengthMeter, type PasswordStrengthMeterProps } from "./components/password-strength";

@@ -3,7 +3,7 @@ import { CircleCheck, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ResetPortal } from "@tenzen/shared";
-import { Button, Card, FormField, InlineAlert, Input } from "@tenzen/ui";
+import { Button, Card, FormField, InlineAlert, Input, PasswordStrengthMeter } from "@tenzen/ui";
 import { describeAuthFailure, requestPasswordReset, resetPassword } from "./auth-api";
 import { ErrorSummary } from "./error-summary";
 import { PasswordInput, validateEmail } from "./fields";
@@ -129,10 +129,13 @@ export function ResetLinkExpired({ portal = null }: { portal?: ResetPortal | nul
 export function ResetPasswordForm({
   token,
   passwordMinLength,
+  strengthMeter = false,
   portal = null,
 }: {
   token: string;
   passwordMinLength: number;
+  /** BR-AUTH-12 (FF_AUTH_POLICY): strength meter under "New password". */
+  strengthMeter?: boolean;
   portal?: ResetPortal | null;
 }) {
   const form = useForm(
@@ -176,7 +179,7 @@ export function ResetPasswordForm({
       setExpired(true);
       return;
     }
-    if (r.code === "PASSWORD_TOO_SHORT" || r.code === "PASSWORD_TOO_LONG") {
+    if (r.code === "PASSWORD_TOO_SHORT" || r.code === "PASSWORD_TOO_LONG" || r.code === "PASSWORD_EQUALS_EMAIL") {
       form.setServerErrors({ password: r.message ?? "Choose a different password." });
       return;
     }
@@ -220,6 +223,9 @@ export function ResetPasswordForm({
           required
         >
           <PasswordInput autoComplete="new-password" {...form.input("password")} />
+          {strengthMeter ? (
+            <PasswordStrengthMeter password={form.values.password} minLength={passwordMinLength} />
+          ) : null}
         </FormField>
         <FormField label="Confirm new password" error={form.error("confirm")} required>
           <PasswordInput autoComplete="new-password" {...form.input("confirm")} />

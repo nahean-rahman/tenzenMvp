@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { LIBRARY_DEFAULTS } from "@tenzen/shared";
+import { passwordRuleOf } from "@/components/auth/password-rule";
 import { SignUpView } from "@/components/auth/sign-up-form";
 import { getPublicConfig } from "@/components/shell/session";
 import { countryOptions } from "@/lib/countries";
@@ -18,17 +18,16 @@ export default async function SignUpPage({
   const sp = await searchParams;
   if (await getCurrentUser()) redirect("/auth/continue");
   const cfg = await getPublicConfig();
-  // CFG-01 carries the password rule in force (B-24: 8 by default, 10 while FF_AUTH_POLICY is on).
-  const minLength =
-    (cfg.ok
-      ? (cfg.data as { auth?: { passwordMinLength?: number } }).auth?.passwordMinLength
-      : null) ?? LIBRARY_DEFAULTS.passwordMinLength;
+  // CFG-01 carries the password rule in force (B-24 / BR-AUTH-12: 8 by default; 10, not the e-mail and a strength
+  // meter while FF_AUTH_POLICY is on).
+  const rule = passwordRuleOf(cfg);
   return (
     <div className="flex flex-col gap-6" data-testid="sign-up-page">
       <SignUpView
         initialType={sp.type === "supplier" ? "supplier" : "buyer"}
         countries={countryOptions()}
-        passwordMinLength={minLength}
+        passwordMinLength={rule.minLength}
+        strengthMeter={rule.strengthMeter}
       />
     </div>
   );

@@ -168,7 +168,7 @@ paths:
       operationId: authSignUpEmail
       summary: Create account with email + password (Better Auth)
       tags: [Auth]
-      description: "Better Auth `signUp.email`. A duplicate email is answered exactly like a new one (anti-enumeration, BR-AUTH-06): 200 with `token: null` and a synthetic `user` whose id does not exist; no account is created or changed, no verification code is sent and no audit row is written. accountType/country/phone/acceptTerms are configured as Better Auth additionalFields; acceptTerms must be true. Body validated with the shared schema (400 VALIDATION_ERROR); password shorter than the active policy returns 400 PASSWORD_TOO_SHORT.\n\nOwnership: none (public resource)."
+      description: "Better Auth `signUp.email`. A duplicate email is answered exactly like a new one (anti-enumeration, BR-AUTH-06): 200 with `token: null` and a synthetic `user` whose id does not exist; no account is created or changed, no verification code is sent and no audit row is written. accountType/country/phone/acceptTerms are configured as Better Auth additionalFields; acceptTerms must be true. Body validated with the shared schema (400 VALIDATION_ERROR); password shorter than the active policy returns 400 PASSWORD_TOO_SHORT; while FF_AUTH_POLICY is on (BR-AUTH-12) a password equal to the e-mail (trimmed, case-insensitive) returns 400 PASSWORD_EQUALS_EMAIL with `issues[0].path = password`. Both answers depend on the body only, so they are the same for a new and an already-registered e-mail.\n\nOwnership: none (public resource)."
       security: []
       requestBody:
         required: true
@@ -412,7 +412,7 @@ paths:
       operationId: authResetPassword
       summary: Set a new password with a reset token (Better Auth)
       tags: [Auth]
-      description: "Ownership: none (public resource)."
+      description: "Link valid 60 minutes (BR-AUTH-11). While FF_AUTH_POLICY is on (BR-AUTH-12) a valid token with a new password equal to the account's e-mail answers 400 `PASSWORD_EQUALS_EMAIL` and the token stays usable; an invalid token gets Better Auth's `INVALID_TOKEN` before any password rule.\n\nOwnership: none (public resource)."
       security: []
       requestBody:
         required: true
@@ -553,7 +553,7 @@ paths:
       operationId: authChangePassword
       summary: Change password (Better Auth)
       tags: [Auth]
-      description: "Better Auth `changePassword`, served by the Tenzen wrapper from M2. Needs the current password; a wrong one answers 400 `INVALID_PASSWORD`. The new password follows the active policy (CFG-01 `auth.passwordMinLength`; 400 `PASSWORD_TOO_SHORT`; FF_AUTH_POLICY rules while on, B-24). `revokeOtherSessions: true` ends every other session of the caller. Staff sessions must have passed 2FA in this session. Origin must be this deployment (403 `INVALID_ORIGIN`).\n\nPermission: `account.security.manage`. Audit: `user.password_changed` (metadata `revokedOtherSessions`).\n\nOwnership: session user only (resource is the caller)."
+      description: "Better Auth `changePassword`, served by the Tenzen wrapper from M2. Needs the current password; a wrong one answers 400 `INVALID_PASSWORD`. The new password follows the active policy (CFG-01 `auth.passwordMinLength`; 400 `PASSWORD_TOO_SHORT`; FF_AUTH_POLICY rules while on, B-24: a new password equal to the caller's e-mail answers 400 `PASSWORD_EQUALS_EMAIL`, BR-AUTH-12). `revokeOtherSessions: true` ends every other session of the caller. Staff sessions must have passed 2FA in this session. Origin must be this deployment (403 `INVALID_ORIGIN`).\n\nPermission: `account.security.manage`. Audit: `user.password_changed` (metadata `revokedOtherSessions`).\n\nOwnership: session user only (resource is the caller)."
       requestBody:
         required: true
         content:
@@ -23380,6 +23380,12 @@ components:
               type: integer
               description: "Lifetime of the 6-digit email verification code (AUTH-05), shown on the verify-email screen (WF-132)"
               examples: [5, 15]
+            passwordNotEmail:
+              type: boolean
+              description: "BR-AUTH-12 (FF_AUTH_POLICY): new passwords must differ from the account e-mail (AUTH-01/08/12, TEAM-09 answer 400 `PASSWORD_EQUALS_EMAIL` / 422 `password_equals_email`)"
+            passwordStrengthMeter:
+              type: boolean
+              description: "BR-AUTH-12 (FF_AUTH_POLICY): the sign-up, reset and security screens show a password strength meter (advice only)"
     AuthUser:
       type: object
       required: [id, email, name, emailVerified]
@@ -23456,7 +23462,7 @@ components:
           type: string
         rememberMe:
           type: boolean
-          description: Ignored for staff (30-min idle timeout)
+          description: "Ignored for staff (30-min idle timeout). `true`: 7-day session (BR-AUTH-03). `false`: browser session (cookie without Max-Age), at most 24 h, never extended. Omitted: 7 days while FF_AUTH_POLICY is off (library default); treated as `false` while it is on (BR-AUTH-12, B-24). The automatic sign-in after AUTH-06 is a browser session of at most 24 h while the flag is on."
         callbackURL:
           type: string
         portal:

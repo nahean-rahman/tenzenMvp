@@ -13,6 +13,7 @@ import {
   FormField,
   InlineAlert,
   Input,
+  PasswordStrengthMeter,
   RadioGroup,
   Stepper,
 } from "@tenzen/ui";
@@ -53,10 +54,13 @@ export function SignUpView({
   initialType,
   countries,
   passwordMinLength,
+  strengthMeter = false,
 }: {
   initialType: AccountType;
   countries: CountryOption[];
   passwordMinLength: number;
+  /** BR-AUTH-12 (FF_AUTH_POLICY): show the password strength meter. */
+  strengthMeter?: boolean;
 }) {
   const [type, setType] = useState<AccountType>(initialType);
   return (
@@ -85,6 +89,7 @@ export function SignUpView({
           onTypeChange={setType}
           countries={countries}
           passwordMinLength={passwordMinLength}
+          strengthMeter={strengthMeter}
         />
         <aside className="flex flex-col gap-4" aria-label="About this account">
           {type === "buyer" ? (
@@ -124,11 +129,13 @@ function SignUpForm({
   onTypeChange,
   countries,
   passwordMinLength,
+  strengthMeter,
 }: {
   type: AccountType;
   onTypeChange: (t: AccountType) => void;
   countries: CountryOption[];
   passwordMinLength: number;
+  strengthMeter: boolean;
 }) {
   const router = useRouter();
   const [terms, setTerms] = useState(false);
@@ -197,7 +204,9 @@ function SignUpForm({
     }
     setBusy(false);
     setFailure(r);
-    if (r.code === "PASSWORD_TOO_SHORT" || r.code === "PASSWORD_TOO_LONG") {
+    if (r.code === "PASSWORD_EQUALS_EMAIL") {
+      form.setServerErrors({ password: r.message ?? "Choose a password that is different from your email." });
+    } else if (r.code === "PASSWORD_TOO_SHORT" || r.code === "PASSWORD_TOO_LONG") {
       form.setServerErrors({ password: r.message ?? "Choose a longer password." });
     } else if (
       r.code === "USER_ALREADY_EXISTS" ||
@@ -312,6 +321,13 @@ function SignUpForm({
             {...form.input("password")}
             data-testid="sign-up-password"
           />
+          {strengthMeter ? (
+            <PasswordStrengthMeter
+              password={form.values.password}
+              minLength={passwordMinLength}
+              email={form.values.email}
+            />
+          ) : null}
         </FormField>
         <div className="flex flex-col gap-1">
           <Checkbox

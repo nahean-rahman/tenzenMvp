@@ -1,5 +1,6 @@
 "use client";
 import { usePathname } from "next/navigation";
+import { PASSWORD_EQUALS_EMAIL_MESSAGE, passwordEqualsEmail } from "@tenzen/shared";
 import { Copy, LogOut, MonitorSmartphone, ShieldCheck, ShieldOff } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import {
@@ -14,6 +15,7 @@ import {
   EmptyState,
   FormField,
   InlineAlert,
+  PasswordStrengthMeter,
   useToast,
 } from "@tenzen/ui";
 import { ErrorSummary } from "@/components/auth/error-summary";
@@ -91,12 +93,20 @@ export function deviceName(ua: string | null | undefined): string {
  * authentication for buyers (BR-AUTH-05; AUTH-09/10 to turn on, AUTH-15 to turn off) and active sessions
  * (AUTH-13 list, AUTH-14 sign out another session).
  */
-export function SecuritySettings({ passwordMinLength }: { passwordMinLength: number }) {
+export function SecuritySettings({
+  passwordMinLength,
+  strengthMeter = false,
+}: {
+  passwordMinLength: number;
+  /** BR-AUTH-12 (FF_AUTH_POLICY): strength meter under "New password". */
+  strengthMeter?: boolean;
+}) {
   const NEXT = useNext();
   const me = useResource(getMe);
+  const email = me.res.state === "ready" ? me.res.data.user.email : null;
   return (
     <div className="flex flex-col gap-6" data-testid="security-settings">
-      <PasswordCard minLength={passwordMinLength} />
+      <PasswordCard minLength={passwordMinLength} strengthMeter={strengthMeter} email={email} />
       {me.res.state === "loading" ? (
         <PanelSkeleton label="Loading two-factor authentication" />
       ) : me.res.state === "error" ? (
@@ -124,7 +134,15 @@ const PW_LABELS: Record<PwKey, string> = {
   confirmPassword: "Confirm new password",
 };
 
-function PasswordCard({ minLength }: { minLength: number }) {
+function PasswordCard({
+  minLength,
+  strengthMeter,
+  email,
+}: {
+  minLength: number;
+  strengthMeter: boolean;
+  email: string | null;
+}) {
   const NEXT = useNext();
   const toast = useToast();
   const [signOutOthers, setSignOutOthers] = useState(true);
@@ -145,7 +163,9 @@ function PasswordCard({ minLength }: { minLength: number }) {
               ? "Use 128 characters or fewer."
               : v === all.currentPassword
                 ? "Choose a password different from your current one."
-                : null,
+                : passwordEqualsEmail(v, email)
+                  ? PASSWORD_EQUALS_EMAIL_MESSAGE
+                  : null,
       confirmPassword: (v, all) =>
         !v
           ? "Enter the new password again."
@@ -180,6 +200,10 @@ function PasswordCard({ minLength }: { minLength: number }) {
       return;
     }
     if (r.status === 401) return setExpired(true);
+    if (r.code === "PASSWORD_EQUALS_EMAIL") {
+      form.setServerErrors({ newPassword: r.message ?? PASSWORD_EQUALS_EMAIL_MESSAGE });
+      return;
+    }
     if (r.code === "PASSWORD_TOO_SHORT" || r.code === "PASSWORD_TOO_LONG") {
       form.setServerErrors({ newPassword: r.message ?? `Use at least ${minLength} characters.` });
       return;
@@ -230,6 +254,9 @@ function PasswordCard({ minLength }: { minLength: number }) {
             required
           >
             <PasswordInput autoComplete="new-password" {...form.input("newPassword")} />
+            {strengthMeter ? (
+              <PasswordStrengthMeter password={form.values.newPassword} minLength={minLength} email={email} />
+            ) : null}
           </FormField>
           <FormField
             label={PW_LABELS.confirmPassword}

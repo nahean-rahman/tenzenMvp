@@ -65,6 +65,9 @@ export async function publicConfig(flags: Record<FlagKey, boolean>) {
       passwordMinLength: policy.passwordMinLength,
       // Email verification code lifetime (WF-132); 5 with the library default, 15 while FF_AUTH_POLICY is on (B-24).
       otpExpiryMinutes: Math.round(policy.otpExpiresInSeconds / 60),
+      // BR-AUTH-12 (FF_AUTH_POLICY): new passwords must differ from the e-mail and show a strength meter.
+      passwordNotEmail: policy.passwordNotEmail,
+      passwordStrengthMeter: policy.strengthMeter,
     },
   };
 }

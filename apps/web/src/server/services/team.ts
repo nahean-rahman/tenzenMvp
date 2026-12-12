@@ -7,6 +7,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type DbOrTx } from "@tenzen/db";
 import {
+  PASSWORD_EQUALS_EMAIL_MESSAGE,
+  passwordEqualsEmail,
   can,
   effectiveInvitationStatus,
   roleLabel,
@@ -593,6 +595,10 @@ export async function registerFromInvitation(input: InvitationRegisterInput, met
     throw validationFailed([
       { path: "password", code: "too_small", message: `Use at least ${policy.passwordMinLength} characters.` },
     ]);
+  }
+  // BR-AUTH-12 (FF_AUTH_POLICY): never the invited e-mail. The invitee already holds the token, so this tells nothing new.
+  if (policy.passwordNotEmail && passwordEqualsEmail(input.password, i.email)) {
+    throw validationFailed([{ path: "password", code: "password_equals_email", message: PASSWORD_EQUALS_EMAIL_MESSAGE }]);
   }
   if ((await db().user.count({ where: { email: i.email } })) > 0) {
     throw conflict("account_exists", "An account already exists for this email. Sign in to accept the invitation.");
