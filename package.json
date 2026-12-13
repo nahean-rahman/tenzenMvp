@@ -34,7 +34,7 @@
     "eslint-config-next": "16.4.6",
     "lighthouse": "13.7.0",
     "pg": "8.23.1",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.2",
