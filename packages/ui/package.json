@@ -36,7 +36,7 @@
     "@tenzen/shared": "workspace:*",
     "clsx": "2.1.1",
     "lucide-react": "1.73.0",
-    "tailwind-merge": "3.7.0"
+    "tailwind-merge": "3.7.3"
   },
   "peerDependencies": {
     "react": "19.3.1",
