@@ -7,7 +7,7 @@ Owner: release-manager. Drafted 5 Dec 2026 by tech-writer (T6-24) at `a342fd7`; 
 - Lighthouse on `develop`: run 47571452831 (`6dbf8c5`), `LIGHTHOUSE GATE: PASS`.
 - Pre-merge gates: `e2e-preview` run 47556083718 on `8ba39eb` (`VERIFY all: PASS (5 checks, commit 8ba39eb)`); M6 preview run 47521248247 (`ffffa5a`); local `VERIFY M6: PASS (8 checks, commit d11f1f9)`.
 - Security: `CRITICAL=0 HIGH=0 MEDIUM=1 LOW=1` (S6-1 closed). Every other M6 review report ends BLOCKING=0.
-- **Still open (founder):** sign-off; B-03 content (logo, official contact details); S6-4 remainder (CodeQL, deferred by D-30). Every proposed business rule was approved by D-31 (12 Dec 2026) and is built. Nothing is open for the CTO.
+- **Still open (founder):** sign-off; B-03 content (logo, official contact details); S6-4 remainder (CodeQL, deferred by D-30). Every proposed business rule was approved by D-31 (12 Dec 2026) and is built, and it passed staging on `9a1e10e` (e2e-preview run 49066028400, `VERIFY all: PASS`, 1867 passed, 0 failed). Nothing is open for the CTO.
 - Not production-ready (FINAL_HANDOVER "Production-readiness assessment").
 
 Status key: **done** = checked with evidence; **pending** = not run or not finished; **not met** = checked and failing or missing; **accepted** = a known gap allowed by a decision.

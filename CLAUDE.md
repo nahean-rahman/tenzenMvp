@@ -28,6 +28,8 @@ Never invent business rules or requirements. If something is not covered:
 2. Implement the default behind a named feature flag that is **off**.
 3. Mark it `proposed` in BUSINESS_RULES.md and continue with other work.
 
+When the founder approves a proposed default (D-31, 12 Dec 2026, approved every one logged until then), move the flag to `APPROVED_FLAGS` in `packages/shared/src/feature-flags.ts`, so it is on outside production. Mirror the change in `packages/db/seed/ops.ts` and the staging-cron `MUST_BE_ON` list, mark the rule `approved (D-xx)`, and close the blocker. A rejected default stays off and is marked `rejected`. In production every flag defaults to off until release.
+
 ## Stack
 <!-- Locked by ADR-001 during kickoff. Do not change without a new ADR approved by the founder. -->
 See `docs/DECISIONS.md#ADR-001` and `docs/TECHNOLOGY_STACK.md`.
