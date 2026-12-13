@@ -83,7 +83,7 @@ export function SavedRepliesPanel({
         ) : null}
       </div>
       {load.state === "loading" ? (
-        <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading saved replies">
+        <div className="flex flex-col gap-2" role="status" aria-busy="true" aria-label="Loading saved replies">
           <Skeleton className="h-5 w-3/4" />
           <Skeleton className="h-5 w-2/3" />
         </div>

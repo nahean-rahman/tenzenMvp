@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type FileChooser } from "@playwright/test";
 import { SG, expectNoAxeViolations } from "./helpers";
 
 const URL = `${SG}/components`;
@@ -81,17 +81,19 @@ test.describe("@WF-120 file upload library", () => {
     const s = page.locator("#wf-120");
     await expect(s.getByTestId("dropzone")).toBeVisible();
     const browse = s.getByRole("button", { name: "Browse Files" });
-    // Enter before hydration lands on the server-rendered button, which has no click handler yet, so no file chooser
-    // opens (staging runs at 768 / 1440 px timed out here). Wait until React has attached its props to the button.
-    await expect
-      .poll(() => browse.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps"))))
-      .toBe(true);
-    await browse.focus();
-    const [chooser] = await Promise.all([
-      page.waitForEvent("filechooser"),
-      page.keyboard.press("Enter"),
-    ]);
-    expect(chooser.isMultiple()).toBe(true);
+    // Enter must reach the hydrated button with focus on it. On staging the style guide page can still be settling
+    // (hydration, focus moved by a late render), so a press can be lost: focus, check focus, press, and retry until
+    // the chooser opens (staging runs at 768 / 1280 / 1440 px timed out on a single attempt).
+    let chooser: FileChooser | undefined;
+    await expect(async () => {
+      await browse.focus();
+      await expect(browse).toBeFocused({ timeout: 1_000 });
+      [chooser] = await Promise.all([
+        page.waitForEvent("filechooser", { timeout: 3_000 }),
+        page.keyboard.press("Enter"),
+      ]);
+    }).toPass({ timeout: 20_000 });
+    expect(chooser?.isMultiple()).toBe(true);
   });
 
   test("@WF-120 has no axe violations", async ({ page }) => {
