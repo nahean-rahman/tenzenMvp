@@ -46,9 +46,10 @@ async function staffCookies(context: BrowserContext, role: StaffRole): Promise<C
 }
 
 test.beforeAll(async ({ browser }) => {
+  // Set first: the fixture world (TSUP calls paced under the staging rate limits) took over 100 s twice on staging.
+  test.setTimeout(360_000);
   test.skip(!TSUP_AVAILABLE, NEEDS_TSUP_SMOKE);
   smokeWidths(1280);
-  test.setTimeout(240_000);
   w = await tradeWorld("trade");
   const inq = await inquiry(w);
   const draft = await rfq(w, { publish: false });
