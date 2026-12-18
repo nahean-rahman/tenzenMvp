@@ -76,6 +76,17 @@ describe("parseEnv", () => {
     expect(parseEnv({ ...prod, MARKETING_MODE: "live" }).MARKETING_MODE).toBe("live");
     expect(parseEnv(prod).ROBOTS_NOINDEX).toBe(false);
   });
+  it("LEGAL_TEXT_APPROVED defaults to false in every environment, production included (SEO-17)", () => {
+    const dev = { DATABASE_URL: "postgresql://u:p@dev.example.test/db" };
+    expect(parseEnv(dev).LEGAL_TEXT_APPROVED).toBe(false);
+    expect(parseEnv({ ...prod, APP_ENV: "staging" }).LEGAL_TEXT_APPROVED).toBe(false);
+    expect(parseEnv(prod).LEGAL_TEXT_APPROVED).toBe(false);
+    expect(parseEnv({ ...prod, LEGAL_TEXT_APPROVED: "" }).LEGAL_TEXT_APPROVED).toBe(false);
+    expect(parseEnv({ ...prod, LEGAL_TEXT_APPROVED: "false" }).LEGAL_TEXT_APPROVED).toBe(false);
+    expect(parseEnv({ ...prod, LEGAL_TEXT_APPROVED: "true" }).LEGAL_TEXT_APPROVED).toBe(true);
+    expect(parseEnv({ ...dev, LEGAL_TEXT_APPROVED: "true" }).LEGAL_TEXT_APPROVED).toBe(true);
+    expect(() => parseEnv({ ...dev, LEGAL_TEXT_APPROVED: "yes" })).toThrow(/LEGAL_TEXT_APPROVED/);
+  });
   it("rejects invalid values by name without echoing them", () => {
     expect(() => parseEnv({ APP_ENV: "prod" })).toThrow(/APP_ENV/);
     expect(() => parseEnv({ MARKETING_MODE: "bogus" })).toThrow(/MARKETING_MODE/);

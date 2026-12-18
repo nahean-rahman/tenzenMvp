@@ -59,7 +59,7 @@ Automated tests (`APP_ENV=test`) never touch the cloud. `scripts/with-db.mjs [--
 ## Environment variables (names only)
 Values are never committed and never printed. Real values live in Vercel (the Development environment for `pnpm dev`, pulled with `pnpm env:pull`; Preview for staging) or GitHub secrets (CI). Automated tests need none of them: `with-db` sets the database variables. See `.env.example` and `apps/web/src/env.ts`.
 
-`APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `CRON_SECRET`, `BANK_DETAILS_ENCRYPTION_KEY` (M1), `ROBOTS_NOINDEX`, `MARKETING_MODE`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM`, `EMAIL_SANDBOX_REDIRECT`, `BLOB_READ_WRITE_TOKEN`, `SENTRY_DSN` (optional, unused while Sentry is deferred by D-30), `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `SEED_USER_PASSWORD` (seed only).
+`APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `CRON_SECRET`, `BANK_DETAILS_ENCRYPTION_KEY` (M1), `ROBOTS_NOINDEX`, `LEGAL_TEXT_APPROVED`, `MARKETING_MODE`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM`, `EMAIL_SANDBOX_REDIRECT`, `BLOB_READ_WRITE_TOKEN`, `SENTRY_DSN` (optional, unused while Sentry is deferred by D-30), `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `SEED_USER_PASSWORD` (seed only).
 
 Test and CI only: `E2E_GREP`, `PLAYWRIGHT_BASE_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`, `TEST_SUPPORT_SECRET` (M1; also set on staging for remote e2e, never in production).
 
@@ -70,6 +70,7 @@ Rules enforced in code:
 - `MARKETING_MODE` is `off`, `test` or `live`; `live` throws unless `APP_ENV=production`.
 - `APP_ENV=production` requires an `https:` `APP_BASE_URL` (the canonical origin; SEO-M6-01, `31648b4`).
 - `ROBOTS_NOINDEX` defaults to true unless `APP_ENV=production`. When true, every response carries `X-Robots-Tag: noindex, nofollow` and `/robots.txt` disallows everything.
+- `LEGAL_TEXT_APPROVED` defaults to false in every environment, production included (SEO-17, D-19). While false, every `/legal/*` page shows the "DRAFT – not approved" banner, is `noindex, follow` and is left out of the sitemap. Set it to `true` only after the founder approves the legal texts.
 - `DATABASE_URL` is required in every environment; there is no built-in database URL (in development the error suggests `pnpm env:pull`). In development and test only, `AUTH_SECRET`, `CRON_SECRET` and `BANK_DETAILS_ENCRYPTION_KEY` fall back to fixed dev-only values. Staging and production reject missing or dev-only secrets, and an `AUTH_SECRET` or `BANK_DETAILS_ENCRYPTION_KEY` under 32 characters.
 - `BANK_DETAILS_ENCRYPTION_KEY` must differ from `AUTH_SECRET` (supplier bank details are encrypted with their own key, D-25 J4).
 - `TEST_SUPPORT_SECRET` must not be set when `APP_ENV=production`; startup fails if it is. The test-support API (`/api/test-support/*`, TSUP-01..05) is served only when `APP_ENV` is `test` or `staging` and the request header `X-Test-Support-Secret` matches it (at least 32 characters). Otherwise it answers 404.

@@ -63,6 +63,8 @@ test.describe("@WF-116 help and policy pages", () => {
       const doc = page.getByTestId("legal-page");
       await expect(doc.getByRole("heading", { level: 1 })).toHaveText(title);
       await expect(doc.getByTestId("draft-label")).toHaveText("DRAFT – not legal advice");
+      // SEO-17: LEGAL_TEXT_APPROVED is unset (false) in every test run, so the banner shows.
+      await expect(doc.getByTestId("legal-draft-banner")).toContainText("DRAFT – not approved");
       await expect(doc.getByRole("link", { name: title, exact: true })).toHaveCount(0);
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     }
