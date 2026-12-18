@@ -1,14 +1,41 @@
 #!/usr/bin/env bash
 # Vercel build for Tenzen (ADR-002, ADR-004). Runs from apps/web (project root directory).
-# - Refuses production builds (production is founder-only; see CLAUDE.md hard limits).
+# - Production builds are founder-only (CLAUDE.md hard limits). They are refused unless every release condition holds:
+#   the founder set PRODUCTION_RELEASE_APPROVED=true in the Vercel Production environment for this release,
+#   APP_ENV=production, the git ref is `main`, APP_BASE_URL is https, TEST_SUPPORT_SECRET is unset and the direct
+#   (unpooled) DATABASE_URL_UNPOOLED exists. Production then runs prisma generate, `prisma migrate deploy` and the
+#   Next.js build only: never the fictional seed and never the renditions backfill. The founder re-sets
+#   PRODUCTION_RELEASE_APPROVED=false after the release, so every later main build fails closed again.
 # - Preview builds (develop = staging, and milestone branches) share the Neon staging database:
 #   apply migrations, run the idempotent fictional seed (spec 11), then build Next.js.
 # - Fails closed on the environment (security review M-6): only Preview deployments build, and only with an explicit
 #   APP_ENV=staging (never development/test fallbacks, never production).
 set -euo pipefail
 if [ "${VERCEL_ENV:-}" = "production" ]; then
-  echo "Refusing to build: production deployments are founder-only." >&2
-  exit 1
+  refuse_production() {
+    echo "Refusing to build: production deployments are founder-only. $1" >&2
+    exit 1
+  }
+  [ "${PRODUCTION_RELEASE_APPROVED:-}" = "true" ] ||
+    refuse_production "Set PRODUCTION_RELEASE_APPROVED=true in the Vercel Production environment to release."
+  [ "${APP_ENV:-}" = "production" ] ||
+    refuse_production "Production requires APP_ENV=production (got '${APP_ENV:-unset}')."
+  [ "${VERCEL_GIT_COMMIT_REF:-}" = "main" ] ||
+    refuse_production "Production builds only from git branch main (got '${VERCEL_GIT_COMMIT_REF:-unset}')."
+  case "${APP_BASE_URL:-}" in
+    https://?*) ;;
+    *) refuse_production "APP_BASE_URL must be an https URL." ;;
+  esac
+  [ -z "${TEST_SUPPORT_SECRET:-}" ] ||
+    refuse_production "TEST_SUPPORT_SECRET must not be set in production."
+  [ -n "${DATABASE_URL_UNPOOLED:-}" ] ||
+    refuse_production "DATABASE_URL_UNPOOLED (the direct Neon URL) is required for migrations."
+  # Self-contained on purpose: no seed, no backfill. Migrations read DATABASE_URL_UNPOOLED (prisma.config.ts).
+  cd "$(dirname "$0")/.."
+  pnpm --filter @tenzen/db db:generate
+  pnpm --filter @tenzen/db db:migrate:deploy
+  pnpm --filter @tenzen/web build
+  exit 0
 fi
 if [ "${VERCEL_ENV:-}" != "preview" ]; then
   echo "Refusing to build: VERCEL_ENV must be 'preview' (got '${VERCEL_ENV:-unset}')." >&2
