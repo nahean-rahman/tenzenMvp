@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("@WF-116 footer", () => {
-  test("@WF-116 spec 03 columns, trust badges, contact placeholder, current year and registration", async ({
+  test("@WF-116 spec 03 columns, trust badges, contact placeholder, current year and no registration claim", async ({
     page,
   }) => {
     await page.goto("/");
@@ -35,7 +35,8 @@ test.describe("@WF-116 footer", () => {
       "href",
       "/contact",
     );
-    await expect(footer.getByRole("link", { name: "Terms" })).toHaveAttribute(
+    // exact: the Policies column also links "Supplier terms" and "Buyer terms".
+    await expect(footer.getByRole("link", { name: "Terms", exact: true })).toHaveAttribute(
       "href",
       "/legal/terms",
     );
@@ -49,7 +50,8 @@ test.describe("@WF-116 footer", () => {
     await expect(page.getByTestId("footer-copyright")).toHaveText(
       `© ${year} Tenzen.shop. All rights reserved.`,
     );
-    await expect(footer).toContainText("Registered in Bangladesh & United States");
+    // D-18: no unconfirmed company-registration claim in the footer.
+    await expect(footer).not.toContainText("Registered in");
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page, "[data-testid=site-footer]");
   });

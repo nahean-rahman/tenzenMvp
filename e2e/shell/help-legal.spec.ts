@@ -1,17 +1,21 @@
 // UX review M0 (WF-116/122/131/132): every recovery and consent link on the M0 screens resolves to a real page.
-// /help is the Help Center landing (also the target of "Contact Support" until /contact ships); /legal/:doc are the
-// D-19 placeholders, each clearly marked "DRAFT – not legal advice". (QA journeys, extended by frontend.)
+// /help is the Help Center landing (also the target of "Contact Support" until /contact ships); /legal/:doc carry the
+// full draft texts (SEO-17), each clearly marked "DRAFT – not legal advice" with the "DRAFT – not approved" banner
+// until LEGAL_TEXT_APPROVED is true. (QA journeys, extended by frontend.)
 import { expect, test, type Page } from "@playwright/test";
 import { ready } from "../auth/helpers";
 import { expectNoAxeViolations, expectNoHorizontalOverflow, hydrated } from "./helpers";
 
 const LEGAL = [
-  ["terms", "Terms of Service"],
+  ["terms", "Terms of Use"],
   ["privacy", "Privacy Policy"],
+  ["cookies", "Cookie Policy"],
+  ["supplier-terms", "Supplier Terms"],
+  ["buyer-terms", "Buyer Terms"],
+  ["refund", "Refund Policy"],
   ["shipping", "Shipping Policy"],
-  ["refund-dispute", "Refund & Dispute Policy"],
+  ["dispute-resolution", "Dispute Policy"],
   ["prohibited-items", "Prohibited Items"],
-  ["dispute-resolution", "Dispute Resolution"],
 ] as const;
 
 /** Each href answers 200 (no 404) when requested directly. */
@@ -40,7 +44,10 @@ test.describe("@WF-116 help and policy pages", () => {
     const contact = footer.getByRole("link", { name: "Contact", exact: true });
     await expect(contact).toHaveAttribute("href", "/contact");
     hrefs.push("/contact");
-    expect(hrefs.filter((h) => h.startsWith("/legal/"))).toHaveLength(6);
+    // Every policy page is linked from the footer (Dispute Policy from Support, the rest from Policies).
+    expect(new Set(hrefs.filter((h) => h.startsWith("/legal/")))).toEqual(
+      new Set(LEGAL.map(([slug]) => `/legal/${slug}`)),
+    );
     await expectResolves(page, hrefs);
 
     await footer.getByRole("link", { name: "Privacy" }).click();
@@ -48,7 +55,12 @@ test.describe("@WF-116 help and policy pages", () => {
     const doc = page.getByTestId("legal-page");
     await expect(doc.getByRole("heading", { level: 1 })).toHaveText("Privacy Policy");
     await expect(doc.getByTestId("draft-label")).toHaveText("DRAFT – not legal advice");
-    await expect(doc).toContainText("This is a draft placeholder");
+    await expect(doc.getByTestId("legal-draft-banner")).toContainText(
+      "This Privacy Policy is a draft. It has not been approved or published yet",
+    );
+    await expect(doc.getByTestId("legal-effective-date")).toHaveText(
+      "Effective date: [to be set on approval]",
+    );
     await expect(page).toHaveTitle("Privacy Policy (Draft) | Tenzen.shop");
     await expectNoHorizontalOverflow(page);
     await expectNoAxeViolations(page);
@@ -63,6 +75,17 @@ test.describe("@WF-116 help and policy pages", () => {
       const doc = page.getByTestId("legal-page");
       await expect(doc.getByRole("heading", { level: 1 })).toHaveText(title);
       await expect(doc.getByTestId("draft-label")).toHaveText("DRAFT – not legal advice");
+      // SEO-17: LEGAL_TEXT_APPROVED is unset (false) in every test run, so the banner shows.
+      await expect(doc.getByTestId("legal-draft-banner")).toContainText("DRAFT – not approved");
+      await expect(doc.getByTestId("legal-effective-date")).toContainText(
+        "[to be set on approval]",
+      );
+      // The full text: a contents list whose entries open the numbered sections below it.
+      const sections = doc.getByTestId("legal-body").locator("section");
+      const entries = doc.getByTestId("legal-contents").getByRole("link");
+      expect(await sections.count(), slug).toBeGreaterThan(2);
+      await expect(entries).toHaveCount(await sections.count());
+      await expect(page).toHaveTitle(`${title} (Draft) | Tenzen.shop`);
       await expect(doc.getByRole("link", { name: title, exact: true })).toHaveCount(0);
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     }

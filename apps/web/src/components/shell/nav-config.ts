@@ -749,8 +749,11 @@ export const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: "Terms", href: "/legal/terms" },
       { label: "Privacy", href: "/legal/privacy" },
+      { label: "Cookies", href: "/legal/cookies" },
+      { label: "Supplier terms", href: "/legal/supplier-terms" },
+      { label: "Buyer terms", href: "/legal/buyer-terms" },
+      { label: "Refunds", href: "/legal/refund" },
       { label: "Shipping", href: "/legal/shipping" },
-      { label: "Refund & dispute", href: "/legal/refund-dispute" },
       { label: "Prohibited items", href: "/legal/prohibited-items" },
     ],
   },
