@@ -15,7 +15,8 @@ const footLink =
 
 /**
  * WF-116 marketplace footer (spec 03 columns). Contact details are a labelled placeholder until the founder
- * confirms them (D-18). The copyright year is computed (D-23). Pure view, so it also renders on error pages.
+ * confirms them (D-18). The copyright year is computed (D-23). No company-registration claim is shown until the founder
+ * confirms one (D-18). Pure view, so it also renders on error pages.
  * Gated links (Featured suppliers behind FF_FEATURED_SUPPLIERS_HUB) only show when the caller passes their gate on;
  * error and auth pages pass nothing, so they never link to a missing page. Post an RFQ is ungated (T5-00, M5 D1).
  * `viewer` adjusts caller-specific links (Post an RFQ, Supplier login; M3 D4); omitted = a visitor.
@@ -97,9 +98,6 @@ export function SiteFooter({
           <div className="flex flex-col gap-1 lg:items-end">
             <p className="t-body text-on-night" data-testid="footer-copyright">
               © {year} Tenzen.shop. All rights reserved.
-            </p>
-            <p className="t-small text-on-night-muted">
-              Registered in Bangladesh &amp; United States
             </p>
           </div>
         </div>

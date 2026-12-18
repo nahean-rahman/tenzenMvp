@@ -22,8 +22,10 @@ test.describe("@WF-089 public verification criteria", () => {
     await expect(
       root.getByRole("heading", { level: 1, name: "Compliance Policy & Verification Criteria" }),
     ).toBeVisible();
-    if (criteria.draft)
-      await expect(root.getByTestId("draft-label")).toHaveText("DRAFT – not legal advice");
+    // SEO-17: draft until LEGAL_TEXT_APPROVED, in every environment (unset in test runs).
+    expect(criteria.draft).toBe(true);
+    await expect(root.getByTestId("draft-label")).toHaveText("DRAFT – not legal advice");
+    await expect(root.getByTestId("legal-draft-banner")).toContainText("DRAFT – not approved");
     const levels = root.getByTestId("criteria-levels");
     await expect(levels.locator("[data-level]")).toHaveCount(criteria.levels.length + 1);
     for (const l of criteria.levels) {

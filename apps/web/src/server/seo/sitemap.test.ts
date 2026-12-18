@@ -1,8 +1,9 @@
 // ADR-007 §7 sitemap builders: valid, escaped XML for the index and the urlsets, segment file names round-trip and
 // reject anything else, 10,000-URL chunk counts, entry paths in the canonical page shapes (§4), and the static list
-// (no private route, the featured hub only behind its flag).
+// (no private route, the featured hub only behind its flag, the /legal/* pages only once approved: SEO-17).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetEnvCache } from "@/env";
+import { LEGAL_PATHS } from "@/components/content/legal-docs";
 import { isPrivatePath } from "@/robots-noindex";
 import {
   SITEMAP_CHUNK,
@@ -153,7 +154,7 @@ describe("categories segment (SEO-05)", () => {
 
 describe("static paths", () => {
   it("lists the public info pages and never a private route", () => {
-    const off = staticPaths({ featuredHub: false });
+    const off = staticPaths({ featuredHub: false, legalApproved: true });
     for (const p of [
       "/",
       "/about",
@@ -171,6 +172,14 @@ describe("static paths", () => {
     expect(new Set(off).size).toBe(off.length);
   });
   it("adds the featured hub only while its flag is on", () => {
-    expect(staticPaths({ featuredHub: true })).toContain("/suppliers/featured");
+    expect(staticPaths({ featuredHub: true, legalApproved: false })).toContain("/suppliers/featured");
+  });
+  it("leaves every /legal/* page out until the legal texts are approved (SEO-17)", () => {
+    const draft = staticPaths({ featuredHub: false, legalApproved: false });
+    expect(draft.filter((p) => p.startsWith("/legal/"))).toEqual([]);
+    expect(draft).toContain("/about");
+    const approved = staticPaths({ featuredHub: false, legalApproved: true });
+    expect(approved.filter((p) => p.startsWith("/legal/"))).toEqual([...LEGAL_PATHS]);
+    expect(approved).toEqual(expect.arrayContaining(["/legal/terms", "/legal/privacy", "/legal/verification-criteria"]));
   });
 });

@@ -46,6 +46,15 @@ export const LEGAL_DOCS: readonly LegalDoc[] = [
 
 export const DRAFT_LABEL = "DRAFT – not legal advice";
 
+/** SEO-17: the banner every /legal/* page shows until the founder approves the texts (server/legal.ts). */
+export const LEGAL_DRAFT_BANNER = "DRAFT – not approved";
+
+/** Every /legal/* path: the policy pages plus WF-089 verification criteria (sitemap, SEO-17). */
+export const LEGAL_PATHS: readonly string[] = [
+  ...LEGAL_DOCS.map((d) => `/legal/${d.slug}`),
+  "/legal/verification-criteria",
+];
+
 export function legalDoc(slug: string): LegalDoc | null {
   return LEGAL_DOCS.find((d) => d.slug === slug) ?? null;
 }
