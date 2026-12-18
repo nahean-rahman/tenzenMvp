@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { GET as getCompany, PATCH as patchCompany } from "../../apps/web/src/app/api/v1/supplier/company/route";
 import { GET as getBank, PUT as putBank } from "../../apps/web/src/app/api/v1/supplier/company/bank-account/route";
 import { GET as getDashboard } from "../../apps/web/src/app/api/v1/supplier/dashboard/route";
-import { call, createBuyer, db, json } from "./_helpers";
+import { TEST_PASSWORD, call, createBuyer, db, json } from "./_helpers";
 import { makeSupplierCompany, makeUpload, memberOf } from "./_supplier";
 import { withFlag } from "./_verification";
 
@@ -19,6 +19,8 @@ const bank = {
   bankName: "Fictional Bank PLC",
   branchName: "Gulshan",
   routingNumber: "123456789",
+  // SUP-04 step-up re-authentication (security S-04): the caller's current password.
+  currentPassword: TEST_PASSWORD,
 };
 
 describe("SUP-01 my supplier company", () => {
@@ -201,6 +203,47 @@ describe("SUP-03 / SUP-04 bank account (D-25 J4: Owner + Finance)", () => {
     expect((await call(getBank, BANK)).status).toBe(401);
     const owner = await memberOf(company.id, "owner");
     expect((await call(putBank, BANK, { method: "PUT", jar: owner.jar, body: { ...bank, accountNumber: "12" } })).status).toBe(422);
+  });
+
+  it("S-04 step-up: a wrong or missing current password changes nothing (403 reauthentication_failed / 422), is audited without the password, and uses the auth rate class", async () => {
+    const { company } = await makeSupplierCompany();
+    const owner = await memberOf(company.id, "owner");
+    expect((await call(putBank, BANK, { method: "PUT", jar: owner.jar, body: bank })).status).toBe(200);
+    const wrong = "Not-The-Password-99";
+    const res = await call(putBank, BANK, { method: "PUT", jar: owner.jar, body: { ...bank, accountNumber: "5555666677", currentPassword: wrong } });
+    expect(res.status).toBe(403);
+    const err = await json(res);
+    expect(err.error).toMatchObject({ code: "FORBIDDEN", details: { reason: "reauthentication_failed" } });
+    // Nothing was replaced: the primary account still ends 0987 and only one account row exists.
+    const rows = await db.supplierBankAccount.findMany({ where: { supplierId: company.id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.last4).toBe("0987");
+    expect(await db.auditLog.count({ where: { actorId: owner.id, action: "supplier_bank_account.updated" } })).toBe(1);
+    const failed = await db.auditLog.findMany({ where: { actorId: owner.id, action: "supplier_bank_account.reauth_failed" } });
+    expect(failed).toHaveLength(1);
+    expect(JSON.stringify(failed)).not.toContain(wrong);
+    expect(JSON.stringify(failed)).not.toContain("5555666677");
+    // No password at all is a validation error, not a write.
+    const { currentPassword: _omit, ...noPassword } = bank;
+    expect((await call(putBank, BANK, { method: "PUT", jar: owner.jar, body: noPassword })).status).toBe(422);
+    // Rate class `auth` (10 per minute per user): 3 calls so far, the 11th in the window is refused.
+    const statuses: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      statuses.push((await call(putBank, BANK, { method: "PUT", jar: owner.jar, body: { ...bank, currentPassword: wrong } })).status);
+    }
+    expect(statuses.slice(0, 7)).toEqual(Array(7).fill(403));
+    expect(statuses[7]).toBe(429);
+    expect((await db.supplierBankAccount.findFirstOrThrow({ where: { supplierId: company.id, isPrimary: true, deletedAt: null } })).last4).toBe("0987");
+  });
+
+  it("a member without a password (no credential account) cannot change the bank account", async () => {
+    const { company } = await makeSupplierCompany();
+    const owner = await memberOf(company.id, "owner");
+    await db.account.updateMany({ where: { userId: owner.id, providerId: "credential" }, data: { password: null } });
+    const res = await call(putBank, BANK, { method: "PUT", jar: owner.jar, body: bank });
+    expect(res.status).toBe(403);
+    expect((await json(res)).error.details.reason).toBe("reauthentication_failed");
+    expect(await db.supplierBankAccount.count({ where: { supplierId: company.id } })).toBe(0);
   });
 
   it("each company sees only its own bank account", async () => {

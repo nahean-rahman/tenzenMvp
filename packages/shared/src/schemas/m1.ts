@@ -304,6 +304,16 @@ export const bankAccountInputSchema = z.strictObject({
     .optional(),
 });
 
+/**
+ * components/schemas/BankAccountUpdate (SUP-04): the payout details plus the caller's current password. Changing an
+ * existing payout account is a step-up action (security review S-04, 18 Dec 2026); the first entry during
+ * registration (SONB-03 `legal_bank`) keeps bankAccountInputSchema.
+ */
+export const bankAccountUpdateSchema = bankAccountInputSchema.extend({
+  currentPassword: z.string().min(1).max(128),
+});
+export type BankAccountUpdateInput = z.infer<typeof bankAccountUpdateSchema>;
+
 /** components/schemas/SupplierOnboardingStepUpdate (SONB-03), discriminated by `step`. */
 export const supplierOnboardingStepSchema = z.discriminatedUnion("step", [
   z.strictObject({

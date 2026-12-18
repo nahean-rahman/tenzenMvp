@@ -41,7 +41,7 @@ import { POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonat
 import { GET as cronRoute } from "../../apps/web/src/app/api/cron/clearance-eligibility/route";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
-import { call, db, json, type Jar } from "./_helpers";
+import { TEST_PASSWORD, call, db, json, type Jar } from "./_helpers";
 import { staffWith2fa } from "./_staff";
 import { withFlag } from "./_verification";
 import {
@@ -425,7 +425,7 @@ describe("impersonation, CRON-06, BR-FIN-22", () => {
     const finance = await supplierMember(s.id, "finance");
     const sales = await supplierMember(s.id, "sales");
     const put = (acct: string) =>
-      send(putBank, owner.jar, "/api/v1/supplier/company/bank-account", {}, { accountName: "Fictional Ltd", accountNumber: acct, bankName: "Fictional Bank", branchName: "Motijheel" }, { method: "PUT", key: null });
+      send(putBank, owner.jar, "/api/v1/supplier/company/bank-account", {}, { accountName: "Fictional Ltd", accountNumber: acct, bankName: "Fictional Bank", branchName: "Motijheel", currentPassword: TEST_PASSWORD }, { method: "PUT", key: null });
     // Production keeps the flag off until launch: changes are audit-logged only, nobody is alerted.
     await withFlag("FF_BANK_CHANGE_ALERTS", false, async () => {
       expect((await put("1111222233")).status).toBe(200);
