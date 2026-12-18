@@ -47,10 +47,17 @@ export default defineConfig({
       ? { "x-vercel-protection-bypass": bypass, "x-vercel-skip-toolbar": "1" }
       : {},
   },
-  projects: widths.map((width) => ({
-    name: `chromium-${width}`,
-    use: { ...devices["Desktop Chrome"], viewport: { width, height: width < 500 ? 800 : 900 } },
-  })),
+  projects: [
+    ...widths.map((width) => ({
+      name: `chromium-${width}`,
+      use: { ...devices["Desktop Chrome"], viewport: { width, height: width < 500 ? 800 : 900 } },
+    })),
+    // Mobile engine emulation (not physical devices) for e2e/mobile/*.mobile.spec.ts only: WebKit (the iOS Safari
+    // engine) as an iPhone 13 and Chromium as a Pixel 7, both with touch and the mobile viewport meta honoured. The
+    // specs set 375 / 430 px widths themselves and skip in the width projects above.
+    { name: "mobile-webkit", testMatch: /mobile\/.*\.mobile\.spec\.ts$/, use: { ...devices["iPhone 13"] } },
+    { name: "mobile-chromium", testMatch: /mobile\/.*\.mobile\.spec\.ts$/, use: { ...devices["Pixel 7"] } },
+  ],
   // Local app only: build + start it with APP_ENV=test (DATABASE_URL comes from scripts/with-db.mjs).
   webServer: baseURL
     ? undefined
