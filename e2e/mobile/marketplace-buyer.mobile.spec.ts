@@ -69,11 +69,36 @@ const BUYER = [
 
 /** Detail pages: the first record linked from each list (seed ids differ between databases). */
 const DETAILS = [
-  { list: "/buyer/orders", re: /^\/buyer\/orders\/ORD-\d+$/, extra: ["", "/dispute"] },
-  { list: "/buyer/rfqs", re: /^\/buyer\/rfqs\/RFQ-\d+$/, extra: ["", "/compare"] },
-  { list: "/buyer/inquiries", re: /^\/buyer\/inquiries\/INQ-\d+$/, extra: [""] },
-  { list: "/buyer/shipments", re: /^\/buyer\/shipments\/SHP-\d+$/, extra: [""] },
-  { list: "/buyer/support", re: /^\/buyer\/support\/TKT-\d+$/, extra: [""] },
+  {
+    list: "/buyer/orders",
+    prefix: "/buyer/orders/ORD-",
+    re: /^\/buyer\/orders\/ORD-\d+$/,
+    extra: ["", "/dispute"],
+  },
+  {
+    list: "/buyer/rfqs",
+    prefix: "/buyer/rfqs/RFQ-",
+    re: /^\/buyer\/rfqs\/RFQ-\d+$/,
+    extra: ["", "/compare"],
+  },
+  {
+    list: "/buyer/inquiries",
+    prefix: "/buyer/inquiries/INQ-",
+    re: /^\/buyer\/inquiries\/INQ-\d+$/,
+    extra: [""],
+  },
+  {
+    list: "/buyer/shipments",
+    prefix: "/buyer/shipments/SHP-",
+    re: /^\/buyer\/shipments\/SHP-\d+$/,
+    extra: [""],
+  },
+  {
+    list: "/buyer/support",
+    prefix: "/buyer/support/TKT-",
+    re: /^\/buyer\/support\/TKT-\d+$/,
+    extra: [""],
+  },
 ] as const;
 
 /** Brief rule 1: the page never scrolls sideways (tables scroll inside their own box). */
@@ -178,10 +203,16 @@ test.describe("mobile marketplace (visitor)", () => {
       await trigger();
       const dlg = page.getByRole("dialog", { name });
       await expect(dlg).toBeVisible();
-      await expect.poll(async () => (await dlg.boundingBox())?.width).toBeLessThanOrEqual(vw);
-      const box = (await dlg.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(-1);
-      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+      const vh = page.viewportSize()!.height;
+      // Polled: the enter animation (slide / pop-in) settles over a few frames.
+      await expect
+        .poll(async () => {
+          const b = await dlg.boundingBox();
+          return (
+            !!b && b.x >= -1 && b.x + b.width <= vw + 1 && b.y >= -1 && b.y + b.height <= vh + 1
+          );
+        }, "dialog lies inside the viewport")
+        .toBe(true);
       await expectNoZoomingInputs(page);
       await page.keyboard.press("Escape");
       await expect(dlg).toBeHidden();
@@ -227,9 +258,10 @@ test.describe("mobile buyer app (signed in)", () => {
   for (const d of DETAILS) {
     test(`no overflow, no zooming inputs: detail pages from ${d.list}`, async ({ page }) => {
       await open(page, d.list);
-      const hrefs = await page
-        .locator("main a[href]")
-        .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
+      // Lists load their rows on the client: wait for the first record link.
+      const links = page.locator(`main a[href^="${d.prefix}"]`);
+      await expect(links.first()).toBeAttached({ timeout: 20_000 });
+      const hrefs = await links.evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
       const first = hrefs.find((h) => d.re.test(h));
       expect(first, `a seeded record is linked from ${d.list}`).toBeTruthy();
       for (const suffix of d.extra) {
