@@ -224,7 +224,8 @@ describe("SUP-03 / SUP-04 bank account (D-25 J4: Owner + Finance)", () => {
     expect(JSON.stringify(failed)).not.toContain(wrong);
     expect(JSON.stringify(failed)).not.toContain("5555666677");
     // No password at all is a validation error, not a write.
-    const { currentPassword: _omit, ...noPassword } = bank;
+    const noPassword: Partial<typeof bank> = { ...bank };
+    delete noPassword.currentPassword;
     expect((await call(putBank, BANK, { method: "PUT", jar: owner.jar, body: noPassword })).status).toBe(422);
     // Rate class `auth` (10 per minute per user): 3 calls so far, the 11th in the window is refused.
     const statuses: number[] = [];
