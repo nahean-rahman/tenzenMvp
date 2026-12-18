@@ -82,6 +82,27 @@ describe("TKT-02 / TKT-04 list, detail and category scope", () => {
     expect((await g(getTicket, `${T}/nope`, staff.support.jar, tp("nope"))).status).toBe(404);
   });
 
+  it("S-12: a ticket's previousTickets list only the requester's tickets inside the caller's scope (category or escalated to their team)", async () => {
+    const tag = `prev-${randomUUID().slice(0, 6)}`;
+    const requester = await createUser({ name: `Prev ${tag}` });
+    const mk = (category: string) => makeTicket({ requesterId: requester.id, category, subject: `${tag} ${category}` });
+    const current = await mk("verification");
+    const otherVer = await mk("Verification");
+    const payment = await mk("payment");
+    const dispute = await mk("dispute");
+    const escalated = await mk("order");
+    await db.ticketEscalation.create({ data: { ticketId: escalated.id, targetTeam: "verification", reason: "Check the licence (fictional)." } });
+    const prev = async (role: StaffRole) => {
+      const r = await g(getTicket, `${T}/${current.publicId}`, staff[role].jar, tp(current.publicId));
+      expect(r.status, role).toBe(200);
+      return supportTicketSchema.parse(await json(r)).previousTickets.map((x) => x.id).sort();
+    };
+    // Verification: its category (display case included) plus the ticket escalated to its team; never payment or dispute.
+    expect(await prev("verification")).toEqual([otherVer.publicId, escalated.publicId].sort());
+    // Unscoped readers keep the full history.
+    expect(await prev("support")).toEqual([otherVer.publicId, payment.publicId, dispute.publicId, escalated.publicId].sort());
+  });
+
   it("WF-078: display-case stored categories (seed 'Verification', 'Product Listing') stay in scope, in the filter, queue and views", async () => {
     const tag = `case-${randomUUID().slice(0, 6)}`;
     const ver = await buyerTicket({ category: "Verification", subject: `${tag} verification` });

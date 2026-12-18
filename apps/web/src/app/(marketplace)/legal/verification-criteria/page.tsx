@@ -3,14 +3,14 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { formatDate } from "@tenzen/shared";
 import { Badge, Breadcrumbs, Card, ErrorState, InlineAlert } from "@tenzen/ui";
-import { DRAFT_LABEL } from "@/components/content/legal-docs";
+import { DRAFT_LABEL, LEGAL_DRAFT_BANNER } from "@/components/content/legal-docs";
 import { levelLabel } from "@/components/supplier/copy";
-import { publicMetadata } from "@/server/seo/metadata";
+import { legalMetadata, legalTextApproved } from "@/server/legal";
 import { verificationCriteria } from "@/server/services/verification-policy";
 
 export function generateMetadata(): Metadata {
-  return publicMetadata({
-    title: "Verification Criteria (Draft)",
+  return legalMetadata({
+    title: "Verification Criteria",
     description:
       "The supplier verification levels on Tenzen.shop and the documents each level needs.",
     canonicalPath: "/legal/verification-criteria",
@@ -24,9 +24,11 @@ const LINK =
 /**
  * WF-089 `/legal/verification-criteria` (VPOL-01, read in-process). Public and read-only (BR-ADM-12): the wireframe's
  * "Edit Policy" and "Flagging Rules" actions are not built. Levels and required documents are fixed by BR-VER-03;
- * the wording is a DRAFT placeholder outside production (D-19).
+ * the wording is a DRAFT placeholder in every environment, production included, until the founder approves it
+ * (D-19, SEO-17: LEGAL_TEXT_APPROVED). The banner does not depend on the data load.
  */
 export default async function VerificationCriteriaPage() {
+  const draft = !legalTextApproved();
   let data: Awaited<ReturnType<typeof verificationCriteria>> | null = null;
   try {
     data = await verificationCriteria();
@@ -47,7 +49,7 @@ export default async function VerificationCriteriaPage() {
         ]}
       />
       <header className="flex flex-col items-start gap-3">
-        {data?.draft ? (
+        {draft ? (
           <Badge tone="warning" data-testid="draft-label">
             {DRAFT_LABEL}
           </Badge>
@@ -74,11 +76,14 @@ export default async function VerificationCriteriaPage() {
         </div>
       ) : (
         <>
-          {data.draft ? (
-            <InlineAlert tone="warning" title="This is a draft">
-              The final compliance policy has not been published yet. The levels and documents below
-              are the ones our verification team uses today. Nothing on this page is legal advice.
-            </InlineAlert>
+          {draft ? (
+            <div data-testid="legal-draft-banner">
+              <InlineAlert tone="warning" title={LEGAL_DRAFT_BANNER}>
+                This is a draft. The final compliance policy has not been approved or published yet.
+                The levels and documents below are the ones our verification team uses today.
+                Nothing on this page is legal advice.
+              </InlineAlert>
+            </div>
           ) : null}
           <section aria-labelledby="levels-heading" className="flex flex-col gap-4">
             <h2 id="levels-heading" className="t-h2 text-ink">

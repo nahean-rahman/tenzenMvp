@@ -12,7 +12,7 @@
 // the Host header. The segments are route handlers rather than Next `sitemap.ts` metadata files so that the
 // `Cache-Control: public, s-maxage=3600` of ADR-007 §1 is ours to set. On staging the sitemap is generated (so it can be
 // tested) but robots.txt does not reference it and proxy.ts marks it `noindex, nofollow` (BR-MKT-04).
-import { LEGAL_DOCS } from "@/components/content/legal-docs";
+import { LEGAL_PATHS } from "@/components/content/legal-docs";
 import { categoryHref } from "@/components/discovery/category-href";
 import { Prisma } from "@tenzen/db";
 import {
@@ -23,6 +23,7 @@ import {
 } from "../catalog/visibility";
 import { nowMs } from "../clock";
 import { getFlags } from "../flags";
+import { legalTextApproved } from "../legal";
 import { sitemapCollections } from "../services/discovery-hub";
 import { listHelpArticles } from "../services/help";
 import { loadPublicCategoryTree, type PublicCategoryTree } from "../services/catalog/categories";
@@ -112,8 +113,11 @@ export function entryPath(e: SitemapEntry): string {
   return `/s/${e.slug}-${e.id}`;
 }
 
-/** Info and listing pages that are always public (ADR-007 §7 `static`). */
-export function staticPaths(flags: { featuredHub: boolean }): string[] {
+/**
+ * Info and listing pages that are always public (ADR-007 §7 `static`). The /legal/* pages are listed only once the
+ * founder has approved their texts (SEO-17, LEGAL_TEXT_APPROVED); until then they are drafts and `noindex`.
+ */
+export function staticPaths(flags: { featuredHub: boolean; legalApproved: boolean }): string[] {
   return [
     "/",
     "/about",
@@ -124,8 +128,7 @@ export function staticPaths(flags: { featuredHub: boolean }): string[] {
     "/help",
     "/suppliers",
     ...(flags.featuredHub ? ["/suppliers/featured"] : []),
-    ...LEGAL_DOCS.map((d) => `/legal/${d.slug}`),
-    "/legal/verification-criteria",
+    ...(flags.legalApproved ? LEGAL_PATHS : []),
   ];
 }
 
@@ -255,7 +258,7 @@ export async function segmentUrls(s: Segment): Promise<SitemapUrl[] | null> {
   switch (s.kind) {
     case "static": {
       const flags = await hubFlags();
-      return staticPaths(flags).map((p) => ({ loc: absoluteUrl(p) }));
+      return staticPaths({ ...flags, legalApproved: legalTextApproved() }).map((p) => ({ loc: absoluteUrl(p) }));
     }
     case "categories": {
       const vis = await loadVisibility();

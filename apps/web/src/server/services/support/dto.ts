@@ -2,7 +2,7 @@
 // TicketEvent). Batch loaders keep list pages at a fixed number of queries. BR-TKT-11 / CTO D13: no payment,
 // settlement or invoice amount ever appears here; a related order shows only its total (order commercial value, B-28),
 // as the contract states for TKT-04.
-import type { DbOrTx } from "@tenzen/db";
+import type { DbOrTx, Prisma } from "@tenzen/db";
 import {
   can,
   type SupportTicket,
@@ -15,7 +15,7 @@ import {
 } from "@tenzen/shared";
 import type { SessionContext } from "../../session";
 import { ticketCategoryOf } from "../tickets";
-import { callerTeams, canManageTicket, canWorkTicket, ticketSlaDto } from "../ticket-state";
+import { callerTeams, canManageTicket, canWorkTicket, staffTicketCategoryScope, ticketCategoryScopeWhere, ticketSlaDto } from "../ticket-state";
 import { uploadContentPath } from "../uploads";
 import { OPEN_STATUSES, type TicketRow } from "./common";
 
@@ -190,14 +190,28 @@ function eventActor(e: { actorKind: string; actor: { id: string; name: string } 
   return { id: e.actor.id, name: e.actor.name, kind: e.actorKind === "staff" ? ("staff" as const) : ("user" as const), role: e.actorKind };
 }
 
+/**
+ * Security S-12: the requester's previous tickets are limited to what the caller could list (TKT-02 scope,
+ * `supportScopeSql`): their category scope, widened by escalations to their teams. Unscoped readers see all.
+ */
+async function previousTicketsScope(tx: DbOrTx, ctx: SessionContext): Promise<Prisma.TicketWhereInput> {
+  const scope = staffTicketCategoryScope(ctx.principal);
+  if (scope === null) return {};
+  const byCategory = await ticketCategoryScopeWhere(tx, scope);
+  const teams = callerTeams(ctx.principal);
+  if (!teams.length) return byCategory;
+  return { OR: [byCategory, { escalations: { some: { targetTeam: { in: teams } } } }] };
+}
+
 export async function ticketDetailDto(tx: DbOrTx, ctx: SessionContext, t: TicketRow, at: Date): Promise<SupportTicket> {
   const l = await loadLookups(tx, [t]);
+  const previousScope = await previousTicketsScope(tx, ctx);
   const [requester, merged, linked, previous, escalations, events] = await Promise.all([
     tx.user.findUniqueOrThrow({ where: { id: t.requesterId }, select: { id: true, name: true, email: true, status: true } }),
     tx.ticket.findMany({ where: { mergedIntoId: t.id }, select: { publicId: true }, orderBy: { createdAt: "asc" } }),
     t.linkedTicketId ? tx.ticket.findUnique({ where: { id: t.linkedTicketId }, select: { publicId: true } }) : null,
     tx.ticket.findMany({
-      where: { requesterId: t.requesterId, id: { not: t.id } },
+      where: { AND: [{ requesterId: t.requesterId, id: { not: t.id } }, previousScope] },
       select: { publicId: true, subject: true, status: true, createdAt: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 10,

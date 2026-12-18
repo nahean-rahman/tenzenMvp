@@ -9,7 +9,7 @@ import { PUT as setLevel } from "../../apps/web/src/app/api/v1/admin/suppliers/[
 import { GET as listNotes, POST as addNote } from "../../apps/web/src/app/api/v1/admin/suppliers/[supplierId]/notes/route";
 import { GET as activity } from "../../apps/web/src/app/api/v1/admin/suppliers/[supplierId]/activity/route";
 import { PUT as putBank } from "../../apps/web/src/app/api/v1/supplier/company/bank-account/route";
-import { call, createSupplier, db, json, type Jar } from "./_helpers";
+import { TEST_PASSWORD, call, createSupplier, db, json, type Jar } from "./_helpers";
 import { makeSupplierCompany, memberOf } from "./_supplier";
 import { approveVerifiedSet, makeDoc, staff, staffWithout2fa, withFlag } from "./_verification";
 
@@ -73,7 +73,7 @@ describe("ASUP-02 supplier detail", () => {
     const { company, vcase } = await makeSupplierCompany();
     const owner = await memberOf(company.id, "owner");
     await memberOf(company.id, "sales");
-    expect((await call(putBank, "/api/v1/supplier/company/bank-account", { method: "PUT", jar: owner.jar, body: { accountName: "Test Ltd", accountNumber: "1234567890", bankName: "Fictional Bank", branchName: "Motijheel" } })).status).toBe(200);
+    expect((await call(putBank, "/api/v1/supplier/company/bank-account", { method: "PUT", jar: owner.jar, body: { accountName: "Test Ltd", accountNumber: "1234567890", bankName: "Fictional Bank", branchName: "Motijheel", currentPassword: TEST_PASSWORD } })).status).toBe(200);
     const m = await json(await call(detail, P(company.publicId).path, { jar: moderator.jar, params: P(company.publicId).params }));
     expect(m).toMatchObject({ company: { id: company.publicId, bankAccount: null }, owner: { id: owner.id, roles: ["owner"] }, verificationCase: { id: vcase.id, status: "not_started" }, allowedActions: [] });
     expect(m.team).toHaveLength(2);

@@ -1,5 +1,6 @@
 // AUTH-01 … AUTH-08 through the real Better Auth handler and Tenzen wrapper (WF-131, WF-132).
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { resetEnvCache } from "../../apps/web/src/env";
 import { resetClock } from "../../apps/web/src/server/clock";
 import { GET as getMe } from "../../apps/web/src/app/api/v1/me/route";
 import { LOCKED_UNTIL_RESET } from "../../apps/web/src/server/auth-handler";
@@ -215,5 +216,39 @@ describe("sign-in rules", () => {
     expect(out.status).toBe(200);
     expect((await call(getMe, "/api/v1/me", { jar })).status).toBe(401);
     expect(await db.auditLog.count({ where: { actorId: u.id, action: "auth.signed_out" } })).toBe(1);
+  });
+});
+
+describe("D-33 soft launch: invite-only self-registration on AUTH-01 (SIGNUP_MODE / SIGNUP_ALLOWLIST)", () => {
+  const saved = { mode: process.env.SIGNUP_MODE, list: process.env.SIGNUP_ALLOWLIST };
+  const setGate = (mode?: string, list?: string) => {
+    if (mode === undefined) delete process.env.SIGNUP_MODE;
+    else process.env.SIGNUP_MODE = mode;
+    if (list === undefined) delete process.env.SIGNUP_ALLOWLIST;
+    else process.env.SIGNUP_ALLOWLIST = list;
+    resetEnvCache();
+  };
+  afterEach(() => setGate(saved.mode, saved.list));
+  const body = (email: string) => ({ email, password: "Sign-up-Pass-2026", name: "Invite Test", accountType: "supplier", country: "BD", acceptTerms: true });
+
+  it("allowlist mode refuses an unlisted e-mail with 403 SIGNUP_INVITE_ONLY and creates no user; listed e-mails and domains register", async () => {
+    const listed = uniqueEmail("invited");
+    setGate("allowlist", `${listed.toUpperCase()}, @knit-invited.example.test`);
+    const stranger = uniqueEmail("stranger");
+    const refused = await authCall("/sign-up/email", { jar: new Jar(), body: body(stranger) });
+    expect(refused.status).toBe(403);
+    expect((await json(refused)).code).toBe("SIGNUP_INVITE_ONLY");
+    expect(await db.user.count({ where: { email: stranger } })).toBe(0);
+
+    expect((await authCall("/sign-up/email", { jar: new Jar(), body: body(listed) })).status).toBe(200);
+    const byDomain = `owner.${Date.now()}@knit-invited.example.test`;
+    expect((await authCall("/sign-up/email", { jar: new Jar(), body: body(byDomain) })).status).toBe(200);
+  });
+
+  it("closed mode refuses everyone; open (the default outside production) allows sign-up", async () => {
+    setGate("closed", uniqueEmail("x"));
+    expect((await authCall("/sign-up/email", { jar: new Jar(), body: body(uniqueEmail("closed")) })).status).toBe(403);
+    setGate(undefined, undefined);
+    expect((await authCall("/sign-up/email", { jar: new Jar(), body: body(uniqueEmail("open")) })).status).toBe(200);
   });
 });

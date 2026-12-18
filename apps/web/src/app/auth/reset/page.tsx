@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { resetPortal } from "@tenzen/shared";
 import { ResetLinkExpired } from "@/components/auth/password-reset";
 
-export const metadata: Metadata = { title: "Reset Password | Tenzen.shop" };
+// Security S-14: the reset token arrives in this page's query string, so the page never sends it on as a Referer
+// (like /auth/reset/:token and the invite page).
+export const metadata: Metadata = { title: "Reset Password | Tenzen.shop", referrer: "no-referrer" };
 export const dynamic = "force-dynamic";
 
 /**

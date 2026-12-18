@@ -102,6 +102,7 @@ export function activityLabel(action: string): string {
     "supplier_company.level_changed": "Verification level changed",
     "supplier_bank_account.updated": "Updated the bank account",
     "supplier_bank_account.accessed": "Viewed the bank account",
+    "supplier_bank_account.reauth_failed": "A bank account change was refused: wrong password",
     "membership.created": "Joined the team",
     "verification_case.created": "Opened a verification case",
     "verification_case.submitted": "Submitted verification for review",

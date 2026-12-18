@@ -1,5 +1,6 @@
 // Feature-flag service backed by the `feature_flags` table (rows are explicit overrides of the registry
-// defaults in @tenzen/shared: D-10 flags on outside production, all other proposed flags off).
+// defaults in @tenzen/shared: D-10 and approved flags on outside production; in production only the released
+// PRODUCTION_FLAGS list (D-32) is on, and an override row can never switch an approved-off flag on).
 import { db } from "./db";
 import { resolveFlags, type FlagKey } from "@tenzen/shared";
 import { getEnv } from "@/env";
