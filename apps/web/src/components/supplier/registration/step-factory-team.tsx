@@ -69,7 +69,7 @@ const CONSENTS = [
       <>
         I agree to the{" "}
         <Link
-          href="/legal/terms"
+          href="/legal/supplier-terms"
           target="_blank"
           className="text-brand-orange-ink underline underline-offset-2"
         >
