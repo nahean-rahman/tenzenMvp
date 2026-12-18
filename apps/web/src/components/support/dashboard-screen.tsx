@@ -26,6 +26,7 @@ import {
   TicketStatusBadge,
   ticketCategoryLabel,
   type Column,
+  tapTarget,
 } from "@tenzen/ui";
 import { getSupportDashboard } from "./api";
 import { LoadFailure, PageHeader, RequesterLine, SlaCell, Stack, linkClass, useResource } from "./common";
@@ -170,7 +171,7 @@ export function SupportDashboardScreen({
             <h2 id="my-queue-title" className="t-h3 text-ink">
               My queue
             </h2>
-            <Link href="/support/tickets?view=my_open" className={`t-small ${linkClass}`}>
+            <Link href="/support/tickets?view=my_open" className={`t-small ${linkClass} ${tapTarget}`}>
               View all my tickets
             </Link>
           </div>
@@ -203,7 +204,7 @@ export function SupportDashboardScreen({
             <h2 id="escalations-title" className="t-h3 text-ink">
               Escalations awaiting me
             </h2>
-            <Link href="/support/tickets?view=escalated" className={`t-small ${linkClass}`}>
+            <Link href="/support/tickets?view=escalated" className={`t-small ${linkClass} ${tapTarget}`}>
               All escalations
             </Link>
           </div>

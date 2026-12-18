@@ -6,7 +6,7 @@
 // the constants the engines enforce.
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Badge, Card, CardHeader, Skeleton } from "@tenzen/ui";
+import { Badge, Card, CardHeader, Skeleton, tapTarget } from "@tenzen/ui";
 import { formatDate } from "@tenzen/shared";
 import { LoadFailure, PageHeader, useResource } from "@/components/admin/common/ui";
 import { getSettingsSection, type SettingValue, type SettingsSection, type SettingsSectionView } from "./api";
@@ -140,7 +140,7 @@ export function SystemSettingsScreen({ caps }: { caps: SystemCaps }) {
             subtitle="USD and BDT only in V1."
             actions={
               caps.currency ? (
-                <Link href="/admin/settings/currency" className="t-small font-semibold">
+                <Link href="/admin/settings/currency" className={`t-small font-semibold ${tapTarget}`}>
                   Exchange Rates
                 </Link>
               ) : null

@@ -22,6 +22,7 @@ import {
   cn,
   useToast,
   type Column,
+  tapTarget,
 } from "@tenzen/ui";
 import {
   bulkProducts,
@@ -171,7 +172,7 @@ export function ProductList({
             <div className="min-w-0 flex-1 @2xl:min-w-44">
               <Link
                 href={`/supplier/products/${encodeURIComponent(p.id)}`}
-                className="t-body-strong block rounded-sm break-words text-ink underline-offset-2 hover:text-brand-orange-ink hover:underline focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+                className={`t-body-strong block rounded-sm break-words text-ink underline-offset-2 hover:text-brand-orange-ink hover:underline focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent ${tapTarget}`}
                 data-testid="product-link"
               >
                 {p.name}

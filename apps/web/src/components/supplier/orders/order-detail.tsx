@@ -46,6 +46,7 @@ import {
   Textarea,
   reachedAtFromOrder,
   type MessageSendPayload,
+  tapTarget,
 } from "@tenzen/ui";
 import { formatDate, shipToLines } from "@tenzen/shared";
 import Link from "@/components/link";
@@ -977,7 +978,7 @@ export function SupplierOrderDetail({
             {financeHref ? (
               <Link
                 href={financeHref}
-                className={`t-body self-start ${linkClass}`}
+                className={`t-body self-start ${linkClass} ${tapTarget}`}
                 data-testid="order-finance-link"
               >
                 View payment history
