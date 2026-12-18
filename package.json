@@ -25,19 +25,19 @@
     "e2e": "node scripts/e2e.mjs"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "9.39.5",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.0",
     "@types/node": "24.19.2",
     "embedded-postgres": "16.15.0-beta.19",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.6",
-    "lighthouse": "13.7.0",
+    "eslint-config-next": "16.5.1",
+    "lighthouse": "13.8.0",
     "pg": "8.23.1",
-    "prettier": "3.10.2",
-    "tsx": "4.23.15",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.2",
-    "vitest": "5.1.0"
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
   }
 }
