@@ -1,17 +1,68 @@
 name: ci
+# Actions cost (18 Dec 2026): no `push` trigger on develop. Every change reaches develop as a squash-merged PR whose CI
+# ran on the PR merge ref (same tree when the branch is up to date), and the deployed develop build is checked again by
+# e2e-preview and lighthouse-staging. Nothing reads the check status of develop commits (merge-milestone.sh watches the
+# PR head). `workflow_dispatch` (develop is the default branch) runs the full CI on any branch by hand.
+# Docs-only PRs run only the docs and traceability steps of `verify.sh ci`; `verify` and `bundle-budget` show as skipped.
 on:
   pull_request:
     branches: [develop, main]
-  push:
-    branches: [develop]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  verify:
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR merge ref is a merge commit: parent 1 is the base branch tip, so HEAD^1..HEAD is what the PR changes.
+          fetch-depth: 2
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Fail safe: anything unexpected (dispatch, not a merge commit, git error, empty list) runs the full CI.
+          code=true
+          if [ "$EVENT" = pull_request ] && [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ] \
+            && FILES="$(git diff --name-only HEAD^1 HEAD)" && [ -n "$FILES" ]; then
+            # Docs-only = every path is under docs/ or a .md file, and none is a doc that tests or checks read as input:
+            # docs/api/openapi.yaml and ROLES_AND_PERMISSIONS.md (unit tests), PROGRAM_STATE.json, GOALS.md and
+            # WIREFRAME_INVENTORY.md (scripts/program.mjs, wf-coverage.mjs), TRACEABILITY.md and API_INVENTORY.md
+            # (trace-check.mjs), and BUSINESS_RULES.md and BLOCKERS.md (the rule and feature-flag sources; counted as code to
+            # be safe). Keep the list in sync with e2e-preview.yml and lighthouse-staging.yml.
+            if ! grep -qvE '^docs/|\.md$' <<< "$FILES" \
+              && ! grep -qE '^docs/(api/|PROGRAM_STATE\.json$|GOALS\.md$|ROLES_AND_PERMISSIONS\.md$|WIREFRAME_INVENTORY\.md$|TRACEABILITY\.md$|API_INVENTORY\.md$|BUSINESS_RULES\.md$|BLOCKERS\.md$)' <<< "$FILES"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Code or test-input docs changed: $code"
+  docs-only:
+    needs: changes
+    if: needs.changes.outputs.code == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # The same docs and traceability steps `verify.sh ci` runs (both scripts use Node built-ins only, no install).
+      - name: Docs and traceability structure
+        run: node scripts/docs-check.mjs ci && node scripts/trace-check.mjs structure
+  verify:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    # verify.sh ci: median 12 min, longest 19 min (Nov-Dec 2026).
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -44,7 +95,10 @@ jobs:
   bundle-budget:
     # Perf M2 S1 (T3-19): production build, then fail when the first-load JS (gzip) of a key public route exceeds
     # scripts/bundle-budget.json. Separate job so it runs in parallel with verify and never weakens it.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
