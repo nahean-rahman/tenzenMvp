@@ -18238,7 +18238,7 @@ paths:
       operationId: listBuyerPaymentReceipts
       summary: "Buyer payment receipts"
       tags: [Finance]
-      description: "Proposed (BR-FIN-09, B-19; scope §3 addition): served only while feature flag `FF_PAYMENT_RECEIPTS` is on; otherwise 404 NOT_FOUND.\n\nWF-028 receipts panel (F-FIN-02): receipts recorded against the payments of the caller company's orders (`payment_receipts`, scope S9), newest first; filter `orderId`.\n\nPermission: `buyer.finance.view`. Audit: none (read).\n\nOwnership: receipt.payment.order.buyer_company_id = caller's active buyer company."
+      description: "Proposed (BR-FIN-09, B-19; scope §3 addition): served only while feature flag `FF_PAYMENT_RECEIPTS` is on; otherwise 404 NOT_FOUND.\n\nWF-028 receipts panel (F-FIN-02): receipts recorded against the payments of the caller company's orders (`payment_receipts`, scope S9), newest first; filter `orderId`. `amount` is null (masked, ADR-011 item 9) during a read-only \"view as\" session unless the impersonating staff member holds `admin.finance.amounts.view` (security S-11).\n\nPermission: `buyer.finance.view`. Audit: none (read).\n\nOwnership: receipt.payment.order.buyer_company_id = caller's active buyer company."
       parameters:
         - name: orderId
           in: query

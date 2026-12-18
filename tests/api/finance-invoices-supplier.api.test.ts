@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   adminInvoiceSchema,
   invoicePageSchema,
+  paymentReceiptPageSchema,
   supplierFinanceSummarySchema,
   supplierPaymentPageSchema,
   supplierSettlementPageSchema,
@@ -359,6 +360,29 @@ describe("SFIN-01…05 supplier finance (WF-053 / WF-054)", () => {
     await invoiceFor(order);
     const page = invoicePageSchema.parse(await json(await get(supplierInvoices, support.jar, `/api/v1/supplier/invoices?orderId=${order.publicId}`)));
     expect(page.items[0]).toMatchObject({ amount: null, masked: true });
+  });
+
+  it("S-11: INV-09 payment receipt amounts are null while Support views as a buyer Owner; Super Admin and the Owner see them", async () => {
+    const support = await staffWith2fa(["support"], "fin-imp-rcpt-sup");
+    const sa = await staffWith2fa(["super_admin"], "fin-imp-rcpt-sa");
+    const order = await makeOrder(w, "delivered");
+    const payment = await makePayment(order.id, "received", { receivedAt: new Date() });
+    const number = `RCPT-${randomUUID().slice(0, 8)}`;
+    await db.paymentReceipt.create({ data: { paymentId: payment.id, number, amountMinor: 1_050_000n, currency: "USD", issuedAt: new Date(), issuedById: w.aOwner.id } });
+    const path = `/api/v1/buyer/payment-receipts?orderId=${order.publicId}`;
+    const own = paymentReceiptPageSchema.parse(await json(await get(receiptsList, w.aOwner.jar, path)));
+    expect(own.items.find((i) => i.number === number)?.amount).toEqual({ amountMinor: 1_050_000, currency: "USD" });
+    for (const v of [support, sa]) {
+      const s = await send(startImp, v.jar, "/api/v1/admin/impersonation", {}, { targetUserId: w.aOwner.id, reason: "Fictional receipts view" }, { key: null });
+      expect(s.status).toBe(201);
+    }
+    const masked = await get(receiptsList, support.jar, path);
+    expect(masked.status).toBe(200);
+    const mRow = paymentReceiptPageSchema.parse(await json(masked)).items.find((i) => i.number === number);
+    expect(mRow).toBeDefined();
+    expect(mRow!.amount).toBeNull();
+    const shown = paymentReceiptPageSchema.parse(await json(await get(receiptsList, sa.jar, path))).items.find((i) => i.number === number);
+    expect(shown?.amount).toEqual({ amountMinor: 1_050_000, currency: "USD" });
   });
 });
 
