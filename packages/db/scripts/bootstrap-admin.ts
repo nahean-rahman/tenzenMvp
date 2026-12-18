@@ -34,7 +34,7 @@ export type BootstrapResult = { status: "created" | "already_bootstrapped"; user
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Validates the environment by NAME (BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_NAME). The email is stored lower-case. */
-export function parseBootstrapEnv(env: NodeJS.ProcessEnv): BootstrapInput {
+export function parseBootstrapEnv(env: Record<string, string | undefined>): BootstrapInput {
   const email = (env.BOOTSTRAP_ADMIN_EMAIL ?? "").trim().toLowerCase();
   const name = (env.BOOTSTRAP_ADMIN_NAME ?? "").trim().replace(/\s+/g, " ");
   if (!email || !EMAIL.test(email) || email.length > 254) throw new BootstrapRefused("BOOTSTRAP_ADMIN_EMAIL must be a valid email address.");

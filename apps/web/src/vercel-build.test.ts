@@ -154,7 +154,8 @@ describe("vercel-build.sh on an accepted preview build (stub pnpm)", () => {
   });
 
   it("a refused production build runs no pnpm step at all", () => {
-    for (const bad of [{ PRODUCTION_RELEASE_APPROVED: "false" }, { TEST_SUPPORT_SECRET: "x".repeat(40) }, { DATABASE_URL_UNPOOLED: "" }]) {
+    const refusals: Record<string, string>[] = [{ PRODUCTION_RELEASE_APPROVED: "false" }, { TEST_SUPPORT_SECRET: "x".repeat(40) }, { DATABASE_URL_UNPOOLED: "" }];
+    for (const bad of refusals) {
       const r = runStub({ ...APPROVED_PRODUCTION, ...bad });
       expect(r.status, JSON.stringify(bad)).toBe(1);
       expect(r.calls, JSON.stringify(bad)).toEqual([]);
