@@ -144,10 +144,25 @@ export function DateText({
   );
 }
 
-/** Record identifiers (ORD-24018) always render in the mono-id style. */
+/**
+ * Record identifiers (ORD-24018) always render in the mono font, by default in the mono-id style. A heading type
+ * class (`t-h1`…`t-h6`, `t-display`) sets the size instead: `.t-mono-id` comes later in theme.css, so combining the
+ * two left page titles such as WF-050's `<h1>ORD-…</h1>` at caption size.
+ */
 export function RecordId({ id, className }: { id: string; className?: string }) {
+  const headingSized = className ? /(^|\s)t-(h[1-6]|display)(\s|$)/.test(className) : false;
   // Never wraps mid-ID at the hyphen (M5 UX-5).
-  return <span className={cn("t-mono-id whitespace-nowrap text-ink", className)}>{id}</span>;
+  return (
+    <span
+      className={cn(
+        headingSized ? "font-mono" : "t-mono-id",
+        "whitespace-nowrap text-ink",
+        className,
+      )}
+    >
+      {id}
+    </span>
+  );
 }
 
 /** Screen-reader-only text. */
