@@ -638,6 +638,20 @@ test.describe("@WF-019 received quotations (T3-32 gaps)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(order.publicId);
     await page.goto("/buyer/quotations");
 
+    // The list's drawer is read-only, so a quotation the buyer can still decide on links to where they decide (its
+    // RFQ); a decided one (the accepted inquiry quotation) has no footer.
+    const drawer = page.getByTestId("quotation-drawer");
+    await page.getByRole("button", { name: `View quotation ${qRfq}` }).click();
+    await expect(drawer).toContainText(qRfq);
+    await expect(
+      page.getByTestId("quotation-drawer-respond").getByRole("link", { name: "Respond in RFQ" }),
+    ).toHaveAttribute("href", `/buyer/rfqs/${rfqId}`);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: `View quotation ${qInq}` }).click();
+    await expect(drawer).toContainText(qInq);
+    await expect(page.getByTestId("quotation-drawer-respond")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
     // Sort: total, lowest first ($2,400 inquiry before $2,800 RFQ).
     await page.goto("/buyer/quotations?sort=total_asc");
     await expect(links).toHaveCount(2);
