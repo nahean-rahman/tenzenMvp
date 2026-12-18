@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { isolateClient } from "../auth/helpers";
-import { BUYER_OWNER, hydrated, signIn } from "../shell/helpers";
+import { BUYER_OWNER, signIn } from "../shell/helpers";
 
 // Mobile audit, Marketplace + Buyer (docs/MOBILE_AUDIT_MARKETPLACE_BUYER.md). Runs only in the opt-in phone projects
 // (playwright.config.ts: mobile-webkit-375/430 = iPhone 13 in WebKit, mobile-chromium-375/430 = Pixel 7 in Chromium):
@@ -115,7 +115,10 @@ async function expectNoZoomingInputs(page: Page) {
 async function open(page: Page, path: string) {
   const res = await page.goto(path);
   expect(res?.status() ?? 0, `${path} status`).toBeLessThan(500);
-  await hydrated(page);
+  // Marketplace and buyer pages mark <html data-search-ready> once hydrated, the auth screens data-auth-ready; the
+  // maintenance page is static.
+  if (path !== "/maintenance")
+    await expect(page.locator("html[data-search-ready], html[data-auth-ready]")).toHaveCount(1);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -160,8 +163,9 @@ test.describe("mobile marketplace (visitor)", () => {
     const row = radio.locator("xpath=..");
     const rowBox = (await row.boundingBox())!;
     expect(rowBox.height).toBeGreaterThanOrEqual(44);
-    // Right edge of the row, away from the circle and past the label text.
-    await page.touchscreen.tap(rowBox.x + rowBox.width - 4, rowBox.y + rowBox.height / 2);
+    // Bottom-right corner of the row: away from the circle and the label text (WebKit's touch adjustment would snap a
+    // tap near the label onto it).
+    await page.touchscreen.tap(rowBox.x + rowBox.width - 4, rowBox.y + rowBox.height - 3);
     await expect(radio).toHaveAttribute("aria-checked", "true");
   });
 
