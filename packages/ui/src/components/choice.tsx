@@ -174,13 +174,14 @@ export function RadioGroup({
       {options.map((o) => {
         const id = `${uid}-${o.value}`;
         return (
-          <div key={o.value} className="flex items-start gap-3 max-md:min-h-11">
+          // A11Y-04 (as Checkbox): below md the whole 44 px row is the hit area, not just the 20 px circle.
+          <div key={o.value} className="relative flex items-start gap-3 max-md:min-h-11">
             <RG.Item
               id={id}
               value={o.value}
               {...(o.disabled ? { disabled: true } : {})}
               className={cn(
-                "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-pill border bg-surface-raised",
+                "relative z-[1] mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-pill border bg-surface-raised",
                 f.invalid ? "border-error" : controlBorderRest,
                 "data-[state=checked]:border-ink disabled:cursor-not-allowed disabled:opacity-50 max-md:mt-1.5",
                 focusRing,
@@ -189,7 +190,7 @@ export function RadioGroup({
               <RG.Indicator className="size-2.5 rounded-pill bg-ink" />
             </RG.Item>
             <div className="flex flex-col">
-              <label htmlFor={id} className="t-body cursor-pointer text-ink">
+              <label htmlFor={id} className={cn("t-body cursor-pointer text-ink", rowHit)}>
                 {o.label}
               </label>
               {o.hint ? <span className="t-small text-ink-muted">{o.hint}</span> : null}

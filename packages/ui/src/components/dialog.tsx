@@ -20,7 +20,7 @@ export interface DialogProps {
   size?: keyof typeof sizes;
   /**
    * Below 768px: `full` (default) is a full-screen sheet for forms and long content; `auto` is a bottom sheet
-   * that is only as tall as its content (max 85vh), used for short confirmations (WF-118).
+   * that is only as tall as its content (max 85dvh: the visible height, so an iOS Safari toolbar never hides its top), used for short confirmations (WF-118).
    */
   mobileSheet?: "full" | "auto";
   children?: ReactNode;
@@ -77,7 +77,7 @@ export function Dialog({
             // mobile: full-screen sheet or auto-height bottom sheet; >= md: centred card
             mobileSheet === "full"
               ? "inset-0"
-              : "inset-x-0 bottom-0 max-h-[85vh] rounded-t-lg border-t border-line pb-[env(safe-area-inset-bottom)]",
+              : "inset-x-0 bottom-0 max-h-[85dvh] rounded-t-lg border-t border-line pb-[env(safe-area-inset-bottom)]",
             "md:inset-auto md:top-1/2 md:bottom-auto md:pb-0 md:left-1/2 md:max-h-[85vh] md:w-[calc(100%-32px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg md:border md:border-line",
             sizes[size],
             className,
