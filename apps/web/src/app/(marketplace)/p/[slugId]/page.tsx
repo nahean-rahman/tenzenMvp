@@ -236,7 +236,7 @@ async function SuspendedProduct({
           name="q"
           maxLength={100}
           placeholder="Search products"
-          className="t-body min-h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-field px-3 text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
+          className="t-body min-h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-field px-3 max-md:text-[16px] max-md:leading-6 text-ink focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent"
         />
         <Button type="submit" variant="primary">
           <SearchIcon aria-hidden="true" size={16} />
