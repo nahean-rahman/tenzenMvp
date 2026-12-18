@@ -4,23 +4,26 @@ name: e2e-preview
 # VERCEL_AUTOMATION_BYPASS_SECRET exists (protected deployments cannot be reached without it). The secret is exposed
 # to the single step that needs it, never to the whole job (review M0 security L-4). Third-party actions are pinned
 # by full commit SHA. Deployment URLs are never printed here.
+# Docs-only commits on develop skip the suite (the deployed app is unchanged) but still run `docs-check.mjs all`, the
+# only part of `verify.sh all` that a docs-only change can affect.
 on: deployment_status
-# One staging run at a time: every preview shares the staging database (ADR-002) and every remote request comes from
-# one runner IP, so two suites at once drain the same per-IP rate limits and fixtures (M6 run 47440649595: 63 failed,
-# mostly 429). Queued, not cancelled, so a gate run always finishes.
-concurrency:
-  group: staging-shared-db
-  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
-  e2e:
+  gate:
+    # No concurrency group on this job: every deployment of every branch passes through it, and only the ones that
+    # really run the suite join `staging-shared-db` on the e2e job below. With a workflow-level group, a feature-branch
+    # deployment that was going to skip could replace (and so cancel) a pending develop run, because GitHub keeps only
+    # one pending run per group (Actions cost review, 18 Dec 2026, F5). Skips now show as a skipped `e2e` job.
     if: github.event.deployment_status.state == 'success'
     runs-on: ubuntu-latest
-    env:
-      BASE_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      site_url: ${{ steps.gate.outputs.site_url }}
+      branch: ${{ steps.gate.outputs.branch }}
     steps:
-      - name: Gate on branch and bypass secret
+      - name: Gate on branch, docs-only commit and bypass secret
         id: gate
         env:
           DEPLOY_REF_RAW: ${{ github.event.deployment.ref }}
@@ -36,8 +39,27 @@ jobs:
             DEPLOY_REF="$(gh api "repos/$REPO/commits/$DEPLOY_SHA/branches-where-head" --jq '[.[].name | select(. == "develop" or test("^m[0-9]+-"))][0] // ""')"
           fi
           echo "Resolved deployment branch: ${DEPLOY_REF:-<none>}"
+          # Docs-only commit on develop (one squash-merged commit per push): same rule and list as ci.yml `changes`.
+          # Fail safe: a merge commit, an API error, no files or 300+ files (the API's per-commit cap) run the suite.
+          # Milestone branches always run (their head commit is not the whole branch diff).
+          DOCS_ONLY=false
+          if [ "$DEPLOY_REF" = develop ]; then
+            INFO="$(gh api "repos/$REPO/commits/$DEPLOY_SHA" --jq '(.parents | length | tostring), .files[].filename' || true)"
+            # Here-strings, not pipes: with pipefail, an early-exiting grep -q could turn a SIGPIPE into a false match.
+            PARENTS="$(sed -n 1p <<< "$INFO")"
+            FILES="$(sed -n '2,$p' <<< "$INFO")"
+            N="$(grep -c . <<< "$FILES" || true)"
+            if [ "$PARENTS" = 1 ] && [ "$N" -gt 0 ] && [ "$N" -lt 300 ] \
+              && ! grep -qvE '^docs/|\.md$' <<< "$FILES" \
+              && ! grep -qE '^docs/(api/|PROGRAM_STATE\.json$|GOALS\.md$|ROLES_AND_PERMISSIONS\.md$|WIREFRAME_INVENTORY\.md$|TRACEABILITY\.md$|API_INVENTORY\.md$|BUSINESS_RULES\.md$|BLOCKERS\.md$)' <<< "$FILES"; then
+              DOCS_ONLY=true
+            fi
+          fi
+          echo "docs_only=$DOCS_ONLY" >> "$GITHUB_OUTPUT"
           if [[ "$DEPLOY_REF" != "develop" && ! "$DEPLOY_REF" =~ ^m[0-9]+-[A-Za-z0-9._-]+$ ]]; then
             echo "Deployment ref is not develop or a milestone branch; skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$DOCS_ONLY" = true ]; then
+            echo "Docs-only commit on develop; skipping the suite (docs check below)."; echo "run=false" >> "$GITHUB_OUTPUT"
           elif [ "$HAS_BYPASS" != "true" ]; then
             echo "VERCEL_AUTOMATION_BYPASS_SECRET not set; skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -54,22 +76,46 @@ jobs:
             echo "branch=$DEPLOY_REF" >> "$GITHUB_OUTPUT"
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
+      # Docs-only develop commit: run the docs gate of `verify.sh all` (TEMPLATE markers in any required doc). The
+      # traceability gate reads only docs that make a commit count as code, so its result cannot change here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.gate.outputs.run == 'true'
+        if: steps.gate.outputs.docs_only == 'true'
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.gate.outputs.docs_only == 'true'
+        with:
+          node-version: 24
+      - name: Docs check (verify.sh all docs step)
+        if: steps.gate.outputs.docs_only == 'true'
+        run: node scripts/docs-check.mjs all
+  e2e:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    # Longest run so far 168.6 min (11 Dec 2026). Fail instead of holding the staging queue for the default 6 h.
+    timeout-minutes: 200
+    # One staging run at a time: every preview shares the staging database (ADR-002) and every remote request comes from
+    # one runner IP, so two suites at once drain the same per-IP rate limits and fixtures (M6 run 47440649595: 63 failed,
+    # mostly 429). Queued, not cancelled, so a started run always finishes. Only develop and m<N>-* deployments that
+    # passed the gate enter this group.
+    concurrency:
+      group: staging-shared-db
+      cancel-in-progress: false
+    env:
+      BASE_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.deployment.sha }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.gate.outputs.run == 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.gate.outputs.run == 'true'
         with:
           node-version: 24
           cache: pnpm
-      - if: steps.gate.outputs.run == 'true'
-        # db:generate: e2e helpers import @tenzen/db (generated Prisma client); no database is contacted here.
-        run: pnpm install --frozen-lockfile && pnpm db:generate && pnpm exec playwright install --with-deps chromium
+      # db:generate: e2e helpers import @tenzen/db (generated Prisma client); no database is contacted here.
+      - run: pnpm install --frozen-lockfile && pnpm db:generate && pnpm exec playwright install --with-deps chromium
       - name: Milestone suite (branch milestone, else latest verified) plus regression
-        if: steps.gate.outputs.run == 'true'
         env:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
@@ -77,8 +123,8 @@ jobs:
           # Journeys call the real /api/cron/* routes with Authorization: Bearer $CRON_SECRET (ADR-012 H6, T6-11).
           CRON_SECRET: ${{ secrets.STAGING_CRON_SECRET }}
           # Site URL the SEO assertions compare against (e2e/auth/helpers.ts siteUrl()); requests still go to BASE_URL.
-          E2E_SITE_URL: ${{ steps.gate.outputs.site_url }}
-          DEPLOY_BRANCH: ${{ steps.gate.outputs.branch }}
+          E2E_SITE_URL: ${{ needs.gate.outputs.site_url }}
+          DEPLOY_BRANCH: ${{ needs.gate.outputs.branch }}
         run: |
           # A milestone branch m<N>-* runs its own milestone's suite (verify.sh includes every earlier one), so a new
           # milestone's tests run against the preview before merge-milestone.sh records it verified (M2 merge
@@ -103,7 +149,7 @@ jobs:
           fi
       - name: Scan the report for secrets before upload (security review M6 S6-1)
         id: scan
-        if: always() && steps.gate.outputs.run == 'true'
+        if: always()
         env:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           SEED_USER_PASSWORD: ${{ secrets.STAGING_SEED_USER_PASSWORD }}
@@ -116,7 +162,7 @@ jobs:
           # known values first; the scan below stays the gate (run 47505419563 caught one and skipped the upload).
           node scripts/ci/redact-artifact-secrets.mjs playwright-report verify-output.log
           ./scripts/ci/scan-artifact-secrets.sh playwright-report verify-output.log
-      - if: always() && steps.gate.outputs.run == 'true' && steps.scan.outcome == 'success'
+      - if: always() && steps.scan.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report

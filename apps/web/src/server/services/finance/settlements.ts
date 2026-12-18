@@ -21,7 +21,7 @@ import { completeOrdersOnSettlement, lockPayments, lockSettlementGraph, lockSett
 import { offsetCursor, readOffset } from "../paging";
 import { approveSettlement, moveSettlement, notifySettlementFailed, notifySettlementPaid } from "../settlement-state";
 import { platformFeeBps, platformFeeMinor } from "../platform-settings";
-import { runTradeTransaction } from "../trade-state";
+import { runTradeTransaction, type TradeContext } from "../trade-state";
 import { auditHistory, countsOf, dayRange, iso, shown, staffRef, supplierRef, supplierRefSelect, utcDay, type Ctx } from "./common";
 import { containsText } from "../like";
 
@@ -393,6 +393,21 @@ async function settlementIdOf(publicId: string): Promise<{ id: string; supplierI
 
 const settleCaller = (ctx: Ctx, meta: RequestMeta) => orderCaller(ctx, "staff", "admin.finance.settle", null, meta);
 
+/**
+ * FF_SETTLEMENT_GUARDS (B-97, approved D-31), extended 18 Dec 2026 (security/finance review T5): the open-dispute check at
+ * batch creation also runs at approval and at mark-paid, because an order can be disputed after its batch was created.
+ * Restrict-only (B-55). Runs inside the transaction, after the settlement row is locked.
+ */
+async function refuseOpenDisputes(t: TradeContext, settlementId: string) {
+  if (!t.flags.FF_SETTLEMENT_GUARDS) return;
+  const disputed = await t.tx.settlementItem.findMany({
+    where: { settlementId, order: { hasOpenDispute: true } },
+    select: { order: { select: { publicId: true } } },
+  });
+  if (disputed.length)
+    throw conflict("open_dispute", `Resolve the open dispute on ${disputed.map((d) => d.order.publicId).join(", ")} before paying this settlement.`);
+}
+
 /** STL-04: the two-person rule lives in settlement-state `approveSettlement`. */
 export async function approveAdminSettlement(ctx: Ctx, publicId: string, input: { note?: string }, meta: RequestMeta) {
   assertWriteAllowed(ctx);
@@ -406,6 +421,7 @@ export async function approveAdminSettlement(ctx: Ctx, publicId: string, input: 
         const bank = await t.tx.supplierBankAccount.count({ where: { supplierId: s.supplierId, isPrimary: true, deletedAt: null } });
         if (!bank) throw bankMissing();
       }
+      await refuseOpenDisputes(t, s.id);
       await approveSettlement(t, locked, settleCaller(ctx, meta), { note: input.note ?? null });
     },
     { flags },
@@ -425,6 +441,7 @@ export async function markAdminSettlementPaid(ctx: Ctx, publicId: string, input:
     async (t) => {
       const g = await lockSettlementGraph(t, s.id, { orders: t.flags.FF_COMPLETE_ON_SETTLEMENT === true });
       if (!g) throw notFound("Settlement");
+      await refuseOpenDisputes(t, s.id);
       const caller = settleCaller(ctx, meta);
       await moveSettlement(t, g.settlement, {
         to: "paid",

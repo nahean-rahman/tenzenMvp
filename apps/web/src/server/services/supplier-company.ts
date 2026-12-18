@@ -22,6 +22,7 @@ import {
   type VerificationLevelValue,
   type Workspace,
   type bankAccountInputSchema,
+  type BankAccountUpdateInput,
   type supplierLegalSchema,
   type supplierFactorySchema,
   type certificationSchema,
@@ -33,6 +34,7 @@ import { BANK_ENC_KEY_VERSION, decryptField, encryptField, last4Of } from "../ba
 import { now } from "../clock";
 import { bumpVersion, versionedUpdate } from "../concurrency";
 import { db } from "../db";
+import { verifyPassword } from "../password";
 import { ApiError, conflict, forbidden, notFound, validationFailed } from "../http/errors";
 import type { MembershipInfo, SessionContext } from "../session";
 import { countMatchingFeedRfqs } from "./supplier-rfqs";
@@ -1121,8 +1123,33 @@ export async function getSupplierBankAccount(ctx: SessionContext, meta: RequestM
   return bank ? bankAccountDto(bank) : null;
 }
 
-export async function putSupplierBankAccount(ctx: SessionContext, input: BankInput, meta: RequestMeta) {
+/**
+ * Step-up re-authentication for SUP-04 (security review S-04): the caller's current password, checked against their
+ * Better Auth credential account with Better Auth's own hash (the same check AUTH-12 change-password makes). A
+ * missing credential account (no password set) also fails. The password is never logged or audited.
+ */
+async function assertCurrentPassword(ctx: SessionContext, m: MembershipInfo, password: string, meta: RequestMeta) {
+  const cred = await db().account.findFirst({
+    where: { userId: ctx.user.id, providerId: "credential" },
+    select: { password: true },
+  });
+  const ok = !!cred?.password && (await verifyPassword({ hash: cred.password, password }).catch(() => false));
+  if (ok) return;
+  await audit(db(), {
+    actor: actorOf(ctx, "supplier"),
+    action: "supplier_bank_account.reauth_failed",
+    entityType: "SupplierBankAccount",
+    entityId: null,
+    entityPublicId: m.companyPublicId,
+    meta,
+  });
+  throw forbidden("reauthentication_failed", "Your current password is not correct. Enter it again to change the payout account.");
+}
+
+export async function putSupplierBankAccount(ctx: SessionContext, body: BankAccountUpdateInput, meta: RequestMeta) {
   const m = supplierMembership(ctx);
+  const { currentPassword, ...input } = body;
+  await assertCurrentPassword(ctx, m, currentPassword, meta);
   // BR-FIN-22 (proposed, B-58; CTO D16): Owner + Finance alert on a replaced payout account, FF_BANK_CHANGE_ALERTS only.
   const flags = await getFlags();
   let alertEmails: PendingNotificationEmail[] = [];

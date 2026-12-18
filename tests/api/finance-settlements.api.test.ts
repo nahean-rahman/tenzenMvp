@@ -456,3 +456,30 @@ describe("FX-02 / FX-03 (WF-103, BR-FIN-15, D-07)", () => {
     }
   });
 });
+
+describe("FF_SETTLEMENT_GUARDS at approval and payout (18 Dec 2026 review T5, restrict-only B-55)", () => {
+  it("an order disputed after the batch was created blocks STL-04 approve and STL-05 mark-paid with 409 open_dispute; off: allowed", async () => {
+    const sup = await freshSupplier();
+    const ps = await batch(sup, [200_000n]);
+    const s = await settlementOf(await create(w.finance2.jar, { supplierId: sup.publicId, paymentIds: ps.map((p) => p.id) }));
+    const orderId = (await db.payment.findUniqueOrThrow({ where: { id: ps[0]!.id }, select: { orderId: true } })).orderId;
+    const dispute = (open: boolean) => db.order.update({ where: { id: orderId }, data: { hasOpenDispute: open } });
+
+    await dispute(true);
+    const blocked = await act(approveRoute, "approve", w.finance2.jar, s.id);
+    expect(blocked.status).toBe(409);
+    expect((await json(blocked)).error.details.reason).toBe("open_dispute");
+    await dispute(false);
+    expect((await act(approveRoute, "approve", w.finance2.jar, s.id)).status).toBe(200);
+
+    await dispute(true);
+    const unpaid = await act(paidRoute, "mark-paid", w.finance2.jar, s.id, { reference: "BEFTN-777" });
+    expect(unpaid.status).toBe(409);
+    expect((await json(unpaid)).error.details.reason).toBe("open_dispute");
+    expect((await db.settlement.findFirstOrThrow({ where: { publicId: s.id } })).status).toBe("processing");
+
+    await withFlag("FF_SETTLEMENT_GUARDS", false, async () => {
+      expect((await act(paidRoute, "mark-paid", w.finance2.jar, s.id, { reference: "BEFTN-777" })).status).toBe(200);
+    });
+  });
+});
