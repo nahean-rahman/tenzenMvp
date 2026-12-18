@@ -8,7 +8,7 @@ import { useGlobalSearch } from "./search";
 
 const itemClass = (active: boolean) =>
   cn(
-    "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] leading-4 font-semibold",
+    "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[12px] leading-4 font-semibold",
     "focus-visible:shadow-focus focus-visible:outline-2 focus-visible:outline-transparent",
     active ? "text-brand-orange-ink" : "text-ink-muted hover:text-ink",
   );

@@ -1,14 +1,14 @@
 // Mobile audit of the Supplier Portal, Admin & Operations Console and Support Console (docs/MOBILE_AUDIT_PORTALS.md).
-// Runs only in the `mobile-webkit` (iPhone 13, WebKit = the iOS Safari engine) and `mobile-chromium` (Pixel 7)
+// Runs only in the opt-in `mobile-<engine>-<width>` projects (E2E_MOBILE=1; WebKit iPhone 13 = the iOS Safari engine, Chromium Pixel 7)
 // projects, at 375 and 430 px. This is engine emulation with touch and the mobile viewport, not physical devices.
 //
 // For every route: no horizontal page overflow, and no focusable text control under 16 px (iOS Safari zooms the page
 // when such a control gets focus). Targeted checks cover each fix of the audit (44 px hit areas, plural copy).
 //
-// Local run against the full suite harness: `pnpm e2e --project=mobile-webkit --project=mobile-chromium e2e/mobile/portals.mobile.spec.ts`
+// Local run against the full suite harness: `E2E_MOBILE=1 pnpm e2e e2e/mobile/portals.mobile.spec.ts`
 // Against a running dev server (cloud dev database, staff created there):
 //   node scripts/with-dev-env.mjs env PLAYWRIGHT_BASE_URL=http://localhost:3102 pnpm exec playwright test \
-//     e2e/mobile/portals.mobile.spec.ts --project=mobile-webkit --project=mobile-chromium --workers=3
+//     e2e/mobile/portals.mobile.spec.ts --workers=3 (with E2E_MOBILE=1)
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { releaseStaffFixtures } from "../auth/staff-api";
 import { STAFF_FIXTURE_AVAILABLE, NEEDS_STAFF_FIXTURE } from "../remote";
