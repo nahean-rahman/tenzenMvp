@@ -506,6 +506,8 @@ describe("BQT-06 accept (ADR-008 item 4)", () => {
       supplierId: s1.id,
       quotationId: q1.id,
       createdById: b.manager.id,
+      // The accepting buyer is the order's placer, so the supplier sees the buyer contact (SORD-02, D5).
+      placedByUserId: b.manager.id,
       subtotalMinor: 330_000n,
       shippingCostMinor: 0n,
       totalMinor: q1.totalMinor,

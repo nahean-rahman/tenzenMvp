@@ -137,6 +137,7 @@ describe("V1 schema (migrations applied to a clean database)", () => {
       "20261212400000_abuse_limit_indexes", // D-31, B-67 daily inquiry limits (INQ-01 indexes)
       "20261212400000_verification_data_match", // D-31, B-22 WF-086 Data Match (VCASE-15)
       "20261212500000_d31_finance", // D-31 B-13 / B-18 / B-97 finance (ledger adjustments, bank lines, payment close)
+      "20261218000000_backfill_quote_order_placed_by", // quotation orders: placed_by_user_id from the accepting buyer
     ]);
   });
 

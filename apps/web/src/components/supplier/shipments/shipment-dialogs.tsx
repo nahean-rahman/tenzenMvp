@@ -479,7 +479,7 @@ function MarkShippedBody({
           <FormField
             label="Time (UTC)"
             required
-            hint="24-hour clock, e.g. 09:30."
+            hint="Enter the time in UTC, not your local time."
             error={show("time")}
           >
             <Input

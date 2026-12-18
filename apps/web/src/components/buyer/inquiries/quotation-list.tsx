@@ -50,6 +50,14 @@ const SOURCES: readonly { value: string; label: string }[] = [
   { value: "inquiry", label: "Inquiries" },
 ];
 
+/** Where the buyer decides on a quotation: its RFQ (WF-016 compare) or its inquiry thread (WF-009). */
+function respondLinkFor(r: BuyerQuotationSummary | undefined) {
+  if (r?.source.rfq) return { href: `/buyer/rfqs/${r.source.rfq.id}`, label: "Respond in RFQ" };
+  if (r?.source.inquiry)
+    return { href: threadHref(r.source.inquiry.id), label: "Respond in Inquiry" };
+  return null;
+}
+
 function listHref(source: Source, sort: QuotationSort, q: string) {
   const p = new URLSearchParams();
   if (source) p.set("source", source);
@@ -331,6 +339,9 @@ export function QuotationList({
         onClose={() => setViewing(null)}
         onShortlist={() => undefined}
         onOpenDialog={() => undefined}
+        respondLink={respondLinkFor(
+          res.state === "ready" ? res.page.items.find((r) => r.id === viewing) : undefined,
+        )}
       />
     </div>
   );

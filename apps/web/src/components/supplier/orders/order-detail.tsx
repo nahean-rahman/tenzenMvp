@@ -439,7 +439,8 @@ export function SupplierOrderDetail({
             tabIndex={-1}
             className="t-h1 min-w-0 text-ink outline-none [overflow-wrap:anywhere]"
           >
-            <RecordId id={o.id} />
+            {/* t-h1: RecordId keeps the mono font at the title size (WF-050: the h1 is the order id). */}
+            <RecordId id={o.id} className="t-h1" />
           </h1>
           <p className="t-body text-ink-muted [overflow-wrap:anywhere]" data-testid="order-subline">
             {buyer.company.name} · Placed <DateText value={placed} /> ·{" "}
@@ -879,7 +880,11 @@ export function SupplierOrderDetail({
               status={o.status}
               effectiveStatus={o.effectiveStatus}
               fromStatus={o.onHold?.fromStatus ?? null}
-              reachedAt={reachedAtFromOrder(o)}
+              reachedAt={reachedAtFromOrder({
+                ...o,
+                // The order has no in-transit timestamp column; like the buyer page (WF-026), read it off the timeline.
+                inTransitAt: o.timeline.find((e) => e.toStatus === "in_transit")?.occurredAt ?? null,
+              })}
               eta={o.shipments[0]?.newEta ?? o.shipments[0]?.eta ?? null}
               side={{
                 at: o.cancelledAt ?? o.rejectedAt ?? o.onHold?.since ?? null,

@@ -19,6 +19,7 @@ import {
 import { getQuotation, type ApiFailure, type BuyerQuotation, type QuotationTerms } from "./api";
 import { describeActionFailure } from "./labels";
 import type { QuotationDialog } from "./quotation-actions";
+import Link from "@/components/link";
 import { OrderRef } from "@/components/buyer/orders/order-ref";
 
 type State =
@@ -95,6 +96,7 @@ export function QuotationDrawer({
   onClose,
   onShortlist,
   onOpenDialog,
+  respondLink,
 }: {
   quotationId: string | null;
   /** Changes after any action on the page, so an open drawer shows the latest state. */
@@ -103,6 +105,11 @@ export function QuotationDrawer({
   onClose: () => void;
   onShortlist: (id: string) => void;
   onOpenDialog: (d: NonNullable<QuotationDialog>) => void;
+  /**
+   * Read-only callers (the WF-017 all-quotations list) pass where the buyer can respond: the source RFQ or inquiry.
+   * It shows only while the server still allows a decision, so a read-only drawer is never a dead end.
+   */
+  respondLink?: { href: string; label: string } | null;
 }) {
   const [res, setRes] = useState<State>({ state: "loading" });
   const [tick, setTick] = useState(0);
@@ -121,6 +128,11 @@ export function QuotationDrawer({
   const ref = q ? { id: q.id, supplierName: q.supplier.name, total: q.total } : null;
   const a = q && !readOnly ? q.actions : null;
   const anyAction = a && (a.shortlist || a.requestRevision || a.reject || a.accept);
+  const canRespond =
+    readOnly &&
+    respondLink &&
+    q &&
+    (q.actions.requestRevision || q.actions.reject || q.actions.accept);
   const prev = q && q.versions.length > 1 ? q.versions[q.versions.length - 2] : null;
 
   return (
@@ -130,6 +142,20 @@ export function QuotationDrawer({
       title={quotationId ? `Quotation ${quotationId}` : "Quotation"}
       {...(q ? { description: `${q.supplier.name} · version ${q.version}` } : {})}
       width="lg"
+      {...(canRespond
+        ? {
+            footer: (
+              <div
+                className="flex flex-wrap justify-end gap-2"
+                data-testid="quotation-drawer-respond"
+              >
+                <Button asChild variant="primary">
+                  <Link href={respondLink.href}>{respondLink.label}</Link>
+                </Button>
+              </div>
+            ),
+          }
+        : {})}
       {...(anyAction && ref
         ? {
             footer: (
