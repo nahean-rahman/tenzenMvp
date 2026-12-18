@@ -160,7 +160,11 @@ export async function resolveRoute(page: Page, key: string): Promise<string | nu
     if (!fromPath) continue;
     await page.goto(fromPath);
     await settle(page);
-    path = await findLink(page, r.match!);
+    // Lists render their rows after a client fetch: poll a while before concluding that the page has no record.
+    for (let i = 0; i < 60 && !path; i++) {
+      path = await findLink(page, r.match!);
+      if (!path) await page.waitForTimeout(500);
+    }
     if (path) break;
   }
   resolved.set(key, path);
