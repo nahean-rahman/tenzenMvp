@@ -252,6 +252,98 @@ export const APPROVED_FLAGS = [
 ] as const satisfies readonly ProposedFlagKey[];
 const APPROVED_SET: ReadonlySet<string> = new Set(APPROVED_FLAGS);
 
+/**
+ * Production release list (CLAUDE.md "In production every flag defaults to off until release"; D-32, proposed by the
+ * CTO on 18 Dec 2026 for the controlled soft launch, PENDING FOUNDER SIGNATURE: see docs/FINAL_PRODUCTION_CHECKLIST.md).
+ * Model A (buyers pay suppliers directly, outside Tenzen). Left out on purpose: FF_COLLECTIONS and
+ * FF_FEATURED_SUPPLIERS_HUB (no curated content yet), FF_BANK_RECONCILIATION and FF_COMPLETE_ON_SETTLEMENT (no
+ * settlements under Model A), FF_PLATFORM_FEE (0% in V1, B-17), FF_PRODUCT_ORDER_COUNT, and three founder-confirm
+ * flags kept at their conservative value: FF_PUBLIC_CERTIFICATE_DOWNLOAD (supplier agreement), FF_GUEST_RECENTLY_VIEWED
+ * (cookie wording in the Privacy policy) and FF_UNVERIFIED_SUPPLIER_LISTING (verified suppliers only at launch).
+ * Only d10 and approved flags may be listed: approved-off (`proposed`-kind) flags such as FF_AUTO_CLEAR can never be
+ * on in production (enforced in resolveFlags and the unit tests).
+ */
+export const PRODUCTION_FLAGS = [
+  "FF_SAVED_SEARCHES",
+  "FF_PRODUCT_CSV_IMPORT",
+  "FF_MODERATION_APPEALS",
+  "FF_HS_CODE_MAPPING",
+  "FF_SLA_ESCALATION_RULES",
+  "FF_KB_EDITOR",
+  "FF_SUPPORT_SETTINGS",
+  "FF_ACCEPT_SHIP_TO",
+  "FF_AUTH_POLICY",
+  "FF_AUTO_DOWNGRADE",
+  "FF_BANK_CHANGE_ALERTS",
+  "FF_BLOCK_SELF_ORDERS",
+  "FF_CATEGORY_DELETE",
+  "FF_CATEGORY_HIDDEN_RULES",
+  "FF_CONTACT_FORM_TICKETS",
+  "FF_DELIVERY_CONDITION_ALERTS",
+  "FF_DIRECT_ORDER_MOQ_CHECK",
+  "FF_DISCOVERY_PERSONALIZATION",
+  "FF_DISPUTE_APPEAL",
+  "FF_DISPUTE_PARTY_RESUME",
+  "FF_DISPUTE_WINDOW_EXTENDED",
+  "FF_ESCALATION_ROUTING",
+  "FF_EXTRA_EXPORTS",
+  "FF_FLAG_RULE_EXTRAS",
+  "FF_FX_RATE_SANITY_BAND",
+  "FF_HOLD_PAUSES_TIMERS",
+  "FF_INQUIRY_REOPEN_ON_DRAFT_END",
+  "FF_INQUIRY_STATUS_AUTOMATION",
+  "FF_INVOICE_STATUS",
+  "FF_MODERATION_PRIORITY",
+  "FF_MULTI_SHIPMENT",
+  "FF_NOTIFY_EXTRA",
+  "FF_NOTIFY_INQUIRY_MESSAGES",
+  "FF_NOTIFY_ORDER_EVENTS",
+  "FF_NOTIFY_TRADE_EVENTS",
+  "FF_ORDER_CHANGE_REQUESTS",
+  "FF_ORDER_DOCUMENT_LOCKS",
+  "FF_ORDER_EXCEPTION_RULES",
+  "FF_PAYMENT_INSTALMENTS",
+  "FF_PAYMENT_RECEIPTS",
+  "FF_PDP_REQUEST_QUOTE",
+  "FF_PRODUCT_FAQ",
+  "FF_PRODUCT_LIFECYCLE_EXT",
+  "FF_PRODUCT_REVISION_REPLACE",
+  "FF_QUOTATION_REASON_CODES",
+  "FF_QUOTATION_TEMPLATES",
+  "FF_REFUND_OUTCOMES",
+  "FF_REMINDER_LIMITS",
+  "FF_RFQ_CLOSE_RULES",
+  "FF_RFQ_FEED_RULES",
+  "FF_RFQ_LIMITS",
+  "FF_RFQ_MESSAGES",
+  "FF_SAVED_REPLIES",
+  "FF_SEARCH_RANKING_BOOSTS",
+  "FF_SETTLEMENT_AGGREGATE_THRESHOLD",
+  "FF_SETTLEMENT_GUARDS",
+  "FF_SHIPMENT_INCIDENTS",
+  "FF_SHIPMENT_REASSIGN",
+  "FF_STAFF_NO_COMPANY",
+  "FF_SUPPLIER_METRICS",
+  "FF_SUPPLIER_REVIEWS",
+  "FF_SUPPLIER_TYPE_BUCKETS",
+  "FF_SUPPORT_NO_ADMIN_CONSOLE",
+  "FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS",
+  "FF_SUSPENDED_SUPPLIER_ORDERS",
+  "FF_SUSPENDED_SUPPLIER_QUOTES",
+  "FF_TICKET_CUSTOMER_REOPEN",
+  "FF_TRADE_ESCALATION",
+  "FF_TRADE_HOLD",
+  "FF_UNIT_PREFERENCE",
+  "FF_UNVERIFIED_PRODUCT_PAGE",
+  "FF_UNVERIFIED_PROFILE_MEDIA",
+  "FF_VERIFICATION_DOCUMENT_RENEWAL",
+  "FF_VERIFICATION_NEW_CASE",
+  "FF_VERIFICATION_PARTIAL_APPROVE",
+  "FF_VERIFICATION_REREVIEW_RESTORE",
+  "FF_VERIFICATION_SUBMIT_CHECK",
+] as const satisfies readonly FlagKey[];
+export const PRODUCTION_SET: ReadonlySet<string> = new Set(PRODUCTION_FLAGS);
+
 export const FLAG_DEFS: readonly FlagDef[] = [
   ...D10_FLAGS,
   ...PROPOSED_FLAGS.map((key) => ({
@@ -275,10 +367,11 @@ export function flagKind(key: FlagKey): FlagKind | undefined {
 /** The value a flag has when no `feature_flags` row overrides it. */
 export function defaultFlagValue(key: FlagKey, appEnv: AppEnv): boolean {
   const kind = flagKind(key);
-  return (kind === "d10" || kind === "approved") && appEnv !== "production";
+  if (kind !== "d10" && kind !== "approved") return false;
+  return appEnv === "production" ? PRODUCTION_SET.has(key) : true;
 }
 
-/** Resolves every registered flag: override rows win; unknown rows (e.g. removed release switches) are ignored. */
+/** Resolves every registered flag: override rows win (except an approved-off flag ON in production); unknown rows (e.g. removed release switches) are ignored. */
 export function resolveFlags(
   appEnv: AppEnv,
   overrides: readonly { key: string; enabled: boolean }[],
@@ -286,7 +379,10 @@ export function resolveFlags(
   const byKey = new Map(overrides.map((o) => [o.key, o.enabled]));
   const out = {} as Record<FlagKey, boolean>;
   for (const key of FLAG_KEYS) {
-    out[key] = byKey.get(key) ?? defaultFlagValue(key, appEnv);
+    const override = byKey.get(key);
+    // In production an override row may switch a flag OFF (kill switch) but never switch an approved-off flag ON.
+    const ignored = override === true && appEnv === "production" && flagKind(key) === "proposed";
+    out[key] = (ignored ? undefined : override) ?? defaultFlagValue(key, appEnv);
   }
   return out;
 }

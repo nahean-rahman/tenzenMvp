@@ -4,6 +4,7 @@ import {
   APPROVED_FLAGS,
   D10_FLAGS,
   FLAG_KEYS,
+  PRODUCTION_FLAGS,
   PROPOSED_FLAGS,
   defaultFlagValue,
   flagKind,
@@ -17,23 +18,25 @@ const REMOVED_RELEASES = ["M3_QUOTING", "M4_ORDERS", "M5_MONEY_SUPPORT"].map((k)
 const ENVS = ["development", "test", "staging", "production"] as const;
 /** Default of a proposed flag: on outside production once approved (D-31), otherwise off everywhere. */
 const APPROVED_SET: ReadonlySet<string> = new Set(APPROVED_FLAGS);
-const approvedDefault = (key: string, env: (typeof ENVS)[number]) => APPROVED_SET.has(key) && env !== "production";
+const PROD: ReadonlySet<string> = new Set(PRODUCTION_FLAGS);
+const approvedDefault = (key: string, env: (typeof ENVS)[number]) =>
+  APPROVED_SET.has(key) && (env !== "production" || PROD.has(key));
 
 describe("feature flag defaults (BR-GEN-19, D-10)", () => {
-  it("D-10 flags are on outside production and off in production", () => {
+  it("D-10 flags are on outside production and in production only when released (D-32)", () => {
     for (const { key } of D10_FLAGS) {
       expect(defaultFlagValue(key, "development")).toBe(true);
       expect(defaultFlagValue(key, "test")).toBe(true);
       expect(defaultFlagValue(key, "staging")).toBe(true);
-      expect(defaultFlagValue(key, "production")).toBe(false);
+      expect(defaultFlagValue(key, "production")).toBe(PROD.has(key));
     }
   });
 
-  it("D-31 approved flags are on outside production and off in production", () => {
+  it("D-31 approved flags are on outside production and in production only when released (D-32)", () => {
     for (const key of APPROVED_FLAGS) {
       expect(flagKind(key), key).toBe("approved");
       for (const env of ["development", "test", "staging"] as const) expect(defaultFlagValue(key, env), `${key} ${env}`).toBe(true);
-      expect(defaultFlagValue(key, "production"), key).toBe(false);
+      expect(defaultFlagValue(key, "production"), key).toBe(PROD.has(key));
     }
     expect(new Set(APPROVED_FLAGS).size).toBe(APPROVED_FLAGS.length);
     for (const key of APPROVED_FLAGS) expect(PROPOSED_FLAGS as readonly string[], key).toContain(key);
@@ -58,7 +61,30 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(flags.FF_AUTH_POLICY).toBe(true);
     expect(flags.FF_KB_EDITOR).toBe(true);
     expect("FF_UNKNOWN" in flags).toBe(false);
-    expect(resolveFlags("production", []).FF_KB_EDITOR).toBe(false);
+    expect(resolveFlags("production", []).FF_COLLECTIONS).toBe(false);
+  });
+
+  it("the production release list holds only released d10/approved flags (D-32)", () => {
+    expect(new Set(PRODUCTION_FLAGS).size).toBe(PRODUCTION_FLAGS.length);
+    for (const key of PRODUCTION_FLAGS) expect(["d10", "approved"], key).toContain(flagKind(key));
+    // Model A (direct pay): no settlement-driven completion, no reconciliation, no fee, never auto-clear.
+    for (const key of ["FF_AUTO_CLEAR", "FF_COMPLETE_ON_SETTLEMENT", "FF_BANK_RECONCILIATION", "FF_PLATFORM_FEE"] as const)
+      expect(resolveFlags("production", [])[key], key).toBe(false);
+    // The approved security and finance controls are on in production.
+    for (const key of ["FF_AUTH_POLICY", "FF_BLOCK_SELF_ORDERS", "FF_PAYMENT_INSTALMENTS", "FF_SETTLEMENT_GUARDS", "FF_STAFF_NO_COMPANY"] as const)
+      expect(resolveFlags("production", [])[key], key).toBe(true);
+  });
+
+  it("in production an override can switch a flag off but never an approved-off flag on", () => {
+    const flags = resolveFlags("production", [
+      { key: "FF_AUTO_CLEAR", enabled: true },
+      { key: "FF_AUTH_POLICY", enabled: false },
+      { key: "FF_COLLECTIONS", enabled: true },
+    ]);
+    expect(flags.FF_AUTO_CLEAR).toBe(false);
+    expect(flags.FF_AUTH_POLICY).toBe(false);
+    expect(flags.FF_COLLECTIONS).toBe(true);
+    expect(resolveFlags("staging", [{ key: "FF_AUTO_CLEAR", enabled: true }]).FF_AUTO_CLEAR).toBe(true);
   });
 
   it("registers 99 unique flags, without the retired duplicate names or the removed release switches", () => {
@@ -219,10 +245,10 @@ describe("feature flag defaults (BR-GEN-19, D-10)", () => {
     expect(resolveFlags("staging", [{ key: "FF_SUPPLIER_METRICS", enabled: true }]).FF_SUPPLIER_METRICS).toBe(true);
   });
 
-  it("FF_SEARCH_RANKING_BOOSTS is approved (D-31): on outside production, off in production (ADR-006 §6, BR-DISC-20, B-66)", () => {
+  it("FF_SEARCH_RANKING_BOOSTS is approved (D-31): on outside production, and in production as released by D-32 (ADR-006 §6, BR-DISC-20, B-66)", () => {
     expect(flagKind("FF_SEARCH_RANKING_BOOSTS")).toBe("approved");
     for (const env of ["development", "test", "staging", "production"] as const)
-      expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(env !== "production");
+      expect(resolveFlags(env, [])["FF_SEARCH_RANKING_BOOSTS"], env).toBe(approvedDefault("FF_SEARCH_RANKING_BOOSTS", env));
   });
 
   it("staging: only the D-10 and D-31 approved flags are on by default (M2 scope §2; release switches removed in T5-00 and T6-00)", () => {
