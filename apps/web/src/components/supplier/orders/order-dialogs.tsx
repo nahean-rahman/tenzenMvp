@@ -169,11 +169,11 @@ export function CreateShipmentDialog({
         <div ref={carrierRef} className="flex flex-col gap-3">
           <FormField
             label="Carrier"
-            optional
+            required
             hint={
               carrierLoadFailed
                 ? "The carrier list isn't available right now. Type the carrier's name below."
-                : "Pick a listed carrier to get a tracking link for the buyer."
+                : "Pick a listed carrier to get a tracking link for the buyer, or type its name below."
             }
             error={errors.carrier}
           >
@@ -189,7 +189,10 @@ export function CreateShipmentDialog({
               invalid={!!errors.carrier}
             />
           </FormField>
-          <FormField label="Carrier not listed" optional hint="For example a local forwarder.">
+          <FormField
+            label="Carrier not listed"
+            hint="Use this when your carrier isn't in the list, for example a local forwarder."
+          >
             <Input
               value={carrierText}
               maxLength={120}

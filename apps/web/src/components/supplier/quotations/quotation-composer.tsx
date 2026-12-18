@@ -623,6 +623,8 @@ function Composer({
         "",
         `${LIST_PATH}/${encodeURIComponent(q.id)}`,
       );
+      // replaceState skips the route's metadata, so match the detail page's tab title (A11Y-10: "QT-1040 · Quotation").
+      document.title = document.title.replace(/^New Quotation/, `${q.id} · Quotation`);
     },
     onIssues: applyIssues,
   });

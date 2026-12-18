@@ -562,9 +562,16 @@ export function OrderDetail({
                           "Not added yet"
                         )}
                       </Fact>
-                      <Fact label={s.newEta ? "New ETA" : "ETA"}>
-                        {s.newEta ?? s.eta ? <DateText value={dayInstant((s.newEta ?? s.eta) as string)} /> : "Not set"}
-                      </Fact>
+                      {s.status === "delivered" && o.shipments.length === 1 && o.deliveredAt ? (
+                        // Once the goods have arrived the ETA is history: show when they were delivered instead.
+                        <Fact label="Delivered">
+                          <DateText value={o.deliveredAt} />
+                        </Fact>
+                      ) : (
+                        <Fact label={s.newEta ? "New ETA" : "ETA"}>
+                          {s.newEta ?? s.eta ? <DateText value={dayInstant((s.newEta ?? s.eta) as string)} /> : "Not set"}
+                        </Fact>
+                      )}
                     </dl>
                   </li>
                 ))}
