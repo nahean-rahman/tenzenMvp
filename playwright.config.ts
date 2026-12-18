@@ -15,6 +15,25 @@ const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 
 const widths = [375, 390, 768, 1280, 1440] as const;
 
+/**
+ * Mobile audit (18 Dec 2026): phone emulation in WebKit (the iOS Safari engine) and Chromium (Android Chrome) at 375
+ * and 430 px, with touch and the mobile user agent. Engine emulation, not physical devices. Opt-in with E2E_MOBILE=1
+ * because CI installs Chromium only (`playwright install chromium`); run with
+ * `E2E_MOBILE=1 pnpm e2e e2e/mobile` (or `pnpm exec playwright install webkit` first on a fresh machine).
+ */
+const MOBILE_SPECS = /e2e[\\/]mobile[\\/]/;
+const phones = [
+  ["webkit", "iPhone 13"],
+  ["chromium", "Pixel 7"],
+] as const;
+const mobileProjects = phones.flatMap(([engine, device]) =>
+  ([375, 430] as const).map((width) => ({
+    name: `mobile-${engine}-${width}`,
+    testMatch: MOBILE_SPECS,
+    use: { ...devices[device], viewport: { width, height: width === 375 ? 667 : 932 } },
+  })),
+);
+
 export default defineConfig({
   testDir: "e2e",
   grep: process.env.E2E_GREP ? new RegExp(process.env.E2E_GREP) : undefined,
@@ -47,10 +66,15 @@ export default defineConfig({
       ? { "x-vercel-protection-bypass": bypass, "x-vercel-skip-toolbar": "1" }
       : {},
   },
-  projects: widths.map((width) => ({
-    name: `chromium-${width}`,
-    use: { ...devices["Desktop Chrome"], viewport: { width, height: width < 500 ? 800 : 900 } },
-  })),
+  projects: [
+    ...widths.map((width) => ({
+      name: `chromium-${width}`,
+      // The phone-emulation specs in e2e/mobile/ run only in the mobile projects below.
+      testIgnore: MOBILE_SPECS,
+      use: { ...devices["Desktop Chrome"], viewport: { width, height: width < 500 ? 800 : 900 } },
+    })),
+    ...(process.env.E2E_MOBILE ? mobileProjects : []),
+  ],
   // Local app only: build + start it with APP_ENV=test (DATABASE_URL comes from scripts/with-db.mjs).
   webServer: baseURL
     ? undefined
