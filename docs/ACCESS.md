@@ -7,10 +7,21 @@ Owner: devops-engineer (CTO approves). **This file never contains secret values.
 
 Status key: ✅ verified · ⚠️ partial · ❌ missing · ⏸ deferred by D-30 (non-blocking) · n/a not used
 
-Last verified: **11 Dec 2026** (names, plans, connections and billing read from the Vercel and GitHub APIs).
+Last verified: **11 Dec 2026** (names, plans, connections and billing read from the Vercel and GitHub APIs). Partial re-check 18 Dec 2026 (soft-launch mission): Vercel protection still "All Deployments" (`ssoProtection.deploymentType: all`); Production has no env vars or resources; repository public, no branch protection; `tenzen.shop` DNS on Cloudflare.
 
 ## Founder actions
-**Required now: none.** Every essential access item is in place and verified below. Development continues without waiting.
+**Required now (18 Dec 2026, production soft launch at app.tenzen.shop):** the 19 decisions and the owner and provider rows in `docs/FINAL_PRODUCTION_CHECKLIST.md` §2–§3. In short:
+1. Choose the payment model (A recommended: buyers pay suppliers directly; Tenzen records and verifies).
+2. Sign the D-32 production flag list (PR #70) and supply the invite allowlist (D-33).
+3. Provide the approved legal texts, the logo, the official contact details and the registration wording (B-03, D-18, D-19); rename "Trade Assurance".
+4. E-mail: choose the Resend plan (Free 100/day or Pro $20/month) and add the `notify.tenzen.shop` records in Cloudflare (runbook §6).
+5. Create Neon `tenzen-prod` (iad1, 7-day history) and Blob `tenzen-prod-files` (private, iad1), both **Production only**; set the Production env vars (runbook §3); store the production `BANK_DETAILS_ENCRYPTION_KEY` offline.
+6. Vercel: switch Deployment Protection to **Standard Protection**; add `app.tenzen.shop`; check the Ignored Build Step (runbook §2).
+7. Cloudflare: add the `app` CNAME (DNS only, the value Vercel shows) when releasing (`docs/PRODUCTION_CUTOVER_AND_ROLLBACK.md` §1.3).
+8. Approve the release gate and `main` as the production branch; reply **"deploy now"** only when ready.
+9. Make the repository private before real data; choose the GitHub plan (Pro $4/month recommended) and an Actions budget; rotate the staging secrets the same day.
+10. Spend Management: notify at 75% of $50, no auto-pause.
+History: "Required now: none." (11 Dec 2026).
 
 **Spending: approved by the founder on 11 Dec 2026** ("Approve as is"): Vercel Pro + Observability Plus + Neon Launch usage, within the $50/month cap (see "Budget").
 
@@ -27,7 +38,7 @@ Last verified: **11 Dec 2026** (names, plans, connections and billing read from 
 | Service | Purpose | Account / scope | Plan | Permissions | Status | Rotation |
 |---|---|---|---|---|---|---|
 | Vercel team | hosting, builds, env vars, logs | `nahean-rahman-s-projects` (`team_yyJcOMSZrrknHIbbK2Or6k7E`) | **Pro** since 30 Nov 2026 (1 seat) + Observability Plus | owner (founder); CLI logged in on the Mac | ✅ | CLI token in the OS keychain, never read |
-| Vercel project | the app (frontend + `/api/v1`) | `tenzen-mvp` (`prj_jAjKavgatOUytJ6bRtqKst8Qj31D`), root `apps/web`, Node 24, Git-connected to `nahean-rahman/tenzenMvp` | — | — | ✅ Vercel Authentication on all deployments; production/`main` builds disabled | — |
+| Vercel project | the app (frontend + `/api/v1`) | `tenzen-mvp` (`prj_jAjKavgatOUytJ6bRtqKst8Qj31D`), root `apps/web`, Node 24, Git-connected to `nahean-rahman/tenzenMvp` | — | — | ✅ Vercel Authentication on all deployments; production/`main` builds disabled (18 Dec 2026: production needs Standard Protection, founder decision 8) | — |
 | Neon `tenzen-staging` | staging database | Vercel Marketplace, `store_FGb04UW2w0Ni1SBR`, region iad1, connected to **Preview only** | Launch (usage-based) | integration on the project | ✅ migrations + seed applied by `develop` builds | Neon console via `vercel integration open neon tenzen-staging` |
 | Neon `tenzen-dev` | development database | Vercel Marketplace, `store_HYGQfwarZ350ddIZ`, region sin1, connected to **Development only** | Launch (usage-based) | integration on the project | ✅ created 11 Dec 2026; migrations + seed applied; `pnpm dev` verified | same |
 | Blob `tenzen-staging-files` | staging files | `store_jmkfzDRdtj5ZW0IC`, **private**, iad1, Preview only | Pro usage | read-write token | ✅ (ADR-004) | Vercel dashboard → Storage |
@@ -35,8 +46,8 @@ Last verified: **11 Dec 2026** (names, plans, connections and billing read from 
 | GitHub | repo, PRs, Actions, issues | `nahean-rahman/tenzenMvp`, **public** (temporary, since 3 Dec 2026), default branch **`develop`** (since 11 Dec 2026) | Free | `gh` scopes `repo`, `workflow`, `read:org`; repo admin | ✅ | `gh` OAuth token in the OS keychain |
 | GitHub security | dependency and secret scanning | same repo | Free | — | ✅ Dependabot alerts (enabled 11 Dec 2026), secret scanning + push protection, `security.yml` (osv-scanner, pnpm audit, TruffleHog) · ⏸ CodeQL (GHAS) | — |
 | Vercel ↔ GitHub | automatic Preview builds | Vercel Git integration | — | — | ✅ every push builds a Preview; `develop` = staging | — |
-| Email (Resend) | transactional email | founder account, test mode | Free | API key | ⏸ D-30: staging uses the email outbox (stored, never sent; B-45) | — |
-| Sentry | error tracking | — | — | — | ⏸ D-30: Vercel Observability + runtime logs + `staging-monitor` | — |
+| Email (Resend) | transactional email | founder account, test mode | Free | API key | ⏸ D-30: staging uses the email outbox (stored, never sent; B-45). Reopened 18 Dec 2026 for production: e-mail is required for sign-up and invitations (sender subdomain `notify.tenzen.shop`) | — |
+| Sentry | error tracking | — | — | — | ⏸ D-30: Vercel Observability + runtime logs + `staging-monitor` (18 Dec 2026: production adds `prod-monitor.yml`, PR #72; Sentry free tier is an owner decision) | — |
 | PostHog | product analytics (test) | — | — | — | ⏸ D-30 (no-op without a key, D-12) | — |
 | Claude Code | engineering agents on the Mac | founder subscription | Max | — | ✅ | — |
 
@@ -45,7 +56,7 @@ Last verified: **11 Dec 2026** (names, plans, connections and billing read from 
 |---|---|---|---|---|---|
 | Development | the Mac: `pnpm dev`, `pnpm db:dev:*` (pulled by `pnpm env:pull` into `.vercel/.env.development.local`) | development | Neon `tenzen-dev` | Blob `tenzen-dev-files` | only people with access to the Vercel project can pull it |
 | Preview = **staging** | `develop` → https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app (milestone branches get their own Preview URLs on the same staging resources) | staging | Neon `tenzen-staging` | Blob `tenzen-staging-files` | Vercel Authentication; CI uses Protection Bypass for Automation; noindex |
-| Production | none (out of V1 scope) | — | **nothing connected** | **nothing connected** | builds refused (`scripts/vercel-build.sh`, `git.deploymentEnabled.main=false`) |
+| Production | none yet (planned 18 Dec 2026: `main` → https://app.tenzen.shop, soft launch; founder approval; history: "out of V1 scope") | production | **nothing connected** (to create: Neon `tenzen-prod`, iad1) | **nothing connected** (to create: Blob `tenzen-prod-files`, private, iad1) | builds refused (`scripts/vercel-build.sh`, `git.deploymentEnabled.main=false`); at release: public custom domain with Standard Protection, `*.vercel.app` protected |
 | Automated tests | Mac and CI | test | throwaway PostgreSQL per run (Mac: temp server from `scripts/with-db.mjs`, deleted after; CI: `postgres:16` service) | local test driver (`APP_ENV=test` only) | — |
 
 A future production environment needs its **own** Neon resource and Blob store connected to Production only, a domain and `APP_BASE_URL`. That is a founder decision (spending, DNS).
@@ -67,12 +78,12 @@ A future production environment needs its **own** Neon resource and Blob store c
 | `TEST_SUPPORT_SECRET` | non-production test-support API for remote e2e (ADR-012); refused when `APP_ENV=production` | V:preview | sensitive | founder script (rotated 6 Dec 2026) | ✅ |
 | `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM` | Resend | V:preview | sensitive / encrypted | founder | ⏸ unused while the outbox is the staging driver (B-45, D-30) |
 | `EMAIL_SANDBOX_REDIRECT` | staging email redirect | — | — | — | ⏸ not set, so staging uses the outbox (B-45, D-30) |
-| `APP_BASE_URL` | canonical base URL | — | — | required only for production | n/a |
+| `APP_BASE_URL` | canonical base URL | Production (planned): `https://app.tenzen.shop` | plain | founder | ❌ to set (all production variables: `docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md` §3) |
 | `SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` | errors / analytics | — | — | — | ⏸ D-30 |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | CI and monitor past Vercel Authentication | GH (+ registered on the Vercel project) | secret | founder script | ✅ |
 | `STAGING_SEED_USER_PASSWORD` | CI sign-in as seed accounts on staging | GH | secret | founder script | ✅ |
 | `STAGING_TEST_SUPPORT_SECRET` | `TEST_SUPPORT_SECRET` for `e2e-preview.yml` | GH | secret | founder script | ✅ |
-| `STAGING_CRON_SECRET` | `CRON_SECRET` for `staging-cron.yml` | GH | secret | founder script | ✅ (run 48743966801, 11 Dec 2026: all 9 routes 200) |
+| `STAGING_CRON_SECRET` | `CRON_SECRET` for `staging-cron.yml` | GH | secret | founder script | ✅ (run 48743966801, 11 Dec 2026: all 9 routes 200; 10 routes since D-31) |
 | `PEXELS_API_KEY` | one-off seed photo fetch (D-29) | root `.env.local` on the Mac only | — | founder | ✅ not used by the app, CI or Vercel |
 
 ## Budget
@@ -90,6 +101,7 @@ Approved cap (E1): **$50/month**. Plans in use (D-30):
 - Total billed by Vercel in those 11 days: **≈ $28.6**. The heavy days (2–5 Dec, $3–8.5/day) were the M5/M6 full test runs. Idle days cost ≈ $0.8/day, including the Pro fee.
 - Expected steady state while staging is idle: about **$25–35/month** plus Neon usage (a few dollars). Each full regression run on staging adds roughly $3–8.
 - **Minimum necessary:** Vercel Pro (Hobby does not allow commercial use) and Neon (any plan; Launch is in use). Everything else is optional.
+- **Production estimate (18 Dec 2026, infra review):** with the Neon production database (scale-to-zero, hourly cron wake-ups), production functions and Blob, the Vercel bill is about **$37–60/month**, touching the $50 cap; levers: fewer full staging regression runs, scale-to-zero on. Outside the Vercel bill: Resend ($0 Free or $20 Pro) and GitHub once private (≈ $5/month on Free with PR #69, or Pro $4/month). Founder decision 7 and 11.
 
 ## Verification log
 - 11 Dec 2026: resources, connections and plans from `vercel integration resource inspect`, `vercel blob list-stores`, `vercel env ls {development,preview,production}` (Production: no variables). Billing from `GET /v1/billing/charges`. GitHub from `gh api repos/nahean-rahman/tenzenMvp` and `gh secret list`. Dev database: `pnpm db:dev:migrate` applied all 26 migrations; `pnpm db:dev:seed` completed; `pnpm dev` served `/api/health` with `db: ok` and product images from `tenzen-dev-files`. Staging cron: run 48743966801.
