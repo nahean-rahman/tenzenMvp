@@ -32,6 +32,7 @@ import {
 import type { z } from "zod";
 import { writeAudit, type AuditEntry } from "@tenzen/db";
 import { getAuth, getAuthPolicy, hasVerifiedTotp, nonStaffAccountId, signUpContext, type Auth } from "./auth";
+import { getEnv } from "@/env";
 import { primaryBaseUrl } from "./base-url";
 import { now, nowMs } from "./clock";
 import { db } from "./db";
@@ -40,6 +41,7 @@ import { consumeRate } from "./http/rate-limit";
 import { clientIp, isSameOrigin, requestIdFrom } from "./http/route";
 import { retryOnce } from "./retry";
 import { resolveSession, type SessionContext } from "./session";
+import { signUpRefusal } from "./signup-gate";
 
 /** "Locked until the password is reset" (BR-AUTH-07 without an approved duration). */
 export const LOCKED_UNTIL_RESET = new Date("9999-12-31T00:00:00Z");
@@ -281,6 +283,17 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
         requestId,
       );
     }
+  }
+  // D-33 soft launch: invite-only self-registration, enforced on the server before any account is created.
+  if (path === "/sign-up/email" && signUpRefusal(body?.email, getEnv())) {
+    return withHeaders(
+      authError(
+        403,
+        "SIGNUP_INVITE_ONLY",
+        "Tenzen is open by invitation during launch. Ask your Tenzen contact for an invitation.",
+      ),
+      requestId,
+    );
   }
   const policy = await getAuthPolicy();
   if (path === "/sign-up/email" && typeof body?.password === "string" && body.password.length < policy.passwordMinLength) {

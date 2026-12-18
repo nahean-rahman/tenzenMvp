@@ -21,7 +21,7 @@ import { GET as listAppeals } from "../../apps/web/src/app/api/v1/admin/moderati
 import { GET as content } from "../../apps/web/src/app/api/v1/uploads/[uploadId]/content/route";
 import { GET as publicFile } from "../../apps/web/src/app/api/v1/files/[uploadId]/route";
 import { DELETE as endImp, POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonation/route";
-import { call, createBuyer, db, json, type Jar, type Json } from "./_helpers";
+import { TEST_PASSWORD, call, createBuyer, db, json, type Jar, type Json } from "./_helpers";
 import { makeSupplierCompany, makeUpload, memberOf } from "./_supplier";
 import { approveVerifiedSet, makeDoc, pdfUpload } from "./_verification";
 import { categoryWithAttributes, completeProductBody, productUpload, staff, verifiedSupplier, withFlag } from "./_products";
@@ -438,7 +438,7 @@ describe("L-2: staff see bank name and last 4 only (BR-FIN-14)", () => {
   it("Finance gets { bankName, last4, updatedAt }; no holder name, branch or SWIFT", async () => {
     const { company } = await makeSupplierCompany();
     const owner = await memberOf(company.id, "owner");
-    expect((await call(putBank, "/api/v1/supplier/company/bank-account", { method: "PUT", jar: owner.jar, body: { accountName: "Test Ltd", accountNumber: "1234567890", bankName: "Fictional Bank", branchName: "Motijheel", swiftCode: "FICTBDDH" } })).status).toBe(200);
+    expect((await call(putBank, "/api/v1/supplier/company/bank-account", { method: "PUT", jar: owner.jar, body: { accountName: "Test Ltd", accountNumber: "1234567890", bankName: "Fictional Bank", branchName: "Motijheel", swiftCode: "FICTBDDH", currentPassword: TEST_PASSWORD } })).status).toBe(200);
     const d = await json(await call(supplierDetail, `/api/v1/admin/suppliers/${company.publicId}`, { jar: finance.jar, params: { supplierId: company.publicId } }));
     expect(d.company.bankAccount).toEqual({ bankName: "Fictional Bank", last4: "7890", updatedAt: expect.any(String) });
     const own = await json(await call(getCompany, COMPANY, { jar: owner.jar }));

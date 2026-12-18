@@ -14,7 +14,7 @@ import { POST as invite } from "../../apps/web/src/app/api/v1/supplier/team/invi
 import { POST as addDoc } from "../../apps/web/src/app/api/v1/supplier/verification/documents/route";
 import { supplierOrderWriteAllowed } from "../../apps/web/src/server/services/order-access/order";
 import { getFlags } from "../../apps/web/src/server/flags";
-import { call, db, json, signIn, uniqueEmail } from "./_helpers";
+import { TEST_PASSWORD, call, db, json, signIn, uniqueEmail } from "./_helpers";
 import { categoryWithAttributes, verifiedSupplier, withFlag } from "./_products";
 import { pdfUpload } from "./_verification";
 
@@ -89,7 +89,7 @@ describe("FF_SUSPENDED_SUPPLIER_LIMITED_ACCESS on (BR-SUP-06)", () => {
       const bank = await call(putBank, "/api/v1/supplier/company/bank-account", {
         method: "PUT",
         jar: S.owner.jar,
-        body: { accountName: "Suspended Test Ltd", accountNumber: "1234567890", bankName: "Fictional Bank", branchName: "Motijheel" },
+        body: { accountName: "Suspended Test Ltd", accountNumber: "1234567890", bankName: "Fictional Bank", branchName: "Motijheel", currentPassword: TEST_PASSWORD },
       });
       expect(bank.status).toBe(200);
       const ticket = await call(createTicket, "/api/v1/me/tickets", {

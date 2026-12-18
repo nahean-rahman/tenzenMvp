@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   adminInvoiceSchema,
   invoicePageSchema,
+  paymentReceiptPageSchema,
   supplierFinanceSummarySchema,
   supplierPaymentPageSchema,
   supplierSettlementPageSchema,
@@ -41,7 +42,7 @@ import { POST as startImp } from "../../apps/web/src/app/api/v1/admin/impersonat
 import { GET as cronRoute } from "../../apps/web/src/app/api/cron/clearance-eligibility/route";
 import { DEV_ONLY_CRON_SECRET } from "../../apps/web/src/env";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
-import { call, db, json, type Jar } from "./_helpers";
+import { TEST_PASSWORD, call, db, json, type Jar } from "./_helpers";
 import { staffWith2fa } from "./_staff";
 import { withFlag } from "./_verification";
 import {
@@ -360,6 +361,29 @@ describe("SFIN-01…05 supplier finance (WF-053 / WF-054)", () => {
     const page = invoicePageSchema.parse(await json(await get(supplierInvoices, support.jar, `/api/v1/supplier/invoices?orderId=${order.publicId}`)));
     expect(page.items[0]).toMatchObject({ amount: null, masked: true });
   });
+
+  it("S-11: INV-09 payment receipt amounts are null while Support views as a buyer Owner; Super Admin and the Owner see them", async () => {
+    const support = await staffWith2fa(["support"], "fin-imp-rcpt-sup");
+    const sa = await staffWith2fa(["super_admin"], "fin-imp-rcpt-sa");
+    const order = await makeOrder(w, "delivered");
+    const payment = await makePayment(order.id, "received", { receivedAt: new Date() });
+    const number = `RCPT-${randomUUID().slice(0, 8)}`;
+    await db.paymentReceipt.create({ data: { paymentId: payment.id, number, amountMinor: 1_050_000n, currency: "USD", issuedAt: new Date(), issuedById: w.aOwner.id } });
+    const path = `/api/v1/buyer/payment-receipts?orderId=${order.publicId}`;
+    const own = paymentReceiptPageSchema.parse(await json(await get(receiptsList, w.aOwner.jar, path)));
+    expect(own.items.find((i) => i.number === number)?.amount).toEqual({ amountMinor: 1_050_000, currency: "USD" });
+    for (const v of [support, sa]) {
+      const s = await send(startImp, v.jar, "/api/v1/admin/impersonation", {}, { targetUserId: w.aOwner.id, reason: "Fictional receipts view" }, { key: null });
+      expect(s.status).toBe(201);
+    }
+    const masked = await get(receiptsList, support.jar, path);
+    expect(masked.status).toBe(200);
+    const mRow = paymentReceiptPageSchema.parse(await json(masked)).items.find((i) => i.number === number);
+    expect(mRow).toBeDefined();
+    expect(mRow!.amount).toBeNull();
+    const shown = paymentReceiptPageSchema.parse(await json(await get(receiptsList, sa.jar, path))).items.find((i) => i.number === number);
+    expect(shown?.amount).toEqual({ amountMinor: 1_050_000, currency: "USD" });
+  });
 });
 
 describe("impersonation, CRON-06, BR-FIN-22", () => {
@@ -425,7 +449,7 @@ describe("impersonation, CRON-06, BR-FIN-22", () => {
     const finance = await supplierMember(s.id, "finance");
     const sales = await supplierMember(s.id, "sales");
     const put = (acct: string) =>
-      send(putBank, owner.jar, "/api/v1/supplier/company/bank-account", {}, { accountName: "Fictional Ltd", accountNumber: acct, bankName: "Fictional Bank", branchName: "Motijheel" }, { method: "PUT", key: null });
+      send(putBank, owner.jar, "/api/v1/supplier/company/bank-account", {}, { accountName: "Fictional Ltd", accountNumber: acct, bankName: "Fictional Bank", branchName: "Motijheel", currentPassword: TEST_PASSWORD }, { method: "PUT", key: null });
     // Production keeps the flag off until launch: changes are audit-logged only, nobody is alerted.
     await withFlag("FF_BANK_CHANGE_ALERTS", false, async () => {
       expect((await put("1111222233")).status).toBe(200);

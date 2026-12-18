@@ -1,0 +1,53 @@
+name: prod-monitor
+# Hourly uptime check of the production deployment (infra review §8; zero new paid services). It calls HLTH-01
+# `${PRODUCTION_URL}/api/health` and fails the job when production is down or its database check fails three times in
+# a row; GitHub then e-mails the failure to the repository owner (the actor of the scheduled workflow).
+# Inert until release: while the repository variable PRODUCTION_URL is unset it skips with a notice. The founder sets it
+# at release (Settings → Secrets and variables → Actions → Variables, e.g. `https://app.tenzen.shop`). Production uses
+# Standard Deployment Protection, so no bypass secret is needed and this workflow reads no secrets.
+# GitHub `schedule` is best effort (runs can be late or skipped; infra F10). Vercel Observability alerts complement it.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: prod-monitor
+  cancel-in-progress: false
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check production health
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          if [ -z "$PRODUCTION_URL" ]; then
+            echo "::notice::Repository variable PRODUCTION_URL is not set; skipping the production health check."
+            exit 0
+          fi
+          case "$PRODUCTION_URL" in
+            https://?*) ;;
+            *) echo "::error::PRODUCTION_URL must be an https URL."; exit 1 ;;
+          esac
+          url="${PRODUCTION_URL%/}/api/health"
+          detail=""
+          for attempt in 1 2 3; do
+            body=$(curl -sS --max-time 30 -w '\n%{http_code}' "$url" 2>&1) || true
+            code=$(printf '%s' "$body" | tail -n1)
+            json=$(printf '%s' "$body" | sed '$d')
+            status=$(printf '%s' "$json" | jq -r '.status // empty' 2>/dev/null || true)
+            db=$(printf '%s' "$json" | jq -r '.db // empty' 2>/dev/null || true)
+            version=$(printf '%s' "$json" | jq -r '.version // empty' 2>/dev/null || true)
+            detail="HTTP $code, status=${status:-?}, db=${db:-?}, version=${version:-?}"
+            echo "attempt $attempt: $detail"
+            if [ "$code" = 200 ] && [ "$status" = ok ] && [ "$db" = ok ]; then
+              echo "Production is healthy: $detail"
+              exit 0
+            fi
+            [ "$attempt" -lt 3 ] && sleep 20
+          done
+          echo "::error::Production health check failed 3 times: $detail. Check Vercel deployments, runtime logs and Neon (docs/DEPLOYMENT_GUIDE.md \"Monitoring and logs\")."
+          exit 1

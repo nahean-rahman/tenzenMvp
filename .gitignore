@@ -20,8 +20,9 @@ logs/
 /uploads/
 next-env.d.ts
 packages/db/src/generated/
-.vercel
+# Any env file (.env, .env.*, .envrc, ...) except the names-only example. Keep the negation after .env* so it wins.
 .env*
+!.env.example
 lighthouse-reports/
 verify-output.log
 pnpm-audit-full.*

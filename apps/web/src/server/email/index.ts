@@ -4,6 +4,10 @@
 // - `resend`: sends through the Resend HTTP API. On staging every message is redirected to
 //   EMAIL_SANDBOX_REDIRECT (it refuses to send when that is missing). It refuses in development and test.
 // No real customer email ever leaves staging (CLAUDE.md hard limits, ADR-002).
+// Production (soft launch, 18 Dec 2026): never the outbox (env.ts requires the provider key, so a missing key fails
+// the deployment instead of silently queueing sign-up codes); each send has a 10 s timeout, one retry on 429/5xx or a
+// network error, and an Idempotency-Key; the stored outbox row keeps the metadata but not the body, because bodies
+// carry live OTPs, reset links and invite tokens (security review S-02).
 import { getEnv, type Env } from "@/env";
 import { db } from "../db";
 import { now } from "../clock";
@@ -65,6 +69,13 @@ export function resendRecipient(env: Pick<Env, "APP_ENV" | "EMAIL_SANDBOX_REDIRE
   return to;
 }
 
+/** Outbox bodies are kept outside production only (staging e2e reads them); production stores metadata only. */
+export const PRODUCTION_BODY_PLACEHOLDER = "[not stored in production]";
+const storedBody = (env: Pick<Env, "APP_ENV">, body: string) => (env.APP_ENV === "production" ? PRODUCTION_BODY_PLACEHOLDER : body);
+
+const SEND_TIMEOUT_MS = 10_000;
+const retryable = (status: number) => status === 429 || status >= 500;
+
 export function createResendDriver(
   env: Pick<Env, "APP_ENV" | "EMAIL_SANDBOX_REDIRECT" | "EMAIL_PROVIDER_API_KEY" | "EMAIL_FROM">,
   fetchImpl: typeof fetch = fetch,
@@ -83,29 +94,47 @@ export function createResendDriver(
         data: {
           toEmail: deliveredTo,
           subject: msg.subject,
-          html: htmlBanner + msg.html,
-          text: banner + msg.text,
+          html: storedBody(env, htmlBanner + msg.html),
+          text: storedBody(env, banner + msg.text),
           template: msg.template,
           status: "queued",
           attempts: 1,
         },
         select: { id: true },
       });
-      try {
-        const res = await fetchImpl("https://api.resend.com/emails", {
+      const payload = JSON.stringify({
+        from: env.EMAIL_FROM ?? "Tenzen.shop <no-reply@tenzen.shop>",
+        to: [deliveredTo],
+        subject: msg.subject,
+        html: htmlBanner + msg.html,
+        text: banner + msg.text,
+      });
+      const attempt = () =>
+        fetchImpl("https://api.resend.com/emails", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${env.EMAIL_PROVIDER_API_KEY}`,
             "Content-Type": "application/json",
+            // The outbox row id makes a retry safe: Resend sends one message per key.
+            "Idempotency-Key": row.id,
           },
-          body: JSON.stringify({
-            from: env.EMAIL_FROM ?? "Tenzen.shop <no-reply@tenzen.shop>",
-            to: [deliveredTo],
-            subject: msg.subject,
-            html: htmlBanner + msg.html,
-            text: banner + msg.text,
-          }),
+          body: payload,
+          signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
         });
+      try {
+        let res: Response;
+        let attempts = 1;
+        try {
+          res = await attempt();
+        } catch {
+          attempts = 2;
+          res = await attempt();
+        }
+        if (attempts === 1 && retryable(res.status)) {
+          attempts = 2;
+          res = await attempt();
+        }
+        if (attempts === 2) await db().emailOutbox.update({ where: { id: row.id }, data: { attempts: 2 } });
         if (!res.ok) throw new Error(`Resend responded ${res.status}`);
         await db().emailOutbox.update({
           where: { id: row.id },
@@ -125,6 +154,11 @@ export function createResendDriver(
 
 export function selectEmailDriver(env: Env = getEnv()): EmailDriver {
   if (env.APP_ENV === "development" || env.APP_ENV === "test") return outboxDriver;
+  if (env.APP_ENV === "production") {
+    // parseEnv already refuses a production deployment without these; never fall back to the outbox silently.
+    if (!env.EMAIL_PROVIDER_API_KEY || !env.EMAIL_FROM) throw new EmailRefusedError("Production email provider is not configured.");
+    return createResendDriver(env);
+  }
   if (!env.EMAIL_PROVIDER_API_KEY) return outboxDriver;
   // Staging with a provider key but no sandbox redirect: keep auth flows working through the
   // outbox instead of refusing every send. Real delivery needs EMAIL_SANDBOX_REDIRECT.
