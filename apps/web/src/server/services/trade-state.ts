@@ -886,6 +886,8 @@ export async function acceptLockedQuotation(t: TradeContext, g: AcceptGraph, inp
         supplierId: q.supplierId,
         quotationId: q.id,
         createdById: input.userId,
+        // The accepting buyer places the order: the SORD-02 buyer contact (D5; DATABASE_SCHEMA `placed_by_user_id`).
+        placedByUserId: input.userId,
         status: "pending_supplier_acceptance",
         subtotalMinor: subtotal,
         shippingCostMinor: shipping,
