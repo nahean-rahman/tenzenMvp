@@ -10,6 +10,8 @@ test-results/
 .env.*
 !.env.example
 .vercel/
+# also a .vercel symlink in a worktree (pointing at the main checkout), which `.vercel/` does not match
+.vercel
 logs/
 .tenzen/
 *.log
