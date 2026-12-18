@@ -185,6 +185,19 @@ test.describe("@WF-121 right-side drawer", () => {
     await page.getByRole("button", { name: "Close drawer" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
   });
+
+  test("@WF-121 the footer actions clear the iPhone home indicator on phones (mobile audit S2)", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Quick reply to INQ-31220" }).click();
+    const dlg = page.getByRole("dialog", { name: "Quick Reply" });
+    const footer = dlg.getByRole("button", { name: "Send Quote" }).locator("xpath=..");
+    // env(safe-area-inset-bottom) is 0 in an emulated browser, so the padding is 16 px either way; the class proves the
+    // safe-area term is applied below md (and replaced by the plain 16 px at md and up).
+    expect(await footer.evaluate((el) => el.className)).toContain("pb-[calc(1rem+env(safe-area-inset-bottom))]");
+    expect(await footer.evaluate((el) => getComputedStyle(el).paddingBottom)).toBe("16px");
+    const box = (await footer.boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBeLessThanOrEqual(page.viewportSize()!.height);
+  });
 });
 
 test.describe("@WF-118 select inside a dialog", () => {

@@ -70,9 +70,17 @@ export function Drawer({
               <IconButton label="Close drawer" tooltip={false} icon={<X size={20} />} size="sm" />
             </D.Close>
           </div>
-          <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">{children}</div>
+          {/* iPhone home indicator (mobile audit S2, 18 Dec 2026): the last row clears the safe area on phones. */}
+          <div
+            className={cn(
+              "flex-1 overflow-y-auto px-4 py-4 md:px-6",
+              footer ? null : "pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-4",
+            )}
+          >
+            {children}
+          </div>
           {footer ? (
-            <div className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-4 md:px-6">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-6 md:pb-4">
               {footer}
             </div>
           ) : null}
