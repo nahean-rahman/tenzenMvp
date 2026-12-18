@@ -1943,15 +1943,15 @@ paths:
       x-permission: supplier.bank.manage
     put:
       operationId: putSupplierBankAccount
-      summary: Set bank account (stored encrypted)
+      summary: Set bank account (stored encrypted; needs the current password)
       tags: [Supplier company]
-      description: "Permission: `supplier.bank.manage`. Audit: `supplier_bank_account.updated`.\n\nOwnership: caller's active supplier membership company = target supplier company (D-25 J4)."
+      description: "Step-up re-authentication (security review S-04, 18 Dec 2026): the body carries the caller's current password (`currentPassword`), checked on the server against the caller's own credential account with the same hash check as AUTH-12. A wrong or missing password answers 403 `FORBIDDEN` with `details.reason = reauthentication_failed`, writes nothing and is audit-logged as `supplier_bank_account.reauth_failed` (never with the password). The operation uses the `auth` rate class (10 per minute per user), so password guesses are limited like sign-in. The first entry during registration (SONB-03 `legal_bank`) needs no password.\n\nPermission: `supplier.bank.manage`. Audit: `supplier_bank_account.updated`; a failed password check: `supplier_bank_account.reauth_failed`.\n\nOwnership: caller's active supplier membership company = target supplier company (D-25 J4)."
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BankAccountInput"
+              $ref: "#/components/schemas/BankAccountUpdate"
       responses:
         "200":
           description: Saved
@@ -1977,8 +1977,8 @@ paths:
       x-entities: [SupplierBankAccount]
       x-audit: "yes"
       x-idempotency: "yes"
-      x-rate-limit: write
-      x-audit-event: [supplier_bank_account.updated]
+      x-rate-limit: auth
+      x-audit-event: [supplier_bank_account.updated, supplier_bank_account.reauth_failed]
       x-permission: supplier.bank.manage
   /api/v1/supplier/dashboard:
     get:
@@ -18238,7 +18238,7 @@ paths:
       operationId: listBuyerPaymentReceipts
       summary: "Buyer payment receipts"
       tags: [Finance]
-      description: "Proposed (BR-FIN-09, B-19; scope §3 addition): served only while feature flag `FF_PAYMENT_RECEIPTS` is on; otherwise 404 NOT_FOUND.\n\nWF-028 receipts panel (F-FIN-02): receipts recorded against the payments of the caller company's orders (`payment_receipts`, scope S9), newest first; filter `orderId`.\n\nPermission: `buyer.finance.view`. Audit: none (read).\n\nOwnership: receipt.payment.order.buyer_company_id = caller's active buyer company."
+      description: "Proposed (BR-FIN-09, B-19; scope §3 addition): served only while feature flag `FF_PAYMENT_RECEIPTS` is on; otherwise 404 NOT_FOUND.\n\nWF-028 receipts panel (F-FIN-02): receipts recorded against the payments of the caller company's orders (`payment_receipts`, scope S9), newest first; filter `orderId`. `amount` is null (masked, ADR-011 item 9) during a read-only \"view as\" session unless the impersonating staff member holds `admin.finance.amounts.view` (security S-11).\n\nPermission: `buyer.finance.view`. Audit: none (read).\n\nOwnership: receipt.payment.order.buyer_company_id = caller's active buyer company."
       parameters:
         - name: orderId
           in: query
@@ -25013,6 +25013,38 @@ components:
         swiftCode:
           type: string
           pattern: "^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$"
+      additionalProperties: false
+    BankAccountUpdate:
+      description: "SUP-04 body: BankAccountInput plus the caller's current password (step-up re-authentication, security S-04)."
+      type: object
+      required: [accountName, accountNumber, bankName, branchName, currentPassword]
+      properties:
+        accountName:
+          type: string
+          minLength: 2
+          maxLength: 160
+        accountNumber:
+          type: string
+          pattern: "^[0-9A-Z-]{6,34}$"
+          writeOnly: true
+        bankName:
+          type: string
+          maxLength: 160
+        branchName:
+          type: string
+          maxLength: 160
+        routingNumber:
+          type: string
+          pattern: "^[0-9]{9}$"
+        swiftCode:
+          type: string
+          pattern: "^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$"
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+          writeOnly: true
       additionalProperties: false
     StaffBankAccountSummary:
       type: object
@@ -38241,6 +38273,7 @@ components:
                 - type: "null"
             previousTickets:
               type: array
+              description: "The requester's other tickets (newest 10) that the caller may list: a category-scoped caller (Verification, Moderator) sees only those in its scope or escalated to its team (security S-12)"
               items:
                 type: object
                 required: [id, subject, status, createdAt]
