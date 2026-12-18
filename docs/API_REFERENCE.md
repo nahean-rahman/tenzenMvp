@@ -248,7 +248,7 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
   - `FF_SLA_ESCALATION_RULES` (WF-081)
   - `FF_KB_EDITOR` (WF-083)
   - `FF_SUPPORT_SETTINGS` (WF-084)
-- Proposed business-rule flags that gate whole endpoints stay **off** until the founder approves the rule:
+- Business-rule flags (approved by D-31, on outside production; off in production until the D-32 release list, `PRODUCTION_FLAGS`, PR #70) that gate whole endpoints (history: "Proposed business-rule flags that gate whole endpoints stay **off** until the founder approves the rule"):
   - `FF_EXTRA_EXPORTS` (ASUP-09, VCASE-14)
   - `FF_FLAG_RULE_EXTRAS` (FLAG-05; also allows the `warn` rule action)
   - `FF_CATEGORY_DELETE` (ACAT-08)
@@ -303,4 +303,4 @@ Each domain is an OpenAPI tag in [`api/openapi.yaml`](api/openapi.yaml). API IDs
 | Admin system | ADASH, AUD, SET, ROLE, IMP | M1 (IMP), M5 | 13 | WF-058, WF-060, WF-074, WF-075 |
 | Test support (non-production) | TSUP | M1, M6 | 7 | none (T1-01 e2e harness; M6 remote journeys) |
 
-Totals (from `API_INVENTORY.md`): M0 30 · M1 116 · M2 49 · M3 75 · M4 62 · M5 113 · M6 3 = **448** operations.
+Totals (from `API_INVENTORY.md`, recounted 18 Dec 2026): M0 30 · M1 117 · M2 50 · M3 75 · M4 64 · M5 124 · M6 4 = **464** operations (448 route handlers + 15 AUTH via `/api/auth/[...all]` + SLA-03 without a route). Superseded: "M0 30 · M1 116 · M2 49 · M3 75 · M4 62 · M5 113 · M6 3 = **448** operations" (M6).
