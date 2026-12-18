@@ -12,7 +12,7 @@ Last verified: **11 Dec 2026** (names, plans, connections and billing read from 
 ## Founder actions
 **Required now (18 Dec 2026, production soft launch at app.tenzen.shop):** the 19 decisions and the owner and provider rows in `docs/FINAL_PRODUCTION_CHECKLIST.md` §2–§3. In short:
 1. Choose the payment model (A recommended: buyers pay suppliers directly; Tenzen records and verifies).
-2. Sign the D-32 production flag list (PR #70) and supply the invite allowlist (D-33).
+2. Sign the D-32 production flag list (`PRODUCTION_FLAGS`, PR #70, merged 18 Dec 2026) and supply the invite allowlist (D-33).
 3. Provide the approved legal texts, the logo, the official contact details and the registration wording (B-03, D-18, D-19); rename "Trade Assurance".
 4. E-mail: choose the Resend plan (Free 100/day or Pro $20/month) and add the `notify.tenzen.shop` records in Cloudflare (runbook §6).
 5. Create Neon `tenzen-prod` (iad1, 7-day history) and Blob `tenzen-prod-files` (private, iad1), both **Production only**; set the Production env vars (runbook §3); store the production `BANK_DETAILS_ENCRYPTION_KEY` offline.
@@ -47,7 +47,7 @@ History: "Required now: none." (11 Dec 2026).
 | GitHub security | dependency and secret scanning | same repo | Free | — | ✅ Dependabot alerts (enabled 11 Dec 2026), secret scanning + push protection, `security.yml` (osv-scanner, pnpm audit, TruffleHog) · ⏸ CodeQL (GHAS) | — |
 | Vercel ↔ GitHub | automatic Preview builds | Vercel Git integration | — | — | ✅ every push builds a Preview; `develop` = staging | — |
 | Email (Resend) | transactional email | founder account, test mode | Free | API key | ⏸ D-30: staging uses the email outbox (stored, never sent; B-45). Reopened 18 Dec 2026 for production: e-mail is required for sign-up and invitations (sender subdomain `notify.tenzen.shop`) | — |
-| Sentry | error tracking | — | — | — | ⏸ D-30: Vercel Observability + runtime logs + `staging-monitor` (18 Dec 2026: production adds `prod-monitor.yml`, PR #72; Sentry free tier is an owner decision) | — |
+| Sentry | error tracking | — | — | — | ⏸ D-30: Vercel Observability + runtime logs + `staging-monitor` (18 Dec 2026: production adds `prod-monitor.yml`, PR #72 merged 18 Dec 2026; Sentry free tier is an owner decision) | — |
 | PostHog | product analytics (test) | — | — | — | ⏸ D-30 (no-op without a key, D-12) | — |
 | Claude Code | engineering agents on the Mac | founder subscription | Max | — | ✅ | — |
 
@@ -101,7 +101,7 @@ Approved cap (E1): **$50/month**. Plans in use (D-30):
 - Total billed by Vercel in those 11 days: **≈ $28.6**. The heavy days (2–5 Dec, $3–8.5/day) were the M5/M6 full test runs. Idle days cost ≈ $0.8/day, including the Pro fee.
 - Expected steady state while staging is idle: about **$25–35/month** plus Neon usage (a few dollars). Each full regression run on staging adds roughly $3–8.
 - **Minimum necessary:** Vercel Pro (Hobby does not allow commercial use) and Neon (any plan; Launch is in use). Everything else is optional.
-- **Production estimate (18 Dec 2026, infra review):** with the Neon production database (scale-to-zero, hourly cron wake-ups), production functions and Blob, the Vercel bill is about **$37–60/month**, touching the $50 cap; levers: fewer full staging regression runs, scale-to-zero on. Outside the Vercel bill: Resend ($0 Free or $20 Pro) and GitHub once private (≈ $5/month on Free with PR #69, or Pro $4/month). Founder decision 7 and 11.
+- **Production estimate (18 Dec 2026, infra review):** with the Neon production database (scale-to-zero, hourly cron wake-ups), production functions and Blob, the Vercel bill is about **$37–60/month**, touching the $50 cap; levers: fewer full staging regression runs, scale-to-zero on. Outside the Vercel bill: Resend ($0 Free or $20 Pro) and GitHub once private (≈ $5/month on Free with the PR #69 savings, merged 18 Dec 2026, or Pro $4/month). Founder decision 7 and 11.
 
 ## Verification log
 - 11 Dec 2026: resources, connections and plans from `vercel integration resource inspect`, `vercel blob list-stores`, `vercel env ls {development,preview,production}` (Production: no variables). Billing from `GET /v1/billing/charges`. GitHub from `gh api repos/nahean-rahman/tenzenMvp` and `gh secret list`. Dev database: `pnpm db:dev:migrate` applied all 26 migrations; `pnpm db:dev:seed` completed; `pnpm dev` served `/api/health` with `db: ok` and product images from `tenzen-dev-files`. Staging cron: run 48743966801.

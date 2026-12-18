@@ -1,6 +1,6 @@
 # Production deployment runbook (app.tenzen.shop)
 
-Owner: devops-engineer / release-manager. Written 18 Dec 2026 against `develop` @ `9dbf2ec3` plus the open PRs #70, #71 and #72, whose mechanisms this runbook uses. **Do not start until PRs #70, #71 and #72 are merged into `develop`** (check with `gh pr view 70 --json state`, and the same for 71 and 72). Every command and name below was checked against the code on those branches; secret values never appear here.
+Owner: devops-engineer / release-manager. Written 18 Dec 2026 against `develop` @ `0adec1a6`, which contains PRs #70, #72, #73 and #69 (merged 18 Dec 2026), plus PR #71 (legal draft gate, still open when written), whose mechanisms this runbook uses. **Do not start until PR #71 is merged too** (`gh pr view 71 --json state`). Every command and name below was checked against the code on those branches; secret values never appear here.
 
 **Who runs it:** the founder. Agents are blocked from production steps by `scripts/hooks/guard-bash.mjs` (no `vercel --prod`, promote, domains, DNS, `env add`/`rm`, production env pulls, pushes to `main`) and `scripts/hooks/guard-mcp.mjs` (read-only MCP; widened to the claude.ai connector tools by #72). That is intended.
 
@@ -27,7 +27,7 @@ Vercel project tenzen-mvp
 Every production resource is connected to the **Production environment only**; no staging or development resource is ever connected to Production (CLAUDE.md).
 
 ## 1. Prerequisites
-- PRs #70, #71, #72 merged (and #73, #69 recommended); a full staging e2e run green on the SHA to release (checklist E7).
+- PRs #70, #72, #73, #69 merged (done 18 Dec 2026) and #71 merged; the mobile PRs merged; a full staging e2e run green on the SHA to release (checklist E7).
 - Founder decisions 1, 2, 3, 6, 7, 8, 9, 10, 11, 12 answered.
 - Vercel CLI logged in as the founder (`vercel whoami`), `gh` logged in, a password manager open for new secrets.
 

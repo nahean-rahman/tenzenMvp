@@ -248,7 +248,7 @@ Each operation declares an `x-rate-limit` class. These defaults are configurable
   - `FF_SLA_ESCALATION_RULES` (WF-081)
   - `FF_KB_EDITOR` (WF-083)
   - `FF_SUPPORT_SETTINGS` (WF-084)
-- Business-rule flags (approved by D-31, on outside production; off in production until the D-32 release list, `PRODUCTION_FLAGS`, PR #70) that gate whole endpoints (history: "Proposed business-rule flags that gate whole endpoints stay **off** until the founder approves the rule"):
+- Business-rule flags (approved by D-31, on outside production; off in production until the D-32 release list, `PRODUCTION_FLAGS`, PR #70 merged 18 Dec 2026, founder signature pending) that gate whole endpoints (history: "Proposed business-rule flags that gate whole endpoints stay **off** until the founder approves the rule"):
   - `FF_EXTRA_EXPORTS` (ASUP-09, VCASE-14)
   - `FF_FLAG_RULE_EXTRAS` (FLAG-05; also allows the `warn` rule action)
   - `FF_CATEGORY_DELETE` (ACAT-08)

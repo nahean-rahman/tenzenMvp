@@ -1,6 +1,6 @@
 # Soft-launch operations guide
 
-Owner: operations lead (founder until named). Written 18 Dec 2026 for the controlled soft launch on https://app.tenzen.shop. Routes, API IDs and roles come from the operations map verified in the product-docs review (18 Dec 2026) against `docs/API_INVENTORY.md` and the route tree under `apps/web/src/app`. Flag-dependent behaviour assumes the D-32 production list (PR #70) as proposed; check `https://app.tenzen.shop/api/v1/config` `.features` if in doubt.
+Owner: operations lead (founder until named). Written 18 Dec 2026 for the controlled soft launch on https://app.tenzen.shop. Routes, API IDs and roles come from the operations map verified in the product-docs review (18 Dec 2026) against `docs/API_INVENTORY.md` and the route tree under `apps/web/src/app`. Flag-dependent behaviour assumes the D-32 production list (PR #70, merged 18 Dec 2026, founder signature pending); check `https://app.tenzen.shop/api/v1/config` `.features` if in doubt.
 
 **Payment model:** this guide is written for **Model A** (the lead's recommendation, pending founder decision 1): the buyer pays the supplier directly by bank transfer outside Tenzen; Finance records and verifies; Tenzen never holds, pays out or refunds money. If the founder chooses Model B, §8 must be rewritten before launch.
 
