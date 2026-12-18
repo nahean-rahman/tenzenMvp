@@ -38273,6 +38273,7 @@ components:
                 - type: "null"
             previousTickets:
               type: array
+              description: "The requester's other tickets (newest 10) that the caller may list: a category-scoped caller (Verification, Moderator) sees only those in its scope or escalated to its team (security S-12)"
               items:
                 type: object
                 required: [id, subject, status, createdAt]
