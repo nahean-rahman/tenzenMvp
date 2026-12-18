@@ -2,16 +2,22 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Badge, Breadcrumbs, InlineAlert } from "@tenzen/ui";
-import { DRAFT_LABEL, LEGAL_DOCS, legalDoc } from "@/components/content/legal-docs";
-import { notFoundMetadata, publicMetadata } from "@/server/seo/metadata";
+import {
+  DRAFT_LABEL,
+  LEGAL_DOCS,
+  LEGAL_DRAFT_BANNER,
+  legalDoc,
+} from "@/components/content/legal-docs";
+import { legalMetadata, legalTextApproved } from "@/server/legal";
+import { notFoundMetadata } from "@/server/seo/metadata";
 
 type Params = { params: Promise<{ doc: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const doc = legalDoc((await params).doc);
   if (!doc) return notFoundMetadata();
-  return publicMetadata({
-    title: `${doc.title} (Draft)`,
+  return legalMetadata({
+    title: doc.title,
     description: `${doc.title} (draft placeholder, not legal advice): ${doc.scope}.`,
     canonicalPath: `/legal/${doc.slug}`,
   });
@@ -20,10 +26,12 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 /**
  * `/legal/:doc` policy pages (spec 03). D-19: placeholders marked "DRAFT – not legal advice" until the founder
  * supplies approved texts; the page says so instead of showing invented terms. Unknown docs are a 404 (WF-122).
+ * SEO-17: the DRAFT banner shows in every environment, production included, until LEGAL_TEXT_APPROVED is true.
  */
 export default async function LegalDocPage({ params }: Params) {
   const doc = legalDoc((await params).doc);
   if (!doc) notFound();
+  const draft = !legalTextApproved();
   return (
     <article
       className="mx-auto flex max-w-(--layout-content-max) flex-col gap-6 px-4 py-6 md:px-8 md:py-10"
@@ -34,15 +42,22 @@ export default async function LegalDocPage({ params }: Params) {
         items={[{ label: "Home", href: "/" }, { label: "Policies" }, { label: doc.title }]}
       />
       <header className="flex flex-col items-start gap-3">
-        <Badge tone="warning" data-testid="draft-label">
-          {DRAFT_LABEL}
-        </Badge>
+        {draft ? (
+          <Badge tone="warning" data-testid="draft-label">
+            {DRAFT_LABEL}
+          </Badge>
+        ) : null}
         <h1 className="t-h1 text-ink">{doc.title}</h1>
       </header>
-      <InlineAlert tone="warning" title="This is a draft placeholder">
-        The final {doc.title} has not been published yet. This page will set out {doc.scope}.
-        Nothing on this page is legal advice or part of any agreement.
-      </InlineAlert>
+      {draft ? (
+        <div data-testid="legal-draft-banner">
+          <InlineAlert tone="warning" title={LEGAL_DRAFT_BANNER}>
+            This is a draft placeholder. The final {doc.title} has not been approved or published
+            yet. This page will set out {doc.scope}. Nothing on this page is legal advice or part of
+            any agreement.
+          </InlineAlert>
+        </div>
+      ) : null}
       <section aria-labelledby="other-policies" className="flex flex-col gap-2">
         <h2 id="other-policies" className="t-h3 text-ink">
           Other policies

@@ -16,7 +16,7 @@ describe("VPOL-01 verification criteria", () => {
     expect(res.status).toBe(200);
     const body = await json(res);
     expect(body.expiryWarningDays).toBe(30);
-    expect(body.draft).toBe(true); // D-19: DRAFT outside production
+    expect(body.draft).toBe(true); // D-19, SEO-17: DRAFT until LEGAL_TEXT_APPROVED, in every environment
     const kinds = (level: string) =>
       body.levels.find((l: { level: string }) => l.level === level).requiredDocuments.map((d: { kind: string }) => d.kind);
     expect(body.levels.map((l: { level: string; label: string }) => [l.level, l.label])).toEqual([

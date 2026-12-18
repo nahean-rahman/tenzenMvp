@@ -24,6 +24,8 @@ const rawSchema = z.object({
   CRON_SECRET: optional,
   BANK_DETAILS_ENCRYPTION_KEY: optional,
   ROBOTS_NOINDEX: bool.optional(),
+  // SEO-17 / D-19: true only once the founder has approved the /legal/* texts. Default false in every environment.
+  LEGAL_TEXT_APPROVED: bool.optional(),
   MARKETING_MODE: z.enum(["off", "test", "live"]).default("off"),
   EMAIL_PROVIDER_API_KEY: optional,
   EMAIL_FROM: optional,
@@ -46,6 +48,11 @@ export type Env = {
   /** D-25 J4: key material for supplier bank details at rest (server/bank-crypto.ts). Never logged. */
   BANK_DETAILS_ENCRYPTION_KEY: string;
   ROBOTS_NOINDEX: boolean;
+  /**
+   * SEO-17 / D-19: the founder has approved the /legal/* texts. While false (the default, also in production) every
+   * legal page carries the DRAFT banner, is `noindex` and is left out of the sitemap (server/legal.ts).
+   */
+  LEGAL_TEXT_APPROVED: boolean;
   MARKETING_MODE: "off" | "test" | "live";
   EMAIL_PROVIDER_API_KEY?: string | undefined;
   EMAIL_FROM?: string | undefined;
@@ -148,6 +155,7 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     CRON_SECRET,
     BANK_DETAILS_ENCRYPTION_KEY,
     ROBOTS_NOINDEX: e.APP_ENV === "production" ? (e.ROBOTS_NOINDEX ?? false) : true, // non-production is always noindex (CLAUDE.md)
+    LEGAL_TEXT_APPROVED: e.LEGAL_TEXT_APPROVED ?? false,
   };
 }
 

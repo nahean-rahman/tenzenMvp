@@ -40,6 +40,8 @@ import { servingUrls } from "./uploads";
 import { notifyStaff } from "./verification-notify";
 import { quotedUserText, type PendingNotificationEmail } from "../notify/registry";
 import { getFlags } from "../flags";
+// Policy version recorded with the three terms consents (05 §1 step 8); set in one place only (SEO-17, D-19).
+import { SUPPLIER_TERMS_POLICY_VERSION } from "../legal";
 import { queueBankChangedAlert, sendBankChangedEmails } from "./finance/bank-alerts";
 import { assertSuspendedSupplierMayWrite } from "./supplier-suspension";
 
@@ -54,8 +56,6 @@ type DocRow = Prisma.DocumentGetPayload<object>;
 /** Registration steps in order (SupplierOnboarding.completedSteps); `terms` is SONB-04. */
 export const ONBOARDING_STEPS = ["company", "legal_bank", "factory_team"] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
-/** Policy version recorded with the three terms consents (05 §1 step 8; DRAFT text on staging, D-19). */
-export const SUPPLIER_TERMS_POLICY_VERSION = "2026-11-draft";
 
 const LICENCE_KINDS = { tradeLicense: "trade_license", erc: "erc", irc: "irc" } as const;
 const PROFILE_SOURCE = "company_profile";
