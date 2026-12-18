@@ -35,7 +35,8 @@ test.describe("@WF-116 footer", () => {
       "href",
       "/contact",
     );
-    await expect(footer.getByRole("link", { name: "Terms" })).toHaveAttribute(
+    // exact: the Policies column also links "Supplier terms" and "Buyer terms".
+    await expect(footer.getByRole("link", { name: "Terms", exact: true })).toHaveAttribute(
       "href",
       "/legal/terms",
     );
