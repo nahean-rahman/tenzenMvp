@@ -37,6 +37,7 @@ import {
   UnsavedChangesDialog,
   useToast,
   useUnsavedChangesGuard,
+  tapTarget,
 } from "@tenzen/ui";
 import { describeFailure } from "@/components/admin/common/api";
 import {
@@ -876,7 +877,7 @@ function CaseTab({
           </h2>
           <Link
             href={disputeHref(d.id, "mediation")}
-            className="t-small text-brand-orange-ink underline underline-offset-2"
+            className={`t-small text-brand-orange-ink underline underline-offset-2 ${tapTarget}`}
           >
             Add a note in Mediation
           </Link>

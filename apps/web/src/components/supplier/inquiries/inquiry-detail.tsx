@@ -23,6 +23,7 @@ import {
   ValidityChip,
   replyDueState,
   type MessageSendPayload,
+  tapTarget,
 } from "@tenzen/ui";
 import Link from "@/components/link";
 import { useRecordArrival } from "@/lib/record-arrival";
@@ -691,7 +692,7 @@ export function InquiryDetail({
                     {q.order ? (
                       <Link
                         href={`/supplier/orders/${encodeURIComponent(q.order.id)}`}
-                        className={linkClass}
+                        className={`${linkClass} ${tapTarget}`}
                       >
                         View Order {q.order.id}
                       </Link>

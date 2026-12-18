@@ -23,6 +23,7 @@ import {
   Tabs,
   useToast,
   type Column,
+  tapTarget,
 } from "@tenzen/ui";
 import { MoreVertical } from "lucide-react";
 import {
@@ -237,7 +238,7 @@ function UsersPanel({
               href={`/admin/users/${u.id}`}
               // `anywhere` (not break-word) lowers the min-content width, so a long unbreakable name wraps instead of
               // widening the table past its box at 1280 (T6-22).
-              className="t-body-strong text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:shadow-focus"
+              className={`t-body-strong text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:shadow-focus ${tapTarget}`}
               data-testid="user-link"
             >
               {u.name}

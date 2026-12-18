@@ -177,7 +177,7 @@ function SystemRoleMatrix({ matrix }: { matrix: RoleMatrix }) {
           <details key={area} className="rounded-md border border-line" data-testid={`matrix-area-${area}`}>
             <summary className="t-body-strong flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 text-ink">
               <span>{areaLabel(area)}</span>
-              <span className="t-small font-normal text-ink-muted">{keys.length} permissions</span>
+              <span className="t-small font-normal text-ink-muted">{keys.length} {keys.length === 1 ? "permission" : "permissions"}</span>
             </summary>
             <div className="overflow-x-auto border-t border-line">
               <table className="w-full min-w-[720px] border-collapse text-left">

@@ -20,6 +20,7 @@ import {
   StatusBadge,
   Tabs,
   type Column,
+  tapTarget,
 } from "@tenzen/ui";
 import {
   describeFailure,
@@ -201,7 +202,7 @@ export function VerificationDashboardView() {
                     <dt className="t-body text-ink">
                       <button
                         type="button"
-                        className="text-left underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                        className="text-left underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none max-md:inline-flex max-md:min-h-11 max-md:items-center"
                         onClick={() => setTab(t as string)}
                       >
                         {label}
@@ -304,7 +305,7 @@ function CaseQueue({ tab }: { tab: QueueTab }) {
       cell: (r) => (
         // UX-34: a minimum width so supplier names wrap by phrase, not one word per line.
         <span className="flex min-w-0 flex-col @2xl:min-w-48">
-          <Link href={`/admin/verification/${r.id}`} className="t-body-strong text-ink underline-offset-2 hover:underline" data-testid="queue-supplier-link">
+          <Link href={`/admin/verification/${r.id}`} className={`t-body-strong text-ink underline-offset-2 hover:underline ${tapTarget}`} data-testid="queue-supplier-link">
             {r.supplier.name}
           </Link>
           <span className="t-mono text-ink-muted">{r.supplier.id}</span>

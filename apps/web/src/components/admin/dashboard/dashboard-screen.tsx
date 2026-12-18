@@ -23,6 +23,7 @@ import {
   DatePicker,
   countryName,
   getStatus,
+  tapTarget,
 } from "@tenzen/ui";
 import { DASHBOARD_RANGE_VALUES, type DashboardRange } from "@tenzen/shared";
 import Link from "@/components/link";
@@ -411,7 +412,7 @@ function ClearanceCard({
         title="Payment clearance overview"
         actions={
           financeLink ? (
-            <Link href="/admin/finance" className="t-small inline-flex items-center gap-1 font-semibold">
+            <Link href="/admin/finance" className={`t-small inline-flex items-center gap-1 font-semibold ${tapTarget}`}>
               Open Finance <ArrowRight aria-hidden="true" size={14} />
             </Link>
           ) : null
@@ -481,7 +482,7 @@ function ActivityCard({ data, loading, auditLink }: { data: AdminDashboard | nul
         title="Recent activity"
         actions={
           auditLink ? (
-            <Link href="/admin/audit" className="t-small inline-flex items-center gap-1 font-semibold">
+            <Link href="/admin/audit" className={`t-small inline-flex items-center gap-1 font-semibold ${tapTarget}`}>
               View Audit Logs <ArrowRight aria-hidden="true" size={14} />
             </Link>
           ) : null

@@ -6,7 +6,7 @@
 // BR-FIN-21, B-32, B-12, B-11). Each count links to the monitor filtered by that status.
 import Link from "next/link";
 import type { OrderStatus } from "@tenzen/shared";
-import { Badge, Card, ORDER_LIFECYCLE, StatusBadge, cn } from "@tenzen/ui";
+import { Badge, Card, ORDER_LIFECYCLE, StatusBadge, cn, tapTarget } from "@tenzen/ui";
 import { DetailSkeleton, LoadFailure, PageHeader, useResource } from "../common/ui";
 import { getLifecycle, type AdminOrderLifecycle } from "./api";
 import { focusRing } from "./shared";
@@ -57,6 +57,7 @@ export function LifecycleScreen() {
             className={cn(
               "t-body-strong text-ink underline underline-offset-2 hover:text-brand-orange-ink",
               focusRing,
+              tapTarget,
             )}
             data-testid="monitor-link"
           >
