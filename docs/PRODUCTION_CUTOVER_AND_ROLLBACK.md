@@ -132,7 +132,7 @@ Serve Tenzen at `https://tenzen.shop` (and `www` → root), retire WordPress, ke
 - **Redirect map format** (CSV, kept in the repo, reviewed by the founder):
   ```csv
   source_path,destination_path,status,note
-  /product/organic-jute-bag/,/p/PRD-5203,301,product mapped by SKU JB-01
+  /product/organic-jute-bag/,/p/<product slugId>,301,product mapped by SKU JB-01 (canonical path of the Tenzen product)
   /product-category/home-textiles/,/c/home-textiles,301,category slug kept
   /shop/,/search,301,
   /about-us/,/about,301,
@@ -141,7 +141,7 @@ Serve Tenzen at `https://tenzen.shop` (and `www` → root), retire WordPress, ke
   /?p=123,/how-it-works,301,blog post with no equivalent
   ```
   Rules: 301 for permanent moves; one hop only (no chains); unmapped URLs fall back to the closest category or the home page only when it truly helps the visitor, otherwise 410/404 (a mass redirect to `/` is treated as a soft 404 by search engines).
-- **Implementation options (decide then):** Next.js `redirects()` in `apps/web/next.config.ts` for a few hundred entries; Vercel bulk redirects / `vercel.json` `redirects` for larger maps. Check the Tenzen route shapes (`/p/[id]`, `/c/[slug]`, `/s/[id]`) against `docs/WEB_ROUTE_INVENTORY.md` when the map is written.
+- **Implementation options (decide then):** Next.js `redirects()` in `apps/web/next.config.ts` for a few hundred entries; Vercel bulk redirects / `vercel.json` `redirects` for larger maps. Check the Tenzen route shapes (`/p/[slugId]` product, `/c/[category]` category, `/s/[slugId]` supplier) against `docs/WEB_ROUTE_INVENTORY.md` when the map is written.
 
 ### 2.4 app.tenzen.shop → tenzen.shop
 - Keep app.tenzen.shop attached to the project and set it to **308/301 redirect to `https://tenzen.shop` with the path and query preserved** (Vercel Domains → Redirect to). Keep it for at least 12 months: e-mails, bookmarks and invitation links already sent point at app.
