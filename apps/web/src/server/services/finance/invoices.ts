@@ -345,13 +345,25 @@ export async function listBuyerPaymentReceipts(ctx: Ctx, q: { orderId?: string; 
     orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
     skip: offset,
     take: q.limit + 1,
-    select: { id: true, number: true, amountMinor: true, currency: true, issuedAt: true, createdAt: true, fileObjectId: true, fileObject: { select: { originalName: true, sizeBytes: true } } },
+    select: {
+      id: true,
+      number: true,
+      amountMinor: true,
+      currency: true,
+      issuedAt: true,
+      createdAt: true,
+      fileObjectId: true,
+      fileObject: { select: { originalName: true, sizeBytes: true } },
+      payment: { select: { order: { select: { buyerCompanyId: true, supplierId: true } } } },
+    },
   });
   return {
     items: rows.slice(0, q.limit).map((r) => ({
       id: r.id,
       number: r.number,
-      amount: moneyDto(r.amountMinor, r.currency),
+      // Security S-11 (ADR-011 item 9): `null` (masked, as in PAY-09) during a "view as" session unless the impersonating
+      // staff member holds `admin.finance.amounts.view`.
+      amount: mayViewFinanceAmounts(ctx, r.payment.order) ? moneyDto(r.amountMinor, r.currency) : null,
       issuedAt: r.issuedAt.toISOString(),
       file: r.fileObjectId
         ? { uploadId: r.fileObjectId, fileName: r.fileObject?.originalName ?? r.number, sizeBytes: r.fileObject?.sizeBytes ?? null, contentUrl: uploadContentPath(r.fileObjectId) }
@@ -377,7 +389,10 @@ export async function createBuyerPaymentReceipt(
   const m = buyerMembership(ctx);
   const row = await db()
     .$transaction(async (tx) => {
-      const order = await tx.order.findFirst({ where: { publicId: input.orderId, buyerCompanyId: m.companyId, deletedAt: null }, select: { id: true, publicId: true, status: true } });
+      const order = await tx.order.findFirst({
+        where: { publicId: input.orderId, buyerCompanyId: m.companyId, deletedAt: null },
+        select: { id: true, publicId: true, status: true, buyerCompanyId: true, supplierId: true },
+      });
       if (!order) throw notFound("Order");
       const payment = await tx.payment.findFirst({
         where: { orderId: order.id, ...(input.paymentId ? { id: input.paymentId } : {}) },
@@ -416,7 +431,7 @@ export async function createBuyerPaymentReceipt(
         metadata: { paymentId: payment.id, uploadId: input.uploadId },
         meta,
       });
-      return { ...r, fileName: f.originalName ?? r.number, sizeBytes: f.sizeBytes ?? null };
+      return { ...r, fileName: f.originalName ?? r.number, sizeBytes: f.sizeBytes ?? null, order: { buyerCompanyId: order.buyerCompanyId, supplierId: order.supplierId } };
     })
     .catch((e: unknown) => {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw conflict("already_exists", "A receipt with this number already exists.");
@@ -425,7 +440,7 @@ export async function createBuyerPaymentReceipt(
   return {
     id: row.id,
     number: row.number,
-    amount: moneyDto(row.amountMinor, row.currency),
+    amount: mayViewFinanceAmounts(ctx, row.order) ? moneyDto(row.amountMinor, row.currency) : null,
     issuedAt: row.issuedAt.toISOString(),
     file: { uploadId: input.uploadId, fileName: row.fileName, sizeBytes: row.sizeBytes, contentUrl: uploadContentPath(input.uploadId) },
     createdAt: row.createdAt.toISOString(),

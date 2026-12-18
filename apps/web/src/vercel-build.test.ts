@@ -28,6 +28,38 @@ describe("vercel-build.sh refuses unsafe environments", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/production deployments are founder-only/);
   });
+  it("refuses production unless every release condition holds", () => {
+    const approved = {
+      VERCEL_ENV: "production",
+      PRODUCTION_RELEASE_APPROVED: "true",
+      APP_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "main",
+      APP_BASE_URL: "https://app.example.test",
+      DATABASE_URL_UNPOOLED: "postgresql://app:x@ep-fictional.example.test/db",
+    };
+    const cases: [Record<string, string>, RegExp][] = [
+      [{ PRODUCTION_RELEASE_APPROVED: "" }, /PRODUCTION_RELEASE_APPROVED=true/],
+      [{ PRODUCTION_RELEASE_APPROVED: "yes" }, /PRODUCTION_RELEASE_APPROVED=true/],
+      [{ PRODUCTION_RELEASE_APPROVED: "TRUE" }, /PRODUCTION_RELEASE_APPROVED=true/],
+      [{ PRODUCTION_RELEASE_APPROVED: "false" }, /PRODUCTION_RELEASE_APPROVED=true/],
+      [{ APP_ENV: "" }, /APP_ENV=production/],
+      [{ APP_ENV: "staging" }, /APP_ENV=production/],
+      [{ VERCEL_GIT_COMMIT_REF: "" }, /git branch main/],
+      [{ VERCEL_GIT_COMMIT_REF: "develop" }, /git branch main/],
+      [{ VERCEL_GIT_COMMIT_REF: "main-hotfix" }, /git branch main/],
+      [{ APP_BASE_URL: "" }, /APP_BASE_URL must be an https URL/],
+      [{ APP_BASE_URL: "http://app.example.test" }, /APP_BASE_URL must be an https URL/],
+      [{ APP_BASE_URL: "https://" }, /APP_BASE_URL must be an https URL/],
+      [{ TEST_SUPPORT_SECRET: "x".repeat(40) }, /TEST_SUPPORT_SECRET must not be set/],
+      [{ DATABASE_URL_UNPOOLED: "" }, /DATABASE_URL_UNPOOLED/],
+    ];
+    for (const [bad, reason] of cases) {
+      const r = run({ ...approved, ...bad });
+      expect(r.status, JSON.stringify(bad)).toBe(1);
+      expect(r.stderr, JSON.stringify(bad)).toMatch(/production deployments are founder-only/);
+      expect(r.stderr, JSON.stringify(bad)).toMatch(reason);
+    }
+  });
   it("requires APP_ENV=staging on preview deployments", () => {
     for (const APP_ENV of ["", "development", "test", "production"]) {
       const r = run({ VERCEL_ENV: "preview", APP_ENV });
@@ -97,6 +129,43 @@ describe("vercel-build.sh on an accepted preview build (stub pnpm)", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(new Set(r.calls.map((c) => c.url))).toEqual(new Set([POOLED]));
     expect(r.calls).toHaveLength(5);
+  });
+
+  const APPROVED_PRODUCTION = {
+    VERCEL_ENV: "production",
+    PRODUCTION_RELEASE_APPROVED: "true",
+    APP_ENV: "production",
+    VERCEL_GIT_COMMIT_REF: "main",
+    APP_BASE_URL: "https://app.example.test",
+    DATABASE_URL_UNPOOLED: DIRECT,
+  };
+
+  it("an approved production build generates, migrates and builds, and never seeds or backfills", () => {
+    // RENDITIONS_BACKFILL=1 forces the backfill on Preview; production must ignore it.
+    const r = runStub({ ...APPROVED_PRODUCTION, RENDITIONS_BACKFILL: "1" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls.map((c) => c.args)).toEqual([
+      "--filter @tenzen/db db:generate",
+      "--filter @tenzen/db db:migrate:deploy",
+      "--filter @tenzen/web build",
+    ]);
+    expect(r.calls.some((c) => c.args.includes("db:seed") || c.args.includes("backfill"))).toBe(false);
+    expect(r.stdout + r.stderr).not.toContain("ep-fictional");
+  });
+
+  it("a refused production build runs no pnpm step at all", () => {
+    const refusals: Record<string, string>[] = [{ PRODUCTION_RELEASE_APPROVED: "false" }, { TEST_SUPPORT_SECRET: "x".repeat(40) }, { DATABASE_URL_UNPOOLED: "" }];
+    for (const bad of refusals) {
+      const r = runStub({ ...APPROVED_PRODUCTION, ...bad });
+      expect(r.status, JSON.stringify(bad)).toBe(1);
+      expect(r.calls, JSON.stringify(bad)).toEqual([]);
+    }
+  });
+
+  it("a failed production migration stops the build", () => {
+    const r = runStub(APPROVED_PRODUCTION, "db:migrate:deploy");
+    expect(r.status).toBe(3);
+    expect(r.calls.map((c) => c.args).at(-1)).toBe("--filter @tenzen/db db:migrate:deploy");
   });
 
   it("a failed seed stops the build; a failed backfill only warns and the build still runs", () => {

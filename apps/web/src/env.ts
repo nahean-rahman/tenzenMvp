@@ -35,6 +35,11 @@ const rawSchema = z.object({
   NEXT_PUBLIC_POSTHOG_KEY: optional,
   NEXT_PUBLIC_POSTHOG_HOST: optional,
   APP_BASE_URL: z.url().optional(),
+  // Controlled soft launch (D-33): who may self-register through AUTH-01. Company invitations (TEAM-09) and staff
+  // accounts are unaffected. open | allowlist | closed; unset means `allowlist` in production (fail closed), else `open`.
+  SIGNUP_MODE: z.enum(["open", "allowlist", "closed"]).optional(),
+  // Comma-separated exact e-mail addresses and/or `@company-domain` entries. Not a secret, but never logged.
+  SIGNUP_ALLOWLIST: optional,
   // T1-01 test-support API (/api/test-support/*): APP_ENV test or staging only, 32+ characters, never in production.
   TEST_SUPPORT_SECRET: optional,
 });
@@ -62,6 +67,10 @@ export type Env = {
   NEXT_PUBLIC_POSTHOG_KEY?: string | undefined;
   NEXT_PUBLIC_POSTHOG_HOST?: string | undefined;
   APP_BASE_URL?: string | undefined;
+  /** D-33 soft-launch gate on self-registration (AUTH-01): see server/signup-gate.ts. */
+  SIGNUP_MODE: "open" | "allowlist" | "closed";
+  /** Lower-cased exact e-mails and `@domain` entries; empty means nobody in `allowlist` mode. */
+  SIGNUP_ALLOWLIST: readonly string[];
   /** T1-01 only (TSUP-01..05). Unset except on test/staging; refused with APP_ENV=production. Never logged. */
   TEST_SUPPORT_SECRET?: string | undefined;
 };
@@ -136,6 +145,15 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   if (e.APP_ENV === "production" && !(e.APP_BASE_URL && new URL(e.APP_BASE_URL).protocol === "https:")) {
     missing.push("APP_BASE_URL (https)");
   }
+  // Soft launch (security review S-03, infra F1): production must deliver e-mail (sign-up codes, resets, invitations)
+  // and store uploads; a missing value fails the deployment instead of failing silently at request time.
+  if (e.APP_ENV === "production") {
+    if (!e.EMAIL_PROVIDER_API_KEY) missing.push("EMAIL_PROVIDER_API_KEY");
+    if (!e.EMAIL_FROM) missing.push("EMAIL_FROM");
+    if (!e.BLOB_READ_WRITE_TOKEN) missing.push("BLOB_READ_WRITE_TOKEN");
+    if (e.CRON_SECRET && e.CRON_SECRET.length < 32) missing.push("CRON_SECRET (min 32 chars)");
+    if (e.EMAIL_SANDBOX_REDIRECT) throw new Error("EMAIL_SANDBOX_REDIRECT must not be set when APP_ENV=production");
+  }
   if (missing.length > 0) {
     const hint = e.APP_ENV === "development" ? " (run `pnpm env:pull` to fetch the Vercel Development environment)" : "";
     throw new Error(
@@ -155,6 +173,11 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     CRON_SECRET,
     BANK_DETAILS_ENCRYPTION_KEY,
     ROBOTS_NOINDEX: e.APP_ENV === "production" ? (e.ROBOTS_NOINDEX ?? false) : true, // non-production is always noindex (CLAUDE.md)
+    SIGNUP_MODE: e.SIGNUP_MODE ?? (e.APP_ENV === "production" ? "allowlist" : "open"),
+    SIGNUP_ALLOWLIST: (e.SIGNUP_ALLOWLIST ?? "")
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean),
     LEGAL_TEXT_APPROVED: e.LEGAL_TEXT_APPROVED ?? false,
   };
 }

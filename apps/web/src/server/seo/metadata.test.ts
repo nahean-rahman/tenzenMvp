@@ -231,6 +231,10 @@ function asProduction() {
   process.env.AUTH_SECRET = "unit-test-placeholder-auth-value-000000000000";
   process.env.CRON_SECRET = "unit-test-placeholder-cron-value-000000000000";
   process.env.BANK_DETAILS_ENCRYPTION_KEY = "unit-test-placeholder-bank-value-0000000000";
+  process.env.EMAIL_PROVIDER_API_KEY = "unit-test-placeholder-email-key";
+  process.env.EMAIL_FROM = "Tenzen <no-reply@example.test>";
+  process.env.BLOB_READ_WRITE_TOKEN = "unit-test-placeholder-blob-token";
+  delete process.env.EMAIL_SANDBOX_REDIRECT;
   delete process.env.TEST_SUPPORT_SECRET;
   delete process.env.MARKETING_MODE;
   resetEnvCache();

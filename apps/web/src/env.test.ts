@@ -10,9 +10,34 @@ const prod = {
   CRON_SECRET: real,
   BANK_DETAILS_ENCRYPTION_KEY: "b".repeat(40),
   APP_BASE_URL: "https://www.example.test",
+  EMAIL_PROVIDER_API_KEY: "unit-test-placeholder-email-key",
+  EMAIL_FROM: "Tenzen <no-reply@example.test>",
+  BLOB_READ_WRITE_TOKEN: "unit-test-placeholder-blob-token",
 };
 
 describe("parseEnv", () => {
+  it("defaults self-registration to allowlist in production and open elsewhere (D-33)", () => {
+    expect(parseEnv(prod).SIGNUP_MODE).toBe("allowlist");
+    expect(parseEnv(prod).SIGNUP_ALLOWLIST).toEqual([]);
+    expect(parseEnv({ ...prod, APP_ENV: "staging" }).SIGNUP_MODE).toBe("open");
+    const e = parseEnv({ ...prod, SIGNUP_MODE: "allowlist", SIGNUP_ALLOWLIST: " A@B.test, @Knit.test ,," });
+    expect(e.SIGNUP_ALLOWLIST).toEqual(["a@b.test", "@knit.test"]);
+    expect(parseEnv({ ...prod, SIGNUP_MODE: "open" }).SIGNUP_MODE).toBe("open");
+    expect(() => parseEnv({ ...prod, SIGNUP_MODE: "invite" })).toThrow(/SIGNUP_MODE/);
+  });
+  it("requires e-mail delivery and Blob storage in production and refuses the staging sandbox redirect (S-03)", () => {
+    for (const name of ["EMAIL_PROVIDER_API_KEY", "EMAIL_FROM", "BLOB_READ_WRITE_TOKEN"]) {
+      const rest: Record<string, string> = { ...prod };
+      delete rest[name];
+      expect(() => parseEnv(rest), name).toThrow(new RegExp(`Missing required environment variables for production: .*${name}`));
+    }
+    expect(() => parseEnv({ ...prod, CRON_SECRET: "short" })).toThrow(/CRON_SECRET \(min 32 chars\)/);
+    expect(() => parseEnv({ ...prod, EMAIL_SANDBOX_REDIRECT: "qa@example.test" })).toThrow(/EMAIL_SANDBOX_REDIRECT must not be set/);
+    // Staging keeps working without a provider (outbox) as before.
+    const staging: Record<string, string> = { ...prod, APP_ENV: "staging" };
+    for (const name of ["EMAIL_PROVIDER_API_KEY", "EMAIL_FROM", "BLOB_READ_WRITE_TOKEN"]) delete staging[name];
+    expect(parseEnv(staging).APP_ENV).toBe("staging");
+  });
   it("falls back to dev-only secrets in development, but never to a database (ADR-013)", () => {
     const e = parseEnv({ DATABASE_URL: "postgresql://u:p@dev.example.test/db" });
     expect(e.APP_ENV).toBe("development");

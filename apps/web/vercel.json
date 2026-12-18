@@ -2,6 +2,18 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "cd ../.. && npm install -g pnpm@12.23.0 && pnpm install --frozen-lockfile",
   "buildCommand": "bash ../../scripts/vercel-build.sh",
+  "crons": [
+    { "path": "/api/cron/orders-auto-cancel", "schedule": "5 * * * *" },
+    { "path": "/api/cron/orders-auto-confirm", "schedule": "6 * * * *" },
+    { "path": "/api/cron/quotations-expire", "schedule": "7 * * * *" },
+    { "path": "/api/cron/rfqs-expire", "schedule": "8 * * * *" },
+    { "path": "/api/cron/ticket-sla", "schedule": "9 * * * *" },
+    { "path": "/api/cron/documents-expiry", "schedule": "15 3 * * *" },
+    { "path": "/api/cron/disputes-auto-close", "schedule": "16 3 * * *" },
+    { "path": "/api/cron/rate-limits-purge", "schedule": "17 3 * * *" },
+    { "path": "/api/cron/supplier-metrics", "schedule": "18 3 * * *" },
+    { "path": "/api/cron/saved-search-alerts", "schedule": "0 6 * * *" }
+  ],
   "git": {
     "deploymentEnabled": {
       "main": false
