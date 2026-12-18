@@ -8,6 +8,10 @@ updates:
     schedule: { interval: monthly }
     target-branch: develop
     open-pull-requests-limit: 5
+    ignore:
+      # CI and the Vercel runtime use Node 24: @types/node follows the runtime major (lead, 18 Dec 2026; closed #76).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
