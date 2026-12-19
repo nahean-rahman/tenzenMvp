@@ -7,6 +7,7 @@
 import type { Metadata } from "next";
 import { isPublicFileUrl, renditionUrl } from "@tenzen/ui/responsive-image";
 import { isNoindex } from "@/robots-noindex";
+import { getEnv } from "@/env";
 import { primaryBaseUrl } from "../base-url";
 
 export const SITE_NAME = "Tenzen.shop";
@@ -39,9 +40,15 @@ export function loadErrorMetadata(): Metadata {
   return { title: `Temporarily unavailable | ${SITE_NAME}`, ...(robots ? { robots } : {}) };
 }
 
+/** The public origin for canonical, Open Graph, JSON-LD and sitemap URLs: PUBLIC_SITE_URL when set (a public custom
+ * domain in front of a protected deployment, D-35), else primaryBaseUrl(). Auth and e-mail links are unaffected. */
+export function publicSiteOrigin(): string {
+  return getEnv().PUBLIC_SITE_URL ?? primaryBaseUrl();
+}
+
 /** Absolute URL of a site path (`/c/jute?page=2`) on this deployment's public origin. */
 export function absoluteUrl(path: string): string {
-  return new URL(path, `${primaryBaseUrl()}/`).toString();
+  return new URL(path, `${publicSiteOrigin()}/`).toString();
 }
 
 /** Plain-text meta description, at most 160 characters (ADR-007 §3), cut on a word boundary. */
