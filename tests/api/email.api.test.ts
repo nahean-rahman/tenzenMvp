@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   EmailRefusedError,
   createResendDriver,
+  parseSender,
   notificationEmail,
   outboxDriver,
   PRODUCTION_BODY_PLACEHOLDER,
@@ -104,5 +105,26 @@ describe("email drivers", () => {
     const prodWithoutKey = { APP_ENV: "production" } as unknown as Env;
     expect(() => selectEmailDriver(prodWithoutKey)).toThrow(EmailRefusedError);
     expect(selectEmailDriver({ APP_ENV: "production", EMAIL_PROVIDER_API_KEY: "k", EMAIL_FROM: "f@example.test" } as unknown as Env).name).toBe("resend");
+  });
+
+  it("Brevo (EMAIL_PROVIDER=brevo): posts to the Brevo API with the api-key header and a sender object, same retry and outbox rules", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fakeFetch = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response("{}", { status: 201 });
+    }) as unknown as typeof fetch;
+    const r = await createResendDriver(
+      { APP_ENV: "production", EMAIL_PROVIDER: "brevo", EMAIL_PROVIDER_API_KEY: "xkeysib-test-dummy", EMAIL_FROM: "Tenzen.shop <no-reply@example.test>" },
+      fakeFetch,
+    ).send(msg);
+    expect(r.driver).toBe("brevo");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://api.brevo.com/v3/smtp/email");
+    expect((calls[0]!.init.headers as Record<string, string>)["api-key"]).toBe("xkeysib-test-dummy");
+    const body = JSON.parse(calls[0]!.init.body as string);
+    expect(body).toMatchObject({ sender: { name: "Tenzen.shop", email: "no-reply@example.test" }, to: [{ email: "customer@example.test" }], subject: msg.subject });
+    expect(await db.emailOutbox.findUniqueOrThrow({ where: { id: r.outboxId } })).toMatchObject({ status: "sent", html: PRODUCTION_BODY_PLACEHOLDER });
+    expect(parseSender("no-reply@example.test")).toEqual({ email: "no-reply@example.test" });
+    expect(selectEmailDriver({ APP_ENV: "production", EMAIL_PROVIDER: "brevo", EMAIL_PROVIDER_API_KEY: "k", EMAIL_FROM: "f@example.test" } as unknown as Env).name).toBe("brevo");
   });
 });
