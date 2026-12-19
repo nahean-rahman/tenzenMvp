@@ -40,6 +40,10 @@ const rawSchema = z.object({
   SIGNUP_MODE: z.enum(["open", "allowlist", "closed"]).optional(),
   // Comma-separated exact e-mail addresses and/or `@company-domain` entries. Not a secret, but never logged.
   SIGNUP_ALLOWLIST: optional,
+  // D-34 payment Model A: buyers pay suppliers directly, so Tenzen never pays suppliers. false refuses STL-02 (create
+  // settlement) with 409 `payment_model_a`. Unset means false in production and true elsewhere. Turning it on in
+  // production needs a founder decision for Model B (legal advice and a licensed partner first).
+  SETTLEMENTS_ENABLED: bool.optional(),
   // T1-01 test-support API (/api/test-support/*): APP_ENV test or staging only, 32+ characters, never in production.
   TEST_SUPPORT_SECRET: optional,
 });
@@ -71,6 +75,8 @@ export type Env = {
   SIGNUP_MODE: "open" | "allowlist" | "closed";
   /** Lower-cased exact e-mails and `@domain` entries; empty means nobody in `allowlist` mode. */
   SIGNUP_ALLOWLIST: readonly string[];
+  /** D-34: false (production default) refuses STL-02 under payment Model A. */
+  SETTLEMENTS_ENABLED: boolean;
   /** T1-01 only (TSUP-01..05). Unset except on test/staging; refused with APP_ENV=production. Never logged. */
   TEST_SUPPORT_SECRET?: string | undefined;
 };
@@ -179,6 +185,7 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
       .map((entry) => entry.trim().toLowerCase())
       .filter(Boolean),
     LEGAL_TEXT_APPROVED: e.LEGAL_TEXT_APPROVED ?? false,
+    SETTLEMENTS_ENABLED: e.SETTLEMENTS_ENABLED ?? e.APP_ENV !== "production",
   };
 }
 

@@ -6,6 +6,7 @@
 // STL-07 retry, STL-08 reconcile (FF_BANK_RECONCILIATION only; the route 404s otherwise). Status changes go only through
 // settlement-state (`moveSettlement` / `approveSettlement`) and order-state (payments), inside one runTradeTransaction
 // with the lock rank order → payment → settlement; every change writes its audit row in that transaction.
+import { getEnv } from "@/env";
 import { Prisma } from "@tenzen/db";
 import { can, requiresSecondApproval, type Currency, type SettlementStatus } from "@tenzen/shared";
 import { audit, actorOf, type RequestMeta } from "../../audit";
@@ -211,6 +212,9 @@ const bankMissing = () =>
 
 export async function createAdminSettlement(ctx: Ctx, input: SettlementCreateInput, meta: RequestMeta) {
   assertWriteAllowed(ctx);
+  // D-34 payment Model A: the buyer has already paid the supplier, so a payout batch would pay twice.
+  if (!getEnv().SETTLEMENTS_ENABLED)
+    throw conflict("payment_model_a", "Settlements are off: buyers pay suppliers directly under payment Model A.");
   const supplier = await db().supplierCompany.findUnique({ where: { publicId: input.supplierId }, select: { id: true, publicId: true } });
   if (!supplier) throw validationFailed([{ path: "supplierId", code: "not_found", message: "Supplier not found." }]);
   const flags = await getFlags();
