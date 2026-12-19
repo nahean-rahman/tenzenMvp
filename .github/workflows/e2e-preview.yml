@@ -29,6 +29,9 @@ jobs:
           DEPLOY_REF_RAW: ${{ github.event.deployment.ref }}
           DEPLOY_SHA: ${{ github.event.deployment.sha }}
           HAS_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
+          # D-35: develop's canonical / og / sitemap URLs use PUBLIC_SITE_URL (https://new.tenzen.shop) when set in the
+          # Preview env; this repository variable mirrors it so the SEO assertions expect the same origin.
+          STAGING_PUBLIC_SITE_URL: ${{ vars.STAGING_PUBLIC_SITE_URL }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
@@ -72,7 +75,11 @@ jobs:
               echo "::error::Branch alias host label is ${#LABEL} chars (> 63); Vercel shortens it, so the expected site URL is unknown. Use a shorter branch name."
               exit 1
             fi
-            echo "site_url=https://${LABEL}.vercel.app" >> "$GITHUB_OUTPUT"
+            if [ "$DEPLOY_REF" = develop ] && [ -n "$STAGING_PUBLIC_SITE_URL" ]; then
+              echo "site_url=${STAGING_PUBLIC_SITE_URL%/}" >> "$GITHUB_OUTPUT"
+            else
+              echo "site_url=https://${LABEL}.vercel.app" >> "$GITHUB_OUTPUT"
+            fi
             echo "branch=$DEPLOY_REF" >> "$GITHUB_OUTPUT"
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi

@@ -147,3 +147,21 @@ Superseded 18 Dec 2026 (history: "Production (not in V1, founder-only)"): the so
 
 No production deployment, promotion, domain or DNS change is performed by Claude. `main` is not attached to any domain and is never built.
 - When the founder sets one up: `APP_ENV=production` refuses to start without an `https:` `APP_BASE_URL` (the public origin used for canonical, `og:url`, sitemap and robots URLs; SEO-M6-01, `apps/web/src/env.ts`), in addition to the secrets listed above.
+
+## Public staging domain: new.tenzen.shop (D-35, 20 Dec 2026)
+
+`https://new.tenzen.shop` serves the `develop` (staging) deployment to the public. Everything else about staging is unchanged: Neon `tenzen-staging`, Blob `tenzen-staging-files`, `noindex`, `MARKETING_MODE=test`, e-mail through the outbox / sandbox only.
+
+| Piece | Where | Value |
+|---|---|---|
+| DNS | Cloudflare zone `tenzen.shop` | `new` CNAME `b749fb98df642521.vercel-dns-017.com` (DNS only, TTL 300). Root, `www`, `*`, MX, SPF and DKIM records are unchanged; WordPress keeps tenzen.shop. |
+| Domain | Vercel project `tenzen-mvp` → Domains | `new.tenzen.shop`, git branch `develop` |
+| Public access | Vercel alias `new.tenzen.shop` | `alias-protection-override` (PATCH `/aliases/{id}/protection-bypass` with `{"override":{"scope":"alias-protection-override","action":"create"}}`). The project's Vercel Authentication stays **All Deployments**, so `*.vercel.app`, PR previews and the staging branch URL still need a Vercel login. |
+| Trusted origin | Preview env, branch `develop` | `EXTRA_TRUSTED_ORIGINS=https://new.tenzen.shop` (sign-in and CSRF accept the domain) |
+| SEO origin | Preview env, branch `develop` + repo variable | `PUBLIC_SITE_URL=https://new.tenzen.shop` (canonical, Open Graph, JSON-LD and sitemap URLs only; auth and e-mail links keep the Vercel URLs). GitHub repository variable `STAGING_PUBLIC_SITE_URL` mirrors it so `e2e-preview` expects the same site URL on develop; remove both together. |
+
+**Check:** `curl -sI https://new.tenzen.shop/` → `HTTP/2 200`; `curl -s https://new.tenzen.shop/api/health` → `"db":"ok"`; `curl -sI https://tenzen-mvp-git-develop-nahean-rahman-s-projects.vercel.app/` → `302` to Vercel login.
+
+**Undo (make it private again):** PATCH the same endpoint with `"action":"revoke"`, or remove the domain from the project and delete the Cloudflare `new` record. If the domain goes away, also remove `PUBLIC_SITE_URL` (Preview, develop) and the `STAGING_PUBLIC_SITE_URL` repository variable.
+
+**Data on staging (D-35):** the WordPress catalogue was added with `apps/web/src/server/migration/wordpress-import-cli.ts`, blank category images and supplier covers were filled with `fill-images-cli.ts` (Pexels), and automated-test leftovers were archived/unlisted with `hide-test-leftovers-cli.ts`. All three are idempotent, never delete, write audit rows and refuse production. Run them from `apps/web` with the staging environment loaded and `DATABASE_URL` set to the direct (unpooled) URL. Future e2e runs create new `[TEST]` rows; re-run `hide-test-leftovers-cli.ts` to unlist them.

@@ -1,7 +1,8 @@
 // Email service. Drivers:
 // - `outbox`: stores the message in `email_outbox` and sends nothing. Used whenever EMAIL_PROVIDER_API_KEY is
 //   absent, and ALWAYS in development and test.
-// - `resend`: sends through the Resend HTTP API. On staging every message is redirected to
+// - `resend` / `brevo`: sends through the Resend or Brevo HTTP API (EMAIL_PROVIDER, default resend; founder chose Brevo
+//   for production on 20 Dec 2026 because tenzen.shop is already a verified Brevo sender). On staging every message is redirected to
 //   EMAIL_SANDBOX_REDIRECT (it refuses to send when that is missing). It refuses in development and test.
 // No real customer email ever leaves staging (CLAUDE.md hard limits, ADR-002).
 // Production (soft launch, 18 Dec 2026): never the outbox (env.ts requires the provider key, so a missing key fails
@@ -20,13 +21,15 @@ export interface OutgoingEmail extends RenderedEmail {
 }
 
 export interface EmailResult {
-  driver: "outbox" | "resend";
+  driver: EmailDriverName;
   outboxId: string;
   deliveredTo: string;
 }
 
+export type EmailDriverName = "outbox" | "resend" | "brevo";
+
 export interface EmailDriver {
-  readonly name: "outbox" | "resend";
+  readonly name: EmailDriverName;
   send(msg: OutgoingEmail): Promise<EmailResult>;
 }
 
@@ -76,12 +79,64 @@ const storedBody = (env: Pick<Env, "APP_ENV">, body: string) => (env.APP_ENV ===
 const SEND_TIMEOUT_MS = 10_000;
 const retryable = (status: number) => status === 429 || status >= 500;
 
+const DEFAULT_FROM = "Tenzen.shop <no-reply@tenzen.shop>";
+
+/** Splits `Name <addr@x>` (or a bare address) for providers that take the sender as an object. */
+export function parseSender(from: string): { name?: string; email: string } {
+  const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(from);
+  if (!m) return { email: from.trim() };
+  const name = m[1]!.replace(/^"|"$/g, "").trim();
+  return name ? { name, email: m[2]!.trim() } : { email: m[2]!.trim() };
+}
+
+interface ProviderRequest {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/** Exposed for tests: the HTTP request each provider receives for one message. */
+export function providerRequest(
+  provider: "resend" | "brevo",
+  apiKey: string,
+  from: string,
+  m: { to: string; subject: string; html: string; text: string; idempotencyKey: string },
+): ProviderRequest {
+  if (provider === "brevo") {
+    return {
+      url: "https://api.brevo.com/v3/smtp/email",
+      headers: { "api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        sender: parseSender(from),
+        to: [{ email: m.to }],
+        subject: m.subject,
+        htmlContent: m.html,
+        textContent: m.text,
+        headers: { "X-Tenzen-Outbox-Id": m.idempotencyKey },
+      }),
+    };
+  }
+  return {
+    url: "https://api.resend.com/emails",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      // The outbox row id makes a retry safe: Resend sends one message per key.
+      "Idempotency-Key": m.idempotencyKey,
+    },
+    body: JSON.stringify({ from, to: [m.to], subject: m.subject, html: m.html, text: m.text }),
+  };
+}
+
 export function createResendDriver(
-  env: Pick<Env, "APP_ENV" | "EMAIL_SANDBOX_REDIRECT" | "EMAIL_PROVIDER_API_KEY" | "EMAIL_FROM">,
+  env: Pick<Env, "APP_ENV" | "EMAIL_SANDBOX_REDIRECT" | "EMAIL_PROVIDER_API_KEY" | "EMAIL_FROM"> & {
+    EMAIL_PROVIDER?: "resend" | "brevo";
+  },
   fetchImpl: typeof fetch = fetch,
 ): EmailDriver {
+  const provider = env.EMAIL_PROVIDER ?? "resend";
   return {
-    name: "resend",
+    name: provider,
     async send(msg) {
       const deliveredTo = resendRecipient(env, msg.to);
       if (!env.EMAIL_PROVIDER_API_KEY) throw new EmailRefusedError("Email provider is not configured.");
@@ -102,23 +157,18 @@ export function createResendDriver(
         },
         select: { id: true },
       });
-      const payload = JSON.stringify({
-        from: env.EMAIL_FROM ?? "Tenzen.shop <no-reply@tenzen.shop>",
-        to: [deliveredTo],
+      const req = providerRequest(provider, env.EMAIL_PROVIDER_API_KEY, env.EMAIL_FROM ?? DEFAULT_FROM, {
+        to: deliveredTo,
         subject: msg.subject,
         html: htmlBanner + msg.html,
         text: banner + msg.text,
+        idempotencyKey: row.id,
       });
       const attempt = () =>
-        fetchImpl("https://api.resend.com/emails", {
+        fetchImpl(req.url, {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${env.EMAIL_PROVIDER_API_KEY}`,
-            "Content-Type": "application/json",
-            // The outbox row id makes a retry safe: Resend sends one message per key.
-            "Idempotency-Key": row.id,
-          },
-          body: payload,
+          headers: req.headers,
+          body: req.body,
           signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
         });
       try {
@@ -135,7 +185,7 @@ export function createResendDriver(
           res = await attempt();
         }
         if (attempts === 2) await db().emailOutbox.update({ where: { id: row.id }, data: { attempts: 2 } });
-        if (!res.ok) throw new Error(`Resend responded ${res.status}`);
+        if (!res.ok) throw new Error(`${provider === "brevo" ? "Brevo" : "Resend"} responded ${res.status}`);
         await db().emailOutbox.update({
           where: { id: row.id },
           data: { status: "sent", sentAt: now() },
@@ -147,7 +197,7 @@ export function createResendDriver(
         });
         throw e;
       }
-      return { driver: "resend", outboxId: row.id, deliveredTo };
+      return { driver: provider, outboxId: row.id, deliveredTo };
     },
   };
 }

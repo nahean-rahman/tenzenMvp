@@ -27,6 +27,14 @@ const rawSchema = z.object({
   // SEO-17 / D-19: true only once the founder has approved the /legal/* texts. Default false in every environment.
   LEGAL_TEXT_APPROVED: bool.optional(),
   MARKETING_MODE: z.enum(["off", "test", "live"]).default("off"),
+  // Comma-separated extra https origins trusted for auth and CSRF (e.g. a public custom domain on staging). Appended
+  // after APP_BASE_URL and the Vercel URLs, so the canonical base URL is unchanged.
+  EXTRA_TRUSTED_ORIGINS: optional,
+  // https origin used ONLY for canonical / Open Graph / JSON-LD / sitemap URLs (D-35: new.tenzen.shop in front of the
+  // protected staging deployment). Auth callbacks and e-mail links keep APP_BASE_URL / the Vercel URLs.
+  PUBLIC_SITE_URL: optional,
+  // resend (default) | brevo: which HTTP API EMAIL_PROVIDER_API_KEY belongs to (founder, 20 Dec 2026: Brevo in production).
+  EMAIL_PROVIDER: z.enum(["resend", "brevo"]).optional(),
   EMAIL_PROVIDER_API_KEY: optional,
   EMAIL_FROM: optional,
   EMAIL_SANDBOX_REDIRECT: optional,
@@ -63,6 +71,11 @@ export type Env = {
    */
   LEGAL_TEXT_APPROVED: boolean;
   MARKETING_MODE: "off" | "test" | "live";
+  EMAIL_PROVIDER: "resend" | "brevo";
+  /** Origin from PUBLIC_SITE_URL (https only), used for SEO URLs. */
+  PUBLIC_SITE_URL?: string | undefined;
+  /** Normalised origins from EXTRA_TRUSTED_ORIGINS (https only). */
+  EXTRA_TRUSTED_ORIGINS: readonly string[];
   EMAIL_PROVIDER_API_KEY?: string | undefined;
   EMAIL_FROM?: string | undefined;
   EMAIL_SANDBOX_REDIRECT?: string | undefined;
@@ -185,6 +198,23 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
       .map((entry) => entry.trim().toLowerCase())
       .filter(Boolean),
     LEGAL_TEXT_APPROVED: e.LEGAL_TEXT_APPROVED ?? false,
+    EMAIL_PROVIDER: e.EMAIL_PROVIDER ?? "resend",
+    PUBLIC_SITE_URL: e.PUBLIC_SITE_URL
+      ? (() => {
+          const u = new URL(e.PUBLIC_SITE_URL);
+          if (u.protocol !== "https:") throw new Error("PUBLIC_SITE_URL must be an https origin");
+          return u.origin;
+        })()
+      : undefined,
+    EXTRA_TRUSTED_ORIGINS: (e.EXTRA_TRUSTED_ORIGINS ?? "")
+      .split(",")
+      .map((o) => o.trim())
+      .filter(Boolean)
+      .map((o) => {
+        const u = new URL(o);
+        if (u.protocol !== "https:") throw new Error("EXTRA_TRUSTED_ORIGINS entries must be https origins");
+        return u.origin;
+      }),
     SETTLEMENTS_ENABLED: e.SETTLEMENTS_ENABLED ?? e.APP_ENV !== "production",
   };
 }
