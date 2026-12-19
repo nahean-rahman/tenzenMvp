@@ -168,6 +168,121 @@ export function priceRange(p: WpProduct): { min: bigint | null; max: bigint | nu
   return { min, max };
 }
 
+
+// ---- description clean-up ----------------------------------------------------------------------------------------
+
+type RtNode = string | { tag: string; href?: string; children: RtNode[] };
+const INLINE = new Set(["strong", "em", "a", "br"]);
+
+/** Parses sanitizeRichText() output (p, br, strong, em, ul, ol, li, a[href]) into a tree; tolerant of bad nesting. */
+function parseRt(html: string): RtNode[] {
+  const root: { tag: string; children: RtNode[] } = { tag: "#root", children: [] };
+  const stack: { tag: string; children: RtNode[] }[] = [root];
+  const re = /<(\/?)([a-z]+)([^>]*)>|([^<]+)/gi;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    const top = stack[stack.length - 1]!;
+    if (m[4] !== undefined) {
+      top.children.push(m[4]);
+      continue;
+    }
+    const tag = m[2]!.toLowerCase();
+    if (tag === "br") {
+      top.children.push({ tag: "br", children: [] });
+      continue;
+    }
+    if (m[1]) {
+      const i = stack.map((n) => n.tag).lastIndexOf(tag);
+      if (i > 0) stack.length = i;
+      continue;
+    }
+    const href = /href="([^"]*)"/.exec(m[3] ?? "")?.[1];
+    const node = { tag, ...(href ? { href } : {}), children: [] as RtNode[] };
+    top.children.push(node);
+    stack.push(node);
+  }
+  return root.children;
+}
+
+const hasBlock = (n: RtNode): boolean => typeof n !== "string" && (["ul", "ol", "p", "li"].includes(n.tag) || n.children.some(hasBlock));
+
+function inlineHtml(nodes: readonly RtNode[]): string {
+  return nodes
+    .map((n) => {
+      if (typeof n === "string") return n.replace(/\s+/g, " ");
+      if (n.tag === "br") return "<br>";
+      if (INLINE.has(n.tag)) {
+        const inner = inlineHtml(n.children);
+        if (!inner.trim()) return "";
+        return n.tag === "a" ? `<a href="${n.href ?? ""}">${inner}</a>` : `<${n.tag}>${inner}</${n.tag}>`;
+      }
+      return ` ${inlineHtml(n.children)} `; // p inside li etc.: keep the text
+    })
+    .join("")
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Flattens legacy WordPress description HTML (already sanitised) into clean blocks: list items that only wrap other
+ * lists (theme "toggle" blocks) disappear, paragraphs inside list items are unwrapped, loose text becomes paragraphs
+ * and empty elements are dropped. The result is sanitised again by the caller.
+ */
+export function normalizeDescription(sanitized: string): string {
+  const blocks: { kind: "p" | "li"; html: string }[] = [];
+  const pushP = (html: string) => {
+    const t = html.trim().replace(/^(<br>\s*)+|(\s*<br>)+$/g, "").trim();
+    if (t) blocks.push({ kind: "p", html: t });
+  };
+  const walk = (nodes: readonly RtNode[]) => {
+    let inline: RtNode[] = [];
+    const flushInline = () => {
+      const html = inlineHtml(inline);
+      for (const part of html.split(/(?:\s*<br>\s*){2,}/)) pushP(part);
+      inline = [];
+    };
+    for (const n of nodes) {
+      if (typeof n === "string") {
+        const parts = n.split(/\n\s*\n/);
+        parts.forEach((part, i) => {
+          if (i > 0) flushInline();
+          inline.push(part);
+        });
+        continue;
+      }
+      if (INLINE.has(n.tag) && !hasBlock(n)) {
+        inline.push(n);
+        continue;
+      }
+      flushInline();
+      if (n.tag === "li" && !n.children.some((c) => typeof c !== "string" && (c.tag === "ul" || c.tag === "ol" || c.children.some(hasBlock) && c.tag !== "p"))) {
+        const t = inlineHtml(n.children).trim();
+        if (t) blocks.push({ kind: "li", html: t });
+      } else if (n.tag === "p" && !n.children.some(hasBlock)) {
+        pushP(inlineHtml(n.children));
+      } else {
+        walk(n.children);
+      }
+    }
+    flushInline();
+  };
+  walk(parseRt(sanitized));
+  let out = "";
+  for (const [i, b] of blocks.entries()) {
+    const prev = blocks[i - 1];
+    const next = blocks[i + 1];
+    if (b.kind === "li") out += `${prev?.kind === "li" ? "" : "<ul>"}<li>${b.html}</li>${next?.kind === "li" ? "" : "</ul>"}`;
+    else out += `<p>${b.html}</p>`;
+  }
+  return out;
+}
+
+/** The stored description for a WordPress product: long + short description, cleaned and sanitised. */
+export function productDescription(p: Pick<WpProduct, "name" | "description" | "short_description">): string {
+  const long = normalizeDescription(sanitizeRichText(p.description) || "");
+  const short = normalizeDescription(sanitizeRichText(p.short_description) || "");
+  const html = [long, short && !long.includes(short) ? short : ""].filter(Boolean).join("");
+  return sanitizeRichText(html) || `<p>${escapeHtml(p.name)}</p>`;
+}
+
 // ---- images ------------------------------------------------------------------------------------------------------
 
 export interface ImageSource {
@@ -451,9 +566,7 @@ export async function importWordpress(
       if (productSlugs.has(slug)) slug = withSuffix(slug, String(p.id));
       productSlugs.add(slug);
       const { min, max } = priceRange(p);
-      const short = sanitizeRichText(p.short_description) || "";
-      const long = sanitizeRichText(p.description) || "";
-      const description = [long, short && !long.includes(short) ? short : ""].filter(Boolean).join("\n") || `<p>${escapeHtml(p.name)}</p>`;
+      const description = productDescription(p);
       const customSpecs = p.attributes.filter((a) => a.options.length).map((a) => ({ name: a.name.slice(0, 60), value: a.options.join(", ").slice(0, 200) }));
       const created = p.date ? new Date(p.date) : new Date();
       const unit = /dried fish|shrimp|prawn|chingri|fish/i.test(`${p.name} ${catSlug}`) ? "kg" : "pc";

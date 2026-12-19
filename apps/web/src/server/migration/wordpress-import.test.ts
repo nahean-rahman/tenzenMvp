@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withSuffix, mapCategory, priceRange, selectProducts, selectSellers, slugify, stableId, toMinor, type WpExport, type WpProduct, type WpSeller } from "./wordpress-import";
+import { normalizeDescription, productDescription, withSuffix, mapCategory, priceRange, selectProducts, selectSellers, slugify, stableId, toMinor, type WpExport, type WpProduct, type WpSeller } from "./wordpress-import";
 
 const seller = (id: number, store: string, selling: string): WpSeller => ({
   id, email: `s${id}@example.test`, display_name: store, registered: "2025-11-14 05:17:32", enable_selling: selling,
@@ -55,5 +55,12 @@ describe("wordpress import helpers", () => {
     expect(withSuffix(long, "1628")).toHaveLength(80);
     expect(withSuffix(long, "1628")).not.toBe(long);
     expect(withSuffix(long, "1628").endsWith("-1628")).toBe(true);
+  });
+
+  it("flattens WordPress toggle wrappers: no empty bullets, paragraphs inside items unwrapped, loose text kept", () => {
+    const html = "<ul><li><p><ul><li></li></ul></p><p><strong>Features:</strong></p><ul><li><p>Fresh</p></li><li><p>Bulk</p></li></ul></li></ul>\n\nPlain text here.";
+    expect(normalizeDescription(html)).toBe("<p><strong>Features:</strong></p><ul><li>Fresh</li><li>Bulk</li></ul><p>Plain text here.</p>");
+    expect(productDescription({ name: "X <y>", description: "", short_description: "" })).toBe("<p>X &lt;y&gt;</p>");
+    expect(productDescription({ name: "X", description: "", short_description: "<p>Available sizes: One Size</p>\n" })).toBe("<p>Available sizes: One Size</p>");
   });
 });
