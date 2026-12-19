@@ -208,10 +208,10 @@ interface StoredImage {
 }
 
 /** Normalises any image to JPEG (fit inside `box`, or cropped to it), re-encodes it (L-2) and stores it with renditions. */
-async function storeImage(
+export async function storeImage(
   driver: StorageDriver,
   bytes: Uint8Array,
-  o: { fileId: string; purpose: string; box: [number, number]; crop: boolean; ownerId: string; companyId: string; attachedType: string; attachedId: string; name: string },
+  o: { fileId: string; purpose: string; box: [number, number]; crop: boolean; ownerId: string | null; companyId: string | null; attachedType: string; attachedId: string; name: string },
   dryRun: boolean,
 ): Promise<StoredImage | null> {
   const url = `/api/v1/files/${o.fileId}`;
@@ -246,7 +246,7 @@ async function storeImage(
       purpose: o.purpose,
       status: "attached",
       ownerId: o.ownerId,
-      companyKind: "supplier",
+      companyKind: o.companyId ? "supplier" : null,
       companyId: o.companyId,
       attachedType: o.attachedType,
       attachedId: o.attachedId,
@@ -517,7 +517,7 @@ function fallbackCategory(catIds: readonly string[], catBySlug: ReadonlyMap<stri
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** Pexels queries for supplier covers by top category. */
-const COVER_QUERY: Record<string, string> = {
+export const COVER_QUERY: Record<string, string> = {
   "garments-textiles": "garment factory sewing",
   "home-textiles": "towels textile",
   "jute-products": "jute fiber",
