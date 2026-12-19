@@ -94,6 +94,11 @@ export function slugify(s: string): string {
     .replace(/-+$/g, "");
 }
 
+/** Appends `-suffix` while keeping the slug within 80 characters (the suffix always survives). */
+export function withSuffix(slug: string, suffix: string): string {
+  return `${slug.slice(0, 79 - suffix.length).replace(/-+$/g, "")}-${suffix}`;
+}
+
 const titleCase = (s: string) =>
   s
     .trim()
@@ -328,8 +333,8 @@ export async function importWordpress(
       res.suppliersExisting += 1;
     } else {
       let slug = slugify(legalName) || `supplier-${s.id}`;
-      if (usedSlugs.has(slug)) slug = `${slug}-bd`.slice(0, 80);
-      if (usedSlugs.has(slug)) slug = `${slug}-${s.id}`.slice(0, 80);
+      if (usedSlugs.has(slug)) slug = withSuffix(slug, "bd");
+      if (usedSlugs.has(slug)) slug = withSuffix(slug, String(s.id));
       usedSlugs.add(slug);
       const email = s.email.trim().toLowerCase();
       const city = s.address?.city ? titleCase(s.address.city) : null;
@@ -443,7 +448,7 @@ export async function importWordpress(
         continue;
       }
       let slug = slugify(p.slug || p.name) || `product-${p.id}`;
-      if (productSlugs.has(slug)) slug = `${slug}-${p.id}`.slice(0, 80);
+      if (productSlugs.has(slug)) slug = withSuffix(slug, String(p.id));
       productSlugs.add(slug);
       const { min, max } = priceRange(p);
       const short = sanitizeRichText(p.short_description) || "";

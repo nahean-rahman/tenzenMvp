@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapCategory, priceRange, selectProducts, selectSellers, slugify, stableId, toMinor, type WpExport, type WpProduct, type WpSeller } from "./wordpress-import";
+import { withSuffix, mapCategory, priceRange, selectProducts, selectSellers, slugify, stableId, toMinor, type WpExport, type WpProduct, type WpSeller } from "./wordpress-import";
 
 const seller = (id: number, store: string, selling: string): WpSeller => ({
   id, email: `s${id}@example.test`, display_name: store, registered: "2025-11-14 05:17:32", enable_selling: selling,
@@ -50,5 +50,10 @@ describe("wordpress import helpers", () => {
     expect(stableId("supplier:24")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(slugify("1 & 9 Apparel Creator Ltd")).toBe("1-and-9-apparel-creator-ltd");
     expect(slugify("M.S. JUTE INTERNATIONAL")).toBe("m-s-jute-international");
+    const long = slugify("x".repeat(120));
+    expect(long).toHaveLength(80);
+    expect(withSuffix(long, "1628")).toHaveLength(80);
+    expect(withSuffix(long, "1628")).not.toBe(long);
+    expect(withSuffix(long, "1628").endsWith("-1628")).toBe(true);
   });
 });
