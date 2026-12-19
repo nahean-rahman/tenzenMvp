@@ -20,6 +20,7 @@ import { GET as exceptionsRoute } from "../../apps/web/src/app/api/v1/admin/fina
 import { GET as exportRoute } from "../../apps/web/src/app/api/v1/admin/finance/reports/export/route";
 import { GET as fxListRoute } from "../../apps/web/src/app/api/v1/admin/settings/fx-rates/route";
 import { PUT as fxSetRoute } from "../../apps/web/src/app/api/v1/admin/settings/fx-rates/[pair]/route";
+import { resetEnvCache } from "../../apps/web/src/env";
 import { resetFlagCache } from "../../apps/web/src/server/flags";
 import { db, json, type Jar } from "./_helpers";
 import { staffWith2fa } from "./_staff";
@@ -78,6 +79,24 @@ async function batch(supplier: { id: string; publicId: string }, amounts: bigint
 }
 
 describe("STL-02 create (CTO D5)", () => {
+  it("D-34 payment Model A: SETTLEMENTS_ENABLED=false (the production default) refuses STL-02 with 409 payment_model_a and writes nothing", async () => {
+    const saved = process.env.SETTLEMENTS_ENABLED;
+    process.env.SETTLEMENTS_ENABLED = "false";
+    resetEnvCache();
+    try {
+      const ps = await batch(w.s1, [100_000n]);
+      const before = await db.settlement.count();
+      const r = await create(w.staff.finance.jar, { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id) });
+      expect(r.status).toBe(409);
+      expect((await json(r)).error.details.reason).toBe("payment_model_a");
+      expect(await db.settlement.count()).toBe(before);
+    } finally {
+      if (saved === undefined) delete process.env.SETTLEMENTS_ENABLED;
+      else process.env.SETTLEMENTS_ENABLED = saved;
+      resetEnvCache();
+    }
+  });
+
   it("one supplier, Cleared payments, fees 0, bank_last4 snapshot, audit; Idempotency-Key required; replay returns the same batch", async () => {
     const ps = await batch(w.s1, [1_000_000n, 2_500_000n]);
     const body = { supplierId: w.s1.publicId, paymentIds: ps.map((p) => p.id), note: "Weekly batch (fictional)" };
