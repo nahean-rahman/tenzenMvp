@@ -455,7 +455,12 @@ test.describe("@WF-002 category landing", () => {
     await expect(page).toHaveURL(/page=2/);
     await settlePageRead(page);
     await expect(page.getByTestId("results-region").getByRole("article")).toHaveCount(1);
-    await gotoPageRead(page, `/c/${cat.slug}?pageSize=1&page=100`);
+    // Past the last page: derived from the category's product count (page is capped at 100 by the API schema, so a
+    // fixed `pageSize=1&page=100` stops being past the end once a root category holds 100+ products).
+    const maxPageSize = 48;
+    const pastEndPage = Math.ceil(cat.productCount / maxPageSize) + 1;
+    expect(pastEndPage, "past-end page within the API's page limit").toBeLessThanOrEqual(100);
+    await gotoPageRead(page, `/c/${cat.slug}?pageSize=${maxPageSize}&page=${pastEndPage}`);
     await expect(page.getByTestId("category-past-end")).toBeVisible();
 
     // A filter value the API rejects is dropped with a warning (validation state), not an error page. With
