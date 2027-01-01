@@ -19,12 +19,12 @@
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@vercel/blob": "2.9.0",
-    "better-auth": "1.7.30",
+    "better-auth": "1.7.32",
     "pg": "8.23.1"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",
     "prisma": "7.10.1",
-    "tsx": "4.23.15"
+    "tsx": "4.23.16"
   }
 }
